@@ -1203,9 +1203,15 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
         sessions_.report_forwarded(routing_identity);
     };
 
-    // With no follower keeping up, a report is forwarded at once, as it always has been; otherwise once
-    // the record it depends on is committed.
-    if (!replicated_wal_->waits_for_follower() || gate_seq_no <= replicated_wal_->committed_through()) {
+    // A member is sent its reports in the order the WAL holds them, across its orders as well as within each
+    // (docs/bug_list.md, BUG-0292). With no follower keeping up, nothing is held back (BUG-0285; V11 of
+    // docs/design_principles.md): whatever still waits from before goes first, in order, and this report at once after
+    // it. Otherwise a report goes at once only when its record is committed and no earlier report still waits for its
+    // own; else it waits behind them.
+    if (!replicated_wal_->waits_for_follower()) {
+        reports_.deliver_committed_through(std::numeric_limits<int64_t>::max());
+        send_now();
+    } else if (gate_seq_no <= replicated_wal_->committed_through() && reports_.waiting() == 0) {
         send_now();
     } else {
         // WalAck not yet received; buffer the inner (unwrapped) ER until it arrives.

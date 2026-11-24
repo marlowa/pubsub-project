@@ -239,7 +239,13 @@ size_t ReportForwarding::undelivered_reports_sent(const fix_common::SessionIdent
     held_reports_left_the_room();
     for (Pending& pending : to_send) {
         pending.identity = identity;
-        deliver(pending);
+        // Behind any report still waiting for its record, so that the member is sent its reports in the order the WAL
+        // holds them (docs/bug_list.md, BUG-0292); its own record is already written, so it goes as soon as it is reached.
+        if (waiting() > 0) {
+            wait_for_commit(0, std::move(pending));
+        } else {
+            deliver(pending);
+        }
     }
     return to_send.size();
 }

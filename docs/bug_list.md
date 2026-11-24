@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 292 |
-| Open | 46 (23 defects, 23 tasks) |
-| Closed | 246 |
+| Open | 45 (22 defects, 23 tasks) |
+| Closed | 247 |
 | Next id | BUG-0293 |
 
 ## Open bugs by severity
 
-2 high, 28 medium, 16 low.
+2 high, 28 medium, 15 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -58,7 +58,6 @@
 | [BUG-0273](#bug_0273) | low | defect | A matching engine holding reports for want of a connection, or until it knows whether it serves, allocates from the heap for each |
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
 | [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
-| [BUG-0292](#bug_0292) | low | defect | A member can be sent a report for one order ahead of earlier reports for its other orders, out of the order the WAL holds them |
 
 ---
 
@@ -2123,6 +2122,8 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 [latency_findings.md](operations/latency_findings.md) does for the order path; then, if it is the reactor's queue, the
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
+## Closed
+
 ### BUG-0292: A member can be sent a report for one order ahead of earlier reports for its other orders, out of the order the WAL holds them {#bug_0292}
 
 | | |
@@ -2132,6 +2133,7 @@ reading thread sending an answer at a pace the order path's sends are not held u
 | Recorded | 2026-11-23 |
 | How | `ha_test.py` scenario 131, written for [BUG-0113](#bug_0113), in a run where some of the member's cancel reports were written after its session had bound again |
 | Impact | A member is not sent its reports in the order the venue recorded them when they concern different orders; each order's own reports stay in order. Whether any member depends on the order across orders is not known |
+| Fixed | 2026-11-24 -- `SequencerThread::forward_report_from_engine` sends a report at once only when its record is committed and no earlier report still waits; while the leader is not waiting for its follower, whatever still waits goes first, then the report at once (BUG-0285). A session's reports held while it was sent its undelivered ones go behind any report still waiting (`ReportForwarding::undelivered_reports_sent`) |
 
 **What was seen, 23 November 2026.** A member logged out with 2,000 resting orders, which were cancelled, and logged on
 again while the last 262 of the cancel reports were still reaching the leading sequencer. Its new order's
@@ -2151,7 +2153,11 @@ report waits for its record to be committed; otherwise it waits behind them.
 **What is wanted.** That change, and a scenario that fails before it: scenario 131's case without its pause, so that some
 of the cancel reports are still arriving when the member logs on again.
 
-## Closed
+**Shown, 24 November 2026.** `ha_test.py` scenario 133: a member logs out with 20,000 resting orders and logs on again as
+soon as their cancel is written, while the engine is still cancelling them, and sends a new order at once. Before the
+change the acknowledgement reached it ahead of 630 cancel reports; with it, every cancel report came first, in three runs.
+A unit test in `ReportForwardingTest`, made to fail on purpose, checks that held reports go behind one still waiting.
+Scenarios 131, 132 and 23 and the heap allocation count pass.
 
 ### BUG-0285: While the leader stops waiting for its follower, it sends execution reports whose records are not yet committed {#bug_0285}
 

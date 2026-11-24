@@ -230,6 +230,23 @@ TEST_F(ReportForwardingTest, ASessionsLiveReportsAreHeldWhileItsUndeliveredRepor
     EXPECT_EQ(links_.sent.size(), 3U) << "sent at once once the undelivered reports have been sent";
 }
 
+// A session's live reports held while it was sent its undelivered reports go behind a report still waiting for its
+// record, so that the member is sent its reports in the order the WAL holds them, across its orders
+// (docs/bug_list.md, BUG-0292).
+TEST_F(ReportForwardingTest, ReportsHeldForASessionGoBehindAReportStillWaitingForItsRecord) {
+    member_connected();
+    const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);
+    forwarding_->wait_for_commit(10, pending("MEMBER", 10, "r10"));
+    forwarding_->hold_while_undelivered_reports_sent(member);
+    forwarding_->deliver(pending("MEMBER", 11, "r11"));
+    EXPECT_EQ(forwarding_->undelivered_reports_sent(member), 1U);
+    EXPECT_TRUE(links_.sent.empty()) << "the held report waits behind the one still waiting for its record";
+    forwarding_->deliver_committed_through(10);
+    ASSERT_EQ(links_.sent.size(), 2U);
+    EXPECT_EQ(links_.sent[0].payload, "r10");
+    EXPECT_EQ(links_.sent[1].payload, "r11");
+}
+
 // Ceasing to lead ends the holding: the new leader is asked for the undelivered reports again.
 TEST_F(ReportForwardingTest, StoppingLeadingEndsTheHoldingForASessionBeingSentItsUndeliveredReports) {
     const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);

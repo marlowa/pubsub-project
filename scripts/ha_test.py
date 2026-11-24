@@ -420,6 +420,9 @@ _UNDELIVERED_ORDERS = 2000
 # 7.4 ms against a 408 ms read, 2%. The longest single wait does not tell the two apart: a few orders wait about 100 ms
 # either way, while the same processes forward the 100,000 reports (docs/bug_list.md, BUG-0291).
 _LONG_READ_ORDERS = 100_000
+# Scenario 133: the orders a member has cancelled by logging out, enough that their cancel reports are still arriving
+# when it logs on again at once.
+_STILL_ARRIVING_ORDERS = 20_000
 _LONG_READ_RATE = 2000
 _LONG_READ_SECONDS = 10
 _LONG_READ_LATENCY_SHARE = 0.25
@@ -1702,6 +1705,11 @@ class Scenario(NamedTuple):
     # ones (docs/availability/member_reports_read_off_the_order_thread.md, section 3). Decided from the member's own
     # messages and test events.
     assert_undelivered_not_overtaken: bool = False
+    # With assert_undelivered_not_overtaken: the member logs on again as soon as the cancel of its orders is written,
+    # while the engine is still cancelling them, so that some cancel reports reach the sequencer after the session has
+    # bound again and wait there for their records; every one must still reach the member before its new order's
+    # acknowledgement, in the order the WAL holds them (docs/bug_list.md, BUG-0292).
+    undelivered_reports_still_arriving: bool = False
     # When True, a member places _LONG_READ_ORDERS orders and logs out cleanly, and logs on again while a binary member
     # trades at a steady rate; reading the returning member's undelivered reports back from the WAL takes long enough to
     # matter, and the trading member's 99th percentile wait for an acknowledgement must stay well below it, because the read is
@@ -6061,6 +6069,26 @@ _SCENARIOS: list[Scenario] = [
         binary_gateway=True,
         skip_baseline_orders=True,
         assert_long_read_holds_up_no_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 133 -- a member is sent its reports in the order the WAL holds them, across its orders.
+    #
+    # docs/bug_list.md, BUG-0292. A member places 20,000 orders and logs out cleanly, and logs on again as soon as the
+    # cancel of its orders is written, while the engine is still cancelling them, and sends a new order at once. Some of
+    # the cancel reports reach the leading sequencer after the session has bound again, and wait for their own records
+    # to be committed; the new order's acknowledgement depends on a record already committed. Every cancel report must
+    # still reach the member before the acknowledgement. Decided from the member's own messages and test events.
+    Scenario(
+        number=133,
+        short_name="reports_in_wal_order_across_orders",
+        description="A member is sent its reports in the order the WAL holds them, across its orders",
+        expected_outcome="every cancel report reaches the member before its new order's acknowledgement, though some were still arriving when it returned",
+        skip_baseline_orders=True,
+        assert_undelivered_not_overtaken=True,
+        undelivered_reports_still_arriving=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -12063,15 +12091,24 @@ def run_scenario(scenario: Scenario, args) -> bool:
             long_read = scenario.assert_long_read_holds_up_no_orders
             tag = "long-read" if long_read else "overtaken"
             what = "long read" if long_read else "undelivered order"
-            orders = _LONG_READ_ORDERS if long_read else _UNDELIVERED_ORDERS
+            still_arriving = scenario.undelivered_reports_still_arriving
+            orders = _LONG_READ_ORDERS if long_read else _STILL_ARRIVING_ORDERS if still_arriving else _UNDELIVERED_ORDERS
             log(f"  a member places {orders:,} orders and logs out cleanly, so that they are cancelled while it is away")
             placed_from = _TEST_EVENTS.mark()
             next_send = place_orders_then_log_out(prefix, orders, f"{tag}-{datetime.now().strftime('%H%M%S')}", _LOAD_CANCELS_TIMEOUT)
-            cancelled = message_of(engine_events.SessionOrdersCancelled, me_log.stem)
-            if _TEST_EVENTS.wait_for(cancelled, timeout=_LOAD_CANCELS_TIMEOUT, since=placed_from) is None:
-                die(f"{what}: the matching engine did not cancel the member's orders when it logged out, so it is owed nothing.")
-            log(f"  the member's {orders:,} orders were cancelled while it was away -- OK")
-            if not long_read:
+            if still_arriving:
+                # Back as soon as the cancel is written, while the engine is still carrying it out. Not sooner: a member
+                # back before the cancel is written keeps its orders.
+                written = message_of(sequencer_events.SessionCancelWritten, "sequencer_primary")
+                if _TEST_EVENTS.wait_for(written, timeout=_LOAD_CANCELS_TIMEOUT, since=placed_from) is None:
+                    die(f"{what}: the leading sequencer did not write a cancel of the member's orders when it logged out.")
+                log(f"  the cancel of the member's {orders:,} orders is written, and the member returns at once")
+            else:
+                cancelled = message_of(engine_events.SessionOrdersCancelled, me_log.stem)
+                if _TEST_EVENTS.wait_for(cancelled, timeout=_LOAD_CANCELS_TIMEOUT, since=placed_from) is None:
+                    die(f"{what}: the matching engine did not cancel the member's orders when it logged out, so it is owed nothing.")
+                log(f"  the member's {orders:,} orders were cancelled while it was away -- OK")
+            if not long_read and not still_arriving:
                 # The engine has sent every cancel report, and the sequencer writes each as it arrives; a moment more, so
                 # that all of them are in the WAL before the member returns and every one is an undelivered report. A
                 # cancel report written after the session binds again is a live report, which section 3 of the design
@@ -12132,7 +12169,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if not long_read:
                 all_cancels_sent()
                 undelivered = _TEST_EVENTS.find(sent, since=returned_from)
-                if undelivered is None or undelivered.message.count != orders:
+                if not still_arriving and (undelivered is None or undelivered.message.count != orders):
                     die(f"undelivered order: the sequencer sent the member {undelivered.message.count if undelivered else 'none'} of its "
                         f"{orders:,} cancel reports as undelivered reports, so the scenario's set-up did not make every one undelivered "
                         "before the member returned; the check below would then not test what it is for")
@@ -12142,7 +12179,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 later_cancels = sum(1 for m in received[ack_at + 1:] if m.get(35) == "8" and m.get(39) == "4")
                 if later_cancels:
                     die(f"undelivered order: the new order's acknowledgement reached the member before {later_cancels:,} of the cancel reports "
-                        "produced while it was away; a live report must not overtake the undelivered ones (BUG-0113, section 3 of the design)")
+                        "produced while it was away; a member is sent its reports in the order the WAL holds them (BUG-0113, section 3 of the "
+                        "design; BUG-0292)")
                 log("  the new order's acknowledgement reached the member after every cancel report produced while it was away -- OK")
             else:
                 if read_seconds is None:
