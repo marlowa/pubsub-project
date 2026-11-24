@@ -733,7 +733,7 @@ of which was made to fail with the repair disabled.
 
 ### V11. A fault in the standby is a loss of resilience, not a loss of service
 
-**Agreed** with Andrew, 11 October 2026.
+**Agreed** with Andrew, 11 October 2026; that it covers performance as well, 24 November 2026.
 
 **The principle.** While the instance that serves is working, nothing wrong with its standby stops the
 venue trading. This applies to every pair: the follower sequencer, the follower matching engine, and
@@ -741,6 +741,13 @@ the arbiter that is not active. The venue carries on without a standby, reports 
 so for as long as it lasts, and returns to being protected cleanly when the standby is back. It never
 halts itself because a standby has been unwell, however long that lasts; whether to halt is for the
 operators.
+
+Nor does a missing standby slow the venue down. Members' orders and reports go on at the speed they had with
+it: a car's engine does not slow down because its air bag has failed. What is accepted instead is a worse
+outcome from a second failure while the standby is missing, as driving on accepts a worse outcome from a crash.
+So while the leading sequencer waits for a voter to confirm that its follower may not lead, it goes on sending
+members their reports as their records are written, rather than holding them until the records are committed
+([BUG-0285](bug_list.md#bug_0285)).
 
 **Why.** Otherwise a fault in the backup becomes an outage, and a standby that is alive but stalled
 becomes more dangerous than one that has died.
