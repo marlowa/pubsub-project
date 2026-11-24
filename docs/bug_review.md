@@ -8,13 +8,13 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 47 open entries, and each is judged below. The figures:
+There are 46 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 5: BUG-0285, BUG-0131, BUG-0273, BUG-0128, BUG-0119; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
+| Breach of a named principle | 4: BUG-0131, BUG-0273, BUG-0128, BUG-0119; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
-| Decision needed from Andrew | 2: BUG-0229, BUG-0292 |
+| Decision needed from Andrew | 1: BUG-0229 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 13 |
 | Investigation | 12 |
@@ -131,16 +131,15 @@ waits on BUG-0048. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 
-Four entries.
+Three entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0285](bug_list.md#bug_0285): while the leader stops waiting for its follower, it sends execution reports whose records are not yet committed | **Breach** of V2 | `forward_report_from_engine` sends a report at once whenever `waits_for_follower()` is false, but `ReplicatedWal::advance_commit` commits nothing while the leader runs without its follower until a voter confirms that the follower may not lead; in that time, about a second, the follower could still be elected without the record | A report released only once its record is committed, as a change of phase is (BUG-0249), with the delay to members' reports at those moments stated and agreed; a scenario that slows a voter's statement write so the time is seconds long |
-| [BUG-0292](bug_list.md#bug_0292): a member can be sent a report for one order ahead of earlier reports for its other orders | **Decision needed from Andrew** | Scenario 131, 23 November 2026: an acknowledgement whose record was already committed went ahead of 84 cancel reports still waiting for their own records | Whether reports must reach a member in WAL order across its orders; if so, nothing is sent at once while an earlier report waits |
+| [BUG-0292](bug_list.md#bug_0292): a member can be sent a report for one order ahead of earlier reports for its other orders | **Decided**: yes, WAL order across a member's orders | Scenario 131, 23 November 2026: an acknowledgement whose record was already committed went ahead of 84 cancel reports still waiting for their own records | A report sent at once only while no earlier report waits; scenario 131's case without its pause |
 | [BUG-0291](bug_list.md#bug_0291): while the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
 | [BUG-0131](bug_list.md#bug_0131): the leading sequencer allocates from the heap for every order, and copies waiting reports | **Breach** of F5 and F6 | The waiting reports are in a ring allocated once, each report in the slab chunk it arrived in, and reports are routed by the session they carry, so no map of orders grows through the day | Lock the record of command identifiers into memory at start ([the_sequencer_holds_its_memory_from_the_start.md](venue/the_sequencer_holds_its_memory_from_the_start.md)), and compare a latency run with the last |
 
-**Recommended order in this area.** BUG-0285 first, reusing the rule and the scenario that closed BUG-0249. Then
+**Recommended order in this area.** BUG-0292, as decided. Then
 BUG-0131's remainder through its agreed design.
 
 ## 5. The gateways and what a member sees

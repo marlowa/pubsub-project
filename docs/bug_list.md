@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 292 |
-| Open | 47 (24 defects, 23 tasks) |
-| Closed | 245 |
+| Open | 46 (23 defects, 23 tasks) |
+| Closed | 246 |
 | Next id | BUG-0293 |
 
 ## Open bugs by severity
 
-2 high, 29 medium, 16 low.
+2 high, 28 medium, 16 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,7 +42,6 @@
 | [BUG-0264](#bug_0264) | medium | task | Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time |
 | [BUG-0281](#bug_0281) | medium | task | What happens to members' orders when their gateways are down for longer than the grace period is not decided |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
-| [BUG-0285](#bug_0285) | medium | defect | While the leader stops waiting for its follower, it sends execution reports whose records are not yet committed |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0014](#bug_0014) | low | defect | Python style warnings across the top-level scripts, and a lint gate that ignores them |
 | [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
@@ -2074,43 +2073,6 @@ do. Every count is of lines no test runs, including log lines as above.
 3. Each new test made to fail on purpose before it is trusted, and `coverage_baseline.txt` regenerated in the same
    commit.
 
-### BUG-0285: While the leader stops waiting for its follower, it sends execution reports whose records are not yet committed {#bug_0285}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-11-22 |
-| Recorded | 2026-11-22 |
-| How | Reading the rule that releases execution reports, while making the leader tell the gateways of a change of phase only once its record is committed ([BUG-0249](#bug_0249)) |
-| Impact | In the time between the follower falling behind and a voter confirming that the follower may not lead, up to about a second, a member can be sent a report whose record a change of leader could lose |
-
-**What happens.** The leading sequencer sends an execution report to its gateway once the record the report depends on
-is committed, so that a member is never told something a change of leader could take back. The condition in
-`SequencerThread::forward_report_from_engine` is
-
-    !replicated_wal_->waits_for_follower() || gate_seq_no <= replicated_wal_->committed_through()
-
-so a report is sent at once whenever the leader is not waiting for its follower, committed or not.
-
-A leader stops waiting for its follower as soon as the follower falls behind or its connection goes
-(`ReplicatedWal::waits_for_follower`). From then, `ReplicatedWal::advance_commit` commits nothing more until
-`may_commit_without_follower()` is true, which is once a voter has confirmed the leader's statement that the follower may
-not lead. Until a voter holds that statement, the follower may still be elected if the leader dies, and it lacks the
-records the leader wrote after it fell behind. A report sent in that time can therefore be for a record the next leader
-does not hold. The time is about one lease renewal, a second by default, and longer while a voter's disk is slow to
-write the statement (`ha_test.py` scenario 103).
-
-The leader must also die inside that time for a member to be told something the venue then does not hold, so it is
-rare; but it is the case the rule exists for.
-
-**What is wanted.** A report released only once its record is committed, with no exception for a leader not waiting for
-its follower, as a change of phase or halt is ([BUG-0249](#bug_0249)). Reports would then wait up to about a second each
-time the follower is lost, which is a cost to members' latency at those moments and should be stated and agreed. A
-scenario in which the follower is stopped and a voter's statement write is slowed, so that the time is seconds long, and
-which checks that no report reaches a member before its record is committed, failing before the change.
-
-**Principles.** V2 of [design_principles.md](design_principles.md), the log is the record.
-
 ### BUG-0287: A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow {#bug_0287}
 
 | | |
@@ -2182,10 +2144,62 @@ answers. So in `SequencerThread::forward_report_from_engine`, an acknowledgement
 sent at once (`send_now`), while earlier reports still waiting for their own records stay in the queue of reports
 waiting (`ReportForwarding::wait_for_commit`), and are sent after it.
 
-**What is wanted.** A decision on whether reports must reach a member in the order the WAL holds them across its
-orders, as well as within each. If they must, a report is sent at once only while no earlier report waits.
+**Decided (24 November 2026): yes.** Reports reach a member in the order the WAL holds them, across its orders as well
+as within each, because keeping the order is too important to give up. A report is sent at once only while no earlier
+report waits for its record to be committed; otherwise it waits behind them.
+
+**What is wanted.** That change, and a scenario that fails before it: scenario 131's case without its pause, so that some
+of the cancel reports are still arriving when the member logs on again.
 
 ## Closed
+
+### BUG-0285: While the leader stops waiting for its follower, it sends execution reports whose records are not yet committed {#bug_0285}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-11-22 |
+| Recorded | 2026-11-22 |
+| How | Reading the rule that releases execution reports, while making the leader tell the gateways of a change of phase only once its record is committed ([BUG-0249](#bug_0249)) |
+| Impact | In the time between the follower falling behind and a voter confirming that the follower may not lead, up to about a second, a member can be sent a report whose record a change of leader could lose |
+| Fixed | 2026-11-24 -- no change, by decision: reports are not held back while the leader waits for a voter to confirm that the follower may not lead |
+
+**What happens.** The leading sequencer sends an execution report to its gateway once the record the report depends on
+is committed, so that a member is never told something a change of leader could take back. The condition in
+`SequencerThread::forward_report_from_engine` is
+
+    !replicated_wal_->waits_for_follower() || gate_seq_no <= replicated_wal_->committed_through()
+
+so a report is sent at once whenever the leader is not waiting for its follower, committed or not.
+
+A leader stops waiting for its follower as soon as the follower falls behind or its connection goes
+(`ReplicatedWal::waits_for_follower`). From then, `ReplicatedWal::advance_commit` commits nothing more until
+`may_commit_without_follower()` is true, which is once a voter has confirmed the leader's statement that the follower may
+not lead. Until a voter holds that statement, the follower may still be elected if the leader dies, and it lacks the
+records the leader wrote after it fell behind. A report sent in that time can therefore be for a record the next leader
+does not hold. The time is about one lease renewal, a second by default, and longer while a voter's disk is slow to
+write the statement (`ha_test.py` scenario 103).
+
+The leader must also die inside that time for a member to be told something the venue then does not hold, so it is
+rare; but it is the case the rule exists for.
+
+**What is wanted.** A report released only once its record is committed, with no exception for a leader not waiting for
+its follower, as a change of phase or halt is ([BUG-0249](#bug_0249)). Reports would then wait up to about a second each
+time the follower is lost, which is a cost to members' latency at those moments and should be stated and agreed. A
+scenario in which the follower is stopped and a voter's statement write is slowed, so that the time is seconds long, and
+which checks that no report reaches a member before its record is committed, failing before the change.
+
+**Principles.** V2 of [design_principles.md](design_principles.md), the log is the record.
+
+**Decided (24 November 2026): reports are not held back.** Andrew: making members wait up to a second each time the
+follower is lost would be like a car's engine slowing because it has no air bag. Losing the follower is a loss of
+resilience, which must not become a loss of service (V11 of [design_principles.md](design_principles.md)). So while the
+leader waits for a voter's confirmation, it goes on sending reports as their records are written.
+
+**What is accepted.** If the leader also dies within that time, about one lease renewal, a member may have been sent a
+report whose record the next leader does not hold. A change of phase or a halt is still told only once committed
+([BUG-0249](#bug_0249)): those are rare, and waiting for them costs members nothing. Should the window ever need to be
+smaller, the remedy is to make the voter's confirmation quicker, not to hold reports back.
 
 ### BUG-0127: A queue or open-order pool that runs out takes a mutex and maps a new pool while holding it {#bug_0127}
 
