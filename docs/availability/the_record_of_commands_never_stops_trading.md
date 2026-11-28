@@ -1,8 +1,8 @@
 # The record of commands never stops trading {#the_record_of_commands_never_stops_trading}
 
 **Status: proposed for Andrew's agreement, 28 November 2026.** The design for
-[BUG-0293](../bug_list.md#bug_0293). Decisions 1 to 5 in section 8 were made by Andrew on 28 November 2026; the
-questions in section 9 are still open. Nothing here is built.
+[BUG-0293](../bug_list.md#bug_0293). The decisions in section 8 were made by Andrew on 28 November 2026. Nothing
+here is built.
 
 ## 1. What happens now
 
@@ -156,15 +156,11 @@ command looked for.
    until the next trading day.**
 5. **No daily limit for each member or firm.** The per-second limits for each comp id stay, as the London Stock
    Exchange and CME have, and the warnings name the comp ids using the most of the table.
+6. **The setting is renamed `[commands] most_new_orders_in_a_day`**, and its comment in every environment file says
+   first that it is the venue's daily capacity for new orders.
+7. **The two warning points, 75% and 90%, are fixed in the code**, since nothing yet calls for them to differ.
 
-## 9. Open questions, for Andrew
-
-1. **The setting's name.** `identifiers_reserved` counts commands. Proposed: `[commands] most_new_orders_in_a_day`,
-   with the comment in every environment file saying that it is the venue's daily capacity for new orders. Yes or no.
-2. **The two warning points**, 75% and 90%: fixed in the code, or set in each environment file. Proposed: fixed, since
-   nothing yet calls for them to differ. Yes or no.
-
-## 10. How it is shown to work
+## 9. How it is shown to work
 
 Each scenario runs with the table set small in its own configuration, so that it fills in seconds.
 
@@ -186,7 +182,7 @@ Each scenario runs with the table set small in its own configuration, so that it
 
 The trading-day latency run of `profiles/trading_day_latency.toml` then runs to its end, which it does not today.
 
-## 11. The order of building
+## 10. The order of building
 
 1. The table keyed as in section 3: an entry for each new order and each first cancel, and the order's entry marked
    when it has a cancel; a second cancel refused at the sequencer, with the gateways' rejections for it. Unit tests.
