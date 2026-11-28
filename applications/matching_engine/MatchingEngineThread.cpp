@@ -2231,6 +2231,9 @@ void MatchingEngineThread::apply_technical_event_command(const pubsub_itc_fw_app
             case pubsub_itc_fw_app::TechnicalEventReason::DeclaredByOperator:
                 reason = pubsub_itc_fw_app::HaltReason::DeclaredByOperator;
                 break;
+            case pubsub_itc_fw_app::TechnicalEventReason::CommandRecordNearlyFull:
+                reason = pubsub_itc_fw_app::HaltReason::CommandRecordNearlyFull;
+                break;
             default:
                 break;
         }

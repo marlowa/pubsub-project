@@ -417,6 +417,10 @@ void SequencerThread::on_initial_event() {
     wal_segments_filled_inline_gauge_ = get_reactor().metrics().register_gauge(
         "sequencer_thread", "wal_segments_filled_inline",
         "Log segments the writer created itself instead of adopting one prepared ahead of it. Expected to be 1, for the first segment");
+    command_record_entries_gauge_ = get_reactor().metrics().register_gauge(
+        "sequencer_thread", "sequencer_command_record_entries",
+        "The entries the record of command identifiers holds: one for each new order and each order's first cancel today. When the room left "
+        "falls to the matching engine's open-order capacity, trading halts for the rest of the day");
     damaged_record_gauge_ = get_reactor().metrics().register_gauge(
         "sequencer_thread", "sequencer_wal_damaged_record",
         "The number of a record in the write-ahead log that could not be read when a follower was being caught up, so that the follower "
@@ -860,6 +864,18 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
             return;
         }
 
+        // Once the record of command identifiers has room left only for a cancel of every order that can be resting, no new
+        // order is written, whatever the gateway believed when it passed it on: trading is halted for the rest of the day,
+        // and the room is the cancels' (docs/availability/the_record_of_commands_never_stops_trading.md, section 6).
+        if (inner_pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle) && command_record_nearly_full()) {
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
+                       "SequencerThread: comp_id='{}' ClOrdID={} refused -- the record of command identifiers is nearly full", inbound.sender_comp_id,
+                       inbound.cl_ord_id);
+            send_command_refused(message.connection_id(), inbound, pubsub_itc_fw_app::CommandRefusedReason::CommandRecordFull, 0);
+            release_pdu_payload(message);
+            return;
+        }
+
         const int64_t seq = replicated_wal_->next_seq_no();
         const int64_t wall_time_ns = config_.wall_clock->now_ns();
 
@@ -963,6 +979,11 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         release_held_orders_through(replicated_wal_->committed_through());
         note_whether_an_engine_takes_orders();
         presence_.order_held();
+        // The halt for a record nearly full, when this command made it due: written only now that the command is held for
+        // the matching engine, so that the engine is sent the command before the halt that follows it in the WAL.
+        if (command_record_halt_due_) {
+            write_command_record_halt();
+        }
         return; // The payload is released when the held order is sent on, or at once if it waits in the log.
 
     } else if (is_er_pdu) {
@@ -1309,6 +1330,14 @@ void SequencerThread::on_timer_event(pubsub_itc_fw::TimerID id) {
         }
         const pubsub_itc_fw::Wal& wal = replicated_wal_->wal();
         wal_segments_filled_inline_gauge_.set(static_cast<double>(wal.segments_filled_inline()));
+        if (const pubsub_itc_fw::LoggedCommandIdentifiers* record = replicated_wal_->record_of_commands(); record != nullptr) {
+            command_record_entries_gauge_.set(static_cast<double>(record->size()));
+        }
+        // A halt made due by a record other than a member's command, such as the first this instance wrote on taking the
+        // lead with the record already nearly full, is written here, between commands.
+        if (command_record_halt_due_) {
+            write_command_record_halt();
+        }
 
         // Nothing reclaims the WAL during the day. Reclaiming safely needs the lowest position anything may still ask
         // from: the follower's is known, but the matching engine publishes no position, and a member's resend can reach
@@ -1876,6 +1905,64 @@ void SequencerThread::append_envelope_to_wal(const pubsub_itc_fw_app::WalRecord&
     }
 }
 
+bool SequencerThread::command_record_nearly_full() const {
+    const pubsub_itc_fw::LoggedCommandIdentifiers* record = replicated_wal_.has_value() ? replicated_wal_->record_of_commands() : nullptr;
+    if (record == nullptr) {
+        return false;
+    }
+    const auto room_left = static_cast<int64_t>(record->capacity()) - static_cast<int64_t>(record->size());
+    return room_left <= config_.open_orders_capacity;
+}
+
+void SequencerThread::check_command_record() {
+    const pubsub_itc_fw::LoggedCommandIdentifiers* record = replicated_wal_.has_value() ? replicated_wal_->record_of_commands() : nullptr;
+    if (record == nullptr) {
+        return;
+    }
+    const auto entries = static_cast<int64_t>(record->size());
+    const auto capacity = static_cast<int64_t>(record->capacity());
+    const std::string largest_firms = [this, entries, capacity]() -> std::string {
+        // Worked out only when a warning is due, which is twice a day at most.
+        if ((entries * 4 < capacity * 3 || command_record_percent_reported_ >= 75) && (entries * 10 < capacity * 9 || command_record_percent_reported_ >= 90)) {
+            return {};
+        }
+        return firm_shares_.has_value() ? firm_shares_->largest_firms(5) : std::string("(no firms' shares are held)");
+    }();
+    if (entries * 4 >= capacity * 3 && command_record_percent_reported_ < 75) {
+        command_record_percent_reported_ = 75;
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "SequencerThread: the record of command identifiers holds {} entries, three quarters of the {} it can hold. The firms that have placed "
+                   "the most new orders today: {}. When the room left falls to {}, the matching engine's open-order capacity, trading halts for the rest "
+                   "of the day",
+                   entries, capacity, largest_firms, config_.open_orders_capacity);
+        report(pubsub_itc_fw_app::CommandRecordReported{entries, capacity, 75, largest_firms});
+    }
+    if (entries * 10 >= capacity * 9 && command_record_percent_reported_ < 90) {
+        command_record_percent_reported_ = 90;
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+                   "SequencerThread: the record of command identifiers holds {} entries, nine tenths of the {} it can hold. The firms that have placed "
+                   "the most new orders today: {}. When the room left falls to {}, the matching engine's open-order capacity, trading halts for the rest "
+                   "of the day",
+                   entries, capacity, largest_firms, config_.open_orders_capacity);
+        report(pubsub_itc_fw_app::CommandRecordReported{entries, capacity, 90, largest_firms});
+    }
+    if (!command_record_halt_tried_ && capacity - entries <= config_.open_orders_capacity) {
+        command_record_halt_due_ = true;
+    }
+}
+
+void SequencerThread::write_command_record_halt() {
+    command_record_halt_due_ = false;
+    command_record_halt_tried_ = true;
+    const int64_t seq_no = halts_.command_record_halt();
+    if (seq_no == 0) {
+        return;
+    }
+    const pubsub_itc_fw::LoggedCommandIdentifiers* record = replicated_wal_->record_of_commands();
+    report(pubsub_itc_fw_app::CommandRecordHaltWritten{seq_no, static_cast<int64_t>(record->size()), static_cast<int64_t>(record->capacity()),
+                                                       config_.open_orders_capacity});
+}
+
 SequencerThread::VenueStateTold SequencerThread::venue_state_in_the_wal() const {
     VenueStateTold state{};
     state.day_started = venue_state_.trading_day_started();
@@ -2117,6 +2204,10 @@ bool SequencerThread::HaltLinks::another_engine_leads(int64_t instance_id) const
     return owner_.presence_.another_engine_leads(instance_id);
 }
 
+bool SequencerThread::HaltLinks::command_record_nearly_full() const {
+    return owner_.command_record_nearly_full();
+}
+
 const TradingHaltState& SequencerThread::HaltLinks::trading_halt() const {
     return owner_.venue_state_.trading_halt();
 }
@@ -2158,6 +2249,9 @@ void SequencerThread::after_noting(const VenueStateFromTheWal::Noted& noted, Ven
     // Said by the leader that wrote the order only, so that an operator is told once, not by both instances.
     if (noted.firm_counted && how == VenueStateFromTheWal::How::written_by_this_leader) {
         report_firm_share(noted.firm);
+    }
+    if (how == VenueStateFromTheWal::How::written_by_this_leader) {
+        check_command_record();
     }
     if (!noted.phase_changed || !venue_state_.trading_phase().started()) {
         return;

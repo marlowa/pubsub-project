@@ -67,6 +67,16 @@ void HaltAndVoidRequests::operator_request(const pubsub_itc_fw::ConnectionID& co
         return;
     }
 
+    // Lifted, the halt would let new orders fill the record, after which commands are refused that ought not to be. The
+    // record only grows during the day, so this holds whatever the halt's reason, after a restart and after a change of
+    // leader, and every trading day starts with an empty record.
+    if (trading_halt.halted() && links_.command_record_nearly_full()) {
+        answer(connection, operator_name, pubsub_itc_fw_app::OperatorHaltOutcome::CommandRecordNearlyFull, 0,
+               fmt::format("the record of command identifiers is nearly full, so the halt at seq={} cannot be lifted until the next trading day: lifted, "
+                           "new orders would fill it. Cancels are still carried out",
+                           trading_halt.latest()->seq_no));
+        return;
+    }
     switch (trading_halt.may_lift(links_.an_engine_takes_orders(), links_.highest_command_answered())) {
         case TradingHaltState::Lift::NotHalted:
             answer(connection, operator_name, pubsub_itc_fw_app::OperatorHaltOutcome::NotHalted, 0, "trading is not halted, so there is nothing to lift");
@@ -107,6 +117,36 @@ void HaltAndVoidRequests::answer(const pubsub_itc_fw::ConnectionID& connection, 
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Warning, "HaltAndVoidRequests: answered operator {}: {} -- {}", operator_name,
                pubsub_itc_fw_app::to_string(outcome), explanation);
     links_.answer_operator(connection, outcome, technical_event_seq_no, explanation);
+}
+
+// ---- The record of command identifiers nearly full -------------------------------------------------------------------
+
+int64_t HaltAndVoidRequests::command_record_halt() {
+    if (!links_.leading() || !links_.trading_phase().started()) {
+        return 0;
+    }
+    const TradingHaltState& trading_halt = links_.trading_halt();
+    if (trading_halt.halted()) {
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Critical,
+                   "HaltAndVoidRequests: the record of command identifiers is nearly full, and trading is halted already, by the TechnicalEvent at seq={} "
+                   "({}) -- that halt cannot now be lifted until the next trading day; cancels are still carried out",
+                   trading_halt.latest()->seq_no, pubsub_itc_fw_app::to_string(trading_halt.latest()->reason));
+        return 0;
+    }
+    const pubsub_itc_fw_app::TechnicalEvent event = technical_event(Trading::halts, pubsub_itc_fw_app::TechnicalEventReason::CommandRecordNearlyFull);
+    const int64_t seq_no = links_.next_seq_no();
+    if (!links_.write_technical_event(event)) {
+        PUBSUB_LOG_STR(logger_, pubsub_itc_fw::FwLogLevel::Critical,
+                       "HaltAndVoidRequests: the record of command identifiers is nearly full, and the TechnicalEvent halting trading could not be encoded, "
+                       "so trading is not halted -- once the record is full, commands it does not hold are refused");
+        return 0;
+    }
+    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Critical,
+               "HaltAndVoidRequests: the record of command identifiers has room left only for a cancel of every order that can be resting -- wrote a "
+               "TechnicalEvent at seq={} that halts trading on trading day {}: new orders are refused, cancels are carried out, no order is cancelled, "
+               "and the halt cannot be lifted until the next trading day",
+               seq_no, event.trading_day);
+    return seq_no;
 }
 
 // ---- A matching engine's request to halt ----------------------------------------------------------------------------

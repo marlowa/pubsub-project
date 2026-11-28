@@ -135,6 +135,15 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     void load_firm_shares();
     // Logs, and reports by test event, a firm reaching three quarters, nine tenths or all of its share.
     void report_firm_share(const FirmShares::Noted& firm);
+    // After a record this instance wrote as leader: logs, and reports by test event, the record of command identifiers
+    // reaching three quarters and nine tenths of its entries, and marks the halt due when the room left falls to the
+    // open-order capacity (docs/availability/the_record_of_commands_never_stops_trading.md, section 6).
+    void check_command_record();
+    // Whether the record of command identifiers has room left only for a cancel of every order that can be resting.
+    [[nodiscard]] bool command_record_nearly_full() const;
+    // Writes the halt check_command_record() marked due: after the member's command that made it due is held for the
+    // matching engine, or on the timer that checks the WAL, never from within the write of another record.
+    void write_command_record_halt();
 
     const SequencerConfiguration& config_;
 
@@ -515,6 +524,14 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // Each firm's share and its count of new orders today, once read at start; before venue_state_, which counts into it.
     std::optional<FirmShares> firm_shares_;
     VenueStateFromTheWal venue_state_{get_logger()};
+    // How full the record of command identifiers has been reported to be: 0, 75 or 90 percent of its entries.
+    int command_record_percent_reported_{0};
+    // Whether the halt for a record nearly full is to be written once the record being written is done, and whether it
+    // has been written or tried, so that it is written once.
+    bool command_record_halt_due_{false};
+    bool command_record_halt_tried_{false};
+    // The entries the record of command identifiers holds, published on the timer that checks the WAL.
+    pubsub_itc_fw::GaugeHandle command_record_entries_gauge_;
 
     // The trading day, phase and halt as the gateways are told them. A leader tells them of a change only once the
     // record that made it is committed, so that a change of leader never takes back what a member has been told
@@ -648,6 +665,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         [[nodiscard]] bool orders_routed_to(const pubsub_itc_fw::ConnectionID& connection) const override;
         [[nodiscard]] bool an_engine_takes_orders() const override;
         [[nodiscard]] bool another_engine_leads(int64_t instance_id) const override;
+        [[nodiscard]] bool command_record_nearly_full() const override;
         [[nodiscard]] const TradingHaltState& trading_halt() const override;
         [[nodiscard]] int64_t highest_command_answered() const override;
         [[nodiscard]] int64_t released_through() const override;

@@ -433,6 +433,13 @@ _LONG_READ_LATENCY_SHARE = 0.25
 # 99th percentile wait for an acknowledgement, over the orders it sent while the resend was answered, may be as a share
 # of how long the resend took (docs/bug_list.md, BUG-0006).
 _RESEND_UNDER_LOAD_ORDERS = 100_000
+# Scenario 135: the record of command identifiers made small. The sequencers are given a daily capacity of
+# _SMALL_RECORD_NEW_ORDERS new orders, so the record holds twice as many entries, and an open-order capacity of
+# _SMALL_RECORD_OPEN_ORDERS, so trading halts once the record holds 7,600 entries; three quarters is 6,000 and nine tenths
+# 7,200. The member places at most _SMALL_RECORD_MOST_ORDERS, enough to reach the halt with room to spare.
+_SMALL_RECORD_NEW_ORDERS = 4000
+_SMALL_RECORD_OPEN_ORDERS = 400
+_SMALL_RECORD_MOST_ORDERS = 8000
 # How many of a session's most recent report numbers the venue remembers and can send again: R-0008, decided 8 November
 # 2026, the most recent 100,000 messages for each comp id, anything older answered with a gap fill. The same figure as
 # fix_common::seq_num_ranges::max_remembered. With _RESEND_UNDER_LOAD_ORDERS orders the session holds twice as many
@@ -1332,6 +1339,12 @@ class Scenario(NamedTuple):
     # accepted and an order placed before the halt still to be on the book (section 6.2). See run_scenario's "operator's
     # halt" block.
     assert_operator_halt: bool = False
+    # When True, the record of command identifiers is made small, with the firms' shares switched off, and a member places
+    # new orders until the room left falls to the open-order capacity: require the warnings at 75% and 90%, the halt, a new
+    # order refused, a cancel carried out and an operator's lift refused
+    # (docs/availability/the_record_of_commands_never_stops_trading.md, section 6). See run_scenario's "record nearly
+    # full" block.
+    assert_command_record_halt: bool = False
     # When True, assert that no halt for the recovery limit was written: a failover finishes well within the limit.
     assert_no_recovery_halt: bool = False
     # When True, the leading matching engine is started with its sends on the link between the engines made to fail
@@ -6147,6 +6160,31 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 135 -- the record of command identifiers nearly full halts trading for the rest of the day.
+    #
+    # docs/availability/the_record_of_commands_never_stops_trading.md, section 6. The sequencers' record is made small,
+    # with the firms' shares switched off, and a member places new orders until the room left in the record falls to the
+    # open-order capacity. The leading sequencer must report the record at three quarters and at nine tenths, and then
+    # write a halt with the reason CommandRecordNearlyFull, which the leading engine applies. After it, a new order must
+    # be refused, saying the venue is halted; a cancel of a resting order must be carried out; and an operator's request
+    # to lift the halt must be refused, because the record is nearly full. Decided from test events, the member's own
+    # messages and operator_halt.py's answer.
+    Scenario(
+        number=135,
+        short_name="command_record_nearly_full_halts",
+        description="The record of command identifiers nearly full halts trading, and the halt cannot be lifted that day",
+        expected_outcome=(
+            "the record is reported at 75% and 90%, the halt is written and the engine halts; a new order is refused, a cancel is "
+            "carried out, and the operator's lift is refused because the record is nearly full"
+        ),
+        me_ha=True,
+        assert_command_record_halt=True,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -7031,6 +7069,53 @@ def set_installed_recovery_limit(prefix: Path, seconds: int) -> int:
             continue
         result, count = pattern.subn(lambda m: m.group(1) + str(seconds), text)
         if count and result != text:
+            toml_path.write_text(result)
+            changed += 1
+    return changed
+
+
+# The settings of the record of command identifiers in each deployed sequencer configuration, which scenario 135 makes
+# small, and the line that marks a configuration ha_test has changed.
+_COMMAND_RECORD_KEYS = ("most_new_orders_in_a_day", "open_orders_capacity", "firm_shares_file")
+_COMMAND_RECORD_MARK = "# ha_test: the record of command identifiers is made small for a scenario"
+
+
+def set_installed_command_record(prefix: Path, small: bool) -> int:
+    """Make the record of command identifiers small in every deployed sequencer configuration, with the firms' shares
+    switched off, or give it back its deployed settings. Returns how many configurations were changed.
+
+    Written on every launch, for the reason set_installed_recovery_limit gives. The deployed settings are kept beside
+    each configuration, in a file of the same name ending .command_record, whenever the configuration does not carry the
+    mark, so that they are always those deploy.py last wrote.
+    """
+    changed = 0
+    for toml_path in sorted((prefix / "etc" / "sequencer").glob("*.toml")):
+        try:
+            text = toml_path.read_text(errors="replace")
+        except OSError:
+            continue
+        values = {key: re.search(rf"^{key}\s*=\s*(.*)$", text, re.M) for key in _COMMAND_RECORD_KEYS}
+        if any(found is None for found in values.values()):
+            continue
+        kept = toml_path.with_name(toml_path.name + ".command_record")
+        marked = _COMMAND_RECORD_MARK in text
+        if not marked:
+            kept.write_text("".join(f"{key} = {found.group(1)}\n" for key, found in values.items()))
+        if small:
+            wanted = {"most_new_orders_in_a_day": str(_SMALL_RECORD_NEW_ORDERS), "open_orders_capacity": str(_SMALL_RECORD_OPEN_ORDERS),
+                      "firm_shares_file": '""'}
+        elif marked:
+            wanted = dict(re.findall(r"^(\w+) = (.*)$", kept.read_text(), re.M))
+        else:
+            continue
+        result = text
+        for key, value in wanted.items():
+            result = re.sub(rf"^({key}\s*=\s*).*$", lambda m, value=value: m.group(1) + value, result, count=1, flags=re.M)
+        if small and not marked:
+            result = _COMMAND_RECORD_MARK + "\n" + result
+        if not small:
+            result = result.replace(_COMMAND_RECORD_MARK + "\n", "")
+        if result != text:
             toml_path.write_text(result)
             changed += 1
     return changed
@@ -9513,6 +9598,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
     set_installed_recovery_limit(prefix, scenario.automatic_recovery_limit_seconds)
     # The publishers the leading sequencer waits for at the end of day: those this scenario starts.
     set_installed_end_of_day_publishers(prefix, 2 if scenario.with_publishers else 0)
+    # The record of command identifiers: small for the scenario about its halt, otherwise as deployed.
+    set_installed_command_record(prefix, scenario.assert_command_record_halt)
     # The promotion policy, on every launch and for the same reason: a scenario that set it
     # one way must not leave a later one asserting against a policy it did not choose.
 
@@ -10298,6 +10385,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if (scenario.me_ha and not scenario.assert_gateway_orphaned and not scenario.recovery_on_primary
                 and not scenario.assert_held_answered and not scenario.assert_halt_voids_held_orders and not scenario.expects_no_new_leader
                 and not scenario.assert_operator_lift and not scenario.assert_operator_halt and not scenario.assert_trading_day_start
+                and not scenario.assert_command_record_halt
                 and not scenario.assert_operator_listener_refuses_strangers and not scenario.assert_trading_day_by_schedule
                 and not scenario.assert_files_of_another_day_refused and not scenario.assert_session_cancel_keeps_leases
                 and not scenario.assert_overload_keeps_leaders_and_standbys
@@ -12856,6 +12944,104 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die(f"operator's halt: the cancel of {resting_ids[1]}, placed before the halt, was answered with "
                     f"{operator_answers(kept_cancel_id)}. It was to be still on the book: an operator's halt keeps the book.")
             log(f"  an order sent after the lift is accepted, and {resting_ids[1]} was kept on the book through the halt -- OK")
+            member.close()
+
+        # ── The record of command identifiers nearly full ──
+        if scenario.assert_command_record_halt:
+            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
+            sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
+            engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
+            gateway_events = _TEST_EVENTS.modules["fix_order_gateway_test_events"]
+            what = "record nearly full"
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member.connect()
+            member.logon(reset_seq_num=True)
+            if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
+                member.close()
+                die(f"{what}: the member could not log on.")
+            halt_written = message_of(sequencer_events.CommandRecordHaltWritten, "sequencer_primary")
+            placed_from = _TEST_EVENTS.mark()
+            tag = f"record-{datetime.now().strftime('%H%M%S')}"
+            answers: dict[str, list[dict[int, str]]] = {}
+
+            def take(messages) -> None:
+                for message in messages:
+                    if message.get(35) == "8" and message.get(11):
+                        answers.setdefault(message[11], []).append(message)
+
+            log(f"  a member places new orders, at most {_SMALL_RECORD_MOST_ORDERS:,}, until the record is nearly full")
+            sent = 0
+            while sent < _SMALL_RECORD_MOST_ORDERS:
+                member.new_order_single(f"{tag}-{sent}")
+                sent += 1
+                if sent % 250 == 0:
+                    take(member.receive(timeout=0.001))
+                    _TEST_EVENTS.pump(0.0)
+                    if any(halt_written(event) for event in _TEST_EVENTS.events[placed_from:]):
+                        break
+            written = _TEST_EVENTS.wait_for(halt_written, timeout=args.recovery_timeout, since=placed_from)
+            if written is None:
+                member.close()
+                die(f"{what}: {sent:,} new orders were placed and the leading sequencer wrote no halt for a record nearly full.")
+            log(f"  the halt is written at seq={written.message.seq_no} with {written.message.entries:,} of {written.message.capacity:,} entries "
+                f"held, after {sent:,} orders were sent -- OK")
+            for percent in (75, 90):
+                reported = _TEST_EVENTS.wait_for(message_of(sequencer_events.CommandRecordReported, "sequencer_primary", percent=percent), timeout=1.0,
+                                                 since=placed_from)
+                if reported is None:
+                    member.close()
+                    die(f"{what}: the leading sequencer did not report the record at {percent}% before the halt.")
+            log("  the record was reported at three quarters and at nine tenths -- OK")
+            leader = resolved(ENGINE_LEADING_AT_START)
+            halt = engine_event(leader, "Halted", placed_from, args.failover_timeout)
+            if halt is None or halt.reason != engine_events.HaltReason.CommandRecordNearlyFull:
+                member.close()
+                die(f"{what}: {leader}, which leads, did not halt for the record nearly full ({halt})")
+            halted_said = _TEST_EVENTS.wait_for(message_of(gateway_events.OrderAcceptanceChanged, "fix_order_gateway_a", accepting=False, halted=True),
+                                                timeout=args.recovery_timeout, since=placed_from)
+            if halted_said is None:
+                member.close()
+                die(f"{what}: the gateway was never told that trading is halted")
+            log(f"  {leader} halts, and the gateway is told -- OK")
+
+            # Every order sent is answered: accepted before the halt, refused after it.
+            deadline = time.monotonic() + args.recovery_timeout
+            while len(answers) < sent and time.monotonic() < deadline:
+                take(member.receive(timeout=0.5))
+            accepted = [cl_ord_id for cl_ord_id, reports in answers.items() if any(r.get(39) == "0" for r in reports)]
+            refused = [cl_ord_id for cl_ord_id, reports in answers.items() if any(r.get(39) == "8" for r in reports)]
+            if len(answers) < sent or not accepted:
+                member.close()
+                die(f"{what}: of {sent:,} orders sent, {len(answers):,} were answered and {len(accepted):,} accepted")
+            log(f"  of {sent:,} orders sent, {len(accepted):,} were accepted and {len(refused):,} refused -- OK")
+
+            into_halt_id = f"{tag}-into-halt"
+            member.new_order_single(into_halt_id)
+            cancel_id = f"{tag}-cancel"
+            resting = accepted[0]
+            member.order_cancel_request(cancel_id, resting)
+            deadline = time.monotonic() + args.recovery_timeout
+            while (into_halt_id not in answers or cancel_id not in answers) and time.monotonic() < deadline:
+                take(member.receive(timeout=0.5))
+            into_halt = [(r.get(39), r.get(58)) for r in answers.get(into_halt_id, [])]
+            if len(into_halt) != 1 or into_halt[0][0] != "8" or "halted" not in (into_halt[0][1] or ""):
+                member.close()
+                die(f"{what}: an order sent after the halt was answered with {into_halt}; one rejection, saying the venue is halted, was wanted")
+            if not any(r.get(39) == "4" and r.get(41) == resting for r in answers.get(cancel_id, [])):
+                member.close()
+                die(f"{what}: the cancel of {resting} was answered with {[(r.get(39), r.get(58)) for r in answers.get(cancel_id, [])]}; it was to be "
+                    "carried out, because the record keeps room for a cancel of every resting order")
+            log(f"  an order sent after the halt is refused, and the cancel of {resting} is carried out -- OK")
+
+            status, said = run_operator_halt(prefix, "lift")
+            if status != 1 or "CommandRecordNearlyFull" not in said:
+                member.close()
+                die(f"{what}: the operator's lift was answered with exit {status} and '{said}'; it was to be refused because the record is "
+                    "nearly full")
+            if engine_event(leader, "HaltLifted", placed_from, 0.0, settle=True) is not None:
+                member.close()
+                die(f"{what}: {leader} lifted the halt")
+            log("  the operator's lift is refused, because the record is nearly full -- OK")
             member.close()
 
         # ── The follower's copy of the book across a break in the link between the engines ──

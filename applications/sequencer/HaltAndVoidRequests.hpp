@@ -62,6 +62,9 @@ class HaltAndVoidRequestsLinksInterface {
     virtual void send_voids(const pubsub_itc_fw::ConnectionID& connection) = 0;
     /// Sends VoidDeclined for command @p seq_no, with @p reason, on @p connection.
     virtual void decline_void(const pubsub_itc_fw::ConnectionID& connection, int64_t seq_no, pubsub_itc_fw_app::VoidDeclinedReason reason) = 0;
+    /// Whether the record of command identifiers has room left only for a cancel of every order that can be resting, so
+    /// that a halt may not be lifted until the next trading day.
+    [[nodiscard]] virtual bool command_record_nearly_full() const = 0;
     /// Sends the operator on @p connection an OperatorHaltAnswer.
     virtual void answer_operator(const pubsub_itc_fw::ConnectionID& connection, pubsub_itc_fw_app::OperatorHaltOutcome outcome, int64_t technical_event_seq_no,
                                  const std::string& explanation) = 0;
@@ -116,6 +119,18 @@ class HaltAndVoidRequests {
      * that halts trading. They are held like the orders before them, and sent to the engine that next leads, in order.
      */
     void recovery_halt();
+
+    /**
+     * @brief Halts trading because the record of command identifiers has room left only for a cancel of every order that
+     *        can be resting (docs/availability/the_record_of_commands_never_stops_trading.md, section 6).
+     *
+     * Writes a TechnicalEvent that halts trading, reason CommandRecordNearlyFull, cancelling nothing, unless trading is
+     * halted already; either way an operator's request to lift the halt is refused for the rest of the day, because
+     * command_record_nearly_full() stays true. Only the leader writes it, and only once the trading day has started.
+     *
+     * @return The TechnicalEvent's position, or zero when none was written.
+     */
+    int64_t command_record_halt();
 
   private:
     void answer(const pubsub_itc_fw::ConnectionID& connection, std::string_view operator_name, pubsub_itc_fw_app::OperatorHaltOutcome outcome,

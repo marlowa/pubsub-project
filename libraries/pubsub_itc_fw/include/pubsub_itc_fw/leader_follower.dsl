@@ -884,6 +884,7 @@ enum TechnicalEventReason : i8 {
     Scheduled = 6              # the time in the day's schedule for this phase came, and its conditions held
     EveryCopyComplete = 7      # the follower sequencer and every publisher hold every record up to the end-of-day begin
     CopiesNotCompleteInTime = 8  # the end-of-day end was written when the limit of time ran out, with a copy of the WAL still incomplete
+    CommandRecordNearlyFull = 9  # the record of command identifiers has room left only for a cancel of every order that can be resting; the halt cannot be lifted that day
 }
 
 # ------------------------------------------------------------
@@ -1039,6 +1040,7 @@ enum OperatorHaltOutcome : i8 {
     ReportsOutstanding = 7   # the WAL does not yet hold a report of every order and cancel written before the halt
     NotWritten = 8           # the TechnicalEvent could not be encoded, so nothing was written and trading is as it was
     TradingDayNotStarted = 9 # no start of day is in the WAL, so there is no trading to halt or lift a halt of
+    CommandRecordNearlyFull = 10 # the record of command identifiers is nearly full, so the halt cannot be lifted until the next trading day
 }
 
 # ------------------------------------------------------------

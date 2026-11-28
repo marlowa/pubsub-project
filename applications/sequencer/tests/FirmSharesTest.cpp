@@ -256,4 +256,15 @@ TEST_F(FirmSharesTest, AFirmTheSharesDoNotNameHasNoShareToChange) {
     EXPECT_FALSE(shares.change_share("NOBODY", 5));
 }
 
+TEST_F(FirmSharesTest, TheLargestFirmsAreNamedMostFirst) {
+    FirmShares shares(100, logger_);
+    ASSERT_TRUE(std::get<0>(shares.load(file_holding(two_firms))));
+    for (int order = 0; order < 3; ++order) {
+        static_cast<void>(shares.note_new_order("CAM001"));
+    }
+    static_cast<void>(shares.note_new_order("STRANGER"));
+    EXPECT_EQ(shares.largest_firms(2), "CAM 3, STRANGER 1");
+    EXPECT_EQ(shares.largest_firms(10).substr(0, 9), "CAM 3, ST");
+}
+
 } // namespaces

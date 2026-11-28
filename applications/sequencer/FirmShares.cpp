@@ -3,6 +3,7 @@
 
 #include "FirmShares.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -117,6 +118,23 @@ bool FirmShares::change_share(std::string_view firm_id, int64_t share) {
         }
     }
     return false;
+}
+
+std::string FirmShares::largest_firms(size_t count) const {
+    std::vector<size_t> order(firms_.size());
+    for (size_t index = 0; index < order.size(); ++index) {
+        order[index] = index;
+    }
+    const size_t shown = std::min(count, order.size());
+    std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(shown), order.end(), [this](size_t left, size_t right) {
+        return firms_[left].placed > firms_[right].placed || (firms_[left].placed == firms_[right].placed && firms_[left].firm_id < firms_[right].firm_id);
+    });
+    std::string text;
+    for (size_t position = 0; position < shown; ++position) {
+        const Firm& firm = firms_[order[position]];
+        text += fmt::format("{}{} {}", position == 0 ? "" : ", ", firm.firm_id, firm.placed);
+    }
+    return text;
 }
 
 bool FirmShares::at_share(std::string_view comp_id) const {

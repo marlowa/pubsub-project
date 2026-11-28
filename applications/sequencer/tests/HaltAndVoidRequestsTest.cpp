@@ -91,6 +91,9 @@ struct RecordingLinks : public HaltAndVoidRequestsLinksInterface {
     void decline_void(const pubsub_itc_fw::ConnectionID&, int64_t, pubsub_itc_fw_app::VoidDeclinedReason reason) override {
         declined.push_back(reason);
     }
+    [[nodiscard]] bool command_record_nearly_full() const override {
+        return record_nearly_full;
+    }
     void answer_operator(const pubsub_itc_fw::ConnectionID&, pubsub_itc_fw_app::OperatorHaltOutcome outcome, int64_t seq_no, const std::string&) override {
         answers.push_back(outcome);
         answer_seq_nos.push_back(seq_no);
@@ -109,6 +112,7 @@ struct RecordingLinks : public HaltAndVoidRequestsLinksInterface {
     }();
     int64_t answered_through{0};
     bool technical_event_cannot_be_encoded{false};
+    bool record_nearly_full{false};
     int64_t released{0};
     int64_t next{11};
     int64_t voided{0};
@@ -301,6 +305,34 @@ TEST_F(HaltAndVoidRequestsTest, AHaltCarriesThePhaseAndTheTradingDayTheVenueIsIn
     ASSERT_EQ(links_.written.size(), 1U);
     EXPECT_EQ(links_.written_phases, (std::vector<pubsub_itc_fw_app::TradingPhase>{pubsub_itc_fw_app::TradingPhase::StartOfDay}));
     EXPECT_EQ(links_.written_days, (std::vector<int32_t>{20'261'116}));
+}
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 6: the record of command identifiers nearly
+// full halts trading, cancelling nothing, and no halt can then be lifted that day.
+TEST_F(HaltAndVoidRequestsTest, ARecordNearlyFullHaltsTradingAndTheHaltCannotBeLifted) {
+    links_.record_nearly_full = true;
+    const int64_t seq_no = requests_->command_record_halt();
+    EXPECT_EQ(seq_no, 11);
+    EXPECT_EQ(links_.written, (std::vector<std::string>{"TechnicalEvent halts CommandRecordNearlyFull"}));
+    operator_asks(false);
+    EXPECT_EQ(links_.written.size(), 1U) << "the halt must not be lifted while the record is nearly full";
+    EXPECT_EQ(links_.answers, (std::vector<Outcome>{Outcome::CommandRecordNearlyFull}));
+}
+
+TEST_F(HaltAndVoidRequestsTest, AnOperatorsHaltCannotBeLiftedOnceTheRecordIsNearlyFull) {
+    operator_asks(true);
+    links_.record_nearly_full = true;
+    EXPECT_EQ(requests_->command_record_halt(), 0) << "trading is halted already, so nothing more is written";
+    operator_asks(false);
+    EXPECT_EQ(links_.written.size(), 1U);
+    EXPECT_EQ(links_.answers, (std::vector<Outcome>{Outcome::Halted, Outcome::CommandRecordNearlyFull}));
+}
+
+TEST_F(HaltAndVoidRequestsTest, AFollowerWritesNoHaltForARecordNearlyFull) {
+    links_.is_leading = false;
+    links_.record_nearly_full = true;
+    EXPECT_EQ(requests_->command_record_halt(), 0);
+    EXPECT_TRUE(links_.written.empty());
 }
 
 } // namespaces

@@ -409,3 +409,31 @@ message FirmShareRefused (id=242, version=1)
     string comp_id # the member's comp id
     string cl_ord_id # the refused order's ClOrdID
 end
+
+# ------------------------------------------------------------
+#  243 -- CommandRecordReported
+#  The leading sequencer wrote a record that took its record of
+#  command identifiers to three quarters or nine tenths of its
+#  entries (docs/availability/the_record_of_commands_never_stops_trading.md,
+#  section 6).
+# ------------------------------------------------------------
+message CommandRecordReported (id=243, version=1)
+    i64 entries # the entries the record holds
+    i64 capacity # the most it can hold
+    i32 percent # 75 or 90
+    string largest_firms # the firms that have placed the most new orders today, with how many each, most first
+end
+
+# ------------------------------------------------------------
+#  244 -- CommandRecordHaltWritten
+#  The room left in the record of command identifiers fell to the
+#  matching engine's open-order capacity, and the leading sequencer
+#  wrote a TechnicalEvent halting trading with the reason
+#  CommandRecordNearlyFull. The halt cannot be lifted that day.
+# ------------------------------------------------------------
+message CommandRecordHaltWritten (id=244, version=1)
+    i64 seq_no # the TechnicalEvent's position
+    i64 entries # the entries the record holds
+    i64 capacity # the most it can hold
+    i64 open_orders_capacity # the most orders that can be resting at once, each of which still has room for its cancel
+end

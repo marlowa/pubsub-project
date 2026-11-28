@@ -85,6 +85,12 @@ class FirmShares {
      */
     bool change_share(std::string_view firm_id, int64_t share);
 
+    /**
+     * @brief The @p count firms that have placed the most new orders today, most first, each with how many, for a warning
+     *        that the record of command identifiers is filling: such as "CAM 1200, TEST 900".
+     */
+    [[nodiscard]] std::string largest_firms(size_t count) const;
+
     /// Whether the firm of @p comp_id has placed its share today, so that its further new orders are refused.
     [[nodiscard]] bool at_share(std::string_view comp_id) const;
 

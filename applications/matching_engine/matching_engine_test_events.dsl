@@ -112,6 +112,7 @@ enum HaltReason : i8 {
     CannotAccountForBook = 3   # its region could not be used and the WAL does not reach the first command; a TechnicalEvent halted, cancelling nothing
     RecoveryTooLong = 4        # no engine could be trading within the longest recovery the venue does by itself; a CancelBook cancelled the book and a TechnicalEvent halted
     DeclaredByOperator = 5     # a person halted trading; a TechnicalEvent halted, cancelling nothing
+    CommandRecordNearlyFull = 6  # the sequencer's record of command identifiers is nearly full; a TechnicalEvent halted, cancelling nothing
 }
 
 # ------------------------------------------------------------
