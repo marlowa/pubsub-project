@@ -2088,12 +2088,14 @@ whose record was full too, took the lead at epoch 2 at 12:11:30, began the same 
 seconds or so, at epochs 10, 14, 18, 22 and on, each new leader beginning the search again. From 12:13 Prometheus counted no answered
 orders at all. Every process stayed up. The logs are kept in `tmp/step14/run-logs`.
 
-**What is wanted.** A full record must not stop the venue. A remedy is for Andrew to choose. The one recommended:
-when the record is full, a command not marked as sent again is sequenced without the search, so that the only check
-lost is the one that catches a member reusing an identifier from earlier in the day; a command marked as sent again
-is still searched for, and that search stops at the time its gateway first received it, so it is short. The record
-filling is logged at Critical, once, so that it is enlarged before the next day. A scenario then fills a small record
-on purpose and shows the venue goes on trading, and fails with the search put back.
+**What is wanted, decided 28 November 2026.** The design is
+[the_record_of_commands_never_stops_trading.md](availability/the_record_of_commands_never_stops_trading.md), proposed
+for Andrew's agreement. Decided by Andrew: the venue does not shut down when the record is full, but stops taking new
+orders and goes on through its phases to the end of day; the record holds each new order and its first cancel, so it
+is sized by new orders and cancels cannot fill it; a new order using an earlier cancel's identifier is caught; trading
+halts when the room left equals the matching engine's open-order capacity, and that halt is not lifted until the next
+trading day; and there is no daily limit for each member, only the per-second limits, as at the London Stock Exchange
+and CME, with warnings at 75% and 90% naming the comp ids using the most of the record.
 
 ### BUG-0295: A WAL reader's file descriptor was found closed between opening a segment and mapping it, which points to a descriptor closed twice somewhere in the process {#bug_0295}
 

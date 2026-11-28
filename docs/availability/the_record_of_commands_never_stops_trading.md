@@ -1,0 +1,198 @@
+# The record of commands never stops trading {#the_record_of_commands_never_stops_trading}
+
+**Status: proposed for Andrew's agreement, 28 November 2026.** The design for
+[BUG-0293](../bug_list.md#bug_0293). Decisions 1 to 5 in section 8 were made by Andrew on 28 November 2026; the
+questions in section 9 are still open. Nothing here is built.
+
+## 1. What happens now
+
+Before the leading sequencer gives a command its number, it makes sure the same command is not already in the WAL, so
+that nothing is ever sequenced twice ([one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md)).
+It does that quickly with the record of command identifiers, `LoggedCommandIdentifiers`: a table in memory holding,
+for every command written that day, a number made from the command's identity (its comp id and `ClOrdID`) and where in
+the WAL the command is. A number not in the table proves the command is not in the WAL, so nothing needs to be read.
+
+Every new order and every cancel takes an entry. The table has a fixed size, `[commands] identifiers_reserved`, and is
+reserved and locked into memory when the sequencer starts. Once it is full, a number not in it proves nothing, because
+the command may have been written after the table filled. `ReplicatedWal::find_command` then searches the WAL itself,
+backwards from its end, for every new command, on the thread that sequences orders.
+
+In the trading-day run of 28 November 2026 that search held each leading sequencer's thread for about 44 seconds, its
+lease ran out, the lead passed between the two sequencers every few seconds, and the venue answered no order for the
+rest of the run. The table held 20 million commands; the run sends about 24.5 million.
+
+## 2. What this design changes, in brief
+
+1. **The table is sized by new orders, not by commands.** It holds an entry for each new order and one for that
+   order's first cancel. A further cancel for an order that already has one is refused at once and never sequenced. A
+   cancel for an order the venue does not know is sequenced without an entry. So no number of cancels can fill the
+   table, and its size is the number of new orders the venue takes in a day.
+2. **An operator is warned well before the table is full**, at 75% and again at 90%, with the comp ids using the most
+   of it named.
+3. **Before the table is full, the venue halts trading by itself**, at the point where the room left would just hold
+   one cancel for every order that can be resting at once. New orders are refused; cancels, phase changes and the end of
+   day go on. That halt cannot be lifted until the next trading day.
+4. **The search of the whole WAL for a full table is removed.** The halt keeps the table from filling. If it fills
+   anyway, the command is refused, never searched for.
+
+## 3. What the table holds
+
+### 3.1 New orders
+
+Each new order takes one entry, keyed by the number made from its comp id and `ClOrdID`, holding where in the WAL the
+order is, as every entry does now. A new order whose number is already in the table is checked by reading the one WAL
+record at that position, as now: if it is the same order sent again by its gateway, it is answered with what became of
+the original; if it is a member using an identifier again, it is refused.
+
+That includes a new order using the identifier of an earlier **cancel** from the same member, because the cancel has an
+entry of its own (section 3.2). FIX requires every request's `ClOrdID` to be unique for the day, and a new order
+sharing a cancel's identifier would leave two different messages under one identifier in that member's reports.
+
+### 3.2 Cancels
+
+A cancel names the order it cancels, by `OrigClOrdID`. The sequencer looks that order up in the table:
+
+- **The order has an entry, and no cancel yet.** The cancel takes an entry of its own, keyed by the number made from
+  its own comp id and `ClOrdID`, and the order's entry is marked as having a cancel. So a cancel sent again by its
+  gateway after a change of leader is found by its own number and answered with what became of the original, as now.
+- **The order already has a cancel.** An order can be cancelled only once, so a second cancel cannot do anything. It
+  is refused at once and never sequenced or written to the WAL. The member is sent an order cancel reject with
+  `CxlRejReason` 3, "Order already in Pending Cancel or Pending Replace status", the FIX standard's reason for exactly
+  this, and the text "a cancel for this order was already received".
+- **The order has no entry.** The venue holds no such order today. The cancel is sequenced as now, without an entry,
+  and the matching engine rejects it as naming an unknown order. Repeating it changes nothing.
+
+A second cancel that is the **first cancel sent again** after a change of leader carries the same `ClOrdID` as the
+first, so it is found by its own number in the first case above and never reaches the second.
+
+### 3.3 What the venue writes for itself
+
+Commands the venue makes itself, such as the cancel of a member's resting orders when its grace period runs out and the
+technical events of the trading phases, do not carry a member's comp id and `ClOrdID`, are not checked, and take no
+entry, as now.
+
+## 4. The size, and what it costs
+
+The setting becomes the most new orders the venue takes in a day, each cancelled once. The table holds twice that many
+entries, one for each order and one for its cancel. Each entry is 24 bytes; the table is a power of two of entries,
+never more than 90% full, and is locked into memory in each of the two sequencers.
+
+| Most new orders in a day | Entries | Memory in each sequencer |
+|---|---|---|
+| 30 million, development | 60 million | 1.5 GiB |
+| 100 million | 200 million | 6 GiB |
+| 200 million, a MiFID test | 400 million | 12 GiB |
+| 400 million, a MiFID test doubled | 800 million | 24 GiB |
+
+The environments that stand for production set 200 million today, as a number of commands; under this design that
+figure becomes a number of new orders, and their table doubles from 6 GiB to 12 GiB. Each process's limit on locked
+memory must cover it ([locked_memory_requirement.md](../operations/locked_memory_requirement.md)); the sequencer
+already checks that before it is ready and refuses to start if it does not.
+
+**This setting is the venue's daily capacity for new orders.** Its comment in each environment file, and the
+operations documents, say so before anything else about it.
+
+## 5. Warnings
+
+The leading sequencer counts the entries in the table, which it already knows, and a gauge,
+`sequencer_command_record_entries`, shows the count against the table's size.
+
+- **At 75% of the table's entries**, one line at Warning.
+- **At 90%**, one line at Critical, which reaches syslog.
+
+Each line says how full the table is, how many new orders are left before trading halts, and the five comp ids with
+the most entries and how many each has, so that an operator can see whether one member is responsible and act on it.
+The sequencer keeps a count for each comp id, a few thousand counts at most. A test event is sent beside each line.
+
+The venue limits each comp id's new orders and cancels per second, as the London Stock Exchange and CME do, and has no
+limit on a member's orders over a day; neither of those exchanges publishes one. One comp id at its limit cannot fill a
+table sized for a MiFID day within the day: at 1,000 new orders a second it places about 30 million in eight and a
+half hours.
+
+## 6. The halt
+
+When the entries left in the table fall to the matching engine's open-order capacity, the most orders that can be
+resting at once, the leading sequencer writes a `TechnicalEvent` halting trading, with a new reason,
+`CommandRecordNearlyFull`, and logs it at Critical. At that point every order that can still be resting has room for
+its one cancel.
+
+Everything else is what a halt already does ([trading_phases.md](../venue/trading_phases.md)):
+
+- The gateways refuse new orders, telling the member the venue is halted, with `OrdRejReason` Exchange closed.
+- Cancels are passed on and carried out.
+- Phase changes, the close and the end of day go on as usual.
+
+**The halt cannot be lifted until the next trading day.** A request to lift it is refused, as a lift is now refused
+when no matching engine leads (`TradingHaltState::may_lift`), with the reason that the record of commands is nearly
+full and lifting the halt would fill it. Every trading day starts with an empty table.
+
+A sequencer that starts during the day rebuilds the table from the WAL, as now, and reads the halt from the WAL, as it
+reads any halt. The refusal to lift it depends only on how full the table is, so it holds after a restart or a change
+of leader too.
+
+The open-order capacity is the matching engine's `order_book_region_capacity`, set in each environment file; the
+sequencer is given the same figure when it is deployed.
+
+## 7. If the table fills anyway
+
+The halt is written before the table can fill, and after it only cancels of known orders take entries, at most one
+each. If it fills all the same, through a fault or a figure set wrongly, the sequencer never searches the whole WAL.
+A command whose number is not in a full table is refused, with the reason that the record of commands is full, logged
+once at Critical. The search of the WAL for commands a full table cannot settle is removed from
+`ReplicatedWal::find_command`. The search stays for the two cases it is needed for besides: while the table is still
+being built, in the second or so after the sequencer starts, and when the record at an entry's position is not the
+command looked for.
+
+## 8. Decisions made, 28 November 2026
+
+1. **The venue does not shut down when the table is full; it stops taking new orders and the trading day continues
+   with its ordinary phase changes to the end of day.** (Andrew, in place of a shutdown.)
+2. **The table holds new orders, and each order's first cancel**, so that it is sized by orders and cancels cannot be
+   used to fill it.
+3. **A new order using the identifier of an earlier cancel is caught**, which is why each first cancel has an entry of
+   its own; a further cancel for the same order is refused without being sequenced. The cost is about twice the memory
+   of a table holding new orders alone.
+4. **Trading halts when the room left equals the matching engine's open-order capacity, and that halt cannot be lifted
+   until the next trading day.**
+5. **No daily limit for each member or firm.** The per-second limits for each comp id stay, as the London Stock
+   Exchange and CME have, and the warnings name the comp ids using the most of the table.
+
+## 9. Open questions, for Andrew
+
+1. **The setting's name.** `identifiers_reserved` counts commands. Proposed: `[commands] most_new_orders_in_a_day`,
+   with the comment in every environment file saying that it is the venue's daily capacity for new orders. Yes or no.
+2. **The two warning points**, 75% and 90%: fixed in the code, or set in each environment file. Proposed: fixed, since
+   nothing yet calls for them to differ. Yes or no.
+
+## 10. How it is shown to work
+
+Each scenario runs with the table set small in its own configuration, so that it fills in seconds.
+
+- **The halt.** New orders are sent until the warnings at 75% and 90% and the halt are written; the test events show
+  each, and the Quill log is not read. After the halt, a new order is refused with Exchange closed, a cancel of a
+  resting order is carried out, a request to lift the halt is refused, and the end of day is written. With the halt
+  taken out, the same scenario must fail.
+- **A second cancel.** A member sends two cancels, with different `ClOrdID`s, for one order. The second is refused with
+  `CxlRejReason` 3 and is not in the WAL. With the check taken out, it must fail.
+- **A cancel's identifier used again.** A member cancels an order and then sends a new order using the cancel's
+  `ClOrdID`. It is refused as an identifier already used. With cancels given no entry of their own, it must fail.
+- **Cancels cannot fill it.** A member sends many cancels for orders that do not exist; the count of entries does not
+  change.
+- **A full table refuses, never searches.** A unit test fills a table with the halt switched off and checks that a
+  further command is refused at once, with no read of the WAL.
+- The scenarios that check commands sent again and identifiers used again pass unchanged: 67, 71, 74 and 99 (a command
+  sent again is sequenced once, and answered from the WAL), 96 and 97 (an identifier used again), and 22, 23 and 40
+  (resends).
+
+The trading-day latency run of `profiles/trading_day_latency.toml` then runs to its end, which it does not today.
+
+## 11. The order of building
+
+1. The table keyed as in section 3: an entry for each new order and each first cancel, and the order's entry marked
+   when it has a cancel; a second cancel refused at the sequencer, with the gateways' rejections for it. Unit tests.
+2. The search for a full table removed, and a full table refusing (section 7).
+3. The count for each comp id, the gauge, the two warnings and their test events (section 5).
+4. The halt, its new reason, and the refusal to lift it (section 6); the open-order capacity given to the sequencer.
+5. The setting renamed and its comments rewritten in every environment file; `perf_run.py`'s check of a profile
+   against it changed to count new orders.
+6. The scenarios of section 10, then both full suites and the trading-day latency run.
