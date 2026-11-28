@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 45 open entries, and each is judged below. The figures:
+There are 44 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 45 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 1: BUG-0229 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 13 |
-| Investigation | 13 |
+| Investigation | 12 |
 | Test or tool | 7 |
 | Defect that breaks no principle | 1: BUG-0259 |
 
@@ -163,7 +163,7 @@ with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
 
-Seven entries.
+Six entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -173,7 +173,6 @@ Seven entries.
 | [BUG-0184](bug_list.md#bug_0184): a paused connection sometimes went on delivering | **Investigation**, a **Breach** if the fault is in the reactor | The test fails about one run in four of the coverage build, as the entry records | Find whether pausing fails or the test's timing does, under load |
 | [BUG-0104](bug_list.md#bug_0104): a connection whose reads were paused can stay stalled after they resume | **Investigation** | The kernel's rule for this case is not established | As the entry describes; best done with BUG-0184 |
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
-| [BUG-0295](bug_list.md#bug_0295): a WAL reader's file descriptor was found closed between opening a segment and mapping it | **Investigation** | Seen once, in `TopicPubSubTest`; the descriptor stopped being open within microseconds on a thread that does not close it, which only another thread closing the same number can do | The descriptor closed twice found, by tracing opens and closes over many runs of the test |
 
 **Recommended order in this area.** BUG-0128 first, the remaining lock on a path an order can take,
 needing a design agreed before code. BUG-0119 with the shutdown sequence.

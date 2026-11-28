@@ -202,7 +202,10 @@ class Reactor : public ThreadLookupInterface {
     void register_handler(std::unique_ptr<EventHandler> handler);
 
     /**
-     * @brief Deregisters an event handler by its file descriptor.
+     * @brief Deregisters an event handler by its file descriptor, and destroys it.
+     *
+     * The handler owns the descriptor and closes it when it is destroyed; this does not close it again.
+     *
      * @param[in] fd The file descriptor of the handler to deregister.
      */
     void deregister_handler(int fd);

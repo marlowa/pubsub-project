@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 295 |
-| Open | 45 (22 defects, 23 tasks) |
-| Closed | 250 |
+| Open | 44 (21 defects, 23 tasks) |
+| Closed | 251 |
 | Next id | BUG-0296 |
 
 ## Open bugs by severity
 
-2 high, 28 medium, 15 low.
+2 high, 27 medium, 15 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,7 +42,6 @@
 | [BUG-0281](#bug_0281) | medium | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
-| [BUG-0295](#bug_0295) | medium | defect | A WAL reader's file descriptor was found closed between opening a segment and mapping it, which points to a descriptor closed twice somewhere in the process |
 | [BUG-0014](#bug_0014) | low | defect | Python style warnings across the top-level scripts, and a lint gate that ignores them |
 | [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
@@ -2098,37 +2097,6 @@ trading day, as a last defence only; and each firm has a share of the record, it
 database with the firm, so that a firm reaching it has its new orders refused while every other firm trades on, and the
 shares are checked to fit the record when the sequencer starts, so that no member or group of members can bring about
 a halt.
-
-### BUG-0295: A WAL reader's file descriptor was found closed between opening a segment and mapping it, which points to a descriptor closed twice somewhere in the process {#bug_0295}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-11-28 |
-| Recorded | 2026-11-28 |
-| How | `devsetup.sh` failing at the integration test `TopicPubSubTest.ASubscriberWaitingOnAFollowerIsServedWhenItBecomesTheLeader`, once in five runs that day |
-| Impact | Seen once, in a test, where a publisher thread ended and the test failed. If the cause is a descriptor closed twice, the second close can close whatever file or socket was given that number in between, belonging to any thread of the process: a WAL segment, a member's connection or a connection between components |
-| Description | When a program opens a file, Linux gives it a small number, the file descriptor, and reuses a number as soon as it is closed. A thread reading the WAL opened a segment and, a few microseconds later, found its number no longer open. Only another thread closing that same number can do that, which happens when some code closes a descriptor it has already closed |
-
-**What was seen, 28 November 2026.** In the integration test, the publisher's thread ended with the exception
-`WalCursor: mmap(.../build/test_scratch/topic_pubsub_test_QJJFny/wal_000000.log): Bad file descriptor`, and the
-test then failed waiting for the subscriber to receive 3 records (`TopicPubSubIntegrationTest.cpp:906`). The same test
-passed in the four other runs of `devsetup.sh` that day, and in the next. The log is
-`tmp/step15/devsetup_new3.log`.
-
-**What the code does.** `WalCursor::map_current_segment` opens the segment with `open`, reads its size with
-`fstat`, maps it with `mmap` and closes the descriptor. The message was built from `errno` after the `close`, so the
-error reported may have been the `close`'s, not the `mmap`'s; `WalReader` did the same in two places. All three now
-take `errno` before closing. Whichever call reported it, the descriptor stopped being open between this thread's
-`open` and its `close`, a few microseconds, and nothing on this thread closes it in between.
-
-**What is wanted.** The code that closes a descriptor twice found. The test runs a publisher, subscribers and
-connections in one process, each opening and closing segments and sockets, so the candidates are every place in the
-framework that closes a descriptor on one path and can close it again on another, such as a teardown run twice. A way
-to find it: run the test many times with each descriptor's opening and closing traced (`strace -f -e trace=open,openat,close,mmap`),
-and look, when it fails, for a close of the number before this thread's `mmap`.
-
-## Closed
 
 ### BUG-0006: ResendRequest under load {#bug_0006}
 

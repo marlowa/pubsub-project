@@ -1027,8 +1027,9 @@ void Reactor::deregister_handler(int fd) {
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
     handlers_owner_.check();
 #endif
+    // The handler owns its descriptor and closes it when it is destroyed, here. Closing it again after would close
+    // whatever file or socket another thread had been given the same number in between (docs/bug_list.md, BUG-0295).
     handlers_.erase(fd);
-    ::close(fd);
 }
 
 std::string Reactor::get_shutdown_reason() const {

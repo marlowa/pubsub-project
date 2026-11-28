@@ -1,6 +1,9 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -284,6 +287,62 @@ class CancelBeforeExpiryThread : public ApplicationThread {
 
     void on_itc_message(const EventMessage&) override {}
 };
+
+// Starts and cancels many timers, one after another, so that the reactor deletes many timer descriptors while another
+// thread of the process is opening and closing files.
+class ManyCancelledTimersThread : public ApplicationThread {
+  public:
+    static constexpr int timers = 20'000;
+
+    ManyCancelledTimersThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "ManyCancelledTimersThread", ThreadID{1}, make_queue_config(), make_allocator_config("ManyCancelPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<bool> done{false};
+
+  protected:
+    void on_app_ready_event() override {
+        for (int timer = 0; timer < timers; ++timer) {
+            cancel_timer(start_one_off_timer(long_interval));
+        }
+        // A last timer to fire, so that every cancel before it has been dealt with by the time it does.
+        start_one_off_timer(interval);
+    }
+
+    void on_timer_event(TimerID) override {
+        done.store(true, std::memory_order_release);
+    }
+
+    void on_itc_message(const EventMessage&) override {}
+};
+
+// docs/bug_list.md, BUG-0295: a cancelled timer's descriptor must be closed once only. Closed twice, the second close can
+// fall on a file another thread opened in between with the same number, and close it under that thread. The test's own
+// thread opens, checks and closes /dev/null over and over while the reactor deletes 20,000 timers, and counts each time it
+// found its own descriptor closed by someone else.
+TEST_F(TimerTest, ACancelledTimersDescriptorIsClosedOnceSoNoOtherThreadsFileIsClosed) {
+    auto t = ApplicationThread::create<ManyCancelledTimersThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    int closed_under_this_thread = 0;
+    int opened = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{60};
+    while (!t->done.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+        const int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+        ASSERT_GE(fd, 0);
+        ++opened;
+        if (::fcntl(fd, F_GETFD) == -1) {
+            ++closed_under_this_thread;
+            continue;
+        }
+        if (::close(fd) != 0) {
+            ++closed_under_this_thread;
+        }
+    }
+    ASSERT_TRUE(t->done.load(std::memory_order_acquire)) << "the timers were not all dealt with within a minute";
+    EXPECT_EQ(closed_under_this_thread, 0) << "of " << opened << " files this thread opened, " << closed_under_this_thread
+                                           << " were closed by another thread: a descriptor closed twice";
+}
 
 TEST_F(TimerTest, CancelledOneOffTimerNeverFires) {
     auto t = ApplicationThread::create<CancelBeforeExpiryThread>(logger_->logger, *reactor_);
