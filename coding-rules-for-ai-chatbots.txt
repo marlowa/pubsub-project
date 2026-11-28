@@ -128,6 +128,13 @@ Banned — divider lines as decoration: do not fence a file into sections with r
 
 Modern C++ Preferences
 
+The C++ is C++17. The top-level CMakeLists.txt sets CMAKE_CXX_STANDARD 17 with
+CMAKE_CXX_STANDARD_REQUIRED ON, and GCC is run with -Werror=c++20-compat, so a C++20 construct does
+not build. Do not use requires expressions or clauses, concepts, std::ranges, std::span, consteval,
+three-way comparison (<=>), designated initialisers, or any other feature newer than C++17. To ask
+whether a type has a member, pass the value in, use an overload, or use SFINAE. In place of std::span,
+use the library's SimpleSpan (pubsub_itc_fw/SimpleSpan.hpp).
+
 [[nodiscard]] for functions returning values that shouldn't be ignored
 nullptr not NULL or 0
 auto sparingly - use when type is obvious or very long
