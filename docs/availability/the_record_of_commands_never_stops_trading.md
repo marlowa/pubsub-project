@@ -1,8 +1,8 @@
 # The record of commands never stops trading {#the_record_of_commands_never_stops_trading}
 
 **Status: proposed for Andrew's agreement, 28 November 2026.** The design for
-[BUG-0293](../bug_list.md#bug_0293). The decisions in section 8 were made by Andrew on 28 November 2026. Nothing
-here is built.
+[BUG-0293](../bug_list.md#bug_0293). The decisions in section 8 were made by Andrew on 28 November 2026, and the
+two questions in section 9 are open. Nothing here is built.
 
 ## 1. What happens now
 
@@ -27,13 +27,17 @@ rest of the run. The table held 20 million commands; the run sends about 24.5 mi
    order's first cancel. A further cancel for an order that already has one is refused at once and never sequenced. A
    cancel for an order the venue does not know is sequenced without an entry. So no number of cancels can fill the
    table, and its size is the number of new orders the venue takes in a day.
-2. **An operator is warned well before the table is full**, at 75% and again at 90%, with the comp ids using the most
-   of it named.
-3. **Before the table is full, the venue halts trading by itself**, at the point where the room left would just hold
-   one cancel for every order that can be resting at once. New orders are refused; cancels, phase changes and the end of
-   day go on. That halt cannot be lifted until the next trading day.
-4. **The search of the whole WAL for a full table is removed.** The halt keeps the table from filling. If it fills
-   anyway, the command is refused, never searched for.
+2. **Each firm has a share of the table**: the most new orders it may place in a day. When a firm reaches its share,
+   that firm's new orders are refused, from every one of its comp ids, its cancels are still carried out, and an
+   operator is told. Every other firm trades on. The shares add up to no more than the table holds, and the sequencer
+   checks that when it starts, so **no member, and no group of members, can fill the table or bring about a halt.**
+3. **An operator is warned as each firm nears its share, and as the table as a whole fills**, at 75% and again at 90%.
+4. **The venue halts trading by itself only as a last defence** against a share set wrongly or a fault, at the point
+   where the room left would just hold one cancel for every order that can be resting at once. New orders are refused;
+   cancels, phase changes and the end of day go on. That halt cannot be lifted until the next trading day. With the
+   shares checked at start, members' orders cannot reach it.
+5. **The search of the whole WAL for a full table is removed.** If the table fills anyway, the command is refused,
+   never searched for.
 
 ## 3. What the table holds
 
@@ -92,26 +96,51 @@ already checks that before it is ready and refuses to start if it does not.
 **This setting is the venue's daily capacity for new orders.** Its comment in each environment file, and the
 operations documents, say so before anything else about it.
 
-## 5. Warnings
+## 5. Each firm's share
 
-The leading sequencer counts the entries in the table, which it already knows, and a gauge,
-`sequencer_command_record_entries`, shows the count against the table's size.
+A halt is what someone attacking the venue would want: it stops trading for everyone and is news. So no member may be
+able to bring it about, whether alone, through many comp ids, or with other members.
 
-- **At 75% of the table's entries**, one line at Warning.
-- **At 90%**, one line at Critical, which reaches syslog.
+**The share.** Each firm, the entity a member's comp ids belong to (`pubsub_firm`, to which every comp id belongs
+through `pubsub_comp_id.firm_id`), has a figure: the most new orders its comp ids together may place in one trading
+day. It is a new column of `pubsub_firm`, `most_new_orders_in_a_day`, with a default for every firm that has none of
+its own, and a larger figure set for a firm known to be busy. A firm's comp ids share it, so a firm gains nothing by
+using many comp ids.
 
-Each line says how full the table is, how many new orders are left before trading halts, and the five comp ids with
-the most entries and how many each has, so that an operator can see whether one member is responsible and act on it.
-The sequencer keeps a count for each comp id, a few thousand counts at most. A test event is sent beside each line.
+**When a firm reaches its share**, the leading sequencer refuses each further new order from any of that firm's comp
+ids, without sequencing it. The member is sent a rejection with `OrdRejReason` 3, "Order exceeds limit", and the text
+"the firm's limit on new orders for the day is reached". Its cancels are still checked, sequenced and carried out, so
+that it can take its orders off the book. The sequencer logs once, at Critical, which reaches syslog, that the firm has
+reached its share, and sends a test event. Every other firm trades on.
 
-The venue limits each comp id's new orders and cancels per second, as the London Stock Exchange and CME do, and has no
-limit on a member's orders over a day; neither of those exchanges publishes one. One comp id at its limit cannot fill a
-table sized for a MiFID day within the day: at 1,000 new orders a second it places about 30 million in eight and a
-half hours.
+**The shares fit the table.** The shares of all enabled firms, each at its own figure or the default, add up to no
+more than the table's new orders less the open-order capacity kept for cancels (section 6). The leading sequencer
+checks this when it starts and refuses to start, at Critical, naming the total and the table's size, if they do not
+fit. With that true, every firm can place every order of its share and cancel every one, and the table still has room:
+nothing members do can fill it.
 
-## 6. The halt
+**What the sequencer is given.** At start it reads, from the same export of the database the authentication service
+reads, each enabled comp id's firm and each enabled firm's share. A sequencer that starts during the day counts each
+firm's new orders as it rebuilds the table from the WAL, so a firm's count survives a restart or a change of leader.
 
-When the entries left in the table fall to the matching engine's open-order capacity, the most orders that can be
+**Warnings.**
+
+- **For each firm**, one line at Warning when it has placed 75% of its share, and one at Critical at 90%.
+- **For the table as a whole**, one line at Warning at 75% of its entries and one at Critical at 90%, each naming the
+  five firms with the most new orders and how many each has. With the shares fitting the table these should never
+  appear; if one does, a share or the table is set wrongly.
+
+A gauge, `sequencer_command_record_entries`, shows the table's entries against its size, and a test event is sent
+beside each line.
+
+**Beside the per-second limits.** Each comp id's new orders and cancels per second are limited as now, as the London
+Stock Exchange and CME limit theirs. Neither publishes a limit on a member's orders over a day; the firm's share is this
+venue's own, needed because of what the table guards against.
+
+## 6. The halt, as a last defence
+
+The shares keep members' orders from reaching this point (section 5). It is kept for a share or a table size set
+wrongly, or a fault. When the entries left in the table fall to the matching engine's open-order capacity, the most orders that can be
 resting at once, the leading sequencer writes a `TechnicalEvent` halting trading, with a new reason,
 `CommandRecordNearlyFull`, and logs it at Critical. At that point every order that can still be resting has room for
 its one cancel.
@@ -154,17 +183,36 @@ command looked for.
    of a table holding new orders alone.
 4. **Trading halts when the room left equals the matching engine's open-order capacity, and that halt cannot be lifted
    until the next trading day.**
-5. **No daily limit for each member or firm.** The per-second limits for each comp id stay, as the London Stock
-   Exchange and CME have, and the warnings name the comp ids using the most of the table.
+5. **Each firm has a share of the table, its most new orders in a day**, held in the database with the firm; a firm
+   that reaches it has its new orders refused and its cancels carried out, and the shares must fit the table, checked
+   when the sequencer starts. A share for each comp id would let a firm with many comp ids fill the table, and a halt is
+   exactly what someone attacking the venue would want. (Andrew; no other exchange is known to publish such a limit.)
+   The per-second limits for each comp id stay.
 6. **The setting is renamed `[commands] most_new_orders_in_a_day`**, and its comment in every environment file says
    first that it is the venue's daily capacity for new orders.
 7. **The two warning points, 75% and 90%, are fixed in the code**, since nothing yet calls for them to differ.
 
-## 9. How it is shown to work
+## 9. Open questions, for Andrew
+
+1. **The default share**, for a firm with no figure of its own: proposed as a setting in each environment file,
+   `[commands] default_firm_new_orders_in_a_day`. Yes or no.
+2. **Changing a firm's share during the day.** Proposed: a change made in the database takes effect at the next start
+   of day, not during the day, so that the shares are checked against the table once, at start, and a firm's limit does
+   not move while it trades. Raising a busy firm's share during the day would then need a sequencer restarted after the
+   change. Yes, or say what is wanted instead.
+
+## 10. How it is shown to work
 
 Each scenario runs with the table set small in its own configuration, so that it fills in seconds.
 
-- **The halt.** New orders are sent until the warnings at 75% and 90% and the halt are written; the test events show
+- **A firm's share.** Two firms, one with two comp ids, each given a small share. The firm with two comp ids sends from
+  both until the warnings at 75% and 90% and the refusal are written; after it, each of its comp ids has its new orders
+  refused with `OrdRejReason` 3 and its cancels carried out, while the other firm's new orders are accepted throughout.
+  With the share counted for each comp id instead of each firm, it must fail.
+- **Shares that do not fit.** The sequencer is started with shares adding up to more than the table and refuses to
+  start, with status 1.
+- **The halt.** With the shares switched off, new orders are sent until the warnings at 75% and 90% and the halt are
+  written; the test events show
   each, and the Quill log is not read. After the halt, a new order is refused with Exchange closed, a cancel of a
   resting order is carried out, a request to lift the halt is refused, and the end of day is written. With the halt
   taken out, the same scenario must fail.
@@ -182,12 +230,14 @@ Each scenario runs with the table set small in its own configuration, so that it
 
 The trading-day latency run of `profiles/trading_day_latency.toml` then runs to its end, which it does not today.
 
-## 10. The order of building
+## 11. The order of building
 
 1. The table keyed as in section 3: an entry for each new order and each first cancel, and the order's entry marked
    when it has a cancel; a second cancel refused at the sequencer, with the gateways' rejections for it. Unit tests.
 2. The search for a full table removed, and a full table refusing (section 7).
-3. The count for each comp id, the gauge, the two warnings and their test events (section 5).
+3. The firm's share: its column in the database, its export, the sequencer reading it at start and checking the
+   shares fit; the count for each firm, rebuilt from the WAL; the refusal, the gateways' rejections for it, the
+   warnings, the gauge and their test events (section 5).
 4. The halt, its new reason, and the refusal to lift it (section 6); the open-order capacity given to the sequencer.
 5. The setting renamed and its comments rewritten in every environment file; `perf_run.py`'s check of a profile
    against it changed to count new orders.

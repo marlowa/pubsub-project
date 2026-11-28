@@ -2094,8 +2094,10 @@ for Andrew's agreement. Decided by Andrew: the venue does not shut down when the
 orders and goes on through its phases to the end of day; the record holds each new order and its first cancel, so it
 is sized by new orders and cancels cannot fill it; a new order using an earlier cancel's identifier is caught; trading
 halts when the room left equals the matching engine's open-order capacity, and that halt is not lifted until the next
-trading day; and there is no daily limit for each member, only the per-second limits, as at the London Stock Exchange
-and CME, with warnings at 75% and 90% naming the comp ids using the most of the record.
+trading day, as a last defence only; and each firm has a share of the record, its most new orders in a day, held in the
+database with the firm, so that a firm reaching it has its new orders refused while every other firm trades on, and the
+shares are checked to fit the record when the sequencer starts, so that no member or group of members can bring about
+a halt.
 
 ### BUG-0295: A WAL reader's file descriptor was found closed between opening a segment and mapping it, which points to a descriptor closed twice somewhere in the process {#bug_0295}
 
