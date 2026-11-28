@@ -1035,6 +1035,7 @@ Any of them needs the soak and fairness tests the reactor's other foundational c
 | Recorded | 2026-08-28 |
 | How | Building step 3 of BUG-0038; the design asks for a gap-age metric and only the log line was built |
 | Impact | A member whose order flow has stopped is visible only to someone reading the gateway log at the time |
+| Description | When a member's messages arrive with a gap in their numbering, the gateway stops taking that member's orders until the gap is filled, for up to fifteen seconds, and then ends the session. Nothing but a log line records this, so no dashboard or alert shows an operator that a member's orders have stopped |
 
 When a member's numbering gaps, the venue stops processing its orders until the gap is filled --
 for up to fifteen seconds, and then the session ends. That is deliberate and correct, and it is
@@ -1064,6 +1065,7 @@ that is a larger change than the checking it would observe. See
 | Recorded | 2026-08-28 |
 | How | Raised from operational experience: members really do this, repeatedly |
 | Impact | A misconfigured member can open connections as fast as it likes, and each one costs the venue accept, session setup and teardown |
+| Description | A member whose software is set up for the wrong version of FIX is refused and disconnected, which is right, but in practice such a member reconnects at once and keeps doing so. The venue has no way to slow or stop it, and pays for every attempt |
 
 A member configured for **FIX 4.x against a FIX 5.0 / FIXT.1.1 venue** fails the preamble check and
 is disconnected, which is correct. What it then does in practice is **reconnect immediately, and
@@ -1199,6 +1201,7 @@ release it afterwards, and leave the other members' orders unaffected.
 | Recorded | 2026-08-31 |
 | How | Noticed during the first trading-day performance run, while trying to explain a latency tail that turned out to be in the sequencer |
 | Impact | The one component the evidence pointed at was the one with nothing to point at it |
+| Description | Some of the venue's components report no metrics of their own. The sequencer reports its metrics, but the arbiters, the witness and the authentication services register none, so nothing about how they are behaving can be seen on a dashboard |
 
 `pubsub_metrics.py --list` reports five components: the four gateways and the two matching
 engines. **The sequencer is not among them, and neither are the arbiters, the witness or the
@@ -1245,6 +1248,7 @@ the arbiters and witness are quieter and can wait until something needs explaini
 | Recorded | 2026-08-28 |
 | How | Raised from operational experience: short intense bursts degrade the requests that follow them |
 | Impact | Latency for orders arriving just after a burst is worse than any figure the venue reports, and nothing shows it |
+| Description | A microburst is a short spike of orders, far above the average rate and over in milliseconds. Orders that arrive just after one are served more slowly while the venue recovers, and none of the figures the venue reports shows that |
 
 A **microburst** is a short, intense arrival spike -- far above the average rate, over in
 milliseconds. Its cost is not paid by the burst itself but by **what arrives just afterwards**:
@@ -1273,6 +1277,7 @@ it. Reporting first is the safer order.
 | Recorded | 2026-08-08 (8cc0ced) |
 | How | Noted when the feature was written |
 | Impact | Unknown |
+| Description | A FIX member can ask the venue to send again the messages it missed, and the venue does so by reading them back from the WAL and resending them. That has never been tried while other members are trading heavily, so it is not known whether a large resend slows the venue for everyone else |
 
 Partly overtaken by the 0.3.0 work, which replaced the blanket `SequenceReset-GapFill` with real
 resends carrying `PossDupFlag`. The original concern — never exercised under load — still stands,
@@ -1287,6 +1292,7 @@ and the trading-day profile is a natural place to exercise it once it drives the
 | Recorded | 2026-08-09 (2174fb6) |
 | How | Adding the top-level scripts to the pylint gate after a release check found an undefined variable in `perf_run.py` |
 | Impact | Errors, unchecked subprocesses and unspecified text encodings fail the build; the remaining style warnings do not |
+| Description | The Python scripts are checked by pylint as part of the build, but only some kinds of warning fail the build. Many style warnings remain in the scripts and are ignored |
 
 The pylint gate ran `pylint dsl fix_dictionary` — two package directories — so every script in
 the repository root was checked by nothing. That is how `NameError: name 'prefix' is not
@@ -1321,6 +1327,7 @@ class of defect that stops a script dead, and nothing else.
 | Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
 | How | Reading the gateway HA design's own open-questions section against the bug list |
 | Impact | Failover to the backup gateway depends on member behaviour the venue has not specified |
+| Description | Each member session belongs to a primary gateway and a backup gateway. Nothing defined tells a member that its primary gateway is down and that it should connect to the backup instead |
 
 Sessions are pinned to a primary gateway and a backup. Nothing states how a member learns it
 should try the backup.
@@ -1344,6 +1351,7 @@ degraded path. The same class of problem -- the member's timeout budget deciding
 | Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
 | How | Reading the gateway HA design's own open-questions section against the bug list |
 | Impact | A binary member reconnecting after a gateway failure cannot recover the reports it missed |
+| Description | A FIX member that reconnects after a gateway failure can ask for the reports it missed and be sent them. A member using the binary protocol has no way to do that, because the protocol has no message for asking and no numbering to say what was missed |
 
 Session pinning was settled for both gateways at step 4: **both enforce it and both refuse the
 same way.** Steps 5 and 6 -- the resend half -- were built on the FIX session layer, which has
@@ -1377,6 +1385,7 @@ rather than a gain in test coverage.
 | Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
 | How | Reading the gateway HA design's own open-questions section against the bug list |
 | Impact | No second-site capability, and the shape of one is not decided |
+| Description | Real venues offer a third connection point at a second site, for disaster recovery, which works under different rules from the primary and backup gateways. The venue has no such thing, and how it should work has deliberately not been decided yet |
 
 Venues publish a third address at a second site. It runs under a **different regime** from the
 primary/backup pair: typically a start-of-day sequence reset, and no continuity of in-flight
@@ -1398,6 +1407,7 @@ this yet" and "nobody has thought about it" are different states, and only one o
 | Recorded | 2026-08-24 |
 | How | Originally by checking a claim in `wal_and_ha.md` against the code. The re-diagnosis came from asking what a restarted matching engine would recover from |
 | Impact | Was: the log kept about thirty seconds of history while reporting fifty million records, and a component asking for anything older got nothing. Now: the log grows for as long as the venue runs |
+| Description | The sequencer's WAL keeps every record of the trading day and nothing removes any of them during the day, so the WAL grows for as long as the venue runs. Reclaiming the older part during the day waits for the recovery service of BUG-0113, which will hold what members may still ask for |
 
 **What this entry said, and why it was wrong.** It said `truncate_below()` is the only path that
 deletes a segment and that nothing calls it. The first half was false: `delete_segments_before()`
@@ -1614,6 +1624,7 @@ work, which cannot be completed without this.
 | Recorded | 2026-08-30 |
 | How | Writing the functional specification in `docs/book`, which records against each requirement what verifies it |
 | Impact | 139 requirements are stated and 115 have no scenario. The suite reports success on a venue that does not meet them |
+| Description | The functional specification states the venue's requirements, and most of them are not checked by any test scenario. The test suite can therefore pass on a venue that does not meet them |
 
 `scripts/check_book_requirements.py` reads the record the specification emits as it is typeset and
 reports the count on every build, so the current figures are always one `make -C docs/book check`
