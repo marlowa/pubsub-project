@@ -2089,8 +2089,8 @@ seconds or so, at epochs 10, 14, 18, 22 and on, each new leader beginning the se
 orders at all. Every process stayed up. The logs are kept in `tmp/step14/run-logs`.
 
 **What is wanted, decided 28 November 2026.** The design is
-[the_record_of_commands_never_stops_trading.md](availability/the_record_of_commands_never_stops_trading.md), proposed
-for Andrew's agreement. Decided by Andrew: the venue does not shut down when the record is full, but stops taking new
+[the_record_of_commands_never_stops_trading.md](availability/the_record_of_commands_never_stops_trading.md), agreed
+by Andrew on 28 November 2026. Decided by Andrew: the venue does not shut down when the record is full, but stops taking new
 orders and goes on through its phases to the end of day; the record holds each new order and its first cancel, so it
 is sized by new orders and cancels cannot fill it; a new order using an earlier cancel's identifier is caught; trading
 halts when the room left equals the matching engine's open-order capacity, and that halt is not lifted until the next

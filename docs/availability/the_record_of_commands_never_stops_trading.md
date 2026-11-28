@@ -1,6 +1,6 @@
 # The record of commands never stops trading {#the_record_of_commands_never_stops_trading}
 
-**Status: proposed for Andrew's agreement, 28 November 2026.** The design for
+**Status: agreed by Andrew, 28 November 2026; being built.** The design for
 [BUG-0293](../bug_list.md#bug_0293). The decisions in section 8 were made by Andrew on 28 November 2026. Nothing
 here is built.
 
