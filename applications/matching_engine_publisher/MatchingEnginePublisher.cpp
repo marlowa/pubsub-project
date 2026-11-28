@@ -39,6 +39,7 @@ MatchingEnginePublisher::MatchingEnginePublisher(MatchingEnginePublisherConfigur
     reactor_configuration_.cpu_registry_lock_file = config_.cpu_registry_lock_file;
     reactor_configuration_.cpu_layout_file = config_.cpu_layout_file;
     reactor_configuration_.cpu_layout_component = config_.cpu_layout_component;
+    reactor_configuration_.thread_name = "mepReactor";
     reactor_configuration_.metrics_configuration = config_.metrics_configuration;
     reactor_configuration_.connect_retry_warning_interval_ = config_.connect_retry_warning_interval;
     reactor_configuration_.command_allocator_configuration_.pool_name = "MepCommandPool";

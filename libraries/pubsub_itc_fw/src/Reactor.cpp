@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <pthread.h>
 #include <sched.h>
 #include <utility>
 #include <vector>
@@ -229,6 +230,9 @@ void Reactor::register_inbound_tls_listener(NetworkEndpointConfiguration address
 }
 
 int Reactor::run() {
+    // Named here, on the thread that runs the reactor. That is usually the program's main thread, whose name Linux
+    // also shows as the process's name. Linux keeps at most 15 characters of a thread's name.
+    pthread_setname_np(pthread_self(), config_.thread_name.substr(0, 15).c_str());
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
     // The tables below were filled by the thread that built this reactor; from here on they belong
     // to the thread running it.

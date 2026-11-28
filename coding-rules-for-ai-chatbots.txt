@@ -86,6 +86,7 @@ Use English, not American English.
 Use English variable names but American API spellings.
 Abstract interface classes should end with the word "Interface", not start with "I" which is a cryptic one letter code for "Interface".
 Do not use shortened variable names to save on typing, e.g. msg instead of message. Certain abbreviations that are de facto standards are allowed such as ID for "indentifer" and IP for "InternetProtocol". Non-standard abbreviations done out of sheer laziness are not allowed.
+An abbreviation is allowed where something outside the code limits the length of a name, and then only as far as the limit forces it. The case that arises is a Linux thread name, which can hold at most 15 characters, so the sequencer's reactor thread is named "seqReactor". Make such a name as readable as the limit allows, and where the name is set, say what the limit is.
 
 Function parameters
 When passing fundamental types by value do not qulaify with const

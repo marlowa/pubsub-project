@@ -357,6 +357,23 @@ struct ReactorConfiguration {
     std::string cpu_layout_component;
 
     /**
+     * @brief The name the thread running this reactor is given when run() starts, as `top -H`, `ps -L` and
+     *        `scripts/cpu_affinity_report.py` show it.
+     *
+     * Each program sets its own, such as `seqReactor` for the sequencer, so that its reactor thread can be told from
+     * every other program's where the threads of several processes are listed together. A program that sets nothing
+     * gets `Reactor`.
+     *
+     * The reactor usually runs on the program's main thread, and Linux shows the main thread's name as the name of the
+     * whole process. So this is also the name `top`, `ps`, `pidof` and `pkill` show and match for the process; to find
+     * a process by the program it runs, match its command line with `pgrep -f` or `pkill -f`.
+     *
+     * Linux keeps at most 15 characters of a thread's name and run() cuts a longer one to that length, which is why the
+     * programs' names are abbreviated.
+     */
+    std::string thread_name{"Reactor"};
+
+    /**
      * @brief This process's Prometheus scrape endpoint.
      *
      * Held here because the Reactor owns the endpoint: it is the only object with a

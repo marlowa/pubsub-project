@@ -247,6 +247,25 @@ python3 scripts/devenv.py stop
 
 Components are stopped in reverse startup order. Stale PID files are cleaned up automatically.
 
+**Finding a component's process.** Each program names the thread that runs its reactor, and that
+thread is the program's main thread, whose name Linux shows as the name of the whole process. So
+`top`, `ps`, `pidof` and `pkill` show and match these names, not the program's:
+
+| Program | Name of the process and of its reactor thread |
+|---|---|
+| `arbiter` | `arbReactor` |
+| `authentication_service` | `authReactor` |
+| `binary_order_gateway` | `binGwReactor` |
+| `fix_order_gateway` | `fixGwReactor` |
+| `matching_engine` | `meReactor` |
+| `matching_engine_publisher` | `mepReactor` |
+| `sequencer` | `seqReactor` |
+| `witness` | `witnessReactor` |
+
+The names are abbreviated because Linux keeps at most 15 characters of a thread's name. To find a
+process by the program it runs, match its command line, which also tells the primary from the
+secondary: `pgrep -f sequencer_primary`, or `pkill -f` with the same argument.
+
 **Restarting a single component** (useful during development iteration):
 
 ```bash

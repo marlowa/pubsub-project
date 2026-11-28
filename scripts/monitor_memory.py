@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import os
 import time
 import sys
 import datetime
@@ -32,7 +33,7 @@ parser.add_argument(
     "--process",
     metavar="NAME",
     help=(
-        "monitor the largest process whose name contains NAME. Survives a restart of the "
+        "monitor the largest process whose name, or the name of the program it runs, contains NAME. Survives a restart of the "
         "process, unlike --pid, so it suits watching a component across a failover."
     ),
 )
@@ -184,6 +185,18 @@ ax_sys.xaxis.set_major_formatter(mticker.FuncFormatter(format_clock_tick))
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+def names_of(process):
+    """Return, in lower case, the process's own name and the name of the program it runs, joined by a space.
+
+    The two differ for this project's components: each one names the thread running its reactor, which is the
+    program's main thread, and Linux shows the main thread's name as the process's name. The sequencer therefore
+    appears as "seqReactor", while the program it runs is still "sequencer"; matching either finds it.
+    """
+    command_line = process.info.get('cmdline') or []
+    program = os.path.basename(command_line[0]) if command_line else ""
+    return f"{process.info['name'] or ''} {program}".lower()
+
+
 def get_target_process():
     """Return the process to sample, honouring --pid and --process when given.
 
@@ -194,10 +207,10 @@ def get_target_process():
     try:
         if args.pid is not None:
             return psutil.Process(args.pid)
-        candidates = [p for p in psutil.process_iter(['name', 'memory_info'])]
+        candidates = [p for p in psutil.process_iter(['name', 'cmdline', 'memory_info'])]
         if args.process:
             wanted = args.process.lower()
-            candidates = [p for p in candidates if wanted in (p.info['name'] or "").lower()]
+            candidates = [p for p in candidates if wanted in names_of(p)]
         procs = sorted(candidates, key=lambda x: x.info['memory_info'].rss, reverse=True)
         return procs[0] if procs else None
     except (psutil.NoSuchProcess, psutil.AccessDenied):
