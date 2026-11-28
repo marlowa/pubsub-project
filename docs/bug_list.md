@@ -2,19 +2,20 @@
 
 | | |
 |---|---|
-| Bugs recorded | 292 |
-| Open | 45 (22 defects, 23 tasks) |
-| Closed | 247 |
-| Next id | BUG-0293 |
+| Bugs recorded | 294 |
+| Open | 46 (23 defects, 23 tasks) |
+| Closed | 248 |
+| Next id | BUG-0295 |
 
 ## Open bugs by severity
 
-2 high, 28 medium, 15 low.
+3 high, 28 medium, 15 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
 | [BUG-0113](#bug_0113) | high | defect | A resend or a request for undelivered reports can read far back in the WAL on the thread that sequences orders |
+| [BUG-0293](#bug_0293) | high | defect | Once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading |
 | [BUG-0006](#bug_0006) | medium | defect | ResendRequest under load |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its primary gateway is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
@@ -27,7 +28,6 @@
 | [BUG-0119](#bug_0119) | medium | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
 | [BUG-0121](#bug_0121) | medium | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
 | [BUG-0128](#bug_0128) | medium | defect | Every timer start creates a new timer and every cancel destroys one, taking a lock and making system calls on the reactor thread |
-| [BUG-0131](#bug_0131) | medium | defect | The leading sequencer allocates from the heap for every order, and copies execution reports that wait for the follower |
 | [BUG-0134](#bug_0134) | medium | defect | A venue running without a standby says so once, and not at all when no follower is connected |
 | [BUG-0135](#bug_0135) | medium | defect | While the leader trades alone, a power failure on its machine can lose the last several seconds of the day's record |
 | [BUG-0136](#bug_0136) | medium | task | Whether any copy of the log outside the leader's machine could recover the commands lost with it is not known |
@@ -43,6 +43,7 @@
 | [BUG-0281](#bug_0281) | medium | task | What happens to members' orders when their gateways are down for longer than the grace period is not decided |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
+| [BUG-0294](#bug_0294) | medium | defect | The development environment's record of command identifiers holds fewer commands than its own trading-day latency profile sends |
 | [BUG-0014](#bug_0014) | low | defect | Python style warnings across the top-level scripts, and a lint gate that ignores them |
 | [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
@@ -651,84 +652,6 @@ removed. Point 3, the dashboard's alert, is not built.
 without a standby for some time, because that would turn a loss of resilience into a loss of service
 (V11). Whether to halt is for the operators, with this reporting in front of them.
 
-### BUG-0131: The leading sequencer allocates from the heap for every order, and copies execution reports that wait for the follower {#bug_0131}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-10-11 |
-| Recorded | 2026-10-11 |
-| How | Reviewing principles F5 (nothing on the order path allocates from the heap) and F6 (messages are not copied) in `docs/design_principles.md` |
-| Impact | Every order the leading sequencer handles allocates from the heap, whose cost varies and which takes locks of its own. Each execution report that has to wait for the follower is copied, with up to three more heap allocations |
-
-**Where.** Two containers in `SequencerThread` (`applications/sequencer/SequencerThread.hpp`):
-
-- **`seq_no_to_session_`**, a `std::unordered_map<int64_t, OriginSession>`, records which session
-  each order came from, keyed by the order's sequence number. It gains an entry for every order
-  sequenced, and loses it when the order ends, so it holds every open order, and resting orders can
-  last all day. Adding a new key to a `std::unordered_map` allocates a node from the heap, and when
-  the table grows it rehashes every entry in one operation, which is the stall the order book
-  suffered before it moved to `IncrementalRehashMap`.
-- **`pending_er_`**, a `std::multimap<int64_t, PendingEr>`, holds an execution report that arrives
-  before the follower has acknowledged the record it depends on. Each `PendingEr` holds a copy of the
-  report's bytes in a `std::vector<uint8_t>` and the ClOrdID in a `std::string`. With the map's own
-  node, that is up to three heap allocations for each waiting report, and a copy of the report.
-
-**What is wanted.** Agreed with Andrew, 11 October 2026:
-
-1. **`seq_no_to_session_` becomes an `IncrementalRehashMap`.** `OriginSession` is a fixed size (the
-   session identity holds its comp id in a `std::array`), so entries are stored in the table and
-   inserting allocates nothing. The map is sized at start-up from the expected number of open orders,
-   so that in a normal day it never grows; if it does grow, it moves entries a few at a time.
-2. **A waiting report keeps the slab chunk it arrived in** instead of copying its bytes into a
-   vector, and the chunk is released when the report is sent or discarded. A slab cannot be reclaimed
-   until every chunk in it has been freed, so a report that waits a long time holds its whole slab;
-   the design must set a limit on how long a report may wait, for example when no follower is keeping
-   up.
-3. **The ClOrdID is held in a fixed-length `std::array`**, as the session identity holds the comp id.
-4. **Each waiting report is then a fixed-size record** and is taken from an `ExpandablePoolAllocator`,
-   sized so that it does not run out in a normal day, because running out takes that allocator's
-   expansion mutex (BUG-0127).
-5. **The ordered structure that replaces the `std::multimap`** is to be designed when this bug is
-   worked on. Reports are released in order as the follower acknowledges records.
-
-The waiting reports' storage and its limits are to be written up and agreed before any code.
-
-**Principles.** F5 and F6 in `docs/design_principles.md`.
-
-**Designed 2026-11-09:** [sequencer_order_path_without_the_heap.md](venue/sequencer_order_path_without_the_heap.md). Both decisions agreed with Andrew on 9 November 2026: reading the engines' report connections pauses while the ring of waiting reports is full, and the session map is sized from each environment's figure for open orders, `order_book_region_capacity`.
-
-
-**Part built 2026-11-10: the session map** (section 4 of the design). `MemberSessions::origins_` is an
-`IncrementalRehashMap`, reserved at start-up for `[commands] open_orders_expected`, each environment's matching engine
-region capacity, so that it no longer allocates a node for each order or rehashes all at once. Reserving writes only the
-table's state bytes; the entries are faulted in as orders first use each page, about one fault for every 46 new orders,
-as in the engine's book. The map has since been removed altogether ([BUG-0274](#bug_0274)). The reports waiting for their
-record to be committed (section 3) are not yet changed, and the allocation-counting test of step 2 waits for
-[BUG-0087](#bug_0087)'s tool.
-
-**Part built 2026-11-10: the reports waiting for their record to be committed** (section 3 of the design). They wait in a
-ring of 32,768 places allocated once, each in the slab chunk it arrived in rather than a copy, with its ClOrdID in a
-fixed array, and each chunk is released once its report is sent. Each engine's connection for reports is limited to
-1,024 messages waiting, and the leader pauses reading those connections once the ring has no more than 1,024 places left
-for each. Three unit tests in `ReportForwardingTest`, each made to fail on purpose: a chunk never released, reports
-released by their own record rather than from the front, and a full ring that drops. The pause is not shown by any test
-or scenario. Left before this entry closes: the latency run compared with the last, and the allocation-counting test,
-which waited for [BUG-0087](#bug_0087)'s tool. The tool's first run, on 20 November 2026, found 291 heap calls on the
-leading sequencer's thread in 60 seconds, from the copied service name of [BUG-0270](#bug_0270), its lease requests and
-its logging, and none from the session map or the waiting reports.
-
-**The leading sequencer's memory grew during the day,** measured on 20 November 2026: from 7.0 GB to 11.0 GB at most
-over 83 minutes, while the follower stayed flat. All of it was the session map, which kept every order placed rather than
-only the open ones, and doubled when half full; the map is removed, and reports are routed by the session they carry
-([BUG-0274](#bug_0274)). The rest of its memory is held from the start, as the matching engine's is
-([the_sequencer_holds_its_memory_from_the_start.md](venue/the_sequencer_holds_its_memory_from_the_start.md)): its record
-of command identifiers is locked into memory as it is reserved, after the sequencer checks its limit on locked memory
-before it is ready and refuses to start at Critical, with status 1, if the limit is too low. Its size is set by each
-environment, 20 million identifiers in development and 200 million elsewhere. Shown by unit tests of the allocator, the
-record, the WAL and the reactor, each reading the kernel's count of locked memory (VmLck) where locking is the point,
-and by the development venue: both sequencers lock 768 MiB, and one started by hand with a limit of 100 MB refuses and
-exits with status 1.
 ### BUG-0128: Every timer start creates a new timer and every cancel destroys one, taking a lock and making system calls on the reactor thread {#bug_0128}
 
 | | |
@@ -2122,7 +2045,169 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 [latency_findings.md](operations/latency_findings.md) does for the order path; then, if it is the reactor's queue, the
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
+### BUG-0293: Once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading {#bug_0293}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-11-28 |
+| Recorded | 2026-11-28 |
+| How | The trading-day latency run made to close [BUG-0131](#bug_0131), on 28 November 2026 |
+| Impact | Total loss of service, with no warning beforehand: once the record holds as many commands as it was reserved for, no further order is answered, and the lead passes between the two sequencers every few seconds without end. A limit being reached stops the venue rather than degrading it, against principle F4 (nothing slow on the thread that sequences orders) and the rule that a loss of resilience is not a loss of service |
+
+**What happens.** The leading sequencer checks each command against the WAL so that it is never sequenced twice
+([one_check_against_sequencing_twice.md](availability/one_check_against_sequencing_twice.md)). The record of command
+identifiers, `LoggedCommandIdentifiers`, holds a number made from each command's identity and where in the WAL that
+command is. A number not in the record proves the command is not in the WAL, so nothing need be read. But once the
+record is full, a number not in it proves nothing, since the command may have been written after the record filled.
+`ReplicatedWal::find_command` then calls `search_for_command`, which reads the WAL backwards from its end comparing
+identities. For a command not marked as sent again, the search has no earlier point to stop at and may read the whole
+day's WAL. It does this for every new command from then on, on the thread that sequences orders.
+
+Section 3.2 of the design says the record is sized so that this does not happen on a normal day, and that the Error
+it logs asks for the size to be raised. It does not say what the venue does if it happens anyway, and what it does is
+stop trading.
+
+**What was seen, 28 November 2026.** The development record holds 20,000,000 commands ([BUG-0294](#bug_0294)). After
+82 minutes of the run's sustained phase, at 12:11:28, the leading sequencer, `sequencer_primary`, logged that commands
+which may already be in the WAL were arriving, and that it was searching the WAL for them. Its WAL then held about 40
+million records. The thread was held up for 44.8 seconds: at 12:12:12 it logged at Error that the record was full at
+20,000,000, and its lease ran out, the lease agent saying it had not ticked for 44,823 ms. The secondary sequencer,
+whose record was full too, took the lead at epoch 2 at 12:11:30, began the same search at once, and lost the lead at
+12:12:16 in the same way, its thread held up for 44.3 seconds. From then the lead passed between the two every three
+seconds or so, at epochs 10, 14, 18, 22 and on, each new leader beginning the search again. From 12:13 Prometheus counted no answered
+orders at all. Every process stayed up. The logs are kept in `tmp/step14/run-logs`.
+
+**What is wanted.** A full record must not stop the venue. A remedy is for Andrew to choose. The one recommended:
+when the record is full, a command not marked as sent again is sequenced without the search, so that the only check
+lost is the one that catches a member reusing an identifier from earlier in the day; a command marked as sent again
+is still searched for, and that search stops at the time its gateway first received it, so it is short. The record
+filling is logged at Critical, once, so that it is enlarged before the next day. A scenario then fills a small record
+on purpose and shows the venue goes on trading, and fails with the search put back.
+
+### BUG-0294: The development environment's record of command identifiers holds fewer commands than its own trading-day latency profile sends {#bug_0294}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-11-28 |
+| Recorded | 2026-11-28 |
+| How | The trading-day latency run of 28 November 2026, which filled the record ([BUG-0293](#bug_0293)) |
+| Impact | The trading-day latency run cannot finish in development: it stops answering orders after 82 minutes of its 90-minute sustained phase, and its last three phases measure nothing |
+
+**What is wrong.** `environments/dev.toml` sets `identifiers_reserved = 20000000` for both sequencers, and its
+comment says that is "far more than any development run places". `profiles/trading_day_latency.toml` offers
+13,023,500 orders and cancels 88% of them, about 24.5 million commands in all. Each order and each cancel is a
+command the record holds. The runs of 10 November 2026 were made before the record existed, so they never reached
+the limit. This is the second of the two shapes at the top of this file: two things that must agree, the profile and
+the size of the record, and only one was changed.
+
+**What is wanted.** The development figure raised to cover the profile with a margin, within the machine's limit on
+locked memory: each sequencer locks 768 MiB for 20 million identifiers, so 30 million would lock about 1.15 GiB in
+each of the two. The comment corrected, and a check that a profile's commands fit the record, so the two cannot
+drift apart again.
+
 ## Closed
+
+### BUG-0131: The leading sequencer allocates from the heap for every order, and copies execution reports that wait for the follower {#bug_0131}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-10-11 |
+| Recorded | 2026-10-11 |
+| How | Reviewing principles F5 (nothing on the order path allocates from the heap) and F6 (messages are not copied) in `docs/design_principles.md` |
+| Impact | Every order the leading sequencer handles allocates from the heap, whose cost varies and which takes locks of its own. Each execution report that has to wait for the follower is copied, with up to three more heap allocations |
+| Fixed | 2026-11-28 -- the last condition met: a trading-day latency run compared with the last. The round trip's median and 99th percentile were each about 35 microseconds lower than on 10 November 2026 in every phase measured. The session map is removed ([BUG-0274](#bug_0274)), the reports waiting for their record to be committed are held in a ring allocated once, each in the slab chunk it arrived in, and the record of command identifiers is locked into memory at start |
+
+**Where.** Two containers in `SequencerThread` (`applications/sequencer/SequencerThread.hpp`):
+
+- **`seq_no_to_session_`**, a `std::unordered_map<int64_t, OriginSession>`, records which session
+  each order came from, keyed by the order's sequence number. It gains an entry for every order
+  sequenced, and loses it when the order ends, so it holds every open order, and resting orders can
+  last all day. Adding a new key to a `std::unordered_map` allocates a node from the heap, and when
+  the table grows it rehashes every entry in one operation, which is the stall the order book
+  suffered before it moved to `IncrementalRehashMap`.
+- **`pending_er_`**, a `std::multimap<int64_t, PendingEr>`, holds an execution report that arrives
+  before the follower has acknowledged the record it depends on. Each `PendingEr` holds a copy of the
+  report's bytes in a `std::vector<uint8_t>` and the ClOrdID in a `std::string`. With the map's own
+  node, that is up to three heap allocations for each waiting report, and a copy of the report.
+
+**What is wanted.** Agreed with Andrew, 11 October 2026:
+
+1. **`seq_no_to_session_` becomes an `IncrementalRehashMap`.** `OriginSession` is a fixed size (the
+   session identity holds its comp id in a `std::array`), so entries are stored in the table and
+   inserting allocates nothing. The map is sized at start-up from the expected number of open orders,
+   so that in a normal day it never grows; if it does grow, it moves entries a few at a time.
+2. **A waiting report keeps the slab chunk it arrived in** instead of copying its bytes into a
+   vector, and the chunk is released when the report is sent or discarded. A slab cannot be reclaimed
+   until every chunk in it has been freed, so a report that waits a long time holds its whole slab;
+   the design must set a limit on how long a report may wait, for example when no follower is keeping
+   up.
+3. **The ClOrdID is held in a fixed-length `std::array`**, as the session identity holds the comp id.
+4. **Each waiting report is then a fixed-size record** and is taken from an `ExpandablePoolAllocator`,
+   sized so that it does not run out in a normal day, because running out takes that allocator's
+   expansion mutex (BUG-0127).
+5. **The ordered structure that replaces the `std::multimap`** is to be designed when this bug is
+   worked on. Reports are released in order as the follower acknowledges records.
+
+The waiting reports' storage and its limits are to be written up and agreed before any code.
+
+**Principles.** F5 and F6 in `docs/design_principles.md`.
+
+**Designed 2026-11-09:** [sequencer_order_path_without_the_heap.md](venue/sequencer_order_path_without_the_heap.md). Both decisions agreed with Andrew on 9 November 2026: reading the engines' report connections pauses while the ring of waiting reports is full, and the session map is sized from each environment's figure for open orders, `order_book_region_capacity`.
+
+
+**Part built 2026-11-10: the session map** (section 4 of the design). `MemberSessions::origins_` is an
+`IncrementalRehashMap`, reserved at start-up for `[commands] open_orders_expected`, each environment's matching engine
+region capacity, so that it no longer allocates a node for each order or rehashes all at once. Reserving writes only the
+table's state bytes; the entries are faulted in as orders first use each page, about one fault for every 46 new orders,
+as in the engine's book. The map has since been removed altogether ([BUG-0274](#bug_0274)). The reports waiting for their
+record to be committed (section 3) are not yet changed, and the allocation-counting test of step 2 waits for
+[BUG-0087](#bug_0087)'s tool.
+
+**Part built 2026-11-10: the reports waiting for their record to be committed** (section 3 of the design). They wait in a
+ring of 32,768 places allocated once, each in the slab chunk it arrived in rather than a copy, with its ClOrdID in a
+fixed array, and each chunk is released once its report is sent. Each engine's connection for reports is limited to
+1,024 messages waiting, and the leader pauses reading those connections once the ring has no more than 1,024 places left
+for each. Three unit tests in `ReportForwardingTest`, each made to fail on purpose: a chunk never released, reports
+released by their own record rather than from the front, and a full ring that drops. The pause is not shown by any test
+or scenario. Left before this entry closes: the latency run compared with the last, and the allocation-counting test,
+which waited for [BUG-0087](#bug_0087)'s tool. The tool's first run, on 20 November 2026, found 291 heap calls on the
+leading sequencer's thread in 60 seconds, from the copied service name of [BUG-0270](#bug_0270), its lease requests and
+its logging, and none from the session map or the waiting reports.
+
+**The leading sequencer's memory grew during the day,** measured on 20 November 2026: from 7.0 GB to 11.0 GB at most
+over 83 minutes, while the follower stayed flat. All of it was the session map, which kept every order placed rather than
+only the open ones, and doubled when half full; the map is removed, and reports are routed by the session they carry
+([BUG-0274](#bug_0274)). The rest of its memory is held from the start, as the matching engine's is
+([the_sequencer_holds_its_memory_from_the_start.md](venue/the_sequencer_holds_its_memory_from_the_start.md)): its record
+of command identifiers is locked into memory as it is reserved, after the sequencer checks its limit on locked memory
+before it is ready and refuses to start at Critical, with status 1, if the limit is too low. Its size is set by each
+environment, 20 million identifiers in development and 200 million elsewhere. Shown by unit tests of the allocator, the
+record, the WAL and the reactor, each reading the kernel's count of locked memory (VmLck) where locking is the point,
+and by the development venue: both sequencers lock 768 MiB, and one started by hand with a limit of 100 MB refuses and
+exits with status 1.
+
+**The latency run, 28 November 2026.** The same command as the two runs of 10 November 2026 (see
+[BUG-0243](#bug_0243)): `perf_run.py --gateway binary --clients 4 --client-cpus 0,1 --profile
+profiles/trading_day_latency.toml`, with the machine in its measuring state and the write-ahead logs on the NVMe disk
+mounted `lazytime`. Each figure is Prometheus's `histogram_quantile` of the change in `order_round_trip_nanoseconds`
+across the whole phase, as for the table of 10 November. The round trip, in microseconds, against the second run of
+10 November, which was made with nothing else in use:
+
+| Phase | Orders | Median | 99th percentile | 99.9th percentile | Median, 10 November | 99th percentile, 10 November |
+|---|---|---|---|---|---|---|
+| pre-open | 35,900 | 144 | 195 | 342 | 178 to 185 | 238 to 241 |
+| open auction | 840,723 | 148 | 203 | 309 | 178 to 185 | 238 to 241 |
+| morning steady | 207,703 | 144 | 193 | 352 | 178 to 185 | 238 to 241 |
+| sustained elevated, its first 82 of 90 minutes | 9,444,060 | 151 | 204 | 373 | 178 to 185 | 238 to 241 |
+
+In the sustained phase, 2 of 164 windows of thirty seconds had a 99.9th percentile above 1 millisecond, the larger
+1.8 ms; on 10 November it was 14 of 180, with episodes of up to 971 ms. The midday lull, the afternoon burst and the
+close were not measured: after 82 minutes of the sustained phase the leading sequencer's record of command
+identifiers filled, and the venue stopped trading ([BUG-0293](#bug_0293), [BUG-0294](#bug_0294)). The Quill logs are
+kept in `tmp/step14/run-logs` and the profiling data in `installed/perf/20261128_103749`.
 
 ### BUG-0292: A member can be sent a report for one order ahead of earlier reports for its other orders, out of the order the WAL holds them {#bug_0292}
 

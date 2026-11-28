@@ -8,18 +8,18 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 45 open entries, and each is judged below. The figures:
+There are 46 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 4: BUG-0131, BUG-0273, BUG-0128, BUG-0119; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
+| Breach of a named principle | 4: BUG-0293, BUG-0273, BUG-0128, BUG-0119; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 1: BUG-0229 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 13 |
 | Investigation | 12 |
 | Test or tool | 8 |
-| Defect that breaks no principle | 1: BUG-0259 |
+| Defect that breaks no principle | 2: BUG-0259, BUG-0294 |
 
 **The decisions that would unblock the most.**
 
@@ -30,7 +30,7 @@ There are 45 open entries, and each is judged below. The figures:
    while a member had no connection, which were never sent and cannot be answered with a gap fill. **Decided on 22
    November 2026: the recovery service keeps every report not yet delivered to a session, however many**, its room
    sized from the open-order capacity. This decides the recovery service's design, and through it BUG-0048 (reclaiming the WAL during the day), BUG-0121's
-   start-up time, BUG-0209's scenario and BUG-0006's measurement.
+   start-up time, and BUG-0209's scenario.
 2. **What happens to members' orders when the venue's own gateways are down** (BUG-0281). **Decided on 22 November
    2026: the cancel-on-disconnect grace period runs on whatever the cause,** as it does now.
 3. **How long the leading sequencer holds a report for a session connected nowhere** while a configured gateway
@@ -49,7 +49,7 @@ There are 45 open entries, and each is judged below. The figures:
    limit on unanswered commands is reached. Built on 23 November, and BUG-0279 is closed.
 3. The four decisions above, each put to Andrew with its background and options. All four decided on 22 November 2026.
 4. The breaches that need a short design first: BUG-0127 (closed 24 November) and BUG-0128 (the framework's two locks), BUG-0119
-   (shutdown), BUG-0273 (the matching engine's held reports) and BUG-0131's remainder.
+   (shutdown), BUG-0273 (the matching engine's held reports) and BUG-0131's remainder (closed 28 November).
 5. BUG-0121 (start-up time), then the recovery service with BUG-0048 and BUG-0113, the largest piece of work.
 6. Then the new requirements, the investigations and the tests and tools, in the order Andrew chooses.
 
@@ -131,14 +131,15 @@ waits on BUG-0048. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 
-Two entries.
+Three entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0291](bug_list.md#bug_0291): while the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
-| [BUG-0131](bug_list.md#bug_0131): the leading sequencer allocates from the heap for every order, and copies waiting reports | **Breach** of F5 and F6 | The waiting reports are in a ring allocated once, each report in the slab chunk it arrived in, and reports are routed by the session they carry, so no map of orders grows through the day | Lock the record of command identifiers into memory at start ([the_sequencer_holds_its_memory_from_the_start.md](venue/the_sequencer_holds_its_memory_from_the_start.md)), and compare a latency run with the last |
+| [BUG-0293](bug_list.md#bug_0293): once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading | **Breach** of F4, and a loss of service caused by a limit | `ReplicatedWal::find_command` searches the WAL whenever the record is full and a number is not in it; in the trading-day run of 28 November 2026 the search held each leader's thread for about 44 seconds, and the venue answered no order after 82 minutes | A remedy chosen by Andrew; the one recommended sequences a command not marked as sent again without the search once the record is full, and logs at Critical once |
+| [BUG-0294](bug_list.md#bug_0294): the development record of command identifiers holds fewer commands than the development latency profile sends | **Defect that breaks no principle** | `identifiers_reserved = 20000000` in `environments/dev.toml`, against about 24.5 million commands in `profiles/trading_day_latency.toml` | The figure raised within the limit on locked memory, and a check that a profile fits it |
 
-**Recommended order in this area.** BUG-0131's remainder through its agreed design.
+**Recommended order in this area.** BUG-0293 first, since it stops the venue; BUG-0294 with it, since the latency run cannot finish until one of the two is done.
 
 ## 5. The gateways and what a member sees
 
@@ -208,9 +209,9 @@ Six entries.
 | [BUG-0069](bug_list.md#bug_0069): the sequencer, arbiters and witness report no metrics | **Partly done** | The sequencer registers its metrics, among them `sequencer_running_alone` and the measures of a slow disk. The arbiter, the witness and the authentication service register none of their own | Metrics for the arbiters (which is active, leases granted and refused, statements held) and the witness |
 | [BUG-0266](bug_list.md#bug_0266): the administration service's desktop does not show the venue's trading phase | **New requirement** | The administration service subscribes to the `technical_events` topic (`TechnicalEventsSubscriber`), which carries every phase, but uses it only for the end of day, and no page shows the phase | The desktop shows the latest phase and the trading day |
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
-| [BUG-0006](bug_list.md#bug_0006): ResendRequest under load | **Test or tool**, a missing measurement | No trading-day run sends resends | Exercise resends in a trading-day run; best done after the recovery service of BUG-0113 |
+| [BUG-0006](bug_list.md#bug_0006): ResendRequest under load | **Test or tool**, a missing measurement | No scenario or trading-day run sends a FIX resend reaching far back while other members trade. Since BUG-0113's first step the WAL is read for a resend on the sequencer's reading thread, not the thread that sequences orders, so the recovery service need not come first | Scenario 134, agreed with Andrew on 28 November 2026: a FIX member owed 100,000 reports asks for all of them while another FIX member trades on the same gateway |
 | [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
 | [BUG-0047](bug_list.md#bug_0047): disaster recovery is not modelled | **New requirement**, deliberately deferred | Not designed | Nothing until Andrew says |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
-exists. BUG-0245 needs one run. BUG-0006 waits for the recovery service.
+exists. BUG-0245 needs one run. BUG-0006 is scenario 134.
