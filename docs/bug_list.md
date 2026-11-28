@@ -993,7 +993,7 @@ full size and maps it into memory, which is not built for files that large.
 | Recorded | 2026-10-03 |
 | How | Finding the cause of [BUG-0102](#bug_0102) |
 | Impact | A raw-bytes connection whose application thread fell behind by three quarters of its buffer can wait a further 0.2 to 1.5 seconds, or longer, after the thread has caught up. In the venue that means a FIX member session (16 MiB each) or the authentication service's admin connection; connections carrying framed messages between components never pause |
-| Description | A gateway stops reading from a member's connection while it is behind with that member's messages, and starts again once it has caught up. After it starts again the connection can stay stalled for a further 0.2 to 1.5 seconds or more, because the sending side is slow to learn that it may send again |
+| Description | A gateway stops reading from a member's connection while it is behind with that member's messages, and starts again once it has caught up. After it starts again the connection can stay stalled for a further 0.2 to 1.5 seconds or more, because the member's machine is sometimes not told that it may send again, and finds out only by trying again after a delay that doubles each time |
 
 **What happens.** `RawBytesProtocolHandler` stops reading a socket when the connection's buffer is
 three quarters full and starts again when the application thread has brought it down to half.
