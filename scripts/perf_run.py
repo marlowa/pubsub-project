@@ -962,6 +962,44 @@ def validate_profile(profile: dict, sessions: int) -> tuple[dict, list[dict]]:
     return run, resolved
 
 
+def phase_order_count(phase: dict, sessions: int) -> int:
+    """The orders one resolved phase sends: whole bursts for each session, as run_profile_phase sends them."""
+    bursts = max(1, int(round(phase["per_session_rate"] * phase["seconds"] / ORDERS_PER_BURST)))
+    return bursts * ORDERS_PER_BURST * sessions
+
+
+def check_profile_fits_the_record_of_commands(prefix: Path, profile_path: Path, sessions: int) -> None:
+    """Refuse a profile that sends more commands than either deployed sequencer's record of commands holds.
+
+    Before the leading sequencer accepts a command it checks that the command is not already in the WAL, using a table
+    of every command accepted that day. The table's size is [commands] identifiers_reserved in each sequencer's
+    configuration, and once it is full every new command is looked for by reading the WAL itself, which stops the venue
+    trading (docs/bug_list.md, BUG-0293). Every order is one command, and so is every cancel the profile's
+    cancel_ratio makes. A profile larger than the table cannot finish, and nothing in the run would say why until the
+    venue stopped part way through, so the run is refused before anything is started.
+    """
+    _run_settings, phases = validate_profile(_load_toml(profile_path), sessions)
+    orders = 0
+    cancels = 0
+    for phase in phases:
+        phase_orders = phase_order_count(phase, sessions)
+        orders += phase_orders
+        cancels += int(round(phase_orders * phase["cancel_ratio"]))
+    commands = orders + cancels
+    for sequencer in ("sequencer_primary", "sequencer_secondary"):
+        config = prefix / "etc" / "sequencer" / f"{sequencer}.toml"
+        reserved = _load_toml(config).get("commands", {}).get("identifiers_reserved")
+        if reserved is None:
+            die(f"{config} sets no [commands] identifiers_reserved, so whether {profile_path.name} fits cannot be checked")
+        if commands > int(reserved):
+            die(f"{profile_path.name} sends {commands:,} commands ({orders:,} orders and {cancels:,} cancels), more than the "
+                f"{int(reserved):,} that {sequencer}'s record of commands holds ([commands] identifiers_reserved in {config}).\n"
+                f"       The venue would stop trading when the record filled (docs/bug_list.md, BUG-0293). Raise\n"
+                f"       identifiers_reserved in the environment file and deploy again, or send fewer commands.")
+        log(f"  {profile_path.name} sends {commands:,} commands; {sequencer}'s record of commands holds {int(reserved):,} "
+            f"({commands / int(reserved):.0%} used)")
+
+
 def run_profile_phase(bin_dir: Path, output_dir: Path, phase: dict, sessions: int,
                       port: int, manifest: list[dict], first_cl_ord_id: int) -> int:
     """Run one phase, appending its actual timings to the manifest.
@@ -979,7 +1017,7 @@ def run_profile_phase(bin_dir: Path, output_dir: Path, phase: dict, sessions: in
     """
     per_session = phase["per_session_rate"]
     bursts = max(1, int(round(per_session * phase["seconds"] / ORDERS_PER_BURST)))
-    orders = bursts * ORDERS_PER_BURST * sessions
+    orders = phase_order_count(phase, sessions)
 
     log(f"--- phase '{phase['name']}' ({phase['pattern']}): "
         f"{phase['seconds']:.0f}s at {phase['aggregate_rate']:.0f} orders/s aggregate "
@@ -1407,6 +1445,8 @@ def main() -> None:
     gw_config = prefix / "etc" / "fix_order_gateway" / f"fix_order_gateway_{args.gateway_instance}.toml"
 
     preflight(prefix)
+    if args.profile:
+        check_profile_fits_the_record_of_commands(prefix, Path(args.profile), args.clients)
     # Every run starts from nothing an earlier run left; see devenv.clear_state_for_a_run.
     if args.keep_state:
         log("  --keep-state: starting on the WALs, open-order regions and lease records earlier runs left")

@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 46 open entries, and each is judged below. The figures:
+There are 45 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 46 open entries, and each is judged below. The figures:
 | New requirement | 13 |
 | Investigation | 12 |
 | Test or tool | 8 |
-| Defect that breaks no principle | 2: BUG-0259, BUG-0294 |
+| Defect that breaks no principle | 1: BUG-0259 |
 
 **The decisions that would unblock the most.**
 
@@ -131,15 +131,14 @@ waits on BUG-0048. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 
-Three entries.
+Two entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0291](bug_list.md#bug_0291): while the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
-| [BUG-0293](bug_list.md#bug_0293): once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading | **Breach** of F4, and a loss of service caused by a limit | `ReplicatedWal::find_command` searches the WAL whenever the record is full and a number is not in it; in the trading-day run of 28 November 2026 the search held each leader's thread for about 44 seconds, and the venue answered no order after 82 minutes | A remedy chosen by Andrew; the one recommended sequences a command not marked as sent again without the search once the record is full, and logs at Critical once |
-| [BUG-0294](bug_list.md#bug_0294): the development record of command identifiers holds fewer commands than the development latency profile sends | **Defect that breaks no principle** | `identifiers_reserved = 20000000` in `environments/dev.toml`, against about 24.5 million commands in `profiles/trading_day_latency.toml` | The figure raised within the limit on locked memory, and a check that a profile fits it |
+| [BUG-0293](bug_list.md#bug_0293): once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading | **Breach** of F4, and a loss of service caused by a limit | `ReplicatedWal::find_command` searches the WAL whenever the record is full and a number is not in it; in the trading-day run of 28 November 2026 the search held each leader's thread for about 44 seconds, and the venue answered no order after 82 minutes | A design for agreement: Andrew chose on 28 November 2026 that the record grows during the day, a further table prepared and locked in the background before the current one fills, so that it never stops the venue and never skips the check |
 
-**Recommended order in this area.** BUG-0293 first, since it stops the venue; BUG-0294 with it, since the latency run cannot finish until one of the two is done.
+**Recommended order in this area.** BUG-0293 first, since it stops the venue. Andrew chose on 28 November 2026 that the record grows during the day instead of stopping at a limit; the design is written up for agreement before any code.
 
 ## 5. The gateways and what a member sees
 

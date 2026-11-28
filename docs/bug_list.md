@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 294 |
-| Open | 46 (23 defects, 23 tasks) |
-| Closed | 248 |
+| Open | 45 (22 defects, 23 tasks) |
+| Closed | 249 |
 | Next id | BUG-0295 |
 
 ## Open bugs by severity
 
-3 high, 28 medium, 15 low.
+3 high, 27 medium, 15 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -43,7 +43,6 @@
 | [BUG-0281](#bug_0281) | medium | task | What happens to members' orders when their gateways are down for longer than the grace period is not decided |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
-| [BUG-0294](#bug_0294) | medium | defect | The development environment's record of command identifiers holds fewer commands than its own trading-day latency profile sends |
 | [BUG-0014](#bug_0014) | low | defect | Python style warnings across the top-level scripts, and a lint gate that ignores them |
 | [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
@@ -2091,6 +2090,8 @@ is still searched for, and that search stops at the time its gateway first recei
 filling is logged at Critical, once, so that it is enlarged before the next day. A scenario then fills a small record
 on purpose and shows the venue goes on trading, and fails with the search put back.
 
+## Closed
+
 ### BUG-0294: The development environment's record of command identifiers holds fewer commands than its own trading-day latency profile sends {#bug_0294}
 
 | | |
@@ -2101,6 +2102,7 @@ on purpose and shows the venue goes on trading, and fails with the search put ba
 | How | The trading-day latency run of 28 November 2026, which filled the record ([BUG-0293](#bug_0293)) |
 | Impact | The trading-day latency run cannot finish in development: it stops answering orders after 82 minutes of its 90-minute sustained phase, and its last three phases measure nothing |
 | Description | The table of the day's commands described in [BUG-0293](#bug_0293) is set, in the development environment, to hold 20 million commands. The load profile used for development's own latency runs sends about 24.5 million in a day, so every such run fills the table before the day ends |
+| Fixed | 2026-11-28 -- `identifiers_reserved` is 30 million for both sequencers in `environments/dev.toml`, which locks the same 768 MiB as 20 million did, measured on the running venue (VmLck 786,436 kB in each); and `perf_run.py` refuses, before starting anything, a profile that sends more commands than either deployed sequencer's record holds. Agreed with Andrew, 28 November 2026 |
 
 **What is wrong.** `environments/dev.toml` sets `identifiers_reserved = 20000000` for both sequencers, and its
 comment says that is "far more than any development run places". `profiles/trading_day_latency.toml` offers
@@ -2114,7 +2116,12 @@ locked memory: each sequencer locks 768 MiB for 20 million identifiers, so 30 mi
 each of the two. The comment corrected, and a check that a profile's commands fit the record, so the two cannot
 drift apart again.
 
-## Closed
+**What was done.** The figure is 30 million because the table is a power of two of 24-byte slots, no more than 90%
+full: 20 million and 30 million both take 2^25 slots, 768 MiB, and 40 million would take twice that. The latency
+profile's 24,470,080 commands use 82% of it. `perf_run.check_profile_fits_the_record_of_commands` works out each phase's
+orders as the phase sends them, adds the cancels its `cancel_ratio` makes, and compares the total with `[commands]
+identifiers_reserved` in each deployed sequencer's configuration. Made to fail on purpose before the new figure was
+deployed: it refused the profile, naming 24,470,080 commands against 20,000,000, and after deploying it accepted it.
 
 ### BUG-0131: The leading sequencer allocates from the heap for every order, and copies execution reports that wait for the follower {#bug_0131}
 
