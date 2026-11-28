@@ -60,9 +60,11 @@ A cancel names the order it cancels, by `OrigClOrdID`. The sequencer looks that 
   its own comp id and `ClOrdID`, and the order's entry is marked as having a cancel. So a cancel sent again by its
   gateway after a change of leader is found by its own number and answered with what became of the original, as now.
 - **The order already has a cancel.** An order can be cancelled only once, so a second cancel cannot do anything. It
-  is refused at once and never sequenced or written to the WAL. The member is sent an order cancel reject with
-  `CxlRejReason` 3, "Order already in Pending Cancel or Pending Replace status", the FIX standard's reason for exactly
-  this, and the text "a cancel for this order was already received".
+  is refused at once and never sequenced or written to the WAL, with the reason `CancelAlreadyReceived`. The member is
+  answered as every refusal by the sequencer is answered: a session-level `Reject` (35=3) with `SessionRejectReason`
+  99, Other, from the FIX gateway, and a `RequestRefused` with the same reason from the binary gateway, each with the
+  text "a cancel for this order was already received". It is not an order cancel reject, because that must state the
+  order's current status, which only the matching engine holds ([gateway_refusals.md](../venue/gateway_refusals.md)).
 - **The order has no entry.** The venue holds no such order today. The cancel is sequenced as now, without an entry,
   and the matching engine rejects it as naming an unknown order. Repeating it changes nothing.
 
@@ -219,6 +221,11 @@ command looked for.
    when the sequencer starts. A share for each comp id would let a firm with many comp ids fill the table, and a halt is
    exactly what someone attacking the venue would want. (Andrew; no other exchange is known to publish such a limit.)
    The per-second limits for each comp id stay.
+6. **The setting is renamed `[commands] most_new_orders_in_a_day`**, and its comment in every environment file says
+   first that it is the venue's daily capacity for new orders.
+7. **The two warning points, 75% and 90%, are fixed in the code**, since nothing yet calls for them to differ.
+
+
 8. **A firm with no share of its own has the default**, `[commands] default_firm_new_orders_in_a_day`, set in each
    environment file.
 9. **An edit to a firm's share in the database takes effect from the next trading day.** The shares in force are
@@ -231,9 +238,9 @@ command looked for.
 12. **The shares add up to no more than 90% of the table**, leaving 10% unallocated as room for raises during the day.
 13. **Every change of share is recorded** with who made it, when, the old and new figures and the reason: in the WAL
     for a change for today, and in a new database table for an edit on the administration service's pages.
-6. **The setting is renamed `[commands] most_new_orders_in_a_day`**, and its comment in every environment file says
-   first that it is the venue's daily capacity for new orders.
-7. **The two warning points, 75% and 90%, are fixed in the code**, since nothing yet calls for them to differ.
+14. **A second cancel is answered as every refusal by the sequencer is**: a session-level `Reject` from the FIX gateway
+    and a `RequestRefused` from the binary gateway, with the text "a cancel for this order was already received", not
+    an order cancel reject, which must state the order's status that only the matching engine holds.
 
 ## 9. How it is shown to work
 
@@ -259,7 +266,8 @@ Each scenario runs with the table set small in its own configuration, so that it
   resting order is carried out, a request to lift the halt is refused, and the end of day is written. With the halt
   taken out, the same scenario must fail.
 - **A second cancel.** A member sends two cancels, with different `ClOrdID`s, for one order. The second is refused with
-  `CxlRejReason` 3 and is not in the WAL. With the check taken out, it must fail.
+  a session-level `Reject` carrying the text "a cancel for this order was already received", and is not in the WAL.
+  With the check taken out, it must fail.
 - **A cancel's identifier used again.** A member cancels an order and then sends a new order using the cancel's
   `ClOrdID`. It is refused as an identifier already used. With cancels given no entry of their own, it must fail.
 - **Cancels cannot fill it.** A member sends many cancels for orders that do not exist; the count of entries does not

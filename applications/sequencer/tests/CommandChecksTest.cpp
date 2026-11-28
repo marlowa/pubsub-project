@@ -93,7 +93,10 @@ class CommandChecksTest : public ::testing::Test {
         checks_ = std::make_unique<CommandChecks>(links_, logger_);
     }
 
-    static pubsub_itc_fw_app::WalRecordView command(std::string_view comp_id, std::string_view cl_ord_id, bool sent_again) {
+    // Whether a command is sent for the first time, or sent again by its gateway after a change of leader.
+    enum class Sending { first_time, sent_again };
+
+    static pubsub_itc_fw_app::WalRecordView command(std::string_view comp_id, std::string_view cl_ord_id, Sending sending) {
         pubsub_itc_fw_app::WalRecordView view{};
         view.has_sender_comp_id = !comp_id.empty();
         view.sender_comp_id = comp_id;
@@ -102,17 +105,14 @@ class CommandChecksTest : public ::testing::Test {
         view.has_origin_gateway_id = true;
         view.origin_gateway_id = gateway_ids::fix_order_gateway;
         view.has_sent_again = true;
-        view.sent_again = sent_again;
+        view.sent_again = sending == Sending::sent_again;
         view.has_gateway_ingress_ns = true;
         view.gateway_ingress_ns = 5000;
         return view;
     }
 
-    // Whether a cancel is sent for the first time, or sent again by its gateway after a change of leader.
-    enum class Sending { first_time, sent_again };
-
     static pubsub_itc_fw_app::WalRecordView cancel(std::string_view comp_id, std::string_view cl_ord_id, std::string_view orig_cl_ord_id, Sending sending) {
-        pubsub_itc_fw_app::WalRecordView view = command(comp_id, cl_ord_id, sending == Sending::sent_again);
+        pubsub_itc_fw_app::WalRecordView view = command(comp_id, cl_ord_id, sending);
         view.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest);
         view.has_orig_cl_ord_id = true;
         view.orig_cl_ord_id = orig_cl_ord_id;
@@ -123,8 +123,8 @@ class CommandChecksTest : public ::testing::Test {
         return checks_->check(came_by_, cancel(comp_id, cl_ord_id, orig_cl_ord_id, sending), start_);
     }
 
-    Outcome check(std::string_view comp_id, std::string_view cl_ord_id, bool sent_again, CommandChecks::Clock::duration after = seconds{0}) {
-        return checks_->check(came_by_, command(comp_id, cl_ord_id, sent_again), start_ + after);
+    Outcome check(std::string_view comp_id, std::string_view cl_ord_id, Sending sending, CommandChecks::Clock::duration after = seconds{0}) {
+        return checks_->check(came_by_, command(comp_id, cl_ord_id, sending), start_ + after);
     }
 
     bool logged(const std::string& text) {
@@ -148,20 +148,20 @@ class CommandChecksTest : public ::testing::Test {
 } // namespaces
 
 TEST_F(CommandChecksTest, ACommandTheWalDoesNotHoldIsSequenced) {
-    EXPECT_EQ(check("MEMBER1", "A1", false), Outcome::sequence_it);
+    EXPECT_EQ(check("MEMBER1", "A1", Sending::first_time), Outcome::sequence_it);
     EXPECT_EQ(checks_->sent_again_sequenced(), 0) << "only a command sent again is counted";
     EXPECT_EQ(links_.searched_from, (std::vector<int64_t>{std::numeric_limits<int64_t>::min()})) << "a ClOrdID may be reused from any time today";
 }
 
 TEST_F(CommandChecksTest, ACommandSentAgainThatTheWalDoesNotHoldIsSequencedAndCounted) {
-    EXPECT_EQ(check("MEMBER1", "A1", true), Outcome::sequence_it);
+    EXPECT_EQ(check("MEMBER1", "A1", Sending::sent_again), Outcome::sequence_it);
     EXPECT_EQ(checks_->sent_again_sequenced(), 1);
     EXPECT_EQ(links_.searched_from, (std::vector<int64_t>{5000})) << "a command sent again was first sent no earlier than its gateway received it";
 }
 
 TEST_F(CommandChecksTest, ACommandThatReusesAClOrdIdIsRefusedOnTheConnectionItCameBy) {
     links_.hold("MEMBER1", "A1", 7);
-    EXPECT_EQ(check("MEMBER1", "A1", false), Outcome::not_sequenced);
+    EXPECT_EQ(check("MEMBER1", "A1", Sending::first_time), Outcome::not_sequenced);
     EXPECT_EQ(links_.refused_on, (std::vector<int>{41}));
     EXPECT_EQ(links_.refused_first, (std::vector<int64_t>{7}));
     EXPECT_TRUE(links_.answered.empty());
@@ -171,13 +171,13 @@ TEST_F(CommandChecksTest, ACommandThatReusesAClOrdIdIsRefusedOnTheConnectionItCa
 
 TEST_F(CommandChecksTest, TheSameClOrdIdFromAnotherMemberIsAnotherCommand) {
     links_.hold("MEMBER1", "A1", 7);
-    EXPECT_EQ(check("MEMBER2", "A1", false), Outcome::sequence_it);
+    EXPECT_EQ(check("MEMBER2", "A1", Sending::first_time), Outcome::sequence_it);
     EXPECT_TRUE(links_.refused_on.empty());
 }
 
 TEST_F(CommandChecksTest, TheSameClOrdIdByTheOtherGatewayIsAnotherCommand) {
     links_.hold("MEMBER1", "A1", 7);
-    pubsub_itc_fw_app::WalRecordView by_binary = command("MEMBER1", "A1", false);
+    pubsub_itc_fw_app::WalRecordView by_binary = command("MEMBER1", "A1", Sending::first_time);
     by_binary.origin_gateway_id = gateway_ids::binary_order_gateway;
     EXPECT_EQ(checks_->check(came_by_, by_binary, start_), Outcome::sequence_it);
     EXPECT_TRUE(links_.refused_on.empty());
@@ -185,7 +185,7 @@ TEST_F(CommandChecksTest, TheSameClOrdIdByTheOtherGatewayIsAnotherCommand) {
 
 TEST_F(CommandChecksTest, ACommandSentAgainThatTheWalHoldsIsAnsweredFromTheWal) {
     links_.hold("MEMBER1", "A1", 7);
-    EXPECT_EQ(check("MEMBER1", "A1", true), Outcome::not_sequenced);
+    EXPECT_EQ(check("MEMBER1", "A1", Sending::sent_again), Outcome::not_sequenced);
     EXPECT_EQ(links_.answered, (std::vector<int64_t>{7}));
     EXPECT_TRUE(links_.refused_on.empty()) << "sent again is not a reuse";
     EXPECT_EQ(checks_->sent_again_already_in_wal(), 1);
@@ -195,14 +195,14 @@ TEST_F(CommandChecksTest, ACommandSentAgainThatTheWalHoldsIsAnsweredFromTheWal) 
 TEST_F(CommandChecksTest, ACommandSentAgainWithNoReportInTheWalIsPassedOverForTheEngineToAnswer) {
     links_.hold("MEMBER1", "A1", 7);
     links_.report_held = false;
-    EXPECT_EQ(check("MEMBER1", "A1", true), Outcome::not_sequenced);
+    EXPECT_EQ(check("MEMBER1", "A1", Sending::sent_again), Outcome::not_sequenced);
     EXPECT_EQ(checks_->sent_again_already_in_wal(), 1);
     EXPECT_EQ(checks_->answered_from_wal(), 0);
 }
 
 TEST_F(CommandChecksTest, ACommandThatDoesNotSayWhoseItIsIsSequencedUncheckedAndLoggedOnce) {
-    EXPECT_EQ(check("", "A1", false), Outcome::sequence_it);
-    EXPECT_EQ(check("MEMBER1", "", false), Outcome::sequence_it);
+    EXPECT_EQ(check("", "A1", Sending::first_time), Outcome::sequence_it);
+    EXPECT_EQ(check("MEMBER1", "", Sending::first_time), Outcome::sequence_it);
     EXPECT_EQ(checks_->unchecked_without_identity(), 2);
     EXPECT_TRUE(links_.searched_from.empty()) << "nothing to look for";
     logger_.flush();
@@ -215,7 +215,7 @@ TEST_F(CommandChecksTest, ACommandThatDoesNotSayWhoseItIsIsSequencedUncheckedAnd
 
 TEST_F(CommandChecksTest, TheSummaryIsLoggedAMinuteAfterTheLastCommandSentAgainOrRefused) {
     links_.hold("MEMBER1", "A1", 7);
-    check("MEMBER1", "A1", false);
+    check("MEMBER1", "A1", Sending::first_time);
     checks_->tick(start_ + CommandChecks::summary_idle_limit - seconds{1});
     EXPECT_EQ(links_.searches_discarded, 0);
     checks_->tick(start_ + CommandChecks::summary_idle_limit);
@@ -227,14 +227,14 @@ TEST_F(CommandChecksTest, TheSummaryIsLoggedAMinuteAfterTheLastCommandSentAgainO
 }
 
 TEST_F(CommandChecksTest, AnOrdinaryCommandDoesNotStartTheWaitForASummary) {
-    check("MEMBER1", "A1", false);
+    check("MEMBER1", "A1", Sending::first_time);
     checks_->tick(start_ + CommandChecks::summary_idle_limit);
     EXPECT_EQ(links_.searches_discarded, 0);
 }
 
 TEST_F(CommandChecksTest, EachCommandSentAgainPutsTheSummaryOff) {
-    check("MEMBER1", "A1", true);
-    check("MEMBER1", "A2", true, seconds{30});
+    check("MEMBER1", "A1", Sending::sent_again);
+    check("MEMBER1", "A2", Sending::sent_again, seconds{30});
     checks_->tick(start_ + CommandChecks::summary_idle_limit);
     EXPECT_EQ(links_.searches_discarded, 0);
     checks_->tick(start_ + seconds{30} + CommandChecks::summary_idle_limit);
@@ -244,7 +244,7 @@ TEST_F(CommandChecksTest, EachCommandSentAgainPutsTheSummaryOff) {
 TEST_F(CommandChecksTest, StoppingLeadingLogsTheSummaryIfAnythingWasChecked) {
     checks_->stopped_leading();
     EXPECT_EQ(links_.searches_discarded, 0);
-    check("MEMBER1", "A1", true);
+    check("MEMBER1", "A1", Sending::sent_again);
     checks_->stopped_leading();
     EXPECT_EQ(links_.searches_discarded, 1);
     EXPECT_TRUE(logged("this instance has stopped leading"));
@@ -294,7 +294,7 @@ TEST_F(CommandChecksTest, ACancelReusingAClOrdIDIsRefusedForThatFirst) {
 // A new order is never taken for a cancel, whatever the WAL holds.
 TEST_F(CommandChecksTest, ANewOrderIsNeverRefusedAsASecondCancel) {
     links_.give_a_cancel("MEMBER1", "A1");
-    EXPECT_EQ(check("MEMBER1", "A2", false), Outcome::sequence_it);
+    EXPECT_EQ(check("MEMBER1", "A2", Sending::first_time), Outcome::sequence_it);
     EXPECT_TRUE(links_.second_cancels_refused.empty());
 }
 
