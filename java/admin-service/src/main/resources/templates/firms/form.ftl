@@ -20,9 +20,50 @@
         <input type="checkbox" name="enabled" <#if firm.enabled()>checked</#if>>
         Enabled
     </label>
+    <label for="mostNewOrdersInADay">Most new orders in a day
+        <input type="text" id="mostNewOrdersInADay" name="mostNewOrdersInADay" inputmode="numeric"
+               value="<#if firm.mostNewOrdersInADay()??>${firm.mostNewOrdersInADay()?c}</#if>"
+               placeholder="blank for the default">
+        <small>The most new orders this firm's comp ids together may place in one trading day. Once the firm has
+            placed them, its further new orders are refused while every other firm trades on. A change takes
+            effect from the next trading day; to change the share for today as well, an operator uses
+            scripts/operator_firm_share.py.</small>
+    </label>
+    <label for="shareReason">Reason for changing the share
+        <input type="text" id="shareReason" name="shareReason" maxlength="1000"
+               placeholder="required when the share changes">
+    </label>
     <button type="submit">Update</button>
     <a href="/firms">← Firms</a>
 </form>
+
+<#if shareChanges?? && shareChanges?has_content>
+<h3>Changes of share</h3>
+<table>
+    <thead>
+        <tr>
+            <th>When</th>
+            <th>By</th>
+            <th>From</th>
+            <th>To</th>
+            <th>Applied today as well</th>
+            <th>Reason</th>
+        </tr>
+    </thead>
+    <tbody>
+        <#list shareChanges as change>
+        <tr>
+            <td>${change.changedAt()}</td>
+            <td>${change.changedBy()}</td>
+            <td><#if change.oldShare()??>${change.oldShare()?c}<#else>default</#if></td>
+            <td><#if change.newShare()??>${change.newShare()?c}<#else>default</#if></td>
+            <td>${change.appliedTodayAsWell()?string("Yes","No")}</td>
+            <td>${change.reason()}</td>
+        </tr>
+        </#list>
+    </tbody>
+</table>
+</#if>
 
 <hr>
 <h2>CompIDs</h2>

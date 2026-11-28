@@ -78,6 +78,16 @@ The admin service keeps credentials in two places in sync: the PostgreSQL databa
 (SCRAM-derived values only — no plaintext password is ever stored) and the running
 authentication service (updated live via PDU 510/512/514 over the TLS admin channel).
 
+### A firm's share of new orders a day
+
+A firm's page has a field for its share: the most new orders the firm's comp ids together may place in one trading day.
+Once the firm has placed them, the leading sequencer refuses its further new orders while every other firm trades on.
+Blank means the default share, set for each environment as `[commands] default_firm_new_orders_in_a_day`. A change
+needs a reason, and each change is written to `pubsub_firm_share_change` with who made it and why, in the same
+transaction as the change itself; the firm's page lists them. A change takes effect from the next trading day. To change
+a share for the current day as well, an operator uses `scripts/operator_firm_share.py`. The design is
+`docs/availability/the_record_of_commands_never_stops_trading.md`, section 5.
+
 ### What happens automatically
 
 | Action | Effect on auth service |

@@ -6,8 +6,10 @@ import com.pubsub.admin.exception.ConflictException;
 import com.pubsub.admin.exception.NotFoundException;
 import com.pubsub.admin.model.CompIdRow;
 import com.pubsub.admin.model.FirmRow;
+import com.pubsub.admin.model.FirmShareEdit;
 import com.pubsub.admin.service.AuthServiceClient;
 import com.pubsub.admin.service.ScramCredential;
+import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 
 import java.io.IOException;
@@ -49,7 +51,7 @@ public class FirmHandler {
         FirmRow firm = firmDao.findById(firmId)
                 .orElseThrow(() -> new NotFoundException("Firm not found: " + firmId));
         List<CompIdRow> compIds = compIdDao.listByFirm(firmId);
-        ctx.render("/templates/firms/form.ftl", Map.of("firm", firm, "compIds", compIds));
+        ctx.render("/templates/firms/form.ftl", Map.of("firm", firm, "compIds", compIds, "shareChanges", firmDao.listShareChanges(firmId)));
     }
 
     public void update(Context ctx) throws SQLException, IOException {
@@ -58,7 +60,13 @@ public class FirmHandler {
                 .orElseThrow(() -> new NotFoundException("Firm not found: " + firmId));
         String name = requireParam(ctx, "name");
         boolean enabled = "on".equals(ctx.formParam("enabled"));
-        firmDao.update(firmId, name, enabled);
+        FirmShareEdit shareEdit;
+        try {
+            shareEdit = FirmShareEdit.fromForm(existing.mostNewOrdersInADay(), ctx.formParam("mostNewOrdersInADay"), ctx.formParam("shareReason"));
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestResponse(e.getMessage());
+        }
+        firmDao.update(firmId, name, enabled, shareEdit, ctx.sessionAttribute(AuthFilter.SESSION_USERNAME));
         if (!enabled && authServiceClient != null) {
             removeAllCompIdCredentials(firmId);
         } else if (!existing.enabled() && enabled && authServiceClient != null) {

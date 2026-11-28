@@ -4,6 +4,7 @@ import com.pubsub.admin.model.AdminRole;
 import com.pubsub.admin.model.AdminUser;
 import com.pubsub.admin.model.CompIdRow;
 import com.pubsub.admin.model.FirmRow;
+import com.pubsub.admin.model.FirmShareChangeRow;
 import com.pubsub.admin.model.GatewayPermissionRow;
 import com.pubsub.admin.model.ThrottleLimits;
 import org.junit.jupiter.api.Test;
@@ -50,7 +51,13 @@ class FreemarkerTemplateRenderingTest {
     private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-07-29T12:00:00Z");
 
     private static final FirmRow FIRM =
-            new FirmRow("ACME", "Acme Trading Ltd", true, TIMESTAMP, TIMESTAMP);
+            new FirmRow("ACME", "Acme Trading Ltd", true, null, TIMESTAMP, TIMESTAMP);
+    private static final FirmRow FIRM_WITH_SHARE =
+            new FirmRow("ACME", "Acme Trading Ltd", true, 2_000_000L, TIMESTAMP, TIMESTAMP);
+    private static final FirmShareChangeRow SHARE_CHANGE =
+            new FirmShareChangeRow(TIMESTAMP, "alice", null, 2_000_000L, false, "a load test needs more");
+    private static final FirmShareChangeRow SHARE_CHANGE_TO_DEFAULT =
+            new FirmShareChangeRow(TIMESTAMP, "bob", 2_000_000L, null, false, "back to the default");
 
     private static final CompIdRow COMP_ID = new CompIdRow(
             "ACME_TRADER1", "ACME",
@@ -135,6 +142,10 @@ class FreemarkerTemplateRenderingTest {
                         "firm", FIRM, "compIds", List.of(COMP_ID, LOCKED_COMP_ID)),
                 renderCase("firm edit with no comp ids", "firms/form.ftl",
                         "firm", FIRM, "compIds", List.of()),
+                renderCase("firm edit with a share and its changes", "firms/form.ftl",
+                        "firm", FIRM_WITH_SHARE, "compIds", List.of(), "shareChanges", List.of(SHARE_CHANGE, SHARE_CHANGE_TO_DEFAULT)),
+                renderCase("firm edit with no changes of share", "firms/form.ftl",
+                        "firm", FIRM, "compIds", List.of(), "shareChanges", List.of()),
 
                 renderCase("comp ids list", "comp-ids/list.ftl",
                         "compIds", List.of(COMP_ID, LOCKED_COMP_ID)),
