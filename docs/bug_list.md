@@ -1695,6 +1695,7 @@ not exist.
 | Recorded | 2026-09-10 |
 | How | Working through that note and checking its claims against the code |
 | Impact | Every recovery a member performs rests on what the venue chooses to send it. A member that missed something has no way to establish what it missed, and no way to confirm what it holds |
+| Description | A member cannot ask the venue about its own orders: there is no order status request and no request for the status of all its orders. A member that has missed something can only rely on what the venue chooses to send it, and cannot check what the venue holds |
 
 **What the specification requires.** R-0002 in `docs/book`: *on reconnecting, a member shall be
 able to determine that the venue holds no order for a `ClOrdID` it had sent.* The gap beneath it
@@ -1732,6 +1733,7 @@ Related: R-0002 in `docs/book` and the gap beneath it, [BUG-0088](#bug_0088).
 | Recorded | 2026-10-17 |
 | How | Reviewing step 3 of phase 5 against the book's high availability chapter, which marks R-0101 as not covered by any scenario |
 | Impact | Two checks that stop a matching engine acting on an incomplete book are known to work only inside the library and the engine's own tests. Nothing shows that they still work when the real sequencer, the real engine and the real connections between them are running, which is where a fault would actually happen |
+| Description | Two checks stop a matching engine acting on an incomplete order book after catching up: the engine counts the records it was sent, and the sequencer refuses to send past a damaged record. Both are tested only inside the library and the engine's own unit tests; no scenario makes a record go missing while the real programs are running |
 
 **What is there now.** Two checks guard a matching engine's catch-up:
 
@@ -1772,6 +1774,7 @@ check is covered.
 | Recorded | 2026-10-17 |
 | How | A fill of 300,000 orders with the state of the leading sequencer's thread sampled from `/proc` five times a second (`tmp/phase5/fill_perf.sh`), during the slow disk recorded under [BUG-0167](#bug_0167) |
 | Impact | The thread that sequences every order stops, for as long as the file system's journal makes it wait, which on this disk was up to seconds at a time; principle F4 says no order-handling thread waits for the disk |
+| Description | When the disk is slow, the leading sequencer's order thread can be made to wait for the file system's journal, for up to seconds at a time, although it never asks to write to the disk itself. Every order waits with it |
 
 **What was seen.** In the 30 seconds before the leading sequencer lost its lease, its sequencer thread was found
 waiting in the kernel (state D) in 46 of the 138 samples, from the first second to the last: 45 times at the
@@ -1801,6 +1804,7 @@ permits.
 | Recorded | 2026-10-19 |
 | How | The developer loop stopped at this integration test during step 4 of phase 6 ([test_events.md](availability/test_events.md)); run on its own, it then failed once in five runs, and passed in twelve more |
 | Impact | Unknown until the cause is found. If pausing a connection does not stop it being read, a component that pauses a connection to hold back a sender is not holding it back. If the fault is in the test, the developer loop fails at random and its result cannot be trusted |
+| Description | An integration test pauses reading on one connection and checks that nothing more arrives on it. About one run in five, the paused connection went on delivering messages. Either pausing does not always stop reading, which would matter to any component relying on it, or the test is faulty and fails at random |
 
 **What was seen.** `PauseReadingIntegrationTest.OtherConnectionsAndTimersAreServedWhileOneIsPaused` failed at line 453:
 connection 0 had delivered 200,000 PDUs, every one sent, when the test expected it to have stopped at the 135,248 it
@@ -1844,6 +1848,7 @@ from it by then, would tell the two apart.
 | Recorded | 2026-10-25 |
 | How | `perf_run.py --clients 2` at 11:02:39: one of the two FIX sessions was refused. The same run passed three times. The Quill logs and the credentials of the failed run are in `tmp/bug0191/logs-signature-mismatch` |
 | Impact | A member's logon is refused with "Authentication service identity could not be verified", although its credentials are correct. The member can log on again. When many members log on at once, as at the start of the day, some may be refused |
+| Description | When two members log on to the same FIX gateway at almost the same moment, the gateway sometimes refuses one of them as an impostor, although the authentication service has accepted its password. The member can log on again, but at the start of the day, when many log on at once, some may be refused |
 
 **What happens.** Two clients logged on to `fix_order_gateway_a` within the same millisecond, as `CLIENT-1` and
 `CLIENT-2`. For `CLIENT-2` (connection 9, request 9) the gateway sent the authentication request and its proof, and the
@@ -1872,6 +1877,7 @@ logs on many sessions together, repeated, which fails now some of the time.
 | Recorded | 2026-11-20 |
 | How | Reading `EngineReportSending` while fixing [BUG-0271](#bug_0271) |
 | Impact | While it holds reports, the matching engine's thread makes a heap call for each report it produces (principle F5). It holds them only in situations outside ordinary running: with no connection to either sequencer, while catching up before it knows whether it serves, and on taking the lead, for the reports it kept while following |
+| Description | A matching engine sometimes has to hold reports instead of sending them, for example while it has no connection to a sequencer or is still catching up. While it holds them, it allocates memory from the heap for each one, which the design forbids on the thread that handles orders |
 
 **Where.** `EngineReportSending` (`applications/matching_engine/EngineReportSending.hpp`) keeps held reports in a
 `std::vector<HeldEngineReport>`, `held_`, up to `max_held_reports` (50,000), and each `HeldEngineReport` holds its
@@ -1893,6 +1899,7 @@ design must say what happens to a report sent on one connection and waiting for 
 | Recorded | 2026-11-21 |
 | How | Discussing with Andrew whether the huge-page support in the allocators should serve socket communication |
 | Impact | None measured. Every lookup in a table of gigabytes, made with pages of 4 KB, can miss the processor's cache of address translations (the TLB); with pages of 2 MB it covers 512 times as much memory. Whether those misses are a real share of the order path's time is not known |
+| Description | Linux can map memory in large pages of 2 MB instead of the usual 4 KB, which makes lookups in very large tables cheaper for the processor. The venue's largest tables, read at random on the order path, use the small pages, and the allocators' support for large pages has never been run on the development machine. Whether this costs any measurable time is not known |
 
 **Where huge pages would and would not help.** The memory for socket communication is a poor fit: `MirroredBuffer`,
 used for connections that carry raw bytes, is 64 KB for each connection, read in order, and would grow to 2 MB each,
@@ -1922,6 +1929,7 @@ To be done after the bugs agreed before it ([bug_review.md](bug_review.md)).
 | Recorded | 2026-11-21 |
 | How | Andrew's review of gateway availability, with Codex |
 | Impact | Unknown until decided: a venue-side outage of the gateways either cancels members' day orders when the grace period runs out, as the sequencer does today, or would leave them live while the members cannot manage them; and nothing yet detects that no gateway has come back, or says what the venue then does |
+| Description | When a member's gateways go down, the sequencer gives the member a grace period and then cancels its day orders. It was decided on 22 November 2026 that this happens whatever the cause, including an outage of the venue's own gateways. Still to be built is the alarm that tells an operator when no gateway has come back |
 
 **The question.** When a member's gateway instances are down because of a fault in the venue, the sequencer starts
 each of the member's sessions' cancel-on-disconnect grace periods, as it does for any lost gateway, and cancels the
@@ -1957,6 +1965,7 @@ cancelled while it was away. To be done after the bugs agreed before it ([bug_re
 | Recorded | 2026-11-21 |
 | How | Andrew, reading the coverage report of release 0.6.0 (`build.py --coverage`, report written 21 November 2026 at 16:12) |
 | Impact | A fault in these parts is found only when the venue runs, and in some of them only on a machine or in a failure that the development venue rarely has |
+| Description | The coverage report shows that some parts of the framework library are not run by any of the library's own tests, although the venue uses them every day. A fault in them would first be met when the venue runs, and for some only in rare failures |
 
 **What the report measures.** The coverage report counts the lines and functions of the framework library
 (`libraries/pubsub_itc_fw`, with `libraries/fix_codec`) that the library's own unit and integration tests run. It does
@@ -2041,6 +2050,7 @@ do. Every count is of lines no test runs, including log lines as above.
 | Recorded | 2026-11-23 |
 | How | Writing `ha_test.py` scenario 129 for [BUG-0250](#bug_0250): the following engine restarted with its open-order region damaged and its record of lease promises deleted, after 120,000 reports |
 | Impact | A standby matching engine that does not finish catching up and does not follow cannot take over, and nothing says so (principle V11); not yet known whether it recovers after longer |
+| Description | A standby matching engine that restarted and had to rebuild its book from the WAL was seen to start catching up, but never to finish and never to start following the leader. A standby in that state cannot take over, and nothing reports that it is stuck |
 
 **What was seen.** In two runs of scenario 129 on 23 November 2026, with 120,000 reports in the WAL, the following
 engine was killed, its open-order region damaged so that it must replay the day, and its record of lease promises
@@ -2067,6 +2077,7 @@ and must be reported, not silent.
 | Recorded | 2026-11-23 |
 | How | `ha_test.py` scenario 132, written for [BUG-0113](#bug_0113) |
 | Impact | A member trading while another is sent a large answer sees a few acknowledgements delayed by about 100 milliseconds; the thread that sequences orders is not blocked, so most of its orders are answered as quickly as ever |
+| Description | While the sequencer's reading thread sends one member a large batch of its reports, about one order in a thousand from another member waits about 100 milliseconds for its acknowledgement. The thread that sequences orders is not held up, and the cause of the delay has not been measured |
 
 **What was measured, 23 November 2026.** Scenario 132: a member owed 100,000 undelivered reports logs on again while a
 binary member trades at 2,000 orders a second. The reading thread reads and sends the 100,000 reports in about 408
