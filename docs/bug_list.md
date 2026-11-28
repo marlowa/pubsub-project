@@ -502,6 +502,7 @@ This waits until the bugs before it in [bug_review.md](bug_review.md) are done.
 | Recorded | 2026-11-02 |
 | How | Writing R-0161 and R-0162 into the functional specification, when the book's requirements were brought into line with how the sequencer carries on without a follower that cannot keep up |
 | Impact | A sequencer group whose leader's machine is lost for good, while the leader was carrying on without its follower, stays halted until that machine returns. Members may hold execution reports for orders the surviving log does not hold, and nobody tells them |
+| Description | If the leading sequencer has been carrying on without its follower and its machine is then lost for good, the follower holds an incomplete record and is not allowed to take the lead. There is no written procedure for an operator to let it lead anyway, and nothing tells members which of their orders were in the part of the record that was lost |
 
 **What happens.** While the leading sequencer carries on without its follower, it gives the matching engine orders
 the follower does not hold, and it first has a second voter record that the follower may not lead
@@ -528,6 +529,7 @@ lost for good, the follower is refused the lead, correctly, and nothing in the v
 | Recorded | 2026-10-31 |
 | How | Andrew asked whether the follower matching engine slows the leading one; it does not, but the stream to it costs the sequencer's thread something |
 | Impact | Every order waits slightly longer in the sequencer, most at the 99th percentile and at higher rates |
+| Description | The follower matching engine is sent every committed record by the leading sequencer's own thread, the thread that sequences orders. That extra sending makes every order wait slightly longer in the sequencer, about 2 microseconds at the median and 11 to 16 at the slowest one in a hundred |
 
 **What happens.** Both matching engines apply every committed command from the WAL
 ([both_engines_apply_the_wal.md](availability/both_engines_apply_the_wal.md)). The leading engine is sent each command
@@ -563,6 +565,7 @@ the 99th percentile are not firmly established.
 | Recorded | 2026-10-26 |
 | How | Writing the scenario for it, for step 4 of phase 7 |
 | Impact | The second case of R-0123 is built and not tested end to end: a defect in it would first be met in production, on the day a region is lost after the WAL has been reclaimed |
+| Description | When a matching engine has lost its store of open orders and the WAL no longer reaches back to the start of the day, the engine cannot rebuild its book, and the venue is meant to halt trading. That is built, but no test scenario creates the situation, so the halt has never been seen to work from end to end |
 
 **What there is.** An engine whose region cannot be used rebuilds its book from the WAL. Where the WAL does not reach
 the first command of the trading day, an engine about to lead asks the leading sequencer for a halt, and the
@@ -592,6 +595,7 @@ It becomes possible once the WAL is reclaimed ([BUG-0048](#bug_0048)).
 | Recorded | 2026-10-11 |
 | How | Discussing with Andrew what the venue should do when its follower sequencer has been away for a long time, while reviewing principles V10 and V11 in `docs/design_principles.md` |
 | Impact | While the leader trades alone, every command since the follower left exists only on the leader's machine. If that machine is lost for good, those commands are lost from the venue's record, although members have reports for them (V4). If a copy exists elsewhere, it is not known, and nothing could use it |
+| Description | While the leading sequencer trades without its follower, the only copy of the recent record is on the leader's machine. Other components, such as the publishers, also read that record, and it is not known whether any of them keeps a copy complete enough to rebuild what would be lost with the leader's machine |
 
 **The question.** The publishers and the order activity recorder both follow the leading sequencer's
 log. If any of them keeps every record, an hour's trading might exist off the leader's machine after
@@ -614,6 +618,7 @@ investigation, not a change.
 | Recorded | 2026-10-11 |
 | How | Discussing with Andrew what the venue should do when its follower sequencer has been away for a long time, while reviewing principles V10 and V11 in `docs/design_principles.md` |
 | Impact | A power failure on the leader's machine while it trades alone loses the records not yet written out to disk, typically up to about the last 30 seconds. The matching engine acted on them and members have reports for them |
+| Description | While the leading sequencer trades without its follower, its newest records are held in memory and reach the disk only when Linux writes them out, typically within about 30 seconds. A power failure on that machine in that time loses those records, although the matching engine has acted on them and members have their reports |
 
 **What happens now.** The sequencer's log is written into memory-mapped segment files with no sync to
 disk for each record; a record is safe because it is held on two machines, not because it is on disk
@@ -637,6 +642,7 @@ helps then ([BUG-0136](#bug_0136)).
 | Recorded | 2026-10-11 |
 | How | Discussing with Andrew what the venue should do when its follower sequencer has been away for a long time, while reviewing principles V10 and V11 in `docs/design_principles.md` |
 | Impact | A venue with no standby looks exactly like a healthy one to its members, by design (V11). The only way a person finds out is from the venue itself, and today it says so once, in one case only. The first thing anyone notices may be the leader's death, when the exposure has already been taken |
+| Description | When the venue runs with no standby sequencer, it is one failure away from stopping, but it says so only once, in a single log line, and only in the case where the follower fell behind. When no follower is connected at all it says nothing, so nobody may know of the danger until the leader fails |
 
 **What happens now.** When the follower falls behind, `SequencerThread::start_running_alone` logs one
 Warning and sets the gauge `sequencer_running_alone` to 1; when it catches up, one Info line, and the
@@ -676,6 +682,7 @@ without a standby for some time, because that would turn a loss of resilience in
 | Recorded | 2026-10-11 |
 | How | Reviewing principle F2 (no locks on fast paths) in `docs/design_principles.md`, and asking whether `Reactor::timer_registry_mutex_` could be allowed because timers are created at start-up. They are not: the framework has no way to create a timer separately from starting it |
 | Impact | Any application thread that starts or cancels a timer takes a mutex that the reactor thread also takes, and makes the reactor thread, which carries every order, allocate from the heap, create or close a file descriptor and make three or four system calls. Nothing stops an application from doing this on the order path |
+| Description | The framework has no way to create a timer once and reuse it: every start of a timer creates a new one and every cancel destroys it. Each of those takes a lock that the reactor thread also takes, and makes the reactor thread, which carries every order, allocate memory and make several system calls |
 
 **What happens now.** `ApplicationThread` offers `start_one_off_timer`, `start_recurring_timer` and
 `cancel_timer`, and nothing else. There is no separate step that creates a timer.
@@ -739,6 +746,7 @@ thread afterwards, `timer_registry_mutex_` has nothing to protect during the day
 | Recorded | 2026-10-06 |
 | How | `ha_test.py` scenario 27 failing in every run on 2026-10-06, the first full run since part 4.3 was committed on 2026-10-04 |
 | Impact | When the leading sequencer's process dies and its supervisor restarts it at once, the restarted process is not back before its peer's lease runs out, so its peer takes the lead. A death that the design meant to cost a short pause costs a change of leader instead, and later in a trading day the restart leaves the venue with one sequencer for tens of seconds |
+| Description | When the leading sequencer dies and is restarted at once, the restarted process takes longer to be ready than the lease its peer is waiting on, so the peer always takes the lead. The design meant a quick restart to cost only a short pause with no change of leader |
 
 **What the design expects.** A supervisor restarts a sequencer that dies. If the restarted process
 is running again within the lease, 3 seconds, the leader does not change. Scenario 27 checks this.
@@ -810,6 +818,7 @@ are about, and it rules out a restarted engine keeping the lead within its 3-sec
 | Recorded | 2026-10-06 |
 | How | `PauseReadingIntegrationTest.OtherConnectionsAndTimersAreServedWhileOneIsPaused` crashing with a segmentation fault, with and without the change for BUG-0112, while the machine was busy with a run of `ha_test.py` |
 | Impact | A component whose application thread is busy in a long handler when it shuts down can crash during shutdown. In the tests it crashes the test program |
+| Description | When a component shuts down, its reactor waits a short time for each application thread to stop and then carries on as though it had. A thread still busy in a long piece of work at that moment goes on to use the reactor after it has been destroyed, which can crash the component as it shuts down |
 
 **What happens.** When a reactor shuts down it tells its application threads to stop and waits for
 them, for `shutdown_timeout_`, one second by default. A thread that is in the middle of a long handler
@@ -837,6 +846,7 @@ and without the change for BUG-0112.
 | Recorded | 2026-10-04 |
 | How | Checking whether the sequencer holds its write-ahead log in memory, while sizing the record of identifiers for part 4.3 of [change_of_sequencer_leader.md](availability/change_of_sequencer_leader.md) |
 | Impact | A member's FIX resend request for reports from early in a busy day, or a member logging on again after being away most of the day, makes the leading sequencer read and decode much of the day's WAL before it takes another order, which by the arithmetic below could be minutes. Every member's orders wait meanwhile. A resend after an ordinary reconnect reads a few segments and costs milliseconds |
+| Description | A member can ask the venue to send its reports again, and a member returning after a time away is sent the reports it missed; both are answered by reading the WAL. Those reads are made on the sequencer's WAL reading thread, so they no longer hold up other members' orders, and the entry stays open for the recovery service, which is to answer these requests in their place and let the WAL be reclaimed during the day |
 
 **What happens.** Two requests make the leading sequencer read its WAL on the thread that sequences
 orders, so that no order is sequenced until the read finishes. This breaches principle F4
@@ -983,6 +993,7 @@ full size and maps it into memory, which is not built for files that large.
 | Recorded | 2026-10-03 |
 | How | Finding the cause of [BUG-0102](#bug_0102) |
 | Impact | A raw-bytes connection whose application thread fell behind by three quarters of its buffer can wait a further 0.2 to 1.5 seconds, or longer, after the thread has caught up. In the venue that means a FIX member session (16 MiB each) or the authentication service's admin connection; connections carrying framed messages between components never pause |
+| Description | A gateway stops reading from a member's connection while it is behind with that member's messages, and starts again once it has caught up. After it starts again the connection can stay stalled for a further 0.2 to 1.5 seconds or more, because the sending side is slow to learn that it may send again |
 
 **What happens.** `RawBytesProtocolHandler` stops reading a socket when the connection's buffer is
 three quarters full and starts again when the application thread has brought it down to half.
