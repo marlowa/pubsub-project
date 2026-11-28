@@ -201,13 +201,22 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
         }
 
         // With high availability on or off: the leader checks every command against its record of the commands its WAL
-        // holds, which is reserved for this many (docs/availability/one_check_against_sequencing_twice.md).
-        int64_t identifiers_reserved = 0;
-        toml.get_required_except("commands.identifiers_reserved", identifiers_reserved);
-        if (identifiers_reserved <= 0) {
-            throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: commands.identifiers_reserved must be positive");
+        // holds, sized by the venue's daily capacity for new orders, and limits each firm to its share of it
+        // (docs/availability/the_record_of_commands_never_stops_trading.md).
+        toml.get_required_except("commands.most_new_orders_in_a_day", config.most_new_orders_in_a_day);
+        if (config.most_new_orders_in_a_day <= 0) {
+            throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: commands.most_new_orders_in_a_day must be positive");
         }
-        config.identifiers_reserved = static_cast<size_t>(identifiers_reserved);
+        toml.get_required_except("commands.default_firm_new_orders_in_a_day", config.default_firm_new_orders_in_a_day);
+        if (config.default_firm_new_orders_in_a_day <= 0) {
+            throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: commands.default_firm_new_orders_in_a_day must be positive");
+        }
+        toml.get_required_except("commands.open_orders_capacity", config.open_orders_capacity);
+        if (config.open_orders_capacity <= 0 || config.open_orders_capacity >= config.most_new_orders_in_a_day) {
+            throw pubsub_itc_fw::ConfigurationException(
+                "SequencerConfigurationLoader: commands.open_orders_capacity must be positive and less than commands.most_new_orders_in_a_day");
+        }
+        toml.get_required_except("commands.firm_shares_file", config.firm_shares_file);
 
         int32_t wal_subscriber_listen_port = 0;
         toml.get_required_except("wal_subscriber.listen_host", config.wal_subscriber_listen_host);

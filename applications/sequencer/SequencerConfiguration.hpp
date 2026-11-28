@@ -164,12 +164,29 @@ struct SequencerConfiguration {
     pubsub_itc_fw::LeaseTiming lease{};
 
     /**
-     * @brief How many commands the replicated WAL's record of the commands it holds reserves room for.
-     * Only applies when ha_enabled=true. 24 bytes a slot, holding a command's identifier and its position
-     * in the WAL, in a table whose size is a power of two: 200 million reserves 6 GiB. See
-     * pubsub_itc_fw::LoggedCommandIdentifiers and docs/availability/one_check_against_sequencing_twice.md.
+     * @brief The most new orders the venue takes in one trading day: its daily capacity for new orders.
+     *
+     * The record of command identifiers holds an entry for each new order and one for its first cancel, so it is
+     * reserved for twice this many (record_entries()). 24 bytes a slot, in a table whose size is a power of two never
+     * more than 90% full: 30 million reserves 1.5 GiB, 200 million 12 GiB. See pubsub_itc_fw::LoggedCommandIdentifiers
+     * and docs/availability/the_record_of_commands_never_stops_trading.md, section 4.
      */
-    size_t identifiers_reserved{0};
+    int64_t most_new_orders_in_a_day{0};
+
+    /// The share of a firm whose own is not set: the most new orders its comp ids together may place in one trading day.
+    int64_t default_firm_new_orders_in_a_day{0};
+
+    /// The most orders the matching engine can hold resting at once, its order_book_region_capacity: the room the record
+    /// keeps for one cancel of each (docs/availability/the_record_of_commands_never_stops_trading.md, section 6).
+    int64_t open_orders_capacity{0};
+
+    /// The file of each firm's share and each comp id's firm, written by db/export_credentials.py.
+    std::string firm_shares_file;
+
+    /// The entries the record of command identifiers is reserved for: one for each new order and one for its cancel.
+    [[nodiscard]] size_t record_entries() const {
+        return static_cast<size_t>(most_new_orders_in_a_day) * 2;
+    }
 
     /**
      * @brief How many orders the leader holds at most while waiting for the follower's acknowledgement

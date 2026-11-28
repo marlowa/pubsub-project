@@ -119,17 +119,24 @@ period_milliseconds = ${shared_lease_period_milliseconds}
 drift_allowance_milliseconds = ${shared_lease_drift_allowance_milliseconds}
 renewal_interval_milliseconds = ${shared_lease_renewal_interval_milliseconds}
 
-# How many commands the record of the commands in the WAL reserves room for: the most orders and
-# cancels in one trading day. Set by each environment in environments/*.toml: 200 million in the
-# environments that stand for production, the figure a MiFID test uses, twice the 100 million the venue
-# is tested with; less in development. The table holds each command's identifier and its position in
-# the WAL, 6 GiB at 200 million; it is reserved and filled from the WAL in the background when the
-# sequencer starts, never grows, and is locked into memory, so the limit on locked memory of the user the
-# venue runs as must cover it (docs/operations/locked_memory_requirement.md). This setting is read
-# whether high availability is on or off, because the leading sequencer checks every command against the
-# table in both cases.
+# The venue's daily capacity for new orders, and each firm's share of it.
+#
+# most_new_orders_in_a_day is the most new orders the venue takes in one trading day. The leading sequencer checks
+# every command against its record of the commands in the WAL, which holds an entry for each new order and one for its
+# first cancel, so it is reserved for twice this many: 1.5 GiB at 30 million, 12 GiB at 200 million. It is reserved and
+# filled from the WAL in the background when the sequencer starts, never grows, and is locked into memory, so the limit
+# on locked memory of the user the venue runs as must cover it (docs/operations/locked_memory_requirement.md).
+#
+# Each firm may place at most its share of new orders in a day, from all its comp ids together; the shares are read
+# from firm_shares_file, written by db/export_credentials.py, and a firm with none of its own has
+# default_firm_new_orders_in_a_day. open_orders_capacity is the matching engine's, the room the record keeps for one
+# cancel of every order that can be resting. Set by each environment in environments/*.toml
+# (docs/availability/the_record_of_commands_never_stops_trading.md).
 [commands]
-identifiers_reserved = ${sequencer_secondary_identifiers_reserved}
+most_new_orders_in_a_day = ${sequencer_secondary_most_new_orders_in_a_day}
+default_firm_new_orders_in_a_day = ${sequencer_secondary_default_firm_new_orders_in_a_day}
+open_orders_capacity = ${matching_engine_order_book_region_capacity}
+firm_shares_file = "${sequencer_firm_shares_file}"
 
 # How many orders the leader holds at most while it waits for the follower's acknowledgement or a voter's
 # confirmation. Orders that arrive with this storage full wait in the write-ahead log instead, and are sent

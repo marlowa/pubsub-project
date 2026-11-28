@@ -1066,6 +1066,9 @@ def main() -> None:
     # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
     # made absolute as the install directory is, or the installation's own when one is given on the command line
     # (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).
+    # The file of each firm's share and each comp id's firm, which db/export_credentials.py writes and the leading sequencer
+    # reads at start (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
+    namespace["sequencer_firm_shares_file"] = str(install_dir / "etc" / "sequencer" / "firm_shares.toml")
     namespace["last_state_dir"] = str(install_dir / "run" if args.install_dir else target_platform.environment_path(_PROJECT_ROOT, env["paths"]["run_dir"]))
 
     # Nothing else clears these -- they are ordinary files, not tmpfs entries that

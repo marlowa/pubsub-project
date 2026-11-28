@@ -237,4 +237,21 @@
         </insert>
     </changeSet>
 
+    <!-- Firm TEST holds the load clients' comp ids, so its share must cover the development latency
+         profile, profiles/trading_day_latency.toml, about 13 million new orders in a day. The other
+         firms take the default, [commands] default_firm_new_orders_in_a_day in environments/dev.toml
+         (docs/availability/the_record_of_commands_never_stops_trading.md, section 5). -->
+    <changeSet id="v5-test-001-test-firm-share" author="pubsub" context="test">
+        <update tableName="${tablePrefix}firm">
+            <column name="most_new_orders_in_a_day" valueNumeric="15000000"/>
+            <where>firm_id = 'TEST'</where>
+        </update>
+        <rollback>
+            <update tableName="${tablePrefix}firm">
+                <column name="most_new_orders_in_a_day" valueComputed="NULL"/>
+                <where>firm_id = 'TEST'</where>
+            </update>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

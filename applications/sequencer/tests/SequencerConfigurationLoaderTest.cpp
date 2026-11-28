@@ -56,7 +56,10 @@ drift_allowance_milliseconds = 250
 renewal_interval_milliseconds = 1000
 
 [commands]
-identifiers_reserved = 1000
+most_new_orders_in_a_day = 1000
+default_firm_new_orders_in_a_day = 100
+open_orders_capacity = 50
+firm_shares_file = "firm_shares.toml"
 orders_held_at_most = 64
 
 [wal_subscriber]
@@ -352,9 +355,34 @@ port     = 7010
 
 } // namespaces
 
-TEST(SequencerConfigurationLoaderTest, ReadsHowManyCommandIdentifiersToReserve) {
+// docs/availability/the_record_of_commands_never_stops_trading.md, sections 4 to 6.
+TEST(SequencerConfigurationLoaderTest, ReadsTheDailyCapacityForNewOrdersAndTheFirmsShares) {
     const auto config = load_with_gateways(one_gateway);
-    EXPECT_EQ(config.identifiers_reserved, 1000U);
+    EXPECT_EQ(config.most_new_orders_in_a_day, 1000);
+    EXPECT_EQ(config.record_entries(), 2000U) << "an entry for each new order and one for its first cancel";
+    EXPECT_EQ(config.default_firm_new_orders_in_a_day, 100);
+    EXPECT_EQ(config.open_orders_capacity, 50);
+    EXPECT_EQ(config.firm_shares_file, "firm_shares.toml");
+}
+
+TEST(SequencerConfigurationLoaderTest, RejectsAnOpenOrderCapacityNotBelowTheDailyCapacity) {
+    std::string sections(required_sections);
+    const std::string capacity = "open_orders_capacity = 50";
+    sections.replace(sections.find(capacity), capacity.size(), "open_orders_capacity = 1000");
+    pubsub_itc_fw::TomlConfiguration toml;
+    const auto [ok, err] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << err;
+    EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
+}
+
+TEST(SequencerConfigurationLoaderTest, RejectsADefaultShareOfNone) {
+    std::string sections(required_sections);
+    const std::string share = "default_firm_new_orders_in_a_day = 100";
+    sections.replace(sections.find(share), share.size(), "default_firm_new_orders_in_a_day = 0");
+    pubsub_itc_fw::TomlConfiguration toml;
+    const auto [ok, err] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << err;
+    EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
 TEST(SequencerConfigurationLoaderTest, ReadsHowManyOrdersTheLeaderHoldsAtMost) {
@@ -497,10 +525,10 @@ TEST(SequencerConfigurationLoaderTest, RejectsHoldingNoOrders) {
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
-TEST(SequencerConfigurationLoaderTest, RejectsReservingNoCommandIdentifiers) {
+TEST(SequencerConfigurationLoaderTest, RejectsADailyCapacityOfNoNewOrders) {
     std::string sections(required_sections);
-    const std::string reserved = "identifiers_reserved = 1000";
-    sections.replace(sections.find(reserved), reserved.size(), "identifiers_reserved = 0");
+    const std::string reserved = "most_new_orders_in_a_day = 1000";
+    sections.replace(sections.find(reserved), reserved.size(), "most_new_orders_in_a_day = 0");
     pubsub_itc_fw::TomlConfiguration toml;
     const auto [ok, err] = toml.load_string(sections + one_gateway);
     ASSERT_TRUE(ok) << err;
@@ -546,5 +574,5 @@ TEST(SequencerConfigurationLoaderTest, ReadsHowManyCommandIdentifiersToReserveWi
     ASSERT_TRUE(ok) << err;
     const auto config = sequencer::SequencerConfigurationLoader::load(toml);
     EXPECT_FALSE(config.ha_enabled);
-    EXPECT_EQ(config.identifiers_reserved, 1000U);
+    EXPECT_EQ(config.most_new_orders_in_a_day, 1000);
 }

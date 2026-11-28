@@ -713,8 +713,14 @@ peer_listen_port           = 11003
 peer_host                  = "sequencer-secondary.preprod.exchange.internal"     # REPLACE
 peer_port                  = 11004
 wal_directory              = "/opt/pubsub/var/sequencer_wal"
-# How many commands the record of commands in the WAL reserves room for: a table of 6 GiB, locked into memory.
-identifiers_reserved       = 200000000
+# The venue's daily capacity for new orders, the figure a MiFID test uses; the record of commands in
+# the WAL holds an entry for each new order and one for its first cancel, a table of 12 GiB locked
+# into memory in each sequencer (docs/availability/the_record_of_commands_never_stops_trading.md).
+most_new_orders_in_a_day = 200000000
+# The share of a firm with none of its own in the database. Set each firm's own share in the
+# database: the shares must add up to no more than 90% of most_new_orders_in_a_day less the matching
+# engine's open-order capacity, or the sequencer refuses to start.
+default_firm_new_orders_in_a_day = 500000
 wal_subscriber_listen_host = "0.0.0.0"
 wal_subscriber_listen_port = 11030
 # The listener for operators, who halt trading or lift a halt over it with scripts/operator_halt.py. TLS only,
@@ -763,8 +769,14 @@ peer_listen_port           = 11004
 peer_host                  = "sequencer-primary.preprod.exchange.internal"       # REPLACE
 peer_port                  = 11003
 wal_directory              = "/opt/pubsub/var/sequencer_secondary_wal"
-# How many commands the record of commands in the WAL reserves room for: a table of 6 GiB, locked into memory.
-identifiers_reserved       = 200000000
+# The venue's daily capacity for new orders, the figure a MiFID test uses; the record of commands in
+# the WAL holds an entry for each new order and one for its first cancel, a table of 12 GiB locked
+# into memory in each sequencer (docs/availability/the_record_of_commands_never_stops_trading.md).
+most_new_orders_in_a_day = 200000000
+# The share of a firm with none of its own in the database. Set each firm's own share in the
+# database: the shares must add up to no more than 90% of most_new_orders_in_a_day less the matching
+# engine's open-order capacity, or the sequencer refuses to start.
+default_firm_new_orders_in_a_day = 500000
 wal_subscriber_listen_host = "0.0.0.0"
 wal_subscriber_listen_port = 11031
 # The listener for operators, who halt trading or lift a halt over it with scripts/operator_halt.py. TLS only,

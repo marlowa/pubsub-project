@@ -968,36 +968,62 @@ def phase_order_count(phase: dict, sessions: int) -> int:
     return bursts * ORDERS_PER_BURST * sessions
 
 
+def profile_new_orders(profile_path: Path, sessions: int) -> int:
+    """The new orders a profile sends: each phase's, as the phase sends them."""
+    _run_settings, phases = validate_profile(_load_toml(profile_path), sessions)
+    return sum(phase_order_count(phase, sessions) for phase in phases)
+
+
 def check_profile_fits_the_record_of_commands(prefix: Path, profile_path: Path, sessions: int) -> None:
-    """Refuse a profile that sends more commands than either deployed sequencer's record of commands holds.
+    """Refuse a profile that sends more new orders than either deployed sequencer takes in a day.
 
     Before the leading sequencer accepts a command it checks that the command is not already in the WAL, using a table
-    of every command accepted that day. The table's size is [commands] identifiers_reserved in each sequencer's
-    configuration, and once it is full every new command is looked for by reading the WAL itself, which stops the venue
-    trading (docs/bug_list.md, BUG-0293). Every order is one command, and so is every cancel the profile's
-    cancel_ratio makes. A profile larger than the table cannot finish, and nothing in the run would say why until the
-    venue stopped part way through, so the run is refused before anything is started.
+    holding an entry for each new order of the day and one for its first cancel. Its size is the venue's daily capacity
+    for new orders, [commands] most_new_orders_in_a_day in each sequencer's configuration, and a command the full table
+    cannot settle is refused (docs/availability/the_record_of_commands_never_stops_trading.md). A profile larger than
+    that cannot finish, and nothing in the run would say why until the venue began refusing part way through, so the
+    run is refused before anything is started.
     """
-    _run_settings, phases = validate_profile(_load_toml(profile_path), sessions)
-    orders = 0
-    cancels = 0
-    for phase in phases:
-        phase_orders = phase_order_count(phase, sessions)
-        orders += phase_orders
-        cancels += int(round(phase_orders * phase["cancel_ratio"]))
-    commands = orders + cancels
+    orders = profile_new_orders(profile_path, sessions)
     for sequencer in ("sequencer_primary", "sequencer_secondary"):
         config = prefix / "etc" / "sequencer" / f"{sequencer}.toml"
-        reserved = _load_toml(config).get("commands", {}).get("identifiers_reserved")
-        if reserved is None:
-            die(f"{config} sets no [commands] identifiers_reserved, so whether {profile_path.name} fits cannot be checked")
-        if commands > int(reserved):
-            die(f"{profile_path.name} sends {commands:,} commands ({orders:,} orders and {cancels:,} cancels), more than the "
-                f"{int(reserved):,} that {sequencer}'s record of commands holds ([commands] identifiers_reserved in {config}).\n"
-                f"       The venue would stop trading when the record filled (docs/bug_list.md, BUG-0293). Raise\n"
-                f"       identifiers_reserved in the environment file and deploy again, or send fewer commands.")
-        log(f"  {profile_path.name} sends {commands:,} commands; {sequencer}'s record of commands holds {int(reserved):,} "
-            f"({commands / int(reserved):.0%} used)")
+        capacity = _load_toml(config).get("commands", {}).get("most_new_orders_in_a_day")
+        if capacity is None:
+            die(f"{config} sets no [commands] most_new_orders_in_a_day, so whether {profile_path.name} fits cannot be checked")
+        if orders > int(capacity):
+            die(f"{profile_path.name} sends {orders:,} new orders, more than the {int(capacity):,} that {sequencer} takes in a day\n"
+                f"       ([commands] most_new_orders_in_a_day in {config}). Raise most_new_orders_in_a_day in the environment\n"
+                f"       file and deploy again, or send fewer orders.")
+        log(f"  {profile_path.name} sends {orders:,} new orders; {sequencer} takes {int(capacity):,} in a day "
+            f"({orders / int(capacity):.0%} used)")
+
+
+def check_profile_fits_the_load_firms_share(prefix: Path, profile_path: Path, sessions: int) -> None:
+    """Refuse a profile that sends more new orders than the share of the firm the load client's comp ids belong to.
+
+    Each firm may place at most its share of new orders in a day, from all its comp ids together, and the leading
+    sequencer refuses the rest (docs/availability/the_record_of_commands_never_stops_trading.md, section 5). The shares
+    are read from etc/sequencer/firm_shares.toml, so this is called after the credentials are exported.
+    """
+    orders = profile_new_orders(profile_path, sessions)
+    shares_file = prefix / "etc" / "sequencer" / "firm_shares.toml"
+    shares = _load_toml(shares_file)
+    firm_of = {entry["comp_id"]: entry["firm_id"] for entry in shares.get("comp_id", [])}
+    share_of = {entry["firm_id"]: entry.get("most_new_orders_in_a_day") for entry in shares.get("firm", [])}
+    default = _load_toml(prefix / "etc" / "sequencer" / "sequencer_primary.toml").get("commands", {}).get("default_firm_new_orders_in_a_day")
+    first_comp_id = f"{BINARY_LOAD_COMP_ID_PREFIX}-1" if sessions > 1 else BINARY_LOAD_COMP_ID_PREFIX
+    firm = firm_of.get(first_comp_id)
+    share = share_of.get(firm) if firm is not None else None
+    if share is None:
+        share = default
+    if share is None:
+        die(f"neither {shares_file} nor the sequencer's configuration gives a share for {first_comp_id}'s firm")
+    if orders > int(share):
+        die(f"{profile_path.name} sends {orders:,} new orders, more than the {int(share):,} share of firm {firm or first_comp_id}, "
+            f"which the load client's comp ids belong to.\n"
+            f"       Raise the firm's most_new_orders_in_a_day in the database, or send fewer orders.")
+    log(f"  {profile_path.name} sends {orders:,} new orders; firm {firm or first_comp_id}'s share is {int(share):,} "
+        f"({orders / int(share):.0%} used)")
 
 
 def run_profile_phase(bin_dir: Path, output_dir: Path, phase: dict, sessions: int,
@@ -1510,6 +1536,8 @@ def main() -> None:
     if result.returncode != 0:
         die(f"export_credentials.py failed:\n{result.stderr.strip()}")
     log("  credentials exported")
+    if args.profile:
+        check_profile_fits_the_load_firms_share(prefix, Path(args.profile), args.clients)
     if args.gateway == "binary":
         ensure_binary_load_credentials(creds_file, args.clients)
     else:

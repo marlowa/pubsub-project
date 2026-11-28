@@ -1065,14 +1065,19 @@ peer_port                  = 11004
 # So the device is named by PUBSUB_WAL_ROOT in the environment instead, and this stays portable.
 # See docs/operations/filesystem_requirements.md.
 wal_directory              = "var/sequencer_wal"
-# How many commands the record of commands in the WAL reserves room for: every order and every cancel
-# of the day is one command. Once the record is full the venue stops trading (docs/bug_list.md,
-# BUG-0293), so this is the most commands a development day can take. 30 million here, a table of
-# 768 MiB locked into memory in each sequencer; the table is a power of two of 24-byte slots no more
-# than 90% full, so 20 million costs the same and 40 million would double it. It covers
-# profiles/trading_day_latency.toml, about 24.5 million commands, and perf_run.py refuses a profile
+# The venue's daily capacity for new orders: the most new orders it takes in one trading day. The
+# record of commands in the WAL holds an entry for each new order and one for its first cancel, so it
+# is reserved for twice this many: 30 million here, a table of 1.5 GiB locked into memory in each
+# sequencer (docs/availability/the_record_of_commands_never_stops_trading.md, section 4). It covers
+# profiles/trading_day_latency.toml, about 13 million new orders, and perf_run.py refuses a profile
 # that does not fit. 200 million in the environments that stand for production.
-identifiers_reserved       = 30000000
+most_new_orders_in_a_day = 30000000
+# The share of a firm with none of its own in the database: the most new orders its comp ids
+# together may place in a day. The shares must add up to no more than 90% of most_new_orders_in_a_day
+# less the matching engine's open-order capacity, 25.2 million here: firm TEST, which holds the load
+# clients' comp ids, has 15 million in the database's test fixtures, and the six other firms 1.5
+# million each, 24 million in all.
+default_firm_new_orders_in_a_day = 1500000
 wal_subscriber_listen_host = "127.0.0.1"
 wal_subscriber_listen_port = 11030
 # The listener for operators, who halt trading or lift a halt over it with scripts/operator_halt.py. TLS only,
@@ -1124,14 +1129,19 @@ peer_listen_port           = 11004
 peer_host                  = "127.0.0.1"
 peer_port                  = 11003
 wal_directory              = "var/sequencer_secondary_wal"
-# How many commands the record of commands in the WAL reserves room for: every order and every cancel
-# of the day is one command. Once the record is full the venue stops trading (docs/bug_list.md,
-# BUG-0293), so this is the most commands a development day can take. 30 million here, a table of
-# 768 MiB locked into memory in each sequencer; the table is a power of two of 24-byte slots no more
-# than 90% full, so 20 million costs the same and 40 million would double it. It covers
-# profiles/trading_day_latency.toml, about 24.5 million commands, and perf_run.py refuses a profile
+# The venue's daily capacity for new orders: the most new orders it takes in one trading day. The
+# record of commands in the WAL holds an entry for each new order and one for its first cancel, so it
+# is reserved for twice this many: 30 million here, a table of 1.5 GiB locked into memory in each
+# sequencer (docs/availability/the_record_of_commands_never_stops_trading.md, section 4). It covers
+# profiles/trading_day_latency.toml, about 13 million new orders, and perf_run.py refuses a profile
 # that does not fit. 200 million in the environments that stand for production.
-identifiers_reserved       = 30000000
+most_new_orders_in_a_day = 30000000
+# The share of a firm with none of its own in the database: the most new orders its comp ids
+# together may place in a day. The shares must add up to no more than 90% of most_new_orders_in_a_day
+# less the matching engine's open-order capacity, 25.2 million here: firm TEST, which holds the load
+# clients' comp ids, has 15 million in the database's test fixtures, and the six other firms 1.5
+# million each, 24 million in all.
+default_firm_new_orders_in_a_day = 1500000
 wal_subscriber_listen_host = "127.0.0.1"
 wal_subscriber_listen_port = 11031
 # The listener for operators, who halt trading or lift a halt over it with scripts/operator_halt.py. TLS only,

@@ -275,7 +275,7 @@ void SequencerThread::on_initial_event() {
     // command into the WAL at most once, and refuses a member that uses an identifier again
     // (docs/availability/one_check_against_sequencing_twice.md).
     wal_configuration.command_identity = &command_identity_;
-    wal_configuration.identifiers_reserved = config_.identifiers_reserved;
+    wal_configuration.identifiers_reserved = config_.record_entries();
     // Locked into memory as it is reserved, so that a lookup on this thread never waits for a page to be read back from
     // disk; the limit on locked memory has been checked in the constructor.
     wal_configuration.hold_identifiers_in_memory = true;
@@ -1650,7 +1650,7 @@ void SequencerThread::SequencerReplicatedWalEvents::discarded_after(int64_t seq_
 }
 
 void SequencerThread::check_limit_on_locked_memory() {
-    const size_t wanted = pubsub_itc_fw::LoggedCommandIdentifiers::table_bytes_for(config_.identifiers_reserved);
+    const size_t wanted = pubsub_itc_fw::LoggedCommandIdentifiers::table_bytes_for(config_.record_entries());
     const pubsub_itc_fw::LockedMemoryLimit limit = pubsub_itc_fw::LockedMemoryLimit::current();
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "SequencerThread: it will lock {} MB of memory, for the record of command identifiers, against a limit on locked memory of {}",
