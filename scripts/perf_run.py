@@ -1502,6 +1502,7 @@ def main() -> None:
         # PGHOST/PGPORT. Naming them here hardcoded 5432 for every run of this script.
         [sys.executable, str(export_script),
          "--credentials-file", str(creds_file),
+         "--firm-shares-file", str(etc_dir / "sequencer" / "firm_shares.toml"),
          "--db-name", "pubsub",
          "--db-user", "pubsub_app"],
         capture_output=True, text=True, check=False,

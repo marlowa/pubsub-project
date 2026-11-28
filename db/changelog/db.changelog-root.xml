@@ -19,6 +19,7 @@
     <include file="v2_cancel_on_disconnect.xml" relativeToChangelogFile="true"/>
     <include file="v3_session_provisioning.xml" relativeToChangelogFile="true"/>
     <include file="v4_gateway_throttles.xml" relativeToChangelogFile="true"/>
+    <include file="v5_firm_shares.xml" relativeToChangelogFile="true"/>
     <include file="v1_test_fixtures.xml"  relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

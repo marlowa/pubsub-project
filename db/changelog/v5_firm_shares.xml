@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!-- ================================================================
+         v5-001 each firm's share of the record of command identifiers
+
+         The most new orders the comp ids of one firm, together, may place
+         in one trading day. The leading sequencer counts each firm's new
+         orders and refuses a firm's further new orders once it reaches its
+         share, while every other firm trades on, so that no member, and no
+         group of members, can fill the record and halt the venue. See
+         docs/availability/the_record_of_commands_never_stops_trading.md,
+         section 5.
+
+         Empty means the firm has the default share, set in each
+         environment file as [commands] default_firm_new_orders_in_a_day.
+         An edit takes effect from the next trading day: the leading
+         sequencer writes the shares in force into its WAL at the start of
+         each day. A change for the current day is an operator's request to
+         the leading sequencer, recorded in its WAL.
+         ================================================================ -->
+    <changeSet id="v5-001-firm-share" author="pubsub">
+        <addColumn tableName="${tablePrefix}firm">
+            <column name="most_new_orders_in_a_day" type="bigint"/>
+        </addColumn>
+
+        <sql>
+            ALTER TABLE ${tablePrefix}firm
+            ADD CONSTRAINT ${tablePrefix}firm_share_positive
+            CHECK (most_new_orders_in_a_day IS NULL OR most_new_orders_in_a_day > 0)
+        </sql>
+
+        <rollback>
+            <sql>
+                ALTER TABLE ${tablePrefix}firm
+                DROP CONSTRAINT ${tablePrefix}firm_share_positive
+            </sql>
+            <dropColumn tableName="${tablePrefix}firm" columnName="most_new_orders_in_a_day"/>
+        </rollback>
+    </changeSet>
+
+    <!-- ================================================================
+         v5-002 every change of a firm's share, recorded
+
+         One row for each edit of a firm's share made on the administration
+         service's pages, written in the same transaction as the edit: who
+         made it, when, the share before and after, and the reason, which
+         the page requires. Empty in old_share or new_share means the
+         default share. A change for the current day is recorded in the
+         leading sequencer's WAL as well.
+         ================================================================ -->
+    <changeSet id="v5-002-firm-share-change" author="pubsub">
+        <createTable tableName="${tablePrefix}firm_share_change">
+            <column name="change_id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="firm_id" type="varchar(32)">
+                <constraints nullable="false"
+                             foreignKeyName="fk_firm_share_change_firm"
+                             references="${tablePrefix}firm(firm_id)"/>
+            </column>
+            <column name="changed_at" type="timestamptz" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="changed_by" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="old_share" type="bigint"/>
+            <column name="new_share" type="bigint"/>
+            <column name="applied_today_as_well" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reason" type="varchar(1000)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <sql>
+            ALTER TABLE ${tablePrefix}firm_share_change
+            ADD CONSTRAINT ${tablePrefix}firm_share_change_reason_given
+            CHECK (length(trim(reason)) > 0)
+        </sql>
+
+        <rollback>
+            <dropTable tableName="${tablePrefix}firm_share_change"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

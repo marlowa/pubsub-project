@@ -865,6 +865,9 @@ def run_export_credentials(env: dict, install_dir: Path) -> None:
     result = subprocess.run([
         sys.executable, str(script),
         "--credentials-file", str(creds_file),
+        # Each firm's share of the record of command identifiers, for the leading sequencer
+        # (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
+        "--firm-shares-file", str(install_dir / "etc" / "sequencer" / "firm_shares.toml"),
         "--db-host",          db["host"],
         "--db-port",          str(db["port"]),
         "--db-name",          db["name"],

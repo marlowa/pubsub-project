@@ -6593,7 +6593,10 @@ def export_credentials(project_root: Path, creds_file: Path) -> None:
     """
     export_result = subprocess.run(
         [sys.executable, str(project_root / "db" / "export_credentials.py"),
-         "--credentials-file", str(creds_file)],
+         "--credentials-file", str(creds_file),
+         # Each firm's share, and each comp id's firm, for the leading sequencer: beside the authentication service's
+         # configuration directory, in the sequencer's (docs/availability/the_record_of_commands_never_stops_trading.md).
+         "--firm-shares-file", str(creds_file.parent.parent / "sequencer" / "firm_shares.toml")],
         capture_output=True, text=True, check=False,
     )
     if export_result.returncode != 0:
