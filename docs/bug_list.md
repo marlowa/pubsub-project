@@ -9,13 +9,13 @@
 
 ## Open bugs by severity
 
-3 high, 27 medium, 15 low.
+2 high, 28 medium, 15 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
-| [BUG-0113](#bug_0113) | high | defect | A resend or a request for undelivered reports can read far back in the WAL on the thread that sequences orders |
 | [BUG-0293](#bug_0293) | high | defect | Once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading |
+| [BUG-0113](#bug_0113) | medium | defect | Without a recovery service, the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it |
 | [BUG-0006](#bug_0006) | medium | defect | ResendRequest under load |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its primary gateway is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
@@ -837,21 +837,20 @@ still be running, which is a question for the framework; and whether that test's
 for the second connection's 50,000 messages is too tight on a busy machine, since it failed there with
 and without the change for BUG-0112.
 
-### BUG-0113: A resend or a request for undelivered reports can read far back in the WAL on the thread that sequences orders {#bug_0113}
+### BUG-0113: Without a recovery service, the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it {#bug_0113}
 
 | | |
 |---|---|
-| Severity | high |
+| Severity | medium |
 | Found | 2026-10-04 |
 | Recorded | 2026-10-04 |
 | How | Checking whether the sequencer holds its write-ahead log in memory, while sizing the record of identifiers for part 4.3 of [change_of_sequencer_leader.md](availability/change_of_sequencer_leader.md) |
-| Impact | A member's FIX resend request for reports from early in a busy day, or a member logging on again after being away most of the day, makes the leading sequencer read and decode much of the day's WAL before it takes another order, which by the arithmetic below could be minutes. Every member's orders wait meanwhile. A resend after an ordinary reconnect reads a few segments and costs milliseconds |
-| Description | A member can ask the venue to send its reports again, and a member returning after a time away is sent the reports it missed; both are answered by reading the WAL. Those reads are made on the sequencer's WAL reading thread, so they no longer hold up other members' orders, and the entry stays open for the recovery service, which is to answer these requests in their place and let the WAL be reclaimed during the day |
+| Impact | Nothing removes records from the WAL during the day, because answering members reads it: about 46 GB in one sequencer's WAL at the close of a 40 million order day and about 230 GB at 200 million, worked out from measured record sizes, so a disk smaller than the day stops the sequencer writing, and a sequencer restarted late in the day has the more to read. A request reaching far back reads up to the whole day's WAL from disk, by the arithmetic below up to about two minutes at 200 million orders; the reading thread answers one request at a time, so every other member's resend or missed reports waits behind it, and a returning member's new reports are held until its missed ones are sent. Orders are not held up: the reads are not made on the thread that sequences orders |
+| Description | A member can ask the venue to send its reports again, and a member returning after a time away is sent the reports it missed. Both are answered by reading the sequencer's WAL, which holds every member's records together, so the WAL has to keep the whole day and a request from early in the day means reading through most of it. The remedy chosen is a separate recovery service that keeps each member's reports in a store of its own. This entry is the fullest account of that service until its design document is written, at step 5 of the order of work in the bug review |
 
-**What happens.** Two requests make the leading sequencer read its WAL on the thread that sequences
-orders, so that no order is sequenced until the read finishes. This breaches principle F4
-([design_principles.md](design_principles.md)), and `scripts/check_standards.py` permits both reads by
-name until this entry is closed.
+**What happens.** Two requests are answered by reading the sequencer's WAL. Both reads are made by the leading
+sequencer's WAL reading thread, not the thread that sequences orders (the first step, below), and
+`scripts/check_standards.py` fails the build if either is made on the sequencer's thread.
 
 - **A member's resend.** A member's FIX `ResendRequest` reaches the gateway, which sends a
   `SessionReplayRequest` to the sequencers (`FixOrderGatewayThread::handle_resend_request`). The leading
