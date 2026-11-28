@@ -86,6 +86,11 @@ file was created to prevent. BUG-0030 is the current example -- a coverage matri
 eighteen cells done, which belongs in neither Open-as-a-defect nor Closed-as-finished without
 saying which it is.
 
+**Every entry says in plain words what its title means.** A title has to fit on one line, so it is compressed, and
+a reader who was not there when the defect was found cannot be expected to expand it. So the table of each entry has
+a `Description` row after `Impact`: one or two sentences saying what the defect is, in words a reader new to it can
+follow, before the sections below go into the technical detail.
+
 **Severity** is about what the defect can do to the venue, not how hard it is to fix.
 
 - **high** -- can lose or corrupt orders, stop the venue trading, or leave an operator believing
@@ -2054,6 +2059,7 @@ reading thread sending an answer at a pace the order path's sends are not held u
 | Recorded | 2026-11-28 |
 | How | The trading-day latency run made to close [BUG-0131](#bug_0131), on 28 November 2026 |
 | Impact | Total loss of service, with no warning beforehand: once the record holds as many commands as it was reserved for, no further order is answered, and the lead passes between the two sequencers every few seconds without end. A limit being reached stops the venue rather than degrading it, against principle F4 (nothing slow on the thread that sequences orders) and the rule that a loss of resilience is not a loss of service |
+| Description | Before the leading sequencer accepts a command, it makes sure the same command is not already in the WAL, so that nothing is ever sequenced twice. It does that quickly by keeping a table of every command accepted that day, and that table has a fixed size set in the configuration. When the table is full, the sequencer falls back on reading the WAL itself, back to the start of the day, for every new command. That takes tens of seconds each time, and it is done on the thread that sequences orders, so the venue stops trading |
 
 **What happens.** The leading sequencer checks each command against the WAL so that it is never sequenced twice
 ([one_check_against_sequencing_twice.md](availability/one_check_against_sequencing_twice.md)). The record of command
@@ -2094,6 +2100,7 @@ on purpose and shows the venue goes on trading, and fails with the search put ba
 | Recorded | 2026-11-28 |
 | How | The trading-day latency run of 28 November 2026, which filled the record ([BUG-0293](#bug_0293)) |
 | Impact | The trading-day latency run cannot finish in development: it stops answering orders after 82 minutes of its 90-minute sustained phase, and its last three phases measure nothing |
+| Description | The table of the day's commands described in [BUG-0293](#bug_0293) is set, in the development environment, to hold 20 million commands. The load profile used for development's own latency runs sends about 24.5 million in a day, so every such run fills the table before the day ends |
 
 **What is wrong.** `environments/dev.toml` sets `identifiers_reserved = 20000000` for both sequencers, and its
 comment says that is "far more than any development run places". `profiles/trading_day_latency.toml` offers
