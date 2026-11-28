@@ -19,10 +19,10 @@
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its primary gateway is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
-| [BUG-0048](#bug_0048) | medium | defect | The log discarded history on a timer, and now retains all of it |
+| [BUG-0048](#bug_0048) | medium | defect | Nothing removes records from the WAL during the day, so it grows through the whole trading day |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0060](#bug_0060) | medium | task | Microbursts are not measured, and the venue has no story for them |
-| [BUG-0069](#bug_0069) | medium | task | The sequencer, arbiters and witness report no metrics at all |
+| [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium | task | A member cannot ask the venue what it is holding |
 | [BUG-0119](#bug_0119) | medium | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
 | [BUG-0121](#bug_0121) | medium | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
@@ -39,7 +39,7 @@
 | [BUG-0229](#bug_0229) | medium | task | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
 | [BUG-0242](#bug_0242) | medium | task | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
 | [BUG-0264](#bug_0264) | medium | task | Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time |
-| [BUG-0281](#bug_0281) | medium | task | What happens to members' orders when their gateways are down for longer than the grace period is not decided |
+| [BUG-0281](#bug_0281) | medium | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0295](#bug_0295) | medium | defect | A WAL reader's file descriptor was found closed between opening a segment and mapping it, which points to a descriptor closed twice somewhere in the process |
@@ -1190,7 +1190,7 @@ The gateway must log the peer and what it sent, count the failures, put the peer
 the threshold and say so, refuse its connections without reading them while the cooldown lasts,
 release it afterwards, and leave the other members' orders unaffected.
 
-### BUG-0069: The sequencer, arbiters and witness report no metrics at all {#bug_0069}
+### BUG-0069: The arbiters, the witness and the authentication services report no metrics of their own {#bug_0069}
 
 | | |
 |---|---|
@@ -1199,7 +1199,7 @@ release it afterwards, and leave the other members' orders unaffected.
 | Found | 2026-08-31 |
 | Recorded | 2026-08-31 |
 | How | Noticed during the first trading-day performance run, while trying to explain a latency tail that turned out to be in the sequencer |
-| Impact | The one component the evidence pointed at was the one with nothing to point at it |
+| Impact | Nothing about how the arbiters, the witness or the authentication services are behaving can be seen on a dashboard; a fault in one of them is found only by reading its Quill log |
 | Description | Some of the venue's components report no metrics of their own. The sequencer reports its metrics, but the arbiters, the witness and the authentication services register none, so nothing about how they are behaving can be seen on a dashboard |
 
 `pubsub_metrics.py --list` reports five components: the four gateways and the two matching
@@ -1382,7 +1382,7 @@ it cannot deliver, discovered at the moment it is needed.
 Deliberately out of scope for 0.3.0 and not urgent. Recorded here because "we decided not to do
 this yet" and "nobody has thought about it" are different states, and only one of them is true.
 
-### BUG-0048: The log discarded history on a timer, and now retains all of it {#bug_0048}
+### BUG-0048: Nothing removes records from the WAL during the day, so it grows through the whole trading day {#bug_0048}
 
 | | |
 |---|---|
@@ -1390,7 +1390,7 @@ this yet" and "nobody has thought about it" are different states, and only one o
 | Found | 2026-08-24, and re-diagnosed 2026-08-30 |
 | Recorded | 2026-08-24 |
 | How | Originally by checking a claim in `wal_and_ha.md` against the code. The re-diagnosis came from asking what a restarted matching engine would recover from |
-| Impact | Was: the log kept about thirty seconds of history while reporting fifty million records, and a component asking for anything older got nothing. Now: the log grows for as long as the venue runs |
+| Impact | The WAL grows for as long as the venue runs: about 46 GB in one sequencer's WAL at the close of a 40 million order day, and about 230 GB at 200 million, worked out from measured record sizes. A disk smaller than the day stops the sequencer writing, and a sequencer restarted late in the day has the more to read |
 | Description | The sequencer's WAL keeps every record of the trading day and nothing removes any of them during the day, so the WAL grows for as long as the venue runs. Reclaiming the older part during the day waits for the recovery service of BUG-0113, which will hold what members may still ask for |
 
 **What this entry said, and why it was wrong.** It said `truncate_below()` is the only path that
@@ -1903,7 +1903,7 @@ time. Only if they are, huge pages for the large tables, with the choice between
 made from measurements. And the allocators' huge-page path exercised by a test on a machine with huge pages reserved.
 To be done after the bugs agreed before it ([bug_review.md](bug_review.md)).
 
-### BUG-0281: What happens to members' orders when their gateways are down for longer than the grace period is not decided {#bug_0281}
+### BUG-0281: No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built {#bug_0281}
 
 | | |
 |---|---|
@@ -1912,7 +1912,7 @@ To be done after the bugs agreed before it ([bug_review.md](bug_review.md)).
 | Found | 2026-11-21 |
 | Recorded | 2026-11-21 |
 | How | Andrew's review of gateway availability, with Codex |
-| Impact | Unknown until decided: a venue-side outage of the gateways either cancels members' day orders when the grace period runs out, as the sequencer does today, or would leave them live while the members cannot manage them; and nothing yet detects that no gateway has come back, or says what the venue then does |
+| Impact | If every instance of one protocol's gateway goes down, the members using that protocol cannot trade, and their day orders are cancelled when their grace periods run out, and nothing tells an operator that it has happened |
 | Description | When a member's gateways go down, the sequencer gives the member a grace period and then cancels its day orders. It was decided on 22 November 2026 that this happens whatever the cause, including an outage of the venue's own gateways. Still to be built is the alarm that tells an operator when no gateway has come back |
 
 **The question.** When a member's gateway instances are down because of a fault in the venue, the sequencer starts
