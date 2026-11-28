@@ -3,20 +3,19 @@
 | | |
 |---|---|
 | Bugs recorded | 294 |
-| Open | 45 (22 defects, 23 tasks) |
-| Closed | 249 |
+| Open | 44 (21 defects, 23 tasks) |
+| Closed | 250 |
 | Next id | BUG-0295 |
 
 ## Open bugs by severity
 
-2 high, 28 medium, 15 low.
+2 high, 27 medium, 15 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
 | [BUG-0293](#bug_0293) | high | defect | Once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading |
 | [BUG-0113](#bug_0113) | medium | defect | Without a recovery service, the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it |
-| [BUG-0006](#bug_0006) | medium | defect | ResendRequest under load |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its primary gateway is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
@@ -1267,21 +1266,6 @@ Two things worth settling when it is picked up: how a burst is defined for this 
 a window, and which window), and whether the venue should do anything about one or merely report
 it. Reporting first is the safer order.
 
-### BUG-0006: ResendRequest under load {#bug_0006}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | before 2026-08 (carried over from the roadmap's Known Issues) |
-| Recorded | 2026-08-08 (8cc0ced) |
-| How | Noted when the feature was written |
-| Impact | Unknown |
-| Description | A FIX member can ask the venue to send again the messages it missed, and the venue does so by reading them back from the WAL and resending them. That has never been tried while other members are trading heavily, so it is not known whether a large resend slows the venue for everyone else |
-
-Partly overtaken by the 0.3.0 work, which replaced the blanket `SequenceReset-GapFill` with real
-resends carrying `PossDupFlag`. The original concern — never exercised under load — still stands,
-and the trading-day profile is a natural place to exercise it once it drives the FIX gateway.
-
 ### BUG-0014: Python style warnings across the top-level scripts, and a lint gate that ignores them {#bug_0014}
 
 | | |
@@ -2134,6 +2118,47 @@ filling is logged at Critical, once, so that it is enlarged before the next day.
 on purpose and shows the venue goes on trading, and fails with the search put back.
 
 ## Closed
+
+### BUG-0006: ResendRequest under load {#bug_0006}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | before 2026-08 (carried over from the roadmap's Known Issues) |
+| Recorded | 2026-08-08 (8cc0ced) |
+| How | Noted when the feature was written |
+| Impact | Measured on 28 November 2026: a resend reaching back to the start of a session costs other members on the same gateway about 1 ms at the median and at most 3.3 ms, while the resend takes about 0.66 seconds |
+| Description | A FIX member can ask the venue to send again the messages it missed, and the venue does so by reading them back from the WAL and resending them. The question was whether a large resend, made while other members are trading, slows the venue for everyone else; scenario 134 measures it |
+| Fixed | 2026-11-28 -- measured by `ha_test.py` scenario 134, and no change needed: the resend's read of the WAL is made on the sequencer's WAL reading thread ([BUG-0113](#bug_0113), first step), so it holds up no other member's orders. The scenario fails on the code from before that step |
+
+Partly overtaken by the 0.3.0 work, which replaced the blanket `SequenceReset-GapFill` with real
+resends carrying `PossDupFlag`. The original concern — never exercised under load — still stands,
+and the trading-day profile is a natural place to exercise it once it drives the FIX gateway.
+
+**Scenario 134, 28 November 2026.** A FIX member places 100,000 orders and logs out cleanly, so that they are
+cancelled; it logs on again and is sent the 100,000 cancel reports; it then sends a ResendRequest from number 1 to
+the end, while a second FIX member, `LOADCLIENT-1`, trades on the same gateway at 1,000 orders a second. The session
+holds 200,000 reports. The venue remembers the most recent 100,000 of a session's report numbers (R-0008), so it
+sends again the 100,000 cancel reports, each marked PossDupFlag=Y and in order, after one gap fill from number 1 over
+the 100,005 numbers before them. The scenario passes when the trading member's 99th percentile wait for an
+acknowledgement, over the orders it sent during the resend, is at most 5% of the resend's time.
+
+| Build | Resend took | Orders sent during it | Median wait | 99th percentile | Longest |
+|---|---|---|---|---|---|
+| Current code, run 1 | 671 ms | 637 | 2.13 ms | 3.23 ms | 3.25 ms |
+| Current code, run 2 | 662 ms | 629 | 2.13 ms | 3.20 ms | 3.26 ms |
+| Before the read moved off the order thread (27113d5e) | 636 ms | 604 | 1.11 ms | 90.6 ms | 96.8 ms |
+| The same, a second run | 646 ms | | | 89.8 ms | |
+
+Outside the resend the trading member's waits are 1.09 to 1.11 ms at the median and 1.13 ms at the 99th percentile,
+which is the Python load client's own floor; so the resend adds about 1 ms. On the code before the read moved, the
+read held the sequencer's order thread for about 90 ms and about one order in seven sent during the resend waited for
+it. The share was first set at a quarter of the resend's time and that passed on the old code, because most of a
+resend's time is the gateway sending 100,000 messages to a member that reads them slowly; 5% separates the two builds
+by a factor of ten on one side and three on the other. In two other runs on the old code the resend never finished:
+the old sequencer put every replayed report on the gateway's connection at once, overran its limit of 65,536 waiting
+sends, and closed the connection as one that had stopped reading. The current code sends them a batch at a time as
+the connection takes them.
 
 ### BUG-0294: The development environment's record of command identifiers holds fewer commands than its own trading-day latency profile sends {#bug_0294}
 

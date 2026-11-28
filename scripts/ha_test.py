@@ -426,6 +426,27 @@ _STILL_ARRIVING_ORDERS = 20_000
 _LONG_READ_RATE = 2000
 _LONG_READ_SECONDS = 10
 _LONG_READ_LATENCY_SHARE = 0.25
+# Scenario 134: the orders a FIX member places and has cancelled by logging out, so that its session holds twice as many
+# reports, an acknowledgement and a cancel for each, all of which it then asks to be sent again; a second FIX member on
+# the same gateway trading meanwhile, at _RESEND_TRADER_RATE orders a second for _RESEND_TRADER_SECONDS seconds, as the
+# comp id _RESEND_TRADER_COMP_ID, which has a credential and is pinned to no gateway; and the most the trading member's
+# 99th percentile wait for an acknowledgement, over the orders it sent while the resend was answered, may be as a share
+# of how long the resend took (docs/bug_list.md, BUG-0006).
+_RESEND_UNDER_LOAD_ORDERS = 100_000
+# How many of a session's most recent report numbers the venue remembers and can send again: R-0008, decided 8 November
+# 2026, the most recent 100,000 messages for each comp id, anything older answered with a gap fill. The same figure as
+# fix_common::seq_num_ranges::max_remembered. With _RESEND_UNDER_LOAD_ORDERS orders the session holds twice as many
+# reports, so the most recent 100,000, the cancel reports, are sent again and the acknowledgements before them are
+# gap-filled.
+_RESEND_REMEMBERED_REPORTS = 100_000
+_RESEND_TRADER_COMP_ID = f"{_LOAD_COMP_ID_PREFIX}-1"
+_RESEND_TRADER_RATE = 1000
+_RESEND_TRADER_SECONDS = 30
+# Most of a resend's time is the gateway sending 100,000 messages to a member that reads them slowly; the sequencer's
+# read of the WAL is a small part of it, so the share has to be small to see the read. Measured on 28 November 2026:
+# with the read on the thread that sequences orders (the code before d0d0034c), a 636 ms resend gave the trading member a
+# 99th percentile of 90.6 ms, 14% of the resend; with the read on the reading thread, a 671 ms resend gave 3.2 ms, 0.5%.
+_RESEND_LATENCY_SHARE = 0.05
 # How long the binary client waits for each reply before giving up and saying so.
 _BINARY_REPLY_TIMEOUT = 10
 # How long the binary gateway may take to connect to the leading sequencer after the venue starts.
@@ -1717,6 +1738,13 @@ class Scenario(NamedTuple):
     # (docs/availability/member_reports_read_off_the_order_thread.md, section 5). Decided from test events and the load
     # client's own measurement.
     assert_long_read_holds_up_no_orders: bool = False
+    # When True, a FIX member places _RESEND_UNDER_LOAD_ORDERS orders, logs out so that they are cancelled, logs on again
+    # and is sent the cancel reports, then asks for every message of its session to be sent again, from number 1, while a
+    # second FIX member trades on the same gateway. The most recent _RESEND_REMEMBERED_REPORTS reports must be sent again,
+    # marked PossDupFlag=Y and in order, and the older numbers gap-filled (R-0008); and the trading member's 99th percentile wait for an acknowledgement, over the orders it sent while the resend was
+    # answered, must stay well below how long the resend took (docs/bug_list.md, BUG-0006). Decided from both members'
+    # own messages.
+    assert_resend_holds_up_no_orders: bool = False
     # When True, with each gateway serving at most two members, two members log on to the FIX gateway and a third must be
     # refused with a Logout naming the limit; once one leaves, the third is let in. The same is then done on the binary
     # gateway, whose refusal is LogonOutcome NoRoomForMoreMembers (docs/bug_list.md, BUG-0279;
@@ -6089,6 +6117,31 @@ _SCENARIOS: list[Scenario] = [
         skip_baseline_orders=True,
         assert_undelivered_not_overtaken=True,
         undelivered_reports_still_arriving=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 134 -- a FIX member's resend reaching back to the start of its session holds up no other member's orders.
+    #
+    # docs/bug_list.md, BUG-0006; docs/availability/member_reports_read_off_the_order_thread.md, section 5. A FIX member
+    # places 100,000 orders and logs out cleanly, so they are cancelled; it logs on again and is sent the 100,000 cancel
+    # reports. It then sends a ResendRequest from number 1 to the end, while a second FIX member trades on the same
+    # gateway. The venue remembers the most recent 100,000 of a session's reports (R-0008), so the 100,000 cancel reports
+    # are read back from the WAL and sent again, marked PossDupFlag=Y and in order, and the 100,000 acknowledgements before
+    # them are gap-filled. The trading member's orders must not wait for the resend. Decided from both members' own
+    # messages.
+    Scenario(
+        number=134,
+        short_name="resend_holds_up_no_orders",
+        description="A FIX member's resend reaching back to the start of its session holds up no other member's orders",
+        expected_outcome=(
+            "the member is sent its most recent 100,000 reports again, marked PossDupFlag=Y and in order, with a gap fill over "
+            "the older ones, and a member trading on the same gateway meanwhile waits far less for any acknowledgement than the "
+            "resend takes"
+        ),
+        skip_baseline_orders=True,
+        assert_resend_holds_up_no_orders=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -12206,6 +12259,150 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 # Checked after the waits, which are what this scenario is for, so that a venue failing both is shown
                 # failing that.
                 all_cancels_sent()
+
+        # ── A FIX member's resend holds up no other member's orders (BUG-0006) ──
+        if scenario.assert_resend_holds_up_no_orders:
+            engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
+            sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
+            if f8proc is not None:
+                stop_f8test(f8proc)
+                f8proc = None
+                time.sleep(_RAW_CLIENT_SETTLE)
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
+            orders = _RESEND_UNDER_LOAD_ORDERS
+            tag = f"resend-{datetime.now().strftime('%H%M%S')}"
+            log(f"  a member places {orders:,} orders and logs out cleanly, so that they are cancelled while it is away")
+            placed_from = _TEST_EVENTS.mark()
+            next_send = place_orders_then_log_out(prefix, orders, tag, _LOAD_CANCELS_TIMEOUT)
+            cancelled = message_of(engine_events.SessionOrdersCancelled, me_log.stem)
+            if _TEST_EVENTS.wait_for(cancelled, timeout=_LOAD_CANCELS_TIMEOUT, since=placed_from) is None:
+                die("resend: the matching engine did not cancel the member's orders when it logged out")
+            # A moment more, so that every cancel report is in the WAL before the member returns.
+            time.sleep(_RAW_CLIENT_SETTLE)
+
+            log("  the member logs on again, continuing its numbering, and is sent the cancel reports produced while it was away")
+            returned_from = _TEST_EVENTS.mark()
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member.next_send_seq_num = next_send
+            member.connect()
+            member.logon(reset_seq_num=False)
+            if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
+                member.close()
+                die("resend: the member could not log on again")
+            undelivered = list(member.pending)
+            member.pending = []
+            deadline = time.monotonic() + _LOAD_CANCELS_TIMEOUT
+            while time.monotonic() < deadline and sum(1 for m in undelivered if m.get(35) == "8" and m.get(39) == "4") < orders:
+                undelivered.extend(member.receive(timeout=0.5))
+                _TEST_EVENTS.pump()
+            cancels_received = sum(1 for m in undelivered if m.get(35) == "8" and m.get(39) == "4")
+            if cancels_received < orders:
+                member.close()
+                die(f"resend: the member was sent {cancels_received:,} of the {orders:,} cancel reports produced while it was away")
+            if _TEST_EVENTS.wait_for(message_of(sequencer_events.UndeliveredReportsSent, "sequencer_primary"), timeout=_RAW_REPLY_TIMEOUT,
+                                     since=returned_from) is None:
+                member.close()
+                die("resend: the leading sequencer never said it had finished sending the member its undelivered reports")
+            log(f"  the member was sent all {orders:,} cancel reports produced while it was away -- OK")
+            # The number the member's next message from the venue should carry: the resend must bring it back to here.
+            resume_seq_num = member.expected_receive_seq_num
+
+            port = gateway_listen_port(prefix, "a")
+            # In the repository's own tmp directory, never a public one; kept after the run so the waits can be read again.
+            answer_times = Path(__file__).resolve().parent.parent / "tmp" / "ha_test_resend" / f"answer_times_{tag}.csv"
+            answer_times.parent.mkdir(parents=True, exist_ok=True)
+            log(f"  a second FIX member, {_RESEND_TRADER_COMP_ID}, trades on the same gateway at {_RESEND_TRADER_RATE:,} orders a second "
+                f"for {_RESEND_TRADER_SECONDS} s")
+            trader = subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve().parent / "fix_load_client.py"), "--host", "127.0.0.1", "--port", str(port),
+                 "--comp-id", _RESEND_TRADER_COMP_ID, "--password", _LOAD_PASSWORD, "--orders-per-burst", str(_RESEND_TRADER_RATE),
+                 "--bursts", str(_RESEND_TRADER_SECONDS), "--rate", str(_RESEND_TRADER_RATE), "--first-cl-ord-id", "6000000",
+                 "--answer-times", str(answer_times)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            time.sleep(5.0)
+            if trader.poll() is not None:
+                output, errors = trader.communicate()
+                member.close()
+                die(f"resend: the trading member stopped before the resend was asked for:\n{output[-2000:]}\n{errors[-2000:]}")
+
+            log(f"  the member asks for every message of its session again, from number 1; it expects {resume_seq_num - 1:,} so far")
+            asked_at = time.time()
+            member.send("2", [(7, "1"), (16, "0")])
+            resent: list[dict[int, str]] = []
+            finished_at = None
+            deadline = time.monotonic() + _LOAD_CANCELS_TIMEOUT
+            while time.monotonic() < deadline and finished_at is None:
+                for message in member.receive(timeout=0.5):
+                    resent.append(message)
+                    # The resend ends with the number before the one the session had reached: either the last report
+                    # sent again carries it, or a gap fill reaches past it.
+                    is_gap_fill = message.get(35) == "4" and message.get(123) == "Y"
+                    if (is_gap_fill and int(message.get(36, "0")) >= resume_seq_num) or \
+                            (message.get(43) == "Y" and int(message.get(34, "0")) == resume_seq_num - 1):
+                        finished_at = time.time()
+                _TEST_EVENTS.pump()
+            member.close()
+            output, errors = trader.communicate(timeout=_RESEND_TRADER_SECONDS + 120)
+            if finished_at is None:
+                die(f"resend: the member's resend did not finish within {_LOAD_CANCELS_TIMEOUT:.0f} s; {len(resent):,} messages arrived")
+            resend_seconds = finished_at - asked_at
+            if "RESULT         PASS" not in output:
+                die(f"resend: the trading member's orders were not all answered:\n{output[-3000:]}\n{errors[-2000:]}")
+            if finished_at > asked_at + _RESEND_TRADER_SECONDS:
+                die(f"resend: the resend took {resend_seconds:.1f} s, longer than the trading member traded, so its orders do not cover it")
+
+            # The trading member's waits, for the orders it sent while the resend was being answered.
+            waits_ms = []
+            with open(answer_times, encoding="utf-8") as handle:
+                next(handle)
+                for line in handle:
+                    sent, delay, _cl_ord_id = line.rstrip("\n").split(",")
+                    if asked_at <= float(sent) <= finished_at:
+                        if not delay:
+                            die(f"resend: an order the trading member sent at {float(sent):.3f} during the resend was never answered")
+                        waits_ms.append(float(delay))
+            if len(waits_ms) < 100:
+                die(f"resend: the trading member sent only {len(waits_ms)} orders while the resend was answered, too few to judge by")
+            waits_ms.sort()
+            p50_ms = waits_ms[len(waits_ms) // 2]
+            p99_ms = waits_ms[min(len(waits_ms) - 1, int(len(waits_ms) * 0.99))]
+            log(f"  the resend took {resend_seconds * 1000:.0f} ms; over the {len(waits_ms):,} orders the trading member sent meanwhile, its "
+                f"wait for an acknowledgement was {p50_ms:.2f} ms at the median, {p99_ms:.2f} ms at the 99th percentile and "
+                f"{waits_ms[-1]:.2f} ms at most")
+            if resend_seconds < 0.1:
+                die(f"resend: the resend took only {resend_seconds * 1000:.0f} ms, too short to show whether it holds up other orders")
+            if p99_ms > _RESEND_LATENCY_SHARE * resend_seconds * 1000:
+                die(f"resend: one in a hundred of the trading member's orders waited {p99_ms:.1f} ms or more for an acknowledgement, more than "
+                    f"{_RESEND_LATENCY_SHARE:.0%} of the {resend_seconds * 1000:.0f} ms the resend took: the resend held up the orders (BUG-0006)")
+            log("  the trading member's orders were not held up by the resend -- OK")
+
+            # Checked after the waits, which are what this scenario is for, so that a venue failing both is shown failing that.
+            reports = [m for m in resent if m.get(35) == "8"]
+            not_marked = sum(1 for m in reports if m.get(43) != "Y")
+            if not_marked:
+                die(f"resend: {not_marked:,} of the {len(reports):,} reports sent again were not marked PossDupFlag=Y")
+            # The session holds an acknowledgement and a cancel report for each order, the cancels the more recent. The venue
+            # sends again the most recent _RESEND_REMEMBERED_REPORTS of them and gap-fills the numbers before (R-0008).
+            expected_cancels = min(orders, _RESEND_REMEMBERED_REPORTS)
+            expected_acknowledgements = min(orders, _RESEND_REMEMBERED_REPORTS - expected_cancels)
+            acknowledgements = sum(1 for m in reports if m.get(39) == "0")
+            cancels = sum(1 for m in reports if m.get(39) == "4")
+            if acknowledgements != expected_acknowledgements or cancels != expected_cancels:
+                die(f"resend: the member was sent again {acknowledgements:,} acknowledgements and {cancels:,} cancel reports; the venue "
+                    f"remembers its most recent {_RESEND_REMEMBERED_REPORTS:,} reports (R-0008), which are {expected_acknowledgements:,} "
+                    f"acknowledgements and {expected_cancels:,} cancel reports")
+            first_report = min(int(m[34]) for m in reports)
+            covered_from_one = any(m.get(35) == "4" and m.get(123) == "Y" and int(m[34]) == 1 and int(m.get(36, "0")) >= first_report
+                                   for m in resent)
+            if not covered_from_one:
+                die(f"resend: no gap fill from number 1 covered the numbers before {first_report:,}, the first report sent again")
+            numbers = [int(m[34]) for m in resent if m.get(35) in ("8", "4")]
+            out_of_order = sum(1 for earlier, later in zip(numbers, numbers[1:]) if later <= earlier)
+            if out_of_order:
+                die(f"resend: {out_of_order:,} of the messages sent again carried a number no higher than the one before")
+            log(f"  the member was sent again its most recent {cancels + acknowledgements:,} reports, each marked PossDupFlag=Y and in "
+                f"order, after a gap fill from number 1 over the {first_report - 1:,} numbers before them -- OK")
 
         # ── The venue follows the day's schedule (R-0167, R-0168) ──
         if scenario.end_of_day_leader_stops:
