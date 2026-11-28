@@ -227,8 +227,9 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
      */
     // @return The refusal the caller must send the member, if the command was not sent: the store of unanswered
     //         commands is full, or a command with the same comp id and ClOrdID is already waiting for its answer.
+    // @param[in] orig_cl_ord_id On a cancel, the ClOrdID of the order it cancels; empty for a new order.
     [[nodiscard]] fix_common::GatewayRefusal forward_order_in_envelope(int16_t inner_pdu_id, const uint8_t* payload, size_t size, const BinarySession& session,
-                                                                       std::string_view cl_ord_id);
+                                                                       std::string_view cl_ord_id, std::string_view orig_cl_ord_id = {});
 
     // Keeps a copy of a command's envelope until it is answered. Returns GatewayRefusal::None when the copy was kept,
     // and when the store is not in use because high availability is off; otherwise why it could not be kept.

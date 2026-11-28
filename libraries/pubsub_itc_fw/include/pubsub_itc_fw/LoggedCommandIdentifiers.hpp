@@ -34,6 +34,12 @@ namespace pubsub_itc_fw {
  * lacks the command: two commands may have given the same number, or the WAL may have been cut back and
  * the command written again elsewhere. The WAL then searches for the command instead.
  *
+ * **New orders, and each order's first cancel.** A new order takes an entry (`add`). A cancel takes one only if the
+ * order it names has an entry and no cancel yet (`add_cancel`), and the order's entry is then marked as having one, in
+ * the top bit of its packed position. A further cancel for the same order, or a cancel for an order the record does
+ * not hold, takes no entry. So the entries are at most two for each new order, however many cancels are sent, and the
+ * record is sized by new orders (docs/availability/the_record_of_commands_never_stops_trading.md, section 3).
+ *
  * **The storage is reserved when the record is created and never grows.** The map is a `tsl::robin_map`,
  * which grows by rehashing every entry in one operation, and a rehash at this size would stall the thread
  * that sequences orders for seconds. So it is reserved for the capacity given, and once it holds that many
@@ -71,11 +77,20 @@ class LoggedCommandIdentifiers {
     // slots rather than 2^29.
     static constexpr float max_load_factor = 0.9F;
 
-    /// The number of bits of a packed position that hold the offset within a segment; the rest hold the segment.
-    static constexpr unsigned offset_bits = 48U;
+    /// The number of bits of a packed position that hold the offset within a segment: segments of up to 4 GiB.
+    static constexpr unsigned offset_bits = 32U;
+
+    /// The number of bits that hold the segment: over two thousand million segments.
+    static constexpr unsigned segment_bits = 31U;
+
+    /// The top bit of an entry's value, set on a new order's entry once a cancel for it has an entry of its own.
+    static constexpr uint64_t has_cancel_bit = uint64_t{1} << 63U;
+
+    /// The bits of an entry's value that hold its packed position.
+    static constexpr uint64_t position_bits = has_cancel_bit - 1;
 
     /// A packed position that stands for none: a position too large to pack.
-    static constexpr uint64_t no_position = ~uint64_t{0};
+    static constexpr uint64_t no_position = position_bits;
 
     /**
      * @param[in] capacity        How many identities to reserve room for; at least one.
@@ -116,7 +131,7 @@ class LoggedCommandIdentifiers {
 
     /// A position as one 64-bit number, or no_position when it is too large to pack.
     [[nodiscard]] static uint64_t pack(WalPosition position) {
-        if (position.segment >= (uint64_t{1} << (64U - offset_bits)) || position.offset >= (uint64_t{1} << offset_bits)) {
+        if (position.segment >= (uint64_t{1} << segment_bits) || position.offset >= (uint64_t{1} << offset_bits)) {
             return no_position;
         }
         return (position.segment << offset_bits) | position.offset;
@@ -124,7 +139,8 @@ class LoggedCommandIdentifiers {
 
     /// The position a packed number stands for. Not to be called with no_position.
     [[nodiscard]] static WalPosition unpack(uint64_t packed) {
-        return WalPosition{packed >> offset_bits, packed & ((uint64_t{1} << offset_bits) - 1)};
+        const uint64_t position = packed & position_bits;
+        return WalPosition{position >> offset_bits, position & ((uint64_t{1} << offset_bits) - 1)};
     }
 
     enum class Added { added, already_present, full };
@@ -138,6 +154,51 @@ class LoggedCommandIdentifiers {
         return map_.try_emplace(id, pack(position)).second ? Added::added : Added::already_present;
     }
 
+    enum class CancelAdded {
+        /// The cancel has an entry, and its order's entry is marked as having a cancel.
+        added,
+        /// The record holds no order with that number, so the cancel takes no entry.
+        order_not_held,
+        /// The order already has a cancel, so this one takes no entry.
+        order_has_cancel,
+        /// The cancel's own number is already held; its first position is kept.
+        already_present,
+        /// The record holds as many as it was reserved for.
+        full
+    };
+
+    /**
+     * @brief Adds the cancel numbered @p cancel_id, at @p position, if the order numbered @p order_id has an entry and no
+     *        cancel yet, and marks that order's entry as having one.
+     *
+     * The same rule decides it when the WAL is written and when the record is built again from the WAL, so the two
+     * always agree on which cancels have entries.
+     *
+     * @param[in] cancel_id The number made from the cancel's own identity.
+     * @param[in] order_id The number made from the identity of the order the cancel names.
+     * @param[in] position Where in the WAL the cancel is.
+     * @return What was done, as CancelAdded says.
+     */
+    CancelAdded add_cancel(uint64_t cancel_id, uint64_t order_id, WalPosition position) {
+        if (map_.count(cancel_id) != 0) {
+            return CancelAdded::already_present;
+        }
+        const auto order = map_.find(order_id);
+        if (order == map_.end()) {
+            return CancelAdded::order_not_held;
+        }
+        if ((order->second & has_cancel_bit) != 0) {
+            return CancelAdded::order_has_cancel;
+        }
+        if (map_.size() >= capacity_) {
+            return CancelAdded::full;
+        }
+        // Marked before the insertion, which may move the order's entry within the table.
+        order.value() |= has_cancel_bit;
+        map_.emplace(cancel_id, pack(position));
+        return CancelAdded::added;
+    }
+
     /// What the record knows of a number.
     struct Lookup {
         /// False means the WAL certainly does not hold a command with this number, unless the record is full.
@@ -146,6 +207,8 @@ class LoggedCommandIdentifiers {
         bool position_known{false};
         /// The position of the first command with this number, when known.
         WalPosition position{};
+        /// For a new order, whether a cancel for it already has an entry.
+        bool has_cancel{false};
     };
 
     [[nodiscard]] Lookup find(uint64_t id) const {
@@ -153,10 +216,11 @@ class LoggedCommandIdentifiers {
         if (found == map_.end()) {
             return Lookup{};
         }
-        if (found->second == no_position) {
-            return Lookup{true, false, {}};
+        const bool has_cancel = (found->second & has_cancel_bit) != 0;
+        if ((found->second & position_bits) == no_position) {
+            return Lookup{true, false, {}, has_cancel};
         }
-        return Lookup{true, true, unpack(found->second)};
+        return Lookup{true, true, unpack(found->second), has_cancel};
     }
 
     [[nodiscard]] size_t size() const {

@@ -941,7 +941,7 @@ void BinaryOrderGatewayThread::handle_order_cancel_request(BinarySession& sessio
     }
     const fix_common::GatewayRefusal refusal =
         forward_order_in_envelope(static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest), message.payload(),
-                                  static_cast<size_t>(message.payload_size()), session, request.cl_ord_id);
+                                  static_cast<size_t>(message.payload_size()), session, request.cl_ord_id, request.orig_cl_ord_id);
     if (refusal == fix_common::GatewayRefusal::StoreFull) {
         refuse_cancel(session, request, fix_common::RefusalReason::VenueUnavailable, "the venue is busy: too many commands are waiting to be answered");
     } else if (refusal == fix_common::GatewayRefusal::IdentifierHeldUnanswered) {
@@ -1157,7 +1157,8 @@ void BinaryOrderGatewayThread::handle_trading_session_status_request(BinarySessi
 }
 
 fix_common::GatewayRefusal BinaryOrderGatewayThread::forward_order_in_envelope(int16_t inner_pdu_id, const uint8_t* payload, size_t size,
-                                                                               const BinarySession& session, std::string_view cl_ord_id) {
+                                                                               const BinarySession& session, std::string_view cl_ord_id,
+                                                                               std::string_view orig_cl_ord_id) {
     pubsub_itc_fw_app::WalRecord envelope{};
     envelope.pdu_id = inner_pdu_id;
     envelope.payload.data = payload;
@@ -1178,6 +1179,10 @@ fix_common::GatewayRefusal BinaryOrderGatewayThread::forward_order_in_envelope(i
     // without decoding the command (docs/availability/commands_during_a_change_of_leader.md, 3.4).
     envelope.has_cl_ord_id = !cl_ord_id.empty();
     envelope.cl_ord_id = cl_ord_id;
+    // On a cancel, the ClOrdID of the order it cancels, so that the sequencer can check the cancel against that order's
+    // entry in its record (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
+    envelope.has_orig_cl_ord_id = !orig_cl_ord_id.empty();
+    envelope.orig_cl_ord_id = orig_cl_ord_id;
     if (!session.comp_id.empty()) {
         envelope.has_sender_comp_id = true;
         envelope.sender_comp_id = session.comp_id;

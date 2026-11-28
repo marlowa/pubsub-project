@@ -37,6 +37,12 @@ class CommandIdentityInterface {
         size_t size{0};
         /// When the record answers a command, the number of the record that holds that command; zero otherwise.
         int64_t answers{0};
+        /// When the record is a cancel that names an order, how many bytes of that order's identity were written,
+        /// straight after the cancel's own; zero otherwise. The record of command identifiers gives a cancel an entry only
+        /// if that order has one and no cancel yet (docs/availability/the_record_of_commands_never_stops_trading.md).
+        size_t order_size{0};
+        /// Whether the record is a cancel. A cancel that names no order the record holds takes no entry.
+        bool is_cancel{false};
     };
 
     /// The largest identity the WAL accepts, in bytes. A longer one is treated as no identity.

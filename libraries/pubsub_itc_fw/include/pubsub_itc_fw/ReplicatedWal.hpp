@@ -507,6 +507,20 @@ class ReplicatedWal {
     [[nodiscard]] std::optional<CommandInWal> find_command(std::string_view identity, int64_t not_before_ns);
 
     /**
+     * @brief Whether a cancel for the order with identity @p order_identity already has an entry in the record of command
+     *        identifiers, so that a further cancel for that order can do nothing
+     *        (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
+     *
+     * Proved by reading the order's one record at its stored position and comparing identities, so that another identity
+     * giving the same number is never taken for it. False when the record is not yet built, when it holds no such order,
+     * or when the order's record cannot be read at its position: the cancel is then sequenced and the matching engine
+     * answers it.
+     *
+     * @param[in] order_identity The order's identity, as the configured CommandIdentityInterface writes it.
+     */
+    [[nodiscard]] bool order_has_cancel(std::string_view order_identity);
+
+    /**
      * @brief What the WAL knows of the first record answering the command in record @p command_seq_no, for the answer
      *        to a command sent again: found, with its number and position; none yet; or not known, when only a search
      *        of the WAL can tell (RecentAnswers). Not known, too, when no command_identity is configured.
@@ -572,7 +586,19 @@ class ReplicatedWal {
     // Notes the identity and position of the command record @p seq_no, just written at @p position, holds, if it holds one;
     // and, if it answers a command, that it is where that command's answer is.
     void note_command_written(int64_t seq_no, WalPosition position, const WalEntryContents& entry);
-    void add_command(uint64_t number, WalPosition position);
+
+    // A command written to the WAL, as the record of command identifiers takes it: its number and position, and for a
+    // cancel, the number of the order it names, if it names one.
+    struct NotedCommand {
+        uint64_t number{0};
+        WalPosition position{};
+        bool is_cancel{false};
+        bool names_an_order{false};
+        uint64_t order_number{0};
+    };
+    void add_command(const NotedCommand& command);
+    // Logs, once, that the record of command identifiers is full.
+    void report_commands_full();
     // Whether the record at @p position holds the command with @p identity.
     [[nodiscard]] std::optional<int64_t> command_at(WalPosition position, std::string_view identity);
     [[nodiscard]] std::optional<int64_t> search_for_command(std::string_view identity, int64_t not_before_ns);
@@ -666,8 +692,8 @@ class ReplicatedWal {
     // Where the first answer to each recent command is, noted as each record is written. Only with a command_identity.
     std::optional<RecentAnswers> recent_answers_;
     bool commands_building_{false};
-    // The commands written while the record was being built: each one's number and position.
-    std::vector<std::pair<uint64_t, WalPosition>> commands_noted_while_building_;
+    // The commands written while the record was being built, added in the order written once it is built.
+    std::vector<NotedCommand> commands_noted_while_building_;
     bool commands_full_reported_{false};
     // The search for commands the record cannot settle, kept while it is in use.
     std::optional<WalCommandSearch> command_search_;

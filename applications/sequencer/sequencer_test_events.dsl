@@ -14,7 +14,9 @@
 #
 #  Message ids 180 to 189, 210 to 215, 219 to 222, and 224 to 229 are the
 #  sequencer's, within the range 170 to 229 set aside for applications'
-#  test events; 216 to 218 are the matching engine's. No two files may use the same id: the
+#  test events; 216 to 218 are the matching engine's. That range is full,
+#  so the sequencer's further events take 240 to 249, which no message
+#  definition in the project uses. No two files may use the same id: the
 #  listener refuses to start if they do.
 # ============================================================
 
@@ -363,4 +365,21 @@ end
 # ------------------------------------------------------------
 message FollowingEngineWorking (id=229, version=1)
     i64 engine_instance                  # the engine that follows, as far as the sequencer knows; 0 if it does not know
+end
+
+# ------------------------------------------------------------
+#  240 -- SecondCancelRefused
+#  The leading sequencer refused a member's cancel because a cancel
+#  for the same order was already received, so this one could do
+#  nothing. Nothing was written, and the gateway was sent
+#  CommandRefused with the reason CancelAlreadyReceived on the
+#  connection the cancel came by
+#  (docs/availability/the_record_of_commands_never_stops_trading.md,
+#  section 3.2).
+# ------------------------------------------------------------
+message SecondCancelRefused (id=240, version=1)
+    string comp_id # the member's comp id
+    i16 gateway_protocol # 1 for FIX, 2 for binary
+    string cl_ord_id # the refused cancel's ClOrdID
+    string orig_cl_ord_id # the ClOrdID of the order it names
 end

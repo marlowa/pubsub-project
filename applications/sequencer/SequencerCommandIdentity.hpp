@@ -90,7 +90,15 @@ class SequencerCommandIdentity : public pubsub_itc_fw::CommandIdentityInterface 
         if (view.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport)) {
             return RecordIdentity{0, view.has_answers_seq_no ? view.answers_seq_no : 0};
         }
-        return RecordIdentity{write_command_identity(view, identity, max_identity_size), 0};
+        const size_t size = write_command_identity(view, identity, max_identity_size);
+        // A cancel's order, written after the cancel's own identity: the same comp id and protocol, and the order's ClOrdID.
+        size_t order_size = 0;
+        const bool is_cancel = view.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest);
+        if (size > 0 && is_cancel && view.has_orig_cl_ord_id) {
+            order_size = write_command_identity(view.sender_comp_id, view.has_origin_gateway_id ? view.origin_gateway_id : gateway_ids::default_when_absent,
+                                                view.orig_cl_ord_id, identity + size, max_identity_size - size);
+        }
+        return RecordIdentity{size, 0, order_size, is_cancel};
     }
 };
 

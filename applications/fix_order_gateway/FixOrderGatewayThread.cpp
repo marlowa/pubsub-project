@@ -2527,7 +2527,7 @@ void FixOrderGatewayThread::handle_order_cancel_request(FixSession& session, con
     // WalRecord envelope, not inside the PDU (same mechanism as NOS).
     const fix_common::GatewayRefusal refusal =
         forward_order_in_envelope(static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest), ocr, session.conn_id.get_value(),
-                                  session.client_comp_id, current_read_ingress_ns_, inbound_seq_num_of(msg));
+                                  session.client_comp_id, current_read_ingress_ns_, inbound_seq_num_of(msg), ocr.orig_cl_ord_id);
     if (refusal == fix_common::GatewayRefusal::StoreFull) {
         ++cancels_refused_;
         refuse_cancel(session, msg, fix_common::RefusalReason::VenueUnavailable, "the venue is busy: too many commands are waiting to be answered");

@@ -3,6 +3,7 @@
 # to count allocations, and that replacement would apply to every test linked with it.
 add_executable(fix_common_tests
         tests/AuthenticationServiceLinkTest.cpp
+        tests/GatewayRefusalTest.cpp
         tests/RefusedCommandTest.cpp
         tests/RollingWindowThrottleTest.cpp
         tests/SessionThrottlesTest.cpp

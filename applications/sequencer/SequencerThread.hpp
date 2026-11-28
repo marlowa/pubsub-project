@@ -707,6 +707,8 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         [[nodiscard]] std::optional<pubsub_itc_fw::CommandInWal> find_command(std::string_view identity, int64_t first_sent_no_earlier_than) override;
         bool answer_from_wal(const pubsub_itc_fw_app::WalRecordView& inbound, const pubsub_itc_fw::CommandInWal& command) override;
         void refuse(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound, int64_t first_seq_no) override;
+        [[nodiscard]] bool order_has_cancel(std::string_view order_identity) override;
+        void refuse_second_cancel(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound) override;
         int64_t discard_command_search() override;
         [[nodiscard]] pubsub_itc_fw::ReplicatedWal::CommandCheckCounts command_check_counts() const override;
 

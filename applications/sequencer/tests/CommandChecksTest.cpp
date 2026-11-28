@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,13 @@ struct RecordingLinks : public CommandChecksLinksInterface {
         refused_on.push_back(came_by.get_value());
         refused_first.push_back(first_seq_no);
     }
+    [[nodiscard]] bool order_has_cancel(std::string_view order_identity) override {
+        return orders_with_a_cancel.count(std::string(order_identity)) != 0;
+    }
+    void refuse_second_cancel(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound) override {
+        second_cancels_refused_on.push_back(came_by.get_value());
+        second_cancels_refused.emplace_back(inbound.cl_ord_id);
+    }
     int64_t discard_command_search() override {
         ++searches_discarded;
         return 0;
@@ -60,7 +68,17 @@ struct RecordingLinks : public CommandChecksLinksInterface {
         held[std::string(buffer.data(), size)] = record_id;
     }
 
+    // Marks the order from @p comp_id with @p cl_ord_id, arriving by the FIX gateway, as having a cancel in the WAL.
+    void give_a_cancel(const std::string& comp_id, const std::string& cl_ord_id) {
+        std::array<char, pubsub_itc_fw::CommandIdentityInterface::max_identity_size> buffer{};
+        const size_t size = write_command_identity(comp_id, gateway_ids::fix_order_gateway, cl_ord_id, buffer.data(), buffer.size());
+        orders_with_a_cancel.insert(std::string(buffer.data(), size));
+    }
+
     std::map<std::string, int64_t> held;
+    std::set<std::string> orders_with_a_cancel;
+    std::vector<int> second_cancels_refused_on;
+    std::vector<std::string> second_cancels_refused;
     bool report_held{true};
     std::vector<int64_t> searched_from;
     std::vector<int64_t> answered;
@@ -88,6 +106,21 @@ class CommandChecksTest : public ::testing::Test {
         view.has_gateway_ingress_ns = true;
         view.gateway_ingress_ns = 5000;
         return view;
+    }
+
+    // Whether a cancel is sent for the first time, or sent again by its gateway after a change of leader.
+    enum class Sending { first_time, sent_again };
+
+    static pubsub_itc_fw_app::WalRecordView cancel(std::string_view comp_id, std::string_view cl_ord_id, std::string_view orig_cl_ord_id, Sending sending) {
+        pubsub_itc_fw_app::WalRecordView view = command(comp_id, cl_ord_id, sending == Sending::sent_again);
+        view.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest);
+        view.has_orig_cl_ord_id = true;
+        view.orig_cl_ord_id = orig_cl_ord_id;
+        return view;
+    }
+
+    Outcome check_cancel(std::string_view comp_id, std::string_view cl_ord_id, std::string_view orig_cl_ord_id, Sending sending) {
+        return checks_->check(came_by_, cancel(comp_id, cl_ord_id, orig_cl_ord_id, sending), start_);
     }
 
     Outcome check(std::string_view comp_id, std::string_view cl_ord_id, bool sent_again, CommandChecks::Clock::duration after = seconds{0}) {
@@ -215,6 +248,54 @@ TEST_F(CommandChecksTest, StoppingLeadingLogsTheSummaryIfAnythingWasChecked) {
     checks_->stopped_leading();
     EXPECT_EQ(links_.searches_discarded, 1);
     EXPECT_TRUE(logged("this instance has stopped leading"));
+}
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2: an order can be cancelled once, so a
+// cancel for an order that already has one is refused without being sequenced, and takes no entry.
+TEST_F(CommandChecksTest, ACancelForAnOrderThatAlreadyHasACancelIsRefusedAndNotSequenced) {
+    links_.give_a_cancel("MEMBER1", "A1");
+    EXPECT_EQ(check_cancel("MEMBER1", "C2", "A1", Sending::first_time), Outcome::not_sequenced);
+    EXPECT_EQ(links_.second_cancels_refused, (std::vector<std::string>{"C2"}));
+    EXPECT_EQ(links_.second_cancels_refused_on, (std::vector<int>{came_by_.get_value()}));
+    EXPECT_TRUE(links_.refused_on.empty()) << "not refused as a ClOrdID used again";
+    EXPECT_EQ(checks_->refused_second_cancel(), 1);
+}
+
+TEST_F(CommandChecksTest, AFirstCancelForAnOrderIsSequenced) {
+    EXPECT_EQ(check_cancel("MEMBER1", "C1", "A1", Sending::first_time), Outcome::sequence_it);
+    EXPECT_TRUE(links_.second_cancels_refused.empty());
+}
+
+// Another member's order with the same ClOrdID is another order: its cancel says nothing about this member's.
+TEST_F(CommandChecksTest, ACancelIsCheckedAgainstTheOrderOfItsOwnMember) {
+    links_.give_a_cancel("MEMBER2", "A1");
+    EXPECT_EQ(check_cancel("MEMBER1", "C1", "A1", Sending::first_time), Outcome::sequence_it);
+    EXPECT_TRUE(links_.second_cancels_refused.empty());
+}
+
+// The first cancel sent again after a change of leader is found by its own ClOrdID and answered, not refused as a second.
+TEST_F(CommandChecksTest, TheFirstCancelSentAgainIsAnsweredNotRefusedAsASecondCancel) {
+    links_.hold("MEMBER1", "C1", 7);
+    links_.give_a_cancel("MEMBER1", "A1");
+    EXPECT_EQ(check_cancel("MEMBER1", "C1", "A1", Sending::sent_again), Outcome::not_sequenced);
+    EXPECT_EQ(links_.answered, (std::vector<int64_t>{7}));
+    EXPECT_TRUE(links_.second_cancels_refused.empty());
+}
+
+// A cancel whose own ClOrdID was used before is refused for that, whatever its order.
+TEST_F(CommandChecksTest, ACancelReusingAClOrdIDIsRefusedForThatFirst) {
+    links_.hold("MEMBER1", "C1", 7);
+    links_.give_a_cancel("MEMBER1", "A1");
+    EXPECT_EQ(check_cancel("MEMBER1", "C1", "A1", Sending::first_time), Outcome::not_sequenced);
+    EXPECT_EQ(links_.refused_first, (std::vector<int64_t>{7}));
+    EXPECT_TRUE(links_.second_cancels_refused.empty());
+}
+
+// A new order is never taken for a cancel, whatever the WAL holds.
+TEST_F(CommandChecksTest, ANewOrderIsNeverRefusedAsASecondCancel) {
+    links_.give_a_cancel("MEMBER1", "A1");
+    EXPECT_EQ(check("MEMBER1", "A2", false), Outcome::sequence_it);
+    EXPECT_TRUE(links_.second_cancels_refused.empty());
 }
 
 } // namespaces

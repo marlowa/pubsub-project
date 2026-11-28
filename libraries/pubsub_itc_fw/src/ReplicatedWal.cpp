@@ -961,8 +961,8 @@ void ReplicatedWal::take_record_of_commands_if_built() {
         }
     }
     const size_t noted = commands_noted_while_building_.size();
-    for (const auto& [number, position] : commands_noted_while_building_) {
-        add_command(number, position);
+    for (const NotedCommand& command : commands_noted_while_building_) {
+        add_command(command);
     }
     commands_noted_while_building_.clear();
     commands_noted_while_building_.shrink_to_fit();
@@ -990,25 +990,59 @@ void ReplicatedWal::note_command_written(int64_t seq_no, WalPosition position, c
         return;
     }
     const std::string_view identity(identity_buffer_.data(), identity_size);
-    const uint64_t number = configuration_.command_number(identity);
+    NotedCommand command{configuration_.command_number(identity), position, found.is_cancel, false, 0};
+    if (found.is_cancel && found.order_size > 0 && identity_size + found.order_size <= identity_buffer_.size()) {
+        command.names_an_order = true;
+        command.order_number = configuration_.command_number(std::string_view(identity_buffer_.data() + identity_size, found.order_size));
+    }
     if (commands_building_) {
-        commands_noted_while_building_.emplace_back(number, position);
+        commands_noted_while_building_.push_back(command);
         return;
     }
-    add_command(number, position);
+    add_command(command);
 }
 
-void ReplicatedWal::add_command(uint64_t number, WalPosition position) {
+void ReplicatedWal::add_command(const NotedCommand& command) {
     if (!commands_.has_value()) {
         return;
     }
-    if (commands_->add(number, position) == LoggedCommandIdentifiers::Added::full && !commands_full_reported_) {
+    // A cancel has an entry only if the order it names has one and no cancel yet, the same rule the record is built again
+    // with (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
+    if (command.is_cancel) {
+        if (command.names_an_order &&
+            commands_->add_cancel(command.number, command.order_number, command.position) == LoggedCommandIdentifiers::CancelAdded::full) {
+            report_commands_full();
+        }
+        return;
+    }
+    if (commands_->add(command.number, command.position) == LoggedCommandIdentifiers::Added::full) {
+        report_commands_full();
+    }
+}
+
+void ReplicatedWal::report_commands_full() {
+    if (!commands_full_reported_) {
         commands_full_reported_ = true;
         PUBSUB_LOG(logger_, FwLogLevel::Error,
                    "{}: the record of command identifiers is full at {} -- later commands are not recorded, so every command that must be checked "
                    "and is not in the record is looked for in the WAL itself. Raise the number of identifiers reserved for it",
                    configuration_.owner_name, commands_->capacity());
     }
+}
+
+bool ReplicatedWal::order_has_cancel(std::string_view order_identity) {
+    if (configuration_.command_identity == nullptr) {
+        return false;
+    }
+    take_record_of_commands_if_built();
+    if (!commands_.has_value()) {
+        return false;
+    }
+    const LoggedCommandIdentifiers::Lookup order = commands_->find(configuration_.command_number(order_identity));
+    if (!order.has_cancel || !order.position_known) {
+        return false;
+    }
+    return command_at(order.position, order_identity).has_value();
 }
 
 bool ReplicatedWal::holds_command(std::string_view identity, int64_t not_before_ns) {

@@ -212,12 +212,23 @@ class LoggedCommandIdentifiersBuilder {
         if (!contents.has_value() || contents->size == 0) {
             return;
         }
-        const size_t identity_size = identity_->identity_of(*contents, scratch_.data(), identity_buffer_.data()).size;
+        const CommandIdentityInterface::RecordIdentity found = identity_->identity_of(*contents, scratch_.data(), identity_buffer_.data());
+        const size_t identity_size = found.size;
         if (identity_size == 0 || identity_size > identity_buffer_.size()) {
             return;
         }
-        // A full record answers "may hold" for everything, so a command that does not fit is safe.
-        static_cast<void>(built_->add(built_->number_of(std::string_view(identity_buffer_.data(), identity_size)), position));
+        const uint64_t number = built_->number_of(std::string_view(identity_buffer_.data(), identity_size));
+        // A cancel has an entry only if the order it names has one and no cancel yet, the rule the leader applied when it
+        // wrote the cancel; records are read in the order they were written, so the two give the same entries
+        // (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
+        if (found.is_cancel) {
+            if (found.order_size > 0 && identity_size + found.order_size <= identity_buffer_.size()) {
+                const uint64_t order = built_->number_of(std::string_view(identity_buffer_.data() + identity_size, found.order_size));
+                static_cast<void>(built_->add_cancel(number, order, position));
+            }
+            return;
+        }
+        static_cast<void>(built_->add(number, position));
     }
 
     size_t capacity_{0};

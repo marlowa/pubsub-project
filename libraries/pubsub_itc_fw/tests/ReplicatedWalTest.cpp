@@ -529,6 +529,13 @@ class Pair {
         return false;
     }
 
+    // Appends a record of type @p pdu_id holding @p bytes on instance @p i, as its leader.
+    int64_t append_record(int i, int16_t pdu_id, const std::vector<uint8_t>& bytes) {
+        const int64_t seq_no = wals_[i]->append(pdu_id, bytes.data(), bytes.size(), 0, now_);
+        deliver();
+        return seq_no;
+    }
+
     int64_t append(int i, uint8_t marker) {
         const std::vector<uint8_t> bytes{marker, static_cast<uint8_t>(marker + 1), static_cast<uint8_t>(marker + 2)};
         const int64_t seq_no = wals_[i]->append(test_pdu_id, bytes.data(), bytes.size(), 0, now_);
@@ -1084,6 +1091,83 @@ TEST(ReplicatedWalTest, AfterTheWalIsCutBackACommandWrittenAgainElsewhereIsFound
     EXPECT_TRUE(pair.wals_[1]->holds_command("Z", the_whole_wal));
     EXPECT_FALSE(pair.wals_[1]->holds_command("Y", the_whole_wal)) << "Y was discarded";
     EXPECT_GE(pair.wals_[1]->command_check_counts().other_command_at_position, 2);
+}
+
+namespace {
+
+// Waits for instance @p i of @p pair to take over its record of commands, once its thread has built it.
+::testing::AssertionResult record_of_commands_built(Pair& pair, int i) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+    while (pair.wals_[i]->record_of_commands() == nullptr) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return ::testing::AssertionFailure() << "the record of commands was not built";
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        pair.wals_[i]->take_record_of_commands_if_built();
+    }
+    return ::testing::AssertionSuccess();
+}
+
+// What the record holds after an order O1, its first cancel C1, a second cancel C2 for it, a cancel C3 for an order the
+// WAL does not hold, and an order O2 with no cancel: an entry for O1, C1 and O2 only, and O1 marked as having a cancel
+// (docs/availability/the_record_of_commands_never_stops_trading.md, section 3).
+void expect_entries_for_orders_and_first_cancels_only(ReplicatedWal& wal) {
+    constexpr int64_t the_whole_wal = std::numeric_limits<int64_t>::min();
+    EXPECT_TRUE(wal.holds_command("O1", the_whole_wal));
+    EXPECT_TRUE(wal.holds_command("C1", the_whole_wal)) << "the first cancel of an order the WAL holds has an entry";
+    EXPECT_FALSE(wal.holds_command("C2", the_whole_wal)) << "a second cancel for the same order has none";
+    EXPECT_FALSE(wal.holds_command("C3", the_whole_wal)) << "a cancel for an order the WAL does not hold has none";
+    EXPECT_TRUE(wal.holds_command("O2", the_whole_wal));
+    EXPECT_TRUE(wal.order_has_cancel("O1"));
+    EXPECT_FALSE(wal.order_has_cancel("O2"));
+    EXPECT_FALSE(wal.order_has_cancel("NO-SUCH-ORDER"));
+    ASSERT_NE(wal.record_of_commands(), nullptr);
+    EXPECT_EQ(wal.record_of_commands()->size(), 3U) << "entries for O1, C1 and O2";
+}
+
+} // namespaces
+
+// The record built again from the WAL at start gives cancels the same entries the leader gave them as it wrote them.
+TEST(ReplicatedWalTest, TheRecordBuiltFromTheWalHoldsOrdersAndTheirFirstCancelsOnly) {
+    const TestCommandIdentity identity;
+    Pair pair("replicated_wal_cancels_rebuilt");
+    pair.command_identity_ = &identity;
+    {
+        Wal wal;
+        wal.open(pair.directories_[0], segment_size);
+        const auto append = [&wal](int64_t seq_no, int16_t pdu_id, const std::vector<uint8_t>& bytes) {
+            wal.append(seq_no, pdu_id, bytes.data(), static_cast<int>(bytes.size()), 0, 1);
+        };
+        append(1, test_command_pdu_id, test_command_bytes("O1"));
+        append(2, test_cancel_pdu_id, test_cancel_bytes("C1", "O1"));
+        append(3, test_cancel_pdu_id, test_cancel_bytes("C2", "O1"));
+        append(4, test_cancel_pdu_id, test_cancel_bytes("C3", "NO-SUCH-ORDER"));
+        append(5, test_command_pdu_id, test_command_bytes("O2"));
+    }
+    pair.start(0);
+    pair.wals_[0]->start_building_record_of_commands();
+    ASSERT_TRUE(record_of_commands_built(pair, 0));
+    expect_entries_for_orders_and_first_cancels_only(*pair.wals_[0]);
+}
+
+// The leader gives each cancel an entry, or none, by the same rule as it writes it.
+TEST(ReplicatedWalTest, TheLeaderGivesEntriesToOrdersAndTheirFirstCancelsOnlyAsItWritesThem) {
+    const TestCommandIdentity identity;
+    Pair pair("replicated_wal_cancels_written");
+    pair.command_identity_ = &identity;
+    pair.start_both();
+    pair.wals_[0]->start_building_record_of_commands();
+    ASSERT_TRUE(record_of_commands_built(pair, 0));
+    ASSERT_TRUE(pair.step_until(0, ReplicaRole::leader));
+    ASSERT_TRUE(pair.step_until_follower_holds_everything(0));
+    ASSERT_TRUE(pair.step_until_follower_may_lead(0));
+    static_cast<void>(pair.append_record(0, test_command_pdu_id, test_command_bytes("O1")));
+    static_cast<void>(pair.append_record(0, test_cancel_pdu_id, test_cancel_bytes("C1", "O1")));
+    static_cast<void>(pair.append_record(0, test_cancel_pdu_id, test_cancel_bytes("C2", "O1")));
+    static_cast<void>(pair.append_record(0, test_cancel_pdu_id, test_cancel_bytes("C3", "NO-SUCH-ORDER")));
+    static_cast<void>(pair.append_record(0, test_command_pdu_id, test_command_bytes("O2")));
+    ASSERT_TRUE(pair.step_until_follower_holds_everything(0));
+    expect_entries_for_orders_and_first_cancels_only(*pair.wals_[0]);
 }
 
 TEST(ReplicatedWalTest, ANewLeaderNumbersItsRecordsAboveEveryRecordItHolds) {

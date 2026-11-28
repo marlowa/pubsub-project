@@ -46,17 +46,98 @@ TEST(LoggedCommandIdentifiersTest, TheFirstPositionGivenForANumberIsKept) {
 TEST(LoggedCommandIdentifiersTest, APositionTooLargeToPackIsHeldAsUnknown) {
     LoggedCommandIdentifiers record(100, nullptr);
     const uint64_t id = LoggedCommandIdentifiers::identifier("MEMBER1/order-1");
-    EXPECT_EQ(record.add(id, WalPosition{uint64_t{1} << 16U, 0}), LoggedCommandIdentifiers::Added::added);
+    EXPECT_EQ(record.add(id, WalPosition{uint64_t{1} << 31U, 0}), LoggedCommandIdentifiers::Added::added);
     EXPECT_TRUE(record.find(id).may_hold);
     EXPECT_FALSE(record.find(id).position_known);
 }
 
 TEST(LoggedCommandIdentifiersTest, APositionPacksAndUnpacksUnchanged) {
-    const WalPosition position{65'535, (uint64_t{1} << 48U) - 1};
+    const WalPosition position{(uint64_t{1} << 31U) - 1, (uint64_t{1} << 32U) - 1};
     const WalPosition back = LoggedCommandIdentifiers::unpack(LoggedCommandIdentifiers::pack(position));
     EXPECT_EQ(back.segment, position.segment);
     EXPECT_EQ(back.offset, position.offset);
-    EXPECT_EQ(LoggedCommandIdentifiers::pack(WalPosition{0, uint64_t{1} << 48U}), LoggedCommandIdentifiers::no_position);
+    // The top bit is never part of a position: it marks an order that has a cancel.
+    EXPECT_EQ(LoggedCommandIdentifiers::pack(position) & LoggedCommandIdentifiers::has_cancel_bit, 0U);
+    EXPECT_EQ(LoggedCommandIdentifiers::pack(WalPosition{0, uint64_t{1} << 32U}), LoggedCommandIdentifiers::no_position);
+    EXPECT_EQ(LoggedCommandIdentifiers::pack(WalPosition{uint64_t{1} << 31U, 0}), LoggedCommandIdentifiers::no_position);
+}
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2: a cancel takes an entry of its own only
+// when its order has one and no cancel yet, and the order's entry is then marked.
+TEST(LoggedCommandIdentifiersTest, ACancelForAHeldOrderHasAnEntryOfItsOwnAndMarksTheOrder) {
+    LoggedCommandIdentifiers record(100, nullptr);
+    const uint64_t order = LoggedCommandIdentifiers::identifier("MEMBER1/order-1");
+    const uint64_t cancel = LoggedCommandIdentifiers::identifier("MEMBER1/cancel-1");
+    ASSERT_EQ(record.add(order, WalPosition{2, 640}), LoggedCommandIdentifiers::Added::added);
+    EXPECT_FALSE(record.find(order).has_cancel);
+    EXPECT_EQ(record.add_cancel(cancel, order, WalPosition{2, 1280}), LoggedCommandIdentifiers::CancelAdded::added);
+    const LoggedCommandIdentifiers::Lookup the_order = record.find(order);
+    EXPECT_TRUE(the_order.has_cancel);
+    // The mark does not disturb the order's position.
+    EXPECT_TRUE(the_order.position_known);
+    EXPECT_EQ(the_order.position.segment, 2U);
+    EXPECT_EQ(the_order.position.offset, 640U);
+    const LoggedCommandIdentifiers::Lookup the_cancel = record.find(cancel);
+    EXPECT_TRUE(the_cancel.may_hold);
+    EXPECT_FALSE(the_cancel.has_cancel);
+    EXPECT_EQ(the_cancel.position.offset, 1280U);
+    EXPECT_EQ(record.size(), 2U);
+}
+
+TEST(LoggedCommandIdentifiersTest, ASecondCancelForTheSameOrderTakesNoEntry) {
+    LoggedCommandIdentifiers record(100, nullptr);
+    const uint64_t order = LoggedCommandIdentifiers::identifier("MEMBER1/order-1");
+    const uint64_t first = LoggedCommandIdentifiers::identifier("MEMBER1/cancel-1");
+    const uint64_t second = LoggedCommandIdentifiers::identifier("MEMBER1/cancel-2");
+    ASSERT_EQ(record.add(order, WalPosition{0, 0}), LoggedCommandIdentifiers::Added::added);
+    ASSERT_EQ(record.add_cancel(first, order, WalPosition{0, 64}), LoggedCommandIdentifiers::CancelAdded::added);
+    EXPECT_EQ(record.add_cancel(second, order, WalPosition{0, 128}), LoggedCommandIdentifiers::CancelAdded::order_has_cancel);
+    EXPECT_FALSE(record.find(second).may_hold);
+    EXPECT_EQ(record.size(), 2U);
+}
+
+// However many cancels name orders the record does not hold, none takes room, so cancels cannot fill it.
+TEST(LoggedCommandIdentifiersTest, CancelsForOrdersNotHeldTakeNoEntries) {
+    LoggedCommandIdentifiers record(100, nullptr);
+    for (int number = 0; number < 1000; ++number) {
+        EXPECT_EQ(record.add_cancel(LoggedCommandIdentifiers::identifier("MEMBER1/cancel-" + std::to_string(number)),
+                                    LoggedCommandIdentifiers::identifier("MEMBER1/no-such-order-" + std::to_string(number)), WalPosition{0, 0}),
+                  LoggedCommandIdentifiers::CancelAdded::order_not_held);
+    }
+    EXPECT_EQ(record.size(), 0U);
+}
+
+// A cancel written again after a change of leader keeps the first position it was given.
+TEST(LoggedCommandIdentifiersTest, ACancelAlreadyHeldKeepsItsFirstPosition) {
+    LoggedCommandIdentifiers record(100, nullptr);
+    const uint64_t order = LoggedCommandIdentifiers::identifier("MEMBER1/order-1");
+    const uint64_t cancel = LoggedCommandIdentifiers::identifier("MEMBER1/cancel-1");
+    ASSERT_EQ(record.add(order, WalPosition{0, 0}), LoggedCommandIdentifiers::Added::added);
+    ASSERT_EQ(record.add_cancel(cancel, order, WalPosition{0, 64}), LoggedCommandIdentifiers::CancelAdded::added);
+    EXPECT_EQ(record.add_cancel(cancel, order, WalPosition{5, 0}), LoggedCommandIdentifiers::CancelAdded::already_present);
+    EXPECT_EQ(record.find(cancel).position.offset, 64U);
+}
+
+// An order whose position could not be packed can still be marked, and still has no known position.
+TEST(LoggedCommandIdentifiersTest, AnOrderWithNoKnownPositionCanStillBeMarked) {
+    LoggedCommandIdentifiers record(100, nullptr);
+    const uint64_t order = LoggedCommandIdentifiers::identifier("MEMBER1/order-1");
+    const uint64_t cancel = LoggedCommandIdentifiers::identifier("MEMBER1/cancel-1");
+    ASSERT_EQ(record.add(order, WalPosition{uint64_t{1} << 31U, 0}), LoggedCommandIdentifiers::Added::added);
+    ASSERT_EQ(record.add_cancel(cancel, order, WalPosition{0, 64}), LoggedCommandIdentifiers::CancelAdded::added);
+    EXPECT_TRUE(record.find(order).has_cancel);
+    EXPECT_TRUE(record.find(order).may_hold);
+    EXPECT_FALSE(record.find(order).position_known);
+}
+
+TEST(LoggedCommandIdentifiersTest, AFullRecordTakesNoCancelAndLeavesTheOrderUnmarked) {
+    LoggedCommandIdentifiers record(1, nullptr);
+    const uint64_t order = LoggedCommandIdentifiers::identifier("MEMBER1/order-1");
+    const uint64_t cancel = LoggedCommandIdentifiers::identifier("MEMBER1/cancel-1");
+    ASSERT_EQ(record.add(order, WalPosition{0, 0}), LoggedCommandIdentifiers::Added::added);
+    EXPECT_EQ(record.add_cancel(cancel, order, WalPosition{0, 64}), LoggedCommandIdentifiers::CancelAdded::full);
+    EXPECT_FALSE(record.find(order).has_cancel);
+    EXPECT_FALSE(record.find(cancel).may_hold);
 }
 
 TEST(LoggedCommandIdentifiersTest, AMillionDistinctIdentitiesGiveAMillionDistinctNumbers) {

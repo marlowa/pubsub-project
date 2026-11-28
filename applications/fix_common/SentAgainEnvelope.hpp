@@ -33,6 +33,8 @@ namespace fix_common {
     again.gateway_ingress_ns = kept.gateway_ingress_ns;
     again.has_cl_ord_id = kept.has_cl_ord_id;
     again.cl_ord_id = kept.cl_ord_id;
+    again.has_orig_cl_ord_id = kept.has_orig_cl_ord_id;
+    again.orig_cl_ord_id = kept.orig_cl_ord_id;
     again.has_sent_again = true;
     again.sent_again = true;
     return again;

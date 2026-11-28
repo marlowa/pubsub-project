@@ -20,6 +20,19 @@ CommandChecks::Outcome CommandChecks::check(const pubsub_itc_fw::ConnectionID& c
     const bool sent_again = inbound.has_sent_again && inbound.sent_again;
     const std::optional<pubsub_itc_fw::CommandInWal> found = find(inbound, sent_again, now);
     if (!found.has_value()) {
+        // A cancel the WAL does not hold, for an order that already has a cancel: it can do nothing, and is refused
+        // without an entry or a number, so that no number of cancels can fill the record. A cancel sent again whose first
+        // sending was refused the same way is refused again.
+        if (is_second_cancel(inbound)) {
+            ++refused_second_cancel_;
+            checked(now);
+            PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
+                       "CommandChecks: refusing comp_id='{}' cancel ClOrdID={} of OrigClOrdID={}: a cancel for that order was already received -- "
+                       "nothing is written",
+                       inbound.sender_comp_id, inbound.cl_ord_id, inbound.orig_cl_ord_id);
+            links_.refuse_second_cancel(came_by, inbound);
+            return Outcome::not_sequenced;
+        }
         if (sent_again) {
             ++sent_again_sequenced_;
         }
@@ -80,6 +93,16 @@ std::optional<pubsub_itc_fw::CommandInWal> CommandChecks::find(const pubsub_itc_
     return links_.find_command(std::string_view(identity_buffer_.data(), identity_size), first_sent_no_earlier_than);
 }
 
+bool CommandChecks::is_second_cancel(const pubsub_itc_fw_app::WalRecordView& inbound) {
+    if (inbound.pdu_id != static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest) || !inbound.has_orig_cl_ord_id) {
+        return false;
+    }
+    const size_t order_identity_size = write_command_identity(inbound.has_sender_comp_id ? inbound.sender_comp_id : std::string_view{},
+                                                              inbound.has_origin_gateway_id ? inbound.origin_gateway_id : gateway_ids::default_when_absent,
+                                                              inbound.orig_cl_ord_id, order_identity_buffer_.data(), order_identity_buffer_.size());
+    return order_identity_size > 0 && links_.order_has_cancel(std::string_view(order_identity_buffer_.data(), order_identity_size));
+}
+
 void CommandChecks::checked(Clock::time_point now) {
     checked_since_summary_ = true;
     last_checked_at_ = now;
@@ -102,17 +125,20 @@ void CommandChecks::summarise(const char* reason) {
     const pubsub_itc_fw::ReplicatedWal::CommandCheckCounts counts = links_.command_check_counts();
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                "CommandChecks: since the last summary of checks, {} command(s) sent again were already in the WAL and not sequenced twice, {} of "
-               "them answered by a report the WAL held, {} sent again were sequenced as new, and {} reused a ClOrdID and were refused. Since this instance "
+               "them answered by a report the WAL held, {} sent again were sequenced as new, {} reused a ClOrdID and were refused, and {} were "
+               "cancels for an order that already had one and were refused. Since this instance "
                "started, the WAL has settled {} checked command(s) by the record of identifiers alone, proved {} by reading the one record at its "
                "position, and searched for {}, {} of them because that record was another command; {} command(s) could not be checked because they did "
                "not say whose they were; {} WAL record(s) read by the search now ended -- {}",
-               sent_again_already_in_wal_, answered_from_wal_, sent_again_sequenced_, refused_reused_identifier_, counts.not_held_by_number,
-               counts.proved_by_reading, counts.searched, counts.other_command_at_position, unchecked_without_identity_, searched_records, reason);
+               sent_again_already_in_wal_, answered_from_wal_, sent_again_sequenced_, refused_reused_identifier_, refused_second_cancel_,
+               counts.not_held_by_number, counts.proved_by_reading, counts.searched, counts.other_command_at_position, unchecked_without_identity_,
+               searched_records, reason);
     checked_since_summary_ = false;
     sent_again_already_in_wal_ = 0;
     answered_from_wal_ = 0;
     sent_again_sequenced_ = 0;
     refused_reused_identifier_ = 0;
+    refused_second_cancel_ = 0;
 }
 
 } // namespaces

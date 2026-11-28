@@ -371,10 +371,11 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     //            command, so that the refusal can name the message (docs/venue/gateway_refusals.md).
     // @return The refusal the caller must send the member, if the command was not sent: the store of unanswered
     //         commands is full, or a command with the same comp id and ClOrdID is already waiting for its answer.
+    // @param[in] orig_cl_ord_id On a cancel, the ClOrdID of the order it cancels; empty for a new order.
     template <typename MsgT>
     [[nodiscard]] fix_common::GatewayRefusal forward_order_in_envelope(int16_t inner_pdu_id, const MsgT& msg, int32_t gateway_session_conn_id,
-                                                                       std::string_view sender_comp_id, int64_t gateway_ingress_ns,
-                                                                       int64_t member_msg_seq_num) {
+                                                                       std::string_view sender_comp_id, int64_t gateway_ingress_ns, int64_t member_msg_seq_num,
+                                                                       std::string_view orig_cl_ord_id = {}) {
         size_t bytes_written = 0;
         size_t bytes_needed = 0;
         // Measure then fit: a zero-size out buffer makes encode report bytes_needed
@@ -418,6 +419,10 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
         // without decoding the command (docs/availability/commands_during_a_change_of_leader.md, 3.4).
         envelope.has_cl_ord_id = !msg.cl_ord_id.empty();
         envelope.cl_ord_id = msg.cl_ord_id;
+        // On a cancel, the ClOrdID of the order it cancels, so that the sequencer can check the cancel against that
+        // order's entry in its record (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
+        envelope.has_orig_cl_ord_id = !orig_cl_ord_id.empty();
+        envelope.orig_cl_ord_id = orig_cl_ord_id;
         envelope.has_member_msg_seq_num = member_msg_seq_num > 0;
         envelope.member_msg_seq_num = member_msg_seq_num;
         if (!sender_comp_id.empty()) {

@@ -252,6 +252,11 @@ message WalRecord (id=103, version=1)
     # following the WAL compares its own reports with the leader's under it (docs/bug_list.md, BUG-0263). Zero on every
     # other record.
     i64 produced_by_seq_no
+    # On a cancel from a member: the ClOrdID of the order it cancels (OrigClOrdID, tag 41), set by the gateway. The
+    # leading sequencer checks the cancel against that order's entry in its record of command identifiers, and gives the
+    # cancel an entry of its own only if the order has one and no cancel yet, so that the record is sized by new orders
+    # (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2). Absent on every other record.
+    optional string orig_cl_ord_id
 end
 
 # ------------------------------------------------------------
@@ -1200,6 +1205,7 @@ enum CommandRefusedReason : i8 {
     MarketNotOpen = 3           # the venue is in the start of day, and has not yet entered pre-open
     MarketClosed = 4            # the venue has closed for the day, and the end of day is to follow
     TradingDayEnded = 5         # the venue is in the end of day, and accepts no member's command until the next trading day starts
+    CancelAlreadyReceived = 6 # a cancel for the same order was already received, so this one cannot do anything; answered as every refusal by the sequencer is
 }
 
 # ------------------------------------------------------------

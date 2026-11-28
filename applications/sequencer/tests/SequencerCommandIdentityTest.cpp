@@ -33,7 +33,8 @@ std::string identity(std::string_view comp_id, int16_t protocol, std::string_vie
 }
 
 // A WAL record's bytes as the leader writes a member's command: a WalRecord envelope.
-std::vector<uint8_t> envelope(std::string_view comp_id, int16_t protocol, std::string_view cl_ord_id, int16_t inner_pdu_id) {
+std::vector<uint8_t> envelope(std::string_view comp_id, int16_t protocol, std::string_view cl_ord_id, int16_t inner_pdu_id,
+                              std::string_view orig_cl_ord_id = {}) {
     const std::vector<uint8_t> payload(40, 0x55);
     pubsub_itc_fw_app::WalRecord record{};
     record.seq_no = 1;
@@ -46,6 +47,8 @@ std::vector<uint8_t> envelope(std::string_view comp_id, int16_t protocol, std::s
     record.origin_gateway_id = protocol;
     record.has_cl_ord_id = !cl_ord_id.empty();
     record.cl_ord_id = cl_ord_id;
+    record.has_orig_cl_ord_id = !orig_cl_ord_id.empty();
+    record.orig_cl_ord_id = orig_cl_ord_id;
     size_t bytes_written = 0;
     size_t bytes_needed = 0;
     static_cast<void>(pubsub_itc_fw_app::encode(record, nullptr, 0, bytes_written, bytes_needed));
@@ -63,7 +66,41 @@ std::string identity_of_record(const std::vector<uint8_t>& bytes, int16_t pdu_id
     return std::string(buffer.data(), size);
 }
 
+// What identity_of() finds in a record: the command's identity, and for a cancel the identity of the order it names.
+struct FoundIdentities {
+    std::string command;
+    std::string order;
+    bool is_cancel{false};
+};
+
+FoundIdentities identities_of_record(const std::vector<uint8_t>& bytes) {
+    const sequencer::SequencerCommandIdentity reader;
+    std::vector<uint8_t> scratch(pubsub_itc_fw::CommandIdentityInterface::scratch_size);
+    Buffer buffer{};
+    const pubsub_itc_fw::CommandIdentityInterface::RecordIdentity found = reader.identity_of(
+        pubsub_itc_fw::WalEntryContents{1, 0, pubsub_itc_fw_app::WalRecord::message_pdu_id, bytes.data(), bytes.size()}, scratch.data(), buffer.data());
+    return FoundIdentities{std::string(buffer.data(), found.size), std::string(buffer.data() + found.size, found.order_size), found.is_cancel};
+}
+
 } // namespaces
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2: the record checks a cancel against the
+// order it names, which is the same member's order on the same protocol.
+TEST(SequencerCommandIdentityTest, ACancelInTheWalAlsoGivesTheIdentityOfTheOrderItNames) {
+    const FoundIdentities found = identities_of_record(envelope("MEMBER", gateway_ids::binary_order_gateway, "cancel-1", cancel, "order-1"));
+    EXPECT_TRUE(found.is_cancel);
+    EXPECT_EQ(found.command, identity("MEMBER", gateway_ids::binary_order_gateway, "cancel-1"));
+    EXPECT_EQ(found.order, identity("MEMBER", gateway_ids::binary_order_gateway, "order-1"));
+}
+
+TEST(SequencerCommandIdentityTest, ACancelThatNamesNoOrderAndANewOrderGiveNoOrderIdentity) {
+    const FoundIdentities without_order = identities_of_record(envelope("MEMBER", gateway_ids::fix_order_gateway, "cancel-1", cancel));
+    EXPECT_TRUE(without_order.is_cancel);
+    EXPECT_TRUE(without_order.order.empty());
+    const FoundIdentities order = identities_of_record(envelope("MEMBER", gateway_ids::fix_order_gateway, "order-1", new_order, "ignored"));
+    EXPECT_FALSE(order.is_cancel);
+    EXPECT_TRUE(order.order.empty()) << "only a cancel names an order";
+}
 
 TEST(SequencerCommandIdentityTest, EachOfTheThreeValuesChangesTheIdentity) {
     const std::string base = identity("MEMBER1", gateway_ids::fix_order_gateway, "order-1");

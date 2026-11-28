@@ -46,6 +46,10 @@ inline constexpr std::string_view market_closed_text = "the market is closed";
 /// The text both gateways give a member whose command the sequencer refused because the venue is in the end of day.
 inline constexpr std::string_view trading_day_ended_text = "the trading day has ended";
 
+/// The text both gateways give a member whose cancel the sequencer refused because a cancel for the same order was
+/// already received (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
+inline constexpr std::string_view cancel_already_received_text = "a cancel for this order was already received";
+
 /**
  * @brief How both gateways answer a member whose command the leading sequencer refused (CommandRefused): the text, the
  *        reason on a rejected new order, and the reason on a refused cancel.
@@ -67,6 +71,11 @@ inline SequencerRefusalAnswer answer_to_sequencer_refusal(pubsub_itc_fw_app::Com
             return SequencerRefusalAnswer{market_closed_text, pubsub_itc_fw_app::OrdRejReason::ExchangeClosed, RefusalReason::VenueUnavailable};
         case pubsub_itc_fw_app::CommandRefusedReason::TradingDayEnded:
             return SequencerRefusalAnswer{trading_day_ended_text, pubsub_itc_fw_app::OrdRejReason::ExchangeClosed, RefusalReason::VenueUnavailable};
+        case pubsub_itc_fw_app::CommandRefusedReason::CancelAlreadyReceived:
+            // Only ever a cancel's refusal. Answered as every refusal by the sequencer is, with the reason in the text: the
+            // sequencer does not hold the order's status, which an OrderCancelReject would have to state
+            // (docs/venue/gateway_refusals.md).
+            return SequencerRefusalAnswer{cancel_already_received_text, pubsub_itc_fw_app::OrdRejReason::Other, RefusalReason::Other};
         case pubsub_itc_fw_app::CommandRefusedReason::IdentifierAlreadyUsed:
             break;
     }

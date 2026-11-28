@@ -884,6 +884,11 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         // a follower, without decoding the command itself.
         envelope.has_cl_ord_id = inbound.has_cl_ord_id;
         envelope.cl_ord_id = inbound.cl_ord_id;
+        // On a cancel, the order it cancels, so that the record can be rebuilt with the same entries the leader gave it:
+        // a cancel has an entry only if its order has one and no cancel yet
+        // (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
+        envelope.has_orig_cl_ord_id = inbound.has_orig_cl_ord_id;
+        envelope.orig_cl_ord_id = inbound.orig_cl_ord_id;
         envelope.has_trading_date = true;
         envelope.trading_date = trading_date_to_write();
         stamp_reports_forwarded_through(envelope);
@@ -1957,6 +1962,16 @@ void SequencerThread::CommandLinks::refuse(const pubsub_itc_fw::ConnectionID& ca
     const int16_t protocol = inbound.has_origin_gateway_id ? inbound.origin_gateway_id : gateway_ids::default_when_absent;
     owner_.report(pubsub_itc_fw_app::IdentifierRefused{inbound.sender_comp_id, protocol, inbound.cl_ord_id, first_seq_no});
     owner_.send_command_refused(came_by, inbound, pubsub_itc_fw_app::CommandRefusedReason::IdentifierAlreadyUsed, first_seq_no);
+}
+
+bool SequencerThread::CommandLinks::order_has_cancel(std::string_view order_identity) {
+    return owner_.replicated_wal_->order_has_cancel(order_identity);
+}
+
+void SequencerThread::CommandLinks::refuse_second_cancel(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound) {
+    const int16_t protocol = inbound.has_origin_gateway_id ? inbound.origin_gateway_id : gateway_ids::default_when_absent;
+    owner_.report(pubsub_itc_fw_app::SecondCancelRefused{inbound.sender_comp_id, protocol, inbound.cl_ord_id, inbound.orig_cl_ord_id});
+    owner_.send_command_refused(came_by, inbound, pubsub_itc_fw_app::CommandRefusedReason::CancelAlreadyReceived, 0);
 }
 
 std::optional<pubsub_itc_fw_app::CommandRefusedReason> SequencerThread::refusal_by_phase() const {
