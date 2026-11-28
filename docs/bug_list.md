@@ -168,6 +168,7 @@ went looking.
 | Recorded | 2026-11-19 |
 | How | Overloading the venue for [BUG-0251](#bug_0251), with the gateways' connections to the sequencer limited |
 | Impact | A gateway's Quill log fills with the same warning; one run wrote it 1,563 times |
+| Description | When a gateway is holding as many unanswered commands as it is allowed, it refuses new ones and logs a warning saying so. Under a steady flood each answer frees one place and the next command fills it again, so the warning is written once for every command refused instead of once when refusing begins, and the log fills with it |
 
 **What happens.** `UnansweredCommands::keep` logs a Warning when the store becomes full and an Info when it has room
 again. Under a steady flood, one answer makes room for one command, which fills the store again, so the two lines
@@ -186,6 +187,7 @@ with none refused, with how many were refused, as `KeptReports` does for overwri
 | Recorded | 2026-11-19 |
 | How | Scenario 116 of `ha_test.py`, whose run ended before the load client's sessions' grace period had passed |
 | Impact | The check fails with differences that are not the engines'; one run reported 1,647,706 |
+| Description | After each scenario, the test harness checks the matching engines by running them on a copy of the scenario's WAL. To do that it starts a sequencer on the copy, and that sequencer behaves as a live leader and can add new commands to the copy, such as the cancel of a departed member's orders, while the engines are being run on it. The check then reports differences that come from the test itself, not from the engines |
 
 **What happens.** After a scenario, `ha_test.py` copies the leading sequencer's WAL, starts a sequencer on the copy,
 and runs each matching engine on it in turn from an empty book, then compares their reports with a replay. The
@@ -209,6 +211,7 @@ same records.
 | Recorded | 2026-11-19 |
 | How | Measuring the throughput of [gathering sends](framework/gathering_sends.md), for [BUG-0251](#bug_0251) |
 | Impact | While the leader runs alone, a record it holds and the follower does not is on one machine only, so resilience is reduced; and each time it begins, the leader commits nothing until a voter confirms that the follower may not lead |
+| Description | When the venue is overloaded, the follower sequencer cannot always keep up with the leader. The leader then carries on alone for short periods, so for that time some records exist on one machine only and a failure there would lose them |
 
 **What happens.** In the overload of 19 November 2026 with gathering sends built (1.8 million orders offered on four
 sessions as fast as the sockets accept them, the gateways' limit at 16,384, 68,626 orders a second; logs in
@@ -235,6 +238,7 @@ venue's ceiling.
 | Recorded | 2026-11-19 |
 | How | Andrew's suggestion, while the end of day ([BUG-0137](#bug_0137)) was being built |
 | Impact | Someone using the blotter cannot see whether the venue is in pre-open, open, halted or closed, and cannot see the gateways announce a change |
+| Description | The gateways tell every member whether trading is in pre-open, open, halted or closed. The Java test client's order blotter does not show that status, so someone using it cannot see what the venue has told them |
 
 **What is wanted.** Both gateways tell every logged-on member the state of the trading session whenever it changes,
 and answer a member who asks: FIX `TradingSessionStatus` (35=h) in answer to `TradingSessionStatusRequest` (35=g), and
@@ -254,6 +258,7 @@ equivalent, and show the state prominently.
 | Recorded | 2026-11-19 |
 | How | Andrew's suggestion, while the end of day ([BUG-0137](#bug_0137)) was being built |
 | Impact | An operator cannot see from the desktop whether the venue is in its start of day, pre-open, open, closed or end of day |
+| Description | The operator's desktop in the administration service does not show which trading phase the venue is in, such as the start of day, pre-open, open, closed or end of day, although the service already receives every change of phase |
 
 **What is wanted.** The operator's desktop shows the venue's full trading phase, the start of day and the end of day
 included, which members are not told (BUG-0265). Item 3 of BUG-0137 gives the administration service a subscription to
@@ -270,6 +275,7 @@ trading day. Best done straight after item 3.
 | Recorded | 2026-11-19 |
 | How | Andrew's observation, while the end of day ([BUG-0137](#bug_0137)) was being built |
 | Impact | The script is hard to read and to change: a scenario's definition and its checks are far apart, and every scenario's checks share one function |
+| Description | The high-availability test harness is a single Python file of about 15,000 lines, and all its checks sit in one function of about 6,500 lines. A scenario's definition is far from the code that checks it, which makes the harness hard to read and to change |
 
 **What happens.** On 19 November 2026 `scripts/ha_test.py` has 15,144 lines and 116 scenarios. Each scenario turns
 on one or two of the 58 switches on its `Scenario` record, and `run_scenario`, 6,562 lines, runs each of 65 blocks whose
@@ -292,6 +298,7 @@ and must give the same results.
 | Recorded | 2026-11-17 |
 | How | Checking which programs answer `--help` without doing anything else, while adding the rule that every Python script parses its arguments with argparse |
 | Impact | Asking the load client how to use it starts a run: with a venue listening it logs on and sends orders; without one it fails with "connect: Connection refused" |
+| Description | Asking the binary load client how to use it, with `--help`, prints the help text and then carries on as if a real run had been asked for: it connects to the venue, logs on and sends orders |
 
 **What happens.** `parse_options` in `applications/binary_order_gateway/tools/BinaryLoadClientMain.cpp` prints the
 usage text when it meets an option it does not recognise, and returns `true` when that option is `--help`, the same
@@ -311,6 +318,7 @@ option prints it and exits with a non-zero status, as today. The rule for Python
 | Recorded | 2026-11-11 |
 | How | The fourth trading-day run for [BUG-0243](#bug_0243), the first with the open-order regions on `/nvme` |
 | Impact | Not known: one run only. If it is real, orders at the start of the day are slower at the 99th percentile |
+| Description | In one trading-day run the slowest one in a hundred orders took about a third longer than usual in the first two phases of the day, though the rest of the day matched earlier runs. It has been seen once, so it is not yet known whether it is real or a one-off |
 
 **What was measured.** The 99th percentile of the round trip was 326 microseconds in the pre-open phase and 384 in the
 open auction, against 238 to 250 in the same phases of three earlier runs. The later phases matched the earlier
@@ -332,6 +340,7 @@ of a run: one candidate is the matching engines writing to a region newly create
 | Recorded | 2026-11-10 |
 | How | Working out the longest symbol the venue must hold, for [BUG-0241](#bug_0241) |
 | Impact | Any text up to 35 characters is accepted as a Symbol. The venue cannot refuse an order for an instrument it does not trade, cannot tell two names for the same instrument apart from two instruments, and has nothing to say what an instrument is when options on futures are added |
+| Description | The venue keeps no list of the instruments it trades. A member names the instrument on each order as free text, and the venue accepts any text up to 35 characters, so it cannot refuse an order for something it does not trade or tell that two names mean the same instrument |
 
 **What the venue does.** A member names the instrument of an order in Symbol (55), which FIX defines as free text with
 no maximum length. The gateways and the matching engine accept any Symbol no longer than
@@ -373,6 +382,7 @@ Related: [BUG-0241](#bug_0241), the length of Symbol; docs/venue/gateway_refusal
 | Mitigated | 2026-11-06 -- order-report waits stop when `f8test` exits, and the baseline failure reports its exit status instead of waiting for the report timeout. Reopened 2026-11-10, when it happened again |
 | How | The full ha_test suite with the primary engine first, for phase 9 step 3: 97 of 98 passed, and scenario 22 failed with "baseline orders did not complete" |
 | Impact | A scenario fails without any fault in the venue, so a full suite has to be read failure by failure before a change can be judged |
+| Description | The fix8 test client, used by several test scenarios to send orders, occasionally logs on and then exits at once without sending any. The scenario then fails although nothing is wrong with the venue |
 
 **What happened.** In scenario 22 (`resend_recovery`) the `f8test` client, started for the 1000 baseline orders, logged
 on and 0.24 seconds later closed its connection, having sent no order; the scenario waited two minutes for reports and
@@ -433,6 +443,7 @@ and its error output, and remove this failure along with fix8. The size of the w
 | Recorded | 2026-11-04 |
 | How | Copilot's reading of `docs/book`, which found the high availability chapter describing the matching engine's follower as phase 8 replaced it (the correction is commit 78f46d3); and a count of its requirement blocks |
 | Impact | A reader may rely on a statement in the book that the code no longer makes true, as the chapter's description of the follower engine was until 4 November 2026; and the book says little of what a member sees in ordinary trading |
+| Description | The functional specification, the book under `docs/book`, has not been checked against what the code actually does, so some of its statements may no longer be true. It also says a great deal about recovery from failures and comparatively little about what a member sees during ordinary trading |
 
 **What is wanted.**
 
