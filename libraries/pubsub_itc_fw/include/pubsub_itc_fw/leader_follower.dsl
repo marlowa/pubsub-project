@@ -1109,6 +1109,44 @@ message TradingSchedule (id=231, version=1)
 end
 
 # ------------------------------------------------------------
+#  235 -- FirmShareEntry
+#  One firm's share in FirmSharesForTheDay.
+# ------------------------------------------------------------
+message FirmShareEntry (id=235, version=1)
+    string firm_id # the firm, as the database names it
+    i64 share # the most new orders its comp ids together may place in the day
+end
+
+# ------------------------------------------------------------
+#  236 -- CompIdFirmEntry
+#  One comp id's firm in FirmSharesForTheDay.
+# ------------------------------------------------------------
+message CompIdFirmEntry (id=236, version=1)
+    string comp_id
+    string firm_id
+end
+
+# ------------------------------------------------------------
+#  237 -- FirmSharesForTheDay
+#  A record the leading sequencer writes into the WAL, carried as the
+#  payload of a WalRecord envelope, straight after the start of day
+#  and its TradingSchedule: each firm's share of new orders for the
+#  day, and each comp id's firm, as the sequencer read them at start.
+#  It is not a command: no matching engine applies it. Every
+#  sequencer, however it came to hold the record, takes the shares
+#  from it, so that the two apply the same shares all day and a
+#  sequencer that starts during the day applies the day's shares, not
+#  an edit made since in the database
+#  (docs/availability/the_record_of_commands_never_stops_trading.md,
+#  section 5).
+# ------------------------------------------------------------
+message FirmSharesForTheDay (id=237, version=1)
+    i32 trading_day # YYYYMMDD
+    list<FirmShareEntry> firms
+    list<CompIdFirmEntry> comp_ids
+end
+
+# ------------------------------------------------------------
 #  168 -- TradingPhaseRequest
 #  Sent by an operator, or by the procedure that starts the trading
 #  day, to each sequencer over its listener for operators, as

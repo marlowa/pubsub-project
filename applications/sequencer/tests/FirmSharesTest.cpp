@@ -159,4 +159,74 @@ TEST_F(FirmSharesTest, AFirmNamedTwiceIsRefused) {
     EXPECT_FALSE(std::get<0>(shares.load(file_holding("[[firm]]\nfirm_id = \"CAM\"\n\n[[firm]]\nfirm_id = \"CAM\"\n"))));
 }
 
+namespace {
+
+// A FirmSharesForTheDay record, decoded, built from its lists; the vectors must outlive it.
+pubsub_itc_fw_app::FirmSharesForTheDayView record_of(std::vector<pubsub_itc_fw_app::FirmShareEntryView>& firms,
+                                                     std::vector<pubsub_itc_fw_app::CompIdFirmEntryView>& comp_ids) {
+    pubsub_itc_fw_app::FirmSharesForTheDayView record{};
+    record.trading_day = 20'261'128;
+    record.firms = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::FirmShareEntryView>{firms.data(), firms.size()};
+    record.comp_ids = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::CompIdFirmEntryView>{comp_ids.data(), comp_ids.size()};
+    return record;
+}
+
+} // namespaces
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 5: the WAL's shares for the day are applied in
+// place of the file's, so that an edit made since in the database waits for the next day.
+TEST_F(FirmSharesTest, TheDaysRecordReplacesTheFilesSharesAndKeepsEachFirmsCount) {
+    FirmShares shares(100, logger_);
+    ASSERT_TRUE(std::get<0>(shares.load(file_holding(two_firms))));
+    for (int order = 0; order < 3; ++order) {
+        static_cast<void>(shares.note_new_order("CAM001"));
+    }
+    std::vector<pubsub_itc_fw_app::FirmShareEntryView> firms{{"CAM", 4}, {"BNPP", 100}};
+    std::vector<pubsub_itc_fw_app::CompIdFirmEntryView> comp_ids{{"CAM001", "CAM"}, {"CAM002", "CAM"}, {"BNPP078", "BNPP"}};
+    shares.take_from_wal(record_of(firms, comp_ids));
+    EXPECT_FALSE(shares.at_share("CAM002")) << "three placed of the record's share of four";
+    const FirmShares::Noted fourth = shares.note_new_order("CAM002");
+    EXPECT_EQ(fourth.placed, 4);
+    EXPECT_EQ(fourth.share, 4);
+    EXPECT_TRUE(fourth.reached_share);
+    EXPECT_TRUE(shares.at_share("CAM001"));
+}
+
+TEST_F(FirmSharesTest, ACompIdThatCountedOnItsOwnJoinsItsFirmsCountWhenTheRecordNamesIt) {
+    FirmShares shares(100, logger_);
+    ASSERT_TRUE(std::get<0>(shares.load(file_holding(two_firms))));
+    static_cast<void>(shares.note_new_order("CAM003"));
+    static_cast<void>(shares.note_new_order("CAM003"));
+    std::vector<pubsub_itc_fw_app::FirmShareEntryView> firms{{"CAM", 8}, {"BNPP", 100}};
+    std::vector<pubsub_itc_fw_app::CompIdFirmEntryView> comp_ids{{"CAM001", "CAM"}, {"CAM003", "CAM"}};
+    shares.take_from_wal(record_of(firms, comp_ids));
+    EXPECT_EQ(shares.note_new_order("CAM001").placed, 3) << "CAM003's two orders now count with CAM";
+}
+
+TEST_F(FirmSharesTest, TheRecordFilledFromTheFileGivesBackTheSameShares) {
+    FirmShares shares(100, logger_);
+    ASSERT_TRUE(std::get<0>(shares.load(file_holding(two_firms))));
+    std::vector<pubsub_itc_fw_app::FirmShareEntry> firms;
+    std::vector<pubsub_itc_fw_app::CompIdFirmEntry> comp_ids;
+    shares.fill_record(firms, comp_ids);
+    ASSERT_EQ(firms.size(), 2U);
+    EXPECT_EQ(comp_ids.size(), 3U);
+    std::vector<pubsub_itc_fw_app::FirmShareEntryView> firm_views;
+    for (const auto& firm : firms) {
+        firm_views.push_back({firm.firm_id, firm.share});
+    }
+    std::vector<pubsub_itc_fw_app::CompIdFirmEntryView> comp_id_views;
+    for (const auto& entry : comp_ids) {
+        comp_id_views.push_back({entry.comp_id, entry.firm_id});
+    }
+    FirmShares copy(100, logger_);
+    copy.take_from_wal(record_of(firm_views, comp_id_views));
+    EXPECT_EQ(copy.total_of_shares(), shares.total_of_shares());
+    EXPECT_EQ(copy.firm_count(), 2U);
+    for (int order = 0; order < 8; ++order) {
+        static_cast<void>(copy.note_new_order("CAM002"));
+    }
+    EXPECT_TRUE(copy.at_share("CAM001")) << "CAM002 and CAM001 are one firm, CAM, with a share of eight";
+}
+
 } // namespaces

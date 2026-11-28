@@ -2242,6 +2242,22 @@ bool SequencerThread::PhaseLinks::write_trading_schedule(const pubsub_itc_fw_app
     return owner_.write_own_encoded_record(schedule, "TradingSchedule");
 }
 
+int64_t SequencerThread::PhaseLinks::write_firm_shares_for_the_day(int32_t trading_day) {
+    if (!owner_.firm_shares_.has_value()) {
+        return -1;
+    }
+    std::vector<pubsub_itc_fw_app::FirmShareEntry> firms;
+    std::vector<pubsub_itc_fw_app::CompIdFirmEntry> comp_ids;
+    owner_.firm_shares_->fill_record(firms, comp_ids);
+    pubsub_itc_fw_app::FirmSharesForTheDay record{};
+    record.trading_day = trading_day;
+    record.firms = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::FirmShareEntry>{firms.data(), firms.size()};
+    record.comp_ids = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::CompIdFirmEntry>{comp_ids.data(), comp_ids.size()};
+    const int64_t seq_no = owner_.replicated_wal_->next_seq_no();
+    // A record, not a command: no engine applies it. Written once a day, so the copies of the lists cost nothing that matters.
+    return owner_.write_own_encoded_record(record, "FirmSharesForTheDay") ? seq_no : 0;
+}
+
 bool SequencerThread::HaltLinks::voided_already(int64_t seq_no) const {
     return owner_.venue_state_.voids().voiding(seq_no, fix_common::VoidedKind::cancel) != nullptr;
 }

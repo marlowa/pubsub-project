@@ -681,6 +681,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         void ask_publishers_what_they_hold(int64_t wanted_through) override;
         bool write_technical_event(const pubsub_itc_fw_app::TechnicalEvent& event) override;
         bool write_trading_schedule(const pubsub_itc_fw_app::TradingSchedule& schedule) override;
+        int64_t write_firm_shares_for_the_day(int32_t trading_day) override;
         void answer(const pubsub_itc_fw::ConnectionID& connection, const pubsub_itc_fw_app::TradingPhaseAnswer& answer) override;
         void answer(const pubsub_itc_fw::ConnectionID& connection, const pubsub_itc_fw_app::TradingScheduleAnswer& answer) override;
         void stop_for_end_of_day(int64_t end_seq_no) override;

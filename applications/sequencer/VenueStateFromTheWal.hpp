@@ -147,6 +147,8 @@ class VenueStateFromTheWal {
     void note_technical_event(int64_t seq_no, const Record& record, Noted& noted);
     void note_session_cancel(int64_t seq_no, const Record& record);
     void note_trading_schedule(int64_t seq_no, const Record& record, Noted& noted);
+    // Takes each firm's share and each comp id's firm from the day's FirmSharesForTheDay record.
+    void note_firm_shares(int64_t seq_no, const Record& record);
 
     pubsub_itc_fw::QuillLogger& logger_;
     TradingHaltState trading_halt_;
@@ -165,6 +167,8 @@ class VenueStateFromTheWal {
     std::vector<uint8_t> decode_arena_ = std::vector<uint8_t>(1024);
     // Where each member's new order is counted against its firm's share; none until count_new_orders_in() is called.
     FirmShares* firm_shares_{nullptr};
+    // Space for decoding the day's FirmSharesForTheDay, which names every comp id; grown when a record needs more, once a day.
+    std::vector<uint8_t> firm_shares_arena_ = std::vector<uint8_t>(4096);
 };
 
 } // namespaces

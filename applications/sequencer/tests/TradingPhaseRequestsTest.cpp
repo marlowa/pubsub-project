@@ -74,6 +74,14 @@ struct RecordingLinks : public TradingPhaseRequestsLinksInterface {
         ++next;
         return true;
     }
+    int64_t write_firm_shares_for_the_day(int32_t trading_day) override {
+        firm_shares_written_for.push_back(trading_day);
+        if (cannot_write_firm_shares) {
+            return 0;
+        }
+        // A number of its own, so that the records the other tests count are numbered as before.
+        return 1000;
+    }
     bool write_trading_schedule(const pubsub_itc_fw_app::TradingSchedule& record) override {
         if (cannot_write_schedule) {
             return false;
@@ -115,6 +123,8 @@ struct RecordingLinks : public TradingPhaseRequestsLinksInterface {
     std::optional<int64_t> follower_holds;
     std::vector<int64_t> publishers_asked;
     bool cannot_write{false};
+    std::vector<int32_t> firm_shares_written_for;
+    bool cannot_write_firm_shares{false};
     bool cannot_write_schedule{false};
     std::optional<EngineReportPosition> reports_in_wal;
     std::vector<pubsub_itc_fw_app::TechnicalEvent> written;
@@ -217,6 +227,19 @@ TEST_F(TradingPhaseRequestsTest, TheStartOfDayIsWrittenAsTheFirstRecordOfAnEmpty
     ASSERT_EQ(links_.schedules_written.size(), 1U) << "the schedule follows the start of day, empty for a day run by hand";
     EXPECT_TRUE(links_.schedules_written[0].entries.empty());
     EXPECT_EQ(links_.last_answer.schedule_seq_no, 2);
+}
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 5: the day's shares follow the schedule.
+TEST_F(TradingPhaseRequestsTest, TheStartOfDayWritesTheFirmsSharesForTheDayAfterItsSchedule) {
+    ask(Phase::StartOfDay);
+    EXPECT_EQ(links_.firm_shares_written_for, (std::vector<int32_t>{today}));
+    EXPECT_EQ(links_.answers, (std::vector<Outcome>{Outcome::Written}));
+}
+
+TEST_F(TradingPhaseRequestsTest, AStartOfDayWhoseFirmsSharesAreNotWrittenIsSaidNotToBeWritten) {
+    links_.cannot_write_firm_shares = true;
+    ask(Phase::StartOfDay);
+    EXPECT_EQ(links_.answers, (std::vector<Outcome>{Outcome::NotWritten}));
 }
 
 TEST_F(TradingPhaseRequestsTest, AQuestionAboutTheStateIsAnsweredAndWritesNothing) {

@@ -124,6 +124,66 @@ FirmShares::Noted FirmShares::note_new_order(std::string_view comp_id) {
     return noted;
 }
 
+void FirmShares::fill_record(std::vector<pubsub_itc_fw_app::FirmShareEntry>& firms, std::vector<pubsub_itc_fw_app::CompIdFirmEntry>& comp_ids) const {
+    firms.clear();
+    comp_ids.clear();
+    for (size_t index = 0; index < firms_listed_; ++index) {
+        firms.push_back(pubsub_itc_fw_app::FirmShareEntry{firms_[index].firm_id, firms_[index].share});
+    }
+    for (const auto& [comp_id, index] : firm_of_comp_id_) {
+        if (index < firms_listed_) {
+            comp_ids.push_back(pubsub_itc_fw_app::CompIdFirmEntry{comp_id, firms_[index].firm_id});
+        }
+    }
+}
+
+void FirmShares::take_from_wal(const pubsub_itc_fw_app::FirmSharesForTheDayView& record) {
+    // How many each firm has placed so far, and each comp id that counted as a firm of its own.
+    std::unordered_map<std::string, int64_t> placed_by_firm;
+    std::unordered_map<std::string, int64_t> placed_by_own_comp_id;
+    for (size_t index = 0; index < firms_.size(); ++index) {
+        (index < firms_listed_ ? placed_by_firm : placed_by_own_comp_id)[firms_[index].firm_id] += firms_[index].placed;
+    }
+    std::vector<Firm> firms;
+    firms.reserve(record.firms.size + room_for_comp_ids_not_named);
+    std::unordered_map<std::string, size_t> index_of_firm;
+    for (const pubsub_itc_fw_app::FirmShareEntryView& entry : record.firms) {
+        const std::string firm_id(entry.firm_id);
+        const auto placed = placed_by_firm.find(firm_id);
+        index_of_firm.emplace(firm_id, firms.size());
+        firms.push_back(Firm{firm_id, entry.share, placed == placed_by_firm.end() ? 0 : placed->second});
+    }
+    const size_t firms_listed = firms.size();
+    tsl::robin_map<std::string, size_t, TransparentHash, TransparentEqual> firm_of_comp_id;
+    firm_of_comp_id.reserve(record.comp_ids.size + room_for_comp_ids_not_named);
+    for (const pubsub_itc_fw_app::CompIdFirmEntryView& entry : record.comp_ids) {
+        const auto firm = index_of_firm.find(std::string(entry.firm_id));
+        if (firm == index_of_firm.end()) {
+            PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
+                       "FirmShares: the day's record of firms' shares gives comp id {} the firm {}, which it does not name -- the comp id counts as a "
+                       "firm of its own",
+                       entry.comp_id, entry.firm_id);
+            continue;
+        }
+        const std::string comp_id(entry.comp_id);
+        // A comp id that counted as a firm of its own: its orders so far now count with its firm.
+        const auto own = placed_by_own_comp_id.find(comp_id);
+        if (own != placed_by_own_comp_id.end()) {
+            firms[firm->second].placed += own->second;
+            placed_by_own_comp_id.erase(own);
+        }
+        firm_of_comp_id.emplace(comp_id, firm->second);
+    }
+    // Comp ids the record does not name keep counting as firms of their own, with what they have placed.
+    for (const auto& [comp_id, placed] : placed_by_own_comp_id) {
+        firm_of_comp_id.emplace(comp_id, firms.size());
+        firms.push_back(Firm{comp_id, default_share_, placed});
+    }
+    firms_ = std::move(firms);
+    firms_listed_ = firms_listed;
+    firm_of_comp_id_ = std::move(firm_of_comp_id);
+}
+
 size_t FirmShares::firm_index_of(std::string_view comp_id) {
     const auto found = firm_of_comp_id_.find(comp_id);
     if (found != firm_of_comp_id_.end()) {

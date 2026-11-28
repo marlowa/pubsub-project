@@ -63,6 +63,11 @@ class TradingPhaseRequestsLinksInterface {
     /// Writes @p schedule into the WAL as a record of the sequencer's own, which no engine applies. @return false if it was
     /// not written.
     virtual bool write_trading_schedule(const pubsub_itc_fw_app::TradingSchedule& schedule) = 0;
+    /// Writes into the WAL, as a record of the sequencer's own, each firm's share of new orders for trading day
+    /// @p trading_day and each comp id's firm, as read at start (FirmSharesForTheDay). @return The record's number, or zero
+    /// if it was not written; minus one when the sequencer has no firms' shares to write
+    /// (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
+    virtual int64_t write_firm_shares_for_the_day(int32_t trading_day) = 0;
     /// Sends the one on @p connection @p answer.
     virtual void answer(const pubsub_itc_fw::ConnectionID& connection, const pubsub_itc_fw_app::TradingPhaseAnswer& answer) = 0;
     /// Sends the one on @p connection @p answer.

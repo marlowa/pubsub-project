@@ -190,10 +190,20 @@ TradingPhaseRequests::Attempt TradingPhaseRequests::start_of_day(std::string_vie
                                    "request sent again writes it",
                                    seq_no, trading_day)};
     }
+    // The day's shares, as the sequencer read them at start, so that every sequencer applies the same shares all day
+    // (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
+    const int64_t shares_seq_no = links_.write_firm_shares_for_the_day(trading_day);
+    if (shares_seq_no == 0) {
+        return Attempt{pubsub_itc_fw_app::TradingPhaseOutcome::NotWritten, seq_no, schedule_seq_no,
+                       fmt::format("wrote the TechnicalEvent at seq={} entering the start of trading day {} and the TradingSchedule at seq={}, but "
+                                   "the firms' shares for the day were not written",
+                                   seq_no, trading_day, schedule_seq_no)};
+    }
     return Attempt{pubsub_itc_fw_app::TradingPhaseOutcome::Written, seq_no, schedule_seq_no,
-                   fmt::format("wrote the TechnicalEvent at seq={} entering the start of trading day {}, and the TradingSchedule at seq={}: {}; members' "
-                               "commands are refused until pre-open",
-                               seq_no, trading_day, schedule_seq_no, schedule_in_words(schedule))};
+                   fmt::format("wrote the TechnicalEvent at seq={} entering the start of trading day {}, and the TradingSchedule at seq={}: {}{}; "
+                               "members' commands are refused until pre-open",
+                               seq_no, trading_day, schedule_seq_no, schedule_in_words(schedule),
+                               shares_seq_no > 0 ? fmt::format(", and the firms' shares at seq={}", shares_seq_no) : std::string())};
 }
 
 int64_t TradingPhaseRequests::write_schedule(std::string_view operator_name, int32_t trading_day, const std::vector<ScheduledPhase>& schedule) {

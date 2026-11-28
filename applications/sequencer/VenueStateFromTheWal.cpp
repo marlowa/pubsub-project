@@ -38,6 +38,7 @@ VenueStateFromTheWal::Noted VenueStateFromTheWal::note_record(int64_t seq_no, co
     note_technical_event(seq_no, record, noted);
     note_session_cancel(seq_no, record);
     note_trading_schedule(seq_no, record, noted);
+    note_firm_shares(seq_no, record);
     // Every member's new order is counted against its firm, however the instance came to hold it, so that one that starts
     // or takes the lead during the day knows each firm's count (docs/availability/the_record_of_commands_never_stops_trading.md,
     // section 5).
@@ -47,6 +48,28 @@ VenueStateFromTheWal::Noted VenueStateFromTheWal::note_record(int64_t seq_no, co
         noted.firm_counted = true;
     }
     return noted;
+}
+
+void VenueStateFromTheWal::note_firm_shares(int64_t seq_no, const Record& record) {
+    if (firm_shares_ == nullptr || record.pdu_id != static_cast<int16_t>(pubsub_itc_fw_app::FirmSharesForTheDay::message_pdu_id)) {
+        return;
+    }
+    pubsub_itc_fw_app::FirmSharesForTheDayView shares{};
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        pubsub_itc_fw::BumpAllocator allocator(firm_shares_arena_.data(), firm_shares_arena_.size());
+        size_t arena_bytes_needed = 0;
+        size_t bytes_consumed = 0;
+        if (pubsub_itc_fw_app::decode(shares, record.payload, record.size, bytes_consumed, allocator, arena_bytes_needed)) {
+            firm_shares_->take_from_wal(shares);
+            return;
+        }
+        if (arena_bytes_needed <= firm_shares_arena_.size()) {
+            break;
+        }
+        firm_shares_arena_.resize(arena_bytes_needed);
+    }
+    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
+               "VenueStateFromTheWal: the FirmSharesForTheDay at seq={} did not decode -- the firms' shares read at start are kept", seq_no);
 }
 
 void VenueStateFromTheWal::note_trading_schedule(int64_t seq_no, const Record& record, Noted& noted) {

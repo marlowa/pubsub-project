@@ -13,6 +13,8 @@
 
 #include <tsl/robin_map.h>
 
+#include <leader_follower.hpp>
+
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
 namespace sequencer {
@@ -76,6 +78,25 @@ class FirmShares {
 
     /// Counts a new order from @p comp_id, written to the WAL, against its firm.
     Noted note_new_order(std::string_view comp_id);
+
+    /**
+     * @brief Fills the lists of the day's FirmSharesForTheDay record: each firm the file names with its share, and each
+     *        comp id it names with its firm.
+     * @param[out] firms    Each firm and its share; views into this object, valid until it next changes.
+     * @param[out] comp_ids Each comp id and its firm; likewise.
+     */
+    void fill_record(std::vector<pubsub_itc_fw_app::FirmShareEntry>& firms, std::vector<pubsub_itc_fw_app::CompIdFirmEntry>& comp_ids) const;
+
+    /**
+     * @brief Takes each firm's share and each comp id's firm from the day's record in the WAL, in place of the file's,
+     *        keeping how many new orders each firm has placed.
+     *
+     * A comp id that had counted as a firm of its own and that the record names is counted with its firm from now on, its
+     * orders so far added to that firm's count.
+     *
+     * @param[in] record The FirmSharesForTheDay record, decoded.
+     */
+    void take_from_wal(const pubsub_itc_fw_app::FirmSharesForTheDayView& record);
 
   private:
     struct Firm {
