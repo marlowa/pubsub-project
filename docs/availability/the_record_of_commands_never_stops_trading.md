@@ -113,8 +113,9 @@ ids, without sequencing it. The member is sent a rejection with `OrdRejReason` 3
 that it can take its orders off the book. The sequencer logs once, at Critical, which reaches syslog, that the firm has
 reached its share, and sends a test event. Every other firm trades on.
 
-**The shares fit the table.** The shares of all enabled firms, each at its own figure or the default, add up to no
-more than the table's new orders less the open-order capacity kept for cancels (section 6). The leading sequencer
+**The shares fit the table, with room to spare.** The shares of all enabled firms, each at its own figure or the
+default, add up to no more than 90% of the table's new orders less the open-order capacity kept for cancels (section
+6). The other 10% is left unallocated, so that a share can be raised during the day (section 5.1). The leading sequencer
 checks this when it starts and refuses to start, at Critical, naming the total and the table's size, if they do not
 fit; and it checks the shares again before writing them at the start of the day. With that true, every firm can place every order of its share and cancel every one, and the table still has room:
 nothing members do can fill it.
@@ -123,10 +124,35 @@ nothing members do can fill it.
 database the authentication service reads, each enabled comp id's firm and each enabled firm's share, or the default,
 `[commands] default_firm_new_orders_in_a_day`, for a firm with no figure of its own. When it writes the start of the
 trading day, the leading sequencer also writes the shares in force for the day into the WAL, as it writes the day's
-trading schedule. **An edit to a firm's share in the database takes effect from the next trading day, never during
-one.** A sequencer that starts or takes the lead during the day uses the shares the WAL holds for the day, not the
-export, so the two sequencers always apply the same shares and a restart cannot bring in an edited one. It counts each
+trading schedule. **An edit to a firm's share in the database takes effect from the next trading day**; a change for
+the current day is made by an operator's request to the leading sequencer and is itself written into the WAL (section
+5.1). A sequencer that starts or takes the lead during the day uses the shares the WAL holds for the day, the start of
+day's and any changed since, not the export, so the two sequencers always apply the same shares and a restart cannot
+bring in an edit that was meant for the next day. It counts each
 firm's new orders as it rebuilds the table from the WAL, so a firm's count survives a restart or a change of leader.
+
+### 5.1 Changing a share
+
+A share may be set wrongly, or a firm may have a good reason to need more or less on a given day, so a share can be
+changed in two ways.
+
+- **For the next trading day onward**, on the firm's page of the administration service, where a firm's other details
+  are edited now (`FirmHandler`). Only an administrator signed in as `ADMIN` can save a change; a `VIEWER` can only
+  look. The figure in the database changes, and the export the sequencer reads at its next start carries it.
+- **For the current trading day**, by an operator's request to the leading sequencer, sent over the operator connection
+  as a halt or a phase request is sent now, which needs the operator's certificate. The firm's page offers to send this
+  request as well, after saving, for a change that should apply today too. The leading sequencer checks the request and,
+  if it accepts it, writes the firm's new share into the WAL as a record of its own; it applies from that record on, in
+  both sequencers and in any sequencer that starts later in the day.
+
+**A change for today is checked.** It is refused, with the reason, if the shares would then add up to more than the
+table allows, the 90% of section 5. A share lowered below what the firm has already placed is accepted: the firm's
+further new orders are refused from then on, and it can still cancel.
+
+**Every change is recorded**, with who made it, when, the firm's old and new share, and the reason given, which the
+page and the request both require. A change for today is in its WAL record, the permanent record of the day, and in the
+leading sequencer's Quill log at Warning. An edit on the administration service's pages is recorded in a new table of
+the database, `pubsub_firm_share_change`, written in the same transaction as the edit.
 
 **Warnings.**
 
@@ -195,9 +221,16 @@ command looked for.
    The per-second limits for each comp id stay.
 8. **A firm with no share of its own has the default**, `[commands] default_firm_new_orders_in_a_day`, set in each
    environment file.
-9. **An edit to a firm's share takes effect from the next trading day, never during one.** The shares in force are
+9. **An edit to a firm's share in the database takes effect from the next trading day.** The shares in force are
    written into the WAL at the start of the day, and a sequencer that starts or takes the lead during the day uses
-   those.
+   those and any changed since.
+10. **A share can be changed for the current day** by an operator's request to the leading sequencer, written into the
+    WAL, so that a share set wrongly can be corrected and a firm with good reason can be given more or less.
+11. **A change for today is refused if the shares would no longer fit the table**; a share lowered below what the firm
+    has already placed is accepted, and the firm's further new orders are refused.
+12. **The shares add up to no more than 90% of the table**, leaving 10% unallocated as room for raises during the day.
+13. **Every change of share is recorded** with who made it, when, the old and new figures and the reason: in the WAL
+    for a change for today, and in a new database table for an edit on the administration service's pages.
 6. **The setting is renamed `[commands] most_new_orders_in_a_day`**, and its comment in every environment file says
    first that it is the venue's daily capacity for new orders.
 7. **The two warning points, 75% and 90%, are fixed in the code**, since nothing yet calls for them to differ.
@@ -212,6 +245,11 @@ Each scenario runs with the table set small in its own configuration, so that it
   With the share counted for each comp id instead of each firm, it must fail.
 - **Shares that do not fit.** The sequencer is started with shares adding up to more than the table and refuses to
   start, with status 1.
+- **A share changed for today.** An operator raises a firm's share during the day after it has been refused; its new
+  orders are accepted again, the change is in the WAL with who, when, the old and new share and the reason, and after
+  the leading sequencer is restarted the raised share still applies. A raise that would make the shares exceed 90% of
+  the table is refused with its reason. With the change not written into the WAL, the restart must bring back the old
+  share and the scenario must fail.
 - **An edited share waits for the next day.** A firm's share is edited in the database during the day and the leading
   sequencer is restarted; the firm is still held to the share written at the start of the day. With the shares taken
   from the export on a restart, it must fail.
@@ -240,7 +278,9 @@ The trading-day latency run of `profiles/trading_day_latency.toml` then runs to 
    when it has a cancel; a second cancel refused at the sequencer, with the gateways' rejections for it. Unit tests.
 2. The search for a full table removed, and a full table refusing (section 7).
 3. The firm's share: its column in the database, its export, the sequencer reading it at start and checking the
-   shares fit, and writing the day's shares into the WAL at the start of the day; the count for each firm, rebuilt from the WAL; the refusal, the gateways' rejections for it, the
+   shares fit, and writing the day's shares into the WAL at the start of the day; the operator's request to change a
+   share for the day, its WAL record and its checks; the field on the firm's page, with the reason it requires, and
+   the table recording each edit; the count for each firm, rebuilt from the WAL; the refusal, the gateways' rejections for it, the
    warnings, the gauge and their test events (section 5).
 4. The halt, its new reason, and the refusal to lift it (section 6); the open-order capacity given to the sequencer.
 5. The setting renamed and its comments rewritten in every environment file; `perf_run.py`'s check of a profile
