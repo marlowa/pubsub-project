@@ -196,9 +196,11 @@ bool WalCursor::map_current_segment() {
     }
 
     void* ptr = ::mmap(nullptr, file_size, PROT_READ, MAP_SHARED, fd, 0);
+    // Taken before close(), which may set errno itself, so that a failed mmap is reported with its own reason.
+    const int mmap_errno = errno;
     ::close(fd);
     if (ptr == MAP_FAILED) {
-        throw PubSubItcException("WalCursor: mmap(" + path + "): " + std::strerror(errno));
+        throw PubSubItcException("WalCursor: mmap(" + path + "): " + std::strerror(mmap_errno));
     }
     // MADV_RANDOM stops the kernel reading the pages around each one the cursor touches, so a read of one record
     // from the disk reads the pages that hold it and no more.

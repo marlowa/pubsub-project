@@ -59,8 +59,10 @@ WalReader::SegmentScan WalReader::scan_segment(const std::string& path, size_t s
 
     struct stat st {};
     if (::fstat(fd, &st) != 0) {
+        // Taken before close(), which may set errno itself, so that a failed fstat is reported with its own reason.
+        const int fstat_errno = errno;
         ::close(fd);
-        throw PubSubItcException("WalReader: fstat(" + path + "): " + std::strerror(errno));
+        throw PubSubItcException("WalReader: fstat(" + path + "): " + std::strerror(fstat_errno));
     }
     const size_t file_size = static_cast<size_t>(st.st_size);
 
@@ -70,9 +72,11 @@ WalReader::SegmentScan WalReader::scan_segment(const std::string& path, size_t s
     }
 
     void* ptr = ::mmap(nullptr, file_size, PROT_READ, MAP_SHARED, fd, 0);
+    // Taken before close(), which may set errno itself, so that a failed mmap is reported with its own reason.
+    const int mmap_errno = errno;
     ::close(fd);
     if (ptr == MAP_FAILED) {
-        throw PubSubItcException("WalReader: mmap(" + path + "): " + std::strerror(errno));
+        throw PubSubItcException("WalReader: mmap(" + path + "): " + std::strerror(mmap_errno));
     }
 
     ::madvise(ptr, file_size, MADV_WILLNEED);
