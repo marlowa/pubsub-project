@@ -1307,7 +1307,8 @@ _WAL_READERS = [
     (r'\bWalHandedOverFollowers\b', 'the library class that reads committed records back for followers already handed over'),
     (r'\bhanded_over_publishers_->send_to(?:_all)?\b', 'the member of ServingWalFollowers holding a WalHandedOverFollowers, sending records it reads'),
     (r'\bhanded_over_engines_->send_to(?:_all)?\b', 'the member of ServingWalFollowers holding a WalHandedOverFollowers, sending records it reads'),
-    (r'\b(?:holds|find)_command\s*\(', 'the replicated WAL\'s check of whether, and where, it holds a command, which reads one record, or searches the WAL'),
+    (r'\b(?:holds|find|look_up)_command\s*\(', 'the replicated WAL\'s check of whether, and where, it holds a command, which reads one record, or searches the WAL'),
+    (r'\border_has_cancel\s*\(', 'the replicated WAL\'s check of whether an order already has a cancel, which reads the order\'s one record'),
     (r'\bcommand_in_wal_at\s*\(', 'the sequencer function that reads one record back from the WAL on its own thread'),
     (r'\breport_at\s*\(', 'the sequencer function that reads the one record where the WAL noted the answer to a command'),
 ]
@@ -1320,6 +1321,9 @@ _ANSWER_FROM_WAL = ('the answer to a command sent again whose original the WAL h
 _DUPLICATE_CHECK = ('the check against sequencing a command twice: normally one record read at the position the record of '
                     'identifiers gives, and a search only in the rare cases docs/availability/one_check_against_sequencing_twice.md, '
                     'section 3.2, lists')
+_SECOND_CANCEL = ('whether an order already has a cancel, for a cancel the WAL does not hold: one record, the order\'s, read at the '
+                  'position the record of identifiers gives, only when the order is marked as having a cancel '
+                  '(docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2)')
 _PUBLISHERS = ('a record sent to a publisher already handed over, read back moments after it was written, once '
                'whatever the number of publishers: BUG-0171')
 _FOLLOWER_ENGINES = ('a record sent to a matching engine that follows the WAL, already handed over, read back moments after '
@@ -1339,9 +1343,13 @@ _PERMITTED_WAL_READS = [
     ('applications/sequencer/ServingWalFollowers.cpp', 'ServingWalFollowers::send_released_to_follower_engines', _FOLLOWER_ENGINES),
     ('applications/sequencer/ServingWalFollowers.hpp', 'handed_over_engines_', _DEFINITION),
     ('applications/sequencer/CommandChecks.cpp', 'CommandChecks::find', _DUPLICATE_CHECK),
-    ('applications/sequencer/CommandChecks.hpp', 'find_command', _DEFINITION),
-    ('applications/sequencer/SequencerThread.cpp', 'CommandLinks::find_command', _DUPLICATE_CHECK),
-    ('applications/sequencer/SequencerThread.hpp', 'find_command', _DEFINITION),
+    ('applications/sequencer/CommandChecks.cpp', 'CommandChecks::is_second_cancel', _SECOND_CANCEL),
+    ('applications/sequencer/CommandChecks.hpp', 'look_up_command', _DEFINITION),
+    ('applications/sequencer/CommandChecks.hpp', 'order_has_cancel', _DEFINITION),
+    ('applications/sequencer/SequencerThread.cpp', 'CommandLinks::look_up_command', _DUPLICATE_CHECK),
+    ('applications/sequencer/SequencerThread.cpp', 'CommandLinks::order_has_cancel', _SECOND_CANCEL),
+    ('applications/sequencer/SequencerThread.hpp', 'look_up_command', _DEFINITION),
+    ('applications/sequencer/SequencerThread.hpp', 'order_has_cancel', _DEFINITION),
     ('applications/sequencer/SequencerThread.cpp', 'SequencerThread::first_report_answering', _ANSWER_FROM_WAL),
     ('applications/sequencer/SequencerThread.cpp', 'SequencerThread::report_at', _ANSWER_FROM_WAL),
     ('applications/sequencer/SequencerThread.hpp', 'report_at', _DEFINITION),

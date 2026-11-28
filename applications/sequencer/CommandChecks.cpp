@@ -18,7 +18,21 @@ CommandChecks::CommandChecks(CommandChecksLinksInterface& links, pubsub_itc_fw::
 CommandChecks::Outcome CommandChecks::check(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound,
                                             Clock::time_point now) {
     const bool sent_again = inbound.has_sent_again && inbound.sent_again;
-    const std::optional<pubsub_itc_fw::CommandInWal> found = find(inbound, sent_again, now);
+    const pubsub_itc_fw::CommandLookup lookup = find(inbound, sent_again, now);
+    if (lookup.record_full) {
+        // The record is full and does not hold this command, so whether the WAL holds it cannot be told without searching
+        // the whole WAL; it is refused (docs/availability/the_record_of_commands_never_stops_trading.md, section 7). The
+        // record filling is logged at Critical once, by the WAL; each refusal is counted, and logged at Debug.
+        ++refused_record_full_;
+        checked(now);
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Debug,
+                   "CommandChecks: refusing comp_id='{}' ClOrdID={}: the record of command identifiers is full and does not hold it -- nothing is "
+                   "written",
+                   inbound.sender_comp_id, inbound.cl_ord_id);
+        links_.refuse_record_full(came_by, inbound);
+        return Outcome::not_sequenced;
+    }
+    const std::optional<pubsub_itc_fw::CommandInWal>& found = lookup.found;
     if (!found.has_value()) {
         // A cancel the WAL does not hold, for an order that already has a cancel: it can do nothing, and is refused
         // without an entry or a number, so that no number of cancels can fill the record. A cancel sent again whose first
@@ -64,7 +78,7 @@ CommandChecks::Outcome CommandChecks::check(const pubsub_itc_fw::ConnectionID& c
     return Outcome::not_sequenced;
 }
 
-std::optional<pubsub_itc_fw::CommandInWal> CommandChecks::find(const pubsub_itc_fw_app::WalRecordView& inbound, bool sent_again, Clock::time_point now) {
+pubsub_itc_fw::CommandLookup CommandChecks::find(const pubsub_itc_fw_app::WalRecordView& inbound, bool sent_again, Clock::time_point now) {
     const size_t identity_size =
         write_command_identity(inbound.has_sender_comp_id ? inbound.sender_comp_id : std::string_view{},
                                inbound.has_origin_gateway_id ? inbound.origin_gateway_id : gateway_ids::default_when_absent,
@@ -80,7 +94,7 @@ std::optional<pubsub_itc_fw::CommandInWal> CommandChecks::find(const pubsub_itc_
                        inbound.has_origin_gateway_id ? inbound.origin_gateway_id : gateway_ids::default_when_absent,
                        inbound.has_gateway_instance_id ? inbound.gateway_instance_id : 0);
         }
-        return std::nullopt;
+        return {};
     }
     // Commands sent again and refusals are what the summary reports; every other command is checked too, and counted
     // only in the WAL's own counts.
@@ -90,7 +104,7 @@ std::optional<pubsub_itc_fw::CommandInWal> CommandChecks::find(const pubsub_itc_
     // A command sent again was first sent no earlier than its gateway first received it, which bounds any search of the
     // WAL. A command not marked may reuse a ClOrdID from any time today, so a search may read the whole WAL.
     const int64_t first_sent_no_earlier_than = sent_again && inbound.has_gateway_ingress_ns ? inbound.gateway_ingress_ns : std::numeric_limits<int64_t>::min();
-    return links_.find_command(std::string_view(identity_buffer_.data(), identity_size), first_sent_no_earlier_than);
+    return links_.look_up_command(std::string_view(identity_buffer_.data(), identity_size), first_sent_no_earlier_than);
 }
 
 bool CommandChecks::is_second_cancel(const pubsub_itc_fw_app::WalRecordView& inbound) {
@@ -126,11 +140,12 @@ void CommandChecks::summarise(const char* reason) {
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                "CommandChecks: since the last summary of checks, {} command(s) sent again were already in the WAL and not sequenced twice, {} of "
                "them answered by a report the WAL held, {} sent again were sequenced as new, {} reused a ClOrdID and were refused, and {} were "
-               "cancels for an order that already had one and were refused. Since this instance "
+               "cancels for an order that already had one and were refused, and {} could not be checked because the record of command identifiers "
+               "was full and were refused. Since this instance "
                "started, the WAL has settled {} checked command(s) by the record of identifiers alone, proved {} by reading the one record at its "
                "position, and searched for {}, {} of them because that record was another command; {} command(s) could not be checked because they did "
                "not say whose they were; {} WAL record(s) read by the search now ended -- {}",
-               sent_again_already_in_wal_, answered_from_wal_, sent_again_sequenced_, refused_reused_identifier_, refused_second_cancel_,
+               sent_again_already_in_wal_, answered_from_wal_, sent_again_sequenced_, refused_reused_identifier_, refused_second_cancel_, refused_record_full_,
                counts.not_held_by_number, counts.proved_by_reading, counts.searched, counts.other_command_at_position, unchecked_without_identity_,
                searched_records, reason);
     checked_since_summary_ = false;
@@ -139,6 +154,7 @@ void CommandChecks::summarise(const char* reason) {
     sent_again_sequenced_ = 0;
     refused_reused_identifier_ = 0;
     refused_second_cancel_ = 0;
+    refused_record_full_ = 0;
 }
 
 } // namespaces

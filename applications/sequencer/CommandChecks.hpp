@@ -27,8 +27,9 @@ class CommandChecksLinksInterface {
     virtual ~CommandChecksLinksInterface() = default;
 
     /// The record in the WAL that holds the command with identity @p identity, if any, first sent no earlier than
-    /// @p first_sent_no_earlier_than (ReplicatedWal::find_command).
-    [[nodiscard]] virtual std::optional<pubsub_itc_fw::CommandInWal> find_command(std::string_view identity, int64_t first_sent_no_earlier_than) = 0;
+    /// @p first_sent_no_earlier_than, or that the record of command identifiers is full and cannot settle it
+    /// (ReplicatedWal::look_up_command).
+    [[nodiscard]] virtual pubsub_itc_fw::CommandLookup look_up_command(std::string_view identity, int64_t first_sent_no_earlier_than) = 0;
 
     /**
      * @brief Answers @p inbound, a command sent again that the WAL holds as @p command, with the first report of it the
@@ -49,6 +50,9 @@ class CommandChecksLinksInterface {
     /// Sends CommandRefused with the reason CancelAlreadyReceived for @p inbound, a cancel, on @p came_by, and raises the
     /// test event SecondCancelRefused.
     virtual void refuse_second_cancel(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound) = 0;
+
+    /// Sends CommandRefused with the reason CommandRecordFull for @p inbound on @p came_by.
+    virtual void refuse_record_full(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound) = 0;
 
     /// Gives back the memory of any search of the WAL. @return How many records the search had read.
     virtual int64_t discard_command_search() = 0;
@@ -71,6 +75,8 @@ class CommandChecksLinksInterface {
  * | carries no comp id or no ClOrdID | sequenced, unchecked, and counted; the first such command is logged at Error |
  * | is not in the WAL | sequenced; if it was marked as sent again, counted |
  * | is in the WAL, not marked as sent again | refused with CommandRefused on the connection it came by, nothing written, and counted |
+ * | cannot be checked because the record of command identifiers is full and does not hold it | refused with CommandRefused,
+ * reason CommandRecordFull, nothing written, and counted |
  * | is a cancel not in the WAL, for an order that already has a cancel in the WAL | refused with CommandRefused, reason
  * CancelAlreadyReceived, nothing written, and counted (docs/availability/the_record_of_commands_never_stops_trading.md) |
  * | is in the WAL, marked as sent again, and the WAL holds a report answering it | that report forwarded to the member's session, marked as a possible repeat,
@@ -127,6 +133,10 @@ class CommandChecks {
     [[nodiscard]] int64_t refused_reused_identifier() const {
         return refused_reused_identifier_;
     }
+    /// Since the last summary: commands refused because the record of command identifiers was full.
+    [[nodiscard]] int64_t refused_record_full() const {
+        return refused_record_full_;
+    }
     /// Since the last summary: cancels refused because a cancel for the same order was already received.
     [[nodiscard]] int64_t refused_second_cancel() const {
         return refused_second_cancel_;
@@ -139,7 +149,7 @@ class CommandChecks {
   private:
     // The record that holds a command with the same identity as @p inbound, if any. A command that does not say whose it
     // is cannot be checked, and is counted and treated as not held.
-    [[nodiscard]] std::optional<pubsub_itc_fw::CommandInWal> find(const pubsub_itc_fw_app::WalRecordView& inbound, bool sent_again, Clock::time_point now);
+    [[nodiscard]] pubsub_itc_fw::CommandLookup find(const pubsub_itc_fw_app::WalRecordView& inbound, bool sent_again, Clock::time_point now);
     // Whether @p inbound is a cancel for an order that already has a cancel in the WAL, so that it can do nothing.
     [[nodiscard]] bool is_second_cancel(const pubsub_itc_fw_app::WalRecordView& inbound);
     void checked(Clock::time_point now);
@@ -156,6 +166,7 @@ class CommandChecks {
     int64_t sent_again_sequenced_{0};
     int64_t refused_reused_identifier_{0};
     int64_t refused_second_cancel_{0};
+    int64_t refused_record_full_{0};
     int64_t unchecked_without_identity_{0};
     // Where the identity of a command to be checked is written.
     std::array<char, pubsub_itc_fw::CommandIdentityInterface::max_identity_size> identity_buffer_{};

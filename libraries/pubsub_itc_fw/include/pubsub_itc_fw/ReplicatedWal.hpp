@@ -106,6 +106,16 @@ struct CommandInWal {
     std::optional<WalPosition> position;
 };
 
+/// Whether a replicated WAL holds a command, as the leader checks a command before giving it a number.
+struct CommandLookup {
+    /// Where the WAL holds the command, when it holds it.
+    std::optional<CommandInWal> found;
+    /// The record of command identifiers is full and does not hold the command's number, so whether the WAL holds the
+    /// command cannot be told without searching the whole WAL, which is not done: the command is to be refused
+    /// (docs/availability/the_record_of_commands_never_stops_trading.md, section 7).
+    bool record_full{false};
+};
+
 /**
  * @brief What a ReplicatedWal tells the application. Implemented by the application.
  *
@@ -507,6 +517,20 @@ class ReplicatedWal {
     [[nodiscard]] std::optional<CommandInWal> find_command(std::string_view identity, int64_t not_before_ns);
 
     /**
+     * @brief As find_command(), except that when the record of command identifiers is full and does not hold the
+     *        command's number, it says so and does not search the WAL.
+     *
+     * Searching the whole WAL for each command once the record is full holds up the thread that sequences orders for tens
+     * of seconds at a time, so the leader refuses such a command instead
+     * (docs/availability/the_record_of_commands_never_stops_trading.md, section 7). A search is still made while the
+     * record is being built, and when the record at the number's position is another command.
+     *
+     * @param[in] identity      The command's identity, as the configured CommandIdentityInterface writes it.
+     * @param[in] not_before_ns As for holds_command().
+     */
+    [[nodiscard]] CommandLookup look_up_command(std::string_view identity, int64_t not_before_ns);
+
+    /**
      * @brief Whether a cancel for the order with identity @p order_identity already has an entry in the record of command
      *        identifiers, so that a further cancel for that order can do nothing
      *        (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
@@ -549,6 +573,7 @@ class ReplicatedWal {
         int64_t proved_by_reading{0};         ///< the record at the position was the command
         int64_t searched{0};                  ///< the WAL was searched
         int64_t other_command_at_position{0}; ///< of those searched, how many because the record at the position was another command
+        int64_t not_settled_record_full{0};   ///< the record was full and held no such number, so the command could not be settled
     };
     [[nodiscard]] const CommandCheckCounts& command_check_counts() const {
         return command_check_counts_;

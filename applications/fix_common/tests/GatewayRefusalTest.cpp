@@ -20,6 +20,14 @@ TEST(GatewayRefusalTest, ACancelRefusedAsASecondCancelIsAnsweredWithItsOwnText) 
     EXPECT_EQ(answer.cancel_reason, RefusalReason::Other);
 }
 
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 7: a command a full record cannot settle is
+// refused, and the member is told the venue can take no more today.
+TEST(GatewayRefusalTest, ACommandRefusedBecauseTheRecordIsFullIsAnsweredWithItsOwnText) {
+    const fix_common::SequencerRefusalAnswer answer = fix_common::answer_to_sequencer_refusal(Reason::CommandRecordFull);
+    EXPECT_EQ(answer.text, fix_common::command_record_full_text);
+    EXPECT_EQ(answer.cancel_reason, RefusalReason::VenueUnavailable);
+}
+
 TEST(GatewayRefusalTest, EachReasonTheSequencerGivesHasAnAnswerOfItsOwn) {
     EXPECT_EQ(fix_common::answer_to_sequencer_refusal(Reason::IdentifierAlreadyUsed).text, fix_common::identifier_already_used_text);
     EXPECT_EQ(fix_common::answer_to_sequencer_refusal(Reason::TradingDayNotStarted).text, fix_common::trading_day_not_started_text);

@@ -1023,9 +1023,9 @@ void ReplicatedWal::add_command(const NotedCommand& command) {
 void ReplicatedWal::report_commands_full() {
     if (!commands_full_reported_) {
         commands_full_reported_ = true;
-        PUBSUB_LOG(logger_, FwLogLevel::Error,
-                   "{}: the record of command identifiers is full at {} -- later commands are not recorded, so every command that must be checked "
-                   "and is not in the record is looked for in the WAL itself. Raise the number of identifiers reserved for it",
+        PUBSUB_LOG(logger_, FwLogLevel::Critical,
+                   "{}: the record of command identifiers is full at {} -- a command it does not hold cannot be checked against the WAL, so the "
+                   "leader refuses every such command for the rest of the trading day. Raise the number of identifiers reserved for it",
                    configuration_.owner_name, commands_->capacity());
     }
 }
@@ -1050,16 +1050,27 @@ bool ReplicatedWal::holds_command(std::string_view identity, int64_t not_before_
 }
 
 std::optional<CommandInWal> ReplicatedWal::find_command(std::string_view identity, int64_t not_before_ns) {
+    return look_up_command(identity, not_before_ns).found;
+}
+
+CommandLookup ReplicatedWal::look_up_command(std::string_view identity, int64_t not_before_ns) {
     if (configuration_.command_identity == nullptr) {
-        return std::nullopt;
+        return {};
     }
     take_record_of_commands_if_built();
     const uint64_t number = configuration_.command_number(identity);
     if (commands_.has_value()) {
         const LoggedCommandIdentifiers::Lookup found = commands_->find(number);
-        if (!found.may_hold && !commands_->full()) {
-            ++command_check_counts_.not_held_by_number;
-            return std::nullopt;
+        if (!found.may_hold) {
+            if (!commands_->full()) {
+                ++command_check_counts_.not_held_by_number;
+                return {};
+            }
+            // The command may have been written after the record filled. Searching the whole WAL for it would hold up the
+            // thread that sequences orders, so it is not settled (docs/availability/the_record_of_commands_never_stops_trading.md,
+            // section 7).
+            ++command_check_counts_.not_settled_record_full;
+            return CommandLookup{std::nullopt, true};
         }
         if (!command_check_reported_) {
             command_check_reported_ = true;
@@ -1069,7 +1080,7 @@ std::optional<CommandInWal> ReplicatedWal::find_command(std::string_view identit
             const std::optional<int64_t> record = command_at(found.position, identity);
             if (record.has_value()) {
                 ++command_check_counts_.proved_by_reading;
-                return CommandInWal{*record, found.position};
+                return CommandLookup{CommandInWal{*record, found.position}, false};
             }
             ++command_check_counts_.other_command_at_position;
             PUBSUB_LOG(logger_, FwLogLevel::Warning,
@@ -1085,9 +1096,9 @@ std::optional<CommandInWal> ReplicatedWal::find_command(std::string_view identit
     ++command_check_counts_.searched;
     const std::optional<int64_t> searched = search_for_command(identity, not_before_ns);
     if (!searched.has_value()) {
-        return std::nullopt;
+        return {};
     }
-    return CommandInWal{*searched, std::nullopt};
+    return CommandLookup{CommandInWal{*searched, std::nullopt}, false};
 }
 
 std::optional<int64_t> ReplicatedWal::command_at(WalPosition position, std::string_view identity) {

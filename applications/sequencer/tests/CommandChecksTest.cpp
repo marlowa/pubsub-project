@@ -30,13 +30,13 @@ using std::chrono::seconds;
 
 // The WAL as CommandChecks sees it: the identities of the commands it holds, and which of them a report answers.
 struct RecordingLinks : public CommandChecksLinksInterface {
-    [[nodiscard]] std::optional<pubsub_itc_fw::CommandInWal> find_command(std::string_view identity, int64_t first_sent_no_earlier_than) override {
+    [[nodiscard]] pubsub_itc_fw::CommandLookup look_up_command(std::string_view identity, int64_t first_sent_no_earlier_than) override {
         searched_from.push_back(first_sent_no_earlier_than);
         const auto found = held.find(std::string(identity));
-        if (found == held.end()) {
-            return std::nullopt;
+        if (found != held.end()) {
+            return pubsub_itc_fw::CommandLookup{pubsub_itc_fw::CommandInWal{found->second, std::nullopt}, false};
         }
-        return pubsub_itc_fw::CommandInWal{found->second, std::nullopt};
+        return pubsub_itc_fw::CommandLookup{std::nullopt, record_full};
     }
     bool answer_from_wal(const pubsub_itc_fw_app::WalRecordView&, const pubsub_itc_fw::CommandInWal& command) override {
         answered.push_back(command.record_id);
@@ -52,6 +52,9 @@ struct RecordingLinks : public CommandChecksLinksInterface {
     void refuse_second_cancel(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound) override {
         second_cancels_refused_on.push_back(came_by.get_value());
         second_cancels_refused.emplace_back(inbound.cl_ord_id);
+    }
+    void refuse_record_full(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView&) override {
+        refused_record_full_on.push_back(came_by.get_value());
     }
     int64_t discard_command_search() override {
         ++searches_discarded;
@@ -77,6 +80,9 @@ struct RecordingLinks : public CommandChecksLinksInterface {
 
     std::map<std::string, int64_t> held;
     std::set<std::string> orders_with_a_cancel;
+    // Whether the record of command identifiers is full, so that a command it does not hold cannot be settled.
+    bool record_full{false};
+    std::vector<int> refused_record_full_on;
     std::vector<int> second_cancels_refused_on;
     std::vector<std::string> second_cancels_refused;
     bool report_held{true};
@@ -296,6 +302,25 @@ TEST_F(CommandChecksTest, ANewOrderIsNeverRefusedAsASecondCancel) {
     links_.give_a_cancel("MEMBER1", "A1");
     EXPECT_EQ(check("MEMBER1", "A2", Sending::first_time), Outcome::sequence_it);
     EXPECT_TRUE(links_.second_cancels_refused.empty());
+}
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 7: once the record is full, a command it does
+// not hold is refused, never searched for and never sequenced.
+TEST_F(CommandChecksTest, ACommandAFullRecordCannotSettleIsRefusedAndNotSequenced) {
+    links_.record_full = true;
+    EXPECT_EQ(check("MEMBER1", "A1", Sending::first_time), Outcome::not_sequenced);
+    EXPECT_EQ(check_cancel("MEMBER1", "C1", "A0", Sending::first_time), Outcome::not_sequenced);
+    EXPECT_EQ(links_.refused_record_full_on, (std::vector<int>{came_by_.get_value(), came_by_.get_value()}));
+    EXPECT_EQ(checks_->refused_record_full(), 2);
+}
+
+// A command a full record does hold is still settled, and one sent again is answered as before.
+TEST_F(CommandChecksTest, ACommandAFullRecordHoldsIsStillSettled) {
+    links_.record_full = true;
+    links_.hold("MEMBER1", "A1", 7);
+    EXPECT_EQ(check("MEMBER1", "A1", Sending::sent_again), Outcome::not_sequenced);
+    EXPECT_EQ(links_.answered, (std::vector<int64_t>{7}));
+    EXPECT_TRUE(links_.refused_record_full_on.empty());
 }
 
 } // namespaces

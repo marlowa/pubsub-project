@@ -289,17 +289,24 @@ TEST_F(ReplicatedWalCommandTest, TheRecordHoldingACommandIsNamed) {
     EXPECT_EQ(record_at(dir_, *second->position), 2) << "the position given is where the command's record starts";
 }
 
-TEST_F(ReplicatedWalCommandTest, AFullRecordFallsBackToASearchForACommandItDoesNotHold) {
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 7: a full record never falls back on searching
+// the WAL, which would hold up the thread that sequences orders; it says it cannot settle the command, and the leader
+// refuses it.
+TEST_F(ReplicatedWalCommandTest, AFullRecordNeverSearchesAndSaysItCannotSettleACommandItDoesNotHold) {
     open(1);
     build_record();
     write("MEMBER/order-1");
     write("MEMBER/order-2");
     ASSERT_TRUE(wal_->record_of_commands()->full());
-    EXPECT_TRUE(wal_->holds_command("MEMBER/order-1", the_whole_wal));
-    EXPECT_TRUE(wal_->holds_command("MEMBER/order-2", the_whole_wal)) << "written after the record filled, so found only by searching";
-    EXPECT_FALSE(wal_->holds_command("MEMBER/order-3", the_whole_wal));
-    EXPECT_EQ(wal_->command_check_counts().searched, 2);
-    EXPECT_EQ(record_of(wal_->find_command("MEMBER/order-2", the_whole_wal)), std::optional<int64_t>{2});
+    const CommandLookup held = wal_->look_up_command("MEMBER/order-1", the_whole_wal);
+    EXPECT_EQ(record_of(held.found), std::optional<int64_t>{1});
+    EXPECT_FALSE(held.record_full);
+    const CommandLookup after_it_filled = wal_->look_up_command("MEMBER/order-2", the_whole_wal);
+    EXPECT_FALSE(after_it_filled.found.has_value()) << "written after the record filled, and not searched for";
+    EXPECT_TRUE(after_it_filled.record_full);
+    EXPECT_TRUE(wal_->look_up_command("MEMBER/order-3", the_whole_wal).record_full);
+    EXPECT_EQ(wal_->command_check_counts().searched, 0);
+    EXPECT_EQ(wal_->command_check_counts().not_settled_record_full, 2);
 }
 
 TEST_F(ReplicatedWalCommandTest, BeforeTheRecordIsBuiltTheWalIsSearched) {

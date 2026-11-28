@@ -1950,8 +1950,8 @@ void SequencerThread::PresenceLinks::write_recovery_halt(int64_t /*now_ns*/) {
     owner_.write_recovery_halt();
 }
 
-std::optional<pubsub_itc_fw::CommandInWal> SequencerThread::CommandLinks::find_command(std::string_view identity, int64_t first_sent_no_earlier_than) {
-    return owner_.replicated_wal_->find_command(identity, first_sent_no_earlier_than);
+pubsub_itc_fw::CommandLookup SequencerThread::CommandLinks::look_up_command(std::string_view identity, int64_t first_sent_no_earlier_than) {
+    return owner_.replicated_wal_->look_up_command(identity, first_sent_no_earlier_than);
 }
 
 bool SequencerThread::CommandLinks::answer_from_wal(const pubsub_itc_fw_app::WalRecordView& inbound, const pubsub_itc_fw::CommandInWal& command) {
@@ -1972,6 +1972,10 @@ void SequencerThread::CommandLinks::refuse_second_cancel(const pubsub_itc_fw::Co
     const int16_t protocol = inbound.has_origin_gateway_id ? inbound.origin_gateway_id : gateway_ids::default_when_absent;
     owner_.report(pubsub_itc_fw_app::SecondCancelRefused{inbound.sender_comp_id, protocol, inbound.cl_ord_id, inbound.orig_cl_ord_id});
     owner_.send_command_refused(came_by, inbound, pubsub_itc_fw_app::CommandRefusedReason::CancelAlreadyReceived, 0);
+}
+
+void SequencerThread::CommandLinks::refuse_record_full(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound) {
+    owner_.send_command_refused(came_by, inbound, pubsub_itc_fw_app::CommandRefusedReason::CommandRecordFull, 0);
 }
 
 std::optional<pubsub_itc_fw_app::CommandRefusedReason> SequencerThread::refusal_by_phase() const {
