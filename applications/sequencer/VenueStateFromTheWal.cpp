@@ -38,6 +38,14 @@ VenueStateFromTheWal::Noted VenueStateFromTheWal::note_record(int64_t seq_no, co
     note_technical_event(seq_no, record, noted);
     note_session_cancel(seq_no, record);
     note_trading_schedule(seq_no, record, noted);
+    // Every member's new order is counted against its firm, however the instance came to hold it, so that one that starts
+    // or takes the lead during the day knows each firm's count (docs/availability/the_record_of_commands_never_stops_trading.md,
+    // section 5).
+    if (firm_shares_ != nullptr && record.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle) &&
+        !record.sender_comp_id.empty()) {
+        noted.firm = firm_shares_->note_new_order(record.sender_comp_id);
+        noted.firm_counted = true;
+    }
     return noted;
 }
 

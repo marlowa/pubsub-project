@@ -6,11 +6,13 @@
 #include <cstddef>
 #include <cstdint> // IWYU pragma: keep
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
 #include "EngineReportPosition.hpp"
+#include "FirmShares.hpp"
 #include "SessionCancelsPending.hpp"
 #include "TradingHaltState.hpp"
 #include "TradingPhaseState.hpp"
@@ -62,6 +64,7 @@ class VenueStateFromTheWal {
         int64_t wall_time_ns{0};         ///< when the record was written, wall-clock nanoseconds since the Unix epoch
         bool has_report_position{false}; ///< for a report: where it stands in the reports its matching engine sent
         EngineReportPosition report_position{};
+        std::string_view sender_comp_id; ///< for a member's command: its comp id; empty otherwise
     };
 
     /// What noting a record changed.
@@ -70,9 +73,17 @@ class VenueStateFromTheWal {
         bool phase_changed{false};    ///< the phase or the trading day changed
         bool schedule_changed{false}; ///< a TradingSchedule was noted
         bool void_added{false};       ///< a void not held before
+        bool firm_counted{false};     ///< a member's new order, counted against its firm's share in firm
+        FirmShares::Noted firm{};     ///< what counting the new order did to its firm, when firm_counted
     };
 
     explicit VenueStateFromTheWal(pubsub_itc_fw::QuillLogger& logger) : logger_(logger) {}
+
+    /// Counts each member's new order noted from now on against its firm's share in @p shares, which must outlive this
+    /// (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
+    void count_new_orders_in(FirmShares& shares) {
+        firm_shares_ = &shares;
+    }
 
     /// Notes what the record numbered @p seq_no says, held in the way @p how says.
     Noted note_record(int64_t seq_no, const Record& record, How how);
@@ -152,6 +163,8 @@ class VenueStateFromTheWal {
     // Scratch space for decoding a void, a TechnicalEvent or a TradingSchedule. A record of the sequencer's own is small, and decoding one
     // needs no more space than this.
     std::vector<uint8_t> decode_arena_ = std::vector<uint8_t>(1024);
+    // Where each member's new order is counted against its firm's share; none until count_new_orders_in() is called.
+    FirmShares* firm_shares_{nullptr};
 };
 
 } // namespaces

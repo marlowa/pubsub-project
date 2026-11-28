@@ -72,6 +72,9 @@ template <typename Envelope> VenueStateFromTheWal::Record record_of(const Envelo
     record.wall_time_ns = envelope.wall_time_ns;
     record.has_report_position = envelope.has_report_engine_epoch && envelope.has_report_number;
     record.report_position = EngineReportPosition{envelope.report_engine_epoch, envelope.report_number};
+    if (envelope.has_sender_comp_id) {
+        record.sender_comp_id = envelope.sender_comp_id;
+    }
     return record;
 }
 
@@ -184,6 +187,7 @@ SequencerThread::SequencerThread(pubsub_itc_fw::ApplicationThread::ConstructorTo
     // locking fails, is checked here, before the reactor runs, so that a limit too low is a refusal to start: the
     // exception leaves the sequencer's main, which returns 1, as the matching engine's refusal does.
     check_limit_on_locked_memory();
+    load_firm_shares();
     if (config_.ha_enabled) {
         lease_promise_store_.emplace(config_.wal_directory + "/lease_promise.state", pubsub_itc_fw::LeasePromiseStore::current_boot_id(), config_.trading_day);
         background_promise_recorder_.emplace(*lease_promise_store_, promise_recorder_thread_name);
@@ -838,6 +842,20 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         }
 
         if (command_checks_.check(message.connection_id(), inbound, std::chrono::steady_clock::now()) == CommandChecks::Outcome::not_sequenced) {
+            release_pdu_payload(message);
+            return;
+        }
+
+        // A new order from a firm that has placed its share today is refused, while every other firm trades on; its cancels
+        // are not (docs/availability/the_record_of_commands_never_stops_trading.md, section 5). Checked after the command is
+        // checked against the WAL, so that an order sent again is answered rather than refused. Logged at Debug: the firm
+        // reaching its share was said at Critical, and a flood of refusals must not flood the log.
+        if (inner_pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle) && firm_shares_.has_value() &&
+            inbound.has_sender_comp_id && firm_shares_->at_share(inbound.sender_comp_id)) {
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
+                       "SequencerThread: comp_id='{}' ClOrdID={} refused -- its firm has placed its share today", inbound.sender_comp_id, inbound.cl_ord_id);
+            report(pubsub_itc_fw_app::FirmShareRefused{inbound.sender_comp_id, inbound.cl_ord_id});
+            send_command_refused(message.connection_id(), inbound, pubsub_itc_fw_app::CommandRefusedReason::FirmShareReached, 0);
             release_pdu_payload(message);
             return;
         }
@@ -1665,6 +1683,61 @@ void SequencerThread::check_limit_on_locked_memory() {
     }
 }
 
+void SequencerThread::load_firm_shares() {
+    if (config_.firm_shares_file.empty()) {
+        return;
+    }
+    firm_shares_.emplace(config_.default_firm_new_orders_in_a_day, get_logger());
+    const auto [ok, error] = firm_shares_->load(config_.firm_shares_file);
+    if (!ok) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical, "SequencerThread: refusing to start -- the file of firms' shares could not be read: {}",
+                   error);
+        throw pubsub_itc_fw::PubSubItcException("the file of firms' shares could not be read: " + error);
+    }
+    // The shares may add up to no more than 90% of the new orders the record has room for once the room for one cancel of
+    // each order that can be resting is kept, so that nothing members do can fill it and 10% is left for raising a share
+    // during the day (docs/availability/the_record_of_commands_never_stops_trading.md, sections 5 and 6).
+    const int64_t room_for_shares = (config_.most_new_orders_in_a_day - config_.open_orders_capacity) * 9 / 10;
+    const int64_t total = firm_shares_->total_of_shares();
+    if (total > room_for_shares) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+                   "SequencerThread: refusing to start -- the {} firms' shares in {} add up to {} new orders a day, more than the {} the record of "
+                   "command identifiers allows: 90% of most_new_orders_in_a_day, {}, less the matching engine's open-order capacity, {}. Lower the "
+                   "shares in the database, or raise most_new_orders_in_a_day",
+                   firm_shares_->firm_count(), config_.firm_shares_file, total, room_for_shares, config_.most_new_orders_in_a_day,
+                   config_.open_orders_capacity);
+        throw pubsub_itc_fw::PubSubItcException("the firms' shares add up to " + std::to_string(total) + " new orders a day, more than the " +
+                                                std::to_string(room_for_shares) + " the record of command identifiers allows");
+    }
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "SequencerThread: {} firms' shares read from {}, adding up to {} new orders a day of the {} the record of command identifiers allows",
+               firm_shares_->firm_count(), config_.firm_shares_file, total, room_for_shares);
+    venue_state_.count_new_orders_in(*firm_shares_);
+}
+
+void SequencerThread::report_firm_share(const FirmShares::Noted& firm) {
+    // Warning at three quarters, so an operator has time to act; Critical, which reaches syslog, at nine tenths and at the
+    // share itself, from which the firm's new orders are refused while every other firm trades on.
+    if (firm.reached_three_quarters) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "SequencerThread: firm {} has placed {} new orders today, three quarters of its share of {}", firm.firm_id, firm.placed, firm.share);
+        report(pubsub_itc_fw_app::FirmShareReported{firm.firm_id, firm.placed, firm.share, 75});
+    }
+    if (firm.reached_nine_tenths) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+                   "SequencerThread: firm {} has placed {} new orders today, nine tenths of its share of {}; at its share its new orders are refused",
+                   firm.firm_id, firm.placed, firm.share);
+        report(pubsub_itc_fw_app::FirmShareReported{firm.firm_id, firm.placed, firm.share, 90});
+    }
+    if (firm.reached_share) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+                   "SequencerThread: firm {} has placed its share of {} new orders today -- its further new orders are refused until the next "
+                   "trading day, and its cancels are still carried out; every other firm trades on",
+                   firm.firm_id, firm.share);
+        report(pubsub_itc_fw_app::FirmShareReported{firm.firm_id, firm.placed, firm.share, 100});
+    }
+}
+
 void SequencerThread::SequencerReplicatedWalEvents::identifiers_not_held_in_memory(int error, size_t bytes) {
     // The WAL has logged why at Critical. This instance stops with status 1, as it would have refused to start; if it
     // leads, its peer takes over.
@@ -2078,6 +2151,10 @@ void SequencerThread::PhaseLinks::stop_for_end_of_day(int64_t end_seq_no) {
 }
 
 void SequencerThread::after_noting(const VenueStateFromTheWal::Noted& noted, VenueStateFromTheWal::How how, int64_t seq_no) {
+    // Said by the leader that wrote the order only, so that an operator is told once, not by both instances.
+    if (noted.firm_counted && how == VenueStateFromTheWal::How::written_by_this_leader) {
+        report_firm_share(noted.firm);
+    }
     if (!noted.phase_changed || !venue_state_.trading_phase().started()) {
         return;
     }

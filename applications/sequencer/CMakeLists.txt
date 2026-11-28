@@ -13,6 +13,7 @@ add_executable(sequencer
         ServingWalFollowers.cpp
         Sequencer.cpp
         TradingPhaseRequests.cpp
+        FirmShares.cpp
         VenueStateFromTheWal.cpp
 )
 
@@ -117,6 +118,7 @@ add_executable(sequencer_tests
         tests/FullyReportedThroughTest.cpp
         tests/VoidFromWalTest.cpp
         tests/TradingHaltStateTest.cpp
+        tests/FirmSharesTest.cpp
         tests/VenueStateFromTheWalTest.cpp
         tests/MemberSessionsTest.cpp
         tests/SessionCancelsPendingTest.cpp
@@ -141,6 +143,7 @@ add_executable(sequencer_tests
         SequencerConfigurationLoader.cpp
         ServingWalFollowers.cpp
         TradingPhaseRequests.cpp
+        FirmShares.cpp
         VenueStateFromTheWal.cpp
 )
 

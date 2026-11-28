@@ -50,6 +50,10 @@ inline constexpr std::string_view trading_day_ended_text = "the trading day has 
 /// full (docs/availability/the_record_of_commands_never_stops_trading.md, section 7).
 inline constexpr std::string_view command_record_full_text = "the venue can take no more commands today";
 
+/// The text both gateways give a member whose new order the sequencer refused because the member's firm has placed its
+/// share of new orders today (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
+inline constexpr std::string_view firm_share_reached_text = "the firm's limit on new orders for the day is reached";
+
 /// The text both gateways give a member whose cancel the sequencer refused because a cancel for the same order was
 /// already received (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
 inline constexpr std::string_view cancel_already_received_text = "a cancel for this order was already received";
@@ -82,6 +86,9 @@ inline SequencerRefusalAnswer answer_to_sequencer_refusal(pubsub_itc_fw_app::Com
             return SequencerRefusalAnswer{cancel_already_received_text, pubsub_itc_fw_app::OrdRejReason::Other, RefusalReason::Other};
         case pubsub_itc_fw_app::CommandRefusedReason::CommandRecordFull:
             return SequencerRefusalAnswer{command_record_full_text, pubsub_itc_fw_app::OrdRejReason::Other, RefusalReason::VenueUnavailable};
+        case pubsub_itc_fw_app::CommandRefusedReason::FirmShareReached:
+            // Only ever a new order's refusal: a firm at its share may still cancel.
+            return SequencerRefusalAnswer{firm_share_reached_text, pubsub_itc_fw_app::OrdRejReason::OrderExceedsLimit, RefusalReason::Other};
         case pubsub_itc_fw_app::CommandRefusedReason::IdentifierAlreadyUsed:
             break;
     }

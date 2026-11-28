@@ -275,4 +275,31 @@ TEST_F(VenueStateFromTheWalTest, TheLatestTradingScheduleIsTheScheduleAndDiscard
     EXPECT_EQ(state_->trading_schedule().entry_for(pubsub_itc_fw_app::TradingPhase::Open)->earliest_utc_ns, 2000);
 }
 
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 5: each member's new order is counted against
+// its firm however the instance came to hold it, so that one starting or taking the lead during the day knows the counts.
+TEST_F(VenueStateFromTheWalTest, EachMembersNewOrderIsCountedAgainstItsFirmHoweverItIsHeld) {
+    FirmShares shares(3, logger_);
+    state_->count_new_orders_in(shares);
+    Record order = members_order();
+    order.sender_comp_id = "CAM001";
+    int64_t seq_no = 0;
+    for (const How how : {How::read_at_open, How::written_as_follower, How::written_by_this_leader}) {
+        const VenueStateFromTheWal::Noted noted = state_->note_record(++seq_no, order, how);
+        EXPECT_TRUE(noted.firm_counted);
+        EXPECT_EQ(noted.firm.placed, seq_no);
+    }
+    EXPECT_TRUE(shares.at_share("CAM001")) << "three orders, a share of three";
+}
+
+TEST_F(VenueStateFromTheWalTest, NeitherACancelNorACommandWithoutACompIdIsCounted) {
+    FirmShares shares(3, logger_);
+    state_->count_new_orders_in(shares);
+    Record cancel{};
+    cancel.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest);
+    cancel.sender_comp_id = "CAM001";
+    EXPECT_FALSE(state_->note_record(1, cancel, How::written_by_this_leader).firm_counted);
+    EXPECT_FALSE(state_->note_record(2, members_order(), How::written_by_this_leader).firm_counted);
+    EXPECT_EQ(shares.firm_count(), 0U);
+}
+
 } // namespaces

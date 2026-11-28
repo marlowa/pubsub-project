@@ -383,3 +383,29 @@ message SecondCancelRefused (id=240, version=1)
     string cl_ord_id # the refused cancel's ClOrdID
     string orig_cl_ord_id # the ClOrdID of the order it names
 end
+
+# ------------------------------------------------------------
+#  241 -- FirmShareReported
+#  The leading sequencer wrote a new order that took its firm to three
+#  quarters, nine tenths or all of its share of new orders for the
+#  day; at its share, the firm's further new orders are refused
+#  (docs/availability/the_record_of_commands_never_stops_trading.md,
+#  section 5).
+# ------------------------------------------------------------
+message FirmShareReported (id=241, version=1)
+    string firm_id # the firm; for a comp id the file of shares does not name, the comp id
+    i64 placed # the new orders the firm has placed today
+    i64 share # the firm's share
+    i32 percent # 75, 90 or 100
+end
+
+# ------------------------------------------------------------
+#  242 -- FirmShareRefused
+#  The leading sequencer refused a new order because its firm has
+#  placed its share today. Nothing was written, and the gateway was
+#  sent CommandRefused with the reason FirmShareReached.
+# ------------------------------------------------------------
+message FirmShareRefused (id=242, version=1)
+    string comp_id # the member's comp id
+    string cl_ord_id # the refused order's ClOrdID
+end

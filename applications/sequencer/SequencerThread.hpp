@@ -45,6 +45,7 @@
 #include "EnginePresence.hpp"
 #include "EngineRecordFromWal.hpp"
 #include "EngineReportPosition.hpp"
+#include "FirmShares.hpp"
 #include "GatewayIds.hpp"
 #include "HaltAndVoidRequests.hpp"
 #include "KeptReports.hpp"
@@ -129,6 +130,11 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     /// Logs how much memory this instance will lock, for the record of command identifiers, against its limit on locked
     /// memory, and refuses to start at Critical, by throwing, if the limit is too low.
     void check_limit_on_locked_memory();
+    // Reads each firm's share and each comp id's firm, and refuses to start if the file cannot be read or the shares do not
+    // fit the record of command identifiers (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
+    void load_firm_shares();
+    // Logs, and reports by test event, a firm reaching three quarters, nine tenths or all of its share.
+    void report_firm_share(const FirmShares::Noted& firm);
 
     const SequencerConfiguration& config_;
 
@@ -506,6 +512,8 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // The facts read from the WAL, which every instance keeps whether it leads or follows: the trading day and the phase,
     // whether trading is halted, the voided commands, and the highest command a report answers (section 6.10 of
     // docs/venue/dividing_the_sequencer_and_matching_engine.md).
+    // Each firm's share and its count of new orders today, once read at start; before venue_state_, which counts into it.
+    std::optional<FirmShares> firm_shares_;
     VenueStateFromTheWal venue_state_{get_logger()};
 
     // The trading day, phase and halt as the gateways are told them. A leader tells them of a change only once the

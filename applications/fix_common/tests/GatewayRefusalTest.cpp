@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <fix_orders.hpp>
 #include <leader_follower.hpp>
 
 #include "GatewayRefusal.hpp"
@@ -26,6 +27,14 @@ TEST(GatewayRefusalTest, ACommandRefusedBecauseTheRecordIsFullIsAnsweredWithItsO
     const fix_common::SequencerRefusalAnswer answer = fix_common::answer_to_sequencer_refusal(Reason::CommandRecordFull);
     EXPECT_EQ(answer.text, fix_common::command_record_full_text);
     EXPECT_EQ(answer.cancel_reason, RefusalReason::VenueUnavailable);
+}
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 5: a new order from a firm at its share is
+// rejected as exceeding a limit, with the reason in the text.
+TEST(GatewayRefusalTest, ANewOrderRefusedBecauseItsFirmIsAtItsShareIsRejectedAsExceedingALimit) {
+    const fix_common::SequencerRefusalAnswer answer = fix_common::answer_to_sequencer_refusal(Reason::FirmShareReached);
+    EXPECT_EQ(answer.text, fix_common::firm_share_reached_text);
+    EXPECT_EQ(answer.order_reason, pubsub_itc_fw_app::OrdRejReason::OrderExceedsLimit);
 }
 
 TEST(GatewayRefusalTest, EachReasonTheSequencerGivesHasAnAnswerOfItsOwn) {

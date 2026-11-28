@@ -1207,6 +1207,7 @@ enum CommandRefusedReason : i8 {
     TradingDayEnded = 5         # the venue is in the end of day, and accepts no member's command until the next trading day starts
     CancelAlreadyReceived = 6 # a cancel for the same order was already received, so this one cannot do anything; answered as every refusal by the sequencer is
     CommandRecordFull = 7 # the record of command identifiers is full and does not hold the command, so it cannot be checked against the WAL
+    FirmShareReached = 8 # the member's firm has placed its share of new orders today; only a new order is refused for this
 }
 
 # ------------------------------------------------------------
