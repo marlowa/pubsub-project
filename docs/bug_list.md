@@ -1393,51 +1393,28 @@ this yet" and "nobody has thought about it" are different states, and only one o
 | Impact | The WAL grows for as long as the venue runs: about 46 GB in one sequencer's WAL at the close of a 40 million order day, and about 230 GB at 200 million, worked out from measured record sizes. A disk smaller than the day stops the sequencer writing, and a sequencer restarted late in the day has the more to read |
 | Description | The sequencer's WAL keeps every record of the trading day and nothing removes any of them during the day, so the WAL grows for as long as the venue runs. Reclaiming the older part during the day waits for the recovery service of BUG-0113, which will hold what members may still ask for |
 
-**What this entry said, and why it was wrong.** It said `truncate_below()` is the only path that
-deletes a segment and that nothing calls it. The first half was false: `delete_segments_before()`
-was also reached from `take_snapshot()`, which the sequencer and the publisher both call on a
-thirty-second timer. So the venue was not failing to reclaim history -- it was discarding almost all
-of it, every thirty seconds, and the busier it was the less it kept.
+**What the WAL does.** The sequencer writes its WAL into segments of 4 MB, and nothing deletes a segment during
+the trading day. `Wal::take_snapshot()`, which the matching engine publisher calls on a timer, records where the WAL
+has reached and deletes nothing. `Wal::truncate_below()` deletes every segment wholly below a position it is given, and
+no component calls it; only a benchmark does. Once the WAL holds more than 5 million records, the leading sequencer
+logs a Warning every 30 seconds saying that nothing is reclaiming it. At the end of the trading day the WALs are
+archived, and the next day starts with empty ones.
 
-Observed on 2026-08-30: `installed/var/sequencer_wal` held two 4 MB segments, numbered 3669 and
-3670, while the snapshot header recorded 49,659,964 records. About 3,669 segments had been deleted.
-
-**Why it mattered.** Recovery from a checkpoint reads a position and asks for everything after it.
-That deletion is what made the answer unavailable -- silently, with no error at either end, and
-sooner the more the venue had been doing.
-
-**Fixed 2026-08-30, in the direction of keeping too much.** `take_snapshot()` no longer deletes
-anything: recording where the log has reached and deciding what may be discarded are different acts,
-and a snapshot has no idea what any reader still needs. `truncate_below()` remains, is tested in
-both directions, and is called by nothing.
-
-**So the log now grows for as long as the venue runs**, which is what this entry originally
-described and is the state to be in while the alternative is silent loss. A full disk is a bounded,
-visible problem; a reader being told nothing is neither.
-
-**What closing this needs.** Retention anchored to the lowest position anything may still ask from
--- R-0022 in `docs/book`. Three positions made it up; since the decision of 2026-11-08 below, two do:
+**Why nothing may be deleted yet.** A segment may be deleted only when nothing can still ask for a record in it. Two
+positions decide that:
 
 | Position | State |
 |---|---|
-| The follower's acknowledgement | Tracked as of 2026-08-30, `peer_acked_through_` |
-| The matching engine's checkpoint | Recorded as of 2026-08-31, and never reported |
-| The oldest a member's resend may reach | **Replaced 2026-11-08**: the recovery service keeps its own store, so the log need not reach back for resends; see below |
+| The follower sequencer's acknowledgement | Known to the leader (`ReplicatedWal::peer_acked_through_`) |
+| The matching engine's checkpoint, the position up to which its saved open orders are complete | Recorded by the engine in its open-order region (`MappedSlotStore::publish`, read back by `OrderBook::recover()`), and carried to the sequencer by no message, so the sequencer cannot know it |
 
-Until both exist, nothing may be discarded. The sequencer warns once the log passes five
-million records so that the growth is visible rather than discovered.
+Members' resends are a third reason to keep records, and stop being one once the recovery service of
+[BUG-0113](#bug_0113) keeps members' reports in its own store (R-0008, decided 8 November 2026, below).
 
-**The second changed on 2026-08-31 and the third is not what it looks like.**
-
-The checkpoint now records a position: `MappedSlotStore::publish(seq_no)` stamps it in the
-sequencer's own sequence numbers and `OrderBook::recover()` reads it back (`OrderBook.cpp:92`).
-But it sits in a file on the matching engine's host and no PDU carries it to the sequencer,
-which searching that component for `checkpoint` shows plainly -- there is a comment and nothing
-else. So this entry is now plumbing rather than design.
-
-The third was not a tracking problem, and no amount of code would supply it: R-0008 requires a
-stated figure, and none had been chosen. It is now decided, as a count of messages kept for each
-comp id by the recovery service; see the decision of 2026-11-08 below.
+**Why deleting on a timer would be wrong.** A component recovering from a checkpoint asks for every record after its
+position. A segment deleted below that position makes the answer unavailable, with no error at either end, and the
+busier the venue the sooner. So the WAL is kept whole until both positions are known: a full disk is a visible and
+bounded problem, and a reader silently given nothing is neither.
 
 **What a day of retention costs, measured 2026-08-31 rather than estimated.** A twenty-minute
 run of 2,496,000 orders wrote 9,284,048 records into 686 four-megabyte segments, which gives the
