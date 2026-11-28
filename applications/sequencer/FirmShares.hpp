@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -72,6 +73,17 @@ class FirmShares {
     [[nodiscard]] size_t firm_count() const {
         return firms_.size();
     }
+
+    /// The share of the firm @p firm_id, if it is one the file or the day's record names.
+    [[nodiscard]] std::optional<int64_t> share_of(std::string_view firm_id) const;
+
+    /**
+     * @brief Changes the share of the firm @p firm_id to @p share, keeping what it has placed.
+     * @param[in] firm_id The firm, as the file or the day's record names it.
+     * @param[in] share   Its new share; positive.
+     * @return Whether the firm is one this holds.
+     */
+    bool change_share(std::string_view firm_id, int64_t share);
 
     /// Whether the firm of @p comp_id has placed its share today, so that its further new orders are refused.
     [[nodiscard]] bool at_share(std::string_view comp_id) const;

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -227,6 +228,32 @@ TEST_F(FirmSharesTest, TheRecordFilledFromTheFileGivesBackTheSameShares) {
         static_cast<void>(copy.note_new_order("CAM002"));
     }
     EXPECT_TRUE(copy.at_share("CAM001")) << "CAM002 and CAM001 are one firm, CAM, with a share of eight";
+}
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 5.1: a share changed for the day keeps what the
+// firm has placed, and a share lowered below it refuses the firm's further new orders.
+TEST_F(FirmSharesTest, AShareChangedForTheDayKeepsWhatTheFirmHasPlaced) {
+    FirmShares shares(100, logger_);
+    ASSERT_TRUE(std::get<0>(shares.load(file_holding(two_firms))));
+    for (int order = 0; order < 5; ++order) {
+        static_cast<void>(shares.note_new_order("CAM001"));
+    }
+    EXPECT_EQ(shares.share_of("CAM"), std::optional<int64_t>{8});
+    EXPECT_TRUE(shares.change_share("CAM", 4));
+    EXPECT_EQ(shares.share_of("CAM"), std::optional<int64_t>{4});
+    EXPECT_TRUE(shares.at_share("CAM002")) << "five placed, above the new share of four";
+    EXPECT_TRUE(shares.change_share("CAM", 20));
+    EXPECT_FALSE(shares.at_share("CAM002"));
+    EXPECT_EQ(shares.total_of_shares(), 20 + 100);
+}
+
+TEST_F(FirmSharesTest, AFirmTheSharesDoNotNameHasNoShareToChange) {
+    FirmShares shares(100, logger_);
+    ASSERT_TRUE(std::get<0>(shares.load(file_holding(two_firms))));
+    static_cast<void>(shares.note_new_order("STRANGER"));
+    EXPECT_FALSE(shares.share_of("STRANGER").has_value()) << "a comp id counted as a firm of its own is not a firm whose share an operator changes";
+    EXPECT_FALSE(shares.change_share("STRANGER", 5));
+    EXPECT_FALSE(shares.change_share("NOBODY", 5));
 }
 
 } // namespaces

@@ -149,6 +149,8 @@ class VenueStateFromTheWal {
     void note_trading_schedule(int64_t seq_no, const Record& record, Noted& noted);
     // Takes each firm's share and each comp id's firm from the day's FirmSharesForTheDay record.
     void note_firm_shares(int64_t seq_no, const Record& record);
+    // Applies an operator's change of one firm's share for the day, from a FirmShareChanged record.
+    void note_firm_share_changed(int64_t seq_no, const Record& record);
 
     pubsub_itc_fw::QuillLogger& logger_;
     TradingHaltState trading_halt_;

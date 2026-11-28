@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -300,6 +301,28 @@ TEST_F(VenueStateFromTheWalTest, NeitherACancelNorACommandWithoutACompIdIsCounte
     EXPECT_FALSE(state_->note_record(1, cancel, How::written_by_this_leader).firm_counted);
     EXPECT_FALSE(state_->note_record(2, members_order(), How::written_by_this_leader).firm_counted);
     EXPECT_EQ(shares.firm_count(), 0U);
+}
+
+// docs/availability/the_record_of_commands_never_stops_trading.md, section 5.1: an operator's change of a firm's share
+// for the day applies from its record, however the instance came to hold it.
+TEST_F(VenueStateFromTheWalTest, AFirmShareChangedRecordChangesTheFirmsShare) {
+    FirmShares shares(3, logger_);
+    std::vector<pubsub_itc_fw_app::FirmShareEntryView> firms{{"CAM", 3}};
+    std::vector<pubsub_itc_fw_app::CompIdFirmEntryView> comp_ids{{"CAM001", "CAM"}};
+    pubsub_itc_fw_app::FirmSharesForTheDayView day{};
+    day.firms = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::FirmShareEntryView>{firms.data(), firms.size()};
+    day.comp_ids = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::CompIdFirmEntryView>{comp_ids.data(), comp_ids.size()};
+    shares.take_from_wal(day);
+    state_->count_new_orders_in(shares);
+    pubsub_itc_fw_app::FirmShareChanged change{};
+    change.firm_id = "CAM";
+    change.old_share = 3;
+    change.new_share = 7;
+    change.operator_name = "alice";
+    change.reason = "a share set wrongly";
+    const std::vector<uint8_t> bytes = encoded(change);
+    static_cast<void>(state_->note_record(1, record_of(pubsub_itc_fw_app::FirmShareChanged::message_pdu_id, bytes), How::read_at_open));
+    EXPECT_EQ(shares.share_of("CAM"), std::optional<int64_t>{7});
 }
 
 } // namespaces

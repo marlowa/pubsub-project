@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -97,6 +98,25 @@ int64_t FirmShares::total_of_shares() const {
         total += firms_[index].share;
     }
     return total;
+}
+
+std::optional<int64_t> FirmShares::share_of(std::string_view firm_id) const {
+    for (size_t index = 0; index < firms_listed_; ++index) {
+        if (firms_[index].firm_id == firm_id) {
+            return firms_[index].share;
+        }
+    }
+    return std::nullopt;
+}
+
+bool FirmShares::change_share(std::string_view firm_id, int64_t share) {
+    for (size_t index = 0; index < firms_listed_; ++index) {
+        if (firms_[index].firm_id == firm_id) {
+            firms_[index].share = share;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool FirmShares::at_share(std::string_view comp_id) const {

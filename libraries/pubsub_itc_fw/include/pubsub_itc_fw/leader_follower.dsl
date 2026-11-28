@@ -1147,6 +1147,69 @@ message FirmSharesForTheDay (id=237, version=1)
 end
 
 # ------------------------------------------------------------
+#  238 -- FirmShareChangeRequest
+#  Sent by an operator to each sequencer over its listener for
+#  operators, as OperatorHaltRequest is: change one firm's share of
+#  new orders for the current trading day, to correct a share set
+#  wrongly or give a firm with good reason more or less. Only the
+#  sequencer that leads acts. A change for the next trading day
+#  onward is made in the database
+#  (docs/availability/the_record_of_commands_never_stops_trading.md,
+#  section 5.1).
+# ------------------------------------------------------------
+message FirmShareChangeRequest (id=238, version=1)
+    i32 trading_day # YYYYMMDD; the trading day the change is for, which must be the one the WAL holds
+    string firm_id # the firm whose share changes
+    i64 new_share # the most new orders its comp ids together may place today
+    string reason # why; required
+    string operator_name # who asked
+end
+
+# What the sequencer did with a FirmShareChangeRequest.
+enum FirmShareChangeOutcome : i8 {
+    Changed = 1 # FirmShareChanged was written, and the new share applies from it
+    NotLeader = 2 # this sequencer does not lead, so it wrote nothing; the one that leads acts
+    TradingDayNotStarted = 3 # the WAL holds no start of day, so there is no day's share to change
+    WrongTradingDay = 4 # the request is for another trading day than the one the WAL holds
+    NoShares = 5 # this sequencer was started without a file of firms' shares
+    UnknownFirm = 6 # the firm is not one whose share the day's record holds
+    NoReasonGiven = 7 # the reason was empty
+    NotPositive = 8 # the new share is not above zero
+    SharesWouldNotFit = 9 # the firms' shares would then add up to more than the record of command identifiers allows
+    NotWritten = 10 # FirmShareChanged could not be written, so the share is as it was
+}
+
+# ------------------------------------------------------------
+#  239 -- FirmShareChangeAnswer
+#  A sequencer's answer to a FirmShareChangeRequest, on the
+#  connection the request came by.
+# ------------------------------------------------------------
+message FirmShareChangeAnswer (id=239, version=1)
+    FirmShareChangeOutcome outcome
+    i64 record_seq_no # the position of the FirmShareChanged written, or 0 when none was
+    string explanation # the outcome in words, as the sequencer logged it
+end
+
+# ------------------------------------------------------------
+#  250 -- FirmShareChanged
+#  A record the leading sequencer writes into the WAL, carried as the
+#  payload of a WalRecord envelope, when an operator changes a firm's
+#  share for the day. It is not a command: no matching engine
+#  applies it. Every sequencer, however it came to hold the record,
+#  applies the new share from it, so the change survives a restart or
+#  a change of leader, and the WAL records who changed it, when, from
+#  what to what, and why.
+# ------------------------------------------------------------
+message FirmShareChanged (id=250, version=1)
+    i32 trading_day # YYYYMMDD
+    string firm_id
+    i64 old_share
+    i64 new_share
+    string operator_name
+    string reason
+end
+
+# ------------------------------------------------------------
 #  168 -- TradingPhaseRequest
 #  Sent by an operator, or by the procedure that starts the trading
 #  day, to each sequencer over its listener for operators, as

@@ -19,6 +19,7 @@ and can be handed directly to deploy.py:
   devenv.py       sandbox management script
   deploy.py       deployment script (included if present)
   operator_halt.py  an operator's tool to halt trading or lift a halt
+  operator_firm_share.py  an operator's tool to change one firm's share of new orders for the day
   trading_phase.py  an operator's tool to start the trading day and move it from one phase to the next
   trading_day.py  the procedures that start and end a trading day
   operator_requests.py  what the operator's tools and devenv.py share for asking the sequencers
@@ -304,7 +305,7 @@ def stage_environments(stage: Path) -> None:
 def stage_scripts(stage: Path) -> None:
     # Every script a release ships, and every module of this project that one of them imports: deploy.py imports
     # cpu_layout and target_platform, and devenv.py and the operator's tools import operator_requests and target_platform.
-    scripts = ["devenv.py", "deploy.py", "operator_halt.py", "trading_phase.py", "trading_day.py", "operator_requests.py",
+    scripts = ["devenv.py", "deploy.py", "operator_halt.py", "operator_firm_share.py", "trading_phase.py", "trading_day.py", "operator_requests.py",
                "cpu_layout.py", "target_platform.py"]
     for script_name in scripts:
         source = _SCRIPT_DIR / script_name

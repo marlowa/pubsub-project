@@ -622,6 +622,14 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // An operator, or the procedure that ends the trading day, asking over the listener for operators for the trading
     // state (docs/venue/start_and_end_of_day.md, section 4): decoded, and handed to TradingPhaseRequests, which writes nothing.
     void handle_trading_state_query(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size);
+    // An operator's change of one firm's share for the day (docs/availability/the_record_of_commands_never_stops_trading.md,
+    // section 5.1).
+    void handle_firm_share_change_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size);
+    void answer_firm_share_change(const pubsub_itc_fw::ConnectionID& conn_id, pubsub_itc_fw_app::FirmShareChangeOutcome outcome, int64_t seq_no,
+                                  const std::string& explanation);
+    // The most the firms' shares may add up to: 90% of the daily capacity for new orders less the room kept for a cancel
+    // of each order that can be resting.
+    [[nodiscard]] int64_t room_for_firm_shares() const;
     // Sends @p answer, named @p name for the Quill log, to the operator on @p conn_id, framed as the listener for operators
     // expects.
     template <typename Answer> void send_operator_answer(const pubsub_itc_fw::ConnectionID& conn_id, const Answer& answer, const char* name);

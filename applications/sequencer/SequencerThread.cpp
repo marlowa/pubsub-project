@@ -1697,7 +1697,7 @@ void SequencerThread::load_firm_shares() {
     // The shares may add up to no more than 90% of the new orders the record has room for once the room for one cancel of
     // each order that can be resting is kept, so that nothing members do can fill it and 10% is left for raising a share
     // during the day (docs/availability/the_record_of_commands_never_stops_trading.md, sections 5 and 6).
-    const int64_t room_for_shares = (config_.most_new_orders_in_a_day - config_.open_orders_capacity) * 9 / 10;
+    const int64_t room_for_shares = room_for_firm_shares();
     const int64_t total = firm_shares_->total_of_shares();
     if (total > room_for_shares) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
@@ -1713,6 +1713,10 @@ void SequencerThread::load_firm_shares() {
                "SequencerThread: {} firms' shares read from {}, adding up to {} new orders a day of the {} the record of command identifiers allows",
                firm_shares_->firm_count(), config_.firm_shares_file, total, room_for_shares);
     venue_state_.count_new_orders_in(*firm_shares_);
+}
+
+int64_t SequencerThread::room_for_firm_shares() const {
+    return (config_.most_new_orders_in_a_day - config_.open_orders_capacity) * 9 / 10;
 }
 
 void SequencerThread::report_firm_share(const FirmShares::Noted& firm) {
@@ -2468,6 +2472,8 @@ void SequencerThread::on_raw_socket_message(const pubsub_itc_fw::EventMessage& m
             handle_trading_schedule_request(conn_id, payload, byte_count);
         } else if (pdu_id == pubsub_itc_fw_app::TradingStateQuery::message_pdu_id) {
             handle_trading_state_query(conn_id, payload, byte_count);
+        } else if (pdu_id == pubsub_itc_fw_app::FirmShareChangeRequest::message_pdu_id) {
+            handle_firm_share_change_request(conn_id, payload, byte_count);
         } else {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                        "SequencerThread: operator connection {} sent message pdu_id={}, which is not a request -- ignored", conn_id.get_value(), pdu_id);
@@ -2493,6 +2499,95 @@ void SequencerThread::handle_operator_halt_request(const pubsub_itc_fw::Connecti
     // Copied, so that nothing logged or answered points into the request's bytes, which are committed once it is dealt with.
     const std::string operator_name(request.operator_name);
     halts_.operator_request(conn_id, operator_name, request.halt);
+}
+
+void SequencerThread::handle_firm_share_change_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
+    using Outcome = pubsub_itc_fw_app::FirmShareChangeOutcome;
+    auto& arena_buf = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    size_t arena_bytes_needed = 0;
+    size_t bytes_consumed = 0;
+    pubsub_itc_fw_app::FirmShareChangeRequestView request{};
+    if (!pubsub_itc_fw_app::decode(request, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "SequencerThread: operator connection {} sent a FirmShareChangeRequest that did not decode -- ignored", conn_id.get_value());
+        return;
+    }
+    // Copied, so that nothing logged or answered points into the request's bytes, which are committed once it is dealt with.
+    const std::string operator_name(request.operator_name);
+    const std::string firm_id(request.firm_id);
+    const std::string reason(request.reason);
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+               "SequencerThread: operator {} asks for firm {}'s share of new orders on trading day {} to become {}, on connection {}, because: {}",
+               operator_name, firm_id, request.trading_day, request.new_share, conn_id.get_value(), reason);
+    if (role_ != pubsub_itc_fw_app::Role::leader || !replicated_wal_.has_value()) {
+        answer_firm_share_change(conn_id, Outcome::NotLeader, 0,
+                                 "this sequencer does not lead, so it wrote nothing; the sequencer that leads acts on the request");
+        return;
+    }
+    if (!venue_state_.trading_day_started()) {
+        answer_firm_share_change(conn_id, Outcome::TradingDayNotStarted, 0, "the WAL holds no start of day, so there is no day's share to change");
+        return;
+    }
+    if (request.trading_day != venue_state_.trading_phase().trading_day()) {
+        answer_firm_share_change(conn_id, Outcome::WrongTradingDay, 0,
+                                 fmt::format("the WAL holds trading day {}, not {}; a change for a later day is made in the database",
+                                             venue_state_.trading_phase().trading_day(), request.trading_day));
+        return;
+    }
+    if (!firm_shares_.has_value()) {
+        answer_firm_share_change(conn_id, Outcome::NoShares, 0, "this sequencer was started without a file of firms' shares, so there is no share to change");
+        return;
+    }
+    if (reason.find_first_not_of(" \t") == std::string::npos) {
+        answer_firm_share_change(conn_id, Outcome::NoReasonGiven, 0,
+                                 "no reason was given, and a change of share is recorded with its reason; nothing was written");
+        return;
+    }
+    if (request.new_share <= 0) {
+        answer_firm_share_change(conn_id, Outcome::NotPositive, 0, fmt::format("a share of {} is not above zero; nothing was written", request.new_share));
+        return;
+    }
+    const std::optional<int64_t> old_share = firm_shares_->share_of(firm_id);
+    if (!old_share.has_value()) {
+        answer_firm_share_change(conn_id, Outcome::UnknownFirm, 0, fmt::format("the day's shares name no firm {}; nothing was written", firm_id));
+        return;
+    }
+    const int64_t total_after = firm_shares_->total_of_shares() - *old_share + request.new_share;
+    if (total_after > room_for_firm_shares()) {
+        answer_firm_share_change(conn_id, Outcome::SharesWouldNotFit, 0,
+                                 fmt::format("with firm {} at {}, the firms' shares would add up to {} new orders a day, more than the {} the record of "
+                                             "command identifiers allows; nothing was written",
+                                             firm_id, request.new_share, total_after, room_for_firm_shares()));
+        return;
+    }
+    pubsub_itc_fw_app::FirmShareChanged record{};
+    record.trading_day = request.trading_day;
+    record.firm_id = firm_id;
+    record.old_share = *old_share;
+    record.new_share = request.new_share;
+    record.operator_name = operator_name;
+    record.reason = reason;
+    const int64_t seq_no = replicated_wal_->next_seq_no();
+    // Applied as the record is noted, as every other sequencer applies it, so that the share changes from the record on.
+    if (!write_own_encoded_record(record, "FirmShareChanged")) {
+        answer_firm_share_change(conn_id, Outcome::NotWritten, 0, "the FirmShareChanged could not be written, so the share is as it was");
+        return;
+    }
+    answer_firm_share_change(conn_id, Outcome::Changed, seq_no,
+                             fmt::format("firm {}'s share of new orders for trading day {} is {}, was {}, from the FirmShareChanged at seq={}", firm_id,
+                                         request.trading_day, request.new_share, *old_share, seq_no));
+}
+
+void SequencerThread::answer_firm_share_change(const pubsub_itc_fw::ConnectionID& conn_id, pubsub_itc_fw_app::FirmShareChangeOutcome outcome, int64_t seq_no,
+                                               const std::string& explanation) {
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: firm share change: {} -- {}", pubsub_itc_fw_app::to_string(outcome),
+               explanation);
+    pubsub_itc_fw_app::FirmShareChangeAnswer answer{};
+    answer.outcome = outcome;
+    answer.record_seq_no = seq_no;
+    answer.explanation = explanation;
+    send_operator_answer(conn_id, answer, "FirmShareChangeAnswer");
 }
 
 void SequencerThread::handle_trading_phase_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {

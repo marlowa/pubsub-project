@@ -39,6 +39,7 @@ VenueStateFromTheWal::Noted VenueStateFromTheWal::note_record(int64_t seq_no, co
     note_session_cancel(seq_no, record);
     note_trading_schedule(seq_no, record, noted);
     note_firm_shares(seq_no, record);
+    note_firm_share_changed(seq_no, record);
     // Every member's new order is counted against its firm, however the instance came to hold it, so that one that starts
     // or takes the lead during the day knows each firm's count (docs/availability/the_record_of_commands_never_stops_trading.md,
     // section 5).
@@ -70,6 +71,26 @@ void VenueStateFromTheWal::note_firm_shares(int64_t seq_no, const Record& record
     }
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
                "VenueStateFromTheWal: the FirmSharesForTheDay at seq={} did not decode -- the firms' shares read at start are kept", seq_no);
+}
+
+void VenueStateFromTheWal::note_firm_share_changed(int64_t seq_no, const Record& record) {
+    if (firm_shares_ == nullptr || record.pdu_id != static_cast<int16_t>(pubsub_itc_fw_app::FirmShareChanged::message_pdu_id)) {
+        return;
+    }
+    pubsub_itc_fw::BumpAllocator allocator(decode_arena_.data(), decode_arena_.size());
+    size_t arena_bytes_needed = 0;
+    size_t bytes_consumed = 0;
+    pubsub_itc_fw_app::FirmShareChangedView change{};
+    if (!pubsub_itc_fw_app::decode(change, record.payload, record.size, bytes_consumed, allocator, arena_bytes_needed)) {
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error, "VenueStateFromTheWal: the FirmShareChanged at seq={} did not decode -- the share is as it was",
+                   seq_no);
+        return;
+    }
+    if (!firm_shares_->change_share(change.firm_id, change.new_share)) {
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
+                   "VenueStateFromTheWal: the FirmShareChanged at seq={} changes the share of firm {}, which the day's shares do not name -- ignored", seq_no,
+                   change.firm_id);
+    }
 }
 
 void VenueStateFromTheWal::note_trading_schedule(int64_t seq_no, const Record& record, Noted& noted) {
