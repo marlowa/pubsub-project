@@ -53,6 +53,9 @@ import sys
 import time
 from pathlib import Path
 
+from fix_raw_client import FixRawClient
+from ha_test import ensure_fix8_credentials
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MEMBER = "CLIENT"
 PROBE_MEMBER = "SOAK-PROBE"
@@ -104,7 +107,6 @@ class Soak:
     """One soak run: the sessions, the probe, and what is recorded."""
 
     def __init__(self, port: int, prefix: Path, seed: int) -> None:
-        from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
         self.client_class = FixRawClient
         self.port = port
         self.prefix = prefix
@@ -202,8 +204,6 @@ class Soak:
 
 def prepare_credentials(prefix: Path) -> None:
     """Write empty-password credentials for CLIENT and SOAK-PROBE into the installation's credentials.toml."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from ha_test import ensure_fix8_credentials  # pylint: disable=import-outside-toplevel
     credentials = prefix / "etc" / "authentication_service" / "credentials.toml"
     for comp_id in (MEMBER, PROBE_MEMBER):
         ensure_fix8_credentials(credentials, comp_id, "")
@@ -225,7 +225,6 @@ def main() -> int:
         prepare_credentials(prefix)
         return 0
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     soak = Soak(args.port, prefix, args.seed)
     pid = gateway_pid(prefix)
     if pid is None:

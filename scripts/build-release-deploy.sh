@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets platform-specific environment variables then delegates to build-release-deploy.py.
+# Sets platform-specific environment variables then delegates to build_release_deploy.py.
 
 set -euo pipefail
 
@@ -62,4 +62,4 @@ case "${PLATFORM_ID}" in
 esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec python3 "${SCRIPT_DIR}/build-release-deploy.py" "$@"
+exec python3 "${SCRIPT_DIR}/build_release_deploy.py" "$@"

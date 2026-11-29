@@ -88,9 +88,12 @@ class Claim:
         self.count = count
 
     def where(self) -> str:
+        """The document and line the claim is made at, as doc:line."""
         return f"{self.doc}:{self.line}"
 
     def describe(self) -> str:
+        """The claim in words, as its marker states it: its form, the file it is about and, for most forms, the text it
+        names."""
         if self.form in FORMS_TAKING_PATH_ONLY:
             return f"{self.form} {self.target}"
         if self.form == "count":
@@ -205,6 +208,8 @@ def check(claim: Claim, source_dir: Path) -> str | None:
 
 
 def main() -> int:
+    """Checks every claim the documents make about the code. Returns 0 when each holds, or when none is marked; 1 when a
+    claim no longer holds or a marker cannot be read as a claim; or 2 when there is no docs directory."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--source-dir", default=None,
                         help="Repository root. Defaults to the parent of this script's directory.")

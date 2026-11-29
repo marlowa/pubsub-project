@@ -72,6 +72,7 @@ CAUTIONS.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 import time
@@ -231,6 +232,8 @@ def io_counters(pid: int) -> tuple[int, int] | None:
 
 
 def discover(pid: int, wanted: str | None) -> list[Thread]:
+    """The threads of process @p pid to watch: every one, or only those named @p wanted; stops if the process cannot be
+    read."""
     task_dir = Path(f"/proc/{pid}/task")
     if not task_dir.is_dir():
         raise SystemExit(f"error: no process {pid}, or it cannot be read by this user")
@@ -264,6 +267,8 @@ def classify(off_ms: float, wait_ms: float, states: Counter) -> str:
 
 def watch(threads: list[Thread], hz: int, seconds: float, min_stall_ms: float,
           out) -> tuple[list[Stall], int, dict[str, float]]:
+    """Samples each thread @p hz times a second for @p seconds, and returns every window of at least @p min_stall_ms in
+    which one was off the processor, how many samples were taken, and the share of a processor each thread used."""
     interval = 1.0 / hz
     deadline = time.time() + seconds
     stalls: list[Stall] = []
@@ -388,6 +393,8 @@ def explain_wchan(name: str) -> str:
 
 def report(stalls: list[Stall], samples: int, seconds: float, min_stall_ms: float,
            busy: dict[str, float]) -> None:
+    """Prints what watch() found: how busy each thread was, and each time one was off the processor, with what it was
+    waiting on."""
     print(f"\n{samples:,} samples taken over {seconds:.0f}s")
 
     if busy:
@@ -458,6 +465,8 @@ def report(stalls: list[Stall], samples: int, seconds: float, min_stall_ms: floa
 
 
 def main() -> int:
+    """Watches the threads of the process asked for and prints what it saw. Returns 0 once the watch is over, or 1 when it
+    was interrupted with Ctrl-C."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--pid", type=int, required=True, help="process to watch")
     parser.add_argument("--thread", help="one thread by name (see /proc/<pid>/task/<tid>/comm); default is all of them")
@@ -501,18 +510,15 @@ def main() -> int:
     else:
         print("\n  this process has no writable file mappings, so a mapped write is not a candidate here.")
 
-    out = None
-    if args.output:
-        out = open(args.output, "w", encoding="utf-8")
-        out.write("# wall thread state run_ns wait_ns wchan\n")
-    try:
-        stalls, samples, busy = watch(threads, args.hz, args.seconds, args.min_stall_ms, out)
-    except KeyboardInterrupt:
-        print("\ninterrupted")
-        return 1
-    finally:
-        if out:
-            out.close()
+    # The file of every sample, when one is asked for; otherwise nothing is written.
+    with (open(args.output, "w", encoding="utf-8") if args.output else contextlib.nullcontext()) as out:
+        if out is not None:
+            out.write("# wall thread state run_ns wait_ns wchan\n")
+        try:
+            stalls, samples, busy = watch(threads, args.hz, args.seconds, args.min_stall_ms, out)
+        except KeyboardInterrupt:
+            print("\ninterrupted")
+            return 1
 
     report(stalls, samples, args.seconds, args.min_stall_ms, busy)
 

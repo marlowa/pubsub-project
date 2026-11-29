@@ -67,14 +67,13 @@ LOGGER = logging.getLogger(__name__)
 class MyException(Exception):
     """Application-specific exception so can be distinguished from RuntimeError"""
 
+# The Windows process priorities clang-tidy is run at, as Popen's creationflags take them.
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+NORMAL_PRIORITY_CLASS = 0x00000020
+
+
 def get_process_priority(batch_size):
     """Return process priority to use for running clang-tidy"""
-    #ABOVE_NORMAL_PRIORITY_CLASS = 0x00008000
-    BELOW_NORMAL_PRIORITY_CLASS = 0x00004000 # pylint: disable=invalid-name
-    #HIGH_PRIORITY_CLASS = 0x00000080
-    #IDLE_PRIORITY_CLASS = 0x00000040
-    NORMAL_PRIORITY_CLASS = 0x00000020 # pylint: disable=invalid-name
-    #REALTIME_PRIORITY_CLASS     = 0x00000100
 
     pri = 0
     if platform.system() == 'Windows':
@@ -110,11 +109,11 @@ def replace_using_match(evar_pattern, line, mymatch):
         value = os.environ[key]
         matches = [(match.start(), match.end()) for match in re.finditer(evar_pattern, value)]
         if matches:
-            message = 'Error: Environment variables are not allowed to refer to other environment variables. %s value is %s' % (key, value)
+            message = f'Error: Environment variables are not allowed to refer to other environment variables. {key} value is {value}'
             raise MyException(message)
-        line = '%s%s%s' % (before, value, after)
+        line = f'{before}{value}{after}'
     except KeyError as key_error:
-        message = 'Error: Reference to non-existent environment variable "%s", line "%s"' % (key, line)
+        message = f'Error: Reference to non-existent environment variable "{key}", line "{line}"'
         raise MyException(message) from key_error
     return line
 
@@ -135,7 +134,8 @@ def get_checks_from_ignore_list(filename):
     if not os.path.exists(filename):
         LOGGER.error('%s not found.', filename)
         sys.exit(1)
-    lines = [line.strip() for line in open(filename, 'r', encoding='utf-8')]
+    with open(filename, 'r', encoding='utf-8') as handle:
+        lines = [line.strip() for line in handle]
     checklist = []
     for line in lines:
         if line != '' and line[0] != '#':
@@ -147,9 +147,9 @@ def get_checks_from_ignore_list(filename):
         i = 0
         for check in checklist:
             i = i + 1
-            checks = '{}-{}'.format(checks, check)
+            checks = f'{checks}-{check}'
             if i < len(checklist):
-                checks = '{},'.format(checks)
+                checks = f'{checks},'
     return checks
 
 def get_extra_macros(filename):
@@ -174,7 +174,7 @@ def read_exclude_files_from_config(filename):
                 names.append(line)
     return names
 
-class Sca: # pylint: disable=too-many-instance-attributes
+class Sca:
     """Perform an SCA (Static Code Analysis) on C++ files beneath the current directory"""
     def __init__(self, **kwargs):
         self.cwd = os.getcwd()
@@ -278,7 +278,7 @@ class Sca: # pylint: disable=too-many-instance-attributes
         """Returns true if the specified pathname refers to an excluded directory"""
         normalised = name[2:] if name.startswith('./') else name
         for exclusion_dir in self.exclusion_dirlist:
-            edir = '{}/'.format(exclusion_dir) if '/' in exclusion_dir else '/{}/'.format(exclusion_dir)
+            edir = f'{exclusion_dir}/' if '/' in exclusion_dir else f'/{exclusion_dir}/'
             if edir in normalised or normalised.startswith(exclusion_dir + '/'):
                 LOGGER.info('Skipping file %s because it refers to excluded directory %s', name, exclusion_dir)
                 return True
@@ -382,10 +382,10 @@ class Sca: # pylint: disable=too-many-instance-attributes
         command = f'{command} >{log_filename} 2>&1'
         output = ''
         try:
-            invocation = Popen(command, shell=True, stdin=PIPE, stdout=PIPE, stderr=PIPE, creationflags=self.process_priority)
-            _output_pipe, _err = invocation.communicate()
-            returncode = invocation.returncode
-        except Exception as ex: # pylint: disable=broad-except
+            with Popen(command, shell=True, stdin=PIPE, stdout=PIPE, stderr=PIPE, creationflags=self.process_priority) as invocation:
+                _output_pipe, _err = invocation.communicate()
+                returncode = invocation.returncode
+        except (OSError, ValueError) as ex:
             returncode = -1
             exception_text = str(ex)
 
@@ -444,11 +444,11 @@ class Sca: # pylint: disable=too-many-instance-attributes
             result = None
             if result is not None:
                 replacement_filename = filename if leafname in result.group('cpp_filename') else result.group('cpp_filename')
-                new_line = '{filename}{delim1}{line_number}{delim2}{char_num}{delim3}{warning_type}{delim4}{warning_text}\n'.format(
-                    filename=replacement_filename, delim1=self.output_delimiters['file_line'], line_number=result.group('line_number'),
-                    delim2=self.output_delimiters['line_char'], char_num=result.group('character_number'),
-                    delim3=self.output_delimiters['char_type'], warning_type=result.group('warning_type'),
-                    delim4=self.output_delimiters['type_text'], warning_text=result.group('warning_text'))
+                delimiters = self.output_delimiters
+                new_line = (f"{replacement_filename}{delimiters['file_line']}{result.group('line_number')}"
+                            f"{delimiters['line_char']}{result.group('character_number')}"
+                            f"{delimiters['char_type']}{result.group('warning_type')}"
+                            f"{delimiters['type_text']}{result.group('warning_text')}\n")
                 new_output.append(new_line)
             else:
                 new_output.append(line)
@@ -457,26 +457,26 @@ class Sca: # pylint: disable=too-many-instance-attributes
     def create_json_file(self, count, batch):
         """Write compile_command.json will all the file and compiler details for this batch"""
         try:
-            json_file_handle = open('compile_commands.json', 'w', encoding='utf-8')
-        except Exception as ex: # pylint: disable=broad-except
-            raise MyException("Failed to open compile_commands.json for writing: " + str(ex.args))
-        print('[', file=json_file_handle)
-        for item in range(count):
-            index = item + (batch * self.batch_size)
-            filename = self.filelist[item]
-            full_filename = self.get_fullname(filename)
-            directory_name = os.path.dirname(full_filename)
-            leafname = os.path.basename(full_filename)
-            print('  {', file=json_file_handle)
-            print('    "directory": "{}",'.format(directory_name), file=json_file_handle)
-            print('{}'.format(self.json_command_for_gcc(directory_name, leafname)), file=json_file_handle)
-            print('    "file": "{}"'.format(full_filename), file=json_file_handle)
-            if (item+1) == count:
-                print('  }', file=json_file_handle)
-            else:
-                print('  },', file=json_file_handle)
-        print(']', file=json_file_handle)
-        json_file_handle.close()
+            with open('compile_commands.json', 'w', encoding='utf-8') as json_file_handle:
+                print('[', file=json_file_handle)
+                for item in range(count):
+                    # The file's position in the whole list, as call_clang_tidy takes it: item is its position in this batch.
+                    index = item + (batch * self.batch_size)
+                    filename = self.filelist[index]
+                    full_filename = self.get_fullname(filename)
+                    directory_name = os.path.dirname(full_filename)
+                    leafname = os.path.basename(full_filename)
+                    print('  {', file=json_file_handle)
+                    print(f'    "directory": "{directory_name}",', file=json_file_handle)
+                    print(self.json_command_for_gcc(directory_name, leafname), file=json_file_handle)
+                    print(f'    "file": "{full_filename}"', file=json_file_handle)
+                    if (item+1) == count:
+                        print('  }', file=json_file_handle)
+                    else:
+                        print('  },', file=json_file_handle)
+                print(']', file=json_file_handle)
+        except OSError as ex:
+            raise MyException("Failed to write compile_commands.json: " + str(ex.args)) from ex
 
     def json_command_for_gcc(self, dirname, leafname):
         """Return the compiler command plus args for the clang-tidy json file for unix"""
@@ -489,19 +489,18 @@ class Sca: # pylint: disable=too-many-instance-attributes
 
         pedantic_option = '-pedantic' if self.pedantic else ''
 
-        return ('    "command": "/usr/local/gcc/bin/g++ -c -DLINUX {macros_option} '
-                '-Wall {pedantic} -std=c++17 -Wno-long-long -Wdeprecated-declarations '
-                ' -I{first_dirname} {includes}'
-                ' {leafname}",'.format(pedantic=pedantic_option, macros_option=self.extra_macros,
-                                       first_dirname=dirname, includes=includes, leafname=leafname))
+        return (f'    "command": "/usr/local/gcc/bin/g++ -c -DLINUX {self.extra_macros} '
+                f'-Wall {pedantic_option} -std=c++17 -Wno-long-long -Wdeprecated-declarations '
+                f' -I{dirname} {includes}'
+                f' {leafname}",')
 
     def report_batch_progress(self):
         """Report how many files are done and average speed per file."""
         time_so_far = timeit.default_timer()
         percent_complete = 100.0 * self.number_done / self.count
         speed_per_file = (time_so_far - self.start_time) / self.number_done
-        LOGGER.info(('There are {0:5d} files processed so far ({1:6.2f}%) with {2:5d} remaining. '
-                     'Average speed = {3:8.3f} seconds per file.').format(self.number_done, percent_complete, self.count - self.number_done, speed_per_file))
+        LOGGER.info('There are %5d files processed so far (%6.2f%%) with %5d remaining. Average speed = %8.3f seconds per file.',
+                    self.number_done, percent_complete, self.count - self.number_done, speed_per_file)
 
     def get_check_arguments(self):
         """Return the checks arguments which is all checks, optionally followed by checks to ignore"""

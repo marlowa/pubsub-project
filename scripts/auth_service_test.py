@@ -78,6 +78,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import NoReturn
 
 # ── tunables ──────────────────────────────────────────────────────────────────
 STARTUP_DELAY     = 0.2    # seconds after launch before polling the log
@@ -168,15 +169,24 @@ def _scram_compute(password: str, salt: bytes, iterations: int,
 
 # ── utilities ─────────────────────────────────────────────────────────────────
 
+# What a connection to the service, or an exchange over it, can fail with: the socket's own errors and timeouts, the
+# service closing the connection part way through a reply, a reply whose canary is wrong, and a reply too short to
+# unpack. Anything else is a fault in this script, and is left to stop it with its traceback.
+_CONNECTION_ERRORS = (OSError,)
+_EXCHANGE_ERRORS = (OSError, EOFError, ValueError, struct.error)
+
+
 class TestFailure(Exception):
     """Raised by die() to abort the current scenario with RESULT: FAIL."""
 
 
 def log(message: str) -> None:
+    """Prints @p message with the time of day before it."""
     print(f"[{datetime.now().strftime('%H:%M:%S')}] {message}", flush=True)
 
 
-def die(message: str) -> None:
+def die(message: str) -> NoReturn:
+    """Logs @p message as the scenario's failure and ends the scenario."""
     log(f"FAIL: {message}")
     raise TestFailure(message)
 
@@ -225,18 +235,24 @@ def _encode_authentication_proof(request_id: int, client_proof: bytes) -> bytes:
 
 @dataclass
 class SetCredentialResult:
+    """The service's answer to a request to set a comp id's credential."""
+
     request_id: int
     comp_id: str
     outcome: int
 
 @dataclass
 class RemoveCredentialResult:
+    """The service's answer to a request to remove a comp id's credential."""
+
     request_id: int
     comp_id: str
     outcome: int
 
 @dataclass
 class RestoreCredentialResult:
+    """The service's answer to a request to restore a comp id's credential."""
+
     request_id: int
     comp_id: str
     outcome: int
@@ -244,6 +260,8 @@ class RestoreCredentialResult:
 
 @dataclass
 class AuthenticationChallenge:
+    """The service's challenge to a member logging on: the server's nonce, the salt and the iteration count to derive its key with."""
+
     request_id:   int
     server_nonce: bytes
     salt:         bytes
@@ -251,6 +269,8 @@ class AuthenticationChallenge:
 
 @dataclass
 class AuthenticationResult:
+    """The service's verdict on a member's logon, with the server's signature that proves it holds the member's key."""
+
     request_id:            int
     outcome:               int
     server_signature:      bytes
@@ -513,14 +533,13 @@ def _generate_test_tls_cert(directory: Path) -> tuple[Path, Path]:
 def _write_test_toml(path: Path, listen_port: int,
                      admin_port: int = 0,
                      cert_path: Path = None, key_path: Path = None,
-                     tls_mode: bool = False,
                      connection_inactivity_limit: str = "600s") -> None:
     credentials_path = path.parent / "credentials.toml"
     credentials_path.write_text(
         "".join(_credential_block(c) + "\n" for c in _TEST_COMP_IDS)
     )
 
-    # [admin] is always required by the loader regardless of tls_mode.
+    # [admin] is always required by the loader, whether or not the scenario connects over TLS.
     # For non-TLS scenarios the admin listener is started but never used by the test.
     admin_cert = str(cert_path) if cert_path else ""
     admin_key  = str(key_path)  if key_path  else ""
@@ -701,7 +720,7 @@ def _do_scram_exchange(
 
 # ── scenario runners ───────────────────────────────────────────────────────────
 
-def _run_scenario_1(service_log: Path, port: int, args, admin_port: int = 0) -> bool:
+def _run_scenario_1(service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
     """Single full SCRAM exchange on one connection."""
     request_id   = 1
     comp_id      = "TEST_GATEWAY"
@@ -711,7 +730,7 @@ def _run_scenario_1(service_log: Path, port: int, args, admin_port: int = 0) -> 
     log("=== Connecting client ===")
     try:
         connection = _connect_tcp("127.0.0.1", port)
-    except Exception as exc:
+    except _CONNECTION_ERRORS as exc:
         die(f"connect failed: {exc}")
     log("  connection established")
 
@@ -721,9 +740,7 @@ def _run_scenario_1(service_log: Path, port: int, args, admin_port: int = 0) -> 
             connection, request_id, comp_id, client_nonce,
             args.reply_timeout)
         connection.close()
-    except TestFailure:
-        raise
-    except Exception as exc:
+    except _EXCHANGE_ERRORS as exc:
         die(f"exchange failed: {exc}")
 
     log("=== Verifying outcome ===")
@@ -752,14 +769,14 @@ def _run_scenario_1(service_log: Path, port: int, args, admin_port: int = 0) -> 
     return True
 
 
-def _run_scenario_2(service_log: Path, port: int, args, admin_port: int = 0) -> bool:
+def _run_scenario_2(service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
     """Two sequential exchanges on a single connection."""
     log_pos = service_log.stat().st_size if service_log.is_file() else 0
 
     log("=== Connecting client ===")
     try:
         connection = _connect_tcp("127.0.0.1", port)
-    except Exception as exc:
+    except _CONNECTION_ERRORS as exc:
         die(f"connect failed: {exc}")
     log("  connection established")
 
@@ -774,9 +791,7 @@ def _run_scenario_2(service_log: Path, port: int, args, admin_port: int = 0) -> 
             _, result = _do_scram_exchange(
                 connection, request_id, comp_id, client_nonce,
                 args.reply_timeout)
-        except TestFailure:
-            raise
-        except Exception as exc:
+        except _EXCHANGE_ERRORS as exc:
             die(f"exchange request_id={request_id}: {exc}")
 
         if result.outcome != AUTHENTICATION_OUTCOME_GRANTED:
@@ -799,7 +814,7 @@ def _run_scenario_2(service_log: Path, port: int, args, admin_port: int = 0) -> 
     return True
 
 
-def _run_scenario_3(service_log: Path, port: int, args, admin_port: int = 0) -> bool:
+def _run_scenario_3(service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
     """Three independent connections each with one full exchange."""
     log_pos = service_log.stat().st_size if service_log.is_file() else 0
 
@@ -818,9 +833,7 @@ def _run_scenario_3(service_log: Path, port: int, args, admin_port: int = 0) -> 
                 connection, request_id, comp_id, client_nonce,
                 args.reply_timeout)
             connection.close()
-        except TestFailure:
-            raise
-        except Exception as exc:
+        except _EXCHANGE_ERRORS as exc:
             die(f"client {comp_id}: exchange failed: {exc}")
 
         if result.outcome != AUTHENTICATION_OUTCOME_GRANTED:
@@ -883,7 +896,7 @@ def _run_scenario_4(service_log: Path, port: int, args, admin_port: int = 0) -> 
     return True
 
 
-def _run_scenario_5(service_log: Path, port: int, args, admin_port: int = 0) -> bool:
+def _run_scenario_5(_service_log: Path, port: int, args, admin_port: int = 0) -> bool:
     """Create a brand-new comp_id via TLS admin channel, then authenticate with it."""
     comp_id   = "BRAND_NEW_COMP"
     password  = "brand_new_password_5"
@@ -1009,7 +1022,7 @@ def _run_scenario_6(service_log: Path, port: int, args, admin_port: int = 0) -> 
 _HEARTBEAT_SCENARIO_INACTIVITY_LIMIT_SECONDS = 2
 
 
-def _run_scenario_7(service_log: Path, port: int, args, admin_port: int = 0) -> bool:
+def _run_scenario_7(_service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
     """Heartbeats are answered and keep a connection open; without them the service closes it."""
     limit = _HEARTBEAT_SCENARIO_INACTIVITY_LIMIT_SECONDS
     pdu_conn = _connect_tcp("127.0.0.1", port)
@@ -1052,7 +1065,7 @@ def _run_scenario_7(service_log: Path, port: int, args, admin_port: int = 0) -> 
     return True
 
 
-def _run_scenario_8(service_log: Path, port: int, args, admin_port: int = 0) -> bool:
+def _run_scenario_8(_service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
     """An unknown comp_id is answered UnknownUser at once, and the connection stays usable."""
     request_id = 80
     pdu_conn = _connect_tcp("127.0.0.1", port)
@@ -1125,7 +1138,9 @@ def run_scenario(
     temp_dir: Path,
     args,
 ) -> bool:
-    short_name, description, expected_outcome, runner = _SCENARIO_MAP[number]
+    """Starts the authentication service in its own configuration, runs scenario @p number against it, stops it, and
+    returns whether the scenario passed."""
+    _, description, expected_outcome, runner = _SCENARIO_MAP[number]
     tls_mode = args.tls
 
     listen_port = _find_free_port()
@@ -1137,7 +1152,7 @@ def run_scenario(
     cert_path, key_path = _generate_test_tls_cert(temp_dir)
     inactivity_limit = f"{_HEARTBEAT_SCENARIO_INACTIVITY_LIMIT_SECONDS}s" if number == 7 else "600s"
     _write_test_toml(config_path, listen_port, admin_port, cert_path, key_path,
-                     tls_mode=tls_mode, connection_inactivity_limit=inactivity_limit)
+                     connection_inactivity_limit=inactivity_limit)
     ready_marker = _SERVICE_READY_MARKER_TLS if tls_mode else _SERVICE_READY_MARKER_PDU
 
     log("=" * 60)
@@ -1196,16 +1211,17 @@ def _scenario_type(value: str):
         return "all"
     try:
         return int(value)
-    except ValueError:
+    except ValueError as error:
         raise argparse.ArgumentTypeError(
             f"'{value}' is not a valid scenario number or 'all'"
-        )
+        ) from error
 
 
 _TLS_ADMIN_SCENARIOS = frozenset({4, 5, 6})
 
 
 def main() -> None:
+    """Runs the scenarios asked for, or every one, and exits 1 if any failed or the service could not be found."""
     all_scenario_numbers = [entry[0] for entry in _SCENARIOS]
 
     parser = argparse.ArgumentParser(

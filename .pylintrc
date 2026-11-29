@@ -1,16 +1,17 @@
-# Pylint configuration for this project.
+# Pylint configuration for this project. It changes pylint's defaults in two places, each to a limit the project has
+# chosen, and switches no check off.
 #
-# It exists for one reason: pylint's default maximum line length is 100, this project's is
-# 160, and an unconfigured pylint therefore reports a violation of a rule the project does not
-# have. That misleading signal has caused Python here to be reformatted to 100 columns more
-# than once. See coding-rules-for-ai-chatbots.txt, "maximum line length is 160 characters",
-# which applies to every file in the project and not only to C++.
+# Lines: pylint's default maximum line length is 100, this project's is 160, and an unconfigured pylint therefore
+# reports a violation of a rule the project does not have. See coding-rules-for-ai-chatbots.txt, "maximum line length
+# is 160 characters", which applies to every file in the project and not only to C++. check_standards.py enforces the
+# same 160 for .hpp and .cpp; for Python it checks only the copyright and licence lines, so this is what holds Python
+# to 160.
 #
-# check_standards.py enforces the same 160 for .hpp and .cpp. It does not look at Python at
-# all, so without this file nothing tells the truth about Python line length.
+# Files: pylint's default is to report a module longer than 1,000 lines; this project's limit is 2,000.
 
 [FORMAT]
 max-line-length=160
+max-module-lines=2000
 
 [MASTER]
 # The floor is Python 3.8: release_check.py runs its Rocky 8 stage there, so a script using a

@@ -42,6 +42,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+import tempfile
 
 DEFAULT_TRACEFILE = Path("build-coverage/coverage.info")
 DEFAULT_BASELINE = Path("coverage_baseline.txt")
@@ -218,7 +219,6 @@ def read_baseline_at_ref(reference, path):
     like when v0.2.0 was tagged. That is the comparison a release wants -- movement since
     the last release, not since the last commit.
     """
-    import tempfile
 
     result = subprocess.run(["git", "show", f"{reference}:{path}"],
                             capture_output=True, text=True, check=False)

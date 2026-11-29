@@ -24,6 +24,7 @@ and can be handed directly to deploy.py:
   operator_firm_share.py  an operator's tool to change one firm's share of new orders for the day
   trading_phase.py  an operator's tool to start the trading day and move it from one phase to the next
   trading_day.py  the procedures that start and end a trading day
+  launch.py       the launcher devenv.py --supervised starts each component under, which restarts it if it dies
   operator_requests.py  what the operator's tools and devenv.py share for asking the sequencers
   cpu_layout.py   how deploy.py chooses the cores each component runs on
   target_platform.py  how devenv.py, deploy.py and the operator's tools name the
@@ -164,6 +165,8 @@ def deployment_jar_paths(env: dict) -> set[str]:
 # ── Staging helpers ───────────────────────────────────────────────────────────
 
 def stage_bin(install_dir: Path, stage: Path, binaries: set[str]) -> None:
+    """Copies each of @p binaries from the install directory into the release, stopping if one is missing, and lists what
+    it took and what it left out."""
     stage_bin_dir = stage / "bin"
     stage_bin_dir.mkdir()
     source_bin_dir = install_dir / "bin"
@@ -184,6 +187,8 @@ def stage_bin(install_dir: Path, stage: Path, binaries: set[str]) -> None:
 
 
 def stage_lib(install_dir: Path, stage: Path, jar_paths: set[str]) -> None:
+    """Copies the framework's shared library, the generated Python modules and the Java jars @p jar_paths into the
+    release's lib directory, stopping if the shared library is missing."""
     stage_lib_dir = stage / "lib"
     stage_lib_dir.mkdir()
 
@@ -269,6 +274,7 @@ def stage_java_configs(stage: Path) -> None:
 
 
 def stage_db(stage: Path) -> None:
+    """Copies the database scripts and changelogs into the release, without Python's compiled files."""
     source_db = _PROJECT_ROOT / "db"
     stage_db_dir = stage / "db"
     shutil.copytree(
@@ -280,6 +286,7 @@ def stage_db(stage: Path) -> None:
 
 
 def stage_environments(stage: Path) -> None:
+    """Copies the environment files into the release, when the directory exists."""
     source_env_dir = _PROJECT_ROOT / "environments"
     if not source_env_dir.is_dir():
         print("  environments/  (directory not found — skipping)")
@@ -305,9 +312,11 @@ def stage_environments(stage: Path) -> None:
 
 
 def stage_scripts(stage: Path) -> None:
+    """Copies into the release every script it ships, and each module of this project that one of them imports."""
     # Every script a release ships, and every module of this project that one of them imports: deploy.py imports
-    # cpu_layout and target_platform, and devenv.py and the operator's tools import operator_requests and target_platform.
-    scripts = ["devenv.py", "deploy.py", "operator_halt.py", "operator_firm_share.py", "trading_phase.py", "trading_day.py", "operator_requests.py",
+    # cpu_layout and target_platform; devenv.py and the operator's tools import operator_requests and target_platform; and
+    # launch.py, which devenv.py --supervised starts from its own directory, imports devenv and trading_day.
+    scripts = ["devenv.py", "deploy.py", "launch.py", "operator_halt.py", "operator_firm_share.py", "trading_phase.py", "trading_day.py", "operator_requests.py",
                "cpu_layout.py", "target_platform.py"]
     for script_name in scripts:
         source = _SCRIPT_DIR / script_name
@@ -321,6 +330,7 @@ def stage_scripts(stage: Path) -> None:
 def write_release_json(
     stage: Path, version: str, git_hash: str | None, install_dir: Path,
 ) -> None:
+    """Writes release.json into the release: its version, the commit it was built from, when, and from where."""
     payload = {
         "version":    version,
         "git_hash":   git_hash or "unknown",
@@ -336,6 +346,7 @@ def write_release_json(
 # ── Tarball creation ──────────────────────────────────────────────────────────
 
 def create_tarball(stage: Path, output_dir: Path, artefact_name: str) -> Path:
+    """Packs the staged release into @p output_dir as @p artefact_name.tar.gz, and returns its path."""
     output_dir.mkdir(parents=True, exist_ok=True)
     tarball_path = output_dir / f"{artefact_name}.tar.gz"
     with tarfile.open(tarball_path, "w:gz") as tar:
@@ -346,6 +357,7 @@ def create_tarball(stage: Path, output_dir: Path, artefact_name: str) -> Path:
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 def parse_args() -> argparse.Namespace:
+    """The command line, as parsed."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -383,6 +395,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """Stages the release from the install directory and packs it as a tarball, stopping if anything it must ship is
+    missing."""
     args = parse_args()
 
     install_dir = args.install_dir.resolve()

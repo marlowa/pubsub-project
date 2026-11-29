@@ -84,6 +84,7 @@ def _tomllib():
 
 
 def load_env(path: Path) -> dict:
+    """The environment file at @p path, parsed."""
     with open(path, "rb") as file_handle:
         return _tomllib().load(file_handle)
 
@@ -788,6 +789,8 @@ def run_create_db(
     sudo_postgres: bool,
     liquibase_contexts: str,
 ) -> None:
+    """Runs db/create_db.py for the environment's database, dropping it first if asked, and then liquibase with the
+    contexts given; stops the deployment if either fails."""
     db      = env["db"]
     script  = _PROJECT_ROOT / "db" / "create_db.py"
     command = [
@@ -860,6 +863,8 @@ def check_admin_service_db_url(env: dict) -> None:
 
 
 def run_export_credentials(env: dict, install_dir: Path) -> None:
+    """Runs db/export_credentials.py to write the authentication service's credentials and the sequencers' file of firms'
+    shares into the install directory; stops the deployment if it fails."""
     db         = env["db"]
     script     = _PROJECT_ROOT / "db" / "export_credentials.py"
     creds_file = install_dir / "etc" / "authentication_service" / "credentials.toml"
@@ -882,6 +887,7 @@ def run_export_credentials(env: dict, install_dir: Path) -> None:
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 def parse_args() -> argparse.Namespace:
+    """The command line, as parsed."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1025,6 +1031,8 @@ def refuse_a_placeholder_environment(env: dict, env_path: Path, allowed: bool) -
 
 
 def main() -> None:
+    """Reads the arguments and the environment file, then deploys: unpacks the release if one is given, expands each
+    configuration's placeholders, makes the certificates, and sets up the database unless told not to."""
     args = parse_args()
 
     env_path = (

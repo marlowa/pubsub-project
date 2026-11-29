@@ -65,10 +65,12 @@ class Entry:
 
     @property
     def kind(self) -> str:
+        """'task' when the entry has a Kind row, which only a task has, otherwise 'defect'."""
         return 'task' if 'Kind' in self.rows else 'defect'
 
     @property
     def severity(self) -> str:
+        """The entry's severity, as its Severity row gives it, or empty when it has none."""
         return self.rows.get('Severity', '')
 
 
@@ -124,6 +126,9 @@ def parse(lines: list[str]) -> tuple[list[Entry], list[tuple[str, str, str, str]
 
 
 def check_entries(entries: list[Entry], counts: dict[str, str]) -> list[str]:
+    """Each fault in the entries themselves: an id used twice; a required row missing; a severity other than high,
+    medium or low; a Kind row that does not begin with 'task'; an anchor that does not match the id; a closed entry
+    with no Fixed or Dismissed row, or an open one with such a row; and a counts table with no valid Next id row."""
     faults: list[str] = []
     seen: dict[str, int] = {}
 
@@ -165,6 +170,8 @@ def check_entries(entries: list[Entry], counts: dict[str, str]) -> list[str]:
 
 
 def check_index(entries: list[Entry], index: list[tuple[str, str, str, str]], counts: dict[str, str]) -> list[str]:
+    """Each fault in the summary index of open entries: an open entry it leaves out, a row for an entry that is not open,
+    and a severity, kind or title that differs from the entry's own."""
     faults: list[str] = []
     open_entries = {e.bug_id: e for e in entries if e.section == 'Open'}
     listed = {row[0]: row for row in index}
@@ -236,6 +243,8 @@ def check_citations(entries: list[Entry]) -> list[str]:
 
 
 def main() -> int:
+    """Checks the bug list's entries, its index and its counts, and every citation of a bug in the repository unless
+    asked not to; returns 0 when there is no fault, otherwise 1, listing each."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--skip-citations', action='store_true',
                         help='check the bug list only, without searching the repository for citations')

@@ -36,23 +36,25 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac as _hmac
+import json
 import os
 import re
 import secrets
 import signal
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-# A sibling script rather than a package, so it is imported by path as the others here are.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import measurement_machine  # noqa: E402  -- needs the path set above
-import operator_requests  # noqa: E402  -- starts the trading day once the venue is up
-import devenv  # noqa: E402  -- clears what earlier runs left
-import venue_events  # noqa: E402  -- learns from test events which instances lead
+import deployment_freshness
+import devenv
+import measurement_machine
+import operator_requests
+import venue_events
 
 # ── fix8 authentication ───────────────────────────────────────────────────────
 # fix8's f8test never sends tag 554 (Password), so it authenticates with an
@@ -686,7 +688,8 @@ def generate_reports(app_names: list[str], perf_dir: Path) -> None:
                     else:
                         log(f"  WARNING: SVG→JPG conversion failed for {name} "
                             f"(is ImageMagick installed?)")
-                except Exception as exc:  # pylint: disable=broad-except
+                except (OSError, subprocess.CalledProcessError) as exc:
+                    # A tool that is not installed, or one that failed: the flamegraph is extra, so the run goes on.
                     log(f"  WARNING: flamegraph failed for {name}: {exc}")
 
     log(f"Combined text report : {report_path}")
@@ -809,7 +812,6 @@ def start_resource_monitor(named_procs: list, output_dir: Path):
     start-up, so a matching engine that died 55 minutes in went unnoticed and the run
     reported a misleading reason for failing.
     """
-    import threading
 
     path = output_dir / "resource_usage.csv"
     handle = open(path, "w", encoding="utf-8", buffering=1)  # line buffered
@@ -860,11 +862,13 @@ def start_resource_monitor(named_procs: list, output_dir: Path):
 
 def _load_toml(path: Path) -> dict:
     """Parse a TOML file, with the same interpreter fallback cpu_audit.py uses."""
+    # Deferred, and in this order: tomllib is in the standard library from Python 3.11 only, and the tomli package
+    # stands in for it on an older Python, which the Rocky 8 build host runs.
     try:
-        import tomllib
+        import tomllib  # pylint: disable=import-outside-toplevel
     except ModuleNotFoundError:
         try:
-            import tomli as tomllib  # type: ignore[no-redef]
+            import tomli as tomllib  # type: ignore[no-redef]  # pylint: disable=import-outside-toplevel
         except ModuleNotFoundError:
             die("Python 3.11+ or the 'tomli' package is required to read a profile")
     with open(path, "rb") as handle:  # binary: tomllib requires it
@@ -1116,7 +1120,6 @@ def write_manifest(output_dir: Path, manifest: list[dict]) -> None:
     without the wall-clock boundaries, a feature on the chart cannot be attributed to the
     phase that caused it.
     """
-    import json
 
     (output_dir / "trading_day_manifest.json").write_text(
         json.dumps({"phases": manifest}, indent=2) + "\n")
@@ -1184,9 +1187,6 @@ def read_counters(port: int, metrics: list, timeout: float = 2.0):
     are different findings, and a caller waiting for a count to rise must not mistake the first for the second. A
     counter the component does not publish reads as zero. Each is summed across its label sets.
     """
-    import urllib.error
-    import urllib.request
-
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=timeout) as response:
             body = response.read().decode("utf-8", errors="replace")
@@ -1283,7 +1283,7 @@ def run_fix8_session(me_metrics_port: int, gateway_metrics_port: int, burst: int
             client_log = client_log_dir / f"f8test_client_{i + 1}.log"
             # Handle deliberately left open: the child needs it for its whole lifetime, and
             # the children outlive this loop. Closed in the finally block below.
-            stdout_target = client_log.open("w")  # pylint: disable=consider-using-with
+            stdout_target = client_log.open("w")
             log_handles.append(stdout_target)
             destination = client_log.name
         else:
@@ -1291,7 +1291,7 @@ def run_fix8_session(me_metrics_port: int, gateway_metrics_port: int, burst: int
             destination = "discarded (--client-logs to capture)"
         # One config per client, each naming that client's own comp id: concurrent
         # clients are separate sessions, not one session opened many times.
-        proc = subprocess.Popen(  # pylint: disable=consider-using-with
+        proc = subprocess.Popen(
             [str(FIX8_BIN), "-c", fix8_configs[i], "-N", "GW1"],
             cwd=str(FIX8_DIR),
             stdin=subprocess.PIPE,
@@ -1484,8 +1484,6 @@ def main() -> None:
     # A performance figure measured against a venue built before the current edits is a figure
     # about the older code, and the report would not say so. This is the run where that matters
     # most: a number gets quoted long after the run that produced it. See BUG-0015.
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import deployment_freshness  # noqa: PLC0415  -- deferred: needs the path set above
     stale = deployment_freshness.staleness_warnings(prefix)
     if stale:
         log("WARNING: the deployed venue predates changes in this tree, so this run measures the older code")
@@ -1563,7 +1561,7 @@ def main() -> None:
         ("arbiter_secondary",      "arbiter",                etc_dir / "arbiter"               / "arbiter_secondary.toml",        None),
         ("matching_engine_primary", "matching_engine",       etc_dir / "matching_engine"       / "matching_engine_primary.toml",  None),
         ("matching_engine_secondary", "matching_engine",    etc_dir / "matching_engine"       / "matching_engine_secondary.toml",None),
-        ("sequencer_primary",      "sequencer",              etc_dir / "sequencer"             / "sequencer_primary.toml",                etc_dir / "sequencer"),
+        ("sequencer_primary",      "sequencer",              etc_dir / "sequencer"             / "sequencer_primary.toml",        etc_dir / "sequencer"),
         ("sequencer_secondary",    "sequencer",              etc_dir / "sequencer"             / "sequencer_secondary.toml",      etc_dir / "sequencer"),
         ("fix_order_gateway_a", "fix_order_gateway",
          etc_dir / "fix_order_gateway" / "fix_order_gateway_a.toml", etc_dir / "fix_order_gateway"),

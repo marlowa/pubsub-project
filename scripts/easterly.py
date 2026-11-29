@@ -35,7 +35,8 @@ from enum import Enum, auto
 # Token kinds
 # ---------------------------------------------------------------------------
 
-class TK(Enum):
+class TokenKind(Enum):
+    """The kinds of C++ token the lexer tells apart."""
     WORD          = auto()   # identifier or keyword
     STAR          = auto()   # *
     AMP           = auto()   # &
@@ -63,17 +64,28 @@ class TK(Enum):
 
 @dataclass
 class Token:
-    kind: TK
+    """One token of the source: its kind, its text exactly as written, and the line and column it starts at."""
+    kind: TokenKind
     text: str
     line: int
     col: int
 
-    def is_const(self):    return self.kind == TK.WORD and self.text == "const"
-    def is_volatile(self): return self.kind == TK.WORD and self.text == "volatile"
-    def is_cv(self):       return self.is_const() or self.is_volatile()
+    def is_const(self):
+        """Whether the token is the keyword const."""
+        return self.kind == TokenKind.WORD and self.text == "const"
+
+    def is_volatile(self):
+        """Whether the token is the keyword volatile."""
+        return self.kind == TokenKind.WORD and self.text == "volatile"
+
+    def is_cv(self):
+        """Whether the token is const or volatile, the two qualifiers this tool moves."""
+        return self.is_const() or self.is_volatile()
+
     def is_trivial(self):
-        return self.kind in (TK.WHITESPACE, TK.NEWLINE,
-                             TK.LINE_COMMENT, TK.BLOCK_COMMENT)
+        """Whether the token is white space, a line break or a comment, which this tool steps over."""
+        return self.kind in (TokenKind.WHITESPACE, TokenKind.NEWLINE,
+                             TokenKind.LINE_COMMENT, TokenKind.BLOCK_COMMENT)
 
 
 # ---------------------------------------------------------------------------
@@ -81,6 +93,7 @@ class Token:
 # ---------------------------------------------------------------------------
 
 def lex(src: str) -> list:
+    """The tokens of the C++ source @p src, comments, white space and literals included, ending with an EOF token."""
     tokens = []
     i = 0
     n = len(src)
@@ -102,14 +115,14 @@ def lex(src: str) -> list:
         if c == '\r':
             nxt = src[i+1] if i+1 < n else ''
             text = '\r\n' if nxt == '\n' else '\r'
-            emit(TK.NEWLINE, text, ln, cl)
+            emit(TokenKind.NEWLINE, text, ln, cl)
             i += len(text)
             line += 1
             line_start = i
             continue
 
         if c == '\n':
-            emit(TK.NEWLINE, '\n', ln, cl)
+            emit(TokenKind.NEWLINE, '\n', ln, cl)
             i += 1
             line += 1
             line_start = i
@@ -120,7 +133,7 @@ def lex(src: str) -> list:
             j = i + 1
             while j < n and src[j] in (' ', '\t', '\f', '\v'):
                 j += 1
-            emit(TK.WHITESPACE, src[i:j], ln, cl)
+            emit(TokenKind.WHITESPACE, src[i:j], ln, cl)
             i = j
             continue
 
@@ -129,7 +142,7 @@ def lex(src: str) -> list:
             j = i + 2
             while j < n and src[j] not in ('\n', '\r'):
                 j += 1
-            emit(TK.LINE_COMMENT, src[i:j], ln, cl)
+            emit(TokenKind.LINE_COMMENT, src[i:j], ln, cl)
             i = j
             continue
 
@@ -138,7 +151,8 @@ def lex(src: str) -> list:
             j = i + 2
             while j < n and not (src[j] == '*' and j+1 < n and src[j+1] == '/'):
                 if src[j] == '\n':
-                    line += 1; line_start = j + 1
+                    line += 1
+                    line_start = j + 1
                 elif src[j] == '\r':
                     line += 1
                     if j+1 < n and src[j+1] == '\n':
@@ -146,7 +160,7 @@ def lex(src: str) -> list:
                     line_start = j + 1
                 j += 1
             j += 2  # consume */
-            emit(TK.BLOCK_COMMENT, src[i:j], ln, cl)
+            emit(TokenKind.BLOCK_COMMENT, src[i:j], ln, cl)
             i = j
             continue
 
@@ -172,7 +186,7 @@ def lex(src: str) -> list:
             for ch in raw:
                 if ch == '\n':
                     line += 1
-            emit(TK.STRING, raw, ln, cl)
+            emit(TokenKind.STRING, raw, ln, cl)
             i = end
             continue
 
@@ -180,10 +194,11 @@ def lex(src: str) -> list:
         if (c in ('u', 'U', 'L') and i+1 < n and src[i+1] == '"'):
             j = i + 2
             while j < n and src[j] != '"':
-                if src[j] == '\\': j += 1
+                if src[j] == '\\':
+                    j += 1
                 j += 1
             j += 1
-            emit(TK.STRING, src[i:j], ln, cl)
+            emit(TokenKind.STRING, src[i:j], ln, cl)
             i = j
             continue
 
@@ -191,23 +206,26 @@ def lex(src: str) -> list:
         if c == '"':
             j = i + 1
             while j < n and src[j] != '"':
-                if src[j] == '\\': j += 1
+                if src[j] == '\\':
+                    j += 1
                 j += 1
             j += 1
-            emit(TK.STRING, src[i:j], ln, cl)
+            emit(TokenKind.STRING, src[i:j], ln, cl)
             i = j
             continue
 
         # Char literal (with optional L/u/U prefix)
         if c == '\'' or (c in ('L', 'u', 'U') and i+1 < n and src[i+1] == '\''):
             j = i
-            if src[j] != '\'': j += 1
+            if src[j] != '\'':
+                j += 1
             j += 1  # opening '
             while j < n and src[j] != '\'':
-                if src[j] == '\\': j += 1
+                if src[j] == '\\':
+                    j += 1
                 j += 1
             j += 1
-            emit(TK.CHARLIT, src[i:j], ln, cl)
+            emit(TokenKind.CHARLIT, src[i:j], ln, cl)
             i = j
             continue
 
@@ -216,7 +234,7 @@ def lex(src: str) -> list:
             j = i + 1
             while j < n and (src[j] == '_' or src[j].isalnum()):
                 j += 1
-            emit(TK.WORD, src[i:j], ln, cl)
+            emit(TokenKind.WORD, src[i:j], ln, cl)
             i = j
             continue
 
@@ -225,29 +243,29 @@ def lex(src: str) -> list:
             j = i + 1
             while j < n and (src[j].isalnum() or src[j] in ".xXbBoO_'eEpP+-"):
                 j += 1
-            emit(TK.OTHER, src[i:j], ln, cl)
+            emit(TokenKind.OTHER, src[i:j], ln, cl)
             i = j
             continue
 
         # &&
         if c == '&' and i+1 < n and src[i+1] == '&':
-            emit(TK.AMPAMP, '&&', ln, cl)
+            emit(TokenKind.AMPAMP, '&&', ln, cl)
             i += 2
             continue
 
         # Single-char tokens
         kind_map = {
-            '*': TK.STAR,     '&': TK.AMP,
-            '[': TK.LBRACKET, ']': TK.RBRACKET,
-            '(': TK.LPAREN,   ')': TK.RPAREN,
-            '{': TK.LBRACE,   '}': TK.RBRACE,
-            '<': TK.LANGLE,   '>': TK.RANGLE,
-            ';': TK.SEMICOLON, ',': TK.COMMA, '=': TK.EQUALS,
+            '*': TokenKind.STAR,     '&': TokenKind.AMP,
+            '[': TokenKind.LBRACKET, ']': TokenKind.RBRACKET,
+            '(': TokenKind.LPAREN,   ')': TokenKind.RPAREN,
+            '{': TokenKind.LBRACE,   '}': TokenKind.RBRACE,
+            '<': TokenKind.LANGLE,   '>': TokenKind.RANGLE,
+            ';': TokenKind.SEMICOLON, ',': TokenKind.COMMA, '=': TokenKind.EQUALS,
         }
-        emit(kind_map.get(c, TK.OTHER), c, ln, cl)
+        emit(kind_map.get(c, TokenKind.OTHER), c, ln, cl)
         i += 1
 
-    emit(TK.EOF, '', line, col())
+    emit(TokenKind.EOF, '', line, col())
     return tokens
 
 
@@ -256,6 +274,7 @@ def lex(src: str) -> list:
 # ---------------------------------------------------------------------------
 
 def prev_nontrivial(tokens: list, pos: int):
+    """The position of the last token before @p pos that is not white space or a comment, or None when there is none."""
     i = pos - 1
     while i >= 0:
         if not tokens[i].is_trivial():
@@ -265,6 +284,7 @@ def prev_nontrivial(tokens: list, pos: int):
 
 
 def next_nontrivial(tokens: list, pos: int):
+    """The position of the first token after @p pos that is not white space or a comment, or None when there is none."""
     i = pos + 1
     while i < len(tokens):
         if not tokens[i].is_trivial():
@@ -275,11 +295,11 @@ def next_nontrivial(tokens: list, pos: int):
 
 def _is_type_token(t: Token, tokens: list, idx: int) -> bool:
     """Could this token be the rightmost token of a type expression?"""
-    if t.kind == TK.WORD:
+    if t.kind == TokenKind.WORD:
         return True
-    if t.kind == TK.RANGLE:
+    if t.kind == TokenKind.RANGLE:
         return True
-    if t.kind == TK.RBRACKET:
+    if t.kind == TokenKind.RBRACKET:
         # A ']' that closes a C++ attribute '[[...]]' must not be treated as
         # a type token — it is followed by 'const' that qualifies the
         # declaration, not a type. Detect this by checking if the previous
@@ -287,14 +307,14 @@ def _is_type_token(t: Token, tokens: list, idx: int) -> bool:
         prev = idx - 1
         while prev >= 0 and tokens[prev].is_trivial():
             prev -= 1
-        if prev >= 0 and tokens[prev].kind == TK.RBRACKET:
+        if prev >= 0 and tokens[prev].kind == TokenKind.RBRACKET:
             return False  # closing ']]' of an attribute
         return True
     return False
 
 
 def _is_ptr_or_ref(t: Token) -> bool:
-    return t.kind in (TK.STAR, TK.AMP, TK.AMPAMP)
+    return t.kind in (TokenKind.STAR, TokenKind.AMP, TokenKind.AMPAMP)
 
 
 def _find_type_start(tokens: list, rightmost_idx: int) -> int:
@@ -314,44 +334,42 @@ def _find_type_start(tokens: list, rightmost_idx: int) -> int:
 
         # Never walk past a newline — a type and its const qualifier must be
         # on the same line. This also prevents crossing preprocessor directives.
-        if t.kind == TK.NEWLINE:
+        if t.kind == TokenKind.NEWLINE:
             break
 
         if t.is_trivial():
             i -= 1
             continue
 
-        if t.kind == TK.RANGLE:
+        if t.kind == TokenKind.RANGLE:
             angle_depth += 1
             i -= 1
             continue
 
-        if t.kind == TK.LANGLE:
+        if t.kind == TokenKind.LANGLE:
             if angle_depth > 0:
                 angle_depth -= 1
                 i -= 1
                 continue
-            else:
-                break  # bare < — not a template bracket
+            break  # bare < — not a template bracket
 
         if angle_depth > 0:
             i -= 1  # inside template args — consume anything
             continue
 
-        if t.kind == TK.WORD:
+        if t.kind == TokenKind.WORD:
             i -= 1
             continue
 
         # :: (two consecutive OTHER ':' tokens)
-        if t.kind == TK.OTHER and t.text == ':':
+        if t.kind == TokenKind.OTHER and t.text == ':':
             prev = i - 1
             while prev >= 0 and tokens[prev].is_trivial():
                 prev -= 1
-            if prev >= 0 and tokens[prev].kind == TK.OTHER and tokens[prev].text == ':':
+            if prev >= 0 and tokens[prev].kind == TokenKind.OTHER and tokens[prev].text == ':':
                 i = prev - 1
                 continue
-            else:
-                break
+            break
 
         break  # anything else stops the walk
 
@@ -376,6 +394,8 @@ def _find_type_start(tokens: list, rightmost_idx: int) -> int:
 # Mutations are collected first, then applied right-to-left to keep indices stable.
 
 def transform(tokens: list) -> list:
+    """The tokens with each const or volatile that follows the type it qualifies moved in front of it; one that qualifies
+    a pointer, after its asterisk, is left where it is."""
     moves = []  # list of (cv_index, type_start_index)
 
     for idx, tok in enumerate(tokens):
@@ -407,7 +427,7 @@ def transform(tokens: list) -> list:
         # Guard: if the type expression starts with an asm keyword, this
         # `volatile` is an asm-statement modifier, not a type qualifier.
         # Moving it would produce a syntax error.
-        if tokens[type_start].kind == TK.WORD and \
+        if tokens[type_start].kind == TokenKind.WORD and \
                 tokens[type_start].text in ("asm", "__asm__", "__asm"):
             continue
 
@@ -436,7 +456,7 @@ def transform(tokens: list) -> list:
         remove = {cv_idx}
         # Walk left from cv_idx to find the whitespace between type and const
         left = cv_idx - 1
-        if left >= 0 and result[left].kind == TK.WHITESPACE:
+        if left >= 0 and result[left].kind == TokenKind.WHITESPACE:
             # Only remove it if the token before the whitespace is a non-trivial
             # type token (not a newline, not another whitespace run)
             before_ws = left - 1
@@ -452,8 +472,8 @@ def transform(tokens: list) -> list:
         # --- Insert "cv " before the type start ---
         # Always insert [const, space]. Any resulting runs of whitespace are
         # squeezed to a single space by normalise_whitespace() afterwards.
-        new_cv = Token(TK.WORD, cv_text, cv_ln, cv_cl)
-        new_sp = Token(TK.WHITESPACE, ' ', cv_ln, cv_cl)
+        new_cv = Token(TokenKind.WORD, cv_text, cv_ln, cv_cl)
+        new_sp = Token(TokenKind.WHITESPACE, ' ', cv_ln, cv_cl)
         result = result[:type_start] + [new_cv, new_sp] + result[type_start:]
 
     return result
@@ -464,9 +484,10 @@ def transform(tokens: list) -> list:
 # ---------------------------------------------------------------------------
 
 def render(tokens: list) -> str:
+    """The source the tokens spell, up to the EOF token."""
     parts = []
     for t in tokens:
-        if t.kind == TK.EOF:
+        if t.kind == TokenKind.EOF:
             break
         parts.append(t.text)
     return ''.join(parts)
@@ -482,14 +503,14 @@ def normalise_whitespace(tokens: list) -> list:
     i = 0
     while i < len(tokens):
         t = tokens[i]
-        if t.kind == TK.WHITESPACE:
+        if t.kind == TokenKind.WHITESPACE:
             # Collect the whole run
             j = i
-            while j < len(tokens) and tokens[j].kind == TK.WHITESPACE:
+            while j < len(tokens) and tokens[j].kind == TokenKind.WHITESPACE:
                 j += 1
             # If this run is longer than one token, squeeze it
             if j - i > 1:
-                result.append(Token(TK.WHITESPACE, ' ', t.line, t.col))
+                result.append(Token(TokenKind.WHITESPACE, ' ', t.line, t.col))
             else:
                 result.append(t)
             i = j
@@ -500,6 +521,7 @@ def normalise_whitespace(tokens: list) -> list:
 
 
 def process_source(src: str) -> str:
+    """The C++ source @p src with east const turned into west const."""
     return render(normalise_whitespace(transform(lex(src))))
 
 
@@ -508,6 +530,7 @@ def process_source(src: str) -> str:
 # ---------------------------------------------------------------------------
 
 def run_tests():
+    """Runs the tool's own cases, each an input and the output it must give, and returns whether every one passed."""
     cases = [
         # (input, expected_output)
 
@@ -599,6 +622,8 @@ def run_tests():
 # ---------------------------------------------------------------------------
 
 def main():
+    """Converts the source the arguments name, printing it, writing it, changing it in place or showing the difference;
+    or, with --test, runs the self-test and exits 0 when every case passed, otherwise 1."""
     parser = argparse.ArgumentParser(
         prog="easterly",
         description=(

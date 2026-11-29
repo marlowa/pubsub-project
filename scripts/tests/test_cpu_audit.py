@@ -18,14 +18,11 @@ import os
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 import pytest
 
-SCRIPTS_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SCRIPTS_DIR))
 
-import cpu_audit  # noqa: E402  -- needs the path set above
+import cpu_audit
 
 
 # Each child waits to be told to start.  Starting an interpreter costs a few milliseconds of
@@ -71,6 +68,7 @@ def placement_of(process: subprocess.Popen, seconds: float = 0.6) -> cpu_audit.P
 # -- where a thread really ran ----------------------------------------------
 
 def test_a_busy_thread_is_seen_on_the_processor_it_is_pinned_to():
+    """A thread kept busy on one processor is reported as running on that processor."""
     processor = quiet_processor()
     process = child(BURN.format(2.0), processor)
     try:
@@ -131,6 +129,7 @@ def test_a_zero_length_window_still_compares_two_readings():
     ("isolcpus=nohz,domain", []),
 ])
 def test_isolated_cores_are_read_from_the_boot_line(cmdline, expected):
+    """The processors the kernel's boot line isolates are read from its isolcpus setting, in each form it can take."""
     assert cpu_audit.parse_isolated_cores(cmdline) == expected
 
 
@@ -144,4 +143,5 @@ def test_isolated_cores_are_read_from_the_boot_line(cmdline, expected):
     (False, "irq/not-really", "userspace"),
 ])
 def test_threads_are_classified_by_what_can_be_done_about_them(kernel, name, expected):
+    """Each thread is put in the class that says what can be done about it, by whether it is the kernel's and by its name."""
     assert cpu_audit.classify(kernel, name) == expected

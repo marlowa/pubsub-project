@@ -7032,14 +7032,14 @@ class ClientReports:
 
 
 # What each running FIX8 test client has received, by its process id, for the clients send_burst starts.
-_CLIENT_REPORTS: dict[int, ClientReports] = {}
+CLIENT_REPORTS: dict[int, ClientReports] = {}
 # How many clients send_burst has started without being told where to put their output, to name each one's file.
 _CLIENT_SESSIONS_STARTED = 0
 
 
 def client_reports(f8proc: subprocess.Popen) -> ClientReports:
     """The reports the FIX8 test client f8proc has received."""
-    return _CLIENT_REPORTS[f8proc.pid]
+    return CLIENT_REPORTS[f8proc.pid]
 
 
 # How many orders one command to the FIX8 test client sends: "T" sends a burst of a thousand, "n" a single order.
@@ -9197,7 +9197,7 @@ def send_burst(count: int, gw_log: Path, config: str = FIX8_CFG,
         stderr=subprocess.STDOUT,
     )
     stdout_target.close()  # the client holds its own copy
-    _CLIENT_REPORTS[proc.pid] = ClientReports(client_output)
+    CLIENT_REPORTS[proc.pid] = ClientReports(client_output)
     log(f"  f8test PID {proc.pid}: waiting up to {FIX8_LOGON_WAIT:.0f}s for FIX logon, output in {client_output.name} ...")
     outcome = wait_for_fix_logon(gw_log.stem, logon_from, FIX8_LOGON_WAIT)
     if outcome == "auth_failed":

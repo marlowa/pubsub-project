@@ -165,15 +165,17 @@ def _fix_msg_type(raw: bytes) -> str:
 # ── utilities ─────────────────────────────────────────────────────────────────
 
 class TestFailure(Exception):
-    pass
+    """Raised by die() to end the test with a failure it has already logged."""
 
 
 def log(msg: str) -> None:
+    """Prints @p msg with the time of day before it."""
     ts = datetime.datetime.now().strftime("%H:%M:%S")
     print(f"[{ts}] {msg}", flush=True)
 
 
 def die(msg: str) -> None:
+    """Logs @p msg as the test's failure and ends the test."""
     log(f"FAIL: {msg}")
     raise TestFailure(msg)
 
@@ -418,6 +420,8 @@ def _read_capture_records(path: Path) -> list:
 # ── test runner ───────────────────────────────────────────────────────────────
 
 def run_test(prefix: Path) -> bool:
+    """Starts the authentication service and a FIX gateway from @p prefix, sends FIX traffic, and returns whether the
+    gateway's capture file holds it as sent and received."""
     bin_dir = prefix / "bin"
     auth_binary = bin_dir / "authentication_service"
     gw_binary   = bin_dir / "fix_order_gateway"
@@ -612,6 +616,7 @@ def run_test(prefix: Path) -> bool:
 # ── main ──────────────────────────────────────────────────────────────────────
 
 def main() -> None:
+    """Runs the test against the install prefix given, and exits 1 if it failed."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,

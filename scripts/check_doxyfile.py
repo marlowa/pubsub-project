@@ -41,6 +41,8 @@ _SETTING_RE = re.compile(r'^([A-Z_0-9]+) *=(.*)$')
 
 
 def settings(path: Path) -> dict[str, str]:
+    """Each setting the Doxyfile at @p path gives, by its tag, with comments skipped and the value's surrounding spaces and
+    line continuation removed."""
     found = {}
     for line in path.read_text(encoding='utf-8').split('\n'):
         if line.startswith('#'):
@@ -92,6 +94,8 @@ def check_against_container() -> list[str]:
 
 
 def main() -> int:
+    """Checks the Doxyfile's tags against the vocabulary of Doxygen 1.8.14, or with --regenerate rebuilds that vocabulary;
+    returns 0 when every tag is known, otherwise 1."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--regenerate', action='store_true',
                         help='rebuild the tag vocabulary from the RHEL8 container and exit')

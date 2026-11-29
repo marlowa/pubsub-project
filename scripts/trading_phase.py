@@ -80,6 +80,9 @@ def trading_day_argument(text: str) -> int:
 
 
 def main() -> int:
+    """Asks the sequencers to enter the phase named, to start the day, or to replace the day's schedule, and prints the
+    answer. Returns 0 when the leading sequencer did it; 1 when it declined, or the schedule file could not be read; and
+    2 when no sequencer that leads answered within the time allowed."""
     install_default = _default_install_dir()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=(*_PHASES, "start-day", "schedule"),

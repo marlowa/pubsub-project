@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+"""Watches the memory of one process, or of whichever process holds the most, and of the whole machine, drawing it
+live and logging every sample to a file; a sample that cannot be taken is reported, not passed over."""
 
 import argparse
 import os
@@ -90,7 +92,13 @@ _HEADER = (
     f"  {'SwapUsed_MB':>{_COL_W[9]}}"
 )
 
-log_file = open(args.output, "w", buffering=1, encoding="utf-8")   # line-buffered so data survives a crash
+def open_the_log(path):
+    """The log of every sample, line-buffered so that what was written survives a crash. It is written to for the
+    whole life of the program, and closed when the chart window is closed."""
+    return open(path, "w", buffering=1, encoding="utf-8")
+
+
+log_file = open_the_log(args.output)
 log_file.write(f"# memory_monitor log started {datetime.datetime.now().isoformat(timespec='seconds')}\n")
 log_file.write(f"# {_HEADER}\n")
 log_file.flush()
@@ -178,6 +186,8 @@ SECONDS_SHOWN_BELOW = 30 * 60
 
 
 def format_clock_tick(elapsed_seconds, _position):
+    """The time of day at a point on the time axis, to the second while less than SECONDS_SHOWN_BELOW is shown, otherwise
+    to the minute."""
     low, high = ax.get_xlim()
     tick_format = "%H:%M:%S" if (high - low) < SECONDS_SHOWN_BELOW else "%H:%M"
     return datetime.datetime.fromtimestamp(start_time + elapsed_seconds).strftime(tick_format)
@@ -210,7 +220,7 @@ def get_target_process():
     try:
         if args.pid is not None:
             return psutil.Process(args.pid)
-        candidates = [p for p in psutil.process_iter(['name', 'cmdline', 'memory_info'])]
+        candidates = list(psutil.process_iter(['name', 'cmdline', 'memory_info']))
         if args.process:
             wanted = args.process.lower()
             candidates = [p for p in candidates if wanted in names_of(p)]
@@ -278,6 +288,7 @@ def draw_target_changes():
 
 
 def log_row(elapsed, proc_label, pid, rss_mb, vsize_mb, vm, swap):
+    """Writes one sample, of the process and of the machine, as a row of the log, in fixed columns."""
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     row = (
         f"{elapsed:>{_COL_W[0]}.2f}"
@@ -319,7 +330,8 @@ def note_sample_failure(elapsed, failure):
 # ---------------------------------------------------------------------------
 # Animation callback
 # ---------------------------------------------------------------------------
-def update(frame):
+def update(_frame):
+    """Takes and logs one sample and redraws the chart with it, unless drawing is paused; matplotlib calls it for each frame."""
     target = get_target_process()
     elapsed = time.time() - start_time
 
@@ -386,7 +398,9 @@ def update(frame):
             for panel in (ax, ax_sys):
                 panel.relim()
                 panel.autoscale_view()
-        except Exception as failure:
+        except (psutil.Error, OSError) as failure:
+            # The process exited, became a zombie or cannot be read: a sample that could not be taken, reported and not
+            # passed over. A fault in drawing the chart is not one, and is left to show itself.
             note_sample_failure(elapsed, failure)
     else:
         log_row(elapsed, "(none)", 0, 0.0, 0.0, vm, swap)

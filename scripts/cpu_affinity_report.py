@@ -146,7 +146,7 @@ def format_cpu_list(processors: list[int] | set[int] | tuple[int, ...]) -> str:
     return ",".join(pieces)
 
 
-def _format_thread_rows(
+def format_thread_rows(
     threads: list[AffinityThread],
 ) -> tuple[str, list[tuple[str, int, int]]]:
     """Build thread text and contiguous colour ranges for one CPU card."""
@@ -255,7 +255,7 @@ def format_system_summary(snapshot: SystemSnapshot) -> str:
         if all_online:
             lines.append(all_online)
         lines.append("Threads with restricted CPU sets:")
-        thread_text, _ = _format_thread_rows(card.threads)
+        thread_text, _ = format_thread_rows(card.threads)
         if thread_text:
             lines.extend(f"  {line}" for line in thread_text.rstrip().splitlines())
         else:
@@ -265,7 +265,7 @@ def format_system_summary(snapshot: SystemSnapshot) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _write_summary_when_ready(path: Path, snapshot: SystemSnapshot) -> bool:
+def write_summary_when_ready(path: Path, snapshot: SystemSnapshot) -> bool:
     """Write a summary only after every online CPU has a usage measurement."""
     if (
         not snapshot.affinity_scan_complete
@@ -409,7 +409,7 @@ def _read_first_line(path: Path) -> str:
     return "".join(character if character.isprintable() else "?" for character in value)
 
 
-def _parse_thread_status(status: str) -> tuple[str, list[int]] | None:
+def parse_thread_status(status: str) -> tuple[str, list[int]] | None:
     """Read a thread name and allowed CPUs from one procfs status record."""
     thread_name = "?"
     allowed_processors = None
@@ -430,7 +430,7 @@ def _read_thread_details(pid: int, thread_id: int) -> tuple[str, list[int]] | No
     """Read a thread's name and allowed CPUs from one procfs file."""
     path = _PROC / str(pid) / "task" / str(thread_id) / "status"
     try:
-        return _parse_thread_status(path.read_text(encoding="utf-8", errors="replace"))
+        return parse_thread_status(path.read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
         return None
 
@@ -649,7 +649,7 @@ def write_summary_report(arguments: argparse.Namespace) -> int:
             print(f"error: the scan of the system failed: {error}", file=sys.stderr)
             return 1
         try:
-            if _write_summary_when_ready(arguments.summary, snapshot):
+            if write_summary_when_ready(arguments.summary, snapshot):
                 print(f"Summary written to {arguments.summary}")
                 return 0
         except OSError as error:
@@ -941,7 +941,7 @@ class CpuAffinityWindow:
         cpu_label.pack(side="left")
         core_type_label = self.tk.Label(
             heading,
-            text=self._core_type_label(card.core_type),
+            text=self.core_type_label(card.core_type),
             font=("TkDefaultFont", 9, "bold"),
             fg=self._core_type_colour(card.core_type),
             bg=_COLOURS["panel"],
@@ -1059,7 +1059,7 @@ class CpuAffinityWindow:
         if widgets["thread_signature"] == signature:
             return
 
-        text, colour_ranges = _format_thread_rows(threads)
+        text, colour_ranges = format_thread_rows(threads)
         thread_text = widgets["thread_text"]
         thread_text.configure(state="normal")
         thread_text.delete("1.0", "end")
@@ -1078,7 +1078,7 @@ class CpuAffinityWindow:
     def _update_cpu_card(self, widgets: dict, card: CpuCard) -> None:
         """Display fresh usage, isolation, availability and affinity data."""
         widgets["core_type_label"].configure(
-            text=self._core_type_label(card.core_type),
+            text=self.core_type_label(card.core_type),
             fg=self._core_type_colour(card.core_type),
         )
         if card.usage is None:
@@ -1135,7 +1135,7 @@ class CpuAffinityWindow:
         self._update_thread_rows(widgets, card.threads)
 
     @staticmethod
-    def _core_type_label(core_type: str) -> str:
+    def core_type_label(core_type: str) -> str:
         """Return a badge label only when Linux identifies the processor type."""
         if core_type == "Unknown":
             return ""
@@ -1242,7 +1242,7 @@ class CpuAffinityWindow:
             self.messages.put((snapshot, None))
             if self.arguments.summary is not None and not summary_written:
                 try:
-                    summary_written = _write_summary_when_ready(self.arguments.summary, snapshot)
+                    summary_written = write_summary_when_ready(self.arguments.summary, snapshot)
                 except OSError as error:
                     summary_written = True
                     self.messages.put((
@@ -1287,7 +1287,7 @@ def main() -> int:
         # Tk is not imported at all, so this works on a machine with no graphical display and no Tk package.
         return write_summary_report(arguments)
     try:
-        import tkinter as tk
+        import tkinter as tk  # pylint: disable=import-outside-toplevel
     except ModuleNotFoundError:
         print(
             "error: Tkinter is unavailable; install the Python Tk package for your system.",

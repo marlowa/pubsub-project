@@ -39,6 +39,8 @@ RATE = "$__rate_interval"
 
 
 def tgt(expr, legend, ref="A", fmt=None):
+    """One Prometheus query for a panel: the expression, the legend each series is labelled with, the query's letter
+    within its panel, and its format when it is not a time series."""
     t = {"refId": ref, "datasource": DS, "expr": expr, "legendFormat": legend, "editorMode": "code", "range": True}
     if fmt:
         t["format"] = fmt
@@ -53,7 +55,7 @@ def tgt(expr, legend, ref="A", fmt=None):
 # panel with a long legend clips no matter how tall the panel is made -- which took three
 # attempts at growing panels to establish. Past this many series the legend goes beside the
 # chart instead, where it has the panel's whole height to use.
-legend_rows_that_fit_below = 4
+LEGEND_ROWS_THAT_FIT_BELOW = 4
 
 
 def ts(title, targets, w=12, h=11, unit="ns", desc="", many_series=False):
@@ -67,7 +69,7 @@ def ts(title, targets, w=12, h=11, unit="ns", desc="", many_series=False):
     # Counted here rather than passed in, so that adding a query to a panel cannot leave a
     # legend that silently stops showing the last line. A reader who cannot see which line is
     # which reasonably decides the chart is wrong, and has twice.
-    legend_placement = "right" if many_series or len(targets) > legend_rows_that_fit_below else "bottom"
+    legend_placement = "right" if many_series or len(targets) > LEGEND_ROWS_THAT_FIT_BELOW else "bottom"
     return {
         "type": "timeseries", "title": title, "description": desc,
         "gridPos": {"h": h, "w": w, "x": 0, "y": 0}, "datasource": DS, "targets": targets,
@@ -91,6 +93,7 @@ def ts(title, targets, w=12, h=11, unit="ns", desc="", many_series=False):
 
 
 def heat(title, expr, w=24, h=10, desc=""):
+    """A heatmap panel of a Prometheus histogram's buckets, drawn as Prometheus counted them rather than bucketed again."""
     return {
         "type": "heatmap", "title": title, "description": desc,
         "gridPos": {"h": h, "w": w, "x": 0, "y": 0}, "datasource": DS,
@@ -107,6 +110,7 @@ def heat(title, expr, w=24, h=10, desc=""):
 
 
 def stat(title, targets, w=12, h=11, unit="short", desc=""):
+    """A panel showing one figure for each query, green at zero and red from one, for counts that should stay at zero."""
     return {
         "type": "stat", "title": title, "description": desc,
         "gridPos": {"h": h, "w": w, "x": 0, "y": 0}, "datasource": DS, "targets": targets,
@@ -333,7 +337,8 @@ panels.append(ts(
     "Gateway decode and forward — percentiles by gateway instance",
     [tgt(f'histogram_quantile(0.90, sum by (le, component) (rate(order_ingress_to_forward_nanoseconds_bucket{{{APP}}}[{RATE}])))', "{{component}} p90", "A"),
      tgt(f'histogram_quantile(0.99, sum by (le, component) (rate(order_ingress_to_forward_nanoseconds_bucket{{{APP}}}[{RATE}])))', "{{component}} p99", "B"),
-     tgt(f'histogram_quantile(0.999, sum by (le, component) (rate(order_ingress_to_forward_nanoseconds_bucket{{{APP}}}[{RATE}])))', "{{component}} p99.9", "C")],
+     tgt(f'histogram_quantile(0.999, sum by (le, component) (rate(order_ingress_to_forward_nanoseconds_bucket{{{APP}}}[{RATE}])))',
+         "{{component}} p99.9", "C")],
     w=24, many_series=True,
     desc="The same measurement per process rather than pooled by protocol. Two instances of "
          "one protocol disagreeing is a property of those processes -- what they are pinned "

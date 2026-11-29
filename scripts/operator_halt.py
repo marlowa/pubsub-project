@@ -59,6 +59,8 @@ def parse_sequencer(text: str) -> tuple[str, str, int]:
 
 
 def main() -> int:
+    """Asks both sequencers to halt trading or lift the halt, prints each answer, and returns 0 when the leading sequencer
+    wrote the change, 1 when it declined, or 2 when no sequencer that leads answered."""
     install_default = _default_install_dir()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("halt", "lift"), help="halt trading, or lift the halt")

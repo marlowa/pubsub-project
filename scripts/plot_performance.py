@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+"""Plots the behavioural statistics and latency datasets a gtest run prints, one set of JPG images for each block that
+starts with a # DATASET line."""
 
 from __future__ import annotations
 import argparse
@@ -11,6 +13,7 @@ import os
 # Command-line argument parsing
 # ------------------------------------------------------------
 def parse_arguments():
+    """The command line: the log file, the directory for the images, and their JPEG quality."""
     parser = argparse.ArgumentParser(
         description="Extract behavioural statistics from gtest output and generate JPG plots."
     )
@@ -23,6 +26,7 @@ def parse_arguments():
 # Parse BEHAVIOUR-STATS datasets from the log file
 # ------------------------------------------------------------
 def parse_behaviour_statistics(log_file_path):
+    """Each block in the log that starts with a # DATASET line, as a dictionary of its type and its figures."""
     datasets = []
     current_dataset = None
 
@@ -63,11 +67,12 @@ def parse_behaviour_statistics(log_file_path):
 # Save a plot with consistent formatting
 # ------------------------------------------------------------
 def save_plot(path, quality):
+    """Saves the current figure to @p path as a JPG of the given quality, and closes it."""
     # Imported here, not at module scope, so --help works on a host without the plotting
     # stack. The Rocky container has neither matplotlib nor pandas, and build.py's gate
     # runs --help on every script -- a script that cannot describe itself there is
     # checked for nothing at all. See BUG-0044.
-    import matplotlib.pyplot as plot
+    import matplotlib.pyplot as plot  # pylint: disable=import-outside-toplevel
     plot.tight_layout()
     plot.savefig(path, format="jpg", pil_kwargs={"quality": quality})
     plot.close()
@@ -76,11 +81,12 @@ def save_plot(path, quality):
 # Generate all plots for each dataset
 # ------------------------------------------------------------
 def plot_datasets(datasets, output_dir, quality):
+    """Writes the plots of each dataset, by its type, as JPG files of the given quality into @p output_dir."""
     # Imported here, not at module scope, so --help works on a host without the plotting
     # stack. The Rocky container has neither matplotlib nor pandas, and build.py's gate
     # runs --help on every script -- a script that cannot describe itself there is
     # checked for nothing at all. See BUG-0044.
-    import matplotlib.pyplot as plot
+    import matplotlib.pyplot as plot  # pylint: disable=import-outside-toplevel
     for index, data in enumerate(datasets):
         if data["type"] == "BEHAVIOUR-STATS":
             # existing behaviour plots unchanged
@@ -182,11 +188,10 @@ def plot_datasets(datasets, output_dir, quality):
 # ------------------------------------------------------------
 if __name__ == "__main__":
     args = parse_arguments()
-    datasets = parse_behaviour_statistics(args.filename)
+    found_datasets = parse_behaviour_statistics(args.filename)
 
-    if not datasets:
+    if not found_datasets:
         print("No BEHAVIOUR-STATS datasets found.")
         sys.exit(1)
 
-    plot_datasets(datasets, args.output_dir, args.quality)
-
+    plot_datasets(found_datasets, args.output_dir, args.quality)

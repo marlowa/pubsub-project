@@ -64,7 +64,7 @@ def read_summary_file(s_filename):
             continue
         tokens = line.split('|')
         if len(tokens) != 2:
-            message = 'Error in file {}, line {} needs to have exactly two tokens separated by pipe.'.format(filename, line_number)
+            message = f'Error in file {filename}, line {line_number} needs to have exactly two tokens separated by pipe.'
             logging.error(message)
             raise MyException(message)
         filename = tokens[0]
@@ -127,7 +127,7 @@ class Reporter:
 
 def main():
     """Main entrypoint for running as standalone script."""
-    parser = argparse.ArgumentParser(description=('Analyses two clang-tidy by-file summary reports to show the difference in issues found.'))
+    parser = argparse.ArgumentParser(description='Analyses two clang-tidy by-file summary reports to show the difference in issues found.')
     parser.add_argument('--previous', action='store', required=True, type=argparse.FileType('r'),
                         help='The name of the file that contains the previous report.')
     parser.add_argument('--current', action='store', required=True, type=argparse.FileType('r'),
@@ -145,12 +145,10 @@ def main():
             LOGGER.error(str(ex))
 
     if exit_status == 0:
-        LOGGER.info('sca-summary: Report completed.')
+        LOGGER.info('sca-diff: Report completed.')
     else:
-        LOGGER.info('Error: sca-summary report failed.')
+        LOGGER.error('Error: sca-diff report failed.')
     sys.exit(exit_status)
-
-    reporter.report()
 
 if __name__ == '__main__':
     main()

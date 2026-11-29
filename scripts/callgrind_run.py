@@ -55,16 +55,15 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 # How many orders the matching engine accepted is read from its own counter, orders_processed_total, as
 # perf_run.py reads it, and not from its Quill log: the line it logs for each accepted order is at Debug.
 # What the gateway took and answered is read from its counters likewise, and which instance of each pair leads from
 # the components' test events.
-from perf_run import component_metrics_port, read_counter, read_gateway_counters, wait_for_er_completion  # noqa: E402  -- needs the path set above
-from perf_run import wait_for_order_completion as wait_for_engine_orders  # noqa: E402
-import operator_requests  # noqa: E402  -- starts the trading day once the venue is up
-import devenv  # noqa: E402  -- clears what earlier runs left
-import venue_events  # noqa: E402  -- learns from test events which instances lead
+import devenv
+import operator_requests
+import venue_events
+from perf_run import component_metrics_port, read_counter, read_gateway_counters, wait_for_er_completion
+from perf_run import wait_for_order_completion as wait_for_engine_orders
 
 # ── fix8 authentication ───────────────────────────────────────────────────────
 FIX8_COMP_ID = "CLIENT"
@@ -116,15 +115,19 @@ FIX8_CFG  = "myfix_gateway_client.xml"
 
 
 def log(msg: str) -> None:
+    """Prints @p msg with the time of day before it."""
     print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 def die(msg: str) -> None:
+    """Logs @p msg as an error and stops the run with status 1."""
     log(f"ERROR: {msg}")
     sys.exit(1)
 
 
 def write_scram_credential(creds_file: Path, comp_id: str, password: str) -> None:
+    """Writes into the credentials file @p creds_file a SCRAM credential for @p comp_id with @p password, replacing any
+    the file already holds for it and keeping every other comp id's."""
     salt = secrets.token_bytes(16)
     pwd_bytes = password.encode("utf-8")
     salted = hashlib.pbkdf2_hmac("sha256", pwd_bytes, salt, 4096)
@@ -177,11 +180,14 @@ def ensure_binary_load_credentials(creds_file: Path, clients: int) -> None:
 
 
 def set_fix_capture_enabled(config_path: Path, enabled: bool) -> None:
-    text = config_path.read_text()
-    patched = re.sub(r'(?m)^(enabled\s*=\s*)(true|false)',
-                     lambda m: m.group(1) + ("true" if enabled else "false"),
-                     text)
-    config_path.write_text(patched)
+    """Sets the enabled setting of the gateway configuration's [fix_capture] section, and no other section's: the file has
+    others, such as [metrics] and [fix_tls], each with an enabled setting of its own."""
+    text = config_path.read_text(encoding="utf-8")
+    section = re.search(r'(?ms)^\[fix_capture\]\n(.*?)(?=^\[|\Z)', text)
+    if section is None:
+        die(f"{config_path} has no [fix_capture] section")
+    body = re.sub(r'(?m)^(enabled\s*=\s*)(true|false)', lambda m: m.group(1) + ("true" if enabled else "false"), section.group(1), count=1)
+    config_path.write_text(text[:section.start(1)] + body + text[section.end(1):], encoding="utf-8")
 
 
 # HA/session timeout fields to relax for a profiling run.  Under callgrind the
@@ -237,6 +243,7 @@ def relax_timeouts(config_paths: list[Path], factor: int,
 
 
 def restore_configs(originals: dict[Path, str]) -> None:
+    """Writes each configuration back as it was before the run changed it, warning of any that cannot be written."""
     for path, text in originals.items():
         try:
             path.write_text(text)
@@ -245,6 +252,7 @@ def restore_configs(originals: dict[Path, str]) -> None:
 
 
 def resolve_prefix(raw: str) -> Path:
+    """The install prefix @p raw as an absolute path, stopping the run if it is not a directory."""
     p = Path(raw).resolve()
     if not p.is_dir():
         die(f"install prefix '{raw}' does not exist or is not a directory")
@@ -252,6 +260,7 @@ def resolve_prefix(raw: str) -> Path:
 
 
 def preflight(prefix: Path) -> None:
+    """Stops the run, saying why, unless the FIX test client, valgrind and every binary the run starts are there."""
     if not FIX8_BIN.is_file() or not os.access(FIX8_BIN, os.X_OK):
         die(f"f8test not found or not executable: {FIX8_BIN}")
     if subprocess.call(["which", "valgrind"],
@@ -267,6 +276,8 @@ def launch_app_under_callgrind(name: str, bin_name: str, config: Path,
                                bin_dir: Path, log_dir: Path,
                                callgrind_dir: Path,
                                workdir: Path | None = None) -> subprocess.Popen:
+    """Starts the component @p name under valgrind's callgrind, writing its profile into @p callgrind_dir, and returns its
+    process; stops the run if its configuration is missing."""
     if not config.is_file():
         die(f"config not found: {config}")
 
@@ -342,12 +353,15 @@ def terminate_clients(procs: list[subprocess.Popen], clients: int) -> None:
 
 
 def shutdown_processes(named_procs: list[tuple[str, subprocess.Popen]]) -> None:
+    """Sends SIGTERM to each component, which makes callgrind write its profile, and waits for each to exit, killing one
+    that does not."""
     log("Sending SIGTERM (signal 15) to applications to trigger Callgrind dumps...")
     for name, proc in named_procs:
         if proc.poll() is None:
             try:
                 proc.send_signal(signal.SIGTERM)
-            except Exception:
+            except ProcessLookupError:
+                # It exited between the poll and the signal, so there is nothing to tell.
                 pass
 
     for name, proc in named_procs:
@@ -365,6 +379,7 @@ def shutdown_processes(named_procs: list[tuple[str, subprocess.Popen]]) -> None:
 
 
 def generate_reports(app_names: list[str], callgrind_dir: Path) -> None:
+    """Writes report.txt in @p callgrind_dir, with callgrind_annotate's summary of each component's profile."""
     report_path = callgrind_dir / "report.txt"
     log(f"Generating callgrind reports → {callgrind_dir}")
 
@@ -453,6 +468,8 @@ def run_binary_load_session(bin_dir: Path, output_dir: Path, burst: int, clients
 
 
 def run_fix8_session(me_metrics_port: int, gateway_metrics_port: int, burst: int, clients: int, listener) -> None:
+    """Runs @p clients FIX test clients, each sending @p burst bursts of a thousand orders, and waits, by the components'
+    metrics, until the matching engine has processed every order and the gateway has sent every execution report."""
     total_orders = clients * burst * 1000
     log(f"=== Starting {clients} fix8 client(s), {burst} T burst(s) each "
         f"({total_orders} orders total) ===")
@@ -510,6 +527,8 @@ def run_fix8_session(me_metrics_port: int, gateway_metrics_port: int, burst: int
 
 
 def main() -> None:
+    """Starts the venue with each component under callgrind, sends it FIX orders, stops it so that callgrind writes its
+    profiles, writes the reports, and puts back every configuration it changed."""
     parser = argparse.ArgumentParser(description=__doc__,
                                        formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("prefix", nargs="?", default="installed",

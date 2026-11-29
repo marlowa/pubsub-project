@@ -21,10 +21,11 @@ from pathlib import Path
 
 import pytest
 
-SCRIPTS_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SCRIPTS_DIR))
 
-import launch  # noqa: E402  -- needs the path set above
+import launch
+
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 
 
 # -- a child that behaves as asked ------------------------------------------
@@ -35,19 +36,22 @@ DIES_AFTER = "import sys, time; time.sleep(float(sys.argv[1])); sys.exit(0)"
 
 
 def child(source: str, *args: str) -> list:
+    """The command that runs the Python @p source, with @p args, as the program launch.py starts."""
     return [sys.executable, "-c", source] + list(args)
 
 
 def start_launcher(tmp_path: Path, command: list, name: str = "demo", **options) -> subprocess.Popen:
+    """Starts launch.py on @p command, named @p name, with its files in @p tmp_path and each option given as its flag."""
     argv = [sys.executable, str(SCRIPTS_DIR / "launch.py"), "--name", name, "--run-dir", str(tmp_path)]
     for key, value in options.items():
         argv += ["--" + key.replace("_", "-"), str(value)]
     argv += ["--"] + command
     # Not a context manager: the test owns this process and stops it explicitly below.
-    return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)  # pylint: disable=consider-using-with
+    return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
 def wait_for(predicate, timeout: float = 10.0) -> bool:
+    """Whether @p predicate became true within @p timeout seconds, asking every 50 milliseconds."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -77,11 +81,11 @@ def test_the_plain_pid_file_holds_the_child_not_the_launcher(tmp_path):
     # read a few hundred kilobytes.
     launcher = start_launcher(tmp_path, child(RUNS_UNTIL_KILLED))
     try:
-        assert wait_for(lambda: (tmp_path / "demo.pid").exists())
-        child_pid = int((tmp_path / "demo.pid").read_text())
+        assert wait_for((tmp_path / "demo.pid").exists)
+        child_pid = int((tmp_path / "demo.pid").read_text(encoding="utf-8"))
         assert child_pid != launcher.pid
         # And the pid named there is genuinely the child of the launcher.
-        parent = Path(f"/proc/{child_pid}/stat").read_text().rsplit(")", 1)[1].split()[1]
+        parent = Path(f"/proc/{child_pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[1]
         assert int(parent) == launcher.pid
     finally:
         launcher.send_signal(signal.SIGTERM)
@@ -92,7 +96,7 @@ def test_the_launcher_records_its_own_pid_separately(tmp_path):
     """Its own pid is still worth having, just not under the name everything else reads."""
     launcher = start_launcher(tmp_path, child(RUNS_UNTIL_KILLED))
     try:
-        assert wait_for(lambda: (tmp_path / "demo.launcher.pid").exists())
+        assert wait_for((tmp_path / "demo.launcher.pid").exists)
         assert int((tmp_path / "demo.launcher.pid").read_text()) == launcher.pid
     finally:
         launcher.send_signal(signal.SIGTERM)
@@ -102,7 +106,7 @@ def test_the_launcher_records_its_own_pid_separately(tmp_path):
 def test_both_pid_files_are_removed_when_it_stops(tmp_path):
     """A stale pid file outlives the process it names and misleads devenv.py about it."""
     launcher = start_launcher(tmp_path, child(RUNS_UNTIL_KILLED))
-    assert wait_for(lambda: (tmp_path / "demo.pid").exists())
+    assert wait_for((tmp_path / "demo.pid").exists)
     launcher.send_signal(signal.SIGTERM)
     launcher.wait(timeout=10)
     assert not (tmp_path / "demo.pid").exists()
@@ -166,7 +170,7 @@ def test_sigterm_reaches_the_child_rather_than_orphaning_it(tmp_path):
     # for a matching engine, gigabytes held by a process nothing manages any more.
     launcher = start_launcher(tmp_path, child(RUNS_UNTIL_KILLED))
     assert wait_for((tmp_path / "demo.pid").exists)
-    child_pid = int((tmp_path / "demo.pid").read_text())
+    child_pid = int((tmp_path / "demo.pid").read_text(encoding="utf-8"))
     launcher.send_signal(signal.SIGTERM)
     launcher.wait(timeout=10)
     assert wait_for(lambda: not Path(f"/proc/{child_pid}").exists(), timeout=10), \

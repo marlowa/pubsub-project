@@ -81,6 +81,7 @@ class Crash:
 
     @property
     def name(self) -> str:
+        """The name of the program that crashed, without its directory."""
         return Path(self.executable).name
 
     def __repr__(self) -> str:

@@ -64,6 +64,8 @@ def problems_in(epub_path: str) -> list[str]:
 
 
 def main() -> int:
+    """Checks the EPUB named on the command line, and returns 0 when it is sound, 1 when it is not, saying why, or 2 when
+    it cannot be read."""
     parser = argparse.ArgumentParser(description="Whether an EPUB the book's build wrote is sound enough for a reader to open: a valid "
                                                  "EPUB container, every page parsing as XML, and no page holding the stray word "
                                                  "docs/book/book.mk4 removes.")

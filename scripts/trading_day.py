@@ -121,7 +121,7 @@ def read_manifest(install_dir: Path) -> Optional[Manifest]:
         return None
     try:
         with path.open("rb") as manifest_file:
-            contents = devenv._tomllib().load(manifest_file)  # pylint: disable=protected-access
+            contents = devenv.toml_module().load(manifest_file)
         schedule = [(str(entry["phase"]), int(entry["earliest_utc_ns"])) for entry in contents.get("schedule", [])]
         return Manifest(int(contents["trading_day"]), schedule, bool(contents["inputs_complete"]))
     except (OSError, KeyError, ValueError, TypeError) as error:
@@ -205,7 +205,7 @@ def _fix_capture_files(env: dict, install_dir: Path) -> List[Path]:
         config_path = (install_dir / comp["config"]).resolve()
         try:
             with config_path.open("rb") as config_file:
-                config = devenv._tomllib().load(config_file)  # pylint: disable=protected-access
+                config = devenv.toml_module().load(config_file)
         except (OSError, ValueError):
             continue
         value = config.get("fix_capture", {}).get("file")
@@ -222,7 +222,7 @@ def _day_in_log_name(name: str, component: str) -> Optional[int]:
     return int(found.group(1)) if found else None
 
 
-def files_of_the_day(env: dict, install_dir: Path, logs_of_day: Optional[int] = None) -> List[DayFile]:  # pylint: disable=too-many-branches
+def files_of_the_day(env: dict, install_dir: Path, logs_of_day: Optional[int] = None) -> List[DayFile]:
     """Every file present that belongs to one trading day (docs/venue/start_and_end_of_day.md, section 2.1), with the
     day each records where this procedure reads it. The run manifest is last.
 
@@ -295,7 +295,7 @@ def running_processes(env: dict, install_dir: Path) -> List[str]:
 
 # ── start ─────────────────────────────────────────────────────────────────────
 
-def cmd_start(env: dict, args: argparse.Namespace) -> int:  # pylint: disable=too-many-return-statements,too-many-branches,too-many-statements
+def cmd_start(env: dict, args: argparse.Namespace) -> int:
     """The start-of-day procedure (docs/venue/start_and_end_of_day.md, section 3)."""
     install_dir, _, _ = devenv.resolve_paths(env)
     day = args.trading_day
@@ -426,7 +426,7 @@ def _credentials_held(path: Path) -> int:
     """How many credentials the credentials file holds; -1 when it cannot be read."""
     try:
         with path.open("rb") as credentials_file:
-            return len(devenv._tomllib().load(credentials_file).get("credential", []))  # pylint: disable=protected-access
+            return len(devenv.toml_module().load(credentials_file).get("credential", []))
     except (OSError, ValueError):
         return -1
 
@@ -446,7 +446,7 @@ def _components_not_running(env: dict, ha_enabled: bool, with_prometheus: bool) 
 
 # ── end ───────────────────────────────────────────────────────────────────────
 
-def cmd_end(env: dict, args: argparse.Namespace) -> int:  # pylint: disable=too-many-return-statements
+def cmd_end(env: dict, args: argparse.Namespace) -> int:
     """The end-of-day procedure (docs/venue/start_and_end_of_day.md, section 4)."""
     install_dir, _, run_dir = devenv.resolve_paths(env)
     manifest = read_manifest(install_dir)
@@ -508,7 +508,9 @@ def _stop_and_archive(env: dict, install_dir: Path, run_dir: Path, day: int, evi
     return archive_the_day(env, install_dir, day, evidence)
 
 
-def _archived_path(path: Path, install_dir: Path, archive: Path) -> Path:
+def archived_path(path: Path, install_dir: Path, archive: Path) -> Path:
+    """Where @p path is put in the day's archive @p archive: at the same place relative to the install directory, or, for a
+    file outside it, under the archive's directory outside_the_installation at its absolute path."""
     try:
         return archive / path.relative_to(install_dir)
     except ValueError:
@@ -542,7 +544,7 @@ def _read_listing(listing: Path) -> Dict[str, tuple]:
     return entries
 
 
-def archive_files(install_dir: Path, archive: Path, listing_name: str, heading: str, files: List[Path]) -> Optional[int]:  # pylint: disable=too-many-locals
+def archive_files(install_dir: Path, archive: Path, listing_name: str, heading: str, files: List[Path]) -> Optional[int]:
     """Moves files into archive, each at its path below the installation, or below outside_the_installation/ at its whole
     path. Before anything is moved, the listing archive/listing_name is written, naming each file with its size and SHA-256
     checksum, under the comment heading, and kept from an earlier run that stopped part of the way through. A move within
@@ -568,7 +570,7 @@ def archive_files(install_dir: Path, archive: Path, listing_name: str, heading: 
 
     for original in files:
         checksum, _ = listing[str(original)]
-        target = _archived_path(original, install_dir, archive)
+        target = archived_path(original, install_dir, archive)
         if target.exists():
             if _checksum(target) != checksum:
                 print(f"failed: {target} is already in the archive and differs from {original}; neither was changed, and the files "
@@ -593,7 +595,7 @@ def archive_files(install_dir: Path, archive: Path, listing_name: str, heading: 
         _sync_directory(target.parent)
         _sync_directory(original.parent)
 
-    bad = [original for original, (checksum, _) in listing.items() if _checksum(_archived_path(Path(original), install_dir, archive)) != checksum]
+    bad = [original for original, (checksum, _) in listing.items() if _checksum(archived_path(Path(original), install_dir, archive)) != checksum]
     if bad:
         print(f"failed: these archived copies do not match the listing: {', '.join(bad)}")
         return None

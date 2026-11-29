@@ -82,11 +82,8 @@ import random
 import socket
 import sys
 import time
-from pathlib import Path
 
-# A sibling script rather than a package, so it is imported by path.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import measurement_machine  # noqa: E402  -- needs the path set above
+import measurement_machine
 
 SOH = "\x01"
 
@@ -177,6 +174,7 @@ class FixSession:
 
     # ── session ────────────────────────────────────────────────────────────────
     def header(self, msg_type):
+        """The standard header of the next message of type @p msg_type, using up its sequence number."""
         fields = [(MSG_TYPE, msg_type), (SENDER_COMP_ID, self.comp_id),
                   (TARGET_COMP_ID, self.options.target_comp_id),
                   (MSG_SEQ_NUM, self.out_seq), (SENDING_TIME, utc_timestamp())]
@@ -184,6 +182,7 @@ class FixSession:
         return fields
 
     def send(self, fields):
+        """Encodes @p fields as one FIX message and sends it, blocking until the gateway has taken it all."""
         wire = encode(fields)
         if getattr(self.options, "trace", False):
             print(f"  OUT {wire.decode('ascii').replace(SOH, '|')}")
@@ -195,6 +194,7 @@ class FixSession:
         self.last_sent = time.monotonic()
 
     def connect_and_logon(self):
+        """Connects to the gateway and logs on, numbering from 1 afresh, and waits for the gateway's Logon in reply."""
         self.socket = socket.create_connection((self.options.host, self.options.port), timeout=10.0)
         self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         logon = self.header(MSG_LOGON) + [
@@ -221,6 +221,7 @@ class FixSession:
         return False
 
     def logout(self):
+        """Sends a Logout and closes the connection, passing over a connection already gone."""
         try:
             self.send(self.header(MSG_LOGOUT))
         except OSError:
@@ -281,6 +282,7 @@ class FixSession:
             yield msg_type, message
 
     def heartbeat_if_due(self):
+        """Sends a Heartbeat when half the heartbeat interval has passed since anything was sent."""
         if time.monotonic() - self.last_sent >= self.options.heartbeat / 2:
             self.send(self.header(MSG_HEARTBEAT))
 
@@ -338,6 +340,7 @@ class FixSession:
         return fields
 
     def send_order(self, cl_ord_id):
+        """Sends a NewOrderSingle named @p cl_ord_id, noting when it was sent if answer times are being kept."""
         if self.options.answer_times:
             self.unanswered_since[cl_ord_id] = (time.time(), time.monotonic())
         self.send(self.order_fields(cl_ord_id))
@@ -356,6 +359,7 @@ class FixSession:
                 handle.write(f"{sent:.6f},{delay},{cl_ord_id}\n")
 
     def send_cancel(self, target):
+        """Sends an OrderCancelRequest for the order @p target, with the ClOrdID @p target followed by -CANCEL."""
         fields = self.header(MSG_ORDER_CANCEL_REQUEST) + [
             (CL_ORD_ID, f"{target}-CANCEL"),
             (ORIG_CL_ORD_ID, target),
@@ -398,8 +402,9 @@ def warn_if_the_machine_cannot_be_measured():
     """
     try:
         ready, problems = measurement_machine.describe_state()
-    except Exception:  # pylint: disable=broad-except
-        return  # Reporting the machine is a courtesy; never let it stop the client running.
+    except (OSError, ValueError):
+        # Reporting the machine is a courtesy; a setting that cannot be read, or read as a number, never stops the client.
+        return
     if ready:
         return
     print("WARNING: this machine's processor settings make latency figures meaningless:")
@@ -411,6 +416,8 @@ def warn_if_the_machine_cannot_be_measured():
 
 
 def run(options):
+    """Logs on, sends the bursts of orders and cancels asked for, waits for their reports, and returns 0 when as many
+    reports came back as were expected, otherwise 1."""
     session = FixSession(options, options.comp_id)
     warn_if_the_machine_cannot_be_measured()
     print(f"connecting to {options.host}:{options.port} as {options.comp_id}")
@@ -429,8 +436,8 @@ def run(options):
     # for every order still resting and dumps thousands of cancels on the matching engine at
     # once. Those storms are large enough to show as multi-hundred-millisecond spikes in the
     # round trip of BOTH gateways, because they share the engine.
-    bursts = iter(lambda: sys.stdin.readline(), "") if options.bursts == 0 \
-        else iter(range(options.bursts).__iter__().__next__, None)
+    bursts = iter(sys.stdin.readline, "") if options.bursts == 0 \
+        else iter(iter(range(options.bursts)).__next__, None)
 
     for burst_index, _ in enumerate(bursts, start=1):
         burst_started = time.monotonic()
@@ -479,6 +486,7 @@ def run(options):
 
 
 def main(argv=None):
+    """Reads the arguments and runs the load, returning its exit status."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default=DEFAULT_HOST)

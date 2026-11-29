@@ -84,6 +84,8 @@ def read_records(path: Path):
 
 
 def main() -> int:
+    """Reads the FIX capture file named on the command line and prints its records, or only their count, as the arguments
+    ask; returns 0 when the file was read, otherwise 1."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,

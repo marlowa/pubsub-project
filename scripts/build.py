@@ -6,9 +6,11 @@ Build script for pubsub_itc_fw_project
 Supports normal builds, Valgrind-compatible builds, and Doxygen generation
 """
 
+import signal
 import argparse
 import subprocess
 import sys
+import traceback
 import os
 import platform
 import re
@@ -16,8 +18,8 @@ import shutil
 from pathlib import Path
 
 # How this platform is named, and the suffix its build products carry. Defined in target_platform.py because a release
-# ships that file to scripts that do not ship with build.py; imported here so build.platform_tag() and the rest still work.
-from target_platform import known_platform_tags, platform_suffix, platform_tag  # noqa: F401  # pylint: disable=unused-import
+# ships that file to scripts that do not ship with build.py.
+from target_platform import known_platform_tags, platform_suffix, platform_tag
 
 def _is_rhel8():
     try:
@@ -557,7 +559,6 @@ def run_command(cmd, cwd=None, description=None, env=None, quiet=False, stdin_te
         step = description or (cmd[0] if isinstance(cmd, list) else str(cmd))
         print(f"\n{'='*60}", file=sys.stderr)
         if process.returncode < 0:
-            import signal
             try:
                 sig_name = signal.Signals(-process.returncode).name
                 print(f"ERROR: '{step}' killed by signal {sig_name} ({-process.returncode})", file=sys.stderr)
@@ -636,6 +637,8 @@ def run_doxygen(source_dir, build_dir=None):
 def configure_cmake(build_dir, source_dir, enable_valgrind=False, enable_coverage=False,
                     enable_asan=False, enable_tsan=False, install_dir=None,
                     enable_doxygen=True, enable_tla_pages=True, debug=False, compiler=None):
+    """Runs cmake to configure @p build_dir from @p source_dir with the options given, each passed explicitly, ON or OFF,
+    so that a setting left in the cache by an earlier configuration cannot carry over."""
     cmake_args = [
         "cmake",
         str(source_dir)
@@ -715,11 +718,8 @@ def cxx_compiler_for(compiler):
 def build_project(build_dir, jobs=None, verbose=False, keep_going=False):
     """Build the project using cmake --build (works with make and ninja)"""
     if jobs is None:
-        try:
-            import multiprocessing
-            jobs = multiprocessing.cpu_count()
-        except:
-            jobs = 4
+        # None when the number of processors cannot be found.
+        jobs = os.cpu_count() or 4
 
     cmd = ["cmake", "--build", str(build_dir), "--parallel", str(jobs)]
     if verbose:
@@ -1034,6 +1034,7 @@ def clean_build(build_dir):
 
 
 def check_mvn():
+    """Stops the build, saying so, when Maven is not on the PATH, since the Java services cannot be built without it."""
     if shutil.which("mvn") is None:
         print("ERROR: 'mvn' not found on PATH — install Maven to build the Java admin service",
               file=sys.stderr)
@@ -1135,6 +1136,8 @@ def build_fix_test_client(source_dir: Path, install_dir: Path, skip_tests: bool,
 
 
 def main():
+    """Reads the arguments, then configures and builds the C++ and the Java and runs the tests and checks asked for, and
+    returns 0 when all of it succeeded; a step that fails stops the build with its own status."""
     parser = argparse.ArgumentParser(
         description="Build script for pubsub_itc_fw_project",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1394,7 +1397,18 @@ Examples:
     return 0
 
 
+def _report_an_unexpected_error(kind, value, trace) -> None:
+    """Python's hook for an exception nothing caught: prints it, with its traceback, and says the build failed, so that
+    whoever runs the build, or a script reading its output, sees BUILD FAILED whatever went wrong."""
+    print(f"\n\nUnexpected error: {value}", file=sys.stderr)
+    traceback.print_exception(kind, value, trace)
+    print("\n" + "="*60, file=sys.stderr)
+    print("BUILD FAILED", file=sys.stderr)
+    print("="*60, file=sys.stderr)
+
+
 if __name__ == '__main__':
+    sys.excepthook = _report_an_unexpected_error
     try:
         sys.exit(main())
     except KeyboardInterrupt:
@@ -1409,11 +1423,3 @@ if __name__ == '__main__':
             print("BUILD FAILED", file=sys.stderr)
             print("="*60, file=sys.stderr)
         raise
-    except Exception as e:
-        print(f"\n\nUnexpected error: {e}", file=sys.stderr)
-        import traceback
-        traceback.print_exc()
-        print("\n" + "="*60, file=sys.stderr)
-        print("BUILD FAILED", file=sys.stderr)
-        print("="*60, file=sys.stderr)
-        sys.exit(1)

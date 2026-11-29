@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+"""Plots the behavioural statistics a gtest run prints, one set of JPG images for each BEHAVIOUR-STATS block in its
+output."""
 
 import argparse
 import sys
 import os
 
 def parse_args():
+    """The command line: the log file, the directory for the images, and their JPEG quality."""
     parser = argparse.ArgumentParser(
         description="Extract behavioural statistics from gtest output and generate JPG plots."
     )
@@ -16,6 +19,7 @@ def parse_args():
     return parser.parse_args()
 
 def parse_behaviour_stats(log_file):
+    """Each BEHAVIOUR-STATS block in @p log_file, as a dictionary of its figures by name."""
     datasets = []
     current = None
 
@@ -46,14 +50,13 @@ def parse_behaviour_stats(log_file):
     return datasets
 
 def plot_datasets(datasets, output_dir, quality):
+    """Writes the plots of each dataset as JPG files of the given quality into @p output_dir."""
     # Imported here, not at module scope, so --help works on a host without the plotting
-    # stack. The Rocky container has neither matplotlib nor pandas, and build.py's gate
+    # stack. The Rocky container has no matplotlib, and build.py's gate
     # runs --help on every script -- a script that cannot describe itself there is
     # checked for nothing at all. See BUG-0044.
-    import matplotlib.pyplot as plt
-    import pandas as pd
+    import matplotlib.pyplot as plt  # pylint: disable=import-outside-toplevel
     for idx, data in enumerate(datasets):
-        df = pd.DataFrame([data])
 
         # -------------------------------
         # Plot 1: Fast vs Slow Path
@@ -109,10 +112,10 @@ def plot_datasets(datasets, output_dir, quality):
 
 if __name__ == "__main__":
     args = parse_args()
-    datasets = parse_behaviour_stats(args.filename)
+    found_datasets = parse_behaviour_stats(args.filename)
 
-    if not datasets:
+    if not found_datasets:
         print("No BEHAVIOUR-STATS datasets found.")
         sys.exit(1)
 
-    plot_datasets(datasets, args.output_dir, args.quality)
+    plot_datasets(found_datasets, args.output_dir, args.quality)

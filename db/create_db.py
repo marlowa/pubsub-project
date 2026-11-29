@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-
-from __future__ import annotations
 """
 create_db.py — Create the pubsub PostgreSQL database from scratch.
 
@@ -64,6 +62,9 @@ PostgreSQL JDBC driver:
     The script will fail with a clear message if the driver is absent.
 """
 
+from __future__ import annotations
+
+
 import argparse
 import getpass
 import os
@@ -93,9 +94,9 @@ def _running_as(user: str) -> bool:
     """True when this process's own OS account is `user`."""
     try:
         return getpass.getuser() == user
-    except Exception:
+    except (OSError, KeyError):
         # getuser() consults the environment before falling back to the password
-        # database, and can raise where neither answers. Not knowing is not the
+        # database, and raises OSError (KeyError before Python 3.13) where neither answers. Not knowing is not the
         # same as being the superuser, so say no and let TCP be used.
         return False
 
@@ -237,6 +238,8 @@ def _check_jdbc_driver() -> Path:
 
 
 def main() -> None:
+    """Reads the arguments, then creates the application role and the database and runs liquibase to install its tracking
+    tables, stopping at the first step that fails."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -282,14 +285,14 @@ def main() -> None:
     psql_prefix  = ["sudo", "-u", "postgres"] if args.sudo_postgres else []
     script_dir   = Path(__file__).resolve().parent
 
-    print(f"=== pubsub database setup ===")
+    print("=== pubsub database setup ===")
     print(f"  database   : {args.db_name}")
     print(f"  host       : {args.pg_host}:{args.pg_port}")
     print(f"  superuser  : {args.pg_superuser}")
     print(f"  app user   : {args.app_user}")
     print(f"  password   : from {DEFAULT_APP_PASS_ENV}"
           + ("" if DEFAULT_APP_PASS_ENV in os.environ
-             else f" (not set — using dev default)"))
+             else " (not set — using dev default)"))
     print()
 
     if args.drop_existing:
@@ -365,20 +368,24 @@ def main() -> None:
 
     print("=== Done ===")
     print(f"  Database '{args.db_name}' is ready.")
-    print(f"  Liquibase tracking tables (DATABASECHANGELOG, DATABASECHANGELOGLOCK) installed.")
-    print(f"  No application schema yet — add changesets to db/changelog/ to evolve the schema.")
+    print("  Liquibase tracking tables (DATABASECHANGELOG, DATABASECHANGELOGLOCK) installed.")
+    print("  No application schema yet — add changesets to db/changelog/ to evolve the schema.")
+
+
+def report_failed_command(failure: subprocess.CalledProcessError) -> None:
+    """Names the command that failed and repeats what it wrote to stderr. Most steps here run with the child's output
+    inherited, so psql has already said what went wrong; but the probe of whether the database exists captures its
+    output, and without this said nothing but an exit code when it failed."""
+    failed_command = " ".join(str(part) for part in failure.cmd) if isinstance(failure.cmd, list) else str(failure.cmd)
+    print(f"\nerror: command failed with exit code {failure.returncode}", file=sys.stderr)
+    print(f"  $ {failed_command}", file=sys.stderr)
+    if failure.stderr:
+        print(failure.stderr.strip(), file=sys.stderr)
 
 
 if __name__ == "__main__":
     try:
         main()
     except subprocess.CalledProcessError as exc:
-        # Name the command and repeat its stderr. Most steps here run with the child's output
-        # inherited, so psql has already said what went wrong -- but the database-exists probe
-        # captures instead, and reported nothing but an exit code when it failed on RHEL8.
-        command = " ".join(str(part) for part in exc.cmd) if isinstance(exc.cmd, list) else str(exc.cmd)
-        print(f"\nerror: command failed with exit code {exc.returncode}", file=sys.stderr)
-        print(f"  $ {command}", file=sys.stderr)
-        if exc.stderr:
-            print(exc.stderr.strip(), file=sys.stderr)
+        report_failed_command(exc)
         sys.exit(exc.returncode)

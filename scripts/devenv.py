@@ -95,7 +95,7 @@ _SHUTDOWN_TIMEOUT = 10.0  # seconds to wait after SIGTERM before SIGKILL
 
 # ── TOML helpers ──────────────────────────────────────────────────────────────
 
-def _tomllib():
+def toml_module():
     """Return the TOML parser: `tomllib`, from Python 3.11, or the `tomli` package on an older Python.
 
     Imported when a TOML file is first read rather than at module scope, so that `--help` works on a
@@ -115,7 +115,7 @@ def load_env(path: Path) -> dict:
     """Load and return the environment TOML file as a nested dict. Its absolute path is kept under the key
     environment_file, which no environment file uses, so that a launcher can be told which file its component belongs to."""
     with open(path, "rb") as file_handle:
-        env = _tomllib().load(file_handle)
+        env = toml_module().load(file_handle)
     env["environment_file"] = str(Path(path).resolve())
     return env
 
@@ -320,7 +320,7 @@ def start_the_trading_day(install_dir: Path, trading_day: int) -> None:
 MAX_INTERRUPTIONS_PER_SESSION = 2
 
 
-def start_one(  # pylint: disable=too-many-arguments,too-many-locals
+def start_one(
     name: str, comp: dict,
     install_dir: Path, log_dir: Path, run_dir: Path,
     delay: float, debug: bool = False, supervised: bool = False, environment_file: str | None = None,
@@ -397,7 +397,7 @@ def start_one(  # pylint: disable=too-many-arguments,too-many-locals
                    "--max-interruptions", str(MAX_INTERRUPTIONS_PER_SESSION)] + archiving + ["--"] + list(command)
 
     with stdout_path.open("w") as stdout_file:
-        proc = subprocess.Popen(  # pylint: disable=consider-using-with
+        proc = subprocess.Popen(
             command,
             cwd=str(workdir),
             stdout=stdout_file,
@@ -524,8 +524,8 @@ def discover_scrape_targets(install_dir: Path) -> list[tuple[str, str, int]]:
     for config_path in sorted(etc_dir.rglob("*.toml")):
         try:
             with open(config_path, "rb") as file_handle:
-                data = _tomllib().load(file_handle)
-        except (_tomllib().TOMLDecodeError, OSError):
+                data = toml_module().load(file_handle)
+        except (toml_module().TOMLDecodeError, OSError):
             # credentials.toml and friends are not component configs; a file that will not
             # parse is not this function's problem to report.
             continue
@@ -752,8 +752,8 @@ def durable_paths(env: dict, install_dir: Path, section: str, key: str) -> list[
             continue
         try:
             with config_path.open("rb") as handle:
-                config = _tomllib().load(handle)
-        except (OSError, _tomllib().TOMLDecodeError):
+                config = toml_module().load(handle)
+        except (OSError, toml_module().TOMLDecodeError):
             continue
         value = config.get(section, {}).get(key)
         if not value:
@@ -785,8 +785,8 @@ def deployed_values(env: dict, install_dir: Path, key: str) -> list[Path]:
             continue
         try:
             with config_path.open("rb") as handle:
-                config = _tomllib().load(handle)
-        except (OSError, _tomllib().TOMLDecodeError):
+                config = toml_module().load(handle)
+        except (OSError, toml_module().TOMLDecodeError):
             continue
         for value in values_in(config):
             raw = Path(value)
@@ -891,7 +891,7 @@ def clear_state_for_a_run(install_dir: Path) -> None:
     clear_durable_state(load_env(_DEFAULT_ENV_FILE), install_dir, fresh_book=True, fresh_wal=True)
 
 
-def cmd_start(  # pylint: disable=too-many-arguments,too-many-locals
+def cmd_start(
     env: dict, ha_enabled: bool, delay: float, debug: bool = False,
     component: str | None = None, with_prometheus: bool = True, supervised: bool = False,
     fresh_book: bool = False, fresh_wal: bool = False, trading_day: int | None = None, start_day: bool = True,
@@ -958,7 +958,7 @@ def cmd_start(  # pylint: disable=too-many-arguments,too-many-locals
         start_the_trading_day(install_dir, day)
 
 
-def start_components(  # pylint: disable=too-many-arguments
+def start_components(
     env: dict, ha_enabled: bool, delay: float, trading_day: int, *, debug: bool = False, with_prometheus: bool = True,
     supervised: bool = False,
 ) -> None:
@@ -1038,7 +1038,7 @@ def cmd_status(env: dict) -> None:
             print(f"  {label:<38}  {pid:<8}  dead (stale PID)")
 
 
-def cmd_restart(  # pylint: disable=too-many-arguments
+def cmd_restart(
     env: dict, ha_enabled: bool, delay: float, component: str | None, debug: bool = False,
     with_prometheus: bool = True, supervised: bool = False, start_day: bool = True,
 ) -> None:

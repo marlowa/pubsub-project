@@ -49,6 +49,7 @@ RUNTIME_FILES = ("libheap_allocation_count.so", "libc.so", "libstdc++.so", "libg
 
 
 def parse_arguments() -> argparse.Namespace:
+    """The command line, as parsed."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("install_prefix", nargs="?", default="installed", help="the install prefix (default: installed)")
     parser.add_argument("--settle", type=float, default=30.0, metavar="SECONDS",
@@ -86,6 +87,8 @@ def clear_earlier_runs() -> None:
 
 
 def write_profile(path: Path, seconds: int, rate: float, cancel_ratio: float) -> None:
+    """Writes at @p path a load profile for perf_run.py with one steady phase of @p seconds, at @p rate of its ceiling,
+    with @p cancel_ratio of the orders cancelled."""
     path.write_text(f"""# Written by heap_allocation_count.py: one steady phase, long enough for the settling time, the window and a margin.
 
 [run]
@@ -105,6 +108,8 @@ cancel_ratio = {cancel_ratio}
 
 
 def wait_for_line(log_path: Path, pattern: str, process: subprocess.Popen, timeout: float) -> None:
+    """Waits until perf_run.py's log at @p log_path has a line matching @p pattern, which says the load has begun; stops
+    this script, saying why, if perf_run.py ends first or the line does not appear within @p timeout seconds."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if log_path.is_file() and re.search(pattern, log_path.read_text(encoding="utf-8", errors="replace"), re.M):
@@ -145,6 +150,8 @@ class Report:
                     self.mappings.append((low, high, int(words[3], 16), words[6]))
 
     def locate(self, address: int) -> tuple[str, int] | None:
+        """The file mapped at @p address in the reporting process, and the address's offset within that file, or None when
+        no mapping holds it."""
         for low, high, offset, path in self.mappings:
             if low <= address < high:
                 return path, address - low + offset
@@ -174,10 +181,13 @@ def resolve(report: Report) -> dict[int, str]:
 
 
 def is_runtime(name: str) -> bool:
+    """Whether @p name is a file of the allocator or the C++ runtime, whose frames are passed over when a stack is named."""
     return any(runtime in name for runtime in RUNTIME_FILES)
 
 
 def summarise(reports: list[Report], stacks_shown: int) -> tuple[list[str], dict[tuple[str, str], int]]:
+    """The summary of every report, as lines of text, each program's threads by how many allocations they made, with the
+    @p stacks_shown stacks that made the most; and the count of allocations of each program's each thread."""
     lines: list[str] = []
     calls_by_thread: dict[tuple[str, str], int] = {}
     for report in sorted(reports, key=lambda report: report.program):
@@ -239,6 +249,8 @@ def finish(reports_dir: Path, args: argparse.Namespace, summary_path: Path) -> i
 
 
 def main() -> int:
+    """Runs the venue under load with the allocation counter preloaded, then summarises what each thread allocated during
+    the window; or, given reports already made, summarises them again. Returns the status finish() gives."""
     args = parse_arguments()
     if args.reports is not None:
         return finish(args.reports, args, args.reports.parent / "summary_again.txt")

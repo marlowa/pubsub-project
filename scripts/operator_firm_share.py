@@ -56,6 +56,8 @@ def parse_sequencer(text: str) -> tuple[str, str, int]:
 
 
 def main() -> int:
+    """Asks both sequencers to change one firm's share for the trading day, prints each answer, and returns the exit status
+    the module's docstring describes."""
     install_default = _default_install_dir()
     today = int(datetime.date.today().strftime("%Y%m%d"))
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

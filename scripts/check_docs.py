@@ -262,13 +262,16 @@ def check_same_directory_readme() -> list[str]:
 
 
 def contents_page() -> str | None:
-    for candidate in ('docs/README.md', 'docs/README.md'):
+    """The documents' contents page, docs/README.md, when it exists."""
+    for candidate in ('docs/README.md',):
         if (_PROJECT_ROOT / candidate).exists():
             return candidate
     return None
 
 
 def check_reachable(files: list[str], graph: dict[str, set[str]]) -> list[str]:
+    """Every Markdown file in @p files that cannot be reached by following links from README.md or the contents page,
+    each as a fault to report."""
     roots = [name for name in ('README.md', contents_page()) if name]
     seen: set[str] = set()
     queue = list(roots)
@@ -288,6 +291,8 @@ def check_reachable(files: list[str], graph: dict[str, set[str]]) -> list[str]:
 
 
 def main() -> int:
+    """Checks the documents' links, citations, Doxygen references and anchors, and that every document can be reached;
+    returns 0 when there is no fault, otherwise 1."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--links-only', action='store_true', help='check that links resolve, without the reachability check')
     args = parser.parse_args()

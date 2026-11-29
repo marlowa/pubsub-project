@@ -29,10 +29,11 @@ from pathlib import Path
 area_pattern = re.compile(r"<area\b[^>]*?\bhref=\"([^\"]*)\"[^>]*>", re.IGNORECASE)
 title_pattern = re.compile(r"\btitle=\"([^\"]*)\"", re.IGNORECASE)
 # The architecture map's image map carries this name (derived from the dot file).
-architecture_map_marker = "dot_architecture"
+ARCHITECTURE_MAP_MARKER = "dot_architecture"
 
 
 def find_html_dir(given):
+    """The Doxygen HTML directory: the one given, or build/docs/html in the repository."""
     if given is not None:
         return Path(given)
     repository_root = Path(__file__).resolve().parent.parent
@@ -40,11 +41,14 @@ def find_html_dir(given):
 
 
 def href_is_broken(href):
+    """Whether a link on the architecture map leads nowhere: empty, or ending in a slash where a page should be named."""
     stripped = href.strip()
     return stripped == "" or stripped.endswith("/")
 
 
 def main(argv):
+    """Checks every link on the architecture map in the Doxygen HTML; returns 0 when none is broken, 1 when one is, or 2
+    when the HTML or the map is not there."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("html_dir", nargs="?", help="the Doxygen HTML directory (default: build/docs/html in the repository)")
     html_dir = find_html_dir(parser.parse_args(argv[1:]).html_dir)
@@ -59,7 +63,7 @@ def main(argv):
 
     for html_file in sorted(html_dir.rglob("*.html")):
         text = html_file.read_text(encoding="utf-8", errors="replace")
-        if architecture_map_marker in text:
+        if ARCHITECTURE_MAP_MARKER in text:
             saw_architecture_map = True
         for match in area_pattern.finditer(text):
             area_count += 1

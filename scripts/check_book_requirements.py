@@ -203,6 +203,8 @@ def check(req_path: Path) -> tuple[list[str], list[str]]:
 
 
 def main() -> int:
+    """Checks the book's requirements file, prints what it counts and every problem it finds, and returns 0 when there is
+    none, 1 when there are problems, or 2 when the file does not exist."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("req_file", type=Path, help="the .req file the book's build emitted")
     parser.add_argument("--strict", action="store_true", help="fail when a scenario verifies no requirement, not merely report it")
@@ -217,7 +219,6 @@ def main() -> int:
     requirements = read_requirements(args.req_file)
     covered = sum(1 for r in requirements if r.get("covers"))
     scenarios = read_scenarios(_HA_TEST)
-    counterexamples = read_counterexamples(_TLA_TRACE_PAGES)
 
     print(f"requirements stated: {len(requirements)}, verified by at least one scenario: {covered}, awaiting coverage: {len(requirements) - covered}")
     print(f"ha_test scenarios: {len(scenarios)}, verifying at least one requirement: {len(scenarios) - len(unlinked)}, verifying none: {len(unlinked)}")

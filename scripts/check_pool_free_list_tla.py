@@ -106,6 +106,8 @@ def check_run(config: str, jar: Path, java: str, expected_aba_failure: bool = Fa
 
 
 def main() -> int:
+    """Runs the TLA+ model checker on each free-list configuration, and returns 0 when each gives the result it must, the
+    one without a counter included, which must find the ABA failure; otherwise 1, saying which did not."""
     parser = argparse.ArgumentParser(description='Check all pool free-list TLC configurations.')
     parser.add_argument('--jar', help='Path to tla2tools.jar')
     parser.add_argument('--java', default='java', help='Java executable (default: java)')

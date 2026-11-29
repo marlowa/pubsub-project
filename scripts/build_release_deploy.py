@@ -8,17 +8,21 @@ where a failure occurred.
 """
 
 from __future__ import annotations
+import shutil
 import argparse
 import subprocess
 import sys
 from pathlib import Path
+import build
 
 
 def step(label: str) -> None:
+    """Prints a heading naming the step about to run."""
     print(f"\n=== {label} ===")
 
 
 def run(cmd: list[str], description: str) -> None:
+    """Runs @p cmd as the step @p description, and stops this script with the command's own exit status if it fails."""
     step(description)
     print(f"Running: {' '.join(cmd)}")
     result = subprocess.run(cmd, check=False)
@@ -29,6 +33,8 @@ def run(cmd: list[str], description: str) -> None:
 
 
 def main() -> int:
+    """Builds without tests, makes a release and deploys it, each as a step that stops everything if it fails; returns 0
+    when all three succeeded."""
     parser = argparse.ArgumentParser(
         description="Build (no tests), release, and deploy the pubsub project."
     )
@@ -52,7 +58,6 @@ def main() -> int:
     if args.valgrind and (args.asan or args.tsan):
         sys.exit("error: --valgrind cannot be combined with --asan or --tsan")
 
-    import build  # noqa: PLC0415  -- deferred: only needed to resolve platform names
 
     script_dir = Path(__file__).resolve().parent
     # The tree above scripts/. Sibling scripts are reached through script_dir;
@@ -70,7 +75,6 @@ def main() -> int:
         print(f"NOTE: --no-cpp set; skipping clean of {install_dir}")
     else:
         print(f"cleaning out {install_dir}")
-        import shutil
         shutil.rmtree(install_dir, ignore_errors=True)
 
     # ── Build ──────────────────────────────────────────────────────────────────

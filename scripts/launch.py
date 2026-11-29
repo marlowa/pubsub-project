@@ -140,6 +140,9 @@ import sys
 import time
 from pathlib import Path
 
+import devenv
+import trading_day as trading_day_procedures
+
 # A child that dies sooner than this did not run and stop; it failed to start. A healthy
 # component runs for hours, so seconds is a generous line to draw.
 DEFAULT_MINIMUM_RUNTIME_SECONDS = 2.0
@@ -165,7 +168,7 @@ log.name = "?"
 class Launcher:
     """Starts one command and restarts it when it exits."""
 
-    def __init__(self, name: str, run_dir: Path, command: list, minimum_runtime: float,  # pylint: disable=too-many-arguments
+    def __init__(self, name: str, run_dir: Path, command: list, minimum_runtime: float,
                  failure_sleep: float, max_consecutive_failures: int, max_interruptions: int = 0,
                  environment_file: Path | None = None, trading_day: int | None = None) -> None:
         self.name = name
@@ -199,14 +202,19 @@ class Launcher:
 
     @property
     def launcher_pid_path(self) -> Path:
+        """The file holding this launcher's own pid, kept apart from the child's, which is what everything else reads."""
         return self.run_dir / f"{self.name}.launcher.pid"
 
     @property
     def stop_path(self) -> Path:
+        """The file whose existence asks this launcher to stop its child and not start it again."""
         return self.run_dir / f"{self.name}.stop"
 
     @property
     def state_path(self) -> Path:
+        """The file in which this launcher records its child's state: its name and status, how many times it has been
+        restarted, how many starts have failed in a row, how many times it has been interrupted and the most allowed, the
+        launcher's own pid, and when the file was last written."""
         return self.run_dir / f"{self.name}.launcher.state"
 
     # -- signals -------------------------------------------------------------
@@ -228,6 +236,7 @@ class Launcher:
         self.terminate_child(signal_number)
 
     def terminate_child(self, signal_number: int) -> None:
+        """Sends @p signal_number to the child if it is still running, logging it if the signal could not be sent."""
         if self.child is None or self.child.poll() is not None:
             return
         try:
@@ -261,6 +270,7 @@ class Launcher:
         self.state_path.write_text(text)
 
     def remove_file(self, path: Path) -> None:
+        """Deletes @p path, and passes over its not being there or not being deletable: the launcher is stopping either way."""
         try:
             path.unlink()
         except OSError:
@@ -269,6 +279,7 @@ class Launcher:
     # -- the loop ------------------------------------------------------------
 
     def stop_requested(self) -> bool:
+        """Whether this launcher has been asked to stop, by a signal or by the stop file."""
         return self.stopping or self.stop_path.exists()
 
     def start_child(self) -> bool:
@@ -276,7 +287,7 @@ class Launcher:
         try:
             # Not a context manager: the supervise loop owns this child's lifetime, which
             # outlives this function by design.
-            self.child = subprocess.Popen(self.command)  # pylint: disable=consider-using-with
+            self.child = subprocess.Popen(self.command)
         except OSError as error:
             log(f"could not start {self.command[0]}: {error}")
             return False
@@ -400,29 +411,26 @@ class Launcher:
         """Archive every file of the day the component wrote, the captured console output last. Returns this script's exit
         status: 0 when every file was archived, or there was nothing to archive them with; 1 when archiving failed.
 
-        The code that lists, checks and moves the files is trading_day.py's, imported here and nowhere else, so that a
-        launcher that never meets the end of day needs nothing beyond the standard library."""
+        The code that lists, checks and moves the files is trading_day.py's, which sits beside this script in the
+        directory devenv.py starts it from."""
         if self.environment_file is None or self.trading_day is None:
             log("its files are not archived: this launcher was not given --environment and --trading-day")
             self.write_state("stopped for the end of day; files not archived")
             return 0
         self.write_state("stopped for the end of day; archiving its files")
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        import devenv  # pylint: disable=import-outside-toplevel
-        import trading_day  # pylint: disable=import-outside-toplevel
         env = devenv.load_env(self.environment_file)
         install_dir, log_dir, _ = devenv.resolve_paths(env)
-        archive = trading_day.day_archive(env, self.trading_day)
+        archive = trading_day_procedures.day_archive(env, self.trading_day)
         listing = f"listing.{self.name}.txt"
         heading = (f"The files of {self.name} of trading day {self.trading_day} on {archive.name}, archived by its launcher when it "
                    "stopped for the end of day")
         captured = devenv.captured_output_path(log_dir, self.name, self.trading_day)
-        files = [path for path in trading_day.files_of_the_component(env, install_dir, self.name, self.trading_day) if path != captured]
+        files = [path for path in trading_day_procedures.files_of_the_component(env, install_dir, self.name, self.trading_day) if path != captured]
         log(f"archiving {len(files)} file(s) of {self.name} of trading day {self.trading_day} into {archive}, listed in {listing}")
-        if trading_day.archive_files(install_dir, archive, listing, heading, files) is None:
+        if trading_day_procedures.archive_files(install_dir, archive, listing, heading, files) is None:
             self.write_state("stopped for the end of day; archiving its files FAILED")
             return 1
-        trading_day.remove_empty_wal_directories(env, install_dir, self.name)
+        trading_day_procedures.remove_empty_wal_directories(env, install_dir, self.name)
         if captured.is_file():
             log(f"archived; the captured console output, {captured}, is archived last, and nothing more is written to it")
             sys.stdout.flush()
@@ -431,7 +439,7 @@ class Launcher:
             os.dup2(nowhere, sys.stdout.fileno())
             os.dup2(nowhere, sys.stderr.fileno())
             os.close(nowhere)
-            if trading_day.archive_files(install_dir, archive, listing, heading, [captured]) is None:
+            if trading_day_procedures.archive_files(install_dir, archive, listing, heading, [captured]) is None:
                 self.write_state(f"stopped for the end of day; archiving {captured} FAILED")
                 return 1
         self.write_state(f"stopped for the end of day; its files are archived in {archive}")

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-
-from __future__ import annotations
 """
 export_credentials.py — Export SCRAM credentials from the database to the
 authentication service credentials.toml file.
@@ -27,6 +25,9 @@ Environment:
     PUBSUB_APP_DB_PASSWORD   Password for the pubsub_app database role.
                              Falls back to 'pubsub_dev' if not set.
 """
+
+from __future__ import annotations
+
 
 import argparse
 import csv
@@ -114,7 +115,7 @@ def _query_firm_shares(host: str, port: int, username: str, password: str,
     return list(reader)
 
 
-def _write_firm_shares_toml(path: Path, firms: list[dict], rows: list[dict]) -> None:
+def write_firm_shares_toml(path: Path, firms: list[dict], rows: list[dict]) -> None:
     """Write the file the leading sequencer reads at start: each firm's share, and each comp id's firm.
 
     It holds no password material, which is why it is a file of its own rather than part of credentials.toml
@@ -226,6 +227,8 @@ def _write_credentials_toml(path: Path, rows: list[dict]) -> None:
 
 
 def main() -> None:
+    """Reads the arguments, then writes the authentication service's credentials file from the database, and the file of
+    firms' shares when one is asked for."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -294,7 +297,7 @@ def main() -> None:
     if args.firm_shares_file is not None:
         print("--- Writing firm shares file ---")
         firms = _query_firm_shares(args.db_host, args.db_port, args.db_user, password, args.db_name, args.table_prefix)
-        _write_firm_shares_toml(args.firm_shares_file, firms, rows)
+        write_firm_shares_toml(args.firm_shares_file, firms, rows)
         print(f"  {len(firms)} firm(s), {len(rows)} comp id(s): {args.firm_shares_file}")
         print()
     print("=== Done ===")

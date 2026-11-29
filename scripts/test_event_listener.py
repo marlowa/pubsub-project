@@ -68,7 +68,7 @@ class TestEventFailure(AssertionError):
 
 
 @dataclass
-class ReceivedEvent:  # pylint: disable=too-many-instance-attributes
+class ReceivedEvent:
     """One event as it arrived: which connection, which component sent it, and the decoded message."""
 
     index: int
@@ -81,7 +81,7 @@ class ReceivedEvent:  # pylint: disable=too-many-instance-attributes
 
 
 @dataclass
-class _Connection:  # pylint: disable=too-many-instance-attributes
+class _Connection:
     number: int
     sock: socket.socket
     reader: object
@@ -95,7 +95,7 @@ class _Connection:  # pylint: disable=too-many-instance-attributes
     checkpoints: Dict[int, bool] = field(default_factory=dict)
 
 
-class TestEventListener:  # pylint: disable=too-many-instance-attributes
+class TestEventListener:
     """Accepts components' test event connections on the loopback interface and keeps what they send."""
 
     def __init__(self, python_dir: Path, close_grace: float = 5.0, module_names=EVENT_MODULES) -> None:

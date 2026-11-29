@@ -41,9 +41,7 @@ import threading
 import time
 from pathlib import Path
 
-# A sibling script rather than a package, so it is imported by path.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import measurement_machine  # noqa: E402  -- needs the path set above
+import measurement_machine
 
 # Each protocol gets its own shape, and the shapes are OFFSET on purpose.
 #
@@ -214,6 +212,8 @@ def run_protocol(label, command, schedule, report):
 
 
 def run(args):
+    """Starts the load clients on the schedule of the mode asked for, for the minutes asked for, printing what each does,
+    and returns 0 once the session ends."""
     binary_client, fix_client = resolve_clients(args.prefix)
     schedules = {name: plan(phases, args.minutes) for name, phases in MODES[args.mode].items()}
     lock = threading.Lock()
@@ -257,8 +257,9 @@ def warn_if_the_machine_is_not_fit_to_measure_on():
     """
     try:
         ready, problems = measurement_machine.describe_state()
-    except Exception:  # pylint: disable=broad-except
-        return  # Reporting the machine is a courtesy; never let it stop a run.
+    except (OSError, ValueError):
+        # Reporting the machine is a courtesy; a setting that cannot be read, or read as a number, never stops a run.
+        return
     if ready:
         return
     print("WARNING: this machine's processor settings make every latency figure meaningless:")
@@ -272,6 +273,7 @@ def warn_if_the_machine_is_not_fit_to_measure_on():
 
 
 def main(argv=None):
+    """Reads the arguments and runs the simulated session, returning its exit status."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=sorted(MODES), default="interfere",

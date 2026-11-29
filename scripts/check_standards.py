@@ -58,6 +58,8 @@ _EXCLUDE_DIRS = frozenset({
 # ── Violation ─────────────────────────────────────────────────────────────────
 
 class Violation:
+    """One breach of the rules: the file, the line, and what is wrong."""
+
     def __init__(self, path: Path, line_number: int, message: str) -> None:
         self.path = path
         self.line_number = line_number
@@ -175,6 +177,7 @@ _IFDEF_CLANG_TIDY_RE = re.compile(r'^\s*#\s*ifdef\s+CLANG_TIDY\b')
 _ENDIF_RE = re.compile(r'^\s*#\s*endif\b')
 
 def check_defines(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each #define outside LoggingMacros.hpp, where constexpr or inline does the job without the preprocessor."""
     if path.name == 'LoggingMacros.hpp':
         return []
     violations = []
@@ -207,7 +210,8 @@ _SCREAMING_DECL_EXTRACT_RE = re.compile(
     r'\s*[=;{\[]'                     # followed by =, ;, {, or [
 )
 
-def check_screaming_snake_case(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_screaming_snake_case(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each constant named in SCREAMING_SNAKE_CASE, a style kept for macros."""
     violations = []
     for i, line in enumerate(stripped, 1):
         if _is_define_line(line):
@@ -236,7 +240,8 @@ _CAMEL_CASE_ALLOWED = frozenset({
     # Add external C++ API names here if false positives arise.
 })
 
-def check_camel_case(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_camel_case(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each variable or function named in camelCase rather than snake_case."""
     violations = []
     seen_on_line: set[int] = set()
     for i, line in enumerate(stripped, 1):
@@ -259,7 +264,8 @@ def check_camel_case(path: Path, lines: list[str], stripped: list[str]) -> list[
 
 _NULL_RE = re.compile(r'\bNULL\b')
 
-def check_null(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_null(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each use of NULL, where nullptr is meant."""
     violations = []
     for i, line in enumerate(stripped, 1):
         if _NULL_RE.search(line):
@@ -271,7 +277,8 @@ def check_null(path: Path, lines: list[str], stripped: list[str]) -> list[Violat
 
 _STD_SIZE_T_RE = re.compile(r'\bstd::size_t\b')
 
-def check_std_size_t(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_std_size_t(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each std::size_t, which is written size_t here."""
     violations = []
     for i, line in enumerate(stripped, 1):
         if _STD_SIZE_T_RE.search(line):
@@ -284,7 +291,8 @@ def check_std_size_t(path: Path, lines: list[str], stripped: list[str]) -> list[
 
 _USING_NS_STD_RE = re.compile(r'\busing\s+namespace\s+std\b')
 
-def check_using_namespace_std(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_using_namespace_std(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each using namespace std."""
     violations = []
     for i, line in enumerate(stripped, 1):
         if _USING_NS_STD_RE.search(line):
@@ -296,7 +304,8 @@ def check_using_namespace_std(path: Path, lines: list[str], stripped: list[str])
 
 _NOEXCEPT_RE = re.compile(r'\bnoexcept\b')
 
-def check_noexcept(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_noexcept(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each noexcept, which the coding rules ban everywhere, destructors included."""
     violations = []
     for i, line in enumerate(stripped, 1):
         if _NOEXCEPT_RE.search(line):
@@ -310,7 +319,8 @@ def check_noexcept(path: Path, lines: list[str], stripped: list[str]) -> list[Vi
 _FINAL_CLASS_RE = re.compile(r'\b(?:class|struct)\s+\w+\s+final\b')
 _FINAL_METHOD_RE = re.compile(r'\)\s*(?:const\s+)?final\b')
 
-def check_final(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_final(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each use of the final keyword, which the coding rules ban."""
     violations = []
     for i, line in enumerate(stripped, 1):
         if _FINAL_CLASS_RE.search(line) or _FINAL_METHOD_RE.search(line):
@@ -331,7 +341,8 @@ def check_final(path: Path, lines: list[str], stripped: list[str]) -> list[Viola
 _INCLUDE_QUOTE_RE = re.compile(r'^\s*#\s*include\s+"([^"]*)"')
 _INCLUDE_QUOTE_EXEMPT_DIRS = frozenset({'tests', 'integration_tests', 'performance'})
 
-def check_include_quotes(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_include_quotes(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports each #include written with double quotes rather than angle brackets, except in test and performance code."""
     if any(part in _INCLUDE_QUOTE_EXEMPT_DIRS for part in path.parts):
         return []
     is_application = 'applications' in path.parts
@@ -349,7 +360,8 @@ def check_include_quotes(path: Path, lines: list[str], stripped: list[str]) -> l
 
 # ── Check 10: lines exceeding 160 characters ─────────────────────────────────
 
-def check_line_length(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_line_length(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports each line longer than 160 characters."""
     violations = []
     for i, line in enumerate(lines, 1):
         length = len(line.rstrip('\n\r'))
@@ -361,7 +373,8 @@ def check_line_length(path: Path, lines: list[str], stripped: list[str]) -> list
 
 # ── Check 11: non-ASCII characters ───────────────────────────────────────────
 
-def check_non_ascii(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_non_ascii(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports each character outside ASCII, by its code point and column."""
     violations = []
     for i, line in enumerate(lines, 1):
         for col, ch in enumerate(line, 1):
@@ -386,7 +399,9 @@ _BRACE_COMMENT_ALLOWED_RE = re.compile(
 _BRACE_COMMENT_NAMED_NS_RE = re.compile(r'\}\s*//\s*namespace\b')
 _BRACE_COMMENT_UNNAMED_NS_RE = re.compile(r'\}\s*//\s*(?:unnamed|anonymous)\s*namespace\b')
 
-def check_brace_comments(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_brace_comments(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports each comment after a closing brace, except the two forms the rules ask for at the end of a namespace:
+    '} // namespaces' and '} // un-named namespace'."""
     violations = []
     for i, line in enumerate(lines, 1):
         if _BRACE_COMMENT_RE.search(line) and not _BRACE_COMMENT_ALLOWED_RE.search(line):
@@ -417,7 +432,8 @@ _DUNDER_PREDEFINED = frozenset({
     '__int128',
 })
 
-def check_double_underscore(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_double_underscore(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each identifier of the project's own containing a double underscore, which C++ reserves."""
     violations = []
     for i, line in enumerate(stripped, 1):
         for match in _DUNDER_IN_WORD_RE.finditer(line):
@@ -436,7 +452,8 @@ _TRAILING_RETURN_RE = re.compile(
     r'\bauto\b[^;{(=\n]*\)\s*(?:const\s*)?(?:override\s*)?->'
 )
 
-def check_trailing_return_type(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_trailing_return_type(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each function declared with a trailing return type, auto f() -> T, rather than T f()."""
     violations = []
     for i, line in enumerate(stripped, 1):
         if _TRAILING_RETURN_RE.search(line):
@@ -447,7 +464,8 @@ def check_trailing_return_type(path: Path, lines: list[str], stripped: list[str]
 
 # ── Check 15: tabs ───────────────────────────────────────────────────────────
 
-def check_tabs(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_tabs(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports each tab character; indentation is spaces."""
     violations = []
     for i, line in enumerate(lines, 1):
         if '\t' in line:
@@ -463,7 +481,8 @@ def check_tabs(path: Path, lines: list[str], stripped: list[str]) -> list[Violat
 _TRAILING_METHOD_CONST_RE = re.compile(r'\)\s*const\s*(?:override\s*)?(?:=\s*0\s*)?[;{]')
 _EAST_CONST_RE = re.compile(r'\b(\w[\w<>:]*)\s+const\s*([*&])')
 
-def check_east_const(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_east_const(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each east const, T const* or T const&, which is written const T* and const T& here."""
     violations = []
     for i, line in enumerate(stripped, 1):
         cleaned = _TRAILING_METHOD_CONST_RE.sub(') ', line)
@@ -487,7 +506,8 @@ _STATIC_FUNC_RE = re.compile(
     r'(?:const\s+)?(\w[\w<>:]*)\s+\w+\s*\('
 )
 
-def check_static_file_scope(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_static_file_scope(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each static function at file scope in a .cpp file, which belongs in an unnamed namespace."""
     if path.suffix != '.cpp':
         return []
     violations = []
@@ -503,7 +523,8 @@ def check_static_file_scope(path: Path, lines: list[str], stripped: list[str]) -
 
 _S_PREFIX_RE = re.compile(r'\bstatic\s+[\w:<>]+\s+s_\w+')
 
-def check_s_prefix_static(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_s_prefix_static(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each class static member named with an s_ prefix."""
     violations = []
     for i, line in enumerate(stripped, 1):
         if _S_PREFIX_RE.search(line):
@@ -519,7 +540,8 @@ def check_s_prefix_static(path: Path, lines: list[str], stripped: list[str]) -> 
 
 _DOXYGEN_THROWS_RE = re.compile(r'@throws?\b')
 
-def check_doxygen_throws(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_doxygen_throws(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports each @throws or @throw in the framework's Doxygen comments, which the coding rules ban."""
     if 'pubsub_itc_fw' not in path.parts:
         return []
     violations = []
@@ -534,7 +556,8 @@ def check_doxygen_throws(path: Path, lines: list[str], stripped: list[str]) -> l
 
 _PRAGMA_ONCE_RE = re.compile(r'^\s*#\s*pragma\s+once\b', re.MULTILINE)
 
-def check_pragma_once(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_pragma_once(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports a header file without #pragma once."""
     if path.suffix != '.hpp':
         return []
     full_text = ''.join(lines)
@@ -547,7 +570,8 @@ def check_pragma_once(path: Path, lines: list[str], stripped: list[str]) -> list
 
 _TEMPLATE_SPLIT_RE = re.compile(r'\btemplate\s*$')
 
-def check_template_on_own_line(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_template_on_own_line(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each template keyword left on a line of its own, apart from the < that begins its parameters."""
     violations = []
     for i, line in enumerate(stripped, 1):
         if _TEMPLATE_SPLIT_RE.search(line.rstrip()):
@@ -563,7 +587,8 @@ def check_template_on_own_line(path: Path, lines: list[str], stripped: list[str]
 # divider. Banned by the coding rules ("no banner blocks / divider lines").
 _BANNER_DIVIDER_RE = re.compile(r'^\s*//\s*[-=]{4,}\s*$')
 
-def check_banner_dividers(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_banner_dividers(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports each comment that is only a row of - or = characters."""
     violations = []
     for i, line in enumerate(lines, 1):
         if _BANNER_DIVIDER_RE.match(line):
@@ -615,7 +640,9 @@ def _leading_own_headers(path: Path) -> frozenset:
         headers.add(stem[:-len('Test')] + '.hpp')  # a FooTest.cpp may lead with the header under test
     return frozenset(headers)
 
-def check_include_order(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_include_order(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports each external header included after one of the project's own: every system, standard and third-party
+    header comes first."""
     own_headers = _leading_own_headers(path)
     violations = []
     seen_any_include = False
@@ -682,6 +709,7 @@ def _has_top_level_comma(parameters: str) -> bool:
     return False
 
 def check_explicit_single_arg_ctor(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each constructor that can be called with one argument and is not declared explicit."""
     stripped_text = ''.join(stripped)
     type_names = _constructible_type_names(stripped_text)
     if not type_names:
@@ -809,7 +837,7 @@ def _preceding_identifier(text: str, index: int) -> str:
         j -= 1
     return text[j + 1:end]
 
-def check_destructor_before_constructors(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_destructor_before_constructors(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
     """Coding rule: "dtor before ctors".
 
     Where a class declares both a destructor and at least one constructor, the destructor
@@ -862,6 +890,8 @@ def check_destructor_before_constructors(path: Path, lines: list[str], stripped:
 
 
 def check_bool_literal_argument(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each bare true or false passed to one of the project's functions that takes a bool, whose meaning the
+    reader cannot see at the call."""
     if _BOOL_LITERAL_EXEMPT_DIRS & set(path.parts):
         return []
     stripped_text = ''.join(stripped)
@@ -1011,7 +1041,7 @@ def check_printf_family(path: Path, lines: list[str], stripped: list[str]) -> li
 _NAMESPACE_RE = re.compile(r'^\s*namespace\s+([A-Za-z_][A-Za-z0-9_:]*)\s*\{', re.MULTILINE)
 
 
-def check_namespace_matches_directory(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_namespace_matches_directory(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
     """A header's namespace must match the directory it lives in, under the include root.
 
     A header at include/pubsub_itc_fw/Foo.hpp declares namespace pubsub_itc_fw; one at
@@ -1086,7 +1116,8 @@ _DOXYGEN_BLOCK_START_RE = re.compile(r'^\s*/\*\*')
 _ACCESS_LABEL_RE = re.compile(r'^\s*(public|private|protected)\s*:\s*$')
 
 
-def check_doxygen_blank_line(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_doxygen_blank_line(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
+    """Reports each Doxygen comment block not preceded by a blank line."""
     violations = []
     for i, line in enumerate(lines):
         if i == 0 or not _DOXYGEN_BLOCK_START_RE.match(line):
@@ -1268,7 +1299,7 @@ def report_unused_permitted_locks() -> list[str]:
 _RAW_THREAD_RE = re.compile(r'\bstd::thread\b(?!\s*::)')
 
 
-def check_raw_thread(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_raw_thread(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
     """Flag a raw std::thread in venue code (principle F8): only ThreadWithJoinTimeout can be joined with a
     timeout at shutdown. Threads that third-party libraries create for themselves are not affected."""
     if not _is_venue_code(path):
@@ -1309,7 +1340,8 @@ _WAL_READERS = [
     (r'\bWalHandedOverFollowers\b', 'the library class that reads committed records back for followers already handed over'),
     (r'\bhanded_over_publishers_->send_to(?:_all)?\b', 'the member of ServingWalFollowers holding a WalHandedOverFollowers, sending records it reads'),
     (r'\bhanded_over_engines_->send_to(?:_all)?\b', 'the member of ServingWalFollowers holding a WalHandedOverFollowers, sending records it reads'),
-    (r'\b(?:holds|find|look_up)_command\s*\(', 'the replicated WAL\'s check of whether, and where, it holds a command, which reads one record, or searches the WAL'),
+    (r'\b(?:holds|find|look_up)_command\s*\(',
+     'the replicated WAL\'s check of whether, and where, it holds a command, which reads one record, or searches the WAL'),
     (r'\border_has_cancel\s*\(', 'the replicated WAL\'s check of whether an order already has a cancel, which reads the order\'s one record'),
     (r'\bcommand_in_wal_at\s*\(', 'the sequencer function that reads one record back from the WAL on its own thread'),
     (r'\breport_at\s*\(', 'the sequencer function that reads the one record where the WAL noted the answer to a command'),
@@ -1362,7 +1394,7 @@ _PERMITTED_WAL_READS = [
 _USED_PERMITTED_WAL_READS: set = set()
 
 
-def check_wal_reads(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_wal_reads(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
     """Flag a read of the WAL in the sequencer that _PERMITTED_WAL_READS does not list (principle F4)."""
     relative = _relative_to_project(path)
     if not _is_venue_code(path) or not relative.startswith(_WAL_READ_DIRS):
@@ -1442,7 +1474,8 @@ def large_decimal_literals(stripped_line: str) -> list[tuple[int, str, str]]:
     return found
 
 
-def check_digit_separators(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+def check_digit_separators(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports each decimal integer literal of five digits or more written without digit separators."""
     violations = []
     for i, line in enumerate(stripped, 1):
         for _column, written, wanted in large_decimal_literals(line):
@@ -1457,7 +1490,7 @@ _COPYRIGHT_LINES = ("// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights 
 _PYTHON_COPYRIGHT_LINES = ("# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.\n", "# SPDX-License-Identifier: Apache-2.0\n")
 
 
-def check_copyright_and_licence(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:  # pylint: disable=unused-argument
+def check_copyright_and_licence(path: Path, lines: list[str], _stripped: list[str]) -> list[Violation]:
     """The copyright and licence lines, exactly, at the top of the file (coding-rules-for-ai-chatbots.txt): the first two
     lines; in a C++ header the two after #pragma once and a blank line; in Python, as # comments, the two after the
     #! line and an encoding line, when the file has them. The same rule for C++, Java and Python."""
@@ -1538,6 +1571,7 @@ def find_java_files(root: Path) -> list[Path]:
 
 
 def find_cpp_files(root: Path) -> list[Path]:
+    """Every .hpp and .cpp file under libraries/ and applications/ in @p root."""
     files = []
     for top in ('libraries', 'applications'):
         scan_root = root / top
@@ -1552,6 +1586,8 @@ def find_cpp_files(root: Path) -> list[Path]:
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 def main() -> int:
+    """Checks the files named, or the whole tree, and prints each violation; returns 0 when there is none, otherwise 1,
+    which is also the status when no file was found to check."""
     parser = argparse.ArgumentParser(
         description='Check C++ source files for coding-standard violations, and C++, Java and Python source files for the copyright and '
                     'licence lines.',
@@ -1591,8 +1627,8 @@ def main() -> int:
     # Collect project functions declaring a bool parameter from the whole tree,
     # not just the files being checked, so check 25 resolves callees correctly
     # even when a single file is passed on the command line.
-    global _PROJECT_BOOL_PARAM_FUNCTIONS
-    _PROJECT_BOOL_PARAM_FUNCTIONS = _collect_bool_param_functions(find_cpp_files(args.root))
+    _PROJECT_BOOL_PARAM_FUNCTIONS.clear()
+    _PROJECT_BOOL_PARAM_FUNCTIONS.update(_collect_bool_param_functions(find_cpp_files(args.root)))
 
     total = 0
     for path in files:

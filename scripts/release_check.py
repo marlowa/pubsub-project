@@ -56,6 +56,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+import build
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -406,7 +407,6 @@ def stage_runnable(_args) -> tuple[bool, str]:
     nothing. Anything ldd rejects as not a dynamic executable is skipped, so scripts and
     static binaries in the same directory do not register as failures.
     """
-    import build  # noqa: PLC0415  -- deferred: only needed to resolve the platform name
     install_dir = PROJECT_ROOT / ("installed" + build.platform_suffix())
     bin_dir = install_dir / "bin"
     if not bin_dir.is_dir():
@@ -553,7 +553,9 @@ def run_stage(name: str, function, desc: str, args) -> StageResult:
     started = time.monotonic()
     try:
         ok, detail = function(args)
-    except Exception as exc:                          # pylint: disable=broad-except
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        # What a stage's commands and files can fail with: the stage fails, and the others still run. Anything else is a
+        # fault in this script, and stops it with its traceback.
         ok, detail = False, f"stage raised: {exc!r}"
     elapsed = time.monotonic() - started
     print(f"{'PASS' if ok else 'FAIL'}  ({elapsed:.1f}s)")

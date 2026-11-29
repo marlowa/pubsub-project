@@ -6,14 +6,16 @@ from pathlib import Path
 import subprocess
 import sys
 
-SCRIPTS_DIRECTORY = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SCRIPTS_DIRECTORY))
 
-import build  # noqa: E402
-import devsetup  # noqa: E402
+import build
+import devsetup
+
+
+SCRIPTS_DIRECTORY = Path(__file__).resolve().parent.parent
 
 
 def test_build_help_lists_skip_tla():
+    """build.py --help lists --skip-tla."""
     result = subprocess.run(
         [sys.executable, str(SCRIPTS_DIRECTORY / "build.py"), "--help"],
         check=True,
@@ -25,6 +27,7 @@ def test_build_help_lists_skip_tla():
 
 
 def test_cmake_enables_tla_pages_by_default(monkeypatch):
+    """cmake is told to build the TLA+ pages unless asked not to."""
     commands = []
     monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
 
@@ -34,6 +37,7 @@ def test_cmake_enables_tla_pages_by_default(monkeypatch):
 
 
 def test_cmake_disables_tla_pages_when_requested(monkeypatch):
+    """cmake is told not to build the TLA+ pages when asked not to."""
     commands = []
     monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
 
@@ -43,6 +47,7 @@ def test_cmake_disables_tla_pages_when_requested(monkeypatch):
 
 
 def test_devsetup_forwards_skip_tla_to_build(monkeypatch):
+    """devsetup.py passes --skip-tla on to build.py."""
     commands = []
     monkeypatch.setattr(sys, "argv", ["devsetup.py", "--skip-tla"])
     monkeypatch.setattr(devsetup, "_run", lambda command, step: commands.append(command))
@@ -56,6 +61,8 @@ def test_devsetup_forwards_skip_tla_to_build(monkeypatch):
 
 
 def test_a_named_compiler_has_its_own_build_and_staging_directories():
+    """A build with a named compiler gets build and staging directories named after it, so it never shares the default
+    build's."""
     options = build.argparse.Namespace(coverage=False, asan=False, tsan=False, valgrind=False, compiler="clang-14")
 
     assert build.build_directory_name(options).startswith("build-clang-14")
@@ -63,6 +70,7 @@ def test_a_named_compiler_has_its_own_build_and_staging_directories():
 
 
 def test_cmake_is_given_the_named_compiler_and_its_cxx_partner(monkeypatch):
+    """cmake is given the named C compiler and its C++ partner, clang++-14 for clang-14."""
     commands = []
     monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
 
@@ -73,6 +81,7 @@ def test_cmake_is_given_the_named_compiler_and_its_cxx_partner(monkeypatch):
 
 
 def test_cmake_is_given_no_compiler_unless_one_is_named(monkeypatch):
+    """cmake is given no compiler unless one is named, so that it finds the system's own."""
     commands = []
     monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
 
@@ -82,6 +91,8 @@ def test_cmake_is_given_no_compiler_unless_one_is_named(monkeypatch):
 
 
 def test_keep_going_is_spelt_for_the_generator_the_build_directory_uses(tmp_path):
+    """The argument that keeps a build going after a failure is the one the build directory's generator understands: -k 0
+    for Ninja and -k for make."""
     (tmp_path / "CMakeCache.txt").write_text("CMAKE_GENERATOR:INTERNAL=Ninja\n", encoding="utf-8")
     assert build.keep_going_arguments(tmp_path) == ["--", "-k", "0"]
 

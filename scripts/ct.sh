@@ -43,11 +43,11 @@ if [ $? -ne 0 ]; then
     echo Error: SCA failed.
     exit 1
 fi
-python3 sca-summary.py --file=clang-output.txt --output=clang-summary.txt \
+python3 sca_summary.py --file=clang-output.txt --output=clang-summary.txt \
         --output_byfile=clang-summary-byfile.txt
 if [ $? -ne 0 ]; then
     echo Error: SCA summary failed.
     exit 1
 fi
-python3 sca-diff.py --previous=sca-results/clang-summary-byfile.txt --current=clang-summary-byfile.txt
+python3 sca_diff.py --previous=sca-results/clang-summary-byfile.txt --current=clang-summary-byfile.txt
 rm -f compile_commands.json

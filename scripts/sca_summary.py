@@ -6,6 +6,8 @@ Script to check the results of doing a clang-tidy and summarise results by categ
 import os
 import sys
 import argparse
+import ntpath
+import posixpath
 import re
 import logging
 
@@ -35,26 +37,11 @@ def get_fullname_from_filenameswithfolder(filename, filenameswithfolder):
     return filename
 
 def remove_dot_and_dot_dot_from_path(filename):
-    """pathname resolved so that it does not contain dot or dot-dot"""
-    bfwd = True
-    folderstack = filename.split('/')
-    if len(folderstack) < 2:
-        bfwd = False
-        folderstack = filename.split('\\')
-    if len(folderstack) >= 2:
-        for i in range(0, len(folderstack)):
-            if folderstack[i] == '..' and i >= 2:
-                del folderstack[i]
-                del folderstack[i-1]
-                break
-            if folderstack[i] == '.' and i >= 2:
-                del folderstack[i]
-                break
-        if bfwd:
-            filename = '/'.join(folderstack)
-        else:
-            filename = '\\'.join(folderstack)
-    return filename
+    """The path @p filename with every . and .. component resolved, in the separator it is written with: / unless it
+    has none, when it is taken to be written with \\."""
+    if '/' in filename or '\\' not in filename:
+        return posixpath.normpath(filename)
+    return ntpath.normpath(filename)
 
 def find_all_leafnames():
     """Find all the header filenames and cpp filenames and return a map of them where the value is the pathname relative to the current directory"""
@@ -195,12 +182,12 @@ class ScaSummary:
                 for key2 in sorted(categories.keys()):
                     value2 = categories[key2]
                     if i == 0:
-                        category_info = '{}:{}'.format(key2, value2)
+                        category_info = f'{key2}:{value2}'
                     else:
-                        category_info = '{};{}:{}'.format(category_info, key2, value2)
+                        category_info = f'{category_info};{key2}:{value2}'
                     grand_total += value2
                     i = i + 1
-                print('{}|{}:{}'.format(key, category_info, grand_total), file=file_handle)
+                print(f'{key}|{category_info}:{grand_total}', file=file_handle)
             logging.info('Byfile summary report written to %s.', self.output_byfile)
 
     def update_summaries(self, category, filename, summary_byfile, summary):
@@ -244,7 +231,7 @@ class ScaSummary:
             logging.error(message)
             raise MyException(message)
         if not os.path.exists(self.file):
-            message = 'Input file {} not found.'.format(self.file)
+            message = f'Input file {self.file} not found.'
             logging.error(message)
             raise MyException(message)
         #
@@ -253,9 +240,9 @@ class ScaSummary:
             with open(self.file, 'r', encoding='utf-8') as file_handle:
                 lines = [line.strip() for line in file_handle]
         except IOError as myexception:
-            message = "Couldn't open file {} for reading: {}".format(self.file, myexception.args)
+            message = f"Couldn't open file {self.file} for reading: {myexception.args}"
             logging.exception(message)
-            raise MyException(message)
+            raise MyException(message) from myexception
 
         leafnameswithfolder = find_all_leafnames()
         summary = {}
@@ -283,11 +270,11 @@ class ScaSummary:
             line_number += 1
             percent_complete = 100.0 * line_number / line_count
             if percent_complete >= progress_milestone:
-                logging.info('{0:4.2f}% complete so far ({1} of {2} lines) ...'.format(percent_complete, line_number, line_count))
+                logging.info('%4.2f%% complete so far (%d of %d lines) ...', percent_complete, line_number, line_count)
                 progress_milestone += 10
 
             if ' file not found [clang-diagnostic-error]' in line:
-                message = 'SERIOUS COMPILATION ERROR DETECTED: {}'.format(line)
+                message = f'SERIOUS COMPILATION ERROR DETECTED: {line}'
                 serious_compilation_error_count += 1
                 logging.error(message)
 
@@ -368,21 +355,21 @@ class ScaSummary:
         message = ''
         with open(self.output, 'w', encoding='utf-8') as file_handle:
             if sorted_summary:
-                print('check summary has {} categories and is as follows:-'.format(len(sorted_summary)), file=file_handle)
+                print(f'check summary has {len(sorted_summary)} categories and is as follows:-', file=file_handle)
             else:
                 print('check summary is that no checks have been triggered.', file=file_handle)
             for key, value in sorted_summary:
-                print('{0:7d} {1}'.format(value, key), file=file_handle)
+                print(f'{value:7d} {key}', file=file_handle)
 
         logging.info('Summary report written to %s.', self.output)
 
         if serious_compilation_error_count > 0:
-            message = 'There were {} serious compilation errors.'.format(serious_compilation_error_count)
+            message = f'There were {serious_compilation_error_count} serious compilation errors.'
             raise MyException(message)
 
 def main():
     """Main entrypoint for running as standalone script."""
-    parser = argparse.ArgumentParser(description=('Analyses a clang-tidy report to show a league table of issues.'))
+    parser = argparse.ArgumentParser(description='Analyses a clang-tidy report to show a league table of issues.')
     parser.add_argument('--file', action='store', required=True, help='The name of the file that contains the report.')
     parser.add_argument('--output', action="store", dest="output", required=True,
                         help='The name of the output file.')

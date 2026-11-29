@@ -30,6 +30,7 @@ import sys
 from pathlib import Path
 
 import target_platform
+import build
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 # The tree above scripts/. Sibling scripts are reached through the script directory;
@@ -75,7 +76,6 @@ def _find_tarball() -> Path:
     through a bind mount, so a gcc-8.5 artefact lands beside the host's and is often the
     newer of the two. Deploying it puts binaries on the host that die at startup.
     """
-    import build  # noqa: PLC0415  -- deferred: needed only to tell this platform's tarballs from another's
     release_dir = _PROJECT_ROOT / "release"
     tarballs = sorted(
         (p for p in release_dir.glob("pubsub-*.tar.gz")
@@ -106,7 +106,6 @@ def _prune_old_artefacts(keep: int) -> None:
     """
     if keep < 0:
         return
-    import build  # noqa: PLC0415  -- deferred: needed only to tell this platform's tarballs from another's
     release_dir = _PROJECT_ROOT / "release"
     if not release_dir.is_dir():
         return
@@ -129,6 +128,8 @@ def _prune_old_artefacts(keep: int) -> None:
 
 
 def main() -> None:
+    """Reads the arguments, then runs the developer loop in turn: the build, the release, the deployment and the tests,
+    each as its own step, stopping at the first that fails."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,

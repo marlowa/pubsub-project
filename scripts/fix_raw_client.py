@@ -366,6 +366,8 @@ class FixRawClient:
 
 
 def main() -> int:
+    """Logs on to a FIX gateway as the arguments say, sends the orders and cancels asked for, and prints what comes back.
+    Returns 0 when every one of them was answered, or 1 when the logon, an order or a cancel had no reply."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default="127.0.0.1")

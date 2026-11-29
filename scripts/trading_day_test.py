@@ -47,6 +47,7 @@ from pathlib import Path
 
 import devenv
 import operator_requests
+import trading_day
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 _PROJECT_ROOT = _SCRIPT_DIR.parent
@@ -63,10 +64,12 @@ _failures: list[str] = []
 
 
 def log(text: str) -> None:
+    """Prints @p text with the time of day before it."""
     print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
 
 
 def check(passed: bool, what: str, detail: str = "") -> bool:
+    """Logs whether @p what held, with @p detail when it did not, records a failure, and returns @p passed."""
     log(f"  {'PASS' if passed else 'FAIL'}: {what}{'' if passed or not detail else ' -- ' + detail}")
     if not passed:
         _failures.append(what)
@@ -84,6 +87,7 @@ def run_procedure(*arguments: str) -> tuple[int, str]:
 
 
 def ask_for_phase(install_dir: Path, day: int, phase_name: str) -> bool:
+    """Whether the leading sequencer entered @p phase_name of trading day @p day when asked, within a minute."""
     return operator_requests.entered(install_dir, operator_requests.enter_phases(install_dir, day, (phase_name,), _OPERATOR, timeout=60.0,
                                                                                  say=lambda _line: None))
 
@@ -103,12 +107,14 @@ def wait_for_phase(install_dir: Path, day: int, phase_name: str, timeout: float 
 
 
 def write_schedule(path: Path, phases: dict[str, str]) -> Path:
+    """Writes a schedule file at @p path giving each phase's time, in London time, and returns @p path."""
     lines = ['time_zone = "Europe/London"', "", "[phases]"] + [f'{phase} = "{when}"' for phase, when in phases.items()]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 
 def checksum(path: Path) -> str:
+    """The SHA-256 digest of the file at @p path, read a megabyte at a time."""
     digest = hashlib.sha256()
     with path.open("rb") as data:
         for block in iter(lambda: data.read(1 << 20), b""):
@@ -118,7 +124,6 @@ def checksum(path: Path) -> str:
 
 def venue_processes(env: dict, install_dir: Path) -> list[str]:
     """The processes of the installation still running, leaving out the components that take no part in the trading day."""
-    import trading_day  # pylint: disable=import-outside-toplevel
     return [running for running in trading_day.running_processes(env, install_dir) if not running.startswith(_NOT_IN_THE_DAY)]
 
 
@@ -144,7 +149,6 @@ def check_launcher_archives(env: dict, install_dir: Path, day: int) -> None:
     of the day, each archived copy against its listing, the Quill logs and the WAL segments among them, and that the
     installation holds no file of the day but the run manifest and the credentials, which belong to no single component
     and are left for the next start to archive."""
-    import trading_day  # pylint: disable=import-outside-toplevel
     archive = devenv.archive_dir(env) / str(day) / socket.gethostname().split(".")[0]
     ha_enabled = bool(env.get("ha", {}).get("enabled", False))
     expected = sorted(name for name, component in env["components"].items()
@@ -160,7 +164,7 @@ def check_launcher_archives(env: dict, install_dir: Path, day: int) -> None:
                 continue
             digest, _size, original = line.split("  ", 2)
             names.append(Path(original).name)
-            copy = trading_day._archived_path(Path(original), install_dir, archive)  # pylint: disable=protected-access
+            copy = trading_day.archived_path(Path(original), install_dir, archive)
             if not copy.is_file() or checksum(copy) != digest:
                 mismatched.append(original)
     check(not mismatched and len(names) > 0, f"each of the {len(names)} archived copies matches its checksum in its listing",
@@ -181,7 +185,6 @@ def check_launcher_archives(env: dict, install_dir: Path, day: int) -> None:
 def check_archive(env: dict, install_dir: Path, day: int) -> None:
     """Checks the archive of day: the listing, each archived copy against it, the Quill logs among them, and that the
     installation holds no file of the day."""
-    import trading_day  # pylint: disable=import-outside-toplevel
     archive = devenv.archive_dir(env) / str(day) / socket.gethostname().split(".")[0]
     listing = archive / "listing.txt"
     if not check(listing.is_file(), f"the archive of trading day {day} has its listing", str(listing)):
@@ -189,7 +192,7 @@ def check_archive(env: dict, install_dir: Path, day: int) -> None:
     entries = [line.split("  ", 2) for line in listing.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
     mismatched = []
     for digest, _size, original in entries:
-        copy = trading_day._archived_path(Path(original), install_dir, archive)  # pylint: disable=protected-access
+        copy = trading_day.archived_path(Path(original), install_dir, archive)
         if not copy.is_file() or checksum(copy) != digest:
             mismatched.append(original)
     check(not mismatched and len(entries) > 0, f"each of the {len(entries)} archived copies matches its checksum in the listing",
@@ -203,10 +206,11 @@ def check_archive(env: dict, install_dir: Path, day: int) -> None:
     check(not left, f"the installation holds no file of trading day {day}", ", ".join(str(day_file.path) for day_file in left))
 
 
-def main() -> int:  # pylint: disable=too-many-statements
+def main() -> int:
+    """Runs the trading day's procedures against the deployed installation and checks each; returns 0 when every check
+    passed, or 1 when one failed or the installation's processes were already running."""
     env = devenv.load_env(devenv.DEFAULT_ENV_FILE)
     install_dir, _, _ = devenv.resolve_paths(env)
-    import trading_day  # pylint: disable=import-outside-toplevel
     work = _PROJECT_ROOT / "tmp" / "trading_day_test"
     work.mkdir(parents=True, exist_ok=True)
 
@@ -309,7 +313,6 @@ def main() -> int:  # pylint: disable=too-many-statements
 
 def stop_whatever_is_running() -> None:
     """Stops every component, so that a check that failed part of the way through leaves nothing running."""
-    import trading_day  # pylint: disable=import-outside-toplevel
     env = devenv.load_env(devenv.DEFAULT_ENV_FILE)
     install_dir, _, _ = devenv.resolve_paths(env)
     if trading_day.running_processes(env, install_dir):
