@@ -439,6 +439,35 @@ _RESEND_UNDER_LOAD_ORDERS = 100_000
 # _SMALL_RECORD_NEW_ORDERS new orders, so the record holds twice as many entries, and an open-order capacity of
 # _SMALL_RECORD_OPEN_ORDERS, so trading halts once the record holds 7,600 entries; three quarters is 6,000 and nine tenths
 # 7,200. The member places at most _SMALL_RECORD_MOST_ORDERS, enough to reach the halt with room to spare.
+# Scenarios 136 and 138: the firms' shares the sequencers are given. Firm SHARED has two comp ids that log on and a share of
+# _SHARED_FIRM_SHARE new orders; firm OTHER has one, and a share it does not reach.
+_SHARED_FIRM_SHARE = 40
+_SCENARIO_FIRM_SHARES = f"""# ha_test's firms' shares for a scenario, in place of the export of the database.
+[[firm]]
+firm_id = "SHARED"
+most_new_orders_in_a_day = {_SHARED_FIRM_SHARE}
+
+[[firm]]
+firm_id = "OTHER"
+most_new_orders_in_a_day = 1000
+
+[[comp_id]]
+comp_id = "CLIENT"
+firm_id = "SHARED"
+
+[[comp_id]]
+comp_id = "LOADCLIENT-1"
+firm_id = "SHARED"
+
+[[comp_id]]
+comp_id = "CLIENT-RECOVERY"
+firm_id = "OTHER"
+"""
+# Scenario 137: one firm whose share is more than the record of command identifiers allows in development, 25.2 million.
+_SHARES_THAT_DO_NOT_FIT = """[[firm]]
+firm_id = "TOO_LARGE"
+most_new_orders_in_a_day = 30000000
+"""
 _SMALL_RECORD_NEW_ORDERS = 4000
 _SMALL_RECORD_OPEN_ORDERS = 400
 _SMALL_RECORD_MOST_ORDERS = 8000
@@ -1347,6 +1376,21 @@ class Scenario(NamedTuple):
     # (docs/availability/the_record_of_commands_never_stops_trading.md, section 6). See run_scenario's "record nearly
     # full" block.
     assert_command_record_halt: bool = False
+    # The firms' shares the sequencers are given for the scenario, as the text of a file of shares, in place of the
+    # deployed export; empty for the export (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
+    firm_shares: str = ""
+    # When True, a firm's share is shared by its two comp ids while another firm trades on, an operator raises it for
+    # the day, a raise that would not fit is refused, and the raise survives a restart of the leading sequencer. See
+    # run_scenario's "a firm's share" block.
+    assert_firm_share: bool = False
+    # When True, a sequencer started with shares that add up to more than the record allows refuses to start.
+    assert_firm_shares_do_not_fit: bool = False
+    # When True, a share edited during the day is not taken up by a sequencer that restarts: the day's shares come
+    # from the WAL.
+    assert_edited_share_waits: bool = False
+    # When True, a second cancel of one order is refused with a session-level Reject and is not written, and a new
+    # order using the first cancel's ClOrdID is refused as an identifier already used.
+    assert_second_cancel_refused: bool = False
     # When True, assert that no halt for the recovery limit was written: a failover finishes well within the limit.
     assert_no_recovery_halt: bool = False
     # When True, the leading matching engine is started with its sends on the link between the engines made to fail
@@ -6187,6 +6231,91 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 136 -- a firm's share is shared by its comp ids, can be raised for the day, and the raise survives a change of leader.
+    #
+    # docs/availability/the_record_of_commands_never_stops_trading.md, sections 5, 5.1 and 9. Firm SHARED has two comp
+    # ids and a share of 40; firm OTHER has one. SHARED's two comp ids place 25 orders each: the first 40 are accepted,
+    # with the shares reported at 75%, 90% and 100%, and the last 10 are refused with OrdRejReason 3, while OTHER's orders
+    # are accepted throughout and SHARED's cancels are carried out. An operator raises SHARED to 60, which is accepted, and
+    # asks for more than the record allows, which is refused. After the raise, SHARED places 10 more, accepted; the
+    # leading sequencer is restarted, and the one that leads after it accepts 10 more of 15 and refuses the rest, holding
+    # the firm to the raised share it read from the WAL. With the share counted for each comp id, or the raise not
+    # written into the WAL, it fails.
+    Scenario(
+        number=136,
+        short_name="firm_share_shared_raised_and_kept",
+        description="A firm's share is shared by its comp ids, can be raised for the day, and the raise survives a change of leader",
+        expected_outcome=(
+            "the firm's two comp ids are held to one share of 40 while another firm trades on; the operator's raise to 60 is accepted "
+            "and one beyond the record refused; after the leading sequencer is restarted the firm is held to 60"
+        ),
+        firm_shares=_SCENARIO_FIRM_SHARES,
+        assert_firm_share=True,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 137 -- a sequencer given shares that do not fit the record of command identifiers refuses to start.
+    #
+    # docs/availability/the_record_of_commands_never_stops_trading.md, section 9. A sequencer is started by hand on a
+    # copy of its configuration naming a file of shares that add up to 30 million new orders, more than the 25.2 million
+    # the record allows in development, and must exit with status 1, saying it refuses to start because of the shares.
+    Scenario(
+        number=137,
+        short_name="firm_shares_that_do_not_fit",
+        description="A sequencer given firms' shares that do not fit the record of command identifiers refuses to start",
+        expected_outcome="the sequencer exits with status 1, saying the firms' shares add up to more than the record allows",
+        assert_firm_shares_do_not_fit=True,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 138 -- a share edited during the day waits for the next day, even across a restart of both sequencers.
+    #
+    # docs/availability/the_record_of_commands_never_stops_trading.md, sections 5 and 9. Firm SHARED, with a share of 40,
+    # places 20 orders. Its share is then raised to 1,000 in the file of shares, as an edit in the database and a new
+    # export would; the follower is restarted, reading the new file, and then the leader, so that the follower, which
+    # read 1,000 from the file, leads. It must still hold the firm to 40, the share the WAL holds for the day: of 30 more
+    # orders, 20 are accepted and 10 refused. With the shares taken from the file on a restart, it fails.
+    Scenario(
+        number=138,
+        short_name="edited_share_waits_for_the_next_day",
+        description="A share edited during the day waits for the next day, even across a restart of both sequencers",
+        expected_outcome="after the file of shares is edited and both sequencers are restarted, the firm is still held to the share in the WAL",
+        firm_shares=_SCENARIO_FIRM_SHARES,
+        assert_edited_share_waits=True,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 139 -- a second cancel of one order is refused, and a cancel's ClOrdID cannot be used again by a new order.
+    #
+    # docs/availability/the_record_of_commands_never_stops_trading.md, sections 3.2 and 9. A member places an order and
+    # sends two cancels of it, with different ClOrdIDs. The first is carried out; the second is refused with a session-level
+    # Reject carrying the text "a cancel for this order was already received", the leading sequencer reports it, and it
+    # is in neither WAL. The member then sends a new order using the first cancel's ClOrdID, which is refused as an
+    # identifier already used.
+    Scenario(
+        number=139,
+        short_name="second_cancel_refused",
+        description="A second cancel of one order is refused, and a cancel's ClOrdID cannot be used again by a new order",
+        expected_outcome=(
+            "the first cancel is carried out, the second is refused with a session-level Reject and is not written, and a new order "
+            "with the first cancel's ClOrdID is refused as already used"
+        ),
+        assert_second_cancel_refused=True,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -7082,9 +7211,10 @@ _COMMAND_RECORD_KEYS = ("most_new_orders_in_a_day", "open_orders_capacity", "fir
 _COMMAND_RECORD_MARK = "# ha_test: the record of command identifiers is made small for a scenario"
 
 
-def set_installed_command_record(prefix: Path, small: bool) -> int:
+def set_installed_command_record(prefix: Path, small: bool, firm_shares: str = "") -> int:
     """Make the record of command identifiers small in every deployed sequencer configuration, with the firms' shares
-    switched off, or give it back its deployed settings. Returns how many configurations were changed.
+    switched off; or give the sequencers @p firm_shares, the text of a file of shares, in place of the export; or give
+    every configuration back its deployed settings. Returns how many configurations were changed.
 
     Written on every launch, for the reason set_installed_recovery_limit gives. The deployed settings are kept beside
     each configuration, in a file of the same name ending .command_record, whenever the configuration does not carry the
@@ -7106,6 +7236,10 @@ def set_installed_command_record(prefix: Path, small: bool) -> int:
         if small:
             wanted = {"most_new_orders_in_a_day": str(_SMALL_RECORD_NEW_ORDERS), "open_orders_capacity": str(_SMALL_RECORD_OPEN_ORDERS),
                       "firm_shares_file": '""'}
+        elif firm_shares:
+            shares_path = scenario_firm_shares_path(prefix)
+            shares_path.write_text(firm_shares, encoding="utf-8")
+            wanted = {"firm_shares_file": f'"{shares_path}"'}
         elif marked:
             wanted = dict(re.findall(r"^(\w+) = (.*)$", kept.read_text(), re.M))
         else:
@@ -7113,14 +7247,96 @@ def set_installed_command_record(prefix: Path, small: bool) -> int:
         result = text
         for key, value in wanted.items():
             result = re.sub(rf"^({key}\s*=\s*).*$", lambda m, value=value: m.group(1) + value, result, count=1, flags=re.M)
-        if small and not marked:
+        changes_it = small or bool(firm_shares)
+        if changes_it and not marked:
             result = _COMMAND_RECORD_MARK + "\n" + result
-        if not small:
+        if not changes_it:
             result = result.replace(_COMMAND_RECORD_MARK + "\n", "")
         if result != text:
             toml_path.write_text(result)
             changed += 1
     return changed
+
+
+def scenario_firm_shares_path(prefix: Path) -> Path:
+    """The file of firms' shares ha_test gives the sequencers for a scenario that sets its own."""
+    return prefix / "etc" / "sequencer" / "ha_test_firm_shares.toml"
+
+
+def logged_on_raw_member(prefix: Path, comp_id: str, password: str, what: str):
+    """A member logged on afresh through FIX gateway instance a, as @p comp_id."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
+    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), comp_id, "GATEWAY", password)
+    member.connect()
+    member.logon(reset_seq_num=True)
+    if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
+        member.close()
+        die(f"{what}: {comp_id} could not log on.")
+    return member
+
+
+def place_new_orders(member, cl_ord_ids: list[str], timeout: float, what: str) -> dict[str, dict[int, str]]:
+    """Sends a new order for each of @p cl_ord_ids and returns, for each, the first execution report that accepts or
+    rejects it. Every order must be answered within @p timeout."""
+    for cl_ord_id in cl_ord_ids:
+        member.new_order_single(cl_ord_id)
+    answers: dict[str, dict[int, str]] = {}
+    deadline = time.monotonic() + timeout
+    while len(answers) < len(cl_ord_ids) and time.monotonic() < deadline:
+        for message in member.receive(timeout=0.5):
+            if message.get(35) == "8" and message.get(11) in cl_ord_ids and message.get(39) in ("0", "8"):
+                answers.setdefault(message[11], message)
+    if len(answers) < len(cl_ord_ids):
+        member.close()
+        die(f"{what}: only {len(answers)} of {len(cl_ord_ids)} new orders were answered within {timeout:.0f}s")
+    return answers
+
+
+def accepted_and_refused(answers: dict[str, dict[int, str]], cl_ord_ids: list[str]) -> tuple[list[str], list[str]]:
+    """The orders of @p cl_ord_ids accepted, and those refused, in the order they were sent."""
+    return ([c for c in cl_ord_ids if answers[c].get(39) == "0"], [c for c in cl_ord_ids if answers[c].get(39) == "8"])
+
+
+def change_the_leading_sequencer(old: str, new: str, proc_by_name: dict, app_procs: list, launch_table: list, bin_dir: Path, log_dir: Path,
+                                 prefix: Path, failover_timeout: float, what: str) -> None:
+    """Kills the leading sequencer @p old, confirms it died, waits until @p new leads, and starts @p old again, as the
+    follower: the follower takes the lead only once the old leader's lease has run out, so starting the old leader at
+    once would give it the lead again."""
+    leader = proc_by_name.get(old)
+    if leader is None or leader.poll() is not None:
+        die(f"{what}: {old} is not running, so it cannot be stopped")
+    takeover_from = _TEST_EVENTS.mark()
+    log(f"  SIGKILL -> {old} (PID {leader.pid})")
+    leader.kill()
+    leader.wait()
+    if Path(f"/proc/{leader.pid}").exists():
+        die(f"{what}: {old} (PID {leader.pid}) is still running after SIGKILL")
+    log(f"  {old} confirmed dead")
+    if not await_expectation(expect_leads(new), failover_timeout, takeover_from)[0]:
+        die(f"{what}: {new} did not take the lead within {failover_timeout:.0f}s of {old} being killed")
+    log(f"  {new} leads")
+    rejoined_from = _TEST_EVENTS.mark()
+    do_restart_step(RestartStep(proc_name=old, ready_log_name=f"{old}.log", ready=expect_started(old), ready_timeout=30.0,
+                                resets_me_counter=False, settle_secs=0.0),
+                    proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+    if not await_expectation(expect_message(old, "its WAL agrees with the leader's", "WalsAgree", fields=lambda m: {"side": m.WalSide.Follower}),
+                             30.0, rejoined_from)[0]:
+        die(f"{what}: {old}, started again, never reported that its WAL agrees with the new leader's")
+    log(f"  {old} is started again and follows")
+
+
+def run_operator_firm_share(prefix: Path, firm: str, share: int, reason: str) -> tuple[int, str]:
+    """Runs scripts/operator_firm_share.py, as an operator would, against the deployed sequencers, and returns its exit
+    status and what it said."""
+    completed = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "operator_firm_share.py"), "--firm", firm, "--share", str(share),
+                                "--reason", reason, "--operator", "ha_test", "--trading-day", str(TRADING_DAY), "--install-dir", str(prefix)],
+                               capture_output=True, text=True, timeout=60, check=False)
+    said = (completed.stdout + completed.stderr).strip()
+    log(f"  operator_firm_share.py --firm {firm} --share {share:,} -> exit {completed.returncode}")
+    for line in said.splitlines():
+        log(f"    {line}")
+    return completed.returncode, said
 
 
 def set_installed_end_of_day_publishers(prefix: Path, publishers: int) -> int:
@@ -9601,7 +9817,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
     # The publishers the leading sequencer waits for at the end of day: those this scenario starts.
     set_installed_end_of_day_publishers(prefix, 2 if scenario.with_publishers else 0)
     # The record of command identifiers: small for the scenario about its halt, otherwise as deployed.
-    set_installed_command_record(prefix, scenario.assert_command_record_halt)
+    set_installed_command_record(prefix, scenario.assert_command_record_halt, scenario.firm_shares)
     # The promotion policy, on every launch and for the same reason: a scenario that set it
     # one way must not leave a later one asserting against a policy it did not choose.
 
@@ -10387,7 +10603,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if (scenario.me_ha and not scenario.assert_gateway_orphaned and not scenario.recovery_on_primary
                 and not scenario.assert_held_answered and not scenario.assert_halt_voids_held_orders and not scenario.expects_no_new_leader
                 and not scenario.assert_operator_lift and not scenario.assert_operator_halt and not scenario.assert_trading_day_start
-                and not scenario.assert_command_record_halt
+                and not scenario.assert_command_record_halt and not scenario.assert_firm_share and not scenario.assert_edited_share_waits
                 and not scenario.assert_operator_listener_refuses_strangers and not scenario.assert_trading_day_by_schedule
                 and not scenario.assert_files_of_another_day_refused and not scenario.assert_session_cancel_keeps_leases
                 and not scenario.assert_overload_keeps_leaders_and_standbys
@@ -13044,6 +13260,187 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 member.close()
                 die(f"{what}: {leader} lifted the halt")
             log("  the operator's lift is refused, because the record is nearly full -- OK")
+            member.close()
+
+        # ── A firm's share, shared by its comp ids, raised for the day and kept across a change of leader ──
+        if scenario.assert_firm_share:
+            what = "firm's share"
+            sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
+            tag = f"share-{datetime.now().strftime('%H%M%S')}"
+            first = logged_on_raw_member(prefix, FIX8_COMP_ID, FIX8_PASSWORD, what)
+            second = logged_on_raw_member(prefix, _RESEND_TRADER_COMP_ID, _LOAD_PASSWORD, what)
+            other = logged_on_raw_member(prefix, FIX8_RECOVERY_COMP_ID, FIX8_PASSWORD, what)
+            placed_from = _TEST_EVENTS.mark()
+            first_ids = [f"{tag}-a-{index}" for index in range(25)]
+            second_ids = [f"{tag}-b-{index}" for index in range(25)]
+            first_accepted, first_refused = accepted_and_refused(place_new_orders(first, first_ids, args.recovery_timeout, what), first_ids)
+            second_answers = place_new_orders(second, second_ids, args.recovery_timeout, what)
+            second_accepted, second_refused = accepted_and_refused(second_answers, second_ids)
+            if len(first_accepted) + len(second_accepted) != _SHARED_FIRM_SHARE or first_refused or len(second_refused) != 10:
+                die(f"{what}: of firm SHARED's 50 orders from its two comp ids, {len(first_accepted)} and {len(second_accepted)} were accepted and "
+                    f"{len(first_refused)} and {len(second_refused)} refused; one share of {_SHARED_FIRM_SHARE} for the firm was wanted, "
+                    "40 accepted and the last 10 refused")
+            texts = {(second_answers[c].get(103), second_answers[c].get(58)) for c in second_refused}
+            if texts != {("3", "the firm's limit on new orders for the day is reached")}:
+                die(f"{what}: the refused orders were answered with (OrdRejReason, Text) {texts}; OrdRejReason 3 and the firm's limit was wanted")
+            log(f"  firm SHARED's two comp ids were held to one share: {len(first_accepted)} + {len(second_accepted)} accepted, "
+                f"{len(second_refused)} refused with OrdRejReason 3 -- OK")
+            for percent in (75, 90, 100):
+                if _TEST_EVENTS.wait_for(message_of(sequencer_events.FirmShareReported, "sequencer_primary", firm_id="SHARED", percent=percent),
+                                         timeout=1.0, since=placed_from) is None:
+                    die(f"{what}: the leading sequencer did not report firm SHARED at {percent}% of its share")
+            refusals = [e for e in _TEST_EVENTS.events[placed_from:]
+                        if message_of(sequencer_events.FirmShareRefused, "sequencer_primary", comp_id=_RESEND_TRADER_COMP_ID)(e)]
+            if len(refusals) != len(second_refused):
+                die(f"{what}: the leading sequencer reported {len(refusals)} refusals; {len(second_refused)} were made")
+            log("  the leading sequencer reported the firm at 75%, 90% and 100% of its share, and each refusal -- OK")
+            other_ids = [f"{tag}-o-{index}" for index in range(20)]
+            other_accepted, _ = accepted_and_refused(place_new_orders(other, other_ids, args.recovery_timeout, what), other_ids)
+            if len(other_accepted) != len(other_ids):
+                die(f"{what}: firm OTHER had {len(other_accepted)} of its {len(other_ids)} orders accepted while SHARED was at its share")
+            log(f"  firm OTHER's {len(other_ids)} orders were all accepted while SHARED was at its share -- OK")
+            cancel_id = f"{tag}-cancel"
+            second.order_cancel_request(cancel_id, second_accepted[0])
+            cancelled = second.receive_until("8", timeout=args.recovery_timeout)
+            while cancelled is not None and cancelled.get(11) != cancel_id:
+                cancelled = second.receive_until("8", timeout=args.recovery_timeout)
+            if cancelled is None or cancelled.get(39) != "4":
+                die(f"{what}: the cancel of {second_accepted[0]} by a comp id of a firm at its share was answered with {cancelled}; it was to be carried out")
+            log("  a comp id of the firm at its share had its cancel carried out -- OK")
+
+            raised = _SHARED_FIRM_SHARE + 20
+            status, said = run_operator_firm_share(prefix, "SHARED", raised, "a load test needs more")
+            if status != 0 or "Changed" not in said:
+                die(f"{what}: the raise to {raised} was answered with exit {status}; it was to be made")
+            status, said = run_operator_firm_share(prefix, "SHARED", 30_000_000, "more than the record allows")
+            if status != 1 or "SharesWouldNotFit" not in said:
+                die(f"{what}: a raise to 30,000,000 was answered with exit {status}; it was to be refused as not fitting the record")
+            log(f"  the raise to {raised} was made, and a raise beyond the record refused -- OK")
+            after_ids = [f"{tag}-after-{index}" for index in range(10)]
+            after_accepted, _ = accepted_and_refused(place_new_orders(first, after_ids, args.recovery_timeout, what), after_ids)
+            if len(after_accepted) != len(after_ids):
+                die(f"{what}: after the raise to {raised}, {len(after_accepted)} of {len(after_ids)} new orders were accepted; all were wanted")
+            log(f"  after the raise, {len(after_ids)} more orders were accepted -- OK")
+
+            change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir, log_dir, prefix,
+                                         args.failover_timeout, what)
+            last_ids = [f"{tag}-last-{index}" for index in range(15)]
+            last_accepted, last_refused = accepted_and_refused(place_new_orders(first, last_ids, args.failover_timeout + args.recovery_timeout, what),
+                                                               last_ids)
+            if len(last_accepted) != raised - _SHARED_FIRM_SHARE - len(after_ids) or len(last_refused) != 5:
+                die(f"{what}: after the change of leader, {len(last_accepted)} of 15 orders were accepted and {len(last_refused)} refused; the raised "
+                    f"share of {raised} allowed 10 more")
+            log(f"  after the leading sequencer was restarted, the new leader held the firm to {raised}: 10 accepted, 5 refused -- OK")
+            for member in (first, second, other):
+                member.close()
+
+        # ── Firms' shares that do not fit the record ──
+        if scenario.assert_firm_shares_do_not_fit:
+            what = "shares that do not fit"
+            config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
+            probe_dir = log_dir / "shares_probe"
+            shutil.rmtree(probe_dir, ignore_errors=True)
+            (probe_dir / "wal").mkdir(parents=True)
+            shares = probe_dir / "firm_shares.toml"
+            shares.write_text(_SHARES_THAT_DO_NOT_FIT, encoding="utf-8")
+            text = config.read_text(encoding="utf-8")
+            text = re.sub(r'^firm_shares_file\s*=.*$', f'firm_shares_file = "{shares}"', text, count=1, flags=re.M)
+            text = re.sub(r'^(directory\s*=\s*)"[^"]*"', lambda m: m.group(1) + f'"{probe_dir / "wal"}"', text, count=1, flags=re.M)
+            probe_config = probe_dir / "sequencer_primary.toml"
+            probe_config.write_text(text, encoding="utf-8")
+            probe_log = probe_dir / "sequencer_probe.log"
+            log("  starting a sequencer by hand with shares of 30,000,000 new orders a day ...")
+            try:
+                completed = subprocess.run([str(bin_dir / "sequencer"), str(probe_log), str(probe_config), "--trading-day", str(TRADING_DAY)],
+                                           capture_output=True, text=True, timeout=30, env=dict(os.environ), check=False)
+            except subprocess.TimeoutExpired:
+                die(f"{what}: the sequencer was still running after 30 seconds, so it did not refuse (it has been stopped)")
+            said = (probe_log.read_text(errors="replace") if probe_log.is_file() else "") + completed.stdout + completed.stderr
+            if completed.returncode != _REFUSED_TO_START_STATUS or "refusing to start" not in said or "shares" not in said:
+                die(f"{what}: the sequencer exited {completed.returncode}; it was to exit {_REFUSED_TO_START_STATUS}, saying it refuses to start because "
+                    f"of the firms' shares. What it said: {said.strip()[-500:]!r}")
+            reason = next((line for line in said.splitlines() if "refusing to start" in line), "")
+            log(f"  the sequencer refused to start (exit {completed.returncode}): {reason[reason.find('SequencerThread'):][:220]} -- OK")
+
+        # ── A share edited during the day waits for the next day ──
+        if scenario.assert_edited_share_waits:
+            what = "edited share"
+            tag = f"edited-{datetime.now().strftime('%H%M%S')}"
+            member = logged_on_raw_member(prefix, FIX8_COMP_ID, FIX8_PASSWORD, what)
+            before_ids = [f"{tag}-before-{index}" for index in range(20)]
+            before_accepted, _ = accepted_and_refused(place_new_orders(member, before_ids, args.recovery_timeout, what), before_ids)
+            if len(before_accepted) != len(before_ids):
+                die(f"{what}: {len(before_accepted)} of the firm's first {len(before_ids)} orders were accepted; all were wanted")
+            scenario_firm_shares_path(prefix).write_text(
+                _SCENARIO_FIRM_SHARES.replace(f"most_new_orders_in_a_day = {_SHARED_FIRM_SHARE}\n", "most_new_orders_in_a_day = 1000\n", 1),
+                encoding="utf-8")
+            log(f"  {len(before_ids)} orders accepted; firm SHARED's share is raised to 1,000 in the file of shares, as an edit and a new export would")
+            # The follower first, so that it reads the edited file, and then the leader, so that the follower leads.
+            restarted_from = _TEST_EVENTS.mark()
+            do_restart_step(RestartStep(proc_name="sequencer_secondary", ready_log_name="sequencer_secondary.log", ready=expect_started("sequencer_secondary"),
+                                        ready_timeout=30.0, resets_me_counter=False, settle_secs=0.0),
+                            proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+            if not await_expectation(expect_message("sequencer_secondary", "its WAL agrees with the leader's", "WalsAgree",
+                                                    fields=lambda m: {"side": m.WalSide.Follower}), 30.0, restarted_from)[0]:
+                die(f"{what}: the restarted follower never reported that its WAL agrees with the leader's")
+            # While the follower was down the leader said it may not lead, as a follower that may be behind must not; it
+            # may take the lead only once the leader says it may again, having seen it hold every record.
+            if not await_expectation(expect_message("sequencer_primary", "saying the follower may lead again", "PeerMayLeadChanged",
+                                                    fields=lambda m: {"peer_may_lead": True}), 30.0, restarted_from)[0]:
+                die(f"{what}: the leader never said the restarted follower may lead again")
+            change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir, log_dir, prefix,
+                                         args.failover_timeout, what)
+            log("  both sequencers were restarted, reading the edited file, and sequencer_secondary leads")
+            after_ids = [f"{tag}-after-{index}" for index in range(30)]
+            after_accepted, after_refused = accepted_and_refused(place_new_orders(member, after_ids, args.failover_timeout + args.recovery_timeout, what),
+                                                                 after_ids)
+            if len(after_accepted) != _SHARED_FIRM_SHARE - len(before_ids) or len(after_refused) != 10:
+                die(f"{what}: after the restarts, {len(after_accepted)} of 30 orders were accepted and {len(after_refused)} refused; the share of "
+                    f"{_SHARED_FIRM_SHARE} in the WAL allowed 20 more. The edited file's share was taken up during the day")
+            log(f"  the new leader held the firm to the WAL's share of {_SHARED_FIRM_SHARE}, not the edited file's: 20 accepted, 10 refused -- OK")
+            member.close()
+
+        # ── A second cancel of one order, and a cancel's ClOrdID used again ──
+        if scenario.assert_second_cancel_refused:
+            what = "second cancel"
+            sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
+            tag = f"cancel2-{datetime.now().strftime('%H%M%S')}"
+            member = logged_on_raw_member(prefix, FIX8_COMP_ID, FIX8_PASSWORD, what)
+            order_id = f"{tag}-order"
+            accepted, _ = accepted_and_refused(place_new_orders(member, [order_id], args.recovery_timeout, what), [order_id])
+            if not accepted:
+                die(f"{what}: the order {order_id} was not accepted")
+            first_cancel, second_cancel = f"{tag}-c1", f"{tag}-c2"
+            cancels_from = _TEST_EVENTS.mark()
+            member.order_cancel_request(first_cancel, order_id)
+            member.order_cancel_request(second_cancel, order_id)
+            seen: list[dict[int, str]] = []
+            deadline = time.monotonic() + args.recovery_timeout
+            while time.monotonic() < deadline and not (any(m.get(35) == "3" for m in seen) and any(m.get(11) == first_cancel for m in seen)):
+                seen.extend(member.receive(timeout=0.5))
+            if not any(m.get(35) == "8" and m.get(11) == first_cancel and m.get(39) == "4" for m in seen):
+                die(f"{what}: the first cancel was not carried out: {[(m.get(35), m.get(11), m.get(39), m.get(58)) for m in seen]}")
+            rejects = [m for m in seen if m.get(35) == "3"]
+            if len(rejects) != 1 or "a cancel for this order was already received" not in (rejects[0].get(58) or ""):
+                die(f"{what}: the second cancel was answered with {[(m.get(35), m.get(11), m.get(58)) for m in seen if m.get(11) != first_cancel]}; "
+                    "one session-level Reject saying a cancel was already received was wanted")
+            if _TEST_EVENTS.wait_for(message_of(sequencer_events.SecondCancelRefused, "sequencer_primary", cl_ord_id=second_cancel), timeout=2.0,
+                                     since=cancels_from) is None:
+                die(f"{what}: the leading sequencer did not report refusing the second cancel")
+            log("  the first cancel was carried out, and the second refused with a session-level Reject, which the sequencer reported -- OK")
+            sequencer_etc = prefix / "etc" / "sequencer"
+            for which in ("primary", "secondary"):
+                config = sequencer_etc / f"sequencer_{which}.toml"
+                wal_dir = config.parent / installed_toml_section_value(config, "wal", "directory")
+                found = sum(path.read_bytes().count(second_cancel.encode()) for path in wal_dir.glob("wal_*.log"))
+                if found:
+                    die(f"{what}: sequencer_{which}'s WAL holds the refused second cancel {found} time(s)")
+            log("  neither WAL holds the refused second cancel -- OK")
+            reused = place_new_orders(member, [first_cancel], args.recovery_timeout, what)[first_cancel]
+            if reused.get(39) != "8" or "ClOrdID already used today" not in (reused.get(58) or ""):
+                die(f"{what}: a new order with the first cancel's ClOrdID was answered with OrdStatus {reused.get(39)}, Text '{reused.get(58)}'; it was "
+                    "to be refused as an identifier already used")
+            log("  a new order with the first cancel's ClOrdID was refused as already used -- OK")
             member.close()
 
         # ── The follower's copy of the book across a break in the link between the engines ──
