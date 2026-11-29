@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 
 """Generate a C++17 FIX dictionary header from QuickFIX-style XML dictionaries."""
 

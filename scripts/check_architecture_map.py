@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Post-build sanity check for the Doxygen architecture map.
 
 Each box in the clickable architecture map (docs/architecture.dot) links to a

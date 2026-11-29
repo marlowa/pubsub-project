@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Tests for target_platform.py: how a path in an environment file's [paths] section becomes a directory on this machine."""
 
 from pathlib import Path

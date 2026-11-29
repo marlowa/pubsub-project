@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 check_doc_claims.py -- Check that what the documentation says about the code is still true.
 

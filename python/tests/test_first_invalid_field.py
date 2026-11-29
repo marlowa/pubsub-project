@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """The generated first_invalid_field: which fields it checks, and which it leaves alone."""
 
 from dsl.generator_cpp import CppGenerator

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Visualise this venue's Prometheus metrics, especially the latency histograms.
 
 Fetch and render can be done in one go, or split across machines: acquire on the

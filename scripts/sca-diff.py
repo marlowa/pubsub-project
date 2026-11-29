@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 Report the differences between a previous and a current clang-tidy summary by file.
 These changes can be either improvements (category no longer appears or has a reduced count)

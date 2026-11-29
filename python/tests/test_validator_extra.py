@@ -1,3 +1,6 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 import pytest
 from dsl.parser import Parser
 from dsl.validator import Validator, ValidationError

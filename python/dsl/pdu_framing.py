@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """The framework's PDU framing, in plain Python: the 24-byte header in front of every DSL message on a connection.
 
 The header's layout is fixed by libraries/pubsub_itc_fw/include/pubsub_itc_fw/PduHeader.hpp, not by the DSL, and

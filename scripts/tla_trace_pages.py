@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 tla_trace_pages.py -- Reproduce the counterexamples of MajorityLeaseHA.tla and FollowerBehindHA.tla with
 the TLC model checker, confirm that each one still fails, and write them out as text traces and, for

@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """C++17 header code generator for the pubsub_itc_fw DSL."""
 # pylint: disable=duplicate-code,too-many-lines
 

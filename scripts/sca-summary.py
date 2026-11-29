@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 Script to check the results of doing a clang-tidy and summarise results by category and by file.
 """

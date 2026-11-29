@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 Build script for pubsub_itc_fw_project
 Supports normal builds, Valgrind-compatible builds, and Doxygen generation

@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Loader: expands `include` directives into a single merged DslFile.
 
 The DSL parser handles one file at a time. The loader sits above it: given a root

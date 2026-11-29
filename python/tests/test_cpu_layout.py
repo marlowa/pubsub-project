@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Tests for cpu_layout.py's allocation of cores to components.
 
 cpu_layout.py lives in scripts/ rather than under python/, so it is loaded by path here, the

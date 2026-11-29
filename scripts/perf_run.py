@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 perf_run.py — start the full FIX sequencer system under perf, fire NOS orders
               via fix8, SIGTERM all processes, and produce per-process perf

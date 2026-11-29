@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Shape load against an already-running venue so the dashboards show something worth reading.
 
 Not a perf run and not a benchmark. perf_run.py owns the venue, runs it under perf and

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Check the venue book's requirement identifiers and their test coverage.
 
 Reads ``book.req``, which the book emits as it is typeset, rather than parsing LaTeX.  See ``docs/book/reqmacros.sty``.

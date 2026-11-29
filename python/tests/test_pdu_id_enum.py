@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Tests for --pdu-id-enum mode: PduId enum validation and generation."""
 
 import pytest

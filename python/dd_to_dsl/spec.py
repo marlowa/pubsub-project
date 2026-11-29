@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """The selection spec: which messages and fields become PDUs, read from TOML.
 
 The spec is the *human* part of DD-driven PDU generation. The FIX DD supplies field

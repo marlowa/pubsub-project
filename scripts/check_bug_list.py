@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 check_bug_list.py -- Check docs/bug_list.md for structural faults, and check the repository for
 citations of bug ids that do not exist.

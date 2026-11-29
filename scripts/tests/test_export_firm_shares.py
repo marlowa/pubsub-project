@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Tests for the file of firms' shares that db/export_credentials.py writes for the leading sequencer.
 
 docs/availability/the_record_of_commands_never_stops_trading.md, section 5.

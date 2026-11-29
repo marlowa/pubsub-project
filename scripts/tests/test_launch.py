@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Tests for launch.py, the per-process launcher.
 
 The end-to-end tests run a real child through a real launcher subprocess, because the

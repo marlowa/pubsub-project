@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Emit serialisation-DSL text from a parsed FIX dictionary and a selection spec.
 
 The DD gives every field its type and (for enumerated fields) its values; the spec

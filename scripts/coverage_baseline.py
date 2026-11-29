@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Record a coverage baseline, and report how the current build has moved against it.
 
     ./build.sh --coverage --coverage-report          # produces the tracefile

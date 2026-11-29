@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 check_standards.py -- Check C++ source files for coding-standard violations.
 
@@ -1452,17 +1454,27 @@ def check_digit_separators(path: Path, lines: list[str], stripped: list[str]) ->
 # ── Copyright and licence: the two lines at the top of every C++ and Java file ──
 
 _COPYRIGHT_LINES = ("// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.\n", "// SPDX-License-Identifier: Apache-2.0\n")
+_PYTHON_COPYRIGHT_LINES = ("# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.\n", "# SPDX-License-Identifier: Apache-2.0\n")
 
 
 def check_copyright_and_licence(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:  # pylint: disable=unused-argument
-    """The copyright and licence lines, exactly, at the top of the file: the first two lines, or in a C++ header the two
-    after #pragma once and a blank line (coding-rules-for-ai-chatbots.txt). The same for C++ and Java."""
-    first = 2 if path.suffix == '.hpp' and lines[:1] == ['#pragma once\n'] else 0
-    if tuple(lines[first:first + 2]) == _COPYRIGHT_LINES:
+    """The copyright and licence lines, exactly, at the top of the file (coding-rules-for-ai-chatbots.txt): the first two
+    lines; in a C++ header the two after #pragma once and a blank line; in Python, as # comments, the two after the
+    #! line and an encoding line, when the file has them. The same rule for C++, Java and Python."""
+    wanted = _COPYRIGHT_LINES
+    if path.suffix == '.py':
+        wanted = _PYTHON_COPYRIGHT_LINES
+        first = 1 if lines[:1] and lines[0].startswith('#!') else 0
+        if len(lines) > first and re.match(r'^#.*coding[:=]', lines[first]):
+            first += 1
+        where = "after its first line" if first else "as its first two lines"
+    else:
+        first = 2 if path.suffix == '.hpp' and lines[:1] == ['#pragma once\n'] else 0
+        where = "after '#pragma once' and a blank line" if first else "as its first two lines"
+    if tuple(lines[first:first + 2]) == wanted:
         return []
-    where = "after '#pragma once' and a blank line" if first else "as its first two lines"
     return [Violation(path, first + 1, f"the copyright and licence lines are missing; the file must start with them {where}: "
-                                       f"'{_COPYRIGHT_LINES[0].strip()}' and '{_COPYRIGHT_LINES[1].strip()}'")]
+                                       f"'{wanted[0].strip()}' and '{wanted[1].strip()}'")]
 
 
 _CHECKS = [
@@ -1506,6 +1518,17 @@ _CHECKS = [
 
 # ── File discovery ────────────────────────────────────────────────────────────
 
+def find_python_files(root: Path) -> list[Path]:
+    """The Python sources under scripts/, python/ and db/, but not the copies a package build or a virtual environment
+    leaves there, which are not source: anything under a directory named __pycache__, build, .venv or venv."""
+    not_source = {'__pycache__', 'build', '.venv', 'venv'}
+    found = []
+    for top in ('scripts', 'python', 'db'):
+        if (root / top).is_dir():
+            found.extend(path for path in (root / top).rglob('*.py') if not_source.isdisjoint(path.relative_to(root).parts))
+    return sorted(found)
+
+
 def find_java_files(root: Path) -> list[Path]:
     """The Java sources of each module under java/, main and test, but not the code generated into target/."""
     java_root = root / 'java'
@@ -1530,7 +1553,8 @@ def find_cpp_files(root: Path) -> list[Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description='Check C++ source files for coding-standard violations, and C++ and Java source files for the copyright and licence lines.',
+        description='Check C++ source files for coding-standard violations, and C++, Java and Python source files for the copyright and '
+                    'licence lines.',
     )
     parser.add_argument(
         'paths', nargs='*', type=Path,
@@ -1551,17 +1575,17 @@ def main() -> int:
                 files.extend(find_cpp_files(path))
             elif path.suffix in ('.hpp', '.cpp'):
                 files.append(path)
-            elif path.suffix == '.java':
+            elif path.suffix in ('.java', '.py'):
                 java_files.append(path)
             else:
-                print(f"warning: skipping {path} (not a .hpp, .cpp or .java file)",
+                print(f"warning: skipping {path} (not a .hpp, .cpp, .java or .py file)",
                       file=sys.stderr)
     else:
         files = find_cpp_files(args.root)
-        java_files = find_java_files(args.root)
+        java_files = find_java_files(args.root) + find_python_files(args.root)
 
     if not files and not java_files:
-        print("No C++ or Java files found.", file=sys.stderr)
+        print("No C++, Java or Python files found.", file=sys.stderr)
         return 1
 
     # Collect project functions declaring a bool parameter from the whole tree,
@@ -1594,7 +1618,8 @@ def main() -> int:
         print(message)
         total += 1
 
-    # Java is checked for the copyright and licence lines only; its other rules are java/checkstyle.xml's.
+    # Java and Python are checked for the copyright and licence lines only; Java's other rules are java/checkstyle.xml's,
+    # and Python's are pylint's.
     for path in java_files:
         try:
             java_lines = path.read_text(encoding='utf-8', errors='replace').splitlines(keepends=True)

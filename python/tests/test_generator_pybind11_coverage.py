@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Tests to improve coverage of generator_pybind11.py.
 
 These tests exercise the pybind11 generator's type helpers and optional field

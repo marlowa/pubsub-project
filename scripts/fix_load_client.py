@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Drive the FIX order gateway with load, as binary_load_client drives the binary one.
 
 The venue already has a FIX client -- the Java fix_test_client, which replaced fix8 -- but it

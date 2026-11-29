@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Python code generator for the pubsub_itc_fw DSL.
 
 Writes one plain Python module for a DSL file, using only the standard library, so that a Python program -- the

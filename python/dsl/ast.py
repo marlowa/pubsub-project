@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """AST node definitions for the pubsub_itc_fw DSL code generator."""
 
 from __future__ import annotations

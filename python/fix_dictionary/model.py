@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """In-memory model of a merged FIX data dictionary."""
 
 from __future__ import annotations

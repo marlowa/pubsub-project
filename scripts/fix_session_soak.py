@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 fix_session_soak.py -- hours of untidy FIX sessions against one running FIX gateway, checking after every round that a
 new member can still log on.

@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Tests for what fix_load_client.py counts as an answer, and which orders it treats as resting."""
 
 from pathlib import Path

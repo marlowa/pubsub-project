@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 measurement_machine.py -- put this machine into a state where latency figures mean something,
 take it back out again, and say which state it is in.

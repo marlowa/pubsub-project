@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Generators for the pub/sub topic catalog: a C++ registry header and a
 human-readable Markdown catalog.
 

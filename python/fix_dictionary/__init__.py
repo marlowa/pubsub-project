@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """FIX data-dictionary reader and C++ header emitter.
 
 This package parses one or more QuickFIX-style FIX XML data dictionaries

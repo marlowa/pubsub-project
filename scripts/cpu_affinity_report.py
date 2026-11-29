@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Report which CPUs each process thread may run on, and how busy each CPU is.
 
 One of two outputs must be chosen, or both:

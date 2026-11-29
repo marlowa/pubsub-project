@@ -18,14 +18,22 @@ lines, exactly as written here, followed by a blank line:
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-This rule applies to Java exactly as it does to C++. It applies to test files as well as to the
+Every Python file (.py) carries the same two lines as Python comments:
+
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+This rule applies to Java and Python exactly as it does to C++. It applies to test files as well as to the
 code they test, and to a new file from the moment it is written, not when it is committed. In a C++
 header the two lines come straight after #pragma once and a blank line; everywhere else they are
-the first two lines of the file, so in Java they come before the package statement. Generated
+the first two lines of the file, so in Java they come before the package statement. In Python
+they come straight after the #! line when there is one (and after an encoding line, if any),
+because the #! line must stay first; otherwise they are the first two lines. Generated
 code, such as the Java and C++ produced from the DSL files, does not carry them in its source
 tree; the generator's output is not edited by hand.
-What enforces it: check_standards.py, for .hpp and .cpp files and for the Java sources under
-java/*/src, so the build fails on a file without them.
+What enforces it: check_standards.py, for .hpp and .cpp files, for the Java sources under
+java/*/src, and for the Python under scripts/, python/ and db/, so the build fails on a file
+without them.
 
 Brace Style
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Convenience wrapper: build (no tests) -> release -> deploy.
 
 Aborts on the first failure; each stage is announced so it is clear

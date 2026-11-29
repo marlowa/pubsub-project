@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 callgrind_run.py — start the full FIX sequencer system under valgrind callgrind,
                    fire NOS orders via fix8, then SIGTERM the profiled processes

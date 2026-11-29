@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """
 Script to perform static code analysis on C++ source using clang-tidy.
 This is in preference to using the clang-tidy integration in cmake.

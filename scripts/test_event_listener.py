@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """The high availability tests' end of the test event channel (docs/availability/test_events.md).
 
 The test opens a TestEventListener before it starts the venue, and passes its address to each component that is to

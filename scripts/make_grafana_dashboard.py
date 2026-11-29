@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Generate the venue's Grafana dashboard as JSON.
 
     python3 scripts/make_grafana_dashboard.py grafana/dashboards/pubsub-venue-latency.json

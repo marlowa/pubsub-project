@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Tests for cpu_audit.py, and particularly for its claim to know where a thread ran.
 
 The placement tests drive real processes rather than a fake /proc.  What is being checked is

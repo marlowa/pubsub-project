@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Emit a zero-copy-friendly C++17 header from a merged FIX dictionary."""
 
 from __future__ import annotations

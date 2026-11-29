@@ -1,3 +1,6 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
 # pylint: disable=redefined-outer-name
 """Tests of the high availability tests' end of the test event channel (scripts/test_event_listener.py).
 

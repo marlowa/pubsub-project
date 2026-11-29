@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Generate a serialisation-DSL file from a FIX data dictionary plus a selection spec.
 
 The FIX DD (parsed by :mod:`fix_dictionary`) is the source of truth for field types

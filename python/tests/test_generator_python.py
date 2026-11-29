@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Tests of the plain-Python generator (dsl/generator_python.py) and the PDU framing (dsl/pdu_framing.py).
 
 The first group checks the Python and Java generators against the C++ one byte for byte, through the programs in

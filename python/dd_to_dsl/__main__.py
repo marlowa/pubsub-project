@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Command-line entry point: generate (or check) a .dsl from a FIX DD + a message list.
 
 The whole "what to generate" instruction lives on the command line -- the data

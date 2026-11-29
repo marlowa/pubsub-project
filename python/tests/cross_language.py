@@ -1,3 +1,5 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """Checks the Python and Java code generators against the C++ one, byte for byte.
 
 The C++ generator's code is the reference: it is what the venue runs. For a set of values of every message in

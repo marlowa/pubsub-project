@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 """check_epub.py -- whether an EPUB the book's build wrote is sound enough for a reader to open.
 
     python3 scripts/check_epub.py docs/book/book.epub
