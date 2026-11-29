@@ -219,6 +219,7 @@ import selectors
 import shutil
 import signal
 import socket
+import ssl
 import struct
 import urllib.request
 import zlib
@@ -226,11 +227,14 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, NamedTuple
 
+import deployment_freshness
+import devenv
 import operator_requests
+from fix_raw_client import FixRawClient
 from test_event_listener import (ReceivedEvent, TestEventListener, catch_up, connection_made, follows, granted_to, introduced, lease_changed,
                                  leads, message_of, order_outcome, role_changed)
 
@@ -1273,6 +1277,9 @@ class VerifyStep(NamedTuple):
 
 
 class Scenario(NamedTuple):
+    """One scenario: its number and names, what it is expected to show, the steps it takes, and the settings and checks
+    that make it the scenario it is. The comment beside each field says what it does."""
+
     number: int
     short_name: str
     description: str
@@ -1800,7 +1807,8 @@ class Scenario(NamedTuple):
     # When True, a FIX member places _RESEND_UNDER_LOAD_ORDERS orders, logs out so that they are cancelled, logs on again
     # and is sent the cancel reports, then asks for every message of its session to be sent again, from number 1, while a
     # second FIX member trades on the same gateway. The most recent _RESEND_REMEMBERED_REPORTS reports must be sent again,
-    # marked PossDupFlag=Y and in order, and the older numbers gap-filled (R-0008); and the trading member's 99th percentile wait for an acknowledgement, over the orders it sent while the resend was
+    # marked PossDupFlag=Y and in order, and the older numbers gap-filled (R-0008); and the trading member's 99th percentile wait for an acknowledgement, over
+    # the orders it sent while the resend was
     # answered, must stay well below how long the resend took (docs/bug_list.md, BUG-0006). Decided from both members'
     # own messages.
     assert_resend_holds_up_no_orders: bool = False
@@ -5753,7 +5761,8 @@ _SCENARIOS: list[Scenario] = [
     # its reports run between them (BUG-0255).
     #
     # The leading sequencer must hold none of the ended sessions' reports, since no gateway will announce them
-    # (ReportsHeld; BUG-0258), nor send them to a gateway (ReportDroppedNoSession; BUG-0288). No sequencer or matching engine may report its lease running out (LeaseChanged) or stop
+    # (ReportsHeld; BUG-0258), nor send them to a gateway (ReportDroppedNoSession; BUG-0288). No sequencer or matching engine may report its lease running out
+    # (LeaseChanged) or stop
     # leading (RoleChanged), and the check that runs engines on a copy of the WAL afterwards, which reads their reports slowly on purpose, must
     # receive every report. Decided from test events and the WAL; no Quill log is read.
     Scenario(
@@ -5996,7 +6005,8 @@ _SCENARIOS: list[Scenario] = [
     # SIGSTOP, and an operator halts trading straight away. The halt's record is the first the follower does not
     # acknowledge, so 100 ms later the leader runs without it, says it may not lead, and commits nothing until an arbiter
     # has written that statement. The gateway must not be told of the halt until its record is committed, at least a
-    # second after the leader began running without its follower; a leader that told the gateways as soon as it wrote the halt would tell them within a second. The
+    # second after the leader began running without its follower; a leader that told the gateways as soon as it wrote the halt would tell them within a second.
+    # The
     # follower is then let run, and the halt lifted.
     Scenario(
         number=126,
@@ -6377,7 +6387,8 @@ _SCENARIOS: list[Scenario] = [
     # refused by the leading sequencer, which the sequencer's IdentifierRefused event shows, and answered with
     # OrdRejReason 6 for the order, or for the cancel a session-level Reject, SessionRejectReason 99, naming the cancel
     # by the MsgSeqNum the sequencer returns (RequestRefused, reason 99, through the binary gateway), each with the text
-    # "ClOrdID already used today", and neither may reach the matching engine. The same is then done through the binary gateway with an order and its cancel. The engine does not match
+    # "ClOrdID already used today", and neither may reach the matching engine. The same is then done through the binary gateway with an order and its cancel.
+    # The engine does not match
     # orders, so the case of an order that has been filled cannot be run; a cancelled order is one whose first use has
     # ended and is off the book, which is the case R-0119 is about.
     Scenario(
@@ -6528,15 +6539,18 @@ class TestFailure(Exception):
 
 
 def log(msg: str) -> None:
+    """Prints @p msg with the time of day before it."""
     print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 def die(msg: str) -> None:
+    """Logs @p msg as the scenario's failure and ends the scenario."""
     log(f"FAIL: {msg}")
     raise TestFailure(msg)
 
 
 def resolve_prefix(raw: str) -> Path:
+    """The install prefix @p raw as an absolute path, ending the scenario if it is not a directory."""
     p = Path(raw).resolve()
     if not p.is_dir():
         die(f"install prefix '{raw}' does not exist or is not a directory")
@@ -6580,6 +6594,7 @@ class PortHolder(NamedTuple):
     command:    str
 
     def describe(self) -> str:
+        """The holder in words: its pid, its executable, and its command line when known."""
         what = self.executable or "an executable this user may not read"
         return f"pid {self.pid} — {what}" + (f"  [{self.command}]" if self.command else "")
 
@@ -6698,6 +6713,7 @@ def preflight_ports(prefix: Path, timeout: float = PORT_CLEAR_TIMEOUT) -> None:
 
 
 def preflight(prefix: Path) -> None:
+    """Ends the run, saying why, unless the FIX test client and every binary the scenarios start are installed."""
     if not FIX8_BIN.is_file() or not os.access(FIX8_BIN, os.X_OK):
         die(f"f8test not found or not executable: {FIX8_BIN}")
     for name in ("witness", "arbiter", "sequencer",
@@ -7609,7 +7625,7 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
             region.unlink(missing_ok=True)
             Path(str(region) + ".unusable").unlink(missing_ok=True)
     finally:
-        for name, process in processes:
+        for _, process in processes:
             if process.poll() is None:
                 process.send_signal(signal.SIGTERM)
                 try:
@@ -7896,6 +7912,7 @@ class PortRelay:
         self.accepted = 0
 
     def start(self) -> None:
+        """Listens on each relay port, and starts the thread that passes bytes between them and their targets."""
         for relay_port, target_port in self.mapping.items():
             listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -7938,6 +7955,7 @@ class PortRelay:
                 other.setblocking(False)
 
     def stop(self) -> None:
+        """Ends the relay's thread and closes every socket it holds, so that its ports refuse connections again."""
         self.stopping = True
         if self.thread is not None:
             self.thread.join(timeout=2.0)
@@ -7995,7 +8013,8 @@ _HALT_TOLD_NOT_BEFORE_SECONDS = 1.0
 _REFUSED_TO_START_STATUS = 1
 # Scenario 129: bursts of _LOAD_ORDERS_PER_BURST orders the load client sends on its one session, so that with their
 # cancels the WAL holds about twice as many reports, more than an engine holds, and few enough that the restarted engine
-# replays them within the one lease period it waits before asking to lead (docs/bug_list.md, BUG-0287); the most reports a matching engine holds while it learns its role
+# replays them within the one lease period it waits before asking to lead (docs/bug_list.md, BUG-0287); the most reports a matching engine holds while it learns
+# its role
 # (max_held_reports in applications/matching_engine/EngineReportSending.hpp), which the WAL must hold more than; and the
 # most of them the leading sequencer may write again once the engine is restarted. The engine sends again only reports of
 # commands after the last one the WAL holds every report of, which once the load has been answered is none, or the few of
@@ -8160,6 +8179,8 @@ def launch_app(name: str, bin_name: str, config: Path,
                    "--name", name, "--run-dir", str(run_dir), "--"] + command
 
     with open(log_dir / f"{name}.stdout", "w", encoding="utf-8") as stdout_fh:
+        # Not in a with block: it outlives this point. The component, which runs until the scenario stops it.
+        # pylint: disable-next=consider-using-with
         proc = subprocess.Popen(
             command,
             cwd=str(config.parent),
@@ -8769,7 +8790,8 @@ def run_binary_client(bin_dir: Path, port: int, *arguments: str, comp_id: str = 
 
     Returns its exit status, one dictionary for each ExecutionReport, OrderCancelReject or RequestRefused it printed, and
     for each TradingSessionStatus too when session_status is true (with "kind" naming which); a TradingSessionStatus has
-    no ClOrdID, and the gateway sends one unasked at every logon, so it is left out unless asked for, and its whole output for a failure message. Exit status 3 means it gave up waiting for a reply.
+    no ClOrdID, and the gateway sends one unasked at every logon, so it is left out unless asked for, and its whole output for a failure message. Exit status
+    3 means it gave up waiting for a reply.
     """
     command = [str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(port),
                "--comp-id", comp_id, "--password", FIX8_PASSWORD,
@@ -8823,8 +8845,6 @@ def await_identifier_refusal(since: int, cl_ord_id: str, timeout: float) -> bool
 def logged_on_fix_member(prefix: Path, comp_id: str, what: str):
     """A FixRawClient logged on to FIX gateway instance a as comp_id. Dies, naming what, if it cannot log on: a test that
     cannot log on looks the same as a venue that refuses everything."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
     member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), comp_id, "GATEWAY", FIX8_PASSWORD)
     member.connect()
     member.logon(reset_seq_num=True)
@@ -9042,9 +9062,7 @@ def clear_write_ahead_logs(prefix: Path) -> None:
     sent (BUG-0201). The paths are the ones the deployment configures, read by devenv.clear_durable_state, which also
     clears the lease promise records and the arbiters' statements that belong to the day the WAL held.
     """
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import devenv  # pylint: disable=import-outside-toplevel
-    devenv.clear_durable_state(devenv.load_env(devenv._DEFAULT_ENV_FILE), prefix, fresh_book=False, fresh_wal=True)  # pylint: disable=protected-access
+    devenv.clear_durable_state(devenv.load_env(devenv.DEFAULT_ENV_FILE), prefix, fresh_book=False, fresh_wal=True)
 
 
 def venue_state_dir(prefix: Path) -> Path:
@@ -9108,7 +9126,8 @@ def clear_lease_promise_records(prefix: Path) -> None:
     refuse an instance in the next.
     """
     candidates = []
-    for state_dir in {small_state_dir(prefix), venue_state_dir(prefix)}:
+    # Each directory once, in this order, though both may be the same.
+    for state_dir in dict.fromkeys((small_state_dir(prefix), venue_state_dir(prefix))):
         if state_dir.is_dir():
             candidates += list(state_dir.glob("*lease_promise*"))
     # A sequencer keeps its record in its write-ahead log directory, which is not under var when
@@ -9189,6 +9208,8 @@ def send_burst(count: int, gw_log: Path, config: str = FIX8_CFG,
     command = ["stdbuf", "-oL", "-eL", str(FIX8_BIN), "-c", config, "-N", "GW1"]
     if next_expected_receive is not None:
         command += ["-R", str(next_expected_receive)]
+    # Not in a with block: it outlives this point. The FIX test client, which sends its burst while the scenario watches, and is stopped by the caller.
+    # pylint: disable-next=consider-using-with
     proc = subprocess.Popen(
         command,
         cwd=str(FIX8_DIR),
@@ -9223,12 +9244,15 @@ def send_burst(count: int, gw_log: Path, config: str = FIX8_CFG,
 
 
 def stop_f8test(proc: subprocess.Popen) -> None:
+    """Kills the FIX test client if it is still running, and waits for it to exit."""
     if proc.poll() is None:
         proc.kill()
     proc.wait()
 
 
 def shutdown_all(app_procs: list[tuple[str, subprocess.Popen]]) -> None:
+    """Stops every component with SIGTERM, having first let run any that was stopped with SIGSTOP, waits for each, and
+    kills one that does not exit in time."""
     log("Shutting down all processes ...")
     for name, proc in app_procs:
         if proc.poll() is None:
@@ -9571,8 +9595,6 @@ def place_orders_then_log_out(prefix: Path, count: int, tag: str, timeout: float
     """A member logs on afresh through FIX gateway instance a, places @p count orders, waits for every acceptance, and
     logs out cleanly, which cancels them at once (docs/bug_list.md, BUG-0289). Returns the number the member sends next,
     so that it can log on again continuing its numbering."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
     member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
     member.connect()
     member.logon(reset_seq_num=True)
@@ -11250,8 +11272,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             gateway_port = gateway_listen_port(prefix, "a")
 
@@ -11413,8 +11433,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             gateway_port = gateway_listen_port(prefix, "a")
 
@@ -11557,7 +11575,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # orders, cancels the book and halts. The engine started afterwards must reject each held order, as the first and
         # only report of it, carry out the held cancel, and cancel the other order with the rest of the book.
         if scenario.assert_halt_voids_held_orders:
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             gateway_port = gateway_listen_port(prefix, "a")
             member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
@@ -11719,7 +11736,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # automatic recovery. A lift asked for while no engine leads must be declined. Once an engine leads, trading stays
         # halted, with new orders refused at the gateway, until the operator lifts it; then a new order is accepted.
         if scenario.assert_operator_lift:
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             gateway_port = gateway_listen_port(prefix, "a")
             member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
@@ -11854,7 +11870,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
         # ── The start of the trading day: refused until started, entered on request, once, in order ──
         if scenario.assert_trading_day_start:
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -12147,8 +12162,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
         # ── Files of another trading day are refused (BUG-0137) ──
         if scenario.assert_files_of_another_day_refused:
-            import hashlib  # pylint: disable=import-outside-toplevel
-            from datetime import timedelta  # pylint: disable=import-outside-toplevel
 
             next_day = int((datetime.strptime(str(TRADING_DAY), "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d"))
             etc = prefix / "etc"
@@ -12454,8 +12467,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 stop_f8test(f8proc)
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
             long_read = scenario.assert_long_read_holds_up_no_orders
             tag = "long-read" if long_read else "overtaken"
             what = "long read" if long_read else "undelivered order"
@@ -12489,6 +12500,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 # measure the venue's service, not a queue.
                 port = binary_gateway_listen_port(prefix)
                 log(f"  a binary member trades at {_LONG_READ_RATE:,} orders a second for {_LONG_READ_SECONDS} s")
+                # Not in a with block: it outlives this point. The binary member's load client, which trades throughout the long read this scenario measures.
+                # pylint: disable-next=consider-using-with
                 load = subprocess.Popen(
                     [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
                      "--password", _LOAD_PASSWORD, "--sessions", "1", "--orders-per-burst", str(_LONG_READ_RATE), "--bursts",
@@ -12583,8 +12596,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 stop_f8test(f8proc)
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
             orders = _RESEND_UNDER_LOAD_ORDERS
             tag = f"resend-{datetime.now().strftime('%H%M%S')}"
             log(f"  a member places {orders:,} orders and logs out cleanly, so that they are cancelled while it is away")
@@ -12629,6 +12640,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             answer_times.parent.mkdir(parents=True, exist_ok=True)
             log(f"  a second FIX member, {_RESEND_TRADER_COMP_ID}, trades on the same gateway at {_RESEND_TRADER_RATE:,} orders a second "
                 f"for {_RESEND_TRADER_SECONDS} s")
+            # Not in a with block: it outlives this point. The trading member's load client, which trades throughout the resend this scenario measures.
+            # pylint: disable-next=consider-using-with
             trader = subprocess.Popen(
                 [sys.executable, str(Path(__file__).resolve().parent / "fix_load_client.py"), "--host", "127.0.0.1", "--port", str(port),
                  "--comp-id", _RESEND_TRADER_COMP_ID, "--password", _LOAD_PASSWORD, "--orders-per-burst", str(_RESEND_TRADER_RATE),
@@ -12937,7 +12950,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
         # ── The listener for operators answers only a client with the operator's certificate (R-0176) ──
         if scenario.assert_operator_listener_refuses_strangers:
-            import ssl  # pylint: disable=import-outside-toplevel
 
             leader_follower, pdu_framing = operator_requests.load_messages(prefix)
             listeners = operator_requests.deployed_listeners(prefix)
@@ -13015,7 +13027,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # Section 6.2. An operator halts trading while an engine leads, and later lifts the halt. Nothing may be cancelled
         # by the halt: an order placed before it must still be on the book after the lift.
         if scenario.assert_operator_halt:
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             gateway_port = gateway_listen_port(prefix, "a")
             member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
@@ -13172,7 +13183,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
         # ── The record of command identifiers nearly full ──
         if scenario.assert_command_record_halt:
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
             sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
             engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
             gateway_events = _TEST_EVENTS.modules["fix_order_gateway_test_events"]
@@ -13489,8 +13499,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -13663,8 +13671,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -13714,8 +13720,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -13891,8 +13895,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 stop_f8test(f8proc)
                 f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
@@ -13952,8 +13954,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -14037,8 +14037,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             gateway_port = gateway_listen_port(prefix, "a")
 
@@ -14386,6 +14384,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             primary = proc_by_name["sequencer_primary"]
             accepted_from = _TEST_EVENTS.mark()
             run_tag_base = f"unrep-{run_tag}"
+            # Not in a with block: waited for below with a 30 s limit, which a with block would not keep if the scenario ended first.
+            # pylint: disable-next=consider-using-with
             injector = subprocess.Popen([str(bin_dir / "inject_order"), "--port", order_ports["primary"], "--cl-ord-id", run_tag_base,
                                          "--count", str(len(unreplicated))], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             sent_line = injector.stdout.readline() if injector.stdout is not None else ""
@@ -14520,6 +14520,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("  the leader's sends to its follower are now discarded, and the library has confirmed it -- OK")
             primary = proc_by_name["sequencer_primary"]
             unreplicated_base = f"pubunrep-{run_tag}"
+            # Not in a with block: waited for below with a 30 s limit, which a with block would not keep if the scenario ended first.
+            # pylint: disable-next=consider-using-with
             injector = subprocess.Popen([str(bin_dir / "inject_order"), "--port", order_ports["primary"], "--cl-ord-id", unreplicated_base,
                                          "--count", "3"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             sent_line = injector.stdout.readline() if injector.stdout is not None else ""
@@ -14618,7 +14620,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
         # ── A gateway refuses a member beyond the number it serves ────────────
         if scenario.assert_members_beyond_limit_refused:
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
             log("=== A gateway refuses a member beyond the number it serves ===")
             limit = scenario.gateway_members_most_connected
             comp_ids = (FIX8_COMP_ID, FIX8_RECOVERY_COMP_ID, _THROTTLED_COMP_ID)
@@ -14669,6 +14670,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("  once a member has left, the FIX gateway lets the third in -- OK")
 
             binary_port = binary_gateway_listen_port(prefix)
+            # Not in a with block: it outlives this point. The members holding their connections, which the scenario kills once it has made its point.
+            # pylint: disable-next=consider-using-with
             holders = [subprocess.Popen([str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id", comp_id,
                                          "--password", FIX8_PASSWORD, "--stay-seconds", "30"],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -14709,7 +14712,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
         # ── A leader whose lease ran out acts on nothing waiting for it ───────
         if scenario.assert_leader_acts_on_nothing_after_its_lease:
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
             log("=== A leader whose lease ran out while orders waited for it acts on none of them ===")
             if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
                 die("leader acts on nothing after its lease: sequencer_primary is not leading")
@@ -15106,6 +15108,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("old leader rejoins: libblock_sends_to_ports.so never confirmed that it had begun blocking.")
             primary = proc_by_name["sequencer_primary"]
             only_old = f"onlyold-{run_tag}"
+            # Not in a with block: waited for below with a 30 s limit, which a with block would not keep if the scenario ended first.
+            # pylint: disable-next=consider-using-with
             injector = subprocess.Popen([str(bin_dir / "inject_order"), "--port", order_ports["primary"], "--cl-ord-id", only_old, "--count", "3"],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             sent_line = injector.stdout.readline() if injector.stdout is not None else ""
@@ -15260,8 +15264,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -15359,8 +15361,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -15542,8 +15542,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -15636,8 +15634,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -15723,8 +15719,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             run_tag = datetime.now().strftime("%H%M%S")
             resting = f"unbound-{run_tag}-order"
@@ -15807,8 +15801,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -15921,8 +15913,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -16047,8 +16037,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f8proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
             member.connect()
@@ -16537,8 +16525,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
 
             gateway_port = gateway_listen_port(prefix, "a")
             run_tag = datetime.now().strftime("%H%M%S")
@@ -17200,6 +17186,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             stop_f8test(f8proc)
             f8proc = None
             logon_from = _TEST_EVENTS.mark()
+            # Not in a with block: it outlives this point. The FIX test client, which runs through the scenario and is stopped at its end.
+            # pylint: disable-next=consider-using-with
             f8proc = subprocess.Popen(
                 [str(FIX8_BIN), "-c", FIX8_CFG, "-N", "GW1"],
                 cwd=str(FIX8_DIR),
@@ -17522,10 +17510,10 @@ def _scenario_type(value: str):
         return "all"
     try:
         return int(value)
-    except ValueError:
+    except ValueError as error:
         raise argparse.ArgumentTypeError(
             f"'{value}' is not a valid scenario number or 'all'"
-        )
+        ) from error
 
 
 # The two load scenarios, each sending 1.8 million orders, which together take about 12 minutes. They test what overload
@@ -17535,6 +17523,7 @@ def _scenario_type(value: str):
 _LOAD_SCENARIOS_RUN_PRIMARY_FIRST_ONLY = frozenset({115, 116, 124})
 
 def main() -> None:
+    """Runs the scenario asked for, or every one, and exits 1 if any failed or the installation is not ready to run them."""
     valid_scenario_numbers = sorted(_SCENARIO_MAP.keys())
 
     parser = argparse.ArgumentParser(
@@ -17618,8 +17607,6 @@ def main() -> None:
     # older code, and nothing in the output would say so. Warns rather than refuses: running an
     # older release deliberately -- bisecting, or reproducing an incident -- is a real thing to do.
     # See scripts/deployment_freshness.py and docs/bug_list.md, BUG-0015.
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import deployment_freshness  # noqa: PLC0415  -- deferred: needs the path set above
     stale = deployment_freshness.staleness_warnings(prefix)
     if stale:
         log("WARNING: the deployed venue predates changes in this tree, so this run measures the older code")
