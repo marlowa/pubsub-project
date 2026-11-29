@@ -68,4 +68,23 @@ esac
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
+# The same variables, written to tmp/cmake_env.sh for a cmake command run by hand, such as "cmake --build build" to
+# rebuild one target. CMake needs them whenever it configures, and "cmake --build" configures again by itself when a
+# CMake file has changed. Load the file with ". tmp/cmake_env.sh" first. It is written on every run, so it always holds
+# the values above, and tmp/ may be cleared at any time.
+CMAKE_ENV_FILE="${SCRIPT_DIR}/../tmp/cmake_env.sh"
+mkdir -p "$(dirname "${CMAKE_ENV_FILE}")"
+{
+    echo "# Written by scripts/devsetup.sh on every run: the variables it gives CMake. Load it with \". tmp/cmake_env.sh\""
+    echo "# before a cmake command run by hand, including \"cmake --build\"."
+    for name in THIRDPARTY_DIR FMT_VERSION QUILL_VERSION ARGPARSE_VERSION GOOGLETEST_VERSION TOMLPLUSPLUS_VERSION ROBINMAP_VERSION \
+                PROMETHEUS_VERSION CPPTRACE_VERSION BENCHMARK_VERSION PUBSUB_WAL_ROOT; do
+        if [ -n "${!name+set}" ]; then
+            echo "export ${name}=$(printf '%q' "${!name}")"
+        else
+            echo "unset ${name}"
+        fi
+    done
+} > "${CMAKE_ENV_FILE}"
+
 exec python3 "${SCRIPT_DIR}/devsetup.py" "$@"
