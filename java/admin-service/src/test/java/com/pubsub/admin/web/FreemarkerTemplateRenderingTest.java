@@ -1,3 +1,6 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 package com.pubsub.admin.web;
 
 import com.pubsub.admin.model.AdminRole;
@@ -146,6 +149,14 @@ class FreemarkerTemplateRenderingTest {
                         "firm", FIRM_WITH_SHARE, "compIds", List.of(), "shareChanges", List.of(SHARE_CHANGE, SHARE_CHANGE_TO_DEFAULT)),
                 renderCase("firm edit with no changes of share", "firms/form.ftl",
                         "firm", FIRM, "compIds", List.of(), "shareChanges", List.of()),
+                renderCase("firm edit offering a change for today", "firms/form.ftl",
+                        "firm", FIRM, "compIds", List.of(), "shareChanges", List.of(), "canApplyToday", true),
+                renderCase("firm edit after a change for today was made", "firms/form.ftl",
+                        "firm", FIRM_WITH_SHARE, "compIds", List.of(), "shareChanges", List.of(SHARE_CHANGE), "canApplyToday", true,
+                        "shareTodayAnswer", "sequencer_primary: Changed -- firm ACME's share is 2000000", "shareTodayChanged", true),
+                renderCase("firm edit after a change for today was refused", "firms/form.ftl",
+                        "firm", FIRM_WITH_SHARE, "compIds", List.of(), "shareChanges", List.of(SHARE_CHANGE), "canApplyToday", false,
+                        "shareTodayAnswer", "sequencer_primary: SharesWouldNotFit -- nothing was written", "shareTodayChanged", false),
 
                 renderCase("comp ids list", "comp-ids/list.ftl",
                         "compIds", List.of(COMP_ID, LOCKED_COMP_ID)),

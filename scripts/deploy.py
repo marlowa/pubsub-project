@@ -981,6 +981,31 @@ def technical_events_publishers(env: dict) -> dict[str, str]:
     return values
 
 
+def sequencer_operator_listeners(env: dict, install_dir: Path) -> dict[str, str]:
+    """Where each sequencer listens for operators, and the directory of the operator's certificates, for the
+    administration service, which asks the sequencers to change a firm's share for the current trading day
+    (docs/availability/the_record_of_commands_never_stops_trading.md, section 5.1).
+
+    Returns sequencer_operator_primary_host and _port, the same for the secondary, and operator_certificates_directory.
+    A sequencer the environment has no section for, or whose section names no listener, is given an empty host and port
+    0, and the service does not ask it; with no [operator_certificates] the directory is empty, and the service does
+    not offer the change for today. A listener on every interface is reached at this machine's fully qualified name,
+    which the listener's certificate names, as operator_requests.py reaches it.
+    """
+    values = {}
+    for which in ("primary", "secondary"):
+        section = env.get(f"sequencer_{which}", {})
+        host = str(section.get("operator_listen_host", ""))
+        if host in ("0.0.0.0", "::"):
+            host = socket.getfqdn()
+        listening = bool(host) and "operator_listen_port" in section
+        values[f"sequencer_operator_{which}_host"] = host if listening else ""
+        values[f"sequencer_operator_{which}_port"] = str(section["operator_listen_port"]) if listening else "0"
+    settings = env.get("operator_certificates")
+    values["operator_certificates_directory"] = str(install_dir / settings["directory"]) if settings else ""
+    return values
+
+
 def refuse_a_placeholder_environment(env: dict, env_path: Path, allowed: bool) -> None:
     """Stop unless the environment is a real one, or the caller has asked for a placeholder by name.
 
@@ -1063,12 +1088,14 @@ def main() -> None:
     # Where the publishers serve the technical_events topic, for the arbiters, the witness and the authentication services
     # (docs/venue/start_and_end_of_day.md, section 4.4, decision 10c).
     namespace.update(technical_events_publishers(env))
-    # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
-    # made absolute as the install directory is, or the installation's own when one is given on the command line
-    # (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).
     # The file of each firm's share and each comp id's firm, which db/export_credentials.py writes and the leading sequencer
     # reads at start (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
     namespace["sequencer_firm_shares_file"] = str(install_dir / "etc" / "sequencer" / "firm_shares.toml")
+    # Where the administration service asks the sequencers, as an operator, to change a firm's share for today (section 5.1).
+    namespace.update(sequencer_operator_listeners(env, install_dir))
+    # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
+    # made absolute as the install directory is, or the installation's own when one is given on the command line
+    # (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).
     namespace["last_state_dir"] = str(install_dir / "run" if args.install_dir else target_platform.environment_path(_PROJECT_ROOT, env["paths"]["run_dir"]))
 
     # Nothing else clears these -- they are ordinary files, not tmpfs entries that

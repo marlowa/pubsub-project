@@ -26,16 +26,31 @@
                placeholder="blank for the default">
         <small>The most new orders this firm's comp ids together may place in one trading day. Once the firm has
             placed them, its further new orders are refused while every other firm trades on. A change takes
-            effect from the next trading day; to change the share for today as well, an operator uses
-            scripts/operator_firm_share.py.</small>
+            effect from the next trading day, unless it is applied for today as well.</small>
     </label>
     <label for="shareReason">Reason for changing the share
         <input type="text" id="shareReason" name="shareReason" maxlength="1000"
                placeholder="required when the share changes">
     </label>
+    <#if canApplyToday?? && canApplyToday>
+    <label>
+        <input type="checkbox" name="applyToday">
+        Apply the share for today's trading as well
+        <small>The leading sequencer is asked to change the share from now on, today, and records the change with
+            your name and the reason. It refuses, saying why, if the firms' shares would then add up to more than the
+            record of command identifiers allows.</small>
+    </label>
+    </#if>
     <button type="submit">Update</button>
     <a href="/firms">← Firms</a>
 </form>
+
+<#if shareTodayAnswer??>
+<article>
+    <strong><#if shareTodayChanged>The share is changed for today as well.<#else>The share is NOT changed for today: it takes effect from the next trading day.</#if></strong>
+    <pre>${shareTodayAnswer}</pre>
+</article>
+</#if>
 
 <#if shareChanges?? && shareChanges?has_content>
 <h3>Changes of share</h3>

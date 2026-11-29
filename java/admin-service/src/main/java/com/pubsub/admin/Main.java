@@ -1,3 +1,6 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 package com.pubsub.admin;
 
 import com.pubsub.admin.db.CompIdDao;
@@ -11,6 +14,7 @@ import com.pubsub.admin.service.AdminUserStore;
 import com.pubsub.admin.service.AuthServiceClient;
 import com.pubsub.admin.service.FirstAdministratorSetup;
 import com.pubsub.admin.service.LastStateFile;
+import com.pubsub.admin.service.SequencerOperatorClient;
 import com.pubsub.admin.service.SetupSecret;
 import com.pubsub.admin.service.TechnicalEventsSubscriber;
 import com.pubsub.admin.web.AuthFilter;
@@ -30,7 +34,9 @@ import org.slf4j.LoggerFactory;
 
 import javax.sql.DataSource;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +46,36 @@ public class Main {
     private static final Logger log = LoggerFactory.getLogger(Main.class);
     /** The exit status of a component that stopped for the end of the trading day, as the C++ components use it. */
     private static final int STOPPED_FOR_THE_END_OF_DAY_STATUS = 3;
+
+    /**
+     * The client that asks the sequencers, as an operator, to change a firm's share for the current trading day, or null
+     * when no sequencer's listener or no operator's certificate is configured, and the firm's page then does not offer it.
+     */
+    private static SequencerOperatorClient sequencerOperatorClient(Config config) {
+        List<SequencerOperatorClient.Endpoint> sequencers = new ArrayList<>();
+        if (!config.sequencerOperatorPrimaryHost().isBlank()) {
+            sequencers.add(new SequencerOperatorClient.Endpoint("sequencer_primary", config.sequencerOperatorPrimaryHost(),
+                    config.sequencerOperatorPrimaryPort()));
+        }
+        if (!config.sequencerOperatorSecondaryHost().isBlank()) {
+            sequencers.add(new SequencerOperatorClient.Endpoint("sequencer_secondary", config.sequencerOperatorSecondaryHost(),
+                    config.sequencerOperatorSecondaryPort()));
+        }
+        if (sequencers.isEmpty() || config.operatorCertificatesDirectory().isBlank()) {
+            log.info("no sequencer's listener for operators, or no operator's certificate, is configured -- the firm's page does not offer to change "
+                    + "a share for the current trading day");
+            return null;
+        }
+        Path directory = Paths.get(config.operatorCertificatesDirectory());
+        try {
+            return new SequencerOperatorClient(sequencers, directory.resolve("operator.crt"), directory.resolve("operator.key"),
+                    directory.resolve("operator_ca.crt"), 5000);
+        } catch (IOException | GeneralSecurityException e) {
+            log.error("the operator's certificate in {} could not be read, so the firm's page does not offer to change a share for the current "
+                    + "trading day: {}", directory, e.getMessage());
+            return null;
+        }
+    }
 
     public static void main(String[] args) {
         Config config = Config.load();
@@ -84,7 +120,7 @@ public class Main {
                     firstAdministratorSetup.secretFile());
         }
 
-        FirmHandler firmHandler = new FirmHandler(firmDao, compIdDao, authServiceClient);
+        FirmHandler firmHandler = new FirmHandler(firmDao, compIdDao, authServiceClient, sequencerOperatorClient(config), tradingDay);
         CompIdHandler compIdHandler = new CompIdHandler(compIdDao, firmDao, authServiceClient);
         GatewayPermissionHandler gwHandler =
                 new GatewayPermissionHandler(gatewayPermissionDao, compIdDao);

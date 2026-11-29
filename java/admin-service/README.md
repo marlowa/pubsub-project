@@ -84,9 +84,16 @@ A firm's page has a field for its share: the most new orders the firm's comp ids
 Once the firm has placed them, the leading sequencer refuses its further new orders while every other firm trades on.
 Blank means the default share, set for each environment as `[commands] default_firm_new_orders_in_a_day`. A change
 needs a reason, and each change is written to `pubsub_firm_share_change` with who made it and why, in the same
-transaction as the change itself; the firm's page lists them. A change takes effect from the next trading day. To change
-a share for the current day as well, an operator uses `scripts/operator_firm_share.py`. The design is
-`docs/availability/the_record_of_commands_never_stops_trading.md`, section 5.
+transaction as the change itself; the firm's page lists them. A change takes effect from the next trading day.
+
+To change it for the current trading day as well, tick "Apply the share for today's trading as well". The change is saved
+first; then the service asks both sequencers, over each one's listener for operators, as
+`scripts/operator_firm_share.py` does, presenting the operator's certificate from the directory deploy.py names
+(`operator.certificates-directory`). The leading sequencer writes the change into its WAL with the administrator's name
+and the reason, or refuses it, saying why, if the firms' shares would then add up to more than the record of command
+identifiers allows. The page shows each sequencer's answer, and the recorded change is marked as applied today only
+when the leading sequencer made it. A change for today needs the share given as a number, not left blank for the
+default. The design is `docs/availability/the_record_of_commands_never_stops_trading.md`, section 5.
 
 ### What happens automatically
 

@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 295 |
-| Open | 44 (21 defects, 23 tasks) |
+| Open | 45 (22 defects, 23 tasks) |
 | Closed | 251 |
 | Next id | BUG-0296 |
 
 ## Open bugs by severity
 
-2 high, 27 medium, 15 low.
+2 high, 27 medium, 16 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,6 +42,7 @@
 | [BUG-0281](#bug_0281) | medium | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
+| [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 | [BUG-0014](#bug_0014) | low | defect | Python style warnings across the top-level scripts, and a lint gate that ignores them |
 | [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
@@ -157,6 +158,29 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0296: A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads {#bug_0296}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-11-29 |
+| Recorded | 2026-11-29 |
+| How | `mvn verify` in `java/admin-service`, run for the firm page's change of share for today |
+| Impact | `mvn verify`, and so `devsetup.sh`, can fail on a test of code that did not change; no fault in the service is known |
+| Description | `TechnicalEventsSubscriberTest.theSubscriberIsServedByWhicheverPublisherLeads` starts a subscriber against two stand-in publishers, one leading and one not, and waits five seconds for the leader to serve it the end of the day. Once in one full run it waited the whole five seconds |
+
+**What was seen.** On 29 November 2026 at about 07:00 one run of `mvn -o verify` failed with a timeout at line 201 of
+`TechnicalEventsSubscriberTest.java`, `ended.get(5, TimeUnit.SECONDS)`: the subscriber was never served the end of the
+day by the publisher that leads. The load average was 1.85. Run on its own straight after, the test passed five times
+in five, and the next full run passed.
+
+**What is not known.** Whether the subscriber can miss the leader's page when it asks both publishers at once, or the
+test's stand-in publishers can be slow to accept on a loaded machine. The subscriber retries every 50 milliseconds in
+this test, so a slow accept alone should not take five seconds.
+
+**To find out.** Run the test a few hundred times in a loop, with the machine loaded, and log each connection the
+subscriber makes and each page the stand-in leader sends.
 
 ### BUG-0259: Under a steady flood of commands, the warning that a gateway's store of unanswered commands is full is logged once for every command refused {#bug_0259}
 

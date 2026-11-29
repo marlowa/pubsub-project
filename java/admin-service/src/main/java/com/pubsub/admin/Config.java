@@ -1,3 +1,6 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 package com.pubsub.admin;
 
 import java.io.IOException;
@@ -23,7 +26,12 @@ public record Config(
         int technicalEventsPrimaryPort,
         String technicalEventsSecondaryHost,
         int technicalEventsSecondaryPort,
-        String lastStateFile
+        String lastStateFile,
+        String sequencerOperatorPrimaryHost,
+        int sequencerOperatorPrimaryPort,
+        String sequencerOperatorSecondaryHost,
+        int sequencerOperatorSecondaryPort,
+        String operatorCertificatesDirectory
 ) {
     public static Config load() {
         Properties props = new Properties();
@@ -55,7 +63,12 @@ public record Config(
                 Integer.parseInt(props.getProperty("technical-events.primary-port", "0")),
                 props.getProperty("technical-events.secondary-host", ""),
                 Integer.parseInt(props.getProperty("technical-events.secondary-port", "0")),
-                props.getProperty("end-of-day.last-state-file", "")
+                props.getProperty("end-of-day.last-state-file", ""),
+                props.getProperty("sequencer-operator.primary-host", ""),
+                Integer.parseInt(props.getProperty("sequencer-operator.primary-port", "0")),
+                props.getProperty("sequencer-operator.secondary-host", ""),
+                Integer.parseInt(props.getProperty("sequencer-operator.secondary-port", "0")),
+                props.getProperty("operator.certificates-directory", "")
         );
     }
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 package com.pubsub.admin.db;
 
 import com.pubsub.admin.model.FirmRow;
@@ -71,8 +74,10 @@ public class FirmDao {
      * @param enabled   whether it is enabled
      * @param shareEdit its share before and after, with the reason
      * @param changedBy the administrator making the edit
+     * @return the recorded change's id, or 0 when the share does not change
      */
-    public void update(String firmId, String name, boolean enabled, FirmShareEdit shareEdit, String changedBy) throws SQLException {
+    public long update(String firmId, String name, boolean enabled, FirmShareEdit shareEdit, String changedBy) throws SQLException {
+        long changeId = 0;
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {
@@ -89,13 +94,17 @@ public class FirmDao {
                 if (shareEdit.changes()) {
                     try (PreparedStatement ps = conn.prepareStatement(
                             "INSERT INTO " + changeTable
-                            + " (firm_id, changed_by, old_share, new_share, applied_today_as_well, reason) VALUES (?, ?, ?, ?, FALSE, ?)")) {
+                            + " (firm_id, changed_by, old_share, new_share, applied_today_as_well, reason) VALUES (?, ?, ?, ?, FALSE, ?)"
+                            + " RETURNING change_id")) {
                         ps.setString(1, firmId);
                         ps.setString(2, changedBy);
                         setShare(ps, 3, shareEdit.oldShare());
                         setShare(ps, 4, shareEdit.newShare());
                         ps.setString(5, shareEdit.reason());
-                        ps.executeUpdate();
+                        try (ResultSet rs = ps.executeQuery()) {
+                            rs.next();
+                            changeId = rs.getLong(1);
+                        }
                     }
                 }
                 conn.commit();
@@ -103,6 +112,22 @@ public class FirmDao {
                 conn.rollback();
                 throw e;
             }
+        }
+        return changeId;
+    }
+
+    /**
+     * Records that a change of share was made for the current trading day as well, once the leading sequencer has
+     * written it into its WAL.
+     *
+     * @param changeId the recorded change
+     */
+    public void markAppliedTodayAsWell(long changeId) throws SQLException {
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE " + changeTable + " SET applied_today_as_well = TRUE WHERE change_id = ?")) {
+            ps.setLong(1, changeId);
+            ps.executeUpdate();
         }
     }
 
