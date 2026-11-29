@@ -193,15 +193,11 @@ def check_scripts_support_help(source_dir):
 
 
 def run_documentation_checks(source_dir):
-    """Check the documentation links resolve, and that what it says about the code is still true.
+    """Check the documentation: that its links resolve and every document can be reached, that what it says about the
+    code is still true, and that the bug list is consistent and every bug the repository cites has an entry.
 
-    Both scripts existed and neither was run by anything, which is how a document came to say
-    the gateway "currently carries its own hand-written FIX layer" five weeks after it stopped
-    doing so, and how four documents came to require a startup order that each of them
-    contradicted in the same sentence. A checker nobody runs reports nothing, which reads
-    exactly like a checker with nothing to report.
-
-    Cheap enough to run every time: both read files and neither builds anything.
+    A checker nobody runs reports nothing, which reads exactly like a checker with nothing to report, so each runs on
+    every build. They are cheap enough for that: each reads files and none builds anything.
     """
     print("\n=== Checking documentation ===")
     run_command(
@@ -213,6 +209,11 @@ def run_documentation_checks(source_dir):
         [sys.executable, "scripts/check_doc_claims.py"],
         cwd=source_dir,
         description="Checking what the documentation says about the code",
+    )
+    run_command(
+        [sys.executable, "scripts/check_bug_list.py"],
+        cwd=source_dir,
+        description="Checking the bug list, and every citation of a bug",
     )
     print("\n\u2713 Documentation checks passed")
 

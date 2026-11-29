@@ -2154,8 +2154,6 @@ framework that closes a descriptor on one path and can close it again on another
 to find it: run the test many times with each descriptor's opening and closing traced (`strace -f -e trace=open,openat,close,mmap`),
 and look, when it fails, for a close of the number before this thread's `mmap`.
 
-## Closed
-
 **Seen again, 28 November 2026, and with the true error.** The same test failed in the next run of `devsetup.sh`, after
 the WAL readers were changed to take `errno` before closing: the call that failed was `mmap` itself, with "Bad file
 descriptor", which it gives only for a descriptor that is not open. So the descriptor was closed by another thread
