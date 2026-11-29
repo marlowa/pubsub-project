@@ -34,6 +34,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from standalone_component_configuration import STUB_PASSWORD, common_sections, generate_self_signed_certificate, write_authentication_service_toml
+
 # ── tunables ──────────────────────────────────────────────────────────────────
 STARTUP_DELAY       = 0.2   # seconds between process launch and log polling
 LOG_POLL_INTERVAL   = 0.05  # seconds between log-file polls
@@ -44,21 +46,9 @@ FIX_REPLY_TIMEOUT   = 10.0  # seconds to wait for a FIX reply
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Comp IDs used in the FIX session.
-# CLIENT_ONE must be present in the auth service stub credentials (see below).
+# CLIENT_ONE must be one of the members standalone_component_configuration.TEST_COMP_IDS gives the authentication service.
 _FIX_SENDER = "CLIENT_ONE"
 _FIX_TARGET = "GATEWAY"
-
-# Stub SCRAM credential for all test comp_ids (derived from "stubpassword").
-_STUB_STORED_KEY = "e0eaf13bf630627621a7f47e378fb8c62c5b4bb709d42767d0193dc537f34be2"
-_STUB_SERVER_KEY = "c016b7864891fe5bad757b60de234df09dde5a4be4deb015e158ca1aae9bec7d"
-_STUB_SALT       = "0102030405060708090a0b0c0d0e0f10"
-_STUB_ITERATIONS = 4096
-_STUB_PASSWORD   = "stubpassword"
-
-_TEST_COMP_IDS = [
-    "TEST_GATEWAY", "GATEWAY_ALPHA", "GATEWAY_BETA",
-    "CLIENT_ONE", "CLIENT_TWO", "CLIENT_THREE",
-]
 
 _AUTH_READY_MARKER = "AuthenticationService: PDU listener on"
 
@@ -98,7 +88,7 @@ def _build_logon(seq_num: int) -> bytes:
     # Logon and derives the proof from it, so a Logon without it authenticates
     # against an empty password and is refused with BadPassword.
     return _build_fix("A", seq_num, [
-        ("98", "0"), ("108", "30"), ("554", _STUB_PASSWORD), ("1137", "9"),
+        ("98", "0"), ("108", "30"), ("554", STUB_PASSWORD), ("1137", "9"),
     ])
 
 
@@ -252,73 +242,6 @@ def _shutdown(name: str, proc: subprocess.Popen) -> None:
 
 # ── config writers ────────────────────────────────────────────────────────────
 
-def _generate_tls_cert(directory: Path) -> tuple:
-    """Generate a self-signed RSA cert/key pair. Returns (cert_path, key_path)."""
-    cert_path = directory / "test_admin.crt"
-    key_path  = directory / "test_admin.key"
-    subprocess.run(
-        ["openssl", "req", "-x509", "-newkey", "rsa:2048",
-         "-keyout", str(key_path), "-out", str(cert_path),
-         "-days", "1", "-nodes", "-subj", "/CN=localhost/O=capture-test"],
-        check=True, capture_output=True,
-    )
-    return cert_path, key_path
-
-
-def _write_auth_service_toml(path: Path, listen_port: int, admin_port: int,
-                              cert_path: Path, key_path: Path) -> None:
-    credentials_path = path.parent / "credentials.toml"
-    cred_blocks = []
-    for comp_id in _TEST_COMP_IDS:
-        cred_blocks.append(
-            f'[[credential]]\n'
-            f'comp_id    = "{comp_id}"\n'
-            f'stored_key = "{_STUB_STORED_KEY}"\n'
-            f'server_key = "{_STUB_SERVER_KEY}"\n'
-            f'salt       = "{_STUB_SALT}"\n'
-            f'iterations = {_STUB_ITERATIONS}\n'
-        )
-    credentials_path.write_text("\n".join(cred_blocks))
-    path.write_text(
-        f'credentials_file = "{credentials_path}"\n'
-        f'\n'
-        f'[network]\n'
-        f'listen_host = "127.0.0.1"\n'
-        f'listen_port = {listen_port}\n'
-        f'\n'
-        f'[admin]\n'
-        f'listen_port                    = {admin_port}\n'
-        f'tls_certificate_path           = "{cert_path}"\n'
-        f'tls_private_key_path           = "{key_path}"\n'
-        f'tls_ca_path                    = ""\n'
-        f'tls_require_client_certificate = false\n'
-        f'\n'
-        f'[logging]\n'
-        f'applog_level     = "debug"\n'
-        f'syslog_level     = "critical"\n'
-        f'mode             = "none"\n'
-        f'max_file_size    = 10240000\n'
-        f'max_backup_files = 10\n'
-        f'\n'
-        f'[reactor]\n'
-        f'cpu_pinning_enabled = false\n'
-        f'cpu_pinning_reserve_cpu0 = true\n'
-        f'# In this test run\'s own temp directory, never the deployed install tree:\n'
-        f'# a test must not contend with a running system for the registry lock.\n'
-        f'cpu_registry_shm_path = "{path.parent / "cpu_registry"}"\n'
-        f'cpu_registry_lock_file = "{path.parent / "cpu_registry.lock"}"\n'
-        f'connect_retry_warning_interval = "15m"\n'
-        f'\n'
-        f'[event_queue_pool]\n'
-        f'objects_per_slab = 64\n'
-        f'initial_slabs    = 1\n'
-        f'\n'
-        f'[command_queue_pool]\n'
-        f'objects_per_slab = 64\n'
-        f'initial_slabs    = 1\n'
-    )
-
-
 def _write_gateway_toml(path: Path, fix_port: int, er_port: int,
                          auth_port: int, capture_file: Path) -> None:
     # Use a dummy sequencer port — the gateway will retry the connection in the
@@ -358,29 +281,7 @@ def _write_gateway_toml(path: Path, fix_port: int, er_port: int,
         f'scram_auth_timeout = "10s"\n'
         f'authentication_heartbeat_interval = "30s"\n'
         f'\n'
-        f'[logging]\n'
-        f'applog_level     = "debug"\n'
-        f'syslog_level     = "critical"\n'
-        f'mode             = "none"\n'
-        f'max_file_size    = 10240000\n'
-        f'max_backup_files = 10\n'
-        f'\n'
-        f'[reactor]\n'
-        f'cpu_pinning_enabled = false\n'
-        f'cpu_pinning_reserve_cpu0 = true\n'
-        f'# In this test run\'s own temp directory, never the deployed install tree:\n'
-        f'# a test must not contend with a running system for the registry lock.\n'
-        f'cpu_registry_shm_path = "{path.parent / "cpu_registry"}"\n'
-        f'cpu_registry_lock_file = "{path.parent / "cpu_registry.lock"}"\n'
-        f'connect_retry_warning_interval = "15m"\n'
-        f'\n'
-        f'[event_queue_pool]\n'
-        f'objects_per_slab = 64\n'
-        f'initial_slabs    = 1\n'
-        f'\n'
-        f'[command_queue_pool]\n'
-        f'objects_per_slab = 64\n'
-        f'initial_slabs    = 1\n'
+        + common_sections(path.parent) +
         f'\n'
         f'[fix_capture]\n'
         f'enabled    = true\n'
@@ -456,8 +357,8 @@ def run_test(prefix: Path) -> bool:
             auth_toml    = tmp / "authentication_service.toml"
             gw_toml      = tmp / "fix_order_gateway.toml"
 
-            cert_path, key_path = _generate_tls_cert(tmp)
-            _write_auth_service_toml(auth_toml, auth_port, admin_port, cert_path, key_path)
+            cert_path, key_path = generate_self_signed_certificate(tmp, "capture-test")
+            write_authentication_service_toml(auth_toml, auth_port, admin_port, cert_path, key_path)
             _write_gateway_toml(gw_toml, fix_port, er_port, auth_port, capture_file)
 
             # ── start processes ────────────────────────────────────────────────

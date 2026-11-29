@@ -80,6 +80,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 
+from standalone_component_configuration import (STUB_ITERATIONS, STUB_SALT, STUB_SERVER_KEY, STUB_STORED_KEY, generate_self_signed_certificate,
+                                                write_authentication_service_toml)
+
 # ── tunables ──────────────────────────────────────────────────────────────────
 STARTUP_DELAY     = 0.2    # seconds after launch before polling the log
 LOG_POLL_INTERVAL = 0.05   # seconds between log-file polls
@@ -491,103 +494,6 @@ def _find_free_port() -> int:
         return sock.getsockname()[1]
 
 
-_STUB_STORED_KEY = "e0eaf13bf630627621a7f47e378fb8c62c5b4bb709d42767d0193dc537f34be2"
-_STUB_SERVER_KEY = "c016b7864891fe5bad757b60de234df09dde5a4be4deb015e158ca1aae9bec7d"
-_STUB_SALT       = "0102030405060708090a0b0c0d0e0f10"
-_STUB_ITERATIONS = 4096
-
-_TEST_COMP_IDS = [
-    "TEST_GATEWAY",
-    "GATEWAY_ALPHA",
-    "GATEWAY_BETA",
-    "CLIENT_ONE",
-    "CLIENT_TWO",
-    "CLIENT_THREE",
-]
-
-
-def _credential_block(comp_id: str) -> str:
-    return (
-        f'[[credential]]\n'
-        f'comp_id    = "{comp_id}"\n'
-        f'stored_key = "{_STUB_STORED_KEY}"\n'
-        f'server_key = "{_STUB_SERVER_KEY}"\n'
-        f'salt       = "{_STUB_SALT}"\n'
-        f'iterations = {_STUB_ITERATIONS}\n'
-    )
-
-
-def _generate_test_tls_cert(directory: Path) -> tuple[Path, Path]:
-    """Generate a self-signed TLS cert/key pair in directory. Returns (cert_path, key_path)."""
-    cert_path = directory / "test_admin.crt"
-    key_path  = directory / "test_admin.key"
-    subprocess.run(
-        ["openssl", "req", "-x509", "-newkey", "rsa:2048",
-         "-keyout", str(key_path), "-out", str(cert_path),
-         "-days", "1", "-nodes", "-subj", "/CN=localhost/O=auth-test"],
-        check=True, capture_output=True,
-    )
-    return cert_path, key_path
-
-
-def _write_test_toml(path: Path, listen_port: int,
-                     admin_port: int = 0,
-                     cert_path: Path = None, key_path: Path = None,
-                     connection_inactivity_limit: str = "600s") -> None:
-    credentials_path = path.parent / "credentials.toml"
-    credentials_path.write_text(
-        "".join(_credential_block(c) + "\n" for c in _TEST_COMP_IDS)
-    )
-
-    # [admin] is always required by the loader, whether or not the scenario connects over TLS.
-    # For non-TLS scenarios the admin listener is started but never used by the test.
-    admin_cert = str(cert_path) if cert_path else ""
-    admin_key  = str(key_path)  if key_path  else ""
-    admin_section = (
-        f'[admin]\n'
-        f'listen_port                    = {admin_port}\n'
-        f'tls_certificate_path           = "{admin_cert}"\n'
-        f'tls_private_key_path           = "{admin_key}"\n'
-        f'tls_ca_path                    = ""\n'
-        f'tls_require_client_certificate = false\n'
-        f'\n'
-    )
-
-    path.write_text(
-        f'credentials_file = "{credentials_path}"\n'
-        f'\n'
-        f'[network]\n'
-        f'listen_host = "127.0.0.1"\n'
-        f'listen_port = {listen_port}\n'
-        f'connection_inactivity_limit = "{connection_inactivity_limit}"\n'
-        f'\n'
-        + admin_section +
-        f'[logging]\n'
-        f'applog_level     = "debug"\n'
-        f'syslog_level     = "critical"\n'
-        f'mode             = "none"\n'
-        f'max_file_size    = 10240000\n'
-        f'max_backup_files = 10\n'
-        f'\n'
-        f'[reactor]\n'
-        f'cpu_pinning_enabled = false\n'
-        f'cpu_pinning_reserve_cpu0 = true\n'
-        f'# In this test run\'s own temp directory, never the deployed install tree:\n'
-        f'# a test must not contend with a running system for the registry lock.\n'
-        f'cpu_registry_shm_path = "{path.parent / "cpu_registry"}"\n'
-        f'cpu_registry_lock_file = "{path.parent / "cpu_registry.lock"}"\n'
-        f'connect_retry_warning_interval = "15m"\n'
-        f'\n'
-        f'[event_queue_pool]\n'
-        f'objects_per_slab = 64\n'
-        f'initial_slabs    = 1\n'
-        f'\n'
-        f'[command_queue_pool]\n'
-        f'objects_per_slab = 64\n'
-        f'initial_slabs    = 1\n'
-    )
-
-
 def _launch_service(binary_path: Path, log_path: Path,
                     config_path: Path) -> subprocess.Popen:
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -946,9 +852,9 @@ def _run_scenario_6(service_log: Path, port: int, args, admin_port: int = 0) -> 
     comp_id    = "CLIENT_ONE"
     request_id = 60
 
-    stored_key_bytes = bytes.fromhex(_STUB_STORED_KEY)
-    server_key_bytes = bytes.fromhex(_STUB_SERVER_KEY)
-    salt_bytes       = bytes.fromhex(_STUB_SALT)
+    stored_key_bytes = bytes.fromhex(STUB_STORED_KEY)
+    server_key_bytes = bytes.fromhex(STUB_SERVER_KEY)
+    salt_bytes       = bytes.fromhex(STUB_SALT)
 
     # Step 1: confirm baseline authentication works.
     log("=== Step 1: baseline authentication (Granted expected) ===")
@@ -989,7 +895,7 @@ def _run_scenario_6(service_log: Path, port: int, args, admin_port: int = 0) -> 
     admin_conn = _connect_tls("127.0.0.1", admin_port)
     restore_result = _do_restore_credential(
         admin_conn, request_id + 3, comp_id,
-        stored_key_bytes, server_key_bytes, salt_bytes, _STUB_ITERATIONS,
+        stored_key_bytes, server_key_bytes, salt_bytes, STUB_ITERATIONS,
         args.reply_timeout,
     )
     admin_conn.close()
@@ -1151,10 +1057,10 @@ def run_scenario(
 
     # Always generate a cert and admin port — [admin] is required by the loader.
     admin_port = _find_free_port()
-    cert_path, key_path = _generate_test_tls_cert(temp_dir)
+    cert_path, key_path = generate_self_signed_certificate(temp_dir, "auth-test")
     inactivity_limit = f"{_HEARTBEAT_SCENARIO_INACTIVITY_LIMIT_SECONDS}s" if number == 7 else "600s"
-    _write_test_toml(config_path, listen_port, admin_port, cert_path, key_path,
-                     connection_inactivity_limit=inactivity_limit)
+    write_authentication_service_toml(config_path, listen_port, admin_port, cert_path, key_path,
+                                      connection_inactivity_limit=inactivity_limit)
     ready_marker = _SERVICE_READY_MARKER_TLS if tls_mode else _SERVICE_READY_MARKER_PDU
 
     log("=" * 60)
