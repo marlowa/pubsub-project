@@ -421,6 +421,12 @@ void SequencerThread::on_initial_event() {
         "sequencer_thread", "sequencer_command_record_entries",
         "The entries the record of command identifiers holds: one for each new order and each order's first cancel today. When the room left "
         "falls to the matching engine's open-order capacity, trading halts for the rest of the day");
+    command_record_capacity_gauge_ = get_reactor().metrics().register_gauge(
+        "sequencer_thread", "sequencer_command_record_capacity",
+        "The most entries the record of command identifiers can hold: twice the most new orders the venue takes in a day. Shown beside "
+        "sequencer_command_record_entries");
+    // Known from the configuration, so set at once rather than left at zero until the first check of the WAL.
+    command_record_capacity_gauge_.set(static_cast<double>(config_.record_entries()));
     damaged_record_gauge_ = get_reactor().metrics().register_gauge(
         "sequencer_thread", "sequencer_wal_damaged_record",
         "The number of a record in the write-ahead log that could not be read when a follower was being caught up, so that the follower "

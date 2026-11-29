@@ -530,8 +530,10 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // has been written or tried, so that it is written once.
     bool command_record_halt_due_{false};
     bool command_record_halt_tried_{false};
-    // The entries the record of command identifiers holds, published on the timer that checks the WAL.
+    // The entries the record of command identifiers holds, and the most it can hold, published on the timer that checks
+    // the WAL.
     pubsub_itc_fw::GaugeHandle command_record_entries_gauge_;
+    pubsub_itc_fw::GaugeHandle command_record_capacity_gauge_;
 
     // The trading day, phase and halt as the gateways are told them. A leader tells them of a change only once the
     // record that made it is committed, so that a change of leader never takes back what a member has been told

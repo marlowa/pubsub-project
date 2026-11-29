@@ -6213,17 +6213,23 @@ _SCENARIOS: list[Scenario] = [
     # open-order capacity. The leading sequencer must report the record at three quarters and at nine tenths, and then
     # write a halt with the reason CommandRecordNearlyFull, which the leading engine applies. After it, a new order must
     # be refused, saying the venue is halted; a cancel of a resting order must be carried out; and an operator's request
-    # to lift the halt must be refused, because the record is nearly full. Decided from test events, the member's own
-    # messages and operator_halt.py's answer.
+    # to lift the halt must be refused, because the record is nearly full, and refused again by the sequencer that leads
+    # after the leader is killed. The close and the end of day must then be written, and every component stop for the end
+    # of day. Decided from test events, the member's own messages, operator_halt.py's answer and the components' exit
+    # statuses.
     Scenario(
         number=135,
         short_name="command_record_nearly_full_halts",
         description="The record of command identifiers nearly full halts trading, and the halt cannot be lifted that day",
         expected_outcome=(
             "the record is reported at 75% and 90%, the halt is written and the engine halts; a new order is refused, a cancel is "
-            "carried out, and the operator's lift is refused because the record is nearly full"
+            "carried out, and the operator's lift is refused because the record is nearly full, by the new leader too after a change "
+            "of leader; the close and the end of day are written, and every component stops for the end of day"
         ),
         me_ha=True,
+        # The publishers serve the technical events topic, from which every component but the sequencers learns that the
+        # day has ended.
+        with_publishers=True,
         assert_command_record_halt=True,
         skip_baseline_orders=True,
         orders_during_override=0,
@@ -13262,6 +13268,30 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("  the operator's lift is refused, because the record is nearly full -- OK")
             member.close()
 
+            # The refusal depends only on how full the record is, so the sequencer that leads after a change of leader, which
+            # rebuilt the record from its WAL, refuses it too.
+            change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir, log_dir, prefix,
+                                         args.failover_timeout, what)
+            status, said = run_operator_halt(prefix, "lift")
+            if status != 1 or "sequencer_secondary: CommandRecordNearlyFull" not in said:
+                die(f"{what}: after the change of leader the lift was answered with exit {status} and '{said}'; sequencer_secondary, now leading, "
+                    "was to refuse it because the record is nearly full")
+            log("  after the change of leader, the new leader refuses the lift too -- OK")
+
+            # Phase changes, the close and the end of day go on while trading is halted, and the day ends as any other does.
+            asked = operator_requests.enter_phases(prefix, TRADING_DAY, ("Closed", "EndOfDayBegin"), "ha_test", timeout=60.0, say=log)
+            if not operator_requests.entered(prefix, asked):
+                die(f"{what}: the close and the end-of-day begin were not written while trading was halted: {asked.lines}")
+            processes = dict(app_procs)
+            deadline = time.monotonic() + 60.0
+            while time.monotonic() < deadline and any(process.poll() is None for process in processes.values()):
+                time.sleep(0.2)
+            statuses = {name: process.poll() for name, process in processes.items()}
+            if any(status != 3 for status in statuses.values()):
+                die(f"{what}: every component was to stop for the end of day, with status 3, within 60s of the end-of-day begin; their statuses "
+                    f"are {statuses} (None is still running)")
+            log("  the close and the end of day are written while halted, and every component stops for the end of day -- OK")
+
         # ── A firm's share, shared by its comp ids, raised for the day and kept across a change of leader ──
         if scenario.assert_firm_share:
             what = "firm's share"
@@ -17611,7 +17641,17 @@ def main() -> None:
     overall_pass = True
     results: list[tuple[int, str, bool]] = []
     for scenario in scenarios_to_run:
-        passed = run_scenario(scenario, args)
+        try:
+            passed = run_scenario(scenario, args)
+        finally:
+            # A scenario that gave the sequencers a small record of commands, or a file of shares of its own, gives them
+            # back their deployed settings as it ends, however it ends, so that a venue started by hand afterwards runs
+            # with them; every launch also writes them, for a scenario that was killed before it could.
+            if scenario.assert_command_record_halt or scenario.firm_shares:
+                project_root = Path(__file__).resolve().parent.parent
+                restored = set_installed_command_record(
+                    resolve_prefix(str(project_root / args.prefix) if not Path(args.prefix).is_absolute() else args.prefix), False)
+                log(f"  the record of command identifiers and the firms' shares are as deployed again in {restored} sequencer configuration(s)")
         if not passed:
             kept = keep_logs_of_failed_scenario(scenario, args)
             if kept is not None:
