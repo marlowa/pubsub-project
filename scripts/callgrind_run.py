@@ -62,7 +62,7 @@ from pathlib import Path
 import devenv
 import operator_requests
 import venue_events
-from perf_run import component_metrics_port, read_counter, read_gateway_counters, wait_for_er_completion
+from perf_run import component_metrics_port, read_counter, read_gateway_counters, terminate_clients, wait_for_er_completion
 from perf_run import wait_for_order_completion as wait_for_engine_orders
 
 # ── fix8 authentication ───────────────────────────────────────────────────────
@@ -335,23 +335,6 @@ def wait_for_fix_logons(gateway_metrics_port: int, sessions: int, timeout: float
             return False
         venue_events.keep_reading(listener, POLL_INTERVAL)
     return False
-
-
-def terminate_clients(procs: list[subprocess.Popen], clients: int) -> None:
-    """SIGKILL and reap all fix8 clients (f8test ignores SIGTERM).
-
-    Safe to call from a finally: this guarantees the clients are never orphaned,
-    even when the session aborts via die() or Ctrl-C mid-wait.
-    """
-    for proc in procs:
-        if proc.poll() is None:
-            proc.kill()
-    for proc in procs:
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            pass
-    log(f"  All {clients} fix8 client(s) stopped")
 
 
 def shutdown_processes(named_procs: list[tuple[str, subprocess.Popen]]) -> None:

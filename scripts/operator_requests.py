@@ -16,6 +16,7 @@ certificate and key and the authority's certificate (etc/operator), and the gene
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import socket
 import ssl
@@ -24,6 +25,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Tuple
+
+import target_platform
 
 SEQUENCERS = ("sequencer_primary", "sequencer_secondary")
 
@@ -109,6 +112,75 @@ def ask(listener: tuple[str, str, int], context: ssl.SSLContext, request, answer
     except (OSError, ssl.SSLError) as error:
         return f"{name} ({host}:{port}) could not be asked: {error}"
 
+
+
+def default_install_dir(script_dir: Path) -> Path:
+    """The install directory for an operator's tool in @p script_dir: that directory, when a release shipped the tool
+    there with lib/python beside it; otherwise the project's installed/ directory, for a tool run from the source tree.
+    On Rocky or Red Hat 8 that directory is installed-rocky8/ or installed-rhel8/, the one build.py stages into there."""
+    if (script_dir / "lib" / "python").is_dir():
+        return script_dir
+    return target_platform.environment_path(script_dir.parent, "installed")
+
+
+def parse_sequencer(text: str) -> tuple[str, str, int]:
+    """A --sequencer argument, HOST:PORT, as (name, host, port)."""
+    host, _, port = text.rpartition(":")
+    if not host or not port.isdigit():
+        raise argparse.ArgumentTypeError(f"expected HOST:PORT, not {text!r}")
+    return text, host, int(port)
+
+
+def add_connection_options(parser: argparse.ArgumentParser, install_default: Path) -> None:
+    """Adds to @p parser the options an operator's tool needs to reach the sequencers: the install directory, the
+    sequencers' listeners, the operator's certificate, its key and the certificate authority, and how long to wait."""
+    parser.add_argument("--install-dir", type=Path, default=install_default, metavar="PATH",
+                        help=f"the install directory, where the deployed configurations, certificates and lib/python are (default: {install_default})")
+    parser.add_argument("--sequencer", action="append", type=parse_sequencer, metavar="HOST:PORT",
+                        help="a sequencer's listener for operators; give it once for each sequencer. Default: both, from their deployed configurations")
+    parser.add_argument("--certificate", type=Path, metavar="PATH",
+                        help=("the operator's certificate (default: etc/operator/operator.crt "
+                              "in the install directory)"))
+    parser.add_argument("--key", type=Path, metavar="PATH", help="its private key (default: etc/operator/operator.key in the install directory)")
+    parser.add_argument("--ca", type=Path, metavar="PATH",
+                        help=("the certificate authority that signed the sequencers' certificates "
+                              "(default: etc/operator/operator_ca.crt in the install directory)"))
+    parser.add_argument("--timeout", type=float, default=5.0, metavar="SECONDS", help="how long to wait for each sequencer (default: 5)")
+
+
+def ask_each_sequencer(args: argparse.Namespace, make_request, answer_type_name: str, written, describe) -> int:
+    """Sends the request @p make_request makes, from the generated module leader_follower, to each sequencer the options
+    @p args name, prints each answer as @p describe puts it, and returns the tool's exit status: 0 when the leading
+    sequencer answered with one of the outcomes @p written names, as written; 1 when it declined; 2 when no sequencer
+    that leads answered, or none was found to ask.
+
+    @param make_request     Given leader_follower, the request to send.
+    @param answer_type_name The name of the answer's message in leader_follower.
+    @param written          Given leader_follower, the outcomes that mean the request was carried out.
+    @param describe         Given a listener's name and its answer, the line to print.
+    """
+    install_dir = args.install_dir.resolve()
+    leader_follower, pdu_framing = load_messages(install_dir)
+    context = tls_context(install_dir, args.certificate, args.key, args.ca)
+    listeners = args.sequencer or deployed_listeners(install_dir)
+    if not listeners:
+        print(f"no sequencer to ask: none is deployed in {install_dir}, and none was named with --sequencer", file=sys.stderr)
+        return 2
+    request = make_request(leader_follower)
+    answer_type = getattr(leader_follower, answer_type_name)
+    outcomes_written = written(leader_follower)
+    status = 2
+    for listener in listeners:
+        answer = ask(listener, context, request, answer_type, pdu_framing, args.timeout)
+        if isinstance(answer, str):
+            print(answer)
+            continue
+        print(describe(listener[0], answer))
+        if answer.outcome in outcomes_written:
+            status = 0
+        elif answer.outcome.name != "NotLeader" and status == 2:
+            status = 1
+    return status
 
 @dataclass
 class PhaseAnswer:
