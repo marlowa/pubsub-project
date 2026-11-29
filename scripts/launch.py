@@ -287,7 +287,8 @@ class Launcher:
         try:
             # Not a context manager: the supervise loop owns this child's lifetime, which
             # outlives this function by design.
-            self.child = subprocess.Popen(self.command)
+            # Not in a with block: it outlives this function. The component this launcher supervises, which runs until it exits or is stopped.
+            self.child = subprocess.Popen(self.command)  # pylint: disable=consider-using-with
         except OSError as error:
             log(f"could not start {self.command[0]}: {error}")
             return False

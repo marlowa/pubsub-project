@@ -593,7 +593,8 @@ def _launch_service(binary_path: Path, log_path: Path,
     log_path.parent.mkdir(parents=True, exist_ok=True)
     stdout_path = log_path.parent / "authentication_service.stdout"
     with open(stdout_path, "w", encoding="utf-8") as stdout_file:
-        process = subprocess.Popen(
+        # Not in a with block: it outlives this function. The service under test, which runs until the scenario stops it.
+        process = subprocess.Popen(  # pylint: disable=consider-using-with
             [str(binary_path), str(log_path), str(config_path), "--trading-day", time.strftime("%Y%m%d")],
             stdout=stdout_file,
             stderr=subprocess.STDOUT,

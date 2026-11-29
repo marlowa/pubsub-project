@@ -397,7 +397,8 @@ def start_one(
                    "--max-interruptions", str(MAX_INTERRUPTIONS_PER_SESSION)] + archiving + ["--"] + list(command)
 
     with stdout_path.open("w") as stdout_file:
-        proc = subprocess.Popen(
+        # Not in a with block: it outlives this function. The component, which runs until the venue is stopped; its pid is written for devenv.py stop.
+        proc = subprocess.Popen(  # pylint: disable=consider-using-with
             command,
             cwd=str(workdir),
             stdout=stdout_file,

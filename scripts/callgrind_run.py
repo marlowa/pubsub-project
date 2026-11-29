@@ -306,7 +306,8 @@ def launch_app_under_callgrind(name: str, bin_name: str, config: Path,
     with open(stderr_file, "w", encoding="utf-8") as stderr_fh, open(
         log_dir / f"{name}.stdout", "w", encoding="utf-8"
     ) as stdout_fh:
-        proc = subprocess.Popen(
+        # Not in a with block: it outlives this function. The component, under Callgrind, which runs until shutdown_processes stops it.
+        proc = subprocess.Popen(  # pylint: disable=consider-using-with
             full_cmd,
             cwd=cwd,
             stdout=stdout_fh,
@@ -476,7 +477,8 @@ def run_fix8_session(me_metrics_port: int, gateway_metrics_port: int, burst: int
 
     procs: list[subprocess.Popen] = []
     for i in range(clients):
-        proc = subprocess.Popen(
+        # Not in a with block: it outlives this function. A FIX test client, which sends orders while the run measures, and is stopped after it.
+        proc = subprocess.Popen(  # pylint: disable=consider-using-with
             [str(FIX8_BIN), "-c", FIX8_CFG, "-N", "GW1"],
             cwd=str(FIX8_DIR),
             stdin=subprocess.PIPE,
@@ -723,7 +725,8 @@ def main() -> None:
                 cwd = str(workdir) if workdir is not None else str(log_dir)
                 log(f"Starting {name} (unprofiled) ...")
                 with open(log_dir / f"{name}.stdout", "w", encoding="utf-8") as stdout_fh:
-                    proc = subprocess.Popen(
+                    # Not in a with block: it outlives this function. The component, unprofiled, which runs until shutdown_processes stops it.
+                    proc = subprocess.Popen(  # pylint: disable=consider-using-with
                         [str(bin_dir / bin_name), str(log_file), str(config)] + ["--trading-day", str(TRADING_DAY)],
                         cwd=cwd, stdout=stdout_fh, stderr=subprocess.STDOUT
                     )

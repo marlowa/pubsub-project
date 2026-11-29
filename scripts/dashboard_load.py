@@ -175,40 +175,40 @@ def run_protocol(label, command, schedule, report):
 
     The rate is set by how often a "T" is written, each T being BURST_SIZE orders.
     """
-    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.PIPE, text=True)
-    try:
-        for name, seconds, rate, orders in schedule:
-            if rate == 0:
-                report(f"  [{label:>6}] {name:<22} {seconds:>4}s  quiet")
-                time.sleep(seconds)
-                continue
-            report(f"  [{label:>6}] {name:<22} {seconds:>4}s  {rate:>4}/s  {orders:>7} orders")
-            interval = BURST_SIZE / rate
-            deadline = time.monotonic() + seconds
-            next_burst = time.monotonic()
-            while time.monotonic() < deadline:
-                if process.poll() is not None:
-                    report(f"  [{label:>6}] client exited early (code {process.returncode})")
-                    return
-                try:
-                    process.stdin.write("T\n")
-                    process.stdin.flush()
-                except (BrokenPipeError, ValueError):
-                    report(f"  [{label:>6}] client closed its input")
-                    return
-                next_burst += interval
-                time.sleep(max(0.0, next_burst - time.monotonic()))
-    finally:
-        # Closing stdin ends the client's burst loop; it then drains, reports and logs out.
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE, text=True) as process:
         try:
-            process.stdin.close()
-        except (BrokenPipeError, ValueError):
-            pass
-        try:
-            process.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            process.kill()
+            for name, seconds, rate, orders in schedule:
+                if rate == 0:
+                    report(f"  [{label:>6}] {name:<22} {seconds:>4}s  quiet")
+                    time.sleep(seconds)
+                    continue
+                report(f"  [{label:>6}] {name:<22} {seconds:>4}s  {rate:>4}/s  {orders:>7} orders")
+                interval = BURST_SIZE / rate
+                deadline = time.monotonic() + seconds
+                next_burst = time.monotonic()
+                while time.monotonic() < deadline:
+                    if process.poll() is not None:
+                        report(f"  [{label:>6}] client exited early (code {process.returncode})")
+                        return
+                    try:
+                        process.stdin.write("T\n")
+                        process.stdin.flush()
+                    except (BrokenPipeError, ValueError):
+                        report(f"  [{label:>6}] client closed its input")
+                        return
+                    next_burst += interval
+                    time.sleep(max(0.0, next_burst - time.monotonic()))
+        finally:
+            # Closing stdin ends the client's burst loop; it then drains, reports and logs out.
+            try:
+                process.stdin.close()
+            except (BrokenPipeError, ValueError):
+                pass
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                process.kill()
 
 
 def run(args):

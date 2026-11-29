@@ -527,7 +527,8 @@ def run_command(cmd, cwd=None, description=None, env=None, quiet=False, stdin_te
     print(f"Running: {' '.join(cmd) if isinstance(cmd, list) else cmd}")
     sys.stdout.flush()
 
-    process = subprocess.Popen(
+    lines = []
+    with subprocess.Popen(
         cmd,
         cwd=cwd,
         shell=isinstance(cmd, str),
@@ -537,19 +538,16 @@ def run_command(cmd, cwd=None, description=None, env=None, quiet=False, stdin_te
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
-    )
-
-    if stdin_text is not None:
-        process.stdin.write(stdin_text)
-        process.stdin.close()
-
-    lines = []
-    for line in process.stdout:
-        if not quiet:
-            sys.stdout.write(line)
-            sys.stdout.flush()
-        lines.append(line)
-    process.wait()
+    ) as process:
+        if stdin_text is not None:
+            process.stdin.write(stdin_text)
+            process.stdin.close()
+        for line in process.stdout:
+            if not quiet:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            lines.append(line)
+        process.wait()
 
     tolerated = (process.returncode > 0 and tolerated_exit_bits != 0
                  and (process.returncode & ~tolerated_exit_bits) == 0)
