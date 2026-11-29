@@ -13577,11 +13577,20 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 reply = cancel(cl_ord_id, "after")
                 if reply is None or reply.get(35) != "8" or reply.get(39) != "4":
                     wrong.append(f"{cl_ord_id}, which the member was told is open, could not be cancelled")
-            for cl_ord_id in cancelled:
-                reply = cancel(cl_ord_id, "again")
-                if reply is None or reply.get(35) != "9":
-                    wrong.append(f"{cl_ord_id}, which the member was told is cancelled, was still on the book")
             member.close()
+            # The orders the member was told are cancelled are shown to be off the promoted engine's book by its size when
+            # it took the lead. A second cancel of one of them cannot show it: the leading sequencer refuses a second cancel
+            # of an order itself, and it never reaches the engine (docs/availability/the_record_of_commands_never_stops_trading.md,
+            # section 3.2). The book holds the baseline orders, which stay because the member logged on again before its
+            # session's orders were due to be cancelled, and the orders of this check the member was told are open, each of
+            # which the loop above has just cancelled, proving it was there. One more order than that is a cancelled order
+            # still on the book.
+            expected_book_size = before_total + len(told_open)
+            if resumed.book_size != expected_book_size:
+                wrong.append(f"the book held {resumed.book_size} order(s) rather than the {expected_book_size} the member was told are open: the "
+                             f"{before_total} baseline orders and the {len(told_open)} of this check, so "
+                             + ("one or more of " + ", ".join(cancelled) + ", which the member was told are cancelled, were still on the book"
+                                if resumed.book_size > expected_book_size else "orders the member was told are open were missing"))
             if wrong:
                 die(f"link between the engines: the promoted {follower} resumed holding {resumed.book_size} order(s), "
                     f"and the member was told {len(told_open)} of the orders placed in this check are open. "
