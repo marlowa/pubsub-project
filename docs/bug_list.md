@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 295 |
+| Bugs recorded | 296 |
 | Open | 45 (22 defects, 23 tasks) |
 | Closed | 251 |
-| Next id | BUG-0296 |
+| Next id | BUG-0297 |
 
 ## Open bugs by severity
 
@@ -15,7 +15,6 @@
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
 | [BUG-0293](#bug_0293) | high | defect | Once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading |
-| [BUG-0113](#bug_0113) | medium | defect | Without a recovery service, the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its primary gateway is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
@@ -24,6 +23,7 @@
 | [BUG-0060](#bug_0060) | medium | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium | task | A member cannot ask the venue what it is holding |
+| [BUG-0113](#bug_0113) | medium | defect | Without a recovery service, the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it |
 | [BUG-0119](#bug_0119) | medium | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
 | [BUG-0121](#bug_0121) | medium | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
 | [BUG-0128](#bug_0128) | medium | defect | Every timer start creates a new timer and every cancel destroys one, taking a lock and making system calls on the reactor thread |
@@ -42,7 +42,6 @@
 | [BUG-0281](#bug_0281) | medium | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
-| [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 | [BUG-0014](#bug_0014) | low | defect | Python style warnings across the top-level scripts, and a lint gate that ignores them |
 | [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
@@ -58,6 +57,7 @@
 | [BUG-0273](#bug_0273) | low | defect | A matching engine holding reports for want of a connection, or until it knows whether it serves, allocates from the heap for each |
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
 | [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
+| [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 
 ---
 
@@ -2121,6 +2121,57 @@ trading day, as a last defence only; and each firm has a share of the record, it
 database with the firm, so that a firm reaching it has its new orders refused while every other firm trades on, and the
 shares are checked to fit the record when the sequencer starts, so that no member or group of members can bring about
 a halt.
+
+## Closed
+
+### BUG-0295: A WAL reader's file descriptor was found closed between opening a segment and mapping it, which points to a descriptor closed twice somewhere in the process {#bug_0295}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-11-28 |
+| Recorded | 2026-11-28 |
+| How | `devsetup.sh` failing at the integration test `TopicPubSubTest.ASubscriberWaitingOnAFollowerIsServedWhenItBecomesTheLeader`, once in five runs that day |
+| Impact | Seen once, in a test, where a publisher thread ended and the test failed. If the cause is a descriptor closed twice, the second close can close whatever file or socket was given that number in between, belonging to any thread of the process: a WAL segment, a member's connection or a connection between components |
+| Description | When a program opens a file, Linux gives it a small number, the file descriptor, and reuses a number as soon as it is closed. A thread reading the WAL opened a segment and, a few microseconds later, found its number no longer open. Only another thread closing that same number can do that, which happens when some code closes a descriptor it has already closed |
+| Fixed | 2026-11-28 -- Reactor::deregister_handler closed a cancelled timer's descriptor after destroying its TimerHandler, whose destructor had already closed it; it no longer closes it. A race test, TimerTest.ACancelledTimersDescriptorIsClosedOnceSoNoOtherThreadsFileIsClosed, found 554 to 714 of another thread's files closed under it in each of three runs before the fix, and none in three after |
+
+**What was seen, 28 November 2026.** In the integration test, the publisher's thread ended with the exception
+`WalCursor: mmap(.../build/test_scratch/topic_pubsub_test_QJJFny/wal_000000.log): Bad file descriptor`, and the
+test then failed waiting for the subscriber to receive 3 records (`TopicPubSubIntegrationTest.cpp:906`). The same test
+passed in the four other runs of `devsetup.sh` that day, and in the next. The log is
+`tmp/step15/devsetup_new3.log`.
+
+**What the code does.** `WalCursor::map_current_segment` opens the segment with `open`, reads its size with
+`fstat`, maps it with `mmap` and closes the descriptor. The message was built from `errno` after the `close`, so the
+error reported may have been the `close`'s, not the `mmap`'s; `WalReader` did the same in two places. All three now
+take `errno` before closing. Whichever call reported it, the descriptor stopped being open between this thread's
+`open` and its `close`, a few microseconds, and nothing on this thread closes it in between.
+
+**What is wanted.** The code that closes a descriptor twice found. The test runs a publisher, subscribers and
+connections in one process, each opening and closing segments and sockets, so the candidates are every place in the
+framework that closes a descriptor on one path and can close it again on another, such as a teardown run twice. A way
+to find it: run the test many times with each descriptor's opening and closing traced (`strace -f -e trace=open,openat,close,mmap`),
+and look, when it fails, for a close of the number before this thread's `mmap`.
+
+## Closed
+
+**Seen again, 28 November 2026, and with the true error.** The same test failed in the next run of `devsetup.sh`, after
+the WAL readers were changed to take `errno` before closing: the call that failed was `mmap` itself, with "Bad file
+descriptor", which it gives only for a descriptor that is not open. So the descriptor was closed by another thread
+between this thread's `open` and its `mmap`.
+
+**The cause.** `Reactor::deregister_handler(fd)`, which both ways of cancelling a timer call
+(`Reactor::cancel_timer_fd` and `Reactor::cancel_all_timer_fds_for_thread`), erased the timer's `TimerHandler`, whose
+destructor closes the timer's descriptor, and then closed `fd` again. Between the two closes, on the reactor's thread,
+Linux may give the freed number to a file or socket another thread opens, and the second close then closes that. Every
+timer cancelled anywhere in the venue did this: the FIX gateway starts and cancels timers for each session.
+
+**How it was shown.** Under `strace`, in `TimerTest.CancelledOneOffTimerNeverFires`, the timer's descriptor was closed
+twice and the second close failed with EBADF; after the fix, once. The race test above has an application thread start
+and cancel 20,000 timers while the test's own thread opens, checks and closes `/dev/null` over and over, counting each
+time its own descriptor was found closed by someone else: 554, 683 and 714 times in three runs of about 1.75 seconds
+before the fix, and 0 in three runs after. `TopicPubSubTest` then passed five runs of five.
 
 ### BUG-0006: ResendRequest under load {#bug_0006}
 
