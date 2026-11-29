@@ -3,7 +3,7 @@
 > **One rule.** The user the venue runs as must be allowed to lock at least as much memory as the matching engine or
 > the sequencer locks, whichever is more. Each matching engine locks its order book's map, its open-order region and,
 > with high availability on, the store of reports it keeps while following the WAL, about 65 GB in production. Each
-> sequencer locks its record of command identifiers, 6 GiB in production. Each process has its own limit, so the
+> sequencer locks its record of command identifiers, 12 GiB in production. Each process has its own limit, so the
 > figure is per process, not for a pair. Without it, the process refuses to start.
 
 ## Why the engine locks its memory
@@ -87,8 +87,12 @@ the kernel may swap pages of it out under memory pressure, and the thread that s
 be read back from disk. So the table is locked as it is reserved. The design is in
 [the_sequencer_holds_its_memory_from_the_start.md](../venue/the_sequencer_holds_its_memory_from_the_start.md).
 
-Its size is set by `identifiers_reserved` in each environment file: 200 million identifiers in test-1, pre-production
-and production, a table of 6,144 MB, and 20 million in development, 768 MB.
+Its size follows from `most_new_orders_in_a_day` in each environment file, the most new orders the venue takes in one
+trading day. The table holds an entry for each new order and one for its first cancel, so it is reserved for twice that
+many entries
+([the_record_of_commands_never_stops_trading.md](../availability/the_record_of_commands_never_stops_trading.md),
+section 4). At 200 million new orders, in test-1, pre-production and production, that is 400 million entries, a table
+of 2^29 slots of 24 bytes, 12,288 MB; at 30 million, in development, 60 million entries, 1,536 MB.
 
 ## What the sequencer logs
 
@@ -97,7 +101,7 @@ it takes about two seconds at production's size. So the sequencer compares the f
 starts, at Info:
 
 ```
-SequencerThread: it will lock 768 MB of memory, for the record of command identifiers, against a limit on locked memory of 3980 MB
+SequencerThread: it will lock 1536 MB of memory, for the record of command identifiers, against a limit on locked memory of 3980 MB
 ```
 
 and once the table is built and locked, about half a second later in development:

@@ -374,7 +374,7 @@ that its new leader never had were acted on by nobody, and the old leader discar
 |---|---|---|
 | 4.1 numbering | None | None |
 | 4.2 option A | About 19.5 microseconds per order at the median on one machine, measured (section 7) | Simpler report handling |
-| 4.3 option A | A copy of each command in flight, in the gateway; an insert into the record of identifiers in the sequencer | A fixed store per gateway; a field on `OrderAcceptance` and two on the envelope; the record of identifiers, 6 GiB reserved in each sequencer; a position query from a new leader to the engine |
+| 4.3 option A | A copy of each command in flight, in the gateway; an insert into the record of identifiers in the sequencer | A fixed store per gateway; a field on `OrderAcceptance` and two on the envelope; the record of identifiers, 12 GiB reserved in each sequencer; a position query from a new leader to the engine |
 | 4.4 option A | None | A fixed store of reports in the follower |
 | 4.5 | None | One field on each record; a short exchange when a follower connects |
 
@@ -431,9 +431,11 @@ field.
   are a table per session keyed on a 64-bit hash of the `ClOrdID` alone, which halves it at the cost
   of a small chance of refusing a genuine order as a repeat, which must then be stated; and holding it
   in a table that grows without stalling the thread that owns it, such as `IncrementalRehashMap`. As
-  built, the record is a table reserved when the sequencer starts for 200 million identifiers, each
-  held with its position in the log, which is 6 GiB, and it never grows (`[commands]
-  identifiers_reserved`). It is filled from the log in the background when the sequencer starts; until
+  built, the record is a table reserved when the sequencer starts for an entry for each new order and
+  each order's first cancel, twice the venue's daily capacity for new orders (`[commands]
+  most_new_orders_in_a_day`, 200 million in production), each held with its position in the log,
+  which is 12 GiB, and it never grows
+  ([the_record_of_commands_never_stops_trading.md](the_record_of_commands_never_stops_trading.md)). It is filled from the log in the background when the sequencer starts; until
   it is complete, a command that must be checked is looked for in the log itself. The order book's own growth at this volume is
   [BUG-0028](../bug_list.md#bug_0028).
 

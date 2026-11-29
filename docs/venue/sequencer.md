@@ -40,7 +40,8 @@ copy is thrown away before a number is taken.
 
 1. **Checks the command against the log.** Every command is checked, with high availability on or
    off, against a table of the identity of every command in the log (comp id, protocol and
-   `ClOrdID`), reserved for 200 million commands (`[commands] identifiers_reserved`) and filled from
+   `ClOrdID`), reserved for twice the venue's daily capacity for new orders (`[commands] most_new_orders_in_a_day`), an
+   entry for each new order and one for its first cancel, and filled from
    the log in the background when the sequencer starts. A command the log does not hold goes on to
    step 2. One the log holds is not written again:
    - if its gateway marked it as sent again, because nothing answered it across a change of leader or

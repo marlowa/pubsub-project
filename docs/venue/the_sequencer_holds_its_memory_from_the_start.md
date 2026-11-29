@@ -30,10 +30,12 @@ One large structure, on the leading sequencer and on its follower: **the record 
 (`LoggedCommandIdentifiers`, [BUG-0121](../bug_list.md#bug_0121) and
 [one_check_against_sequencing_twice.md](../availability/one_check_against_sequencing_twice.md)), which holds the
 identifier and WAL position of every command, so that a command is never sequenced twice. It is a `tsl::robin_map`
-reserved for `[commands] identifiers_reserved`, which each environment file sets: 200 million in test-1, pre-production
-and production, 6 GiB, and 20 million in development, 768 MiB. Reserving it constructs every bucket, which writes to
-every page, so the kernel supplies all of it at start; at 200 million the log says it took 2.1 seconds. At that size it
-is most of the 7 GB each sequencer holds at its start.
+reserved for twice `[commands] most_new_orders_in_a_day`, an entry for each new order and one for its first cancel
+([the_record_of_commands_never_stops_trading.md](../availability/the_record_of_commands_never_stops_trading.md),
+section 4). Each environment file sets the figure: 200 million new orders in test-1, pre-production and production, a
+table of 12 GiB, and 30 million in development, 1.5 GiB. Reserving it constructs every bucket, which writes to every
+page, so the kernel supplies all of it at start. A table of 6 GiB took 2.1 seconds to reserve, by the sequencer's log;
+the 12 GiB table has not been timed. At that size it is most of the memory each sequencer holds at its start.
 
 The sequencer keeps nothing for each order. A report from the matching engine names the session whose command it
 answers, which the engine took from the command, and carries the time that session's gateway read the command, so the
@@ -75,7 +77,7 @@ went from 7,018 MB to 7,814 MB; the follower's went from 6,793 MB to 6,807 MB, a
 The sequencer does what the engine does, with one difference that follows from building the record after it is ready:
 
 1. **Before it is ready,** in the constructor of `SequencerThread`, it works out the size of the table,
-   `LoggedCommandIdentifiers::table_bytes_for(identifiers_reserved)`, logs it with its limit on locked memory
+   `LoggedCommandIdentifiers::table_bytes_for` of twice `most_new_orders_in_a_day`, logs it with its limit on locked memory
    (`LockedMemoryLimit`), and refuses to start at Critical if the limit is too low. The exception leaves the
    sequencer's `main`, which returns 1, as the engine's refusal does.
 2. **It locks the record of identifiers as it is reserved.** Unlocked, its pages may be swapped out under memory
@@ -117,5 +119,6 @@ Agreed with Andrew, 20 November 2026, each yes:
 3. The limit is checked before the sequencer is ready; the table is locked on the helper thread that builds it, after;
    and if locking still fails then, the sequencer logs it at Critical and stops with status 1 even if it leads, so that
    its peer takes over.
-4. `identifiers_reserved` is set by each environment: 20 million in development, inside the development machine's limit
-   on locked memory of 3,980 MB, and 200 million in test-1, pre-production and production.
+4. `most_new_orders_in_a_day` is set by each environment: 30 million in development, a table of 1,536 MB inside the
+   development machine's limit on locked memory of 3,980 MB, and 200 million in test-1, pre-production and production,
+   12,288 MB.

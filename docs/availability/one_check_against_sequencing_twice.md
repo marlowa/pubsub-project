@@ -145,10 +145,12 @@ may need a read from disk, about 0.2 milliseconds, while orders behind it wait. 
 mistake, rare, and costs the venue that one read, not a read of every record written since, as `LogTailIndex` would.
 Section 8, step 5, gives the measurements.
 
-**When the record is full.** As now, the record accepts no more entries once it holds as many as it was reserved for,
-and says so once at Error. A command whose number is not in a full record may still be in the WAL. The leader then has
-no position to read, and searches the WAL for it. The record's size is set so that this does not happen on a normal day (50 million orders, and the test of 100
-million), and the Error asks for `commands.identifiers_reserved` to be raised.
+**When the record is full.** The record accepts no more entries once it holds as many as it was reserved for. It is
+reserved for an entry for each new order and each order's first cancel, twice `commands.most_new_orders_in_a_day`;
+each firm's share keeps members' orders well short of it, and trading halts for the rest of the day when the room left
+falls to the matching engine's open-order capacity. If it fills all the same, a command whose number is not in it is
+refused, with the reason that the record of commands is full, logged once at Critical, and the WAL is not searched
+([the_record_of_commands_never_stops_trading.md](the_record_of_commands_never_stops_trading.md), sections 5 to 7).
 
 **While the record is still being built**, in the second or so after the sequencer starts, a command the part not yet
 read may hold is checked the same way, by searching the WAL, as now.
@@ -257,7 +259,8 @@ the sequencer is divided. Building it in the library means:
   a command's identity from the bytes the application asks the WAL to append, and one that the WAL calls when a
   command's identity is already held, with the position of the first, so the application decides what to send back
   (section 3.3 and section 4). The library knows nothing of comp ids, protocols, `ClOrdID`s or reports.
-- The record's size, `commands.identifiers_reserved` today, becomes a setting of the replicated WAL.
+- The record's size is a setting of the replicated WAL, which the sequencer sets to twice
+  `commands.most_new_orders_in_a_day`.
 
 ## 7. What goes and what changes
 
@@ -301,7 +304,8 @@ first and with `--secondary-engine-first`, before the next starts.
    how a command's identity is read from a WAL record; the sequencer's is `SequencerCommandIdentity`, which writes the
    member's comp id with its length, the gateway's protocol and the `ClOrdID`. `LoggedCommandIdentifiers` is the record:
    a table from each identity's number to the position in the WAL of the first record with that number, 24 bytes a
-   slot, so that with the 200 million commands configured (`identifiers_reserved`) the table is 2^28 slots, 6 GiB.
+   slot. It is reserved for twice the 200 million new orders configured (`most_new_orders_in_a_day`), 400 million
+   entries, so the table is 2^29 slots, 12 GiB.
    `LoggedCommandIdentifiersBuilder` fills it from the WAL on a thread of its own when the WAL is opened.
    `WalCommandSearch` searches the WAL backwards from its end, reading each record at most once, for the cases the
    record cannot settle.
@@ -388,7 +392,7 @@ first and with `--secondary-engine-first`, before the next starts.
    Three things differ from what the sections above say:
 
    - **With high availability off too.** The sequencer keeps the record of identifiers and checks every command in
-     both configurations, so that R-0119 holds in both; `commands.identifiers_reserved` is read in both, and a single
+     both configurations, so that R-0119 holds in both; `commands.most_new_orders_in_a_day` is read in both, and a single
      sequencer reserves the same memory as one of a pair (decided by Andrew, 2 November 2026).
    - **The refusal goes back on the connection the command came by**, as section 4.1 says, and the binary gateway
      reads `CommandRefused` on the connections it dials to the sequencers. The connection a sequencer dials to send a
