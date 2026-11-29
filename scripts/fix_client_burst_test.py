@@ -38,22 +38,12 @@ Usage:
 """
 
 import argparse
-import json
 import re
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
-ORDSTATUS_NEW = "0"
-ORDSTATUS_CANCELED = "4"
-ALLOWED_ORDSTATUS = {ORDSTATUS_NEW, ORDSTATUS_CANCELED}
-
-FIX_COMP_ID = "APM001"
-FIX_PASSWORD = "stubpassword"
-FIX_USE_TLS = "true"
+from fix_test_client_rest import ALLOWED_ORDSTATUS, ORDSTATUS_NEW, GROOVY_LOGON, Client, log, run_script
 
 # Log patterns that indicate the WAL path failed to absorb the burst. Backpressure
 # and EPOLLOUT partial writes are handled correctly (they add queueing, not loss)
@@ -64,62 +54,9 @@ FAIL_PATTERNS = re.compile(
 INFO_PATTERNS = re.compile(r"backpressure|EPOLLOUT|partial write|retry", re.IGNORECASE)
 
 
-def log(msg):
-    """Print a line to stdout, flushed."""
-    print(msg, flush=True)
-
-
-def die(msg):
-    """Print an error and exit with code 2 (the test could not run)."""
-    log(f"ERROR: {msg}")
-    sys.exit(2)
-
-
-class Client:
-    """Minimal stdlib-only REST client for the fix-test-client HTTP API."""
-
-    def __init__(self, base):
-        self.base = base.rstrip("/")
-
-    def get_json(self, path, timeout=30):
-        """GET ``path`` and parse the JSON body; die on any transport/HTTP error."""
-        req = urllib.request.Request(self.base + path, method="GET")
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                text = resp.read().decode("utf-8", "replace")
-        except urllib.error.HTTPError as exc:
-            die(f"GET {path} -> HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')}")
-        except urllib.error.URLError as exc:
-            die(f"cannot reach fix-test-client at {self.base}{path}: {exc.reason} "
-                f"(is the stack running and the fix-test-client up?)")
-        return json.loads(text) if text.strip() else None
-
-    def post_form(self, path, form):
-        """POST a form-encoded body; return ``(http_status, body_text)``."""
-        body = urllib.parse.urlencode(form).encode()
-        req = urllib.request.Request(
-            self.base + path, data=body, method="POST",
-            headers={"Content-Type": "application/x-www-form-urlencoded"})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return resp.status, resp.read().decode("utf-8", "replace")
-        except urllib.error.HTTPError as exc:
-            return exc.code, exc.read().decode("utf-8", "replace")
-        except urllib.error.URLError as exc:
-            die(f"cannot reach fix-test-client at {self.base}{path}: {exc.reason}")
-        return 0, ""  # unreachable (die exits); keeps returns consistent
-
-
 _BURST_SCRIPT = '''
 def clordId = { "BURST-" + fix.uniqueId() }
-if (!session.isLoggedOn()) {
-    session.logon("''' + FIX_COMP_ID + '''", "''' + FIX_PASSWORD + '''", ''' + FIX_USE_TLS + ''')
-    def deadline = System.currentTimeMillis() + 10000
-    while (!session.isLoggedOn() && System.currentTimeMillis() < deadline) { sleep(200) }
-}
-if (!session.isLoggedOn()) { out.println "ERROR: logon did not complete"; return }
-out.println "logged on"
-
+''' + GROOVY_LOGON + '''
 def n = __ORDERS__
 def t0 = System.currentTimeMillis()
 (1..n).each {
@@ -136,31 +73,6 @@ def dt = System.currentTimeMillis() - t0
 out.println "SENT_COUNT " + n
 out.println "ELAPSED_MS " + dt
 '''
-
-
-def run_script(client, content, poll_timeout=120.0):
-    """Submit the Groovy burst, poll to COMPLETED/FAILED, return the output text."""
-    code, text = client.post_form("/api/script/run", {"content": content})
-    if code == 409:
-        die("a script is already running on the fix-test-client -- stop it first")
-    if code != 200:
-        die(f"/api/script/run -> HTTP {code}: {text}")
-
-    deadline = time.monotonic() + poll_timeout
-    while time.monotonic() < deadline:
-        state = client.get_json("/api/script")
-        name = state.get("state", "")
-        if name in ("COMPLETED", "FAILED"):
-            output = (state.get("output") or "").strip()
-            for line in output.splitlines():
-                if not line.startswith(("SENT_COUNT ", "ELAPSED_MS ")):
-                    log(f"    [burst] {line}")
-            if name == "FAILED":
-                die(f"burst script FAILED: {(state.get('errorMessage') or '').strip()}")
-            return output
-        time.sleep(0.25)
-    die(f"burst script did not finish within {poll_timeout:.0f}s")
-    return ""  # unreachable (die exits); keeps returns consistent
 
 
 def scalar(output, marker, default=0):
@@ -305,7 +217,7 @@ def parse_args():
 def main():
     """Run the burst test; return the process exit code."""
     args = parse_args()
-    client = Client(f"http://{args.host}:{args.port}")
+    client = Client(f"http://{args.host}:{args.port}", timeout=30)
     log_dir = Path(args.log_dir)
 
     log("=" * 60)
@@ -323,7 +235,7 @@ def main():
 
     log(f"  firing burst of {args.orders} orders ...")
     wall0 = time.monotonic()
-    output = run_script(client, _BURST_SCRIPT.replace("__ORDERS__", str(args.orders)))
+    output = run_script(client, "burst", _BURST_SCRIPT.replace("__ORDERS__", str(args.orders)), 120.0, ("SENT_COUNT ", "ELAPSED_MS "))
     sent = scalar(output, "SENT_COUNT")
     new_ers, unexpected = wait_for_ers(client, sent, args.drain_timeout)
     fails, infos = scan_seq_logs(log_dir, sizes_before)
