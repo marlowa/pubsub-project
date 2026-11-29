@@ -81,6 +81,7 @@ from typing import Dict, List, Optional
 
 import devenv
 import operator_requests
+from toml_parser import toml_module
 
 _MANIFEST = Path("var") / "run_manifest.toml"
 _LISTING = "listing.txt"
@@ -121,7 +122,7 @@ def read_manifest(install_dir: Path) -> Optional[Manifest]:
         return None
     try:
         with path.open("rb") as manifest_file:
-            contents = devenv.toml_module().load(manifest_file)
+            contents = toml_module().load(manifest_file)
         schedule = [(str(entry["phase"]), int(entry["earliest_utc_ns"])) for entry in contents.get("schedule", [])]
         return Manifest(int(contents["trading_day"]), schedule, bool(contents["inputs_complete"]))
     except (OSError, KeyError, ValueError, TypeError) as error:
@@ -205,7 +206,7 @@ def _fix_capture_files(env: dict, install_dir: Path) -> List[Path]:
         config_path = (install_dir / comp["config"]).resolve()
         try:
             with config_path.open("rb") as config_file:
-                config = devenv.toml_module().load(config_file)
+                config = toml_module().load(config_file)
         except (OSError, ValueError):
             continue
         value = config.get("fix_capture", {}).get("file")
@@ -426,7 +427,7 @@ def _credentials_held(path: Path) -> int:
     """How many credentials the credentials file holds; -1 when it cannot be read."""
     try:
         with path.open("rb") as credentials_file:
-            return len(devenv.toml_module().load(credentials_file).get("credential", []))
+            return len(toml_module().load(credentials_file).get("credential", []))
     except (OSError, ValueError):
         return -1
 

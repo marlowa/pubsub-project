@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""
+check_pylint.py -- run pylint over the Python under scripts/ and db/, and fail on every message it reports except
+those the written list of exceptions names.
+
+Every pylint check is on, as .pylintrc leaves them, and a message pylint reports fails this check unless
+scripts/pylint_exceptions.toml lists it. The list names, for each exception, the file, the function or class pylint
+names (its "obj"), the check, and a reason; for a check that counts, such as too-many-locals, it names the count the
+function may reach, and a function whose count grows past it fails the check. The list can only shrink: an entry that
+pylint no longer reports, because the function was restructured or removed, is reported too, so that it is taken off.
+
+The list holds two kinds of exception, each owned by an entry in docs/bug_list.md: the size messages of a function or
+class whose code would be no better for being restructured to meet pylint's count, each with its reason; and the
+messages of ha_test.py, which an entry of its own will restructure.
+
+Exit status: 0 when every message pylint reports is listed and within its count, and every entry is still reported;
+1 otherwise, listing each fault; 2 when pylint could not be run or the list could not be read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from toml_parser import toml_module
+
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_EXCEPTIONS_FILE = _PROJECT_ROOT / "scripts" / "pylint_exceptions.toml"
+# A count in a message such as "Too many local variables (16/15)": the count pylint found, then its limit.
+_COUNT = re.compile(r"\((\d+)/(\d+)\)")
+
+
+def python_files(root: Path) -> list[Path]:
+    """Every Python file under scripts/ and db/ in @p root, but not the copies a package build or a virtual environment
+    leaves there."""
+    not_source = {"__pycache__", "build", ".venv", "venv"}
+    return sorted(path for top in ("scripts", "db") if (root / top).is_dir() for path in (root / top).rglob("*.py")
+                  if not_source.isdisjoint(path.relative_to(root).parts))
+
+
+def read_exceptions(path: Path) -> dict[tuple[str, str, str], dict]:
+    """The list of exceptions, by (file, name, check): each entry's count, when it has one, and its reason."""
+    with open(path, "rb") as handle:
+        entries = toml_module().load(handle).get("exception", [])
+    listed = {}
+    for entry in entries:
+        key = (entry["file"], entry["name"], entry["check"])
+        if not entry.get("reason", "").strip():
+            raise ValueError(f"{path}: the exception for {key} gives no reason")
+        listed[key] = entry
+    return listed
+
+
+def pylint_messages(root: Path, files: list[Path]) -> list[dict]:
+    """Every message pylint reports for @p files, each with its file relative to @p root."""
+    completed = subprocess.run([sys.executable, "-m", "pylint", f"--rcfile={root / '.pylintrc'}", "--disable=import-error",
+                                "--output-format=json", *[str(path) for path in files]],
+                               cwd=root, capture_output=True, text=True, check=False)
+    # pylint's own exit status is a set of flags saying what kinds of message it found; 32 means it could not run.
+    if completed.returncode & 32:
+        raise RuntimeError(f"pylint could not run: {completed.stderr.strip()[-500:]}")
+    messages = json.loads(completed.stdout or "[]")
+    for message in messages:
+        message["file"] = str(Path(message["path"]).resolve().relative_to(root))
+    return messages
+
+
+def faults(messages: list[dict], listed: dict[tuple[str, str, str], dict]) -> list[str]:
+    """Each message not listed or past its listed count, and each listed exception pylint no longer reports."""
+    found = []
+    reported = set()
+    for message in messages:
+        key = (message["file"], message["obj"] or "(module)", message["symbol"])
+        where = f"{message['file']}:{message['line']}: {message['symbol']} in {key[1]}"
+        entry = listed.get(key)
+        if entry is None:
+            found.append(f"{where}: {message['message']}")
+            continue
+        reported.add(key)
+        count = _COUNT.search(message["message"])
+        if "count" in entry and count is not None and int(count.group(1)) > entry["count"]:
+            found.append(f"{where}: {message['message']}, past the {entry['count']} the list of exceptions allows")
+    for key in sorted(set(listed) - reported):
+        found.append(f"{key[0]}: {key[2]} in {key[1]} is listed as an exception but pylint no longer reports it: take it off the list")
+    return found
+
+
+def main() -> int:
+    """Runs pylint over scripts/ and db/, compares what it reports with the list of exceptions, and returns the exit
+    status the module's docstring describes."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--exceptions", type=Path, default=_EXCEPTIONS_FILE, metavar="PATH",
+                        help=f"the list of exceptions (default: {_EXCEPTIONS_FILE.relative_to(_PROJECT_ROOT)})")
+    args = parser.parse_args()
+    try:
+        listed = read_exceptions(args.exceptions)
+        messages = pylint_messages(_PROJECT_ROOT, python_files(_PROJECT_ROOT))
+    except (OSError, ValueError, KeyError, RuntimeError, json.JSONDecodeError) as error:
+        print(f"check_pylint: {error}", file=sys.stderr)
+        return 2
+    found = faults(messages, listed)
+    for fault in found:
+        print(fault)
+    if found:
+        print(f"\n{len(found)} fault(s). A message is fixed in the code, or, for a size message whose code would be no better "
+              f"for it, listed in {args.exceptions.relative_to(_PROJECT_ROOT)} with its reason.")
+        return 1
+    print(f"pylint: every message is fixed or listed ({len(listed)} listed exception(s), each still reported)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

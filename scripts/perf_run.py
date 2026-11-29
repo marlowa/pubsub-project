@@ -55,6 +55,7 @@ import devenv
 import measurement_machine
 import operator_requests
 import venue_events
+from toml_parser import read_toml
 
 # ── fix8 authentication ───────────────────────────────────────────────────────
 # fix8's f8test never sends tag 554 (Password), so it authenticates with an
@@ -866,19 +867,6 @@ def start_resource_monitor(named_procs: list, output_dir: Path):
 # Phase rates are FRACTIONS of a ceiling measured on this machine, never absolute
 # orders/second, so the same profile means the same thing on a different box.
 
-def _load_toml(path: Path) -> dict:
-    """Parse a TOML file, with the same interpreter fallback cpu_audit.py uses."""
-    # Deferred, and in this order: tomllib is in the standard library from Python 3.11 only, and the tomli package
-    # stands in for it on an older Python, which the Rocky 8 build host runs.
-    try:
-        import tomllib  # pylint: disable=import-outside-toplevel
-    except ModuleNotFoundError:
-        try:
-            import tomli as tomllib  # type: ignore[no-redef]  # pylint: disable=import-outside-toplevel
-        except ModuleNotFoundError:
-            die("Python 3.11+ or the 'tomli' package is required to read a profile")
-    with open(path, "rb") as handle:  # binary: tomllib requires it
-        return tomllib.load(handle)
 
 
 def parse_duration_seconds(text: str) -> float:
@@ -982,7 +970,7 @@ def phase_order_count(phase: dict, sessions: int) -> int:
 
 def profile_new_orders(profile_path: Path, sessions: int) -> int:
     """The new orders a profile sends: each phase's, as the phase sends them."""
-    _run_settings, phases = validate_profile(_load_toml(profile_path), sessions)
+    _run_settings, phases = validate_profile(read_toml(profile_path), sessions)
     return sum(phase_order_count(phase, sessions) for phase in phases)
 
 
@@ -999,7 +987,7 @@ def check_profile_fits_the_record_of_commands(prefix: Path, profile_path: Path, 
     orders = profile_new_orders(profile_path, sessions)
     for sequencer in ("sequencer_primary", "sequencer_secondary"):
         config = prefix / "etc" / "sequencer" / f"{sequencer}.toml"
-        capacity = _load_toml(config).get("commands", {}).get("most_new_orders_in_a_day")
+        capacity = read_toml(config).get("commands", {}).get("most_new_orders_in_a_day")
         if capacity is None:
             die(f"{config} sets no [commands] most_new_orders_in_a_day, so whether {profile_path.name} fits cannot be checked")
         if orders > int(capacity):
@@ -1019,10 +1007,10 @@ def check_profile_fits_the_load_firms_share(prefix: Path, profile_path: Path, se
     """
     orders = profile_new_orders(profile_path, sessions)
     shares_file = prefix / "etc" / "sequencer" / "firm_shares.toml"
-    shares = _load_toml(shares_file)
+    shares = read_toml(shares_file)
     firm_of = {entry["comp_id"]: entry["firm_id"] for entry in shares.get("comp_id", [])}
     share_of = {entry["firm_id"]: entry.get("most_new_orders_in_a_day") for entry in shares.get("firm", [])}
-    default = _load_toml(prefix / "etc" / "sequencer" / "sequencer_primary.toml").get("commands", {}).get("default_firm_new_orders_in_a_day")
+    default = read_toml(prefix / "etc" / "sequencer" / "sequencer_primary.toml").get("commands", {}).get("default_firm_new_orders_in_a_day")
     first_comp_id = f"{BINARY_LOAD_COMP_ID_PREFIX}-1" if sessions > 1 else BINARY_LOAD_COMP_ID_PREFIX
     firm = firm_of.get(first_comp_id)
     share = share_of.get(firm) if firm is not None else None
@@ -1134,7 +1122,7 @@ def write_manifest(output_dir: Path, manifest: list[dict]) -> None:
 def run_trading_day(bin_dir: Path, output_dir: Path, profile_path: Path, sessions: int,
                     port: int) -> list[dict]:
     """Run a whole trading-day profile, phase by phase."""
-    profile = _load_toml(profile_path)
+    profile = read_toml(profile_path)
     _run_settings, phases = validate_profile(profile, sessions)
 
     log(f"=== Trading day: {len(phases)} phases from {profile_path.name} ===")

@@ -53,6 +53,7 @@ from pathlib import Path
 
 import cpu_layout
 import target_platform
+from toml_parser import read_toml
 
 # Matches intentional ${placeholder} patterns — used to catch unresolved
 # placeholders after safe_substitute (which silently skips unknowns).
@@ -67,26 +68,11 @@ _DEFAULT_ENV_FILE = _PROJECT_ROOT / "environments" / "dev.toml"
 
 # ── TOML helpers ──────────────────────────────────────────────────────────────
 
-def _tomllib():
-    """Return the TOML parser: `tomllib`, from Python 3.11, or the `tomli` package on an older Python.
-
-    Imported when a TOML file is first read rather than at module scope, so that `--help` works on a
-    Python with neither, as `build.py` requires (docs/bug_list.md, BUG-0219).
-    """
-    try:
-        import tomllib  # pylint: disable=import-outside-toplevel
-    except ModuleNotFoundError:
-        try:
-            import tomli as tomllib  # type: ignore[no-redef]  # pylint: disable=import-outside-toplevel
-        except ModuleNotFoundError:
-            sys.exit("error: Python 3.11+ or the 'tomli' package is required to parse TOML")
-    return tomllib
 
 
 def load_env(path: Path) -> dict:
     """The environment file at @p path, parsed."""
-    with open(path, "rb") as file_handle:
-        return _tomllib().load(file_handle)
+    return read_toml(path)
 
 
 def flatten_toml(data: dict, prefix: str = "") -> dict[str, str]:

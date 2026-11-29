@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Callable, List, Tuple
 
 import target_platform
+from toml_parser import toml_module
 
 SEQUENCERS = ("sequencer_primary", "sequencer_secondary")
 
@@ -41,17 +42,6 @@ WHEN_READY = "when ready"
 Schedule = List[Tuple[str, int]]
 
 
-def _tomllib():
-    """Return the TOML parser: `tomllib`, from Python 3.11, or the `tomli` package on an older Python.
-
-    Imported when a file is first read, not when a script starts, so that --help works without either."""
-    try:
-        import tomllib  # pylint: disable=import-outside-toplevel
-    except ImportError:
-        import tomli as tomllib  # type: ignore[no-redef]  # pylint: disable=import-outside-toplevel
-    return tomllib
-
-
 def deployed_listeners(install_dir: Path) -> list[tuple[str, str, int]]:
     """Each sequencer's listener for operators, as its deployed configuration gives it: (name, host, port).
 
@@ -63,7 +53,7 @@ def deployed_listeners(install_dir: Path) -> list[tuple[str, str, int]]:
         if not config_path.is_file():
             continue
         with config_path.open("rb") as config_file:
-            operator = _tomllib().load(config_file).get("operator")
+            operator = toml_module().load(config_file).get("operator")
         if operator is None:
             continue
         host = operator["listen_host"]
@@ -231,7 +221,7 @@ def read_schedule_file(path: Path, trading_day: int) -> Schedule:
     error. Daylight saving is the time zone's: 07:50 in London is 07:50 UTC in winter and 06:50 UTC in summer. Raises
     ValueError, saying what is wrong, for a file that does not give a schedule."""
     with path.open("rb") as schedule_file:
-        contents = _tomllib().load(schedule_file)
+        contents = toml_module().load(schedule_file)
     zone_name = contents.get("time_zone")
     if not isinstance(zone_name, str):
         raise ValueError(f"{path}: time_zone is missing; it names the zone the times are in, such as \"Europe/London\"")

@@ -64,6 +64,7 @@ from pathlib import Path
 
 import operator_requests
 import target_platform
+from toml_parser import read_toml, toml_module
 
 # A sandbox aid, and deliberately not staged into a release: on a target host there is no source
 # tree to compare against and the check would be a no-op anyway. Absent means silent rather than
@@ -95,27 +96,12 @@ _SHUTDOWN_TIMEOUT = 10.0  # seconds to wait after SIGTERM before SIGKILL
 
 # ── TOML helpers ──────────────────────────────────────────────────────────────
 
-def toml_module():
-    """Return the TOML parser: `tomllib`, from Python 3.11, or the `tomli` package on an older Python.
-
-    Imported when a TOML file is first read rather than at module scope, so that `--help` works on a
-    Python with neither, as `build.py` requires (docs/bug_list.md, BUG-0219).
-    """
-    try:
-        import tomllib  # pylint: disable=import-outside-toplevel
-    except ModuleNotFoundError:
-        try:
-            import tomli as tomllib  # type: ignore[no-redef]  # pylint: disable=import-outside-toplevel
-        except ModuleNotFoundError:
-            sys.exit("error: Python 3.11+ or the 'tomli' package is required to parse TOML")
-    return tomllib
 
 
 def load_env(path: Path) -> dict:
     """Load and return the environment TOML file as a nested dict. Its absolute path is kept under the key
     environment_file, which no environment file uses, so that a launcher can be told which file its component belongs to."""
-    with open(path, "rb") as file_handle:
-        env = toml_module().load(file_handle)
+    env = read_toml(path)
     env["environment_file"] = str(Path(path).resolve())
     return env
 

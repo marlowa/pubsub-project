@@ -57,27 +57,12 @@ import tempfile
 from pathlib import Path
 
 import target_platform
+from toml_parser import toml_module
 
 _SCRIPT_DIR       = Path(__file__).resolve().parent
 # The tree above scripts/. Sibling scripts are reached through the script directory;
 # everything the project owns -- environments/, db/, installed/ -- hangs off here.
 _PROJECT_ROOT     = _SCRIPT_DIR.parent
-
-
-def _tomllib():
-    """Return the TOML parser: `tomllib`, from Python 3.11, or the `tomli` package on an older Python.
-
-    Imported when a TOML file is first read rather than at module scope, so that `--help` works on a
-    Python with neither, as `build.py` requires (docs/bug_list.md, BUG-0219).
-    """
-    try:
-        import tomllib  # pylint: disable=import-outside-toplevel
-    except ModuleNotFoundError:
-        try:
-            import tomli as tomllib  # type: ignore[no-redef]  # pylint: disable=import-outside-toplevel
-        except ModuleNotFoundError:
-            sys.exit("error: Python 3.11+ or the 'tomli' package is required to parse TOML")
-    return tomllib
 
 
 def _default_install_dir() -> Path:
@@ -317,7 +302,7 @@ def stage_scripts(stage: Path) -> None:
     # cpu_layout and target_platform; devenv.py and the operator's tools import operator_requests and target_platform; and
     # launch.py, which devenv.py --supervised starts from its own directory, imports devenv and trading_day.
     scripts = ["devenv.py", "deploy.py", "launch.py", "operator_halt.py", "operator_firm_share.py", "trading_phase.py", "trading_day.py",
-               "operator_requests.py", "cpu_layout.py", "target_platform.py"]
+               "operator_requests.py", "cpu_layout.py", "target_platform.py", "toml_parser.py"]
     for script_name in scripts:
         source = _SCRIPT_DIR / script_name
         if source.is_file():
@@ -407,7 +392,7 @@ def main() -> None:
     if not env_path.is_file():
         sys.exit(f"error: env file not found: {env_path}")
     with open(env_path, "rb") as file_handle:
-        env = _tomllib().load(file_handle)
+        env = toml_module().load(file_handle)
 
     version  = args.version or read_cmake_version(_CMAKE_LISTS)
     git_hash = None if args.no_git_hash else git_short_hash()
