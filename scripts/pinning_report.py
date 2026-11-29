@@ -49,56 +49,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
+import cpu_layout
+from cpu_layout import online_processors, parse_cpu_list
 
 _PROC = Path("/proc")
 _CPU_BASE = Path("/sys/devices/system/cpu")
 
 
-def parse_cpu_list(text: str) -> list[int]:
-    """Expand a kernel processor list such as "0-3,8,12-13" into [0,1,2,3,8,12,13]."""
-    processors: list[int] = []
-    for part in text.strip().split(","):
-        part = part.strip()
-        if not part:
-            continue
-        if "-" in part:
-            first, _, last = part.partition("-")
-            processors.extend(range(int(first), int(last) + 1))
-        else:
-            processors.append(int(part))
-    return sorted(set(processors))
-
-
 def format_cpu_list(processors) -> str:
-    """The inverse: [0,1,2,3,8] becomes "0-3,8"."""
-    ordered = sorted(set(processors))
-    if not ordered:
-        return "(none)"
-    pieces: list[str] = []
-    start = previous = ordered[0]
-    for processor in ordered[1:]:
-        if processor == previous + 1:
-            previous = processor
-            continue
-        pieces.append(str(start) if start == previous else f"{start}-{previous}")
-        start = previous = processor
-    pieces.append(str(start) if start == previous else f"{start}-{previous}")
-    return ",".join(pieces)
-
-
-def online_processors() -> list[int]:
-    """Every processor the kernel currently has online.
-
-    This is what a thread is measured against: one allowed on all of them is not restricted,
-    however its mask happens to be written.
-    """
-    try:
-        return parse_cpu_list((_CPU_BASE / "online").read_text(encoding="utf-8"))
-    except OSError:
-        return list(range(os.cpu_count() or 1))
+    """The kernel processor list for @p processors, such as "0-3,8", or "(none)" for no processors."""
+    return cpu_layout.format_cpu_list(processors, when_empty="(none)")
 
 
 def isolated_processors() -> list[int]:

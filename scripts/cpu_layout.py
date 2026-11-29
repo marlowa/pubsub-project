@@ -45,6 +45,7 @@ See docs/framework/cpu_pinning_anti_affinity.md.
 
 from __future__ import annotations
 
+import os
 import socket
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -91,18 +92,31 @@ class Core:
 
 
 def parse_cpu_list(text: str) -> list[int]:
-    """Parse a kernel CPU-list string such as '0-3,8-11' into a flat list."""
-    cpus: list[int] = []
-    for token in text.strip().split(","):
-        token = token.strip()
-        if not token:
+    """The processors a kernel processor list names, such as "0-3,8" for [0, 1, 2, 3, 8], in ascending order and each
+    once. A part that is neither a processor's number nor a range of them, written FIRST-LAST, raises ValueError."""
+    processors: list[int] = []
+    for part in text.strip().split(","):
+        part = part.strip()
+        if not part:
             continue
-        if "-" in token:
-            start, _, end = token.partition("-")
-            cpus.extend(range(int(start), int(end) + 1))
+        if "-" in part:
+            first, _, last = part.partition("-")
+            if not first.isdigit() or not last.isdigit() or int(first) > int(last):
+                raise ValueError(f"invalid CPU range: {part}")
+            processors.extend(range(int(first), int(last) + 1))
         else:
-            cpus.append(int(token))
-    return cpus
+            if not part.isdigit():
+                raise ValueError(f"invalid CPU number: {part}")
+            processors.append(int(part))
+    return sorted(set(processors))
+
+
+def online_processors() -> list[int]:
+    """Every processor the kernel currently has online; on a system without /sys, every processor Python counts."""
+    try:
+        return parse_cpu_list((Path("/sys/devices/system/cpu") / "online").read_text(encoding="utf-8"))
+    except OSError:
+        return list(range(os.cpu_count() or 1))
 
 
 def _read_maximum_cppc_performance() -> int:
@@ -582,15 +596,13 @@ def format_layout(layout: Layout) -> str:
     return "\n".join(lines)
 
 
-def format_cpu_list(cores: list[int]) -> str:
-    """Render a core list as a kernel cpu-list string: [1,2,3,7] -> '1-3,7'.
-
-    Empty renders as the empty string, which is what the layout file needs; the
-    human-readable report substitutes its own wording.
-    """
-    if not cores:
-        return ""
-    ordered = sorted(cores)
+def format_cpu_list(cores, when_empty: str = "") -> str:
+    """The kernel processor list for @p cores, such as "1-3,7" for [1, 2, 3, 7], whatever their order and however often
+    each is given. For no processors it is @p when_empty: the empty string the layout file needs, unless a report
+    asks for wording of its own."""
+    ordered = sorted(set(cores))
+    if not ordered:
+        return when_empty
     ranges: list[str] = []
     start = previous = ordered[0]
     for cpu_id in ordered[1:]:

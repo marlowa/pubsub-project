@@ -47,6 +47,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from cpu_layout import online_processors
 
 _CPU_BASE = Path("/sys/devices/system/cpu")
 
@@ -64,22 +65,6 @@ _DEFAULT_GOVERNOR = "powersave"
 # of the settings themselves: if the machine has rebooted, both the settings and this file are
 # gone together and neither can mislead the other.
 _SAVED_STATE = Path("/run/pubsub-measurement-machine.json")
-
-
-def online_processors() -> list[int]:
-    """Every processor the kernel currently has online."""
-    processors: list[int] = []
-    try:
-        text = (_CPU_BASE / "online").read_text(encoding="utf-8").strip()
-    except OSError:
-        return list(range(os.cpu_count() or 1))
-    for part in text.split(","):
-        if "-" in part:
-            first, _, last = part.partition("-")
-            processors.extend(range(int(first), int(last) + 1))
-        elif part:
-            processors.append(int(part))
-    return sorted(set(processors))
 
 
 def read_value(path: Path) -> str:

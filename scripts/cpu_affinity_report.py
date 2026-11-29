@@ -19,12 +19,13 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 import math
-import os
 from pathlib import Path
 import queue
 import sys
 import threading
 import time
+import cpu_layout
+from cpu_layout import online_processors, parse_cpu_list
 
 
 _PROC = Path("/proc")
@@ -105,45 +106,9 @@ class SystemSnapshot:
     updated_at: str
 
 
-def parse_cpu_list(text: str) -> list[int]:
-    """Expand a CPU-list string such as "0-3,8" into [0, 1, 2, 3, 8]."""
-    processors: list[int] = []
-    for part in text.strip().split(","):
-        part = part.strip()
-        if not part:
-            continue
-        if "-" in part:
-            first, _, last = part.partition("-")
-            if not first.isdigit() or not last.isdigit():
-                raise ValueError(f"invalid CPU range: {part}")
-            start = int(first)
-            end = int(last)
-            if start > end:
-                raise ValueError(f"invalid CPU range: {part}")
-            processors.extend(range(start, end + 1))
-        else:
-            if not part.isdigit():
-                raise ValueError(f"invalid CPU number: {part}")
-            processors.append(int(part))
-    return sorted(set(processors))
-
-
-def format_cpu_list(processors: list[int] | set[int] | tuple[int, ...]) -> str:
-    """Compress processor ids into a kernel CPU-list string."""
-    ordered = sorted(set(processors))
-    if not ordered:
-        return "(none)"
-
-    pieces: list[str] = []
-    start = previous = ordered[0]
-    for processor in ordered[1:]:
-        if processor == previous + 1:
-            previous = processor
-            continue
-        pieces.append(str(start) if start == previous else f"{start}-{previous}")
-        start = previous = processor
-    pieces.append(str(start) if start == previous else f"{start}-{previous}")
-    return ",".join(pieces)
+def format_cpu_list(processors) -> str:
+    """The kernel processor list for @p processors, such as "0-3,8", or "(none)" for no processors."""
+    return cpu_layout.format_cpu_list(processors, when_empty="(none)")
 
 
 def format_thread_rows(
@@ -276,14 +241,6 @@ def write_summary_when_ready(path: Path, snapshot: SystemSnapshot) -> bool:
         return False
     path.write_text(format_system_summary(snapshot), encoding="utf-8")
     return True
-
-
-def online_processors() -> list[int]:
-    """Read the online CPU set, with a fallback for systems without sysfs."""
-    try:
-        return parse_cpu_list((_CPU_BASE / "online").read_text(encoding="utf-8"))
-    except OSError:
-        return list(range(os.cpu_count() or 1))
 
 
 def classify_cpu_core_types(
