@@ -1,3 +1,6 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 // This TU exists solely to force coverage generation for header-only templates.
 // It does NOT affect production builds.
 

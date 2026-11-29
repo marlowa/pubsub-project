@@ -10,6 +10,23 @@ disclaimed alternative does not.
 Dont have comments that refer to previous conversations
 Don't have comments that refer to previous AI chatbot corrections or changes.
 
+Copyright and licence at the top of every source file
+
+Every C++ source file (.cpp and .hpp) and every Java source file (.java) starts with these two
+lines, exactly as written here, followed by a blank line:
+
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+This rule applies to Java exactly as it does to C++. It applies to test files as well as to the
+code they test, and to a new file from the moment it is written, not when it is committed. In a C++
+header the two lines come straight after #pragma once and a blank line; everywhere else they are
+the first two lines of the file, so in Java they come before the package statement. Generated
+code, such as the Java and C++ produced from the DSL files, does not carry them in its source
+tree; the generator's output is not edited by hand.
+What enforces it: check_standards.py, for .hpp and .cpp files and for the Java sources under
+java/*/src, so the build fails on a file without them.
+
 Brace Style
 
 1TBS (One True Brace Style) - opening brace on same line, closing brace on new line

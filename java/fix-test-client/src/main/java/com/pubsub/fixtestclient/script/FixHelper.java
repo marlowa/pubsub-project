@@ -1,3 +1,6 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 package com.pubsub.fixtestclient.script;
 
 import quickfix.fix50sp2.NewOrderSingle;

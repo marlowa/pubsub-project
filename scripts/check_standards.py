@@ -1449,7 +1449,24 @@ def check_digit_separators(path: Path, lines: list[str], stripped: list[str]) ->
     return violations
 
 
+# ── Copyright and licence: the two lines at the top of every C++ and Java file ──
+
+_COPYRIGHT_LINES = ("// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.\n", "// SPDX-License-Identifier: Apache-2.0\n")
+
+
+def check_copyright_and_licence(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:  # pylint: disable=unused-argument
+    """The copyright and licence lines, exactly, at the top of the file: the first two lines, or in a C++ header the two
+    after #pragma once and a blank line (coding-rules-for-ai-chatbots.txt). The same for C++ and Java."""
+    first = 2 if path.suffix == '.hpp' and lines[:1] == ['#pragma once\n'] else 0
+    if tuple(lines[first:first + 2]) == _COPYRIGHT_LINES:
+        return []
+    where = "after '#pragma once' and a blank line" if first else "as its first two lines"
+    return [Violation(path, first + 1, f"the copyright and licence lines are missing; the file must start with them {where}: "
+                                       f"'{_COPYRIGHT_LINES[0].strip()}' and '{_COPYRIGHT_LINES[1].strip()}'")]
+
+
 _CHECKS = [
+    check_copyright_and_licence,
     check_defines,
     check_screaming_snake_case,
     check_camel_case,
@@ -1489,6 +1506,14 @@ _CHECKS = [
 
 # ── File discovery ────────────────────────────────────────────────────────────
 
+def find_java_files(root: Path) -> list[Path]:
+    """The Java sources of each module under java/, main and test, but not the code generated into target/."""
+    java_root = root / 'java'
+    if not java_root.is_dir():
+        return []
+    return sorted(path for module in java_root.iterdir() if (module / 'src').is_dir() for path in (module / 'src').rglob('*.java'))
+
+
 def find_cpp_files(root: Path) -> list[Path]:
     files = []
     for top in ('libraries', 'applications'):
@@ -1505,7 +1530,7 @@ def find_cpp_files(root: Path) -> list[Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description='Check C++ source files for coding-standard violations.',
+        description='Check C++ source files for coding-standard violations, and C++ and Java source files for the copyright and licence lines.',
     )
     parser.add_argument(
         'paths', nargs='*', type=Path,
@@ -1518,6 +1543,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    java_files: list[Path] = []
     if args.paths:
         files: list[Path] = []
         for path in args.paths:
@@ -1525,14 +1551,17 @@ def main() -> int:
                 files.extend(find_cpp_files(path))
             elif path.suffix in ('.hpp', '.cpp'):
                 files.append(path)
+            elif path.suffix == '.java':
+                java_files.append(path)
             else:
-                print(f"warning: skipping {path} (not a .hpp or .cpp file)",
+                print(f"warning: skipping {path} (not a .hpp, .cpp or .java file)",
                       file=sys.stderr)
     else:
         files = find_cpp_files(args.root)
+        java_files = find_java_files(args.root)
 
-    if not files:
-        print("No C++ files found.", file=sys.stderr)
+    if not files and not java_files:
+        print("No C++ or Java files found.", file=sys.stderr)
         return 1
 
     # Collect project functions declaring a bool parameter from the whole tree,
@@ -1564,6 +1593,17 @@ def main() -> int:
     for message in report_whole_file_permitted_locks():
         print(message)
         total += 1
+
+    # Java is checked for the copyright and licence lines only; its other rules are java/checkstyle.xml's.
+    for path in java_files:
+        try:
+            java_lines = path.read_text(encoding='utf-8', errors='replace').splitlines(keepends=True)
+        except OSError as exc:
+            print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+            continue
+        for violation in check_copyright_and_licence(path, java_lines, java_lines):
+            print(violation)
+            total += 1
 
     if not args.paths:
         for message in report_unused_permitted_locks():
