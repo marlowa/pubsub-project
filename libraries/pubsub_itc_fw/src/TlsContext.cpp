@@ -82,6 +82,14 @@ std::tuple<std::unique_ptr<TlsContext>, std::string> TlsContext::create_server(c
         }
         const int verify_mode = require_client_certificate ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT) : SSL_VERIFY_PEER;
         SSL_CTX_set_verify(context, verify_mode, nullptr);
+        // A server that verifies its clients must name the context its sessions belong to, or OpenSSL fails the handshake
+        // of any client that tries to resume a session, with "session id context uninitialized". A Java client resumes on
+        // its second connection to the same server.
+        static const unsigned char session_id_context[] = "pubsub_itc_fw";
+        if (SSL_CTX_set_session_id_context(context, session_id_context, sizeof(session_id_context) - 1) != 1) {
+            SSL_CTX_free(context);
+            return {nullptr, "TlsContext::create_server: failed to set the session id context: " + collect_openssl_errors()};
+        }
     }
 
     return {std::unique_ptr<TlsContext>(new TlsContext(context)), ""};
