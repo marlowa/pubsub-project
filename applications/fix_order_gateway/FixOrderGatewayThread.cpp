@@ -1034,7 +1034,9 @@ void FixOrderGatewayThread::on_timer_event(pubsub_itc_fw::TimerID timer_id) {
                            "FixOrderGatewayThread: connection {} comp_id='{}' the sequencer did not report this session's numbering within {}s -- "
                            "opening the session at {} anyway; a member expecting a higher number will see a low sequence and disconnect",
                            id.get_value(), session.client_comp_id, sequence_state_timeout.count(), session.outbound_seq_num);
-                complete_session_establishment(session, SessionNumbering::NotReportedInTime);
+                // The Logon's own number is judged here too, against the number expected of a new session, or the
+                // member's first message after it would be taken for a gap.
+                establish_session_after_logon_sequence(session, SessionNumbering::NotReportedInTime);
             }
             return;
         }
@@ -1907,7 +1909,7 @@ void FixOrderGatewayThread::handle_session_bound_ack(const pubsub_itc_fw::EventM
     if (!view.known) {
         // First time the venue has seen this session, so the defaults already apply -- but
         // the reply is still owed, and the session is not open until it goes out.
-        establish_session_after_logon_sequence(*session);
+        establish_session_after_logon_sequence(*session, SessionNumbering::ConfirmedBySequencer);
         return;
     }
     if (session->reset_seq_num_requested) {
@@ -1920,7 +1922,7 @@ void FixOrderGatewayThread::handle_session_bound_ack(const pubsub_itc_fw::EventM
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: comp_id='{}' asked for a sequence reset -- discarding the venue's remembered outbound={}", session->client_comp_id,
                    view.outbound_seq_num);
-        establish_session_after_logon_sequence(*session);
+        establish_session_after_logon_sequence(*session, SessionNumbering::ConfirmedBySequencer);
         return;
     }
 
@@ -1957,10 +1959,10 @@ void FixOrderGatewayThread::handle_session_bound_ack(const pubsub_itc_fw::EventM
                fix_common::seq_num_ranges::count_in(session->report_seq_nums, 1, view.outbound_seq_num));
     report(pubsub_itc_fw_app::SessionResumed{session->client_comp_id, view.outbound_seq_num, session->expected_inbound_seq_num,
                                              static_cast<int64_t>(fix_common::seq_num_ranges::count_in(session->report_seq_nums, 1, view.outbound_seq_num))});
-    establish_session_after_logon_sequence(*session);
+    establish_session_after_logon_sequence(*session, SessionNumbering::ConfirmedBySequencer);
 }
 
-void FixOrderGatewayThread::establish_session_after_logon_sequence(FixSession& session) {
+void FixOrderGatewayThread::establish_session_after_logon_sequence(FixSession& session, SessionNumbering numbering) {
     // The order here is the specification's and matters. A Logon numbered above what the venue
     // expects is not grounds for refusing it: the logon completes, the reply goes out, and only
     // then is the gap asked about -- because a member that has lost messages is exactly the one
@@ -1971,7 +1973,7 @@ void FixOrderGatewayThread::establish_session_after_logon_sequence(FixSession& s
         return;
     }
 
-    complete_session_establishment(session, SessionNumbering::ConfirmedBySequencer);
+    complete_session_establishment(session, numbering);
 
     if (outcome == LogonSequence::ProceedThenAskForGap) {
         request_missing_messages(session, session.logon_seq_num);

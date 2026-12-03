@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 297 |
-| Open | 45 (22 defects, 23 tasks) |
-| Closed | 252 |
-| Next id | BUG-0298 |
+| Bugs recorded | 299 |
+| Open | 46 (22 defects, 24 tasks) |
+| Closed | 253 |
+| Next id | BUG-0300 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 16 low.
+1 high, 28 medium, 17 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -58,6 +58,7 @@
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
 | [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
 | [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
+| [BUG-0299](#bug_0299) | low | task | The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed |
 
 ---
 
@@ -195,6 +196,22 @@ leading, and holding reports is such a fault. Which engine leads next then depen
 
 **What is wanted.** A decision for Andrew on what an engine must show before it may lead again, and whether the
 working engine must be given the lead first. The scenario as written expects the working engine to take over.
+
+### BUG-0299: The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed {#bug_0299}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task: a test the build does not run |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | The live runs owed by BUG-0014: `auth_service_test.py` and `fix_capture_test.py` both failed, and the version of `auth_service_test.py` from before BUG-0014 failed in the same way |
+| Impact | A change to a component's required configuration, or to its behaviour without a sequencer, breaks these scripts and nothing reports it; the gateway defect [BUG-0298](#bug_0298) was found only when one was run by hand |
+| Description | `auth_service_test.py` and `fix_capture_test.py` each start a component on its own, with a configuration they write, and check what it does. Neither `devsetup.sh` nor `ha_test.py` runs them. The authentication service had gained three required settings and the FIX gateway six required sections since they last passed |
+
+**What is wanted.** Both scripts run by the build, after the deploy step, so that a component that cannot start from
+the configuration they write fails the build. Each takes a few seconds: `auth_service_test.py --tls --scenario all`
+ran its eight scenarios in about 13 seconds, and `fix_capture_test.py` in about 10.
 
 ### BUG-0296: A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads {#bug_0296}
 
@@ -2115,6 +2132,25 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0298: When the sequencer does not report a new FIX session's numbering in time, the gateway opens the session without counting the Logon, and takes the member's first message for a gap {#bug_0298}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | `scripts/fix_capture_test.py`, run live for BUG-0014, which starts the FIX gateway with no sequencer |
+| Impact | A member that logs on while the sequencer does not answer, slow or absent, has its first order taken for a gap: the gateway sends a ResendRequest and accepts no further orders from that member |
+| Description | The gateway waits up to 5 seconds for the sequencer to say where a new session's numbering stands, and then judges the Logon's own MsgSeqNum against it, which sets the number it expects next. If the wait runs out, it opened the session without judging the Logon, so it went on expecting 1, the number the Logon had already used |
+| Fixed | 2026-12-03 -- `FixOrderGatewayThread::establish_session_after_logon_sequence` takes how the numbering was settled, and the timeout path calls it as the sequencer's report does, so the Logon is judged either way. `fix_capture_test.py` failed before the change with the gateway answering an order with a ResendRequest (35=2) instead of the expected rejecting ExecutionReport, and passes after it |
+
+**What was seen.** The gateway's log, in `tmp/fix_capture_test_pd41lxo7`: "the sequencer did not report this session's
+numbering within 5s -- opening the session at 1 anyway", then, at the first order, "expected MsgSeqNum=1 from the member
+and received 2 -- messages are missing, asking for everything from 1 on". The member's Logon was number 1.
+
+**Not covered by a unit test.** Only `fix_capture_test.py` reaches this path, and the build does not run it
+([BUG-0299](#bug_0299)).
 
 ### BUG-0293: Once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading {#bug_0293}
 

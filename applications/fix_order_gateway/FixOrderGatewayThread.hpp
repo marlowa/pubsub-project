@@ -181,10 +181,6 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     enum class LogonSequence { Proceed, ProceedThenAskForGap, EndSession };
     LogonSequence judge_logon_sequence(FixSession& session);
 
-    /// Opens the session, in the order the specification requires when its Logon was out of
-    /// sequence: judge, then reply, then ask -- or end the session without opening it.
-    void establish_session_after_logon_sequence(FixSession& session);
-
     /// The session's report-number ranges not yet reported to the sequencer, ready for the wire.
     static std::vector<pubsub_itc_fw_app::SeqNumRange> unreported_report_seq_nums(const FixSession& session);
 
@@ -676,6 +672,12 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
         ConfirmedBySequencer, ///< the sequencer reported where the session's numbering stands
         NotReportedInTime     ///< the sequencer did not report it in time, and the session was opened without it
     };
+
+    /// Opens the session, in the order the specification requires when its Logon was out of
+    /// sequence: judge, then reply, then ask -- or end the session without opening it. Called
+    /// whether or not the sequencer reported the session's numbering, as @p numbering says, so
+    /// that the Logon's own number is counted either way.
+    void establish_session_after_logon_sequence(FixSession& session, SessionNumbering numbering);
 
     /// Sends the FIX Logon reply and opens the session, once its numbering is settled or the wait for it is over.
     void complete_session_establishment(FixSession& session, SessionNumbering numbering);
