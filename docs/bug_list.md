@@ -787,7 +787,8 @@ scenario passed eleven runs of eleven.
 background leaves the reading, which grows through the day and would exceed the lease within the first
 hour or so of a real trading day. The decision is to keep the table of epochs in a small file written
 when the epoch changes, and to check for gaps only after the last snapshot of the log, so that startup
-no longer reads every record. A design is to be written for review before any code changes.
+no longer reads every record. The design, for review before any code changes, is
+[a_sequencer_starts_without_reading_its_whole_wal.md](availability/a_sequencer_starts_without_reading_its_whole_wal.md).
 
 
 #### The matching engine has the same problem
