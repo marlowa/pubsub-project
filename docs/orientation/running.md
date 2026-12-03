@@ -13,7 +13,7 @@ detail of each step.
 
 ## Developer Quick-start (`devsetup.sh`)
 
-The fastest path from source to a running sandbox is the convenience wrapper, which runs all three steps — build, release, deploy — in sequence:
+The fastest path from source to a running sandbox is the convenience wrapper, which builds, makes a release, stops any sandbox still running, and deploys, in that order. It then checks the deployed authentication service and FIX gateway on their own, each started from a configuration the check writes, with `scripts/auth_service_test.py` and `scripts/fix_capture_test.py`; `--no-tests` leaves that out, with the build's own tests:
 
 ```bash
 ./scripts/devsetup.sh                        # first time (creates DB)
@@ -223,7 +223,7 @@ Options: `--skip-certs`, `--force-certs`, `--skip-db`, `--skip-create-db`, `--dr
 
 `devenv.py` starts, stops, and monitors the full component stack on a developer machine. It reads component definitions and paths from an environment TOML (default: `environments/dev.toml`).
 
-**Prerequisite:** run `devsetup.sh` (or the three steps manually) before the first start.
+**Prerequisite:** run `devsetup.sh` (or its build, release and deploy steps by hand) before the first start.
 
 **Starting everything:**
 

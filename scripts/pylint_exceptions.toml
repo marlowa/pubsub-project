@@ -258,14 +258,7 @@ reason = "A 63-line function doing one job in order; split, its parts would have
 file = "scripts/check_standards.py"
 name = "main"
 check = "too-many-branches"
-count = 21
-reason = "A 95-line function doing one job in order; split, its parts would have to pass most of its variables between them."
-
-[[exception]]
-file = "scripts/check_standards.py"
-name = "main"
-check = "too-many-statements"
-count = 52
+count = 20
 reason = "A 95-line function doing one job in order; split, its parts would have to pass most of its variables between them."
 
 [[exception]]
@@ -531,14 +524,14 @@ reason = "A 61-line function doing one job in order; split, its parts would have
 file = "scripts/devsetup.py"
 name = "main"
 check = "too-many-branches"
-count = 19
+count = 14
 reason = "To be split under BUG-0301: the 138-line function main into a function for each of its steps."
 
 [[exception]]
 file = "scripts/devsetup.py"
 name = "main"
 check = "too-many-statements"
-count = 78
+count = 67
 reason = "To be split under BUG-0301: the 138-line function main into a function for each of its steps."
 
 [[exception]]

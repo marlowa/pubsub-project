@@ -2,7 +2,7 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """
-devsetup.py — build, package, stop, and deploy in one step for the developer sandbox.
+devsetup.py — build, package, stop, deploy and check in one step for the developer sandbox.
 
 Equivalent to running:
   python3 build.py  [build options]
@@ -11,6 +11,13 @@ Equivalent to running:
   python3 deploy.py --artefact release/pubsub-<ver>-<hash>.tar.gz \\
                     --env environments/dev.toml \\
                     --install-dir <the directory build.py staged into>  [deploy options]
+  python3 auth_service_test.py --tls --scenario all <the install directory>
+  python3 fix_capture_test.py <the install directory>
+
+The last two start the authentication service, and the FIX gateway with it, on their own from the deployed install,
+with configurations they write, and check what each does. They are the only checks that start those components without
+the rest of the venue, so a component that can no longer start from the configuration they write fails here, rather
+than going unnoticed until someone runs them by hand. They are left out with --no-tests.
 
 The stop step prevents "Text file busy" errors when overwriting binaries that
 are still running from a previous sandbox session.
@@ -54,14 +61,16 @@ def _staging_dir() -> Path:
     return target_platform.environment_path(_PROJECT_ROOT, "installed")
 
 
-def _run(command: list[str], step: str) -> None:
+def _run(command: list[str], step: str, cwd: Path | None = None) -> None:
+    """Runs @p command, in @p cwd when it is given, under a banner naming @p step; stops devsetup, saying which step
+    failed and what was run, if the command fails."""
     print(f"\n{'='*60}")
     print(step)
     print('='*60)
     sys.stdout.flush()
-    result = subprocess.run(command, check=False)
+    result = subprocess.run(command, cwd=cwd, check=False)
     if result.returncode != 0:
-        # Which of the four steps died, and what was run. The bare exit that stood here left a
+        # Which step died, and what was run. The bare exit that stood here left a
         # failed deploy looking like a failed build: the banner above is the last thing printed
         # before the shell prompt returns, and it names the step that was starting, not ending.
         print(f"\nerror: {step} failed with exit code {result.returncode}", file=sys.stderr)
@@ -125,6 +134,33 @@ def _prune_old_artefacts(keep: int) -> None:
         path.unlink()
     print(f"  pruned {len(doomed)} old artefact(s), {freed / 1_000_000:.0f} MB "
           f"({len(mine) - len(doomed)} kept)")
+
+
+def _deploy_command(args: argparse.Namespace, tarball: Path) -> list[str]:
+    """The command that deploys the release @p tarball to the install directory, with the deploy options in @p args."""
+    command = [
+        sys.executable, str(_SCRIPT_DIR / "deploy.py"),
+        "--artefact", str(tarball),
+        "--env", str(args.env),
+        "--install-dir", str(_staging_dir()),
+    ]
+    for option in ("skip_db", "skip_create_db", "skip_certs", "force_certs", "drop_db", "sudo_postgres"):
+        if getattr(args, option):
+            command.append("--" + option.replace("_", "-"))
+    if args.db_port is not None:
+        command.extend(["--db-port", str(args.db_port)])
+    return command
+
+
+def _run_standalone_component_tests() -> None:
+    """Runs auth_service_test.py, every scenario over TLS, and fix_capture_test.py against the install just deployed,
+    from the project root, since each writes its temporary files under tmp/ in the directory it is run from; stops
+    devsetup if either fails."""
+    install_dir = str(_staging_dir())
+    _run([sys.executable, str(_SCRIPT_DIR / "auth_service_test.py"), "--tls", "--scenario", "all", install_dir],
+         "Step 5/5: the authentication service on its own (auth_service_test.py)", cwd=_PROJECT_ROOT)
+    _run([sys.executable, str(_SCRIPT_DIR / "fix_capture_test.py"), install_dir],
+         "Step 5/5: the FIX gateway's capture, on its own (fix_capture_test.py)", cwd=_PROJECT_ROOT)
 
 
 def main() -> None:
@@ -221,11 +257,11 @@ def main() -> None:
         build_cmd += ["-j", str(args.jobs)]
     if args.build_dir:
         build_cmd += ["--build-dir", args.build_dir]
-    _run(build_cmd, "Step 1/4: build")
+    _run(build_cmd, "Step 1/5: build")
 
     # Step 2: release, after clearing out artefacts the loop has finished with.
     _prune_old_artefacts(args.keep_releases)
-    _run([sys.executable, str(_SCRIPT_DIR / "release.py")], "Step 2/4: release")
+    _run([sys.executable, str(_SCRIPT_DIR / "release.py")], "Step 2/5: release")
 
     tarball = _find_tarball()
     print(f"\n  artefact: {tarball}")
@@ -234,31 +270,16 @@ def main() -> None:
     _run(
         [sys.executable, str(_SCRIPT_DIR / "devenv.py"),
          "--env", str(args.env), "stop"],
-        "Step 3/4: stop running sandbox",
+        "Step 3/5: stop running sandbox",
     )
 
-    # Step 4: deploy
-    deploy_cmd = [
-        sys.executable, str(_SCRIPT_DIR / "deploy.py"),
-        "--artefact", str(tarball),
-        "--env", str(args.env),
-        "--install-dir", str(_staging_dir()),
-    ]
-    if args.skip_db:
-        deploy_cmd.append("--skip-db")
-    if args.skip_create_db:
-        deploy_cmd.append("--skip-create-db")
-    if args.skip_certs:
-        deploy_cmd.append("--skip-certs")
-    if args.force_certs:
-        deploy_cmd.append("--force-certs")
-    if args.drop_db:
-        deploy_cmd.append("--drop-db")
-    if args.db_port is not None:
-        deploy_cmd.extend(["--db-port", str(args.db_port)])
-    if args.sudo_postgres:
-        deploy_cmd.append("--sudo-postgres")
-    _run(deploy_cmd, "Step 4/4: deploy")
+    _run(_deploy_command(args, tarball), "Step 4/5: deploy")
+
+    # Step 5: the components that start on their own
+    if args.no_tests:
+        print("\nNOTE: --no-tests is set; skipping step 5, the checks of the components that start on their own")
+    else:
+        _run_standalone_component_tests()
 
     print()
     print("="*60)

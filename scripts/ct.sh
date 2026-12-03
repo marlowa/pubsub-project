@@ -1,53 +1,42 @@
 #! /bin/sh
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# ct.sh -- runs clang-tidy over the project's C++ with scripts/sca.py, then summarises the warnings by check and by
+# file with scripts/sca_summary.py, and compares the summary by file with the one kept in sca-results/ with
+# scripts/sca_diff.py.
+#
+# Run from anywhere: it works in the project root, where the configuration it passes to sca.py is kept --
+# includes.txt, ignore-checks.txt, extra_macros.txt and excludes.txt -- and writes clang-output.txt,
+# clang-summary.txt and clang-summary-byfile.txt there.
+#
+# The headers the build generates, from the DSL files and the build information, are analysed as the last build left
+# them, so the project must have been built first (scripts/devsetup.sh). Nothing in build/ is changed or deleted.
+# excludes.txt keeps the files under build/ and thirdparty/ out of the analysis.
+
+cd "$(dirname "$0")/.." || exit 1
+
+for header in build/generated_dsl/fix_orders.hpp build/generated_build_info/pubsub_itc_fw/BuildInfo.hpp \
+              build/libraries/pubsub_itc_fw/dsl/leader_follower.hpp; do
+    if [ ! -f "$header" ]; then
+        echo "Error: $header, which the build generates, is not there: build the project first (scripts/devsetup.sh)."
+        exit 1
+    fi
+done
+
 rm -f clang-output.txt clang-summary.txt clang-summary-byfile.txt
-rm -fr build # hack until exclude-dirs works
 
-PROJECT_VERSION=$(sed -n 's/.*VERSION \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' CMakeLists.txt | head -1)
-mkdir -p build/generated_build_info/pubsub_itc_fw
-cmake -DSOURCE_DIR="$(pwd)" \
-      -DOUTPUT_DIR="$(pwd)/build/generated_build_info" \
-      -DPROJECT_VERSION="${PROJECT_VERSION}" \
-      -P cmake/GenerateBuildInfo.cmake \
-      || { echo "Error: BuildInfo.hpp generation failed."; exit 1; }
-
-mkdir -p build/generated_dsl
-python3 python/tools/generate_cpp_from_dsl.py --topics --namespace pubsub_itc_fw_app \
-        applications/fix_equity_orders.dsl build/generated_dsl/fix_equity_orders.hpp \
-        || { echo "Error: DSL generation failed (fix_equity_orders)."; exit 1; }
-python3 python/tools/generate_cpp_from_dsl.py --namespace pubsub_itc_fw_app \
-        applications/authentication.dsl build/generated_dsl/authentication.hpp \
-        || { echo "Error: DSL generation failed (authentication)."; exit 1; }
-python3 python/tools/generate_cpp_from_dsl.py --namespace pubsub_itc_fw_app \
-        libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl \
-        build/generated_dsl/leader_follower.hpp \
-        || { echo "Error: DSL generation failed (leader_follower app)."; exit 1; }
-
-mkdir -p build/libraries/pubsub_itc_fw/dsl
-python3 python/tools/generate_cpp_from_dsl.py --namespace pubsub_itc_fw \
-        libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl \
-        build/libraries/pubsub_itc_fw/dsl/leader_follower.hpp \
-        || { echo "Error: DSL generation failed (leader_follower fw)."; exit 1; }
-python3 python/tools/generate_cpp_from_dsl.py --namespace pubsub_itc_fw \
-        libraries/pubsub_itc_fw/integration_tests/variable_length_test_protocol.dsl \
-        build/libraries/pubsub_itc_fw/dsl/variable_length_test_protocol.hpp \
-        || { echo "Error: DSL generation failed (variable_length_test_protocol)."; exit 1; }
-python3 python/tools/generate_cpp_from_dsl.py --namespace pubsub_itc_fw \
-        libraries/pubsub_itc_fw/performance/DslBenchProtocol.dsl \
-        build/libraries/pubsub_itc_fw/dsl/DslBenchProtocol.hpp \
-        || { echo "Error: DSL generation failed (DslBenchProtocol)."; exit 1; }
-
-python3 sca.py --includes=includes.txt --ignore_checks=ignore-checks.txt \
+# sca.py's exit status is taken from the pipeline's first command, not tee's: a plain pipeline in sh reports the last.
+status_file=$(mktemp "$(pwd)/tmp/ct_status.XXXXXX") || exit 1
+{ python3 scripts/sca.py --includes=includes.txt --ignore_checks=ignore-checks.txt \
         --extra-macros=extra_macros.txt --exclusions=excludes.txt --batch_size=50 \
-        --header_filter="$(realpath .)" 2>&1 | tee clang-output.txt
-if [ $? -ne 0 ]; then
-    echo Error: SCA failed.
+        --header_filter="$(pwd)" 2>&1; echo $? > "$status_file"; } | tee clang-output.txt
+status=$(cat "$status_file")
+rm -f "$status_file" compile_commands.json
+if [ "$status" -ne 0 ]; then
+    echo "Error: SCA failed (exit status $status)."
     exit 1
 fi
-python3 sca_summary.py --file=clang-output.txt --output=clang-summary.txt \
-        --output_byfile=clang-summary-byfile.txt
-if [ $? -ne 0 ]; then
-    echo Error: SCA summary failed.
-    exit 1
-fi
-python3 sca_diff.py --previous=sca-results/clang-summary-byfile.txt --current=clang-summary-byfile.txt
-rm -f compile_commands.json
+python3 scripts/sca_summary.py --file=clang-output.txt --output=clang-summary.txt \
+        --output_byfile=clang-summary-byfile.txt || { echo "Error: SCA summary failed."; exit 1; }
+python3 scripts/sca_diff.py --previous=sca-results/clang-summary-byfile.txt --current=clang-summary-byfile.txt

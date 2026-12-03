@@ -39,12 +39,17 @@ Checks implemented:
   29. A raw std::thread in venue code; threads are created through ThreadWithJoinTimeout (principle F8)
   30. A read of the WAL in the sequencer that is not in the table of permitted WAL reads (principle F4)
   31. A decimal integer literal of five or more digits without digit separators (123'456'789), or with them misplaced
+
+And, for every file of the project rather than C++ alone, when the whole tree is checked:
+  32. A file or directory name containing a space or any other white space character, among the files git tracks and the
+      new files it would add
 """
 
 from __future__ import annotations
 import argparse
 import bisect
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -1289,6 +1294,21 @@ def report_whole_file_permitted_locks() -> list[str]:
             for entry_path, where, _why in _PERMITTED_LOCKS if not re.fullmatch(r'\w+(::~?\w+)?', where)]
 
 
+def report_names_with_white_space(root: Path) -> list[str]:
+    """Each file in the git work tree at @p root whose name, or the name of a directory above it, contains a space or any
+    other white space character: every file git tracks, and every new file it would add, leaving out those .gitignore
+    ignores. Such a name has to be quoted wherever it is used in a shell, and a file name pattern expands to it as two
+    or more words, so no file or directory of the project may have one. Nothing is reported where git cannot list the
+    files, as on a machine with an installed release and no repository."""
+    listed = subprocess.run(['git', '-C', str(root), 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+                            capture_output=True, check=False)
+    if listed.returncode != 0:
+        return []
+    names = sorted({name for name in listed.stdout.decode('utf-8', errors='replace').split('\0') if re.search(r'\s', name)})
+    return [f"{name}: the name contains white space; no file or directory name may contain a space or any other white space "
+            "character" for name in names]
+
+
 def report_unused_permitted_locks() -> list[str]:
     """Entries of _PERMITTED_LOCKS that matched no lock anywhere. Run only on the whole tree: an entry whose lock
     has been removed must be deleted, so that the table never lists a breach that no longer exists."""
@@ -1668,10 +1688,7 @@ def main() -> int:
             total += 1
 
     if not args.paths:
-        for message in report_unused_permitted_locks():
-            print(message)
-            total += 1
-        for message in report_unused_permitted_wal_reads():
+        for message in report_unused_permitted_locks() + report_unused_permitted_wal_reads() + report_names_with_white_space(args.root):
             print(message)
             total += 1
 

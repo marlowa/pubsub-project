@@ -103,6 +103,11 @@ snake_case with trailing underscore for: member variables (pool_name_, logger_)
 Do not use the prefix "s_" for class static members.
 PascalCase for: class names, struct names, type names. Note: PascalCase means no underscores.
 Use SCREAMING_SNAKE_CASE for: macros but nothing else (so not constants).
+No file or directory name may contain a space, or any other white space character, anywhere in the project:
+source, scripts, configuration, documents, tests, and the files and directories that scripts or tests create. Such
+names are common on Windows but do not sit well on Linux: a file name pattern in the shell expands to such a name as
+two or more words, and every use of it has to be quoted. Join the words with an underscore or a hyphen instead.
+What enforces it: check_standards.py, for every file git tracks and every new file it would add.
 Test fixture classes and with "Test".
 Do not use the underscore character in googletest names; that character is reserved.
 Do not create an identifier with a double underscore ever.

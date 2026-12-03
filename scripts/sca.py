@@ -22,12 +22,9 @@ import logging
 import timeit
 import math
 import concurrent.futures
-from subprocess import Popen, PIPE
+from subprocess import DEVNULL, STDOUT, Popen
 import platform
 import re
-
-# The message saying every check has completed can be logged while threads are still writing output; docs/bug_list.md,
-# BUG-0300, records it.
 
 from sca_common import ScaError, run_and_exit
 
@@ -179,6 +176,8 @@ class Sca:
     """Perform an SCA (Static Code Analysis) on C++ files beneath the current directory"""
     def __init__(self, **kwargs):
         self.cwd = os.getcwd()
+        # The clang-tidy processes running, which stop_running_processes stops when the user interrupts the script.
+        self.running_processes = set()
         self.output_delimiters = setup_delimiters(kwargs.get("output_style"))
         self.number_done = 0
         self.filelist = []
@@ -215,19 +214,13 @@ class Sca:
             self.batch_size = os.cpu_count()
         if self.batch_size == 0:
             self.batch_size = 1
-        self.max_files_in_batch = 100
-        if self.batch_size > 1:
-            max_files_for_cpus = self.batch_size * 4
-            if max_files_for_cpus > self.max_files_in_batch:
-                self.max_files_in_batch = max_files_for_cpus
         self.count = len(self.filelist)
         if self.limit > 0 and self.count > self.limit:
             self.filelist = self.filelist[:self.limit]
             LOGGER.info('There are %s files but due to the limit only %s will be processed.', self.count, self.limit)
             self.count = self.limit
         self.batch_count = int(math.ceil(self.count / self.batch_size))
-        LOGGER.info('%d files to process, batch size is %d, max files in a batch is %d, batch count = %d',
-                    self.count, self.batch_size, self.max_files_in_batch, self.batch_count)
+        LOGGER.info('%d files to process, batch size is %d, batch count = %d', self.count, self.batch_size, self.batch_count)
 
     def get_fullname(self, filename):
         """Return fully qualified filename given relative name."""
@@ -248,6 +241,15 @@ class Sca:
            Each line is the name of an include directory, optionally followed by the word 'system',
            to indicate a system directory. Headers from such directories are handled differently
            during compilation. Any warnings the compiler might emit are suppressed.
+
+           A line may instead be followed by --only-for= and a path relative to the current directory, such as
+           "build/libraries/pubsub_itc_fw/dsl --only-for=libraries/pubsub_itc_fw/src/": the directory is then searched
+           only for the files under that path, and before every other directory in the list. The build generates two
+           headers of the same name, one for the library and one for the applications, and gives each target its own
+           include directories; one list for every file can name only one of them first.
+
+           Anything else after the directory stops the script, naming the line, so that a word mistyped is not taken
+           silently as something else.
         """
         includes = []
         with open(includes_config, 'r', encoding='utf-8') as file:
@@ -255,13 +257,22 @@ class Sca:
             for line in lines:
                 line = replace_variables('${\\w*}', line)
                 if line and line[0] != '#':
-                    tokens = line.split(' ')
+                    tokens = line.split()
                     inc = tokens[0]
                     if not inc.startswith("/") and os.path.exists(inc):
                         inc = self.cwd + "/" + inc
-                    ftype = 'system' if len(tokens) == 2 and tokens[1] == 'system' else ''
-                    includes.append([inc, ftype])
-        return includes
+                    ftype = ''
+                    files_under = ''
+                    if len(tokens) == 2 and tokens[1] == 'system':
+                        ftype = 'system'
+                    elif len(tokens) == 2 and tokens[1].startswith('--only-for='):
+                        files_under = os.path.join(self.cwd, tokens[1][len('--only-for='):])
+                    elif len(tokens) != 1:
+                        raise ScaError(f"{includes_config}: '{line}' is not a directory, a directory followed by 'system', "
+                                       "or a directory followed by --only-for=<path>")
+                    includes.append([inc, ftype, files_under])
+        # The directories for the files under one path first, so that they are searched before the others.
+        return sorted(includes, key=lambda include: include[2] == '')
 
     def read_names_from_config(self, filename):
         """Read from a config file a list of names/tokens"""
@@ -338,17 +349,28 @@ class Sca:
         for batch in range(self.batch_count):
             self.process_batch(batch, pool_size)
 
-    # Nothing stops the clang-tidy processes already running when the user interrupts the script; docs/bug_list.md,
-    # BUG-0300, records it.
     def process_batch(self, batch, pool_size):
-        """Process a batch by writing the compile_commands.json then running the clang-tidy commands in parallel"""
+        """Process a batch by writing the compile_commands.json then running the clang-tidy commands in parallel.
+
+        When the user interrupts the script, the commands not yet started are cancelled and the clang-tidy processes
+        running are stopped, before the interruption is passed on: otherwise the pool would go on starting the rest of
+        the batch after the user had asked it to stop."""
         count = self.batch_size
         if ((batch+1) * self.batch_size) > self.count:
             count = self.count % self.batch_size
         self.create_json_file(count, batch)
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=pool_size) as executor:
-            results = [executor.submit(self.call_clang_tidy, item_number, batch) for item_number in range(count)]
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=pool_size)
+        results = [executor.submit(self.call_clang_tidy, item_number, batch) for item_number in range(count)]
+        try:
+            concurrent.futures.wait(results)
+        except KeyboardInterrupt:
+            for result in results:
+                result.cancel()
+            self.stop_running_processes()
+            executor.shutdown(wait=True)
+            raise
+        executor.shutdown(wait=True)
 
         for my_future in concurrent.futures.as_completed(results):
             filename, index, output, _err, returncode, exception_text = my_future.result()
@@ -360,6 +382,10 @@ class Sca:
             # formatting done for IDEs. It would also mess up interpretation by the summary script.
             for line in output:
                 print(f'{line}')
+            # Flushed before the next log line. The warnings go to standard output and the log to standard error; when
+            # both are piped, as ct.sh does, standard output is buffered and the log is not, so without this a log line,
+            # the last one saying every check has completed among them, can appear before warnings printed earlier.
+            sys.stdout.flush()
             if returncode == 0:
                 LOGGER.info('Finished clang-tidy ok for index %d: %s', index, filename)
             else:
@@ -370,8 +396,19 @@ class Sca:
         self.number_done += count
         self.report_batch_progress()
 
+    def stop_running_processes(self):
+        """Stops every clang-tidy process still running, and waits for each to exit."""
+        for process in list(self.running_processes):
+            process.terminate()
+        for process in list(self.running_processes):
+            process.wait()
+
     def run_command_and_get_output(self, command, item_number):
-        """Run command and return output even when command gives an exception"""
+        """Runs @p command, a list of the program and its arguments, with its standard output and standard error written
+        to a file, and returns what it wrote, as lines, even when the command could not be run.
+
+        The command is run directly, not through a shell, so that the process stop_running_processes stops is the
+        command itself."""
         output = None
         exception_text = ''
         returncode = 0
@@ -381,18 +418,22 @@ class Sca:
         # Hence we redirect to a file, then read from the file.
 
         log_filename = os.path.join(self.cwd, f'clang-out-{item_number}.txt')
-        command = f'{command} >{log_filename} 2>&1'
         output = ''
         try:
-            with Popen(command, shell=True, stdin=PIPE, stdout=PIPE, stderr=PIPE, creationflags=self.process_priority) as invocation:
-                _output_pipe, _err = invocation.communicate()
+            with open(log_filename, 'w', encoding='utf-8') as log_file, \
+                 Popen(command, stdin=DEVNULL, stdout=log_file, stderr=STDOUT, creationflags=self.process_priority) as invocation:
+                self.running_processes.add(invocation)
+                try:
+                    invocation.wait()
+                finally:
+                    self.running_processes.discard(invocation)
                 returncode = invocation.returncode
         except (OSError, ValueError) as ex:
             returncode = -1
             exception_text = str(ex)
 
         if os.path.exists(log_filename):
-            with open(log_filename, 'r', encoding='utf-8') as file:
+            with open(log_filename, 'r', encoding='utf-8', errors='replace') as file:
                 output = [line.strip() for line in file]
             if not self.keep_logs:
                 os.remove(log_filename)
@@ -405,10 +446,11 @@ class Sca:
         full_filename = self.get_fullname(filename)
         LOGGER.info('Starting clang-tidy for batch %4d item %4d index %4d: %s', batch, item_number, index, full_filename)
 
-        check_arguments = self.get_check_arguments()
-        header_filter_arg = f'--header-filter={self.header_filter}' if self.header_filter else ''
-        call_command = f'clang-tidy --extra-arg=-ferror-limit=100000 {check_arguments} {header_filter_arg} {full_filename}'
-        LOGGER.info("clang-tidy command: %s", call_command)
+        call_command = ['clang-tidy', '--extra-arg=-ferror-limit=100000', self.get_check_arguments()]
+        if self.header_filter:
+            call_command.append(f'--header-filter={self.header_filter}')
+        call_command.append(full_filename)
+        LOGGER.info("clang-tidy command: %s", ' '.join(call_command))
         output, err, returncode, exception_text = self.run_command_and_get_output(call_command, index)
         return filename, index, output, err, returncode, exception_text
 
@@ -435,23 +477,20 @@ class Sca:
             if match:
                 found_filename = match.group(1)
                 line = line.replace(found_filename, filename)
-            else:
-                print(f'ERROR: no match: ERROR: leafname {leafname} found using "in" but RE does not find it, line: {line}.')
-                sys.exit(1)
+            # Otherwise the line is about another file and only names this one, as a warning in a header names the file
+            # that instantiated a template from it; it is kept as clang wrote it.
 
-            # Only clang's default format is recognised here, and the match is then discarded, so the line is always kept as
-            # clang wrote it and --output_style has no effect; docs/bug_list.md, BUG-0300, records both.
+            # Only clang's default form of a warning line is recognised; a line in any other form is kept as clang wrote it.
             result = re.search(
                 r'^(?P<cpp_filename>.+):(?P<line_number>\d+):'
                 r'(?P<character_number>\d+): (?P<warning_type>(warning|note|error)): (?P<warning_text>.*)', line)
-            result = None
             if result is not None:
                 replacement_filename = filename if leafname in result.group('cpp_filename') else result.group('cpp_filename')
                 delimiters = self.output_delimiters
                 new_line = (f"{replacement_filename}{delimiters['file_line']}{result.group('line_number')}"
                             f"{delimiters['line_char']}{result.group('character_number')}"
                             f"{delimiters['char_type']}{result.group('warning_type')}"
-                            f"{delimiters['type_text']}{result.group('warning_text')}\n")
+                            f"{delimiters['type_text']}{result.group('warning_text')}")
                 new_output.append(new_line)
             else:
                 new_output.append(line)
@@ -485,6 +524,8 @@ class Sca:
         """Return the compiler command plus args for the clang-tidy json file for unix"""
         includes = ''
         for include_info in self.include_dirlist:
+            if include_info[2] and not os.path.join(dirname, '').startswith(include_info[2]):
+                continue
             if include_info[1] == 'system':
                 includes += f' -isystem {include_info[0]}'
             else:

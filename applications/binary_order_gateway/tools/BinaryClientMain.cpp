@@ -73,7 +73,23 @@ struct Options {
     int stay_seconds{0};
 };
 
-bool parse_options(int argc, char** argv, Options& options) {
+/**
+ * @brief What the command line asks for: a run, the usage alone, or nothing it can do.
+ */
+enum class CommandLine {
+    Run,      ///< The options are valid: connect and do what they ask.
+    HelpOnly, ///< --help was given: the usage has been printed, and nothing else is to be done.
+    Invalid   ///< An option was not recognised: the usage has been printed.
+};
+
+/**
+ * @brief Reads the command line into @p options, printing the usage when --help is given or an option is not
+ *        recognised.
+ *
+ * @return CommandLine::Run when the options are valid, CommandLine::HelpOnly when --help was given, and
+ *         CommandLine::Invalid otherwise.
+ */
+CommandLine parse_options(int argc, char** argv, Options& options) {
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument(argv[index]);
         const bool has_value = index + 1 < argc;
@@ -132,10 +148,10 @@ bool parse_options(int argc, char** argv, Options& options) {
             fmt::print("  --stay-seconds\n");
             fmt::print("               stay logged on this many seconds, sending nothing, and then\n");
             fmt::print("               leave, rather than placing orders\n");
-            return false;
+            return argument == "--help" ? CommandLine::HelpOnly : CommandLine::Invalid;
         }
     }
-    return true;
+    return CommandLine::Run;
 }
 
 int connect_to_gateway(const Options& options) {
@@ -342,7 +358,11 @@ int64_t now_nanoseconds() {
 
 int main(int argc, char** argv) {
     Options options;
-    if (!parse_options(argc, argv, options)) {
+    const CommandLine command_line = parse_options(argc, argv, options);
+    if (command_line == CommandLine::HelpOnly) {
+        return 0;
+    }
+    if (command_line == CommandLine::Invalid) {
         return 2;
     }
 

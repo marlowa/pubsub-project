@@ -1,15 +1,43 @@
+# The include directories scripts/sca.py gives clang-tidy for every file it analyses, one to a line, after the
+# directory of the file itself. A relative directory is relative to the project root, where ct.sh runs sca.py.
+#
+# A line is one of:
+#   <directory>                   searched for every file, in the order the lines are in.
+#   <directory> system            the same, but as a system directory: clang-tidy reports nothing from its headers.
+#   <directory> --only-for=<path> searched only for the files under <path>, and before every other directory. The
+#                                 build generates two headers named leader_follower.hpp, one for the library and one
+#                                 for the applications, and gives each target its own include directories; these
+#                                 lines give the library's version to the library files that use it.
+# Anything else after the directory stops sca.py, naming the line. A line starting with # is a comment.
+#
+# The third-party directories are the versions the build uses, as build/CMakeCache.txt records them.
+applications/arbiter
+applications/authentication_service
+applications/binary_order_gateway
+applications/fix_common
 applications/fix_order_gateway
+applications/matching_engine
+applications/matching_engine_publisher
+applications/sequencer
+applications/witness
 libraries
 libraries/pubsub_itc_fw/include
 libraries/pubsub_itc_fw/tests_common/include/
 build/generated_dsl
+build/generated_fix
 build/generated_build_info
+build/libraries/pubsub_itc_fw/dsl --only-for=libraries/pubsub_itc_fw/src/
+build/libraries/pubsub_itc_fw/dsl --only-for=libraries/pubsub_itc_fw/tests/
 build/libraries/pubsub_itc_fw/dsl
 /usr/include/c++/13/
 /usr/include/x86_64-linux-gnu/c++/13
 /usr/include
-/home/marlowa/mystuff/thirdparty/installed/fmt/fmt-11.0.2/include
-/home/marlowa/mystuff/thirdparty/installed/quill/quill-10.0.1/include
-/home/marlowa/mystuff/thirdparty/installed/argparse/argparse-3.2/include
-/home/marlowa/mystuff/thirdparty/installed/googletest/googletest-1.8.1/include
+/home/marlowa/mystuff/thirdparty/installed/fmt/12.1.0/include
+/home/marlowa/mystuff/thirdparty/installed/quill/11.0.2/include
+/home/marlowa/mystuff/thirdparty/installed/argparse/3.2/include
+/home/marlowa/mystuff/thirdparty/installed/googletest/1.17.0/include
 /home/marlowa/mystuff/thirdparty/installed/tomlplusplus/3.4.0/include
+/home/marlowa/mystuff/thirdparty/installed/cpptrace/1.0.4/include
+/home/marlowa/mystuff/thirdparty/installed/tsl-robin-map/1.4.1/include
+/home/marlowa/mystuff/thirdparty/installed/prometheus-cpp/1.3.0/include
+/home/marlowa/mystuff/thirdparty/installed/benchmark/1.9.5/include

@@ -52,7 +52,7 @@ def test_devsetup_forwards_skip_tla_to_build(monkeypatch):
     """devsetup.py passes --skip-tla on to build.py."""
     commands = []
     monkeypatch.setattr(sys, "argv", ["devsetup.py", "--skip-tla"])
-    monkeypatch.setattr(devsetup, "_run", lambda command, step: commands.append(command))
+    monkeypatch.setattr(devsetup, "_run", lambda command, step, cwd=None: commands.append(command))
     monkeypatch.setattr(devsetup, "_prune_old_artefacts", lambda keep: None)
     monkeypatch.setattr(devsetup, "_find_tarball", lambda: Path("release.tar.gz"))
     monkeypatch.setattr(devsetup, "_staging_dir", lambda: Path("installed"))
@@ -60,6 +60,39 @@ def test_devsetup_forwards_skip_tla_to_build(monkeypatch):
     devsetup.main()
 
     assert commands[0][-1] == "--skip-tla"
+
+
+def _devsetup_steps(monkeypatch, arguments):
+    """The steps devsetup.py runs with @p arguments, each as (its command, the directory it is run in), without running
+    any of them."""
+    steps = []
+    monkeypatch.setattr(sys, "argv", ["devsetup.py", *arguments])
+    monkeypatch.setattr(devsetup, "_run", lambda command, step, cwd=None: steps.append((command, cwd)))
+    monkeypatch.setattr(devsetup, "_prune_old_artefacts", lambda keep: None)
+    monkeypatch.setattr(devsetup, "_find_tarball", lambda: Path("release.tar.gz"))
+    monkeypatch.setattr(devsetup, "_staging_dir", lambda: Path("installed"))
+    devsetup.main()
+    return steps
+
+
+def test_devsetup_checks_the_components_that_start_on_their_own_after_the_deploy(monkeypatch):
+    """After the deploy, devsetup.py runs auth_service_test.py over TLS and fix_capture_test.py against the install, from
+    the project root, where each writes its temporary files."""
+    steps = _devsetup_steps(monkeypatch, [])
+
+    scripts = [Path(command[1]).name for command, _ in steps]
+    assert scripts[-3:] == ["deploy.py", "auth_service_test.py", "fix_capture_test.py"]
+    assert steps[-2][0][2:] == ["--tls", "--scenario", "all", "installed"]
+    assert steps[-1][0][2:] == ["installed"]
+    project_root = Path(devsetup.__file__).resolve().parent.parent
+    assert all(cwd == project_root for _, cwd in steps[-2:])
+
+
+def test_no_tests_leaves_out_the_checks_of_the_components_that_start_on_their_own(monkeypatch):
+    """devsetup.py --no-tests ends with the deploy."""
+    steps = _devsetup_steps(monkeypatch, ["--no-tests"])
+
+    assert Path(steps[-1][0][1]).name == "deploy.py"
 
 
 def test_a_named_compiler_has_its_own_build_and_staging_directories():

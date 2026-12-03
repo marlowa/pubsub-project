@@ -93,7 +93,23 @@ struct Options {
     bool minimal_order{false};
 };
 
-bool parse_options(int argc, char** argv, Options& options) {
+/**
+ * @brief What the command line asks for: a run, the usage alone, or nothing it can do.
+ */
+enum class CommandLine {
+    Run,      ///< The options are valid: connect and send orders.
+    HelpOnly, ///< --help was given: the usage has been printed, and nothing else is to be done.
+    Invalid   ///< An option was not recognised or is out of range: the usage or the reason has been printed.
+};
+
+/**
+ * @brief Reads the command line into @p options, printing the usage when --help is given or an option is not
+ *        recognised.
+ *
+ * @return CommandLine::Run when the options are valid, CommandLine::HelpOnly when --help was given, and
+ *         CommandLine::Invalid otherwise.
+ */
+CommandLine parse_options(int argc, char** argv, Options& options) {
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument(argv[index]);
         const bool has_value = index + 1 < argc;
@@ -150,14 +166,14 @@ bool parse_options(int argc, char** argv, Options& options) {
             fmt::print("  --minimal-order     send only the required fields and no groups. Useful to\n");
             fmt::print("                      isolate per-field cost, but NOT comparable with a fix8\n");
             fmt::print("                      run, which sends a full order with nested groups.\n");
-            return argument == "--help";
+            return argument == "--help" ? CommandLine::HelpOnly : CommandLine::Invalid;
         }
     }
     if (options.session_count < 1 || options.orders_per_burst < 1) {
         fmt::print("--sessions and --orders-per-burst must both be at least 1\n");
-        return false;
+        return CommandLine::Invalid;
     }
-    return true;
+    return CommandLine::Run;
 }
 
 int64_t now_nanoseconds() {
@@ -674,7 +690,11 @@ void report_latencies(std::vector<int64_t>& latencies) {
 
 int main(int argc, char** argv) {
     Options options;
-    if (!parse_options(argc, argv, options)) {
+    const CommandLine command_line = parse_options(argc, argv, options);
+    if (command_line == CommandLine::HelpOnly) {
+        return 0;
+    }
+    if (command_line == CommandLine::Invalid) {
         return 2;
     }
 

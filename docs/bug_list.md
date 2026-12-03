@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 306 |
-| Open | 50 (24 defects, 26 tasks) |
-| Closed | 256 |
+| Open | 47 (22 defects, 25 tasks) |
+| Closed | 259 |
 | Next id | BUG-0307 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 20 low.
+1 high, 29 medium, 17 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -48,7 +48,6 @@
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
-| [BUG-0253](#bug_0253) | low | defect | `binary_load_client --help` prints its help and then tries to connect to the venue |
 | [BUG-0259](#bug_0259) | low | defect | Under a steady flood of commands, the warning that a gateway's store of unanswered commands is full is logged once for every command refused |
 | [BUG-0261](#bug_0261) | low | defect | The check that runs the matching engines on a copy of the WAL starts a sequencer that can write new commands into that copy while the engines are run on it |
 | [BUG-0265](#bug_0265) | low | task | The Java test client's blotter does not show the trading-session status its member is told |
@@ -58,8 +57,6 @@
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
 | [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
 | [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
-| [BUG-0299](#bug_0299) | low | task | The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed |
-| [BUG-0300](#bug_0300) | low | defect | `sca.py` reports that every check has completed while threads may still be writing, leaves clang-tidy running when interrupted, and ignores `--output_style` |
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
 | [BUG-0303](#bug_0303) | low | defect | When the follower sequencer's report connection reaches the FIX gateway, the gateway sends every unanswered command again to the leading sequencer, and each member is sent a second report for each |
 | [BUG-0305](#bug_0305) | low | task | Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known |
@@ -201,24 +198,6 @@ leading, and holding reports is such a fault. Which engine leads next then depen
 **What is wanted.** A decision for Andrew on what an engine must show before it may lead again, and whether the
 working engine must be given the lead first. The scenario as written expects the working engine to take over.
 
-### BUG-0300: `sca.py` reports that every check has completed while threads may still be writing, leaves clang-tidy running when interrupted, and ignores `--output_style` {#bug_0300}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-03 |
-| Recorded | 2026-12-03 |
-| How | Turning every pylint check on for the scripts (BUG-0014): pylint reported the three TODO notes in `scripts/sca.py`, and reading the code beside the third found the discarded match |
-| Impact | The static analysis script's output can be read as finished before it is; an interrupted run leaves clang-tidy processes behind; and asking for Visual Studio style output has no effect |
-| Description | `sca.py` runs clang-tidy over the C++ in batches of processes run at the same time. Three things in it are unfinished: its last message can come before the output of the processes still running, nothing stops those processes when the user interrupts it, and the code meant to rewrite each warning in the style `--output_style` asks for throws its match away, so every line is kept as clang wrote it |
-
-**The discarded match.** In `Sca.tidy_output`, the line that matches a clang warning is followed at once by
-`result = None`, so the branch that rewrites the warning with the chosen style's delimiters never runs. Removing that
-line turns the option on, and changes every line of output, including in the default style, so it is to be done with
-a check of the output before and after.
-
-The comments that were TODO notes in `sca.py` now say what is wrong and point here.
-
 ### BUG-0301: Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are {#bug_0301}
 
 | | |
@@ -316,22 +295,6 @@ the end of N between the two reads are then missing from what was read, though t
 
 **What is to be done.** Make the check read the WALs only once neither sequencer is writing: after the components have
 stopped, or once the follower reports the leader's last record. If the gap is then seen again, it is in the WAL.
-
-### BUG-0299: The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed {#bug_0299}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task: a test the build does not run |
-| Found | 2026-12-03 |
-| Recorded | 2026-12-03 |
-| How | The live runs owed by BUG-0014: `auth_service_test.py` and `fix_capture_test.py` both failed, and the version of `auth_service_test.py` from before BUG-0014 failed in the same way |
-| Impact | A change to a component's required configuration, or to its behaviour without a sequencer, breaks these scripts and nothing reports it; the gateway defect [BUG-0298](#bug_0298) was found only when one was run by hand |
-| Description | `auth_service_test.py` and `fix_capture_test.py` each start a component on its own, with a configuration they write, and check what it does. Neither `devsetup.sh` nor `ha_test.py` runs them. The authentication service had gained three required settings and the FIX gateway six required sections since they last passed |
-
-**What is wanted.** Both scripts run by the build, after the deploy step, so that a component that cannot start from
-the configuration they write fails the build. Each takes a few seconds: `auth_service_test.py --tls --scenario all`
-ran its eight scenarios in about 13 seconds, and `fix_capture_test.py` in about 10.
 
 ### BUG-0296: A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads {#bug_0296}
 
@@ -499,26 +462,6 @@ this entry's: the size of the file and of its functions, and its `global` statem
 the scenario being run shares with the functions it calls: its settings, which the functions that start the components
 read, its test event listener and install directory, and a count of the FIX test clients started. The restructuring
 passes them as arguments instead, and takes each entry off the list as its message goes.
-
-### BUG-0253: `binary_load_client --help` prints its help and then tries to connect to the venue {#bug_0253}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-11-16 |
-| Recorded | 2026-11-17 |
-| How | Checking which programs answer `--help` without doing anything else, while adding the rule that every Python script parses its arguments with argparse |
-| Impact | Asking the load client how to use it starts a run: with a venue listening it logs on and sends orders; without one it fails with "connect: Connection refused" |
-| Description | Asking the binary load client how to use it, with `--help`, prints the help text and then carries on as if a real run had been asked for: it connects to the venue, logs on and sends orders |
-
-**What happens.** `parse_options` in `applications/binary_order_gateway/tools/BinaryLoadClientMain.cpp` prints the
-usage text when it meets an option it does not recognise, and returns `true` when that option is `--help`, the same
-value it returns for a valid command line. `main` then goes on to connect every session and log on, as for a real
-run. Run with `--help` and no venue, the program prints the usage text and then "connect: Connection refused".
-
-**What is wanted.** `--help` prints the usage text and exits with status 0, doing nothing else, and an unrecognised
-option prints it and exits with a non-zero status, as today. The rule for Python scripts in
-`coding-rules-for-ai-chatbots.txt` does not cover C++ programs, so nothing checks this.
 
 ### BUG-0245: In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it {#bug_0245}
 
@@ -2232,6 +2175,102 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0300: `sca.py` reports that every check has completed while threads may still be writing, leaves clang-tidy running when interrupted, and ignores `--output_style` {#bug_0300}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | Turning every pylint check on for the scripts (BUG-0014): pylint reported the three TODO notes in `scripts/sca.py`, and reading the code beside the third found the discarded match |
+| Impact | The static analysis script's output can be read as finished before it is; an interrupted run leaves clang-tidy processes behind; and asking for Visual Studio style output has no effect |
+| Description | `sca.py` runs clang-tidy over the C++ in batches of processes run at the same time. Three things in it are unfinished: its last message can come before the output of the processes still running, nothing stops those processes when the user interrupts it, and the code meant to rewrite each warning in the style `--output_style` asks for throws its match away, so every line is kept as clang wrote it |
+| Fixed | 2026-12-03 -- the output is flushed after each file's warnings, before the next log line; the clang-tidy processes are run directly, without a shell, and an interruption cancels those not yet started and stops those running; and the discarded match is gone, so `--output_style` works. `ct.sh` works again and checks the analysis is whole; see below |
+
+**What was wrong, as found when fixing it.** The completion message was logged after every process had finished, but
+the warnings were printed to standard output, buffered when piped as `ct.sh` pipes it, and the log went to standard
+error, which is not, so the message could appear before the last warnings. An interrupted run went on starting the rest
+of the batch. And the line the rewrite builds ended in a newline that `print` then doubled, so switching it on as it
+stood would have put a blank line after every warning.
+
+**The discarded match.** In `Sca.tidy_output`, the line that matches a clang warning is followed at once by
+`result = None`, so the branch that rewrites the warning with the chosen style's delimiters never runs. Removing that
+line turns the option on, and changes every line of output, including in the default style, so it is to be done with
+a check of the output before and after.
+
+**How each was shown.** On the first 15 files, the output before and after the change is the same, 2,352 lines and 370
+warnings, compared in sorted order since files finish in no fixed order. With `--output_style=vs` the warnings come out
+as `Arbiter.cpp(6,1): warning: ...`, which before the change they could not. Interrupted three seconds into a run of 40
+files, the old `sca.py` was still running six seconds later with 5 clang-tidy processes; the new one had stopped, and
+none was left.
+
+**`ct.sh`, which runs `sca.py`, `sca_summary.py` and `sca_diff.py`, had stopped working**, and is fixed in the same
+change:
+
+- It called the three scripts by their names alone, from the project root, where they have not been since the scripts
+  moved into `scripts/`. It now runs from the project root wherever it is started, and names `scripts/`.
+- It deleted the whole `build/` directory before each run, and regenerated the headers the build generates, from a list
+  naming a DSL file, `fix_equity_orders.dsl`, that no longer exists. It now changes nothing in `build/`: it analyses the
+  headers the last build generated, and stops, saying so, if they are not there.
+- It took the exit status of `tee` rather than of `sca.py`, so a failed analysis was never reported.
+- `includes.txt` named versions of fmt, quill and googletest older than the build uses, and lacked cpptrace,
+  tsl-robin-map, prometheus-cpp, benchmark, the generated FIX dictionary and the application directories. 246 of the 318
+  files failed to compile under clang-tidy, so each was analysed only in part. It now names what `build/CMakeCache.txt`
+  records, and every file compiles. Since the build generates two headers named `leader_follower.hpp`, one for the
+  library and one for the applications, `includes.txt` can give a directory with `--only-for=<path>`, searched first and
+  only for the files under that path; a comment at the top of the file explains each form a line may take.
+- A warning in a header that names the file that instantiated it stopped `sca.py` with "no match"; such a line is now kept
+  as clang wrote it.
+- `excludes.txt` now leaves out `tmp/`, whose copies of sources were being analysed.
+
+Run from `scripts/`, `ct.sh` analysed all 318 files, none failing to compile, and wrote the summaries. Its comparison
+with `sca-results/clang-summary-byfile.txt` reports nearly every file as new, because that file was written on 6 June
+2026; whether to replace it with a new run's is Andrew's to decide.
+
+### BUG-0299: The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed {#bug_0299}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task: a test the build does not run |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | The live runs owed by BUG-0014: `auth_service_test.py` and `fix_capture_test.py` both failed, and the version of `auth_service_test.py` from before BUG-0014 failed in the same way |
+| Impact | A change to a component's required configuration, or to its behaviour without a sequencer, breaks these scripts and nothing reports it; the gateway defect [BUG-0298](#bug_0298) was found only when one was run by hand |
+| Description | `auth_service_test.py` and `fix_capture_test.py` each start a component on its own, with a configuration they write, and check what it does. Neither `devsetup.sh` nor `ha_test.py` runs them. The authentication service had gained three required settings and the FIX gateway six required sections since they last passed |
+| Fixed | 2026-12-03 -- `devsetup.py` has a fifth step, after the deploy, that runs `auth_service_test.py --tls --scenario all` and `fix_capture_test.py` against the install just deployed, from the project root; `--no-tests` leaves it out. Two tests in `scripts/tests/test_build.py` check that the step runs after the deploy and that `--no-tests` leaves it out; with the step taken out of a copy of `devsetup.py`, the first failed. In the `devsetup` run of 3 December 2026 at 08:54, both scripts passed in step 5 |
+
+**What is wanted.** Both scripts run by the build, after the deploy step, so that a component that cannot start from
+the configuration they write fails the build. Each takes a few seconds: `auth_service_test.py --tls --scenario all`
+ran its eight scenarios in about 13 seconds, and `fix_capture_test.py` in about 10.
+
+### BUG-0253: `binary_load_client --help` prints its help and then tries to connect to the venue {#bug_0253}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-11-16 |
+| Recorded | 2026-11-17 |
+| How | Checking which programs answer `--help` without doing anything else, while adding the rule that every Python script parses its arguments with argparse |
+| Impact | Asking the load client how to use it starts a run: with a venue listening it logs on and sends orders; without one it fails with "connect: Connection refused" |
+| Description | Asking the binary load client how to use it, with `--help`, prints the help text and then carries on as if a real run had been asked for: it connects to the venue, logs on and sends orders |
+| Fixed | 2026-12-03 -- `parse_options` in `BinaryLoadClientMain.cpp` returns whether the command line asks for a run, for the usage alone, or is not valid, and `main` returns 0 after the usage and 2 after an invalid command line. Before the change, `binary_load_client --help` with no venue listening printed the usage and then exited 1, "FAILED: session 'LOADCLIENT' could not log on"; after it, it exits 0 and does not connect, and an unknown option still exits 2 |
+
+**What happens.** `parse_options` in `applications/binary_order_gateway/tools/BinaryLoadClientMain.cpp` prints the
+usage text when it meets an option it does not recognise, and returns `true` when that option is `--help`, the same
+value it returns for a valid command line. `main` then goes on to connect every session and log on, as for a real
+run. Run with `--help` and no venue, the program prints the usage text and then "connect: Connection refused".
+
+**What is wanted.** `--help` prints the usage text and exits with status 0, doing nothing else, and an unrecognised
+option prints it and exits with a non-zero status, as today. The rule for Python scripts in
+`coding-rules-for-ai-chatbots.txt` does not cover C++ programs, so nothing checks this.
+
+**The test client had the same fault in a smaller form.** `binary_client --help` did not connect, but exited 2, the status
+for a command line that is not valid. It now parses its command line the same way and exits 0 after the usage.
+
+**Not checked by the build.** The build checks that every Python script answers `--help`; nothing yet checks the C++
+programs' `--help`. Both were checked by hand, as above.
 
 ### BUG-0014: Python style warnings across the top-level scripts, and a lint gate that ignores them {#bug_0014}
 
