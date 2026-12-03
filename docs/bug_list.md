@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 306 |
-| Open | 44 (19 defects, 25 tasks) |
-| Closed | 262 |
+| Open | 43 (18 defects, 25 tasks) |
+| Closed | 263 |
 | Next id | BUG-0307 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 15 low.
+1 high, 28 medium, 14 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -47,7 +47,6 @@
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
-| [BUG-0259](#bug_0259) | low | defect | Under a steady flood of commands, the warning that a gateway's store of unanswered commands is full is logged once for every command refused |
 | [BUG-0265](#bug_0265) | low | task | The Java test client's blotter does not show the trading-session status its member is told |
 | [BUG-0266](#bug_0266) | low | task | The administration service's desktop does not show the venue's trading phase |
 | [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 15,000 lines, its checks in one function of 6,500 lines |
@@ -263,25 +262,6 @@ this test, so a slow accept alone should not take five seconds.
 
 **To find out.** Run the test a few hundred times in a loop, with the machine loaded, and log each connection the
 subscriber makes and each page the stand-in leader sends.
-
-### BUG-0259: Under a steady flood of commands, the warning that a gateway's store of unanswered commands is full is logged once for every command refused {#bug_0259}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-11-19 |
-| Recorded | 2026-11-19 |
-| How | Overloading the venue for [BUG-0251](#bug_0251), with the gateways' connections to the sequencer limited |
-| Impact | A gateway's Quill log fills with the same warning; one run wrote it 1,563 times |
-| Description | When a gateway is holding as many unanswered commands as it is allowed, it refuses new ones and logs a warning saying so. Under a steady flood each answer frees one place and the next command fills it again, so the warning is written once for every command refused instead of once when refusing begins, and the log fills with it |
-
-**What happens.** `UnansweredCommands::keep` logs a Warning when the store becomes full and an Info when it has room
-again. Under a steady flood, one answer makes room for one command, which fills the store again, so the two lines
-alternate, once for each command. In one run of the overload in `tmp/bug0251/limit2/` the binary gateway logged the
-warning 1,563 times.
-
-**What is wanted.** The warning said once when commands begin to be refused, and once when a whole interval has passed
-with none refused, with how many were refused, as `KeptReports` does for overwritten reports.
 
 ### BUG-0264: Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time {#bug_0264}
 
@@ -2090,6 +2070,26 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0259: Under a steady flood of commands, the warning that a gateway's store of unanswered commands is full is logged once for every command refused {#bug_0259}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-11-19 |
+| Recorded | 2026-11-19 |
+| How | Overloading the venue for [BUG-0251](#bug_0251), with the gateways' connections to the sequencer limited |
+| Impact | A gateway's Quill log fills with the same warning; one run wrote it 1,563 times |
+| Description | When a gateway is holding as many unanswered commands as it is allowed, it refuses new ones and logs a warning saying so. Under a steady flood each answer frees one place and the next command fills it again, so the warning is written once for every command refused instead of once when refusing begins, and the log fills with it |
+| Fixed | 2026-12-03 -- `UnansweredCommands` logs the Warning when commands begin to be refused, saying the count follows, and an Info line once a second has passed with none refused, saying how many were refused in that run and since the gateway started. The clock is read only while the store is full. `RefusalsAreReportedOnceWhenTheyBeginAndOnceASecondAfterTheLast` floods a store of two with 100 refusals each followed by an answer, and requires the one Warning and, after a quiet second, the one count; with the old behaviour put back it fails |
+
+**What happens.** `UnansweredCommands::keep` logs a Warning when the store becomes full and an Info when it has room
+again. Under a steady flood, one answer makes room for one command, which fills the store again, so the two lines
+alternate, once for each command. In one run of the overload in `tmp/bug0251/limit2/` the binary gateway logged the
+warning 1,563 times.
+
+**What is wanted.** The warning said once when commands begin to be refused, and once when a whole interval has passed
+with none refused, with how many were refused, as `KeptReports` does for overwritten reports.
 
 ### BUG-0306: In one run of the HA suite, the check of the follower sequencer's WAL found a gap of 1,414 records, which may be in the WAL or in how the check reads a WAL still being written {#bug_0306}
 

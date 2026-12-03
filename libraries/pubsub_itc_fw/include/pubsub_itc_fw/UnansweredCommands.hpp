@@ -3,8 +3,10 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -96,9 +98,15 @@ class UnansweredCommands {
      * @param[in] links             How a copy is sent again.
      * @param[in] logger            Where what happens is logged.
      * @param[in] owner_name        The name each log line starts with, for example the client's thread.
+     * @param[in] now               The clock read while the store is full, to tell when a whole second has passed with no
+     *                              command refused; the steady clock unless a test gives another.
      */
     UnansweredCommands(size_t capacity_bytes, size_t capacity_commands, size_t limit, std::vector<std::string> destination_names,
-                       UnansweredCommandLinksInterface& links, QuillLogger& logger, std::string owner_name);
+                       UnansweredCommandLinksInterface& links, QuillLogger& logger, std::string owner_name,
+                       std::function<std::chrono::steady_clock::time_point()> now = std::chrono::steady_clock::now);
+
+    /// How long must pass with no command refused before refusals that began with the store full are counted as over.
+    static constexpr std::chrono::seconds quiet_interval{1};
 
     /**
      * @brief Keeps a copy of a command about to be sent, until it is answered.
@@ -250,10 +258,19 @@ class UnansweredCommands {
     UnansweredCommandLinksInterface& links_;
     QuillLogger& logger_;
     std::string owner_name_;
-    // Whether the store was full at the last command, so that it is reported when it fills and when it has room
-    // again, not at every command refused.
+    // Ends the present run of refusals, logging how many there were, once quiet_interval has passed since the last.
+    void end_refusals_after_a_quiet_interval();
+
+    // Whether commands are being refused because the store is full: set by the first refused, and cleared once
+    // quiet_interval passes with none refused, so that a flood in which each answer makes room for one more command,
+    // refused or kept in turn, is reported once when it begins and once when it ends, not at every command
+    // (docs/bug_list.md, BUG-0259).
     bool full_{false};
     int64_t refused_because_full_{0};
+    // The number refused before the present run of refusals began, and when the last was refused.
+    int64_t refused_before_this_run_{0};
+    std::chrono::steady_clock::time_point last_refused_at_{};
+    std::function<std::chrono::steady_clock::time_point()> now_;
     const size_t limit_;
     bool reading_stopped_{false};
     int64_t times_reading_stopped_{0};

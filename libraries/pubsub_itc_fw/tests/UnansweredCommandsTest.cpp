@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -68,7 +69,7 @@ class UnansweredCommandsTest : public ::testing::Test {
 
     void make_with_limit(size_t limit) {
         commands_ = std::make_unique<UnansweredCommands>(1024 * 1024, 4096, limit, std::vector<std::string>{"primary sequencer", "secondary sequencer"}, links_,
-                                                         logger_, "UnansweredCommandsTest");
+                                                         logger_, "UnansweredCommandsTest", [this] { return now_; });
     }
 
     // Keeps the command (MEMBER, @p cl_ord_id), whose bytes are its ClOrdID.
@@ -82,7 +83,18 @@ class UnansweredCommandsTest : public ::testing::Test {
         commands_->on_connection_established(secondary, secondary_connection_);
     }
 
+    // How many lines of the log contain @p text, once every record logged so far has been delivered to log_.
+    [[nodiscard]] int lines_containing(const std::string& text) {
+        logger_.flush();
+        int count = 0;
+        for (const std::string& line : log_) {
+            count += line.find(text) != std::string::npos ? 1 : 0;
+        }
+        return count;
+    }
     std::vector<std::string> log_;
+    // The clock the store reads, moved on by each test that needs time to pass.
+    std::chrono::steady_clock::time_point now_{};
     QuillLogger logger_{FwLogLevel::Info, [this](const std::string& line) { log_.push_back(line); }};
     RecordingLinks links_;
     std::unique_ptr<UnansweredCommands> commands_;
@@ -365,6 +377,34 @@ TEST_F(UnansweredCommandsTest, TheLeadersConnectionForAnswersWithNothingUnanswer
     commands_->on_answer_connection_established(answers);
     commands_->on_leader_heard(answers);
     EXPECT_TRUE(links_.sent.empty());
+}
+
+// Under a flood, each answer makes room for one command and the next is refused; the store is reported full once when the
+// refusals begin, and once when a whole second has passed with none, with how many there were, not at every command
+// (docs/bug_list.md, BUG-0259).
+TEST_F(UnansweredCommandsTest, RefusalsAreReportedOnceWhenTheyBeginAndOnceASecondAfterTheLast) {
+    make_with_limit(2);
+    commands_ = std::make_unique<UnansweredCommands>(64, 2, 2, std::vector<std::string>{"primary sequencer", "secondary sequencer"}, links_, logger_,
+                                                     "UnansweredCommandsTest", [this] { return now_; });
+    connect_both();
+    ASSERT_EQ(keep("order-1"), UnansweredCommands::Kept::kept);
+    ASSERT_EQ(keep("order-2"), UnansweredCommands::Kept::kept);
+    for (int round = 0; round < 100; ++round) {
+        ASSERT_EQ(keep("refused-" + std::to_string(round)), UnansweredCommands::Kept::full);
+        now_ += std::chrono::milliseconds(5);
+        const std::string answered = round % 2 == 0 ? "order-1" : "order-2";
+        ASSERT_TRUE(commands_->answered("MEMBER", answered));
+        ASSERT_EQ(keep(answered), UnansweredCommands::Kept::kept);
+    }
+    EXPECT_EQ(lines_containing("is full"), 1);
+    EXPECT_EQ(lines_containing("no command has been refused"), 0) << "the refusals were never a second apart";
+
+    now_ += UnansweredCommands::quiet_interval;
+    ASSERT_TRUE(commands_->answered("MEMBER", "order-1"));
+
+    EXPECT_EQ(lines_containing("is full"), 1);
+    ASSERT_EQ(lines_containing("no command has been refused"), 1);
+    EXPECT_NE(log_.back().find("100 command(s) were refused"), std::string::npos) << log_.back();
 }
 
 } // namespaces

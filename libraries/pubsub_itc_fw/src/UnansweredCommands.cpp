@@ -13,8 +13,9 @@
 namespace pubsub_itc_fw {
 
 UnansweredCommands::UnansweredCommands(size_t capacity_bytes, size_t capacity_commands, size_t limit, std::vector<std::string> destination_names,
-                                       UnansweredCommandLinksInterface& links, QuillLogger& logger, std::string owner_name)
-    : store_(capacity_bytes, capacity_commands), links_(links), logger_(logger), owner_name_(std::move(owner_name)), limit_(limit) {
+                                       UnansweredCommandLinksInterface& links, QuillLogger& logger, std::string owner_name,
+                                       std::function<std::chrono::steady_clock::time_point()> now)
+    : store_(capacity_bytes, capacity_commands), links_(links), logger_(logger), owner_name_(std::move(owner_name)), now_(std::move(now)), limit_(limit) {
     if (limit < 2 || limit > capacity_commands) {
         throw PreconditionAssertion("UnansweredCommands: the limit on unanswered commands must be at least 2 and no more than the store holds", __FILE__,
                                     __LINE__);
@@ -41,29 +42,39 @@ UnansweredCommands::Kept UnansweredCommands::keep(std::string_view comp_id, std:
         return kept;
     }
     if (kept == Kept::full) {
-        ++refused_because_full_;
+        last_refused_at_ = now_();
         if (!full_) {
             full_ = true;
+            refused_before_this_run_ = refused_because_full_;
             PUBSUB_LOG(logger_, FwLogLevel::Warning,
                        "{}: the store of unanswered commands is full with {} command(s) waiting -- the service is not answering, and new commands are "
-                       "refused until it does",
+                       "refused until it does. How many is said once a second passes with none refused",
                        owner_name_, store_.unanswered());
         }
+        ++refused_because_full_;
         return kept;
     }
-    if (full_) {
-        full_ = false;
-        PUBSUB_LOG(logger_, FwLogLevel::Info, "{}: the store of unanswered commands has room again -- {} command(s) were refused while it was full",
-                   owner_name_, refused_because_full_);
-    }
+    end_refusals_after_a_quiet_interval();
     stop_or_read_again();
     return kept;
 }
 
 bool UnansweredCommands::answered(std::string_view comp_id, std::string_view cl_ord_id) {
     const bool held = store_.answered(comp_id, cl_ord_id);
+    end_refusals_after_a_quiet_interval();
     stop_or_read_again();
     return held;
+}
+
+void UnansweredCommands::end_refusals_after_a_quiet_interval() {
+    if (!full_ || now_() - last_refused_at_ < quiet_interval) {
+        return;
+    }
+    full_ = false;
+    PUBSUB_LOG(logger_, FwLogLevel::Info,
+               "{}: no command has been refused for a second -- {} command(s) were refused while the store of unanswered commands was full, {} in all "
+               "since this client started",
+               owner_name_, refused_because_full_ - refused_before_this_run_, refused_because_full_);
 }
 
 size_t UnansweredCommands::drop_session(std::string_view comp_id) {
