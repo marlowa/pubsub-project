@@ -18,6 +18,7 @@
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/HistogramHandle.hpp>
 #include <pubsub_itc_fw/LastStateFile.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
@@ -166,6 +167,10 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     static int inbound_seq_num_of(const ParsedFixMessage& msg);
 
     /// Asks the member for everything from the expected number on, once per gap.
+    // Sets sessions_awaiting_resend_gauge_ and oldest_open_gap_started_gauge_ from the sessions with a gap open. Called
+    // only when a gap opens or closes or a session goes, which is rare, so the look across every session costs nothing on
+    // the order path.
+    void publish_open_gaps();
     void request_missing_messages(FixSession& session, int revealed_by_seq_num);
 
     /// Sends one ResendRequest and arms the timer that bounds the wait for an answer.
@@ -809,6 +814,13 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // the report costs -- the outbound half, which no metric could express before, because
     // the report path carries no time origin of its own. See OrderPathMetrics.hpp.
     pubsub_itc_fw::HistogramHandle er_in_elapsed_histogram_;
+
+    // The members whose order flow has stopped because their numbering has a gap the gateway has asked them to fill:
+    // how many sessions are waiting on a resend, and when the oldest of their gaps began, as seconds since the epoch, 0
+    // when none is open. A dashboard shows the second subtracted from the time now, a figure that climbs while a member
+    // is stuck (docs/bug_list.md, BUG-0058). Set by publish_open_gaps whenever a gap opens or closes or a session goes.
+    pubsub_itc_fw::GaugeHandle sessions_awaiting_resend_gauge_;
+    pubsub_itc_fw::GaugeHandle oldest_open_gap_started_gauge_;
 
     /// How many member commands of each kind the sessions' throttles have refused.
     fix_common::ThrottleRefusalMetrics throttle_refusal_metrics_;

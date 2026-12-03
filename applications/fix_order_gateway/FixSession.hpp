@@ -199,6 +199,10 @@ struct FixSession {
      */
     bool inbound_gap_open{false};
 
+    /// When the open gap began, by the wall clock in nanoseconds since the epoch; meaningful only while
+    /// inbound_gap_open is set. Published, for the oldest gap open, as a gauge (docs/bug_list.md, BUG-0058).
+    int64_t inbound_gap_opened_at_ns{0};
+
     /**
      * @brief The number that revealed the gap; the gap is not closed until the venue passes it.
      *

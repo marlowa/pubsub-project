@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 306 |
-| Open | 43 (18 defects, 25 tasks) |
-| Closed | 263 |
+| Open | 42 (18 defects, 24 tasks) |
+| Closed | 264 |
 | Next id | BUG-0307 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 14 low.
+1 high, 28 medium, 13 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,7 +42,6 @@
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0297](#bug_0297) | medium | defect | A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it |
-| [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
@@ -1073,36 +1072,6 @@ Any of them needs the soak and fairness tests the reactor's other foundational c
 
 ---
 
-### BUG-0058: A member halted by a sequence gap is invisible to monitoring {#bug_0058}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task -- observability the design called for and did not get |
-| Found | 2026-08-28 |
-| Recorded | 2026-08-28 |
-| How | Building step 3 of BUG-0038; the design asks for a gap-age metric and only the log line was built |
-| Impact | A member whose order flow has stopped is visible only to someone reading the gateway log at the time |
-| Description | When a member's messages arrive with a gap in their numbering, the gateway stops taking that member's orders until the gap is filled, for up to fifteen seconds, and then ends the session. Nothing but a log line records this, so no dashboard or alert shows an operator that a member's orders have stopped |
-
-When a member's numbering gaps, the venue stops processing its orders until the gap is filled --
-for up to fifteen seconds, and then the session ends. That is deliberate and correct, and it is
-also **exactly the condition an operator would want to see without going looking.**
-
-Today it produces a WARNING per request and an ERROR on the Logout, and nothing else. Nobody
-watching a dashboard would know. [BUG-0009](#bug_0009) is the same shape and the reason this is
-worth recording rather than shrugging at: the sequencer knew for seven minutes that it had no
-matching engine, said so a million times at INFO, and told nobody who could act.
-
-**What is wanted** is the age of the oldest open gap, per gateway, as a gauge -- so a member stuck
-in this state shows up as a number that climbs rather than as a line in a file. The count of
-sessions currently waiting on a resend would be the natural companion.
-
-Not built because it needs a gauge registered through the reactor's metrics registry rather than a
-constant in `GatewayMetrics.hpp`, which is where the gateway's existing metrics constants live, and
-that is a larger change than the checking it would observe. See
-[Inbound sequence checking](fix/inbound_sequence_checking.md).
-
 ### BUG-0059: No defence against a member reconnecting in a loop with the wrong protocol {#bug_0059}
 
 | | |
@@ -2070,6 +2039,37 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0058: A member halted by a sequence gap is invisible to monitoring {#bug_0058}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task -- observability the design called for and did not get |
+| Found | 2026-08-28 |
+| Recorded | 2026-08-28 |
+| How | Building step 3 of BUG-0038; the design asks for a gap-age metric and only the log line was built |
+| Impact | A member whose order flow has stopped is visible only to someone reading the gateway log at the time |
+| Description | When a member's messages arrive with a gap in their numbering, the gateway stops taking that member's orders until the gap is filled, for up to fifteen seconds, and then ends the session. Nothing but a log line records this, so no dashboard or alert shows an operator that a member's orders have stopped |
+| Fixed | 2026-12-03 -- the FIX gateway publishes two gauges, `gateway_sessions_awaiting_resend` and `gateway_oldest_open_gap_start_timestamp_seconds`, the wall-clock time the oldest open gap began, 0 when none is open; a dashboard shows the time now less it, which climbs while a member is stuck. They are set when a gap opens or closes and when a session goes, so the order path pays nothing. Shown against a running venue: a member that skipped numbers 2 to 4 showed as 1 session awaiting a resend, its gap's start within a second of the skip, and both returned to 0 when it disconnected |
+
+When a member's numbering gaps, the venue stops processing its orders until the gap is filled --
+for up to fifteen seconds, and then the session ends. That is deliberate and correct, and it is
+also **exactly the condition an operator would want to see without going looking.**
+
+Today it produces a WARNING per request and an ERROR on the Logout, and nothing else. Nobody
+watching a dashboard would know. [BUG-0009](#bug_0009) is the same shape and the reason this is
+worth recording rather than shrugging at: the sequencer knew for seven minutes that it had no
+matching engine, said so a million times at INFO, and told nobody who could act.
+
+**What is wanted** is the age of the oldest open gap, per gateway, as a gauge -- so a member stuck
+in this state shows up as a number that climbs rather than as a line in a file. The count of
+sessions currently waiting on a resend would be the natural companion.
+
+Not built because it needs a gauge registered through the reactor's metrics registry rather than a
+constant in `GatewayMetrics.hpp`, which is where the gateway's existing metrics constants live, and
+that is a larger change than the checking it would observe. See
+[Inbound sequence checking](fix/inbound_sequence_checking.md).
 
 ### BUG-0259: Under a steady flood of commands, the warning that a gateway's store of unanswered commands is full is logged once for every command refused {#bug_0259}
 

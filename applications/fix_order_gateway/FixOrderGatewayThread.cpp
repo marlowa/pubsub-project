@@ -232,6 +232,11 @@ FixOrderGatewayThread::FixOrderGatewayThread(pubsub_itc_fw::ApplicationThread::C
     // metrics are disabled.
     throttle_refusal_metrics_.register_metrics(get_reactor().metrics(), "gateway_thread");
     progress_metrics_.register_metrics(get_reactor().metrics(), "gateway_thread");
+    sessions_awaiting_resend_gauge_ = get_reactor().metrics().register_gauge(
+        "gateway_thread", "gateway_sessions_awaiting_resend", "Member sessions whose orders are not processed until they fill a gap in their numbering");
+    oldest_open_gap_started_gauge_ =
+        get_reactor().metrics().register_gauge("gateway_thread", "gateway_oldest_open_gap_start_timestamp_seconds",
+                                               "When the oldest gap still open in a member's numbering began, in seconds since the epoch; 0 when none is open");
 
     // Start the reusable ER wire buffer at the common-case size; the ER send path grows
     // it if a large ExecutionReport (many echoed group instances) needs more.
@@ -342,6 +347,7 @@ void FixOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::ConnectionID
         sessions_owner_.check();
 #endif
         sessions_.erase(it);
+        publish_open_gaps();
     }
 
     const fix_common::AuthenticationServiceLink::LossCause primary_loss = auth_service_primary_.on_lost(id);
@@ -471,6 +477,7 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
                                     session.inbound_gap_open = false;
                                     cancel_timer(session.resend_request_timer_id);
                                     session.resend_request_timer_id = pubsub_itc_fw::TimerID{};
+                                    publish_open_gaps();
                                     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                                                "FixOrderGatewayThread: connection {} comp_id='{}' the gap is closed -- caught up to MsgSeqNum={}",
                                                conn_id.get_value(), session.client_comp_id, session.inbound_gap_through);
@@ -543,6 +550,7 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
                                     session.inbound_gap_open = false;
                                     cancel_timer(session.resend_request_timer_id);
                                     session.resend_request_timer_id = pubsub_itc_fw::TimerID{};
+                                    publish_open_gaps();
                                 }
                                 break; // fall through to the Reject below: it consumed its number
                             case InboundSequence::Gap:
@@ -3190,8 +3198,10 @@ void FixOrderGatewayThread::request_missing_messages(FixSession& session, int re
         return;
     }
     session.inbound_gap_open = true;
+    session.inbound_gap_opened_at_ns = config_.wall_clock->now_ns();
     session.inbound_gap_through = revealed_by_seq_num;
     session.resend_requests_sent = 0;
+    publish_open_gaps();
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                "FixOrderGatewayThread: connection {} comp_id='{}' expected MsgSeqNum={} from the member and received {} -- messages are missing, asking for "
@@ -3199,6 +3209,19 @@ void FixOrderGatewayThread::request_missing_messages(FixSession& session, int re
                session.conn_id.get_value(), session.client_comp_id, session.expected_inbound_seq_num, revealed_by_seq_num, session.expected_inbound_seq_num);
 
     send_resend_request(session);
+}
+
+void FixOrderGatewayThread::publish_open_gaps() {
+    int64_t awaiting = 0;
+    int64_t oldest_ns = 0;
+    for (const auto& [connection, session] : sessions_) {
+        if (session.inbound_gap_open) {
+            ++awaiting;
+            oldest_ns = oldest_ns == 0 ? session.inbound_gap_opened_at_ns : std::min(oldest_ns, session.inbound_gap_opened_at_ns);
+        }
+    }
+    sessions_awaiting_resend_gauge_.set(static_cast<double>(awaiting));
+    oldest_open_gap_started_gauge_.set(static_cast<double>(oldest_ns) / 1e9);
 }
 
 void FixOrderGatewayThread::send_resend_request(FixSession& session) {
