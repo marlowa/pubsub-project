@@ -54,7 +54,8 @@ function updateStatusStrip(status) {
         text.textContent = 'LOGGED ON   '
             + status.senderCompId + ' → ' + status.targetCompId
             + '   out: ' + status.nextOutgoingSeqNum
-            + '   in: '  + status.nextIncomingSeqNum;
+            + '   in: '  + status.nextIncomingSeqNum
+            + '   trading session: ' + (status.tradingSession || 'not yet told');
     } else if (status.loggingOn) {
         dot.textContent = '○';
         dot.style.color = '';

@@ -7,6 +7,7 @@ import com.pubsub.fixtestclient.Config;
 import com.pubsub.fixtestclient.blotter.BlotterStore;
 import com.pubsub.fixtestclient.gateway.GatewayEndpoint;
 import com.pubsub.fixtestclient.fix.SessionStatus;
+import com.pubsub.fixtestclient.fix.TradingSessionNames;
 import com.pubsub.fixtestclient.protocol.BinarySession;
 import com.pubsub.fixtestclient.protocol.FixOrders;
 import org.slf4j.Logger;
@@ -57,6 +58,8 @@ public final class BinaryEngine {
     private volatile String compId = "";
     private volatile Instant logonTime;
     private volatile String lastError = "";
+    // The state of the trading session the gateway last told this member, in words, or empty until it has.
+    private volatile String tradingSession = "";
 
     public BinaryEngine(Config config, BlotterStore blotterStore) {
         this.config = config;
@@ -123,10 +126,17 @@ public final class BinaryEngine {
             this.loggedOn = true;
             this.logonTime = Instant.now();
             this.lastError = "";
+            this.tradingSession = "";
 
             this.receiver = new Thread(this::receiveLoop, "binary-gateway-receiver");
             this.receiver.setDaemon(true);
             this.receiver.start();
+
+            // Asked at once, so that the blotter shows what the venue is doing without waiting for it to change.
+            BinarySession.TradingSessionStatusRequest request = new BinarySession.TradingSessionStatusRequest();
+            request.request_id = "status-at-logon";
+            sendPdu(BinarySession.TradingSessionStatusRequest.PDU_ID, BinarySession.TradingSessionStatusRequest.encodedSize(request),
+                    buffer -> BinarySession.TradingSessionStatusRequest.encode(request, buffer));
 
             log.info("Binary gateway session established as {}", compId);
             return "";
@@ -138,6 +148,7 @@ public final class BinaryEngine {
     /** Closes the session. The binary protocol has no Logout message: the socket is the session. */
     public synchronized void logout() {
         loggedOn = false;
+        tradingSession = "";
         closeSocket();
         Thread current = receiver;
         if (current != null) {
@@ -164,7 +175,7 @@ public final class BinaryEngine {
         return new SessionStatus(true, false, true, compId, "BINARY-GATEWAY",
                                  endpoint != null ? endpoint.host() : "",
                                  endpoint != null ? endpoint.port() : 0,
-                                 logonTime, 0, 0, 0, lastError, 0);
+                                 logonTime, 0, 0, 0, lastError, 0, tradingSession);
     }
 
     /** Sends a NewOrderSingle, returning an empty string on success or the reason it failed. */
@@ -263,6 +274,16 @@ public final class BinaryEngine {
                         continue;
                     }
                     blotterStore.add(BinaryBlotterRows.fromCancelReject(blotterStore.nextRowId(), reject));
+                    continue;
+                }
+                if (frame.pduId == BinarySession.TradingSessionStatus.PDU_ID) {
+                    BinarySession.TradingSessionStatus status = BinarySession.TradingSessionStatus.decode(ByteBuffer.wrap(frame.payload));
+                    if (status == null) {
+                        log.warn("TradingSessionStatus from the binary gateway could not be decoded");
+                        continue;
+                    }
+                    tradingSession = TradingSessionNames.describe(status.state.value);
+                    log.info("The binary gateway says the trading session is {}: {}", tradingSession, status.text);
                     continue;
                 }
                 if (frame.pduId == BinarySession.RequestRefused.PDU_ID) {

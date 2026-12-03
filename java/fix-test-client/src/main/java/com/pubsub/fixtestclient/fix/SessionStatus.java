@@ -18,10 +18,13 @@ public record SessionStatus(
         int nextOutgoingSeqNum,
         int nextIncomingSeqNum,
         String lastError,
-        int suggestedSeqNum
+        int suggestedSeqNum,
+        // The state of the trading session the venue last told this member, in words (TradingSessionNames), or empty
+        // until it has.
+        String tradingSession
 ) {
     public static SessionStatus disconnected(String lastError) {
-        return new SessionStatus(false, false, false, "", "", "", 0, null, 0, 0, 0, lastError, 0);
+        return new SessionStatus(false, false, false, "", "", "", 0, null, 0, 0, 0, lastError, 0, "");
     }
 
     public static SessionStatus disconnected() {

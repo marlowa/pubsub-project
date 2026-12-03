@@ -11,6 +11,7 @@ import quickfix.FieldNotFound;
 import quickfix.Message;
 import quickfix.Session;
 import quickfix.SessionID;
+import quickfix.SessionNotFound;
 import quickfix.SessionStateListener;
 import quickfix.UnsupportedMessageType;
 import quickfix.field.MsgSeqNum;
@@ -41,6 +42,9 @@ public class FixApplication implements Application, SessionStateListener {
     private static final Pattern EXPECTING_SEQ_NUM = Pattern.compile("(?i)expecting\\s+(\\d+)");
 
     private static final int TAG_SENDING_TIME          = 52;
+    private static final int TAG_TRAD_SES_REQ_ID       = 335;
+    private static final int TAG_TRAD_SES_STATUS       = 340;
+    private static final int TAG_SUBSCRIPTION_REQUEST_TYPE = 263;
     private static final int TAG_TRANSACT_TIME         = 60;
     private static final int TAG_RESET_SEQ_NUM_FLAG    = 141;
     private static final int TAG_PASSWORD              = 554;
@@ -55,6 +59,8 @@ public class FixApplication implements Application, SessionStateListener {
     private volatile Session transportStateSession;
     private volatile boolean transportConnected;
     private volatile String lastLogoutReason = "";
+    // The state of the trading session the venue last told this member, in words, or empty until it has.
+    private volatile String tradingSession = "";
     private volatile boolean sessionWasEstablished = false;
     private volatile String pendingPassword = null;
     private volatile LogonMode logonMode = LogonMode.STANDARD;
@@ -91,7 +97,30 @@ public class FixApplication implements Application, SessionStateListener {
         lastLogoutReason = "";
         suggestedSeqNum = 0;
         sessionWasEstablished = true;
+        tradingSession = "";
+        requestTradingSessionStatus(sessionId);
         onLogon.run();
+    }
+
+    /**
+     * Asks the venue what the trading session is doing (TradingSessionStatusRequest, 35=g), so that the blotter shows it
+     * at once rather than when it next changes; the answer, and every change after it, arrives as 35=h (fromApp).
+     */
+    private void requestTradingSessionStatus(SessionID sessionId) {
+        Message request = new Message();
+        request.getHeader().setString(MsgType.FIELD, "g");
+        request.setString(TAG_TRAD_SES_REQ_ID, "status-at-logon");
+        // A snapshot and every update after it; the venue sends every change to every member in any case.
+        request.setString(TAG_SUBSCRIPTION_REQUEST_TYPE, "1");
+        try {
+            Session.sendToTarget(request, sessionId);
+        } catch (SessionNotFound e) {
+            log.warn("Could not ask for the trading session's status: {}", e.getMessage());
+        }
+    }
+
+    public String getTradingSession() {
+        return tradingSession;
     }
 
     @Override
@@ -237,6 +266,10 @@ public class FixApplication implements Application, SessionStateListener {
     @Override
     public void fromApp(Message message, SessionID sessionId)
             throws FieldNotFound, UnsupportedMessageType {
+        if ("h".equals(message.getHeader().getString(MsgType.FIELD)) && message.isSetField(TAG_TRAD_SES_STATUS)) {
+            tradingSession = TradingSessionNames.describe(message.getInt(TAG_TRAD_SES_STATUS));
+            log.info("The venue says the trading session is {}", tradingSession);
+        }
         inboundListener.accept(message);
         inboundQueue.offer(message);
     }

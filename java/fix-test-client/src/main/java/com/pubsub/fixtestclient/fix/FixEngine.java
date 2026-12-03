@@ -205,7 +205,8 @@ public class FixEngine {
                 nextOut,
                 nextIn,
                 lastError,
-                fixApplication.getSuggestedSeqNum()
+                fixApplication.getSuggestedSeqNum(),
+                fixApplication.getTradingSession()
         );
     }
 
@@ -263,8 +264,12 @@ public class FixEngine {
         settings.setString("HeartBtInt",              "10");
         settings.setString("SenderCompID",            compId);
         settings.setString("TargetCompID",            effectiveTargetCompId);
+        // The application dictionary is the venue's own, packaged with the client (pom.xml): QuickFIX/J's built-in edition
+        // of FIX 5.0 SP2 differs from the venue's, and rejected the venue's TradingSessionStatus for its TradeDate. The
+        // transport dictionary is QuickFIX/J's: the venue's defines a message, XMLnonFIX, with no fields, which
+        // QuickFIX/J refuses to load.
         settings.setString("TransportDataDictionary", "FIXT11.xml");
-        settings.setString("AppDataDictionary",       "FIX50SP2.xml");
+        settings.setString("AppDataDictionary",       "venue_dictionary/FIX50SP2.xml");
         settings.setString("DefaultApplVerID",        "FIX.5.0SP2");
         settings.setString("FileStorePath",           "data/sessions");
         settings.setString("FileLogPath",             config.outputDir());

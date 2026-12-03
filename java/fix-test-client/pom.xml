@@ -77,6 +77,21 @@
     </dependencies>
 
     <build>
+        <!-- The venue's own FIX 5.0 SP2 application dictionary, packaged so that the client validates what the venue sends against the
+             dictionary the venue is built with, not QuickFIX/J's own edition of FIX 5.0 SP2, which differs from it
+             (it has no TradeDate in TradingSessionStatus, which the venue sends). See FixEngine. -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}/../../libraries/fix_codec/data_dictionary</directory>
+                <targetPath>venue_dictionary</targetPath>
+                <includes>
+                    <include>FIX50SP2.xml</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

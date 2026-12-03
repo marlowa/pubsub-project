@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 306 |
-| Open | 41 (18 defects, 23 tasks) |
-| Closed | 265 |
+| Open | 40 (18 defects, 22 tasks) |
+| Closed | 266 |
 | Next id | BUG-0307 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 12 low.
+1 high, 28 medium, 11 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -46,7 +46,6 @@
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
-| [BUG-0265](#bug_0265) | low | task | The Java test client's blotter does not show the trading-session status its member is told |
 | [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 15,000 lines, its checks in one function of 6,500 lines |
 | [BUG-0273](#bug_0273) | low | defect | A matching engine holding reports for want of a connection, or until it knows whether it serves, allocates from the heap for each |
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
@@ -287,26 +286,6 @@ each record).
 **What is wanted.** The stage that now limits the follower found by profiling it in the same overload, as the leader's
 was, and the follower kept in step at the rate the leader sustains, or the rate at which it falls behind stated as the
 venue's ceiling.
-
-### BUG-0265: The Java test client's blotter does not show the trading-session status its member is told {#bug_0265}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task |
-| Found | 2026-11-19 |
-| Recorded | 2026-11-19 |
-| How | Andrew's suggestion, while the end of day ([BUG-0137](#bug_0137)) was being built |
-| Impact | Someone using the blotter cannot see whether the venue is in pre-open, open, halted or closed, and cannot see the gateways announce a change |
-| Description | The gateways tell every member whether trading is in pre-open, open, halted or closed. The Java test client's order blotter does not show that status, so someone using it cannot see what the venue has told them |
-
-**What is wanted.** Both gateways tell every logged-on member the state of the trading session whenever it changes,
-and answer a member who asks: FIX `TradingSessionStatus` (35=h) in answer to `TradingSessionStatusRequest` (35=g), and
-the binary protocol's equivalent. A member is told four states, pre-open, open, halted and closed; the start of day and
-the end of day are reported as closed, as real venues report their own preparation and their work after trading
-(`applications/fix_common/TradingSession.hpp`; `docs/venue/trading_day_plan.md`, section 4.2). The blotter in
-`java/fix-test-client` ignores 35=h. It should ask for the status when it logs on, act on every 35=h, or the binary
-equivalent, and show the state prominently.
 
 ### BUG-0267: `ha_test.py` is one script of 15,000 lines, its checks in one function of 6,500 lines {#bug_0267}
 
@@ -2021,6 +2000,34 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0265: The Java test client's blotter does not show the trading-session status its member is told {#bug_0265}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-11-19 |
+| Recorded | 2026-11-19 |
+| How | Andrew's suggestion, while the end of day ([BUG-0137](#bug_0137)) was being built |
+| Impact | Someone using the blotter cannot see whether the venue is in pre-open, open, halted or closed, and cannot see the gateways announce a change |
+| Description | The gateways tell every member whether trading is in pre-open, open, halted or closed. The Java test client's order blotter does not show that status, so someone using it cannot see what the venue has told them |
+| Fixed | 2026-12-03 -- the client asks for the status as it logs on, 35=g in FIX and TradingSessionStatusRequest in binary, records the state from every 35=h or TradingSessionStatus, and shows it in the status strip as "trading session: Open", for example. Shown over FIX against a running venue: the client's status said Open, and the smoke and burst tests still passed. The binary path uses the same names and is not yet shown against the venue |
+
+**What is wanted.** Both gateways tell every logged-on member the state of the trading session whenever it changes,
+and answer a member who asks: FIX `TradingSessionStatus` (35=h) in answer to `TradingSessionStatusRequest` (35=g), and
+the binary protocol's equivalent. A member is told four states, pre-open, open, halted and closed; the start of day and
+the end of day are reported as closed, as real venues report their own preparation and their work after trading
+(`applications/fix_common/TradingSession.hpp`; `docs/venue/trading_day_plan.md`, section 4.2). The blotter in
+`java/fix-test-client` ignores 35=h. It should ask for the status when it logs on, act on every 35=h, or the binary
+equivalent, and show the state prominently.
+
+**What it found.** The client's QuickFIX/J rejected the venue's TradingSessionStatus, "Tag not defined for this message
+type, field=75": it validated against QuickFIX/J's built-in edition of FIX 5.0 SP2, which has no TradeDate in 35=h, where
+the venue's dictionary, `libraries/fix_codec/data_dictionary/FIX50SP2.xml`, does. The client now validates application
+messages against the venue's own dictionary, packaged with it. Its transport dictionary is still QuickFIX/J's: the
+venue's `FIXT11.xml` defines XMLnonFIX with no fields, as FIXT.1.1 has it, and QuickFIX/J 2.1.1 refuses to load a message
+with none. And the gateway refuses a 35=g without SubscriptionRequestType (263), which the client now sends.
 
 ### BUG-0266: The administration service's desktop does not show the venue's trading phase {#bug_0266}
 

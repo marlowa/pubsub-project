@@ -88,6 +88,7 @@ public class SessionHandler {
         body.put("nextIncomingSeqNum", status.nextIncomingSeqNum());
         body.put("lastError",         status.lastError());
         body.put("suggestedSeqNum",   status.suggestedSeqNum());
+        body.put("tradingSession",    status.tradingSession());
         ctx.json(body);
     }
 
