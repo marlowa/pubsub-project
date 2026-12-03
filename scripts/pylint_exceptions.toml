@@ -531,7 +531,7 @@ reason = "To be split under BUG-0301: the 138-line function main into a function
 file = "scripts/devsetup.py"
 name = "main"
 check = "too-many-statements"
-count = 67
+count = 63
 reason = "To be split under BUG-0301: the 138-line function main into a function for each of its steps."
 
 [[exception]]

@@ -36,6 +36,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from toml_parser import read_toml
 import target_platform
 import build
 
@@ -281,6 +282,11 @@ def main() -> None:
     else:
         _run_standalone_component_tests()
 
+    _print_how_to_start_the_venue(args.env)
+
+
+def _print_how_to_start_the_venue(env_file: Path) -> None:
+    """Print, at the end of a successful run, how to start the venue and how to reach the FIX test client."""
     print()
     print("="*60)
     print("devsetup complete.")
@@ -292,7 +298,24 @@ def main() -> None:
     print()
     print("To start a new trading day from nothing, delete them first:")
     print("  python3 devenv.py start --fresh-wal --fresh-book")
+    _print_fix_test_client_details(env_file)
     print("="*60)
+
+
+def _print_fix_test_client_details(env_file: Path) -> None:
+    """Print the address of the FIX test client's web page, and the comp ids and passwords it can log on with.
+
+    Both are read from the environment file that was deployed, so the reminder stays right when that file changes.
+    The passwords are the development ones that the environment file holds in plain text.
+    """
+    environment = read_toml(env_file)
+    server_port = environment.get("fix_test_client", {}).get("server_port")
+    if server_port is None:
+        return
+    print()
+    print(f"Once the venue is open, the FIX test client's web page is at:  http://localhost:{server_port}/")
+    for credential in environment.get("fix_credentials", []):
+        print(f"  log on with comp id {credential['comp_id']}, password {credential['password']}")
 
 
 if __name__ == "__main__":
