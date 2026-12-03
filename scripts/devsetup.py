@@ -285,6 +285,13 @@ def main() -> None:
     print("="*60)
     print("devsetup complete.")
     print("Start the sandbox with:  python3 devenv.py start")
+    print()
+    print("That carries on from whatever the write-ahead logs and the open-order regions already hold, which may be")
+    print("left by an earlier run such as ha_test. If that run used the same trading day, the venue comes up already")
+    print("open, and the start-of-day requests are answered AlreadyPast and AlreadyInPhase.")
+    print()
+    print("To start a new trading day from nothing, delete them first:")
+    print("  python3 devenv.py start --fresh-wal --fresh-book")
     print("="*60)
 
 
