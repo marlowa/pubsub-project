@@ -202,10 +202,11 @@ void BinaryOrderGatewayThread::on_connection_established(pubsub_itc_fw::Connecti
     }
     if (service == er_inbound_service_) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: sequencer ER connection {} established", id.get_value());
-        // A sequencer's connection for reports, made again: reports dropped while it was down are answered from the WAL
-        // once their commands are sent again.
+        // A sequencer's connection for reports. If it is the leader's, made again, reports dropped while it was down are
+        // answered from the WAL once their commands are sent again; that is done when the leader says it leads on it
+        // (handle_order_acceptance).
         if (unanswered_commands_.has_value()) {
-            unanswered_commands_->on_answer_connection_established();
+            unanswered_commands_->on_answer_connection_established(id);
         }
         return;
     }
@@ -268,6 +269,13 @@ void BinaryOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::Connectio
             unanswered_commands_->on_connection_lost(secondary_sequencer_destination);
         }
         PUBSUB_LOG(get_logger(), departure_level(), "BinaryOrderGatewayThread: secondary sequencer connection {} lost: {}", id.get_value(), reason);
+        return;
+    }
+    if (id.service_name() == er_inbound_service_) {
+        if (unanswered_commands_.has_value()) {
+            unanswered_commands_->on_answer_connection_lost(id);
+        }
+        PUBSUB_LOG(get_logger(), departure_level(), "BinaryOrderGatewayThread: sequencer ER connection {} lost: {}", id.get_value(), reason);
         return;
     }
 
@@ -1023,6 +1031,10 @@ void BinaryOrderGatewayThread::handle_order_acceptance(const pubsub_itc_fw::Even
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_new_leader(view.leader_epoch, first_seen);
         }
+    }
+    // Only the leader sends this, so it says the leader is on this connection.
+    if (unanswered_commands_.has_value()) {
+        unanswered_commands_->on_leader_heard(message.connection_id());
     }
     note_trading_session(fix_common::TradingSessionState{view.day_started, view.trading_day, view.phase, view.halted});
     if (view.accepting == venue_accepting_orders_ && view.reason == venue_refusal_reason_) {

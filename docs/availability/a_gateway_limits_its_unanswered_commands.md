@@ -131,7 +131,10 @@ had no connection for reports"). The commands those reports answered stay in the
 enough of them would stop the gateway reading its members for the rest of the day.
 
 So, when a gateway's connection for reports from the leading sequencer is made, it sends again every command it still
-holds (decision 4). The sequencer finds each in its WAL and forwards the first report the WAL holds of it, or, if the
+holds (decision 4). Both sequencers make such a connection, and the gateway cannot tell from the connection which of
+them made it; it sends the commands again when the first `OrderAcceptance` arrives on the connection, since only the
+leading sequencer sends one. A connection from the follower, which sends no reports, sends nothing again
+([BUG-0303](../bug_list.md#bug_0303)). The sequencer finds each in its WAL and forwards the first report the WAL holds of it, or, if the
 WAL holds none, leaves it to the engine's ordinary report. A copy whose report was dropped is then answered. The number
 sent again is the store's count, which the limit keeps to 16,384 or a little over.
 

@@ -284,21 +284,86 @@ TEST_F(UnansweredCommandsTest, ALimitBelowTwoOrAboveTheStoreIsRefused) {
     EXPECT_THROW(make_with_limit(4097), PreconditionAssertion);
 }
 
-// A connection for answers made again sends every copy still held to every connected destination, so that a command whose
-// answer was dropped while it was down is answered from the leader's WAL (docs/availability/
-// a_gateway_limits_its_unanswered_commands.md, decision 4).
-TEST_F(UnansweredCommandsTest, AConnectionForAnswersMadeSendsEveryCopyAgainEverywhere) {
+// The leader's connection for answers, made, sends every copy still held to every connected destination once the leader says
+// it leads on it, so that a command whose answer was dropped while it was down is answered from the leader's WAL
+// (docs/availability/a_gateway_limits_its_unanswered_commands.md, decision 4).
+TEST_F(UnansweredCommandsTest, TheLeadersConnectionForAnswersSendsEveryCopyAgainEverywhereWhenTheLeaderSaysItLeadsOnIt) {
     connect_both();
     ASSERT_EQ(keep("order-1"), UnansweredCommands::Kept::kept);
     ASSERT_EQ(keep("order-2"), UnansweredCommands::Kept::kept);
-    commands_->on_answer_connection_established();
+    const ConnectionID answers{21};
+    commands_->on_answer_connection_established(answers);
+    EXPECT_TRUE(links_.sent.empty());
+
+    commands_->on_leader_heard(answers);
+
     EXPECT_EQ(links_.sent_on(primary_connection_.get_value()), (std::vector<std::string>{"order-1", "order-2"}));
     EXPECT_EQ(links_.sent_on(secondary_connection_.get_value()), (std::vector<std::string>{"order-1", "order-2"}));
 }
 
-TEST_F(UnansweredCommandsTest, AConnectionForAnswersMadeWithNothingUnansweredSendsNothing) {
+// A follower sends no answers, and never says it leads, so its connection for answers sends nothing again
+// (docs/bug_list.md, BUG-0303).
+TEST_F(UnansweredCommandsTest, AConnectionForAnswersNoInstanceSaysItLeadsOnSendsNothing) {
     connect_both();
-    commands_->on_answer_connection_established();
+    ASSERT_EQ(keep("order-1"), UnansweredCommands::Kept::kept);
+    const ConnectionID leaders{21};
+    const ConnectionID followers{22};
+    commands_->on_answer_connection_established(leaders);
+    commands_->on_leader_heard(leaders);
+    links_.sent.clear();
+
+    commands_->on_answer_connection_established(followers);
+    commands_->on_leader_heard(leaders);
+
+    EXPECT_TRUE(links_.sent.empty());
+}
+
+// The leader says it leads on its connection every time the venue's acceptance of orders changes; only the first time after
+// the connection is made sends anything again.
+TEST_F(UnansweredCommandsTest, TheLeaderSayingItLeadsAgainOnTheSameConnectionSendsNothingMore) {
+    connect_both();
+    ASSERT_EQ(keep("order-1"), UnansweredCommands::Kept::kept);
+    const ConnectionID answers{21};
+    commands_->on_answer_connection_established(answers);
+    commands_->on_leader_heard(answers);
+    links_.sent.clear();
+
+    commands_->on_leader_heard(answers);
+
+    EXPECT_TRUE(links_.sent.empty());
+}
+
+// A new leader's first word on its connection both announces it and says it leads there; every copy is sent again once.
+TEST_F(UnansweredCommandsTest, ANewLeaderHeardOnANewConnectionForAnswersSendsEveryCopyOnce) {
+    connect_both();
+    ASSERT_EQ(keep("order-1"), UnansweredCommands::Kept::kept);
+    const ConnectionID answers{21};
+    commands_->on_answer_connection_established(answers);
+
+    commands_->on_new_leader(2, false);
+    commands_->on_leader_heard(answers);
+
+    EXPECT_EQ(links_.sent_on(primary_connection_.get_value()), (std::vector<std::string>{"order-1"}));
+    EXPECT_EQ(links_.sent_on(secondary_connection_.get_value()), (std::vector<std::string>{"order-1"}));
+}
+
+TEST_F(UnansweredCommandsTest, AConnectionForAnswersLostBeforeTheLeaderIsHeardOnItSendsNothing) {
+    connect_both();
+    ASSERT_EQ(keep("order-1"), UnansweredCommands::Kept::kept);
+    const ConnectionID answers{21};
+    commands_->on_answer_connection_established(answers);
+
+    commands_->on_answer_connection_lost(answers);
+    commands_->on_leader_heard(answers);
+
+    EXPECT_TRUE(links_.sent.empty());
+}
+
+TEST_F(UnansweredCommandsTest, TheLeadersConnectionForAnswersWithNothingUnansweredSendsNothing) {
+    connect_both();
+    const ConnectionID answers{21};
+    commands_->on_answer_connection_established(answers);
+    commands_->on_leader_heard(answers);
     EXPECT_TRUE(links_.sent.empty());
 }
 

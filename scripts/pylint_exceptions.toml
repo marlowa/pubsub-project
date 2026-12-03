@@ -643,7 +643,7 @@ reason = "Each argument is a separate value its callers choose; an object made o
 file = "scripts/ha_test.py"
 name = "(module)"
 check = "too-many-lines"
-count = 17570
+count = 17450
 reason = "ha_test.py holds every scenario in one file; BUG-0267 splits it."
 
 [[exception]]
@@ -775,21 +775,21 @@ reason = "Module variables the scenario being run shares with the functions it c
 file = "scripts/ha_test.py"
 name = "run_engines_on_the_wal"
 check = "too-many-branches"
-count = 16
+count = 15
 reason = "ha_test.py is restructured under BUG-0267."
 
 [[exception]]
 file = "scripts/ha_test.py"
 name = "run_engines_on_the_wal"
 check = "too-many-locals"
-count = 33
+count = 32
 reason = "ha_test.py is restructured under BUG-0267."
 
 [[exception]]
 file = "scripts/ha_test.py"
 name = "run_engines_on_the_wal"
 check = "too-many-statements"
-count = 71
+count = 68
 reason = "ha_test.py is restructured under BUG-0267."
 
 [[exception]]

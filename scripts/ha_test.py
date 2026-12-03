@@ -219,9 +219,7 @@ import shutil
 import signal
 import socket
 import ssl
-import struct
 import urllib.request
-import zlib
 import subprocess
 import sys
 import threading
@@ -235,6 +233,8 @@ import gateway_ports
 import devenv
 import operator_requests
 from fix_raw_client import FixRawClient
+from wal_reading import (numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, wal_end_position, wal_entries, wal_problems,
+                         wal_record_ids, wal_records_after)
 from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
 from scram_credentials import write_scram_credential
 from test_event_listener import (ReceivedEvent, TestEventListener, catch_up, connection_made, follows, granted_to, introduced, lease_changed,
@@ -7501,6 +7501,44 @@ def config_with_values(config: Path, values: dict[tuple[str, str], str], copy: P
     return copy
 
 
+def copy_of_the_wal(sequencer: str, sequencer_wal: Path, wal_copy: Path) -> int:
+    """Copies @p sequencer's write-ahead log in @p sequencer_wal to @p wal_copy, replacing any earlier copy, and returns
+    the number of records the copy holds; ends the scenario if the copy is damaged."""
+    shutil.rmtree(wal_copy, ignore_errors=True)
+    shutil.copytree(sequencer_wal, wal_copy)
+    _, damage, records = wal_problems(wal_copy)
+    if damage:
+        die(f"engines on the WAL: the copy of {sequencer}'s WAL is damaged: {damage}")
+    return records
+
+
+def wait_for_the_copys_session_cancels(prefix: Path, sequencer: str, wal_copy: Path, since: int,
+                                       replayed: tuple[str, str, str, int]) -> tuple[int, int]:
+    """Waits for @p sequencer, leading on the WAL copy @p wal_copy, to write the cancel of every session the copy records as
+    ended without one, as its test events since @p since say, and returns the records the copy then holds and the reports
+    an engine catching up on it sends: @p replayed's count, from run_wal_replay_check, if there is none, or else the count
+    of a replay of the copy, since each cancel adds a report for every order it cancels. Not waited for, a cancel written
+    during the engine runs is seen by the runs after it and not those before, so the runs differ (BUG-0261)."""
+    pending = session_cancels_pending(prefix, wal_copy)
+    if pending == 0:
+        return wal_problems(wal_copy)[2], replayed[3]
+    log(f"  engines on the WAL: waiting for {sequencer} to write the cancels of the {pending} session(s) the copy records as ended")
+    is_cancel = message_of(_TEST_EVENTS.modules["sequencer_test_events"].SessionCancelWritten, sequencer)
+    deadline = time.monotonic() + _LOAD_CANCELS_TIMEOUT
+    for written in range(pending):
+        found = _TEST_EVENTS.wait_for(is_cancel, timeout=max(0.0, deadline - time.monotonic()), since=since)
+        if found is None:
+            die(f"engines on the WAL: {sequencer} wrote {written} of the {pending} cancels within {_LOAD_CANCELS_TIMEOUT:.0f}s")
+        since = found.index + 1
+    produced, output = reports_a_replay_produces(prefix, wal_copy, replayed[1], replayed[2])
+    if produced is None:
+        die(f"engines on the WAL: replaying the copy with its {pending} cancel(s) did not say how many reports it produced: {output[-1000:]}")
+    records = wal_problems(wal_copy)[2]
+    log(f"  engines on the WAL: {sequencer} wrote the {pending} cancel(s); the copy holds {records} records, and an engine catching up on it "
+        f"sends {produced} reports")
+    return records, produced
+
+
 def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_dir: Path, log_dir: Path,
                            replayed: tuple[str, str, str, int]) -> None:
     """The second half of phase 7's finish condition: both matching engines, run on the same WAL from the start of the
@@ -7508,7 +7546,8 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
     (section 7.2 of docs/availability/deterministic_matching_engine.md).
 
     A copy of the WAL wal_replay_check was run on is given to a sequencer with high availability off and no absence
-    limit to speak of, so that it writes nothing of its own. Each engine is started on it in turn with its own
+    limit to speak of, so that it writes nothing of its own but the cancels of sessions whose grace period ran when the
+    venue stopped, which it writes before either engine starts (BUG-0261). Each engine is started on it in turn with its own
     configuration, high availability off, and a region that cannot be read, so that it asks for every record from the
     first and rebuilds its book from the WAL, sending a report for every command, which the sequencer appends to the
     copy (R-0123). When both have run, wal_replay_check is run on the copy and requires every report the replay produces
@@ -7532,11 +7571,7 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
     # waits behind the region's data, which on the development machine's SATA SSD takes seconds (docs/bug_list.md,
     # BUG-0228), and the sequencer started on the copy records its epoch on the copy's disk.
     wal_copy = sequencer_wal.parent / "engines_on_the_wal_wal"
-    shutil.rmtree(wal_copy, ignore_errors=True)
-    shutil.copytree(sequencer_wal, wal_copy)
-    _, damage, last_record = wal_problems(wal_copy)
-    if damage:
-        die(f"engines on the WAL: the copy of {sequencer}'s WAL is damaged: {damage}")
+    last_record = copy_of_the_wal(sequencer, sequencer_wal, wal_copy)
     engine_port = installed_toml_section_value(sequencer_config, "matching_engine", "port")
     log(f"=== Engines on the WAL: {', '.join(runs)}, one after the other, each catching up on a copy of {sequencer}'s "
         f"{last_record} records from an empty book ===")
@@ -7575,6 +7610,7 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
             _READ_REPORTS_SLOWLY_US_NOW = 0
         if _TEST_EVENTS.wait_for(leads(_TEST_EVENTS.messages, sequencer), timeout=15.0, since=since) is None:
             die(f"engines on the WAL: {sequencer}, started on the copy of its WAL, did not lead within 15s")
+        last_record, produced = wait_for_the_copys_session_cancels(prefix, sequencer, wal_copy, since, replayed)
         for run, engine in enumerate(runs, start=1):
             region = work / f"run_{run}.region"
             region.write_bytes(b"\xDE\xAD\xBE\xEF" * 16)
@@ -7644,20 +7680,20 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
 def check_write_ahead_logs_in_order(prefix: Path) -> None:
     """Fail the scenario if either sequencer's write-ahead log holds a record out of order, or is damaged.
 
-    Both logs are read whole, as they stand on disk after the scenario (wal_problems).
+    Both logs are read whole, as they stand on disk once every component has stopped (wal_problems). Read while a
+    sequencer is still writing, a log can appear to have a gap: the end of one segment is read before the sequencer has
+    filled it, and the next segment, started once it had, is read after (BUG-0306).
     """
     for name in ("sequencer_primary", "sequencer_secondary"):
         config = prefix / "etc" / "sequencer" / f"{name}.toml"
         wal_dir = config.parent / installed_toml_section_value(config, "wal", "directory")
         out_of_order, damage, records = wal_problems(wal_dir)
         if damage:
-            die(f"{name}'s write-ahead log in {wal_dir} is damaged: {damage}. Records after the damage would be lost, and every "
-                "later scenario starts from it.")
+            die(f"{name}'s write-ahead log in {wal_dir} is damaged: {damage}. Records after the damage would be lost.")
         if out_of_order:
             earlier, later = out_of_order[0]
             die(f"{name}'s write-ahead log in {wal_dir} holds {len(out_of_order)} record(s) out of order, the first record {later} "
-                f"directly after record {earlier}. It holds records twice or with a gap, and every later scenario starts from it "
-                "(BUG-0147).")
+                f"directly after record {earlier}. It holds records twice or with a gap (BUG-0147).")
         log(f"  write-ahead logs: {name}'s {records} records are numbered one after another and undamaged -- OK")
 
 
@@ -8249,73 +8285,6 @@ def count_lines_with_all(log_path: Path, *markers: str, from_byte: int = 0) -> i
         return sum(1 for line in handle if all(marker in line for marker in markers))
 
 
-# The write-ahead log's entry layout, as WalWriter writes it: a 24-byte header of magic (u32),
-# payload_size (u32), record_id (i64) and eight reserved bytes, then the payload and a CRC32.
-_WAL_ENTRY_MAGIC = 0xFEEDFACE
-_WAL_ENTRY_HEADER = struct.Struct("<IIqQ")
-# What a write-ahead log entry's contents begin with: the wall-clock time in nanoseconds, the leader's
-# epoch, and the message type (WalEntryContents.hpp).
-_WAL_CONTENTS_HEADER = struct.Struct("<qih")
-
-
-def wal_segment_bytes(segment_path: Path) -> bytes:
-    """The contents of a segment, or nothing if a running sequencer deleted it after its directory was listed."""
-    try:
-        return segment_path.read_bytes()
-    except FileNotFoundError:
-        return b""
-
-
-def wal_record_ids(wal_dir: Path, after: tuple[int, int] = (-1, -1)) -> list[tuple[tuple[int, int], int]]:
-    """The sequence numbers in a sequencer's write-ahead log, in the order the entries are written.
-
-    Returns ((segment, offset), record_id) for each entry at or after the position `after`,
-    reading each segment from its start and stopping at the first entry whose magic number is
-    wrong, which is where a segment's written part ends. The checksum is not checked: this reads
-    the numbering, and WalReader decides what is valid.
-    """
-    entries: list[tuple[tuple[int, int], int]] = []
-    for segment_path in sorted(wal_dir.glob("wal_*.log")):
-        segment = int(segment_path.stem.split("_")[1])
-        if segment < after[0]:
-            continue
-        data = wal_segment_bytes(segment_path)
-        offset = 0
-        while offset + _WAL_ENTRY_HEADER.size <= len(data):
-            magic, size, record_id, _ = _WAL_ENTRY_HEADER.unpack_from(data, offset)
-            if magic != _WAL_ENTRY_MAGIC:
-                break
-            if (segment, offset) >= after:
-                entries.append(((segment, offset), record_id))
-            offset += _WAL_ENTRY_HEADER.size + size + 4
-    return entries
-
-
-def wal_records_after(wal_dir: Path, after_seq_no: int, from_position: tuple[int, int] = (-1, -1)) -> dict[int, int]:
-    """Each record numbered above after_seq_no in a sequencer's write-ahead log, mapped to the checksum stored with it.
-
-    A follower writes the bytes its leader sends it unchanged, so the same record in two logs carries
-    the same checksum, and two logs whose maps are equal hold the same records. Reading starts at the
-    segment of from_position, which a caller passes to avoid reading a long log from its start.
-    """
-    records: dict[int, int] = {}
-    for segment_path in sorted(wal_dir.glob("wal_*.log")):
-        segment = int(segment_path.stem.split("_")[1])
-        if segment < from_position[0]:
-            continue
-        data = wal_segment_bytes(segment_path)
-        offset = 0
-        while offset + _WAL_ENTRY_HEADER.size <= len(data):
-            magic, size, record_id, _ = _WAL_ENTRY_HEADER.unpack_from(data, offset)
-            if magic != _WAL_ENTRY_MAGIC:
-                break
-            checksum_at = offset + _WAL_ENTRY_HEADER.size + size
-            if record_id > after_seq_no and checksum_at + 4 <= len(data):
-                records[record_id] = struct.unpack_from("<I", data, checksum_at)[0]
-            offset = checksum_at + 4
-    return records
-
-
 def compare_logs_after(label: str, leader_dir: Path, leader_from: tuple[int, int], follower_dir: Path, follower_from: tuple[int, int],
                        after_seq_no: int) -> int:
     """Fail unless the two logs hold the same records, with the same contents, numbered above after_seq_no, without a gap."""
@@ -8354,103 +8323,12 @@ def check_new_leader_numbers_forward(wal_dir: Path, from_position: tuple[int, in
         f"in ascending order, {written[0][1]} to {written[-1][1]} -- OK")
 
 
-def wal_end_position(wal_dir: Path) -> tuple[int, int]:
-    """The position of the last entry in a sequencer's write-ahead log, or (-1, -1) if it has none."""
-    entries = wal_record_ids(wal_dir)
-    return entries[-1][0] if entries else (-1, -1)
-
-
-def numbering_goes_backwards(wal_dir: Path, from_position: tuple[int, int]) -> list[tuple[int, int]]:
-    """Each place, from the entry at from_position onwards, where a record's number is not above the one before."""
-    ids = [record_id for _, record_id in wal_record_ids(wal_dir, from_position)]
-    return [(earlier, later) for earlier, later in zip(ids, ids[1:]) if later <= earlier]
-
-
 # How long topic_probe is left reading the technical_events topic before it is stopped: it replays the day's few records at
 # once, and streams until stopped.
 _TOPIC_PROBE_SECONDS = 5
 
 # The message type of an execution report in a WAL record's envelope, as generated into fix_orders.hpp; no Python module is generated for it.
 _EXECUTION_REPORT_PDU_ID = 1002
-
-
-def wal_entries(wal_dir: Path):
-    """Each entry in a write-ahead log, in the order written: (record number, wall-clock time in nanoseconds, contents).
-
-    The contents are the bytes the writer gave the log, after the entry's own header of wall-clock time,
-    leader epoch and message type. Read as wal_record_ids reads, segment by segment, stopping at the first
-    entry whose magic number is wrong. A generator, so that a long log is never held in memory whole.
-    """
-    for segment_path in sorted(wal_dir.glob("wal_*.log")):
-        data = wal_segment_bytes(segment_path)
-        offset = 0
-        while offset + _WAL_ENTRY_HEADER.size <= len(data):
-            magic, size, record_id, _ = _WAL_ENTRY_HEADER.unpack_from(data, offset)
-            if magic != _WAL_ENTRY_MAGIC:
-                break
-            payload_at = offset + _WAL_ENTRY_HEADER.size
-            if payload_at + size > len(data) or size < _WAL_CONTENTS_HEADER.size:
-                break
-            wall_time_ns, _, _ = _WAL_CONTENTS_HEADER.unpack_from(data, payload_at)
-            yield record_id, wall_time_ns, data[payload_at + _WAL_CONTENTS_HEADER.size:payload_at + size]
-            offset = payload_at + size + 4
-
-
-def wal_entry_size_if_valid(data: bytes, offset: int) -> int:
-    """The size in bytes of the entry at offset, header, payload and checksum together, if it is a whole entry whose
-    checksum is right; otherwise 0. The checksum is the CRC-32 of the header and the payload, as WalWriter computes it."""
-    if offset + _WAL_ENTRY_HEADER.size > len(data):
-        return 0
-    magic, size, _, _ = _WAL_ENTRY_HEADER.unpack_from(data, offset)
-    end = offset + _WAL_ENTRY_HEADER.size + size + 4
-    if magic != _WAL_ENTRY_MAGIC or end > len(data):
-        return 0
-    stored = struct.unpack_from("<I", data, end - 4)[0]
-    return end - offset if zlib.crc32(data[offset:end - 4]) == stored else 0
-
-
-def wal_problems(wal_dir: Path) -> tuple[list[tuple[int, int]], str, int]:
-    """What is wrong with a sequencer's write-ahead log as it stands on disk: (records out of order, damage, records read).
-
-    Read as WalReader reads it. Each segment is read from its start, entry by entry, until an entry that is not whole or
-    whose checksum is wrong. Unwritten space, and the unfinished entry a process that was killed while writing leaves at
-    the end of the log, stop the reading there and are not damage. An entry that is not valid is damage when a valid entry
-    follows it, later in its segment or in a later segment, because the records after it would be lost.
-
-    Records out of order are each place where a record's number is not one more than the number of the record before it,
-    given as (the record before, the record). The first record may have any number, because the start of a log can be
-    deleted once it is no longer needed.
-    """
-    out_of_order: list[tuple[int, int]] = []
-    previous = None
-    records = 0
-    stopped_at = ""  # where the last segment read stopped at bytes that were neither a valid entry nor unwritten space
-    magic_bytes = struct.pack("<I", _WAL_ENTRY_MAGIC)
-    for segment_path in sorted(wal_dir.glob("wal_*.log")):
-        data = wal_segment_bytes(segment_path)
-        offset = 0
-        if stopped_at and wal_entry_size_if_valid(data, 0):
-            return out_of_order, f"{stopped_at} is not a valid entry, and {segment_path.name} holds valid entries after it", records
-        stopped_at = ""
-        while True:
-            size = wal_entry_size_if_valid(data, offset)
-            if size == 0:
-                break
-            record_id = _WAL_ENTRY_HEADER.unpack_from(data, offset)[2]
-            if previous is not None and record_id != previous + 1:
-                out_of_order.append((previous, record_id))
-            previous = record_id
-            records += 1
-            offset += size
-        if offset < len(data) and any(data[offset:offset + _WAL_ENTRY_HEADER.size]):
-            later = data.find(magic_bytes, offset + 1)
-            while later != -1 and not wal_entry_size_if_valid(data, later):
-                later = data.find(magic_bytes, later + 1)
-            if later != -1:
-                return out_of_order, (f"the entry at byte {offset} of {segment_path.name} is not valid, and a valid entry follows "
-                                      f"it at byte {later}"), records
-            stopped_at = f"the entry at byte {offset} of {segment_path.name}"
-    return out_of_order, "", records
 
 
 def publisher_wal_directory(prefix: Path, which: str) -> Path:
@@ -17345,11 +17223,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             die("the venue's message numbering to a member was broken: " + "; ".join(faults[:5]) +
                 (f"; and {len(faults) - 5} more" if len(faults) > 5 else ""))
 
-        # A sequencer that wrote records out of order, or found its write-ahead log damaged, has left
-        # a log that holds records twice, or out of order, whatever the member saw. Every later
-        # scenario then starts from that log, so it is a failure of this one (BUG-0147).
-        check_write_ahead_logs_in_order(prefix)
-
         log_orders_held_without_an_engine()
         check_engines_judged_working(scenario)
         if scenario.assert_sequencer_delay_not_blamed:
@@ -17385,6 +17258,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
     _READ_REPORTS_SLOWLY_US_NOW = 0
     if result_pass:
         try:
+            # Each sequencer's log must hold every record once, numbered one after another, and be undamaged. The leader
+            # numbers each record and writes it in order; the follower writes the records the leader sends it. Two
+            # defects once had a follower write a record twice, or a later one before an earlier one, damaging its log
+            # (BUG-0123, BUG-0147), so every scenario checks both logs. They are read here, once neither sequencer
+            # writes: a log read while its sequencer is still writing can appear to have a gap that is not on disk
+            # (BUG-0306).
+            check_write_ahead_logs_in_order(prefix)
             replayed = run_wal_replay_check(prefix, launched_configs)
             if replayed is not None:
                 run_engines_on_the_wal(prefix, launched_configs, bin_dir, log_dir, replayed)

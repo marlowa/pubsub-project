@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 306 |
-| Open | 47 (22 defects, 25 tasks) |
-| Closed | 259 |
+| Open | 44 (19 defects, 25 tasks) |
+| Closed | 262 |
 | Next id | BUG-0307 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 17 low.
+1 high, 28 medium, 15 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,14 +42,12 @@
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0297](#bug_0297) | medium | defect | A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it |
-| [BUG-0306](#bug_0306) | medium | defect | In one run of the HA suite, the check of the follower sequencer's WAL found a gap of 1,414 records, which may be in the WAL or in how the check reads a WAL still being written |
 | [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
 | [BUG-0259](#bug_0259) | low | defect | Under a steady flood of commands, the warning that a gateway's store of unanswered commands is full is logged once for every command refused |
-| [BUG-0261](#bug_0261) | low | defect | The check that runs the matching engines on a copy of the WAL starts a sequencer that can write new commands into that copy while the engines are run on it |
 | [BUG-0265](#bug_0265) | low | task | The Java test client's blotter does not show the trading-session status its member is told |
 | [BUG-0266](#bug_0266) | low | task | The administration service's desktop does not show the venue's trading phase |
 | [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 15,000 lines, its checks in one function of 6,500 lines |
@@ -58,7 +56,6 @@
 | [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
 | [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
-| [BUG-0303](#bug_0303) | low | defect | When the follower sequencer's report connection reaches the FIX gateway, the gateway sends every unanswered command again to the leading sequencer, and each member is sent a second report for each |
 | [BUG-0305](#bug_0305) | low | task | Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known |
 
 ---
@@ -219,32 +216,6 @@ steps, its entries taken off the list in the same change. The functions are the 
 `CpuAffinityWindow._create_cpu_card`. A script that runs the venue, such as `perf_run.py`, is run before and after
 the change, and must give the same results.
 
-### BUG-0303: When the follower sequencer's report connection reaches the FIX gateway, the gateway sends every unanswered command again to the leading sequencer, and each member is sent a second report for each {#bug_0303}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-03 |
-| Recorded | 2026-12-03 |
-| How | `scripts/callgrind_run.py --clients 2 --burst 1`, run to check the scripts changed for BUG-0014: the gateway counted 3,936 execution reports sent for 2,000 orders |
-| Impact | Members are sent a second execution report, marked as a possible repeat, for every command still unanswered when the follower's connection arrives; nothing is sequenced twice. Seen only when the follower connects while orders are flowing, which a slow gateway makes likely |
-| Description | The gateway keeps a copy of every command until it is answered, and sends the copies again when a new leader announces itself or a connection to an instance is established again, because a command can be lost while the leader changes. Here no leader changed: the follower sequencer's report connection reached the gateway after orders had started, and the gateway sent all 1,936 unanswered commands again to the leader, which already held every one, and answered each with the report its WAL holds |
-
-**What was seen.** On 3 December 2026 at 06:17:36, in the third run of `callgrind_run.py`: the gateway logged "sequencer
-ER inbound connection 9 established", the secondary sequencer having logged "gateway protocol=1 instance=1 connection
-705 established" at 06:17:35.93, and then "finished sending again 1936 unanswered command(s) to the primary sequencer".
-The primary sequencer logged, for each, "command ClOrdID=ord65 from comp_id='CLIENT-2' sent again is answered by the
-report the WAL holds as record 166, forwarded again marked as a possible repeat". The matching engine accepted 2,000
-orders, as it should. Under `callgrind_run.py` the gateway is profiled and runs many times slower, so many commands
-were unanswered when the follower's connection arrived; in `perf_run.py`'s run of the same load the gateway sent
-exactly 2,000 reports.
-
-**What is to be found out.** Whether sending again on the follower's connection is what
-`docs/availability/commands_during_a_change_of_leader.md`, sections 3.1 and 3.2, intends: the commands discarded when a
-connection closes are those waiting on that connection, so the copies to send again on a new connection would be the
-ones for that instance, not the leader's. If it is not intended, the gateway sends again only to the instance whose
-connection was established, or only when a new leader announces itself.
-
 ### BUG-0305: Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known {#bug_0305}
 
 | | |
@@ -269,32 +240,6 @@ connection was established, or only when a new leader announces itself.
   comparison with the previous run are kept.
 
 `sca.py` is kept, and its faults fixed ([BUG-0300](#bug_0300)), until this is settled.
-
-### BUG-0306: In one run of the HA suite, the check of the follower sequencer's WAL found a gap of 1,414 records, which may be in the WAL or in how the check reads a WAL still being written {#bug_0306}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-03 |
-| Recorded | 2026-12-03 |
-| How | The primary-first HA suite on 0342f4a1: scenario 134 failed with "sequencer_secondary's write-ahead log holds 1 record(s) out of order, the first record 372084 directly after record 370669" |
-| Impact | If the gap is in the WAL, the follower sequencer's record of the day lacks 1,414 records, and a follower that took the lead would serve from an incomplete record: that would be high severity. If it is in the check, a scenario fails for a fault that is not in the venue |
-| Description | After each scenario, `ha_test.py` reads both sequencers' WALs and fails if any record's number is not one more than the record before it. Once, it found the follower's WAL jumping from record 370669 to 372084. The check reads the WALs while the venue is still running, and the follower may still have been writing |
-
-**What was seen.** At 07:42:55, the primary's WAL was read as 360,009 records in order; at 07:42:56 the secondary's
-was read with the gap, and with a record numbered beyond any the primary's held when it was read a second earlier. The
-secondary sequencer's own log has no warning of a record written out of order, which it logs when one is, and it
-followed the leader from record 3 to the end of the scenario without starting again. The kept logs are in
-`tmp/ha_test_failures/20261203-074256-scenario-134-resend_holds_up_no_orders`; the WAL itself was cleared by the next
-scenario. Scenario 134, run on its own three times straight after, found both WALs whole and in order each time.
-
-**A likely explanation, not shown.** `wal_problems` reads each segment from its start up to the first unwritten space,
-then reads the next segment. If the follower is writing while it reads, it can read the end of segment N before the
-follower has filled it, and then read segment N+1, which the follower started after filling N; the records written into
-the end of N between the two reads are then missing from what was read, though they are on disk.
-
-**What is to be done.** Make the check read the WALs only once neither sequencer is writing: after the components have
-stopped, or once the follower reports the leader's last record. If the gap is then seen again, it is in the WAL.
 
 ### BUG-0296: A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads {#bug_0296}
 
@@ -337,36 +282,6 @@ warning 1,563 times.
 
 **What is wanted.** The warning said once when commands begin to be refused, and once when a whole interval has passed
 with none refused, with how many were refused, as `KeptReports` does for overwritten reports.
-
-### BUG-0261: The check that runs the matching engines on a copy of the WAL starts a sequencer that can write new commands into that copy while the engines are run on it {#bug_0261}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-11-19 |
-| Recorded | 2026-11-19 |
-| How | Scenario 116 of `ha_test.py`, whose run ended before the load client's sessions' grace period had passed |
-| Impact | The check fails with differences that are not the engines'; one run reported 1,647,706 |
-| Description | After each scenario, the test harness checks the matching engines by running them on a copy of the scenario's WAL. To do that it starts a sequencer on the copy, and that sequencer behaves as a live leader and can add new commands to the copy, such as the cancel of a departed member's orders, while the engines are being run on it. The check then reports differences that come from the test itself, not from the engines |
-
-**What happens.** After a scenario, `ha_test.py` copies the leading sequencer's WAL, starts a sequencer on the copy,
-and runs each matching engine on it in turn from an empty book, then compares their reports with a replay. The
-sequencer it starts acts as a leader would: when the grace period of a session that ended in the WAL passes, it writes
-a command cancelling that session's resting orders. In scenario 116 the four load-client sessions ended a few seconds
-before the scenario finished, so their cancels were written during the check: the first engine run ended at record
-4,288,911 holding 1.8 million orders, and the second ran on to record 9,152,306 through the cancels and held none. The
-two runs saw different WALs, and the check reported 1,647,706 differences. Scenario 116 now waits for the cancels
-before it ends, so that the WAL it leaves is complete.
-
-**What is wanted.** The sequencer the check starts writes nothing into the copy, so that every engine run sees the
-same records.
-
-**Seen again, in scenario 134, on 3 December 2026.** Run on its own three times from fresh WALs, scenario 134 failed
-this check twice. In each failure the first engine run rebuilt the book holding 30,000 orders, the second engine
-run rebuilt it holding none, and `wal_replay_check` found 4,574 differences, all from command 590010: a command that
-the copy's sequencer wrote between the two engine runs, cancelling the 30,000 resting orders of `LOADCLIENT-1`,
-whose session's grace period ran out while the check was running. The third run passed. Scenario 134 had passed in
-the suite the night before.
 
 ### BUG-0264: Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time {#bug_0264}
 
@@ -2175,6 +2090,107 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0306: In one run of the HA suite, the check of the follower sequencer's WAL found a gap of 1,414 records, which may be in the WAL or in how the check reads a WAL still being written {#bug_0306}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | The primary-first HA suite on 0342f4a1: scenario 134 failed with "sequencer_secondary's write-ahead log holds 1 record(s) out of order, the first record 372084 directly after record 370669" |
+| Impact | If the gap is in the WAL, the follower sequencer's record of the day lacks 1,414 records, and a follower that took the lead would serve from an incomplete record: that would be high severity. If it is in the check, a scenario fails for a fault that is not in the venue |
+| Description | After each scenario, `ha_test.py` reads both sequencers' WALs and fails if any record's number is not one more than the record before it. Once, it found the follower's WAL jumping from record 370669 to 372084. The check reads the WALs while the venue is still running, and the follower may still have been writing |
+| Fixed | 2026-12-03 -- `ha_test.py` checks both write-ahead logs after every component has stopped, with the replay check, rather than while the venue is still running. Whether the gap seen was on disk is not known: the next scenario cleared the WAL. If the check finds a gap again, it is in the log itself |
+
+**What was seen.** At 07:42:55, the primary's WAL was read as 360,009 records in order; at 07:42:56 the secondary's
+was read with the gap, and with a record numbered beyond any the primary's held when it was read a second earlier. The
+secondary sequencer's own log has no warning of a record written out of order, which it logs when one is, and it
+followed the leader from record 3 to the end of the scenario without starting again. The kept logs are in
+`tmp/ha_test_failures/20261203-074256-scenario-134-resend_holds_up_no_orders`; the WAL itself was cleared by the next
+scenario. Scenario 134, run on its own three times straight after, found both WALs whole and in order each time.
+
+**A likely explanation, not shown.** `wal_problems` reads each segment from its start up to the first unwritten space,
+then reads the next segment. If the follower is writing while it reads, it can read the end of segment N before the
+follower has filled it, and then read segment N+1, which the follower started after filling N; the records written into
+the end of N between the two reads are then missing from what was read, though they are on disk.
+
+**What is to be done.** Make the check read the WALs only once neither sequencer is writing: after the components have
+stopped, or once the follower reports the leader's last record. If the gap is then seen again, it is in the WAL.
+
+**How it was checked.** Scenario 134, run on its own six times after the change, found both logs whole each time,
+read after shutdown; and both HA suites were run on it.
+
+### BUG-0303: When the follower sequencer's report connection reaches the FIX gateway, the gateway sends every unanswered command again to the leading sequencer, and each member is sent a second report for each {#bug_0303}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | `scripts/callgrind_run.py --clients 2 --burst 1`, run to check the scripts changed for BUG-0014: the gateway counted 3,936 execution reports sent for 2,000 orders |
+| Impact | Members are sent a second execution report, marked as a possible repeat, for every command still unanswered when the follower's connection arrives; nothing is sequenced twice. Seen only when the follower connects while orders are flowing, which a slow gateway makes likely |
+| Description | The gateway keeps a copy of every command until it is answered, and sends the copies again when a new leader announces itself or a connection to an instance is established again, because a command can be lost while the leader changes. Here no leader changed: the follower sequencer's report connection reached the gateway after orders had started, and the gateway sent all 1,936 unanswered commands again to the leader, which already held every one, and answered each with the report its WAL holds |
+| Fixed | 2026-12-03 -- when a connection for answers is made, the gateway waits for the first `OrderAcceptance` on it before sending its unanswered commands again; only the leading sequencer sends one, so a follower's connection sends nothing again. Both gateways, through `UnansweredCommands`, whose tests show a follower's connection sending nothing, the leader's sending every copy once, and a new leader heard on a new connection sending every copy once, not twice |
+
+**What was seen.** On 3 December 2026 at 06:17:36, in the third run of `callgrind_run.py`: the gateway logged "sequencer
+ER inbound connection 9 established", the secondary sequencer having logged "gateway protocol=1 instance=1 connection
+705 established" at 06:17:35.93, and then "finished sending again 1936 unanswered command(s) to the primary sequencer".
+The primary sequencer logged, for each, "command ClOrdID=ord65 from comp_id='CLIENT-2' sent again is answered by the
+report the WAL holds as record 166, forwarded again marked as a possible repeat". The matching engine accepted 2,000
+orders, as it should. Under `callgrind_run.py` the gateway is profiled and runs many times slower, so many commands
+were unanswered when the follower's connection arrived; in `perf_run.py`'s run of the same load the gateway sent
+exactly 2,000 reports.
+
+**What is to be found out.** Whether sending again on the follower's connection is what
+`docs/availability/commands_during_a_change_of_leader.md`, sections 3.1 and 3.2, intends: the commands discarded when a
+connection closes are those waiting on that connection, so the copies to send again on a new connection would be the
+ones for that instance, not the leader's. If it is not intended, the gateway sends again only to the instance whose
+connection was established, or only when a new leader announces itself.
+
+**What was wrong.** The design ([a_gateway_limits_its_unanswered_commands.md](availability/a_gateway_limits_its_unanswered_commands.md),
+decision 4) sends the commands again when the gateway's connection for reports *from the leading sequencer* is made. The
+code sent them again when either sequencer's connection was made, since a gateway cannot tell from a connection which
+sequencer made it. Section 3.4 of the design now says how it tells: by the first `OrderAcceptance` on the connection.
+
+**How it was checked.** With the old behaviour put back into a copy of `UnansweredCommands.cpp`, four of the six tests of
+connections for answers failed; with the fix, all pass, and both HA suites were run on it.
+
+### BUG-0261: The check that runs the matching engines on a copy of the WAL starts a sequencer that can write new commands into that copy while the engines are run on it {#bug_0261}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-11-19 |
+| Recorded | 2026-11-19 |
+| How | Scenario 116 of `ha_test.py`, whose run ended before the load client's sessions' grace period had passed |
+| Impact | The check fails with differences that are not the engines'; one run reported 1,647,706 |
+| Description | After each scenario, the test harness checks the matching engines by running them on a copy of the scenario's WAL. To do that it starts a sequencer on the copy, and that sequencer behaves as a live leader and can add new commands to the copy, such as the cancel of a departed member's orders, while the engines are being run on it. The check then reports differences that come from the test itself, not from the engines |
+| Fixed | 2026-12-03 -- the check reads the copy for sessions that ended with their cancel not yet written, waits for the copy's sequencer to write those cancels before either engine is started, and counts the reports each engine run must send by replaying the copy with them. Both runs then see the same records. Scenario 134, which failed this check twice in three runs, passed it five times in five |
+
+**What happens.** After a scenario, `ha_test.py` copies the leading sequencer's WAL, starts a sequencer on the copy,
+and runs each matching engine on it in turn from an empty book, then compares their reports with a replay. The
+sequencer it starts acts as a leader would: when the grace period of a session that ended in the WAL passes, it writes
+a command cancelling that session's resting orders. In scenario 116 the four load-client sessions ended a few seconds
+before the scenario finished, so their cancels were written during the check: the first engine run ended at record
+4,288,911 holding 1.8 million orders, and the second ran on to record 9,152,306 through the cancels and held none. The
+two runs saw different WALs, and the check reported 1,647,706 differences. Scenario 116 now waits for the cancels
+before it ends, so that the WAL it leaves is complete.
+
+**What is wanted.** The sequencer the check starts writes nothing into the copy, so that every engine run sees the
+same records.
+
+**Seen again, in scenario 134, on 3 December 2026.** Run on its own three times from fresh WALs, scenario 134 failed
+this check twice. In each failure the first engine run rebuilt the book holding 30,000 orders, the second engine
+run rebuilt it holding none, and `wal_replay_check` found 4,574 differences, all from command 590010: a command that
+the copy's sequencer wrote between the two engine runs, cancelling the 30,000 resting orders of `LOADCLIENT-1`,
+whose session's grace period ran out while the check was running. The third run passed. Scenario 134 had passed in
+the suite the night before.
+
+**Why the sequencer still writes into the copy.** A session whose grace period was still running when the venue stopped
+has its cancel due; the sequencer on the copy carries it out, as the venue's would have. Waiting for it, rather than
+preventing it, keeps the check running the engines on what the venue would have written, and needs no setting in the
+sequencer that exists only for the check.
 
 ### BUG-0300: `sca.py` reports that every check has completed while threads may still be writing, leaves clang-tidy running when interrupted, and ignores `--output_style` {#bug_0300}
 

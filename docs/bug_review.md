@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 47 open entries, and each is judged below. The figures:
+There are 44 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,8 +17,8 @@ There are 47 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 2: BUG-0229, BUG-0297 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 13 |
-| Investigation | 16 |
-| Test or tool | 6 |
+| Investigation | 14 |
+| Test or tool | 5 |
 | Defect that breaks no principle | 1: BUG-0259 |
 
 **The decisions that would unblock the most.**
@@ -141,11 +141,10 @@ One entry.
 
 ## 5. The gateways and what a member sees
 
-Eleven entries.
+Ten entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0303](bug_list.md#bug_0303): when the follower sequencer's report connection reaches the FIX gateway, the gateway sends every unanswered command again to the leader | **Investigation** | Seen once, in a `callgrind_run.py` run on 3 December 2026: 1,936 commands sent again and answered with repeats, with no change of leader | Read sections 3.1 and 3.2 of the design on commands during a change of leader against `UnansweredCommands`, and decide which connection's arrival should send which copies again |
 | [BUG-0259](bug_list.md#bug_0259): under a steady flood, the warning that a gateway's store of unanswered commands is full is logged once for every command refused | **Defect** | `UnansweredCommands::keep` logs a Warning when the store becomes full and an Info when it has room again; under a steady flood one answer makes room for one command, so the two alternate once for each command | The warning said once when commands begin to be refused, and once when an interval passes with none refused, with how many were refused, as `KeptReports` does |
 | [BUG-0203](bug_list.md#bug_0203): the FIX gateway sometimes refuses a logon as an impostor when two are under way together | **Investigation** | Not reproduced since it was recorded; the cause is unknown | Reproduce with many simultaneous logons, as at the start of the day, and find the shared state |
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |
@@ -181,24 +180,21 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Ten entries.
+Eight entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0296](bug_list.md#bug_0296): a test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads | **Investigation** | Once in one full `mvn verify` on 29 November 2026; five runs of the test on its own passed | Run it in a loop under load, with the subscriber's connections logged |
 | [BUG-0223](bug_list.md#bug_0223): the fix8 test client sometimes logs on and exits without sending its orders | **Test or tool** | Seen in scenario 22 and scenario 12; the harness notices the exit at once | Keep the client's exit status and standard error when it happens, to find the cause |
-| [BUG-0261](bug_list.md#bug_0261): the check that runs the matching engines on a copy of the WAL starts a sequencer that can write new commands into that copy | **Test or tool**, partly done | `run_engines_on_the_wal` in `ha_test.py` gives the copy's sequencer settings that keep it from writing the end of day, and scenario 116 waits for its sessions' cancels before it ends. Nothing keeps the copy's sequencer from writing the cancels of a session whose grace period passes during the check | The copy's sequencer writes nothing into the copy, so that every engine run sees the same records |
 | [BUG-0173](bug_list.md#bug_0173): no scenario withholds a record during a real catch-up | **Test or tool**, a missing scenario | No scenario does it | As the entry describes |
 | [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |
 | [BUG-0301](bug_list.md#bug_0301): sixteen functions in the other scripts are long enough to be better split | **Test or tool** | Each is on the list of pylint exceptions with the reason "To be split under BUG-0301"; most are a script's `main`, of 100 to 400 lines | Split each into a function for each of its steps, taking its entries off the list |
-| [BUG-0306](bug_list.md#bug_0306): once, the check of the follower sequencer's WAL found a gap of 1,414 records | **Investigation** | Seen once in the suite of 3 December 2026, with the venue still running; not in three runs of the scenario on its own; the follower logged no record out of order | Read the WALs only once neither sequencer writes; if the gap is seen again, it is in the WAL |
 | [BUG-0305](bug_list.md#bug_0305): whether CMake can run clang-tidy on each file as it is built, in place of `sca.py` | **Investigation** | Andrew's experiments show CMake running clang-tidy on each file, in parallel | Compare its findings, time and output with `ct.sh`'s; keep `sca.py` until then |
 | [BUG-0068](bug_list.md#bug_0068): the specification states behaviour that almost nothing tests | **Investigation**, a record of coverage | `scripts/check_book_requirements.py` reports the figures on every build | Kept open as the record of coverage; worked with BUG-0229 |
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
 
 **Recommended order in this area.** BUG-0223 first, because a client that exits without sending its orders
-makes a scenario's verdict harder to trust. BUG-0261 next, for the same reason in the check that runs the
-engines on the WAL. BUG-0267 is a large change with no effect on what is tested, best done
+makes a scenario's verdict harder to trust. BUG-0267 is a large change with no effect on what is tested, best done
 when the suite is not otherwise being changed. BUG-0301 changes only developer tools, and can be done a function at
 a time.
 

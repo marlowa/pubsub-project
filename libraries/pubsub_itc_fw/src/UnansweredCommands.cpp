@@ -27,6 +27,8 @@ UnansweredCommands::UnansweredCommands(size_t capacity_bytes, size_t capacity_co
         destination.name = std::move(name);
         destinations_.push_back(std::move(destination));
     }
+    // Each instance makes one connection for answers at a time, and the instances are the destinations.
+    answer_connections_not_yet_heard_.reserve(destinations_.size());
     PUBSUB_LOG(logger_, FwLogLevel::Info,
                "{}: keeping up to {} unanswered command(s) in {} MiB, to send again after a change of leader; new commands are not read while {} are "
                "unanswered",
@@ -87,6 +89,9 @@ void UnansweredCommands::stop_or_read_again() {
 }
 
 void UnansweredCommands::on_new_leader(int32_t epoch, bool first_leader_seen) {
+    // Every copy is sent again here, so a connection for answers not yet heard on needs nothing sent again when the new
+    // leader says it leads on it.
+    answer_connections_not_yet_heard_.clear();
     if (first_leader_seen && store_.unanswered() == 0) {
         return;
     }
@@ -97,14 +102,31 @@ void UnansweredCommands::on_new_leader(int32_t epoch, bool first_leader_seen) {
                snapshot_.count(), PacedResend::batch_size);
 }
 
-void UnansweredCommands::on_answer_connection_established() {
-    if (store_.unanswered() == 0) {
+void UnansweredCommands::on_answer_connection_established(const ConnectionID& connection) {
+    answer_connections_not_yet_heard_.push_back(connection);
+}
+
+bool UnansweredCommands::forget_answer_connection(const ConnectionID& connection) {
+    const auto found = std::find(answer_connections_not_yet_heard_.begin(), answer_connections_not_yet_heard_.end(), connection);
+    if (found == answer_connections_not_yet_heard_.end()) {
+        return false;
+    }
+    answer_connections_not_yet_heard_.erase(found);
+    return true;
+}
+
+void UnansweredCommands::on_answer_connection_lost(const ConnectionID& connection) {
+    static_cast<void>(forget_answer_connection(connection));
+}
+
+void UnansweredCommands::on_leader_heard(const ConnectionID& connection) {
+    if (!forget_answer_connection(connection) || store_.unanswered() == 0) {
         return;
     }
     start_resends(std::vector<bool>(destinations_.size(), true));
     PUBSUB_LOG(logger_, FwLogLevel::Info,
-               "{}: a connection for answers is made -- sending again {} command(s) still unanswered, each marked as sent again, {} at a time, so that "
-               "any whose answer was dropped while it was down is answered from the WAL",
+               "{}: the leader's connection for answers is made -- sending again {} command(s) still unanswered, each marked as sent again, {} at a time, "
+               "so that any whose answer was dropped while it was down is answered from the WAL",
                owner_name_, snapshot_.count(), PacedResend::batch_size);
 }
 

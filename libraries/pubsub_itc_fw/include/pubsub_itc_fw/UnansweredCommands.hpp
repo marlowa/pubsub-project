@@ -142,16 +142,40 @@ class UnansweredCommands {
     void on_new_leader(int32_t epoch, bool first_leader_seen);
 
     /**
-     * @brief A connection on which an instance sends this client its answers has been made: every copy still held is
-     *        sent again to every destination connected, when there are any
-     *        (docs/availability/a_gateway_limits_its_unanswered_commands.md, section 3.4, decision 4).
+     * @brief A connection on which an instance sends this client its answers has been made. Whether that instance leads
+     *        is not yet known: the copies still held are sent again when it says it leads on that connection
+     *        (on_leader_heard), and not if it never does.
      *
-     * While such a connection is down, the leader holds this client's answers in a room of limited size, and drops the
-     * oldest when it is full; the commands they answered would stay here, counted against the limit, until their
-     * sessions end. Sent again, each is found in the leader's WAL and answered from there, or, with no answer yet,
-     * answered by the ordinary path; none is sequenced twice.
+     * While the leader's connection for answers is down, the leader holds this client's answers in a room of limited
+     * size, and drops the oldest when it is full; the commands they answered would stay here, counted against the
+     * limit, until their sessions end. Sent again, each is found in the leader's WAL and answered from there, or, with
+     * no answer yet, answered by the ordinary path; none is sequenced twice
+     * (docs/availability/a_gateway_limits_its_unanswered_commands.md, section 3.4, decision 4). A follower sends no
+     * answers, so the connection of an instance that follows sends nothing again (docs/bug_list.md, BUG-0303).
+     *
+     * @param[in] connection The connection made.
      */
-    void on_answer_connection_established();
+    void on_answer_connection_established(const ConnectionID& connection);
+
+    /**
+     * @brief A connection on which an instance sends this client its answers has been lost.
+     *
+     * @param[in] connection The connection lost.
+     */
+    void on_answer_connection_lost(const ConnectionID& connection);
+
+    /**
+     * @brief The instance on @p connection has said that it leads, as only the leader does, by sending this client the
+     *        state of the venue's acceptance of orders. When this is the first it has said on a connection for answers
+     *        made since on_answer_connection_established, every copy still held is sent again to every destination
+     *        connected.
+     *
+     * Called after on_new_leader for the same message, when it announces a new leader: that has already sent every copy
+     * again, so nothing is sent twice.
+     *
+     * @param[in] connection The connection the instance said it on.
+     */
+    void on_leader_heard(const ConnectionID& connection);
 
     /**
      * @brief The connection to destination @p destination is established, as @p connection.
@@ -209,12 +233,17 @@ class UnansweredCommands {
     // Takes a fresh copy of the commands still held and starts sending it, from the beginning, on every destination
     // @p wanted names, and on any whose sending of an earlier copy has not finished.
     void start_resends(const std::vector<bool>& wanted);
+    // Removes @p connection from the connections for answers not yet heard on, and returns whether it was there.
+    bool forget_answer_connection(const ConnectionID& connection);
     // Sends the next batch on @p destination, and asks to be told when it is written, if more remain.
     void continue_resend(Destination& destination);
     // Tells the client to stop reading new commands when the number unanswered has reached the limit, and to read them
     // again when it has fallen to half the limit.
     void stop_or_read_again();
 
+    // The connections for answers made and not yet heard, on which the instance has not yet said that it leads. At most
+    // one for each instance of the service, so a few at most; reserved when this is made.
+    std::vector<ConnectionID> answer_connections_not_yet_heard_;
     UnansweredCommandStore store_;
     UnansweredSnapshot snapshot_;
     std::vector<Destination> destinations_;
