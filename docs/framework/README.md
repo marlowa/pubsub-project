@@ -4,6 +4,7 @@
 the primitive rather than the venue: a component here is a building block, not a process you can start.
 
 - [reactor.md](reactor.md) — The event loop: level-triggered epoll, non-blocking sockets, the callback contract
+- [timers_created_once.md](timers_created_once.md) — proposed, for review: a thread creates its timers while it initialises and only starts and stops them during the day, with no lock, allocation or new descriptor; session deadlines on one recurring timer per thread (BUG-0128)
 - [threading.md](threading.md) — ApplicationThread, the ITC message system, and the idle-blocking wake strategy
 - [application_thread_itc.md](application_thread_itc.md) — EventMessage, who owns each payload, and sending a message from one thread to another
 - [single_writer_histogram.md](single_writer_histogram.md) — A histogram the recording thread updates without a lock, read by the scrape without stopping it. **Agreed for BUG-0125, not built**

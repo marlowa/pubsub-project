@@ -743,6 +743,8 @@ before any code:
 With timer numbers handed out only during initialisation, and the tables changed only by the reactor
 thread afterwards, `timer_registry_mutex_` has nothing to protect during the day and is removed.
 
+The design, for review before any code, is [timers_created_once.md](framework/timers_created_once.md).
+
 **Principle.** F2 in `docs/design_principles.md`: this lock is not accepted as an exception.
 
 ### BUG-0121: A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader {#bug_0121}
