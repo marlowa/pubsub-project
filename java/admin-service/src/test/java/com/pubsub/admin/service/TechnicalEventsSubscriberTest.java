@@ -3,6 +3,7 @@
 
 package com.pubsub.admin.service;
 
+import com.pubsub.admin.model.VenuePhase;
 import com.pubsub.admin.protocol.Authentication;
 import com.pubsub.admin.protocol.LeaderFollower;
 import com.pubsub.admin.protocol.Topics;
@@ -224,5 +225,22 @@ class TechnicalEventsSubscriberTest {
         subscriber = new TechnicalEventsSubscriber(List.of(), DAY, "admin_service", Duration.ofMillis(50), (day, seqNo) -> { });
         subscriber.start();
         assertEquals(0L, subscriber.lastAppliedSeqNo());
+    }
+
+    /** Every technical event's day and phase is recorded for the desktop, not only the end of the day (BUG-0266). */
+    @Test
+    void everyPhaseIsRecordedForTheDesktop() throws Exception {
+        FakePublisher leader = publisher(true, List.of(technicalEvent(1, LeaderFollower.TradingPhase.StartOfDay, DAY),
+                technicalEvent(2, LeaderFollower.TradingPhase.PreOpen, DAY), technicalEvent(3, LeaderFollower.TradingPhase.Open, DAY)));
+        VenuePhase venuePhase = new VenuePhase();
+        assertEquals("Trading phase not yet known", venuePhase.describe());
+        subscriber = new TechnicalEventsSubscriber(List.of(leader.endpoint()), DAY, "admin_service", Duration.ofMillis(50), (day, seqNo) -> { },
+                venuePhase);
+        subscriber.start();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!venuePhase.describe().endsWith(": Open") && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        assertEquals("Trading day " + DAY + ": Open", venuePhase.describe());
     }
 }

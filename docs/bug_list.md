@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 306 |
-| Open | 42 (18 defects, 24 tasks) |
-| Closed | 264 |
+| Open | 41 (18 defects, 23 tasks) |
+| Closed | 265 |
 | Next id | BUG-0307 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 13 low.
+1 high, 28 medium, 12 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -47,7 +47,6 @@
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
 | [BUG-0265](#bug_0265) | low | task | The Java test client's blotter does not show the trading-session status its member is told |
-| [BUG-0266](#bug_0266) | low | task | The administration service's desktop does not show the venue's trading phase |
 | [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 15,000 lines, its checks in one function of 6,500 lines |
 | [BUG-0273](#bug_0273) | low | defect | A matching engine holding reports for want of a connection, or until it knows whether it serves, allocates from the heap for each |
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
@@ -308,23 +307,6 @@ the end of day are reported as closed, as real venues report their own preparati
 (`applications/fix_common/TradingSession.hpp`; `docs/venue/trading_day_plan.md`, section 4.2). The blotter in
 `java/fix-test-client` ignores 35=h. It should ask for the status when it logs on, act on every 35=h, or the binary
 equivalent, and show the state prominently.
-
-### BUG-0266: The administration service's desktop does not show the venue's trading phase {#bug_0266}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task |
-| Found | 2026-11-19 |
-| Recorded | 2026-11-19 |
-| How | Andrew's suggestion, while the end of day ([BUG-0137](#bug_0137)) was being built |
-| Impact | An operator cannot see from the desktop whether the venue is in its start of day, pre-open, open, closed or end of day |
-| Description | The operator's desktop in the administration service does not show which trading phase the venue is in, such as the start of day, pre-open, open, closed or end of day, although the service already receives every change of phase |
-
-**What is wanted.** The operator's desktop shows the venue's full trading phase, the start of day and the end of day
-included, which members are not told (BUG-0265). Item 3 of BUG-0137 gives the administration service a subscription to
-the `technical_events` topic, which carries every phase; once it has that, the desktop shows the latest phase and the
-trading day. Best done straight after item 3.
 
 ### BUG-0267: `ha_test.py` is one script of 15,000 lines, its checks in one function of 6,500 lines {#bug_0267}
 
@@ -2039,6 +2021,24 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0266: The administration service's desktop does not show the venue's trading phase {#bug_0266}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-11-19 |
+| Recorded | 2026-11-19 |
+| How | Andrew's suggestion, while the end of day ([BUG-0137](#bug_0137)) was being built |
+| Impact | An operator cannot see from the desktop whether the venue is in its start of day, pre-open, open, closed or end of day |
+| Description | The operator's desktop in the administration service does not show which trading phase the venue is in, such as the start of day, pre-open, open, closed or end of day, although the service already receives every change of phase |
+| Fixed | 2026-12-03 -- the subscriber to the `technical_events` topic records every technical event's trading day, phase and whether trading is halted in a `VenuePhase`, which every page of the desktop shows in its top bar, for example "Trading day 20261203: Open", or that the phase is not yet known. `everyPhaseIsRecordedForTheDesktop` feeds the subscriber the start of day, pre-open and open, and requires the last; with the recording taken out it fails |
+
+**What is wanted.** The operator's desktop shows the venue's full trading phase, the start of day and the end of day
+included, which members are not told (BUG-0265). Item 3 of BUG-0137 gives the administration service a subscription to
+the `technical_events` topic, which carries every phase; once it has that, the desktop shows the latest phase and the
+trading day. Best done straight after item 3.
 
 ### BUG-0058: A member halted by a sequence gap is invisible to monitoring {#bug_0058}
 

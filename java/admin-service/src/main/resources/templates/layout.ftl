@@ -26,6 +26,7 @@
             <#if isAdmin!false><li><a href="/admin/users">Users</a></li></#if>
         </ul>
         <ul>
+            <li><small>${venuePhase!""}</small></li>
             <#if currentUser??>
             <li><small>${currentUser}</small></li>
             <li>

@@ -8,6 +8,7 @@ import freemarker.template.Template;
 import io.javalin.http.Context;
 import io.javalin.rendering.FileRenderer;
 
+import com.pubsub.admin.model.VenuePhase;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.nio.file.Files;
@@ -22,8 +23,15 @@ public class FreemarkerRenderer implements FileRenderer {
     private final String brandName;
     private final String brandLogoUrl;
     private final String brandCss;
+    private final VenuePhase venuePhase;
 
     public FreemarkerRenderer(String brandName, String brandLogoUrl, String brandCssFile) {
+        this(brandName, brandLogoUrl, brandCssFile, new VenuePhase());
+    }
+
+    /** As the constructor without @p venuePhase, and shows on every page the trading phase @p venuePhase holds. */
+    public FreemarkerRenderer(String brandName, String brandLogoUrl, String brandCssFile, VenuePhase venuePhase) {
+        this.venuePhase = venuePhase;
         cfg = new Configuration(Configuration.VERSION_2_3_33);
         cfg.setClassForTemplateLoading(FreemarkerRenderer.class, "/");
         cfg.setDefaultEncoding("UTF-8");
@@ -63,6 +71,7 @@ public class FreemarkerRenderer implements FileRenderer {
             merged.put("brandName", brandName);
             merged.put("brandLogoUrl", brandLogoUrl);
             merged.put("brandCss", brandCss);
+            merged.put("venuePhase", venuePhase.describe());
 
             StringWriter writer = new StringWriter();
             template.process(merged, writer);

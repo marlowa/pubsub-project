@@ -3,6 +3,7 @@
 
 package com.pubsub.admin.service;
 
+import com.pubsub.admin.model.VenuePhase;
 import com.pubsub.admin.protocol.Authentication;
 import com.pubsub.admin.protocol.LeaderFollower;
 import com.pubsub.admin.protocol.Topics;
@@ -56,6 +57,7 @@ public final class TechnicalEventsSubscriber {
     private final String subscriberId;
     private final Duration retryInterval;
     private final EndOfDayListener listener;
+    private final VenuePhase venuePhase;
 
     private final Object applying = new Object();
     private final List<Thread> threads = new ArrayList<>();
@@ -66,11 +68,21 @@ public final class TechnicalEventsSubscriber {
 
     public TechnicalEventsSubscriber(List<Endpoint> publishers, int tradingDay, String subscriberId, Duration retryInterval,
                                      EndOfDayListener listener) {
+        this(publishers, tradingDay, subscriberId, retryInterval, listener, new VenuePhase());
+    }
+
+    /**
+     * As the constructor without @p venuePhase, and also records every technical event's trading day and phase in
+     * @p venuePhase, for the operator's desktop to show.
+     */
+    public TechnicalEventsSubscriber(List<Endpoint> publishers, int tradingDay, String subscriberId, Duration retryInterval,
+                                     EndOfDayListener listener, VenuePhase venuePhase) {
         this.publishers = List.copyOf(publishers);
         this.tradingDay = tradingDay;
         this.subscriberId = subscriberId;
         this.retryInterval = retryInterval;
         this.listener = listener;
+        this.venuePhase = venuePhase;
     }
 
     /** Starts following the publishers, one thread for each. With no publishers it does nothing. */
@@ -209,6 +221,9 @@ public final class TechnicalEventsSubscriber {
                     continue;
                 }
                 LeaderFollower.TechnicalEvent event = LeaderFollower.TechnicalEvent.decode(ByteBuffer.wrap(record.payload));
+                if (event != null && event.phase != null) {
+                    venuePhase.update(event.trading_day, event.phase.toString(), event.halted);
+                }
                 if (event != null && LeaderFollower.TradingPhase.EndOfDayEnd.equals(event.phase) && event.trading_day == tradingDay) {
                     ended = true;
                     endSeqNo = record.seq_no;

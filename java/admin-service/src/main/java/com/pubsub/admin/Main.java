@@ -16,6 +16,7 @@ import com.pubsub.admin.service.FirstAdministratorSetup;
 import com.pubsub.admin.service.LastStateFile;
 import com.pubsub.admin.service.SequencerOperatorClient;
 import com.pubsub.admin.service.SetupSecret;
+import com.pubsub.admin.model.VenuePhase;
 import com.pubsub.admin.service.TechnicalEventsSubscriber;
 import com.pubsub.admin.web.AuthFilter;
 import com.pubsub.admin.web.ChangePasswordHandler;
@@ -130,9 +131,11 @@ public class Main {
         ChangePasswordHandler changePasswordHandler = new ChangePasswordHandler(adminUserStore);
         UserManagementHandler userMgmtHandler = new UserManagementHandler(adminUserStore);
 
+        // The latest trading phase, set by the subscriber to the technical_events topic and shown on every page.
+        VenuePhase venuePhase = new VenuePhase();
         Javalin app = Javalin.create(cfg -> {
             cfg.fileRenderer(new FreemarkerRenderer(
-                    config.brandName(), config.brandLogoUrl(), config.brandCssFile()));
+                    config.brandName(), config.brandLogoUrl(), config.brandCssFile(), venuePhase));
             cfg.staticFiles.add(conf -> {
                 conf.hostedPath = "/static";
                 conf.directory  = "/static";
@@ -222,7 +225,7 @@ public class Main {
                 }
                 app.stop();
                 System.exit(STOPPED_FOR_THE_END_OF_DAY_STATUS);
-            }).start();
+            }, venuePhase).start();
         }
     }
 

@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 42 open entries, and each is judged below. The figures:
+There are 41 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -16,7 +16,7 @@ There are 42 open entries, and each is judged below. The figures:
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 2: BUG-0229, BUG-0297 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
-| New requirement | 12 |
+| New requirement | 11 |
 | Investigation | 14 |
 | Test or tool | 5 |
 | Defect that breaks no principle | 0 |
@@ -197,12 +197,11 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Five entries.
+Four entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0069](bug_list.md#bug_0069): the arbiters, the witness and the authentication services report no metrics of their own | **Partly done** | The sequencer registers its metrics, among them `sequencer_running_alone` and the measures of a slow disk. The arbiter, the witness and the authentication service register none of their own | Metrics for the arbiters (which is active, leases granted and refused, statements held) and the witness |
-| [BUG-0266](bug_list.md#bug_0266): the administration service's desktop does not show the venue's trading phase | **New requirement** | The administration service subscribes to the `technical_events` topic (`TechnicalEventsSubscriber`), which carries every phase, but uses it only for the end of day, and no page shows the phase | The desktop shows the latest phase and the trading day |
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
 | [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
 | [BUG-0047](bug_list.md#bug_0047): disaster recovery is not modelled | **New requirement**, deliberately deferred | Not designed | Nothing until Andrew says |
