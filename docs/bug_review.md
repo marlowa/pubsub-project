@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 47 open entries, and each is judged below. The figures:
+There are 48 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 47 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 2: BUG-0229, BUG-0297 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 13 |
-| Investigation | 13 |
+| Investigation | 14 |
 | Test or tool | 9 |
 | Defect that breaks no principle | 1: BUG-0259 |
 
@@ -141,10 +141,11 @@ One entry.
 
 ## 5. The gateways and what a member sees
 
-Ten entries.
+Eleven entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
+| [BUG-0303](bug_list.md#bug_0303): when the follower sequencer's report connection reaches the FIX gateway, the gateway sends every unanswered command again to the leader | **Investigation** | Seen once, in a `callgrind_run.py` run on 3 December 2026: 1,936 commands sent again and answered with repeats, with no change of leader | Read sections 3.1 and 3.2 of the design on commands during a change of leader against `UnansweredCommands`, and decide which connection's arrival should send which copies again |
 | [BUG-0259](bug_list.md#bug_0259): under a steady flood, the warning that a gateway's store of unanswered commands is full is logged once for every command refused | **Defect** | `UnansweredCommands::keep` logs a Warning when the store becomes full and an Info when it has room again; under a steady flood one answer makes room for one command, so the two alternate once for each command | The warning said once when commands begin to be refused, and once when an interval passes with none refused, with how many were refused, as `KeptReports` does |
 | [BUG-0203](bug_list.md#bug_0203): the FIX gateway sometimes refuses a logon as an impostor when two are under way together | **Investigation** | Not reproduced since it was recorded; the cause is unknown | Reproduce with many simultaneous logons, as at the start of the day, and find the shared state |
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |

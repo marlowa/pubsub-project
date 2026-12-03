@@ -146,7 +146,7 @@ reason = "A 44-line function doing one job in order; split, its parts would have
 file = "scripts/callgrind_run.py"
 name = "main"
 check = "too-many-branches"
-count = 23
+count = 22
 reason = "To be split under BUG-0301: the 228-line function main into a function for each of its steps."
 
 [[exception]]
@@ -160,7 +160,7 @@ reason = "To be split under BUG-0301: the 228-line function main into a function
 file = "scripts/callgrind_run.py"
 name = "main"
 check = "too-many-statements"
-count = 122
+count = 119
 reason = "To be split under BUG-0301: the 228-line function main into a function for each of its steps."
 
 [[exception]]

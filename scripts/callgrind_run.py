@@ -220,7 +220,9 @@ def generate_reports(app_names: list[str], callgrind_dir: Path) -> None:
 
     with open(report_path, "w", encoding="utf-8") as report_fh:
         for name in app_names:
-            data_files = sorted(callgrind_dir.glob(f"{name}.callgrind.out.*"))
+            # With --separate-threads=yes, callgrind writes each thread's profile to a file of its own, ending -01, -02 and
+            # so on, and leaves the file named for the process empty; callgrind_annotate cannot read an empty file.
+            data_files = sorted(path for path in callgrind_dir.glob(f"{name}.callgrind.out.*") if path.stat().st_size > 0)
             if not data_files:
                 log(f"  WARNING: no callgrind data found for {name} — skipping")
                 continue
@@ -248,6 +250,22 @@ def generate_reports(app_names: list[str], callgrind_dir: Path) -> None:
                 report_fh.write(result.stdout + "\n")
 
     log(f"Combined text report : {report_path}")
+
+
+def wait_for_the_profiled_engine_to_lead(app_procs: list[tuple[str, subprocess.Popen]], listener) -> None:
+    """Waits up to READY_TIMEOUT seconds for matching_engine_primary, the profiled engine, to lead; stops the run if it
+    does not, or if a component in @p app_procs has already stopped.
+
+    Every component started so far must still be running: one that stopped at launch, such as a sequencer that could not
+    read its certificates, would otherwise be found only when the wait runs out.
+    """
+    for started, process in app_procs:
+        if process.poll() is not None:
+            die(f"{started} (PID {process.pid}) died during startup (exit code {process.returncode})")
+    log(f"Waiting until matching_engine_primary leads before starting matching_engine_secondary (up to {READY_TIMEOUT:.0f}s) ...")
+    if venue_events.wait_for_leader(listener, ("matching_engine_primary",), READY_TIMEOUT) is None:
+        die(f"matching_engine_primary, the profiled matching engine, did not lead within {READY_TIMEOUT:.0f}s")
+    log("  matching_engine_primary leads")
 
 
 def main() -> None:
@@ -344,8 +362,10 @@ def main() -> None:
         ("arbiter_primary",        "arbiter",                etc_dir / "arbiter"                / "arbiter_primary.toml",        None),
         ("arbiter_secondary",      "arbiter",                etc_dir / "arbiter"                / "arbiter_secondary.toml",      None),
         ("matching_engine_primary", "matching_engine",        etc_dir / "matching_engine"        / "matching_engine_primary.toml", None),
-        ("sequencer_primary",      "sequencer",              etc_dir / "sequencer"              / "sequencer_primary.toml",      None),
-        ("sequencer_secondary",    "sequencer",              etc_dir / "sequencer"              / "sequencer_secondary.toml",    None),
+        # Started in etc/sequencer, as perf_run.py starts them: a sequencer finds its operator listener's certificates
+        # relative to the directory it is started in, and stops at once if they are not there.
+        ("sequencer_primary",      "sequencer",              etc_dir / "sequencer"              / "sequencer_primary.toml",      etc_dir / "sequencer"),
+        ("sequencer_secondary",    "sequencer",              etc_dir / "sequencer"              / "sequencer_secondary.toml",    etc_dir / "sequencer"),
         # After the sequencers, and started only once the profiled engine leads: see the loop below.
         ("matching_engine_secondary", "matching_engine",      etc_dir / "matching_engine"        / "matching_engine_secondary.toml",None),
         ("fix_order_gateway_a", "fix_order_gateway",
@@ -422,10 +442,7 @@ def main() -> None:
             # election, so the other is not started until the profiled one leads. An engine leads only once it has
             # caught up from a sequencer, so the sequencers are started before this wait, not after it.
             if name == "sequencer_secondary":
-                log(f"Waiting until matching_engine_primary leads before starting matching_engine_secondary (up to {READY_TIMEOUT:.0f}s) ...")
-                if venue_events.wait_for_leader(listener, ("matching_engine_primary",), READY_TIMEOUT) is None:
-                    die(f"matching_engine_primary, the profiled matching engine, did not lead within {READY_TIMEOUT:.0f}s")
-                log("  matching_engine_primary leads")
+                wait_for_the_profiled_engine_to_lead(app_procs, listener)
 
         # A component that died at launch (a bad configuration, a port in use, a missing library) stops the run at once; one
         # still starting is waited for, by its test events, which takes callgrind's slowdown into account.

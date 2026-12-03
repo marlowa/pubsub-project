@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 302 |
-| Open | 47 (22 defects, 25 tasks) |
-| Closed | 255 |
-| Next id | BUG-0303 |
+| Bugs recorded | 304 |
+| Open | 48 (23 defects, 25 tasks) |
+| Closed | 256 |
+| Next id | BUG-0305 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 18 low.
+1 high, 28 medium, 19 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -60,6 +60,7 @@
 | [BUG-0299](#bug_0299) | low | task | The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed |
 | [BUG-0300](#bug_0300) | low | defect | `sca.py` reports that every check has completed while threads may still be writing, leaves clang-tidy running when interrupted, and ignores `--output_style` |
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
+| [BUG-0303](#bug_0303) | low | defect | When the follower sequencer's report connection reaches the FIX gateway, the gateway sends every unanswered command again to the leading sequencer, and each member is sent a second report for each |
 
 ---
 
@@ -236,6 +237,32 @@ steps, its entries taken off the list in the same change. The functions are the 
 `parse_arguments`; `sca_summary.py`'s `ScaSummary.report`; and `cpu_affinity_report.py`'s
 `CpuAffinityWindow._create_cpu_card`. A script that runs the venue, such as `perf_run.py`, is run before and after
 the change, and must give the same results.
+
+### BUG-0303: When the follower sequencer's report connection reaches the FIX gateway, the gateway sends every unanswered command again to the leading sequencer, and each member is sent a second report for each {#bug_0303}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | `scripts/callgrind_run.py --clients 2 --burst 1`, run to check the scripts changed for BUG-0014: the gateway counted 3,936 execution reports sent for 2,000 orders |
+| Impact | Members are sent a second execution report, marked as a possible repeat, for every command still unanswered when the follower's connection arrives; nothing is sequenced twice. Seen only when the follower connects while orders are flowing, which a slow gateway makes likely |
+| Description | The gateway keeps a copy of every command until it is answered, and sends the copies again when a new leader announces itself or a connection to an instance is established again, because a command can be lost while the leader changes. Here no leader changed: the follower sequencer's report connection reached the gateway after orders had started, and the gateway sent all 1,936 unanswered commands again to the leader, which already held every one, and answered each with the report its WAL holds |
+
+**What was seen.** On 3 December 2026 at 06:17:36, in the third run of `callgrind_run.py`: the gateway logged "sequencer
+ER inbound connection 9 established", the secondary sequencer having logged "gateway protocol=1 instance=1 connection
+705 established" at 06:17:35.93, and then "finished sending again 1936 unanswered command(s) to the primary sequencer".
+The primary sequencer logged, for each, "command ClOrdID=ord65 from comp_id='CLIENT-2' sent again is answered by the
+report the WAL holds as record 166, forwarded again marked as a possible repeat". The matching engine accepted 2,000
+orders, as it should. Under `callgrind_run.py` the gateway is profiled and runs many times slower, so many commands
+were unanswered when the follower's connection arrived; in `perf_run.py`'s run of the same load the gateway sent
+exactly 2,000 reports.
+
+**What is to be found out.** Whether sending again on the follower's connection is what
+`docs/availability/commands_during_a_change_of_leader.md`, sections 3.1 and 3.2, intends: the commands discarded when a
+connection closes are those waiting on that connection, so the copies to send again on a new connection would be the
+ones for that instance, not the leader's. If it is not intended, the gateway sends again only to the instance whose
+connection was established, or only when a new leader announces itself.
 
 ### BUG-0299: The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed {#bug_0299}
 
@@ -2163,11 +2190,23 @@ reading thread sending an answer at a pace the order path's sends are not held u
 belong to [BUG-0301](#bug_0301). The rest are size messages, such as a function with more arguments than pylint's
 limit, whose code would be no better for being changed to meet it; each says why.
 
-**What else was found.** Pylint's check for duplicated code found the scripts holding copies of each other's code, three
+**What else was found.** Pylint's check for duplicated code found the scripts holding copies of each other's code, some
 of which had drifted into defects ([BUG-0302](#bug_0302)); every copy now comes from one place. The three TODO notes in
 `sca.py` are recorded as [BUG-0300](#bug_0300).
 
-### BUG-0302: Code that `callgrind_run.py`, `perf_run.py` and `ha_test.py` each held a copy of had drifted apart, into three defects in the copies {#bug_0302}
+### BUG-0304: `callgrind_run.py` stopped at the first empty profile while writing its report {#bug_0304}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | Running `callgrind_run.py --clients 2 --burst 1` to check the scripts changed for BUG-0014 |
+| Impact | A run whose orders all went through ended with status 1 and no report, so a profiling run gave nothing to read |
+| Description | Callgrind is run with a profile for each thread, which it writes to files ending -01, -02 and so on, leaving the file named for the process empty. The script passed every file to callgrind_annotate, which fails on an empty file, and stopped there |
+| Fixed | 2026-12-03 -- `generate_reports` leaves out empty files. Run again, the report was written from all 13 thread profiles and the script ended with status 0 |
+
+### BUG-0302: Code that `callgrind_run.py`, `perf_run.py` and `ha_test.py` each held a copy of had drifted apart, into four defects in the copies {#bug_0302}
 
 | | |
 |---|---|
@@ -2175,11 +2214,11 @@ of which had drifted into defects ([BUG-0302](#bug_0302)); every copy now comes 
 | Found | 2026-12-03 |
 | Recorded | 2026-12-03 |
 | How | Pylint's check for duplicated code, turned on for BUG-0014; comparing each pair of copies before keeping one |
-| Impact | `perf_run.py --capture` left the deployed FIX gateway's configuration with its TLS listener, its metrics and cancel on disconnect switched off; `callgrind_run.py` erased per-member settings from the credentials file, and with more than one client sent every client's orders as one member |
+| Impact | `perf_run.py --capture` left the deployed FIX gateway's configuration with its TLS listener, its metrics and cancel on disconnect switched off; `callgrind_run.py` could not run at all, since both its sequencers stopped at launch, and it erased per-member settings from the credentials file, and with more than one client sent every client's orders as one member |
 | Description | `callgrind_run.py` began as a copy of `perf_run.py`, and `ha_test.py` held copies of some of the same helpers. Each copy was corrected separately over time, so each had faults the others did not |
 | Fixed | 2026-12-03 -- each helper is kept once, and the other scripts use it: the SCRAM credential writer in `scripts/scram_credentials.py`, the reading of a gateway's port in `scripts/gateway_ports.py`, and the running of the load and the reading of its results in `perf_run.py`, which `callgrind_run.py` imports. Pylint's check for duplicated code, which the build now runs, fails if a copy is made again |
 
-**The three defects.**
+**The four defects.**
 
 - `perf_run.py`'s switch for the FIX capture set every `enabled` setting in the gateway's configuration file, not only
   the one in `[fix_capture]`: the file also has `enabled` in `[cancel_on_disconnect]`, `[metrics]` and `[fix_tls]`. A run
@@ -2190,6 +2229,12 @@ of which had drifted into defects ([BUG-0302](#bug_0302)); every copy now comes 
 - `callgrind_run.py` started every FIX test client as the comp id `CLIENT`, so with `--clients` above one the venue
   saw one member, and the matching engine refused every client's orders but the first as repeated ClOrdIDs.
   `perf_run.py` gives each client its own comp id; `callgrind_run.py` now uses the same code.
+- `callgrind_run.py` started the two sequencers in the log directory, where `perf_run.py` starts them in
+  `etc/sequencer`. A sequencer finds its operator listener's certificates relative to the directory it is started in,
+  so under `callgrind_run.py` both stopped within a second of starting ("failed to load certificate
+  'operator_listener_primary.crt'"), and the script then waited its full ten minutes for an engine to lead before
+  failing. It now starts them in `etc/sequencer`, and checks that every component started is still running before it
+  waits.
 
 
 ### BUG-0298: When the sequencer does not report a new FIX session's numbering in time, the gateway opens the session without counting the Logon, and takes the member's first message for a gap {#bug_0298}
