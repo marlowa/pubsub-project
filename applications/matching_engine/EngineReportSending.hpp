@@ -81,6 +81,12 @@ class EngineReportSending {
     /// The most reports held at once.
     static constexpr size_t max_held_reports = 50'000;
 
+    /// The size of the store of held reports, allocated when this is made and never grown: room for every report the engine
+    /// kept while it followed, which are all handed to hold() when it takes the lead (FollowerReportComparison's
+    /// max_kept_reports and max_kept_report_bytes), and for max_held_reports of its own (docs/bug_list.md, BUG-0273).
+    static constexpr size_t held_report_capacity = 100'000;
+    static constexpr size_t held_byte_capacity = 64 * 1024 * 1024;
+
     /**
      * @param[in] secondary_expected Whether there is a secondary sequencer to send to, which is whether high
      *                               availability is on. A held report is dropped once sent on every connection
@@ -136,7 +142,7 @@ class EngineReportSending {
     void discard(const char* reason);
 
     /// Holds @p report, kept while the engine followed and now owed to its member because the engine takes the lead.
-    void hold(HeldEngineReport report);
+    void hold(const HeldEngineReport& report);
 
     /// Sends every held report on the connections that are up, if there are any, saying nothing.
     void send_held_on_the_connections_up(int32_t epoch);
@@ -175,7 +181,7 @@ class EngineReportSending {
     void send_held(bool to_primary, bool to_secondary, int32_t epoch);
     // Gives a report about to be sent its position in the reports this engine sends under @p epoch.
     void number(pubsub_itc_fw_app::WalRecord& envelope, int32_t epoch);
-    // A held report as it was produced.
+    // A report as produced, as a HeldEngineReport pointing at its bytes, for store() to copy.
     static HeldEngineReport held_report_of(const Report& report);
 
     const bool secondary_expected_;
@@ -185,7 +191,19 @@ class EngineReportSending {
     pubsub_itc_fw::ConnectionID primary_{};
     pubsub_itc_fw::ConnectionID secondary_{};
 
+    // Copies @p report's bytes into held_bytes_ and appends it to held_, unless the store has no room for it; returns
+    // whether it was held.
+    bool store(const HeldEngineReport& report);
+
+    // The held reports, oldest first, each pointing at its bytes in held_bytes_. held_ is reserved to held_report_capacity
+    // and held_bytes_ allocated whole when this is made, so that holding a report allocates nothing.
     std::vector<HeldEngineReport> held_;
+    std::vector<uint8_t> held_bytes_;
+    // How much of held_bytes_ the held reports use, from its start.
+    size_t held_bytes_used_{0};
+    // Whether a report handed to hold() did not fit, so that it is said once, until the held reports are next all sent
+    // or discarded.
+    bool handed_over_report_lost_{false};
     // Whether the limit was reached while holding until the engine knows whether it serves, and while holding for want
     // of a connection: each is said once, until the held reports are next all sent or discarded.
     bool overflowed_until_entitled_{false};

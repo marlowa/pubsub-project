@@ -3,8 +3,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstddef>
 #include <cstdint> // IWYU pragma: keep
-#include <vector>
 
 #include "SessionIdentity.hpp"
 
@@ -19,8 +19,10 @@ namespace matching_engine {
  * not outlive the record that produced them.
  */
 struct HeldEngineReport {
-    /// The encoded ExecutionReport.
-    std::vector<uint8_t> payload;
+    /// The encoded ExecutionReport: in EngineReportSending's store, its bytes in the store's block, which never moves; given
+    /// to EngineReportSending::hold, bytes the caller keeps valid until the call returns, which the store copies.
+    const uint8_t* bytes{nullptr};
+    size_t size{0};
     /// The number of the command the report answers, sent in the transport header, as a live report's is; 0 for a report
     /// that answers no member's command.
     int64_t seq_no{0};

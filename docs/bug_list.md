@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 306 |
-| Open | 40 (18 defects, 22 tasks) |
-| Closed | 266 |
+| Open | 39 (17 defects, 22 tasks) |
+| Closed | 267 |
 | Next id | BUG-0307 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 11 low.
+1 high, 28 medium, 10 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -47,7 +47,6 @@
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
 | [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 15,000 lines, its checks in one function of 6,500 lines |
-| [BUG-0273](#bug_0273) | low | defect | A matching engine holding reports for want of a connection, or until it knows whether it serves, allocates from the heap for each |
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
 | [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
 | [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
@@ -1774,36 +1773,6 @@ logs on many sessions together, repeated, which fails now some of the time.
 
 **Principles.** None of the venue's guarantees about orders; members' access.
 
-### BUG-0273: A matching engine holding reports for want of a connection, or until it knows whether it serves, allocates from the heap for each {#bug_0273}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-11-20 |
-| Recorded | 2026-11-20 |
-| How | Reading `EngineReportSending` while fixing [BUG-0271](#bug_0271) |
-| Impact | While it holds reports, the matching engine's thread makes a heap call for each report it produces (principle F5). It holds them only in situations outside ordinary running: with no connection to either sequencer, while catching up before it knows whether it serves, and on taking the lead, for the reports it kept while following |
-| Description | A matching engine sometimes has to hold reports instead of sending them, for example while it has no connection to a sequencer or is still catching up. While it holds them, it allocates memory from the heap for each one, which the design forbids on the thread that handles orders |
-
-**Where.** `EngineReportSending` (`applications/matching_engine/EngineReportSending.hpp`) keeps held reports in a
-`std::vector<HeldEngineReport>`, `held_`, up to `max_held_reports` (50,000), and each `HeldEngineReport` holds its
-encoded bytes in a `std::vector<uint8_t>`: one allocation for each report held, and the vector of them grows as it
-fills. `discard` gives the memory back (`shrink_to_fit`), so the next time reports are held it is allocated again.
-
-**What is wanted.** The same storage as the reports kept while following ([BUG-0271](#bug_0271)): a block of bytes and a
-ring of entries, allocated at start, with the limit stated in bytes as well as in reports. Held reports are not
-always released oldest first, because a report is kept until it has been sent on every connection there is, so the
-design must say what happens to a report sent on one connection and waiting for the other.
-
-**That question, answered from the code (3 December 2026).** A held report leaves the store only in
-`EngineReportSending::send_held`, and only once it has been sent on every connection there is. `send_held` sends every
-held report, in order, on each connection that is up. So a report sent on one connection and waiting for the other
-keeps its place, and so does every report after it: no report is released while an older one is still held. Reports
-leave the store all together, or oldest first, and a ring of entries over a block of bytes, as BUG-0271 built for the
-reports kept while following, holds them without a gap. What remains to settle is the form in which the reports kept
-while following are handed to `EngineReportSending` when the engine takes the lead: today a `std::vector` of
-`HeldEngineReport`, each with its own allocated bytes.
-
 ### BUG-0280: Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine {#bug_0280}
 
 | | |
@@ -2009,6 +1978,37 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0273: A matching engine holding reports for want of a connection, or until it knows whether it serves, allocates from the heap for each {#bug_0273}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-11-20 |
+| Recorded | 2026-11-20 |
+| How | Reading `EngineReportSending` while fixing [BUG-0271](#bug_0271) |
+| Impact | While it holds reports, the matching engine's thread makes a heap call for each report it produces (principle F5). It holds them only in situations outside ordinary running: with no connection to either sequencer, while catching up before it knows whether it serves, and on taking the lead, for the reports it kept while following |
+| Description | A matching engine sometimes has to hold reports instead of sending them, for example while it has no connection to a sequencer or is still catching up. While it holds them, it allocates memory from the heap for each one, which the design forbids on the thread that handles orders |
+| Fixed | 2026-12-03 -- `EngineReportSending` holds reports in a store allocated when it is made and never grown: an array of up to 100,000 entries and a block of 64 MiB for their bytes, room for every report kept while following, which are all handed over when the engine takes the lead, and for the engine's own limit of 50,000. A held report points at its bytes in the block, so holding one copies its bytes and allocates nothing; handing over the reports kept while following copies them straight into the block. `EngineReportSendingHeapUseTest` holds 30,000 reports, hands one over and discards them all, and counts no allocation; with an allocation for each report put back, it counts 29,997 |
+
+**Where.** `EngineReportSending` (`applications/matching_engine/EngineReportSending.hpp`) keeps held reports in a
+`std::vector<HeldEngineReport>`, `held_`, up to `max_held_reports` (50,000), and each `HeldEngineReport` holds its
+encoded bytes in a `std::vector<uint8_t>`: one allocation for each report held, and the vector of them grows as it
+fills. `discard` gives the memory back (`shrink_to_fit`), so the next time reports are held it is allocated again.
+
+**What is wanted.** The same storage as the reports kept while following ([BUG-0271](#bug_0271)): a block of bytes and a
+ring of entries, allocated at start, with the limit stated in bytes as well as in reports. Held reports are not
+always released oldest first, because a report is kept until it has been sent on every connection there is, so the
+design must say what happens to a report sent on one connection and waiting for the other.
+
+**That question, answered from the code (3 December 2026).** A held report leaves the store only in
+`EngineReportSending::send_held`, and only once it has been sent on every connection there is. `send_held` sends every
+held report, in order, on each connection that is up. So a report sent on one connection and waiting for the other
+keeps its place, and so does every report after it: no report is released while an older one is still held. Reports
+leave the store all together, or oldest first, and a ring of entries over a block of bytes, as BUG-0271 built for the
+reports kept while following, holds them without a gap. What remains to settle is the form in which the reports kept
+while following are handed to `EngineReportSending` when the engine takes the lead: today a `std::vector` of
+`HeldEngineReport`, each with its own allocated bytes.
 
 ### BUG-0265: The Java test client's blotter does not show the trading-session status its member is told {#bug_0265}
 

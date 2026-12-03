@@ -122,6 +122,7 @@ add_executable(matching_engine_tests
         tests/MatchingEngineStateMachineFuzzTest.cpp
         tests/ReportIdentifiersTest.cpp
         tests/EngineReportSendingTest.cpp
+        tests/EngineReportSendingHeapUseTest.cpp
         tests/CancelInPiecesTest.cpp
         tests/EngineReportPacingTest.cpp
         tests/FollowerReportComparisonTest.cpp
@@ -141,6 +142,13 @@ add_executable(matching_engine_tests
         PeerSettingsCheck.cpp
         ReportIdentifiers.cpp
 )
+
+# EngineReportSendingHeapUseTest.cpp replaces the global operator new and delete to count heap use, as
+# applications/fix_common/tests/ThrottleHeapUseTest.cpp does, and for the reason given there Clang must be told that
+# their declarations without noexcept are intended.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    set_source_files_properties(tests/EngineReportSendingHeapUseTest.cpp PROPERTIES COMPILE_OPTIONS "-Wno-implicit-exception-spec-mismatch")
+endif()
 
 target_include_directories(matching_engine_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}

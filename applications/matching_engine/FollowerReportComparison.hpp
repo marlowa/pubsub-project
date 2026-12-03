@@ -214,7 +214,8 @@ class FollowerReportComparison {
             const KeptReport& kept = entry_at(position);
             if (kept.produced_by > reported_through) {
                 HeldEngineReport report;
-                report.payload.assign(bytes_.data() + kept.offset, bytes_.data() + kept.offset + kept.size);
+                report.bytes = bytes_.data() + kept.offset;
+                report.size = kept.size;
                 report.seq_no = kept.answers;
                 report.produced_by_seq_no = kept.produced_by;
                 report.session = kept.session;

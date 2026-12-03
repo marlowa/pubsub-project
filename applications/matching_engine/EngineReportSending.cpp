@@ -4,6 +4,7 @@
 #include "EngineReportSending.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 #include <pubsub_itc_fw/FwLogLevel.hpp>
@@ -14,7 +15,9 @@
 namespace matching_engine {
 
 EngineReportSending::EngineReportSending(bool secondary_expected, EngineReportSendingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger)
-    : secondary_expected_(secondary_expected), links_(links), logger_(logger) {}
+    : secondary_expected_(secondary_expected), links_(links), logger_(logger), held_bytes_(held_byte_capacity) {
+    held_.reserve(held_report_capacity);
+}
 
 void EngineReportSending::connection_established(Sequencer sequencer, const pubsub_itc_fw::ConnectionID& connection) {
     (sequencer == Sequencer::primary ? primary_ : secondary_) = connection;
@@ -24,9 +27,22 @@ void EngineReportSending::connection_lost(Sequencer sequencer) {
     (sequencer == Sequencer::primary ? primary_ : secondary_) = pubsub_itc_fw::ConnectionID{};
 }
 
+bool EngineReportSending::store(const HeldEngineReport& report) {
+    if (held_.size() == held_report_capacity || held_byte_capacity - held_bytes_used_ < report.size) {
+        return false;
+    }
+    HeldEngineReport stored = report;
+    stored.bytes = held_bytes_.data() + held_bytes_used_;
+    std::memcpy(held_bytes_.data() + held_bytes_used_, report.bytes, report.size);
+    held_bytes_used_ += report.size;
+    held_.push_back(stored);
+    return true;
+}
+
 HeldEngineReport EngineReportSending::held_report_of(const Report& report) {
     HeldEngineReport held;
-    held.payload.assign(report.bytes, report.bytes + report.size);
+    held.bytes = report.bytes;
+    held.size = report.size;
     held.seq_no = report.seq_no;
     held.produced_by_seq_no = report.produced_by_seq_no;
     held.session = *report.session;
@@ -36,8 +52,7 @@ HeldEngineReport EngineReportSending::held_report_of(const Report& report) {
 
 bool EngineReportSending::send(const Report& report, int32_t epoch, bool holding_until_entitled) {
     if (holding_until_entitled) {
-        if (held_.size() < max_held_reports) {
-            held_.push_back(held_report_of(report));
+        if (held_.size() < max_held_reports && store(held_report_of(report))) {
             return false;
         }
         if (!overflowed_until_entitled_) {
@@ -58,9 +73,8 @@ bool EngineReportSending::send(const Report& report, int32_t epoch, bool holding
                            "established");
             links_.reports_held(static_cast<int64_t>(held_.size()) + 1);
         }
-        if (held_.size() < max_held_reports) {
-            held_.push_back(held_report_of(report));
-        } else if (!overflowed_without_connection_) {
+        const bool held = held_.size() < max_held_reports && store(held_report_of(report));
+        if (!held && !overflowed_without_connection_) {
             overflowed_without_connection_ = true;
             PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
                        "EngineReportSending: {} reports held with no connection to a sequencer, which is as many as are kept -- later reports are lost "
@@ -137,13 +151,23 @@ void EngineReportSending::discard(const char* reason) {
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "EngineReportSending: discarding {} held report(s) -- {}", held_.size(), reason);
     links_.reports_discarded(static_cast<int64_t>(held_.size()));
     held_.clear();
-    held_.shrink_to_fit();
+    held_bytes_used_ = 0;
     overflowed_until_entitled_ = false;
     overflowed_without_connection_ = false;
+    handed_over_report_lost_ = false;
 }
 
-void EngineReportSending::hold(HeldEngineReport report) {
-    held_.push_back(std::move(report));
+void EngineReportSending::hold(const HeldEngineReport& report) {
+    if (store(report) || handed_over_report_lost_) {
+        return;
+    }
+    // Not expected: the store has room for every report the engine can keep while following. Said once rather than
+    // dropped quietly, since a member may then not receive a report.
+    handed_over_report_lost_ = true;
+    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
+               "EngineReportSending: a report kept while following did not fit among the {} report(s) held, in {} bytes -- it, and any later one "
+               "that does not fit, is not sent",
+               held_.size(), held_bytes_used_);
 }
 
 void EngineReportSending::send_held_on_the_connections_up(int32_t epoch) {
@@ -162,8 +186,8 @@ void EngineReportSending::send_held(bool to_primary, bool to_secondary, int32_t 
         envelope.seq_no = held.seq_no;
         envelope.produced_by_seq_no = held.produced_by_seq_no;
         envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
-        envelope.payload.data = held.payload.data();
-        envelope.payload.size = held.payload.size();
+        envelope.payload.data = held.bytes;
+        envelope.payload.size = held.size;
         envelope.has_sender_comp_id = !held.session.empty();
         envelope.sender_comp_id = held.session.comp_id_view();
         envelope.has_origin_gateway_id = !held.session.empty();
@@ -189,11 +213,23 @@ void EngineReportSending::send_held(bool to_primary, bool to_secondary, int32_t 
             held.sent_to_secondary = true;
         }
     }
+    // Those sent on every connection expected leave the store, and those still waiting move, with their bytes, to its front.
+    // Every held report has just been sent on the same connections, so in practice all leave or none do.
     const bool secondary_expected = secondary_expected_;
-    held_.erase(
-        std::remove_if(held_.begin(), held_.end(),
-                       [secondary_expected](const HeldEngineReport& held) { return held.sent_to_primary && (held.sent_to_secondary || !secondary_expected); }),
-        held_.end());
+    size_t kept = 0;
+    size_t kept_bytes = 0;
+    for (const HeldEngineReport& held : held_) {
+        if (held.sent_to_primary && (held.sent_to_secondary || !secondary_expected)) {
+            continue;
+        }
+        HeldEngineReport moved = held;
+        std::memmove(held_bytes_.data() + kept_bytes, held.bytes, held.size);
+        moved.bytes = held_bytes_.data() + kept_bytes;
+        kept_bytes += held.size;
+        held_[kept++] = moved;
+    }
+    held_.resize(kept);
+    held_bytes_used_ = kept_bytes;
     if (held_.empty()) {
         overflowed_until_entitled_ = false;
         overflowed_without_connection_ = false;

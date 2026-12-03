@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -251,8 +252,10 @@ TEST_F(EngineReportSendingTest, PastTheLimitWithNoConnectionReportsAreLost) {
 }
 
 TEST_F(EngineReportSendingTest, ReportsKeptWhileFollowingAreSentWhenTheEngineTakesTheLead) {
+    const std::array<uint8_t, 4> bytes{'k', 'e', 'p', 't'};
     HeldEngineReport kept;
-    kept.payload = {'k', 'e', 'p', 't'};
+    kept.bytes = bytes.data();
+    kept.size = bytes.size();
     kept.seq_no = 4;
     kept.session = session_;
     kept.poss_resend = true;
