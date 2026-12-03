@@ -1795,6 +1795,15 @@ ring of entries, allocated at start, with the limit stated in bytes as well as i
 always released oldest first, because a report is kept until it has been sent on every connection there is, so the
 design must say what happens to a report sent on one connection and waiting for the other.
 
+**That question, answered from the code (3 December 2026).** A held report leaves the store only in
+`EngineReportSending::send_held`, and only once it has been sent on every connection there is. `send_held` sends every
+held report, in order, on each connection that is up. So a report sent on one connection and waiting for the other
+keeps its place, and so does every report after it: no report is released while an older one is still held. Reports
+leave the store all together, or oldest first, and a ring of entries over a block of bytes, as BUG-0271 built for the
+reports kept while following, holds them without a gap. What remains to settle is the form in which the reports kept
+while following are handed to `EngineReportSending` when the engine takes the lead: today a `std::vector` of
+`HeldEngineReport`, each with its own allocated bytes.
+
 ### BUG-0280: Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine {#bug_0280}
 
 | | |
