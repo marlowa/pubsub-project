@@ -76,25 +76,41 @@ def common_sections(directory: Path) -> str:
             f'initial_slabs    = 1\n')
 
 
+def end_of_day_section(directory: Path, component: str) -> str:
+    """The end of day section for @p component started by a test in @p directory: its last trading state file, in that
+    directory, so that a test never reads or writes the state of a deployed component."""
+    return (f'[end_of_day]\n'
+            f'last_state_file = "{directory / (component + ".last_state")}"\n')
+
+
+def no_technical_events_section() -> str:
+    """The technical events section naming no publisher. A component started on its own by a test has no matching
+    engine publisher to subscribe to; an empty host tells it not to connect, and its port is then not used."""
+    return ('[technical_events]\n'
+            'primary_host   = ""\n'
+            'primary_port   = 0\n'
+            'secondary_host = ""\n'
+            'secondary_port = 0\n')
+
+
 def write_authentication_service_toml(path: Path, listen_port: int, admin_port: int, certificate_path: Path | None,
-                                      key_path: Path | None, connection_inactivity_limit: str | None = None) -> None:
+                                      key_path: Path | None, connection_inactivity_limit: str = "600s") -> None:
     """Writes the authentication service's configuration to @p path, and its credentials file, for every member in
     TEST_COMP_IDS, beside it.
 
     The service listens for gateways on @p listen_port and for administrators, over TLS with @p certificate_path and
     @p key_path, on @p admin_port. Its loader requires the administrators' section even when a test never connects to
-    it, so a test that does not gives no certificate, and the paths are left empty. @p connection_inactivity_limit,
-    when given, is how long a gateway's connection may stay silent, as the configuration writes a duration, such as
-    "600s"; when not given, the service's own default applies."""
+    it, so a test that does not gives no certificate, and the paths are left empty. @p connection_inactivity_limit is
+    how long a gateway's connection may stay silent, as the configuration writes a duration; the service requires it,
+    and its default is the deployed configuration's "600s"."""
     credentials_path = path.parent / "credentials.toml"
     credentials_path.write_text("".join(credential_block(comp_id) + "\n" for comp_id in TEST_COMP_IDS))
-    inactivity = f'connection_inactivity_limit = "{connection_inactivity_limit}"\n' if connection_inactivity_limit is not None else ""
     path.write_text(f'credentials_file = "{credentials_path}"\n'
                     f'\n'
                     f'[network]\n'
                     f'listen_host = "127.0.0.1"\n'
                     f'listen_port = {listen_port}\n'
-                    f'{inactivity}'
+                    f'connection_inactivity_limit = "{connection_inactivity_limit}"\n'
                     f'\n'
                     f'[admin]\n'
                     f'listen_port                    = {admin_port}\n'
@@ -103,4 +119,6 @@ def write_authentication_service_toml(path: Path, listen_port: int, admin_port: 
                     f'tls_ca_path                    = ""\n'
                     f'tls_require_client_certificate = false\n'
                     f'\n'
-                    + common_sections(path.parent))
+                    + common_sections(path.parent)
+                    + '\n' + no_technical_events_section()
+                    + '\n' + end_of_day_section(path.parent, "authentication_service"))

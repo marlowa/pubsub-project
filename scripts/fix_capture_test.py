@@ -34,7 +34,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from standalone_component_configuration import STUB_PASSWORD, common_sections, generate_self_signed_certificate, write_authentication_service_toml
+from standalone_component_configuration import (STUB_PASSWORD, common_sections, end_of_day_section, generate_self_signed_certificate,
+                                                 write_authentication_service_toml)
 
 # ── tunables ──────────────────────────────────────────────────────────────────
 STARTUP_DELAY       = 0.2   # seconds between process launch and log polling
@@ -296,6 +297,24 @@ def _write_gateway_toml(path: Path, fix_port: int, er_port: int,
         f'[fix_limits]\n'
         f'max_symbol_length    = 35\n'
         f'max_order_qty_length = 24\n'
+        f'\n'
+        f'[gateway]\n'
+        f'instance_id = 1\n'
+        f'\n'
+        # No sequencer runs in this test, so there are no resting orders for a disconnect to cancel.
+        f'[cancel_on_disconnect]\n'
+        f'enabled      = false\n'
+        f'grace_period = "30s"\n'
+        f'\n'
+        f'[unanswered_commands]\n'
+        f'commands = 262144\n'
+        f'bytes    = 67108864\n'
+        f'limit    = 16384\n'
+        f'\n'
+        f'[members]\n'
+        f'most_connected = 64\n'
+        f'\n'
+        + end_of_day_section(path.parent, "fix_order_gateway")
     )
 
 
