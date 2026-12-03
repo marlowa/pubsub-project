@@ -441,6 +441,15 @@ and its error output, and remove this failure along with fix8. The size of the w
   another reading of the standard. A client of the project's own shares the project's reading. A small set of
   scenarios should stay on fix8, or another independent engine, as a check of conformance.
 
+**A likely cause, not shown (3 December 2026).** Both times the client's output ends at "Cannot get ioctl:", which is
+what fix8's console code prints when it cannot read the terminal settings of its standard input. `ha_test.py` starts the
+client with a pipe for its standard input (`subprocess.PIPE`), to write the `T` commands to, so the client always runs
+its console without a terminal, and how it behaves then is not known: the fix8 source is not on this machine, only the
+installed client. A client given a pseudo-terminal (Python's `pty.openpty()`) for its standard input, with the commands
+written to the other end, would not take that path. That is the change to try, and it needs several full suites to show
+anything, since the fault happens about twice in 250 scenario runs.
+
+
 ### BUG-0229: The functional specification has not been checked against the code, and specifies recovery far more than normal operation {#bug_0229}
 
 | | |
