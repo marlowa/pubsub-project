@@ -3,18 +3,17 @@
 | | |
 |---|---|
 | Bugs recorded | 296 |
-| Open | 45 (22 defects, 23 tasks) |
-| Closed | 251 |
+| Open | 44 (21 defects, 23 tasks) |
+| Closed | 252 |
 | Next id | BUG-0297 |
 
 ## Open bugs by severity
 
-2 high, 27 medium, 16 low.
+1 high, 27 medium, 16 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
-| [BUG-0293](#bug_0293) | high | defect | Once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its primary gateway is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
@@ -2077,6 +2076,8 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 [latency_findings.md](operations/latency_findings.md) does for the order path; then, if it is the reactor's queue, the
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
+## Closed
+
 ### BUG-0293: Once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading {#bug_0293}
 
 | | |
@@ -2087,6 +2088,7 @@ reading thread sending an answer at a pace the order path's sends are not held u
 | How | The trading-day latency run made to close [BUG-0131](#bug_0131), on 28 November 2026 |
 | Impact | Total loss of service, with no warning beforehand: once the record holds as many commands as it was reserved for, no further order is answered, and the lead passes between the two sequencers every few seconds without end. A limit being reached stops the venue rather than degrading it, against principle F4 (nothing slow on the thread that sequences orders) and the rule that a loss of resilience is not a loss of service |
 | Description | Before the leading sequencer accepts a command, it makes sure the same command is not already in the WAL, so that nothing is ever sequenced twice. It does that quickly by keeping a table of every command accepted that day, and that table has a fixed size set in the configuration. When the table is full, the sequencer falls back on reading the WAL itself, back to the start of the day, for every new command. That takes tens of seconds each time, and it is done on the thread that sequences orders, so the venue stops trading |
+| Fixed | 2026-12-03 -- built in six steps to the agreed design, [the_record_of_commands_never_stops_trading.md](availability/the_record_of_commands_never_stops_trading.md): the record holds each new order and its first cancel only, so cancels cannot fill it; a full record refuses a command it cannot settle and never searches the WAL; each firm has a share of the record, held in the database, written into the WAL at the start of the day and changeable for the day by an operator; trading halts by itself only as a last defence, when the room left equals the matching engine's open-order capacity. Shown by scenarios 135 to 139, both full HA suites, and the trading-day latency run of 2 December 2026, which ran to its end |
 
 **What happens.** The leading sequencer checks each command against the WAL so that it is never sequenced twice
 ([one_check_against_sequencing_twice.md](availability/one_check_against_sequencing_twice.md)). The record of command
@@ -2122,7 +2124,24 @@ database with the firm, so that a firm reaching it has its new orders refused wh
 shares are checked to fit the record when the sequencer starts, so that no member or group of members can bring about
 a halt.
 
-## Closed
+**The latency run, 2 December 2026.** The same command as the run of 28 November: `perf_run.py --gateway binary
+--clients 4 --client-cpus 0,1 --profile profiles/trading_day_latency.toml`, with the machine in its measuring state and
+the WALs on the NVMe disk mounted `lazytime`. Every one of the 13,016,000 orders was answered, the primary sequencer led
+at epoch 1 throughout, and no component logged an Error. Each figure is Prometheus's `histogram_quantile` of the change
+in `order_round_trip_nanoseconds` across the whole phase. The round trip, in microseconds:
+
+| Phase | Orders | Median | 99th percentile | 99.9th percentile | Median, 28 November | 99th percentile, 28 November |
+|---|---|---|---|---|---|---|
+| pre-open | 35,937 | 134 | 181 | 232 | 144 | 195 |
+| open auction | 837,211 | 140 | 188 | 248 | 148 | 203 |
+| morning steady | 207,703 | 137 | 183 | 245 | 144 | 193 |
+| sustained elevated | 10,387,715 | 140 | 188 | 263 | 151 | 204 |
+| midday lull | 19,960 | 134 | 185 | 236 | not reached | not reached |
+| afternoon burst | 598,843 | 140 | 188 | 263 | not reached | not reached |
+| close | 921,421 | 144 | 189 | 269 | not reached | not reached |
+
+In the sustained phase, none of 179 windows of thirty seconds had a 99.9th percentile above 1 millisecond. The
+profiling data, the manifest and the round-trip chart are in `installed/perf/20261202_222751`.
 
 ### BUG-0295: A WAL reader's file descriptor was found closed between opening a segment and mapping it, which points to a descriptor closed twice somewhere in the process {#bug_0295}
 

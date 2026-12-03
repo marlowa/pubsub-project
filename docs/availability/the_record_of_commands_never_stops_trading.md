@@ -1,25 +1,27 @@
 # The record of commands never stops trading {#the_record_of_commands_never_stops_trading}
 
-**Status: agreed by Andrew, 28 November 2026; being built.** The design for
-[BUG-0293](../bug_list.md#bug_0293). The decisions in section 8 were made by Andrew on 28 November 2026. Nothing
-here is built.
+**Status: agreed by Andrew, 28 November 2026, and built.** The design for
+[BUG-0293](../bug_list.md#bug_0293). The decisions in section 8 were made by Andrew on 28 November 2026.
 
-## 1. What happens now
+## 1. The problem
 
 Before the leading sequencer gives a command its number, it makes sure the same command is not already in the WAL, so
 that nothing is ever sequenced twice ([one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md)).
 It does that quickly with the record of command identifiers, `LoggedCommandIdentifiers`: a table in memory holding,
-for every command written that day, a number made from the command's identity (its comp id and `ClOrdID`) and where in
-the WAL the command is. A number not in the table proves the command is not in the WAL, so nothing needs to be read.
+for each command it records, a number made from the command's identity (its comp id and `ClOrdID`) and where in the
+WAL the command is. A number not in the table proves the command is not in the WAL, so nothing needs to be read.
 
-Every new order and every cancel takes an entry. The table has a fixed size, `[commands] identifiers_reserved`, and is
-reserved and locked into memory when the sequencer starts. Once it is full, a number not in it proves nothing, because
-the command may have been written after the table filled. `ReplicatedWal::find_command` then searches the WAL itself,
-backwards from its end, for every new command, on the thread that sequences orders.
+The table has a fixed size, reserved and locked into memory when the sequencer starts. Once it is full, a number not
+in it proves nothing, because the command may have been written after the table filled. The only other way to settle
+the question is to search the WAL itself, backwards from its end, and late in a trading day that takes tens of
+seconds for each command, on the thread that sequences orders.
 
-In the trading-day run of 28 November 2026 that search held each leading sequencer's thread for about 44 seconds, its
-lease ran out, the lead passed between the two sequencers every few seconds, and the venue answered no order for the
-rest of the run. The table held 20 million commands; the run sends about 24.5 million.
+Measured on 28 November 2026, with a table that took an entry for every new order and every cancel: the trading-day
+latency run sends about 24.5 million commands, and a table of 20 million filled 82 minutes into its sustained phase.
+The search then held each leading sequencer's thread for about 44 seconds, its lease ran out, the lead passed between
+the two sequencers every few seconds, and the venue answered no order for the rest of the run. A limit being reached
+must not stop the venue, so the table has to be sized by something no member can drive without bound, and a full
+table must never fall back on the search.
 
 ## 2. What this design changes, in brief
 

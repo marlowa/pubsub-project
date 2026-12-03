@@ -8,11 +8,11 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 45 open entries, and each is judged below. The figures:
+There are 44 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 4: BUG-0293, BUG-0273, BUG-0128, BUG-0119; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
+| Breach of a named principle | 3: BUG-0273, BUG-0128, BUG-0119; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 1: BUG-0229 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
@@ -131,14 +131,12 @@ waits on BUG-0048. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 
-Two entries.
+One entry.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0291](bug_list.md#bug_0291): while the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
-| [BUG-0293](bug_list.md#bug_0293): once the record of command identifiers is full, the leading sequencer searches the WAL for every new command on the thread that sequences orders, and the venue stops trading | **Breach** of F4, and a loss of service caused by a limit | `ReplicatedWal::find_command` searches the WAL whenever the record is full and a number is not in it; in the trading-day run of 28 November 2026 the search held each leader's thread for about 44 seconds, and the venue answered no order after 82 minutes | The design, [the_record_of_commands_never_stops_trading.md](availability/the_record_of_commands_never_stops_trading.md), agreed and built: the record sized by new orders, cancels unable to fill it, each firm limited to its share of it so that no member can bring about a halt, and trading halted before it is full only as a last defence |
 
-**Recommended order in this area.** BUG-0293 first, since it stops the venue; its design is written up for Andrew's agreement before any code.
 
 ## 5. The gateways and what a member sees
 
