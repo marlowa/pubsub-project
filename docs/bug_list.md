@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 304 |
-| Open | 48 (23 defects, 25 tasks) |
+| Bugs recorded | 306 |
+| Open | 50 (24 defects, 26 tasks) |
 | Closed | 256 |
-| Next id | BUG-0305 |
+| Next id | BUG-0307 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 19 low.
+1 high, 29 medium, 20 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,6 +42,7 @@
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0297](#bug_0297) | medium | defect | A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it |
+| [BUG-0306](#bug_0306) | medium | defect | In one run of the HA suite, the check of the follower sequencer's WAL found a gap of 1,414 records, which may be in the WAL or in how the check reads a WAL still being written |
 | [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -61,6 +62,7 @@
 | [BUG-0300](#bug_0300) | low | defect | `sca.py` reports that every check has completed while threads may still be writing, leaves clang-tidy running when interrupted, and ignores `--output_style` |
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
 | [BUG-0303](#bug_0303) | low | defect | When the follower sequencer's report connection reaches the FIX gateway, the gateway sends every unanswered command again to the leading sequencer, and each member is sent a second report for each |
+| [BUG-0305](#bug_0305) | low | task | Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known |
 
 ---
 
@@ -264,6 +266,57 @@ connection closes are those waiting on that connection, so the copies to send ag
 ones for that instance, not the leader's. If it is not intended, the gateway sends again only to the instance whose
 connection was established, or only when a new leader announces itself.
 
+### BUG-0305: Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known {#bug_0305}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task: an investigation |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | Andrew's experiments: CMake can run clang-tidy on each C++ file in place of compiling it, in parallel, building the compile database as it goes |
+| Impact | `sca.py` keeps its own copy of what the build knows: the include directories in `includes.txt`, the macros in `extra_macros.txt`, and a compiler command with `-std=c++17` and a fixed path to g++. When the build changes and these do not, the analysis goes wrong without saying so, as `ct.sh`'s list of headers to generate did |
+| Description | `sca.py` runs clang-tidy over every C++ file with a compile database it writes itself. CMake can instead run clang-tidy as each file is built, with exactly that file's compiler flags, and in parallel with `make -j`. If that gives the same analysis, `sca.py` is no longer needed |
+
+**What is to be found out.**
+
+- Whether `CMAKE_CXX_CLANG_TIDY`, in a build directory of its own or behind an option so that the ordinary build does
+  not pay for it, analyses every file `ct.sh` analyses today, with the same checks (`ignore-checks.txt`) and the same
+  header filter.
+- How long a full analysis takes that way, against `ct.sh`, on the same machine.
+- Whether a warning in a header is reported once, or once for every file that includes it, since that changes the
+  counts `sca_summary.py` reports.
+- Whether `sca_summary.py` and `sca_diff.py` can read the output unchanged, so that the league table of checks and the
+  comparison with the previous run are kept.
+
+`sca.py` is kept, and its faults fixed ([BUG-0300](#bug_0300)), until this is settled.
+
+### BUG-0306: In one run of the HA suite, the check of the follower sequencer's WAL found a gap of 1,414 records, which may be in the WAL or in how the check reads a WAL still being written {#bug_0306}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | The primary-first HA suite on 0342f4a1: scenario 134 failed with "sequencer_secondary's write-ahead log holds 1 record(s) out of order, the first record 372084 directly after record 370669" |
+| Impact | If the gap is in the WAL, the follower sequencer's record of the day lacks 1,414 records, and a follower that took the lead would serve from an incomplete record: that would be high severity. If it is in the check, a scenario fails for a fault that is not in the venue |
+| Description | After each scenario, `ha_test.py` reads both sequencers' WALs and fails if any record's number is not one more than the record before it. Once, it found the follower's WAL jumping from record 370669 to 372084. The check reads the WALs while the venue is still running, and the follower may still have been writing |
+
+**What was seen.** At 07:42:55, the primary's WAL was read as 360,009 records in order; at 07:42:56 the secondary's
+was read with the gap, and with a record numbered beyond any the primary's held when it was read a second earlier. The
+secondary sequencer's own log has no warning of a record written out of order, which it logs when one is, and it
+followed the leader from record 3 to the end of the scenario without starting again. The kept logs are in
+`tmp/ha_test_failures/20261203-074256-scenario-134-resend_holds_up_no_orders`; the WAL itself was cleared by the next
+scenario. Scenario 134, run on its own three times straight after, found both WALs whole and in order each time.
+
+**A likely explanation, not shown.** `wal_problems` reads each segment from its start up to the first unwritten space,
+then reads the next segment. If the follower is writing while it reads, it can read the end of segment N before the
+follower has filled it, and then read segment N+1, which the follower started after filling N; the records written into
+the end of N between the two reads are then missing from what was read, though they are on disk.
+
+**What is to be done.** Make the check read the WALs only once neither sequencer is writing: after the components have
+stopped, or once the follower reports the leader's last record. If the gap is then seen again, it is in the WAL.
+
 ### BUG-0299: The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed {#bug_0299}
 
 | | |
@@ -344,6 +397,13 @@ before it ends, so that the WAL it leaves is complete.
 
 **What is wanted.** The sequencer the check starts writes nothing into the copy, so that every engine run sees the
 same records.
+
+**Seen again, in scenario 134, on 3 December 2026.** Run on its own three times from fresh WALs, scenario 134 failed
+this check twice. In each failure the first engine run rebuilt the book holding 30,000 orders, the second engine
+run rebuilt it holding none, and `wal_replay_check` found 4,574 differences, all from command 590010: a command that
+the copy's sequencer wrote between the two engine runs, cancelling the 30,000 resting orders of `LOADCLIENT-1`,
+whose session's grace period ran out while the check was running. The third run passed. Scenario 134 had passed in
+the suite the night before.
 
 ### BUG-0264: Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time {#bug_0264}
 
