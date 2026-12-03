@@ -6,8 +6,6 @@ matplotlib, and tkinter for the window; only the machine that draws must have th
 import math
 import signal
 import time
-from matplotlib.lines import Line2D
-import matplotlib.ticker as mticker
 
 from metrics_dashboard_data import format_latency_ns
 
@@ -50,6 +48,7 @@ def ascii_table(title, headers, rows):
 
 def draw_histogram(axis, histogram):
     """Draw one latency histogram on ``axis`` with bars, count line, p99 line."""
+    import matplotlib.ticker as mticker  # pylint: disable=import-outside-toplevel
 
     bounds = histogram["bounds"]
     counts = histogram["counts"]
@@ -231,6 +230,8 @@ def draw_latency_bands(axis, breach_axis, band):
     chart that showed only the percentile tracks would let a reader conclude "we were
     inside the limit all day" from a picture that cannot support it.
     """
+    from matplotlib.lines import Line2D  # pylint: disable=import-outside-toplevel
+    import matplotlib.ticker as mticker  # pylint: disable=import-outside-toplevel
 
     times = band["times"]
     tracks = band["tracks"]
@@ -343,6 +344,7 @@ def draw_breach_counts(axis, times, breaches, ceiling_ns, observations, gaps=Non
     only useful together. Breaches alone cannot distinguish "nothing was late" from "almost
     nothing was sent", and those call for opposite responses.
     """
+    import matplotlib.ticker as mticker  # pylint: disable=import-outside-toplevel
 
     # Same marks on this panel. It shares the x axis with the percentiles above and has the
     # same blind spot: a bar chart with nothing drawn at a moment looks exactly like a bar
@@ -438,6 +440,8 @@ def draw_overlay(axis, histograms):
     flat zero line for them would suggest a measured zero, which is a different claim from
     having measured nothing.
     """
+    from matplotlib.lines import Line2D  # pylint: disable=import-outside-toplevel
+    import matplotlib.ticker as mticker  # pylint: disable=import-outside-toplevel
 
     axis.set_xscale("log")
 
