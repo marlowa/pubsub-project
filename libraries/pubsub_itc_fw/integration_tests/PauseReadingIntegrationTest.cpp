@@ -38,6 +38,7 @@
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
@@ -284,7 +285,9 @@ class PausingReceiver : public ApplicationThread {
 class PauseReadingIntegrationTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        logger_ = std::make_unique<LoggerWithSink>();
+        // At Debug the reactor and the threads log a line for every message they pass, and these tests pass millions.
+        // Nothing here reads the records, so Info is enough.
+        logger_ = std::make_unique<LoggerWithSink>(FwLogLevel::Info);
     }
 
     void TearDown() override {
