@@ -30,6 +30,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from check_faults import print_faults
+
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _DOXYFILE = _PROJECT_ROOT / 'Doxyfile'
 _VOCABULARY = _PROJECT_ROOT / 'scripts' / 'doxygen_1_8_14_tags.txt'
@@ -118,11 +120,7 @@ def main() -> int:
     if args.container:
         faults += check_against_container()
 
-    for fault in faults:
-        print(fault)
-
-    if faults:
-        print(f'\n{len(faults)} fault(s) found.')
+    if print_faults(faults):
         return 1
 
     print(f'Doxyfile is readable by Doxygen 1.8.14: {len(settings(_DOXYFILE))} tags checked '

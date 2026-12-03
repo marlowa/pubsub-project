@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 46 open entries, and each is judged below. The figures:
+There are 47 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 46 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 13 |
 | Investigation | 13 |
-| Test or tool | 8 |
+| Test or tool | 9 |
 | Defect that breaks no principle | 1: BUG-0259 |
 
 **The decisions that would unblock the most.**
@@ -180,7 +180,7 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Ten entries.
+Eleven entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -190,15 +190,17 @@ Ten entries.
 | [BUG-0261](bug_list.md#bug_0261): the check that runs the matching engines on a copy of the WAL starts a sequencer that can write new commands into that copy | **Test or tool**, partly done | `run_engines_on_the_wal` in `ha_test.py` gives the copy's sequencer settings that keep it from writing the end of day, and scenario 116 waits for its sessions' cancels before it ends. Nothing keeps the copy's sequencer from writing the cancels of a session whose grace period passes during the check | The copy's sequencer writes nothing into the copy, so that every engine run sees the same records |
 | [BUG-0253](bug_list.md#bug_0253): `binary_load_client --help` prints its help and then tries to connect to the venue | **Test or tool** | `parse_options` in `BinaryLoadClientMain.cpp` returns `true` for `--help`, the value it returns for a valid command line, so `main` goes on to connect | `--help` prints the usage and exits with status 0, doing nothing else |
 | [BUG-0173](bug_list.md#bug_0173): no scenario withholds a record during a real catch-up | **Test or tool**, a missing scenario | No scenario does it | As the entry describes |
-| [BUG-0014](bug_list.md#bug_0014): Python style warnings in the scripts, and a lint gate that ignores them | **Test or tool**, under way | Some of the warnings are dealt with; the gate does not fail on style messages | Finish the warnings, then make the gate fail on them |
-| [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 15,943 lines, and its checks are in one function | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |
+| [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |
+| [BUG-0301](bug_list.md#bug_0301): sixteen functions in the other scripts are long enough to be better split | **Test or tool** | Each is on the list of pylint exceptions with the reason "To be split under BUG-0301"; most are a script's `main`, of 100 to 400 lines | Split each into a function for each of its steps, taking its entries off the list |
+| [BUG-0300](bug_list.md#bug_0300): `sca.py` reports completion while threads may still be writing, leaves clang-tidy running when interrupted, and ignores `--output_style` | **Test or tool** | Three notes in the code, and a match thrown away on the line after it is made | Each of the three, with the output checked before and after the last |
 | [BUG-0068](bug_list.md#bug_0068): the specification states behaviour that almost nothing tests | **Investigation**, a record of coverage | `scripts/check_book_requirements.py` reports the figures on every build | Kept open as the record of coverage; worked with BUG-0229 |
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
 
 **Recommended order in this area.** BUG-0223 first, because a client that exits without sending its orders
 makes a scenario's verdict harder to trust. BUG-0261 next, for the same reason in the check that runs the
 engines on the WAL. BUG-0253 is small. BUG-0267 is a large change with no effect on what is tested, best done
-when the suite is not otherwise being changed.
+when the suite is not otherwise being changed. BUG-0301 and BUG-0300 change only developer tools, and can be done a
+function at a time.
 
 ## 8. Operations, deployment and metrics
 

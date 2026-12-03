@@ -69,6 +69,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from tla_tools import TLA_TOOLS_VERSION, find_jar
+
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _TLA_DIR = _PROJECT_ROOT / 'docs' / 'availability' / 'tla'
 _TRACES_DIR = _TLA_DIR / 'traces'
@@ -78,7 +80,6 @@ _FOLLOWER_SPEC = 'FollowerBehindHA'
 _CONSTRAINTS = {_SPEC: 'EpochBound', _FOLLOWER_SPEC: 'InFlightBound'}
 _TEMPLATE = Path(__file__).resolve().parent / 'tla_trace_page.html'
 _PAGE_NAME = 'majority_lease_counterexamples.html'
-_TLA_TOOLS_VERSION = '1.8.0'
 _TLC_TIMEOUT_SECONDS = 300
 
 # The constants shared by the runs below, before each run's own changes. Each run allows one generation
@@ -241,22 +242,6 @@ class TraceError(Exception):
 # --------------------------------------------------------------------------------------------------
 # Running TLC
 # --------------------------------------------------------------------------------------------------
-
-def find_jar(explicit: Optional[str]) -> Path:
-    """Locate tla2tools.jar from the command line, the environment, or the third-party directory."""
-    candidates = []
-    if explicit:
-        candidates.append(Path(explicit))
-    if os.environ.get('TLA2TOOLS_JAR'):
-        candidates.append(Path(os.environ['TLA2TOOLS_JAR']))
-    if os.environ.get('THIRDPARTY_DIR'):
-        candidates.append(Path(os.environ['THIRDPARTY_DIR']) / f'tla2tools-{_TLA_TOOLS_VERSION}' / 'tla2tools.jar')
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    searched = ', '.join(str(c) for c in candidates) or 'nowhere: no --jar, TLA2TOOLS_JAR or THIRDPARTY_DIR given'
-    raise TraceError(f'tla2tools.jar not found. Looked in: {searched}')
-
 
 def make_config(base: str, example: Counterexample) -> str:
     """The base configuration with the example's constants changed and its property to check in place."""
@@ -683,7 +668,7 @@ def main() -> int:
                 pages.append(page_data(example, output, states, loop))
             print(f'  {example.name}: {example.broken} broken, as expected ({len(states)} states)')
         page = _TEMPLATE.read_text().replace('__TRACES_JSON__', json.dumps(pages, separators=(',', ':')))
-        page = page.replace('__LEASE_TICKS__', lease_ticks()).replace('__TLA_TOOLS_VERSION__', _TLA_TOOLS_VERSION)
+        page = page.replace('__LEASE_TICKS__', lease_ticks()).replace('__TLA_TOOLS_VERSION__', TLA_TOOLS_VERSION)
         (output_dir / _PAGE_NAME).write_text(page)
         print(f'Wrote {output_dir / _PAGE_NAME}')
         if differing:

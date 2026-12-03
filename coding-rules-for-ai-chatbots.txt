@@ -52,9 +52,9 @@ Space around binary operators: a + b, x = y, i < max
 No space inside parentheses: (x + y) not ( x + y )
 code inside a namespace must not be indented since any indentation does not show flow control it is to scope symbols for compiling and linking disambiguation
 maximum line length is 160 characters. This applies to source and configuration: C++, Python,
-Java, TOML, YAML, all of it. In particular do not reformat Python to 100 columns because pylint
-says so -- pylint's 100 is its own default, it is not configured here, and the scripts are gated
-on pylint errors only, so its line-length complaint is noise. 160 is the number.
+Java, TOML, YAML, all of it. In particular do not reformat Python to 100 columns: 100 is pylint's
+own default, and .pylintrc sets 160 in its place. The build runs pylint over every script with
+every check on, so a Python line longer than 160 fails it. 160 is the number.
 Markdown and other prose files are the exception. Keep lines short there by preference, but 160
 is not a limit to be enforced on them: a table cell or a link has nowhere to wrap, and reflowing
 prose to satisfy a count churns the file for no reader's benefit.

@@ -41,8 +41,8 @@ import re
 import sys
 import time
 
-from fix_test_client_rest import (ALLOWED_ORDSTATUS, ORDSTATUS_CANCELED, ORDSTATUS_NEW, GROOVY_LOGON, Client, log,
-                                  run_script)
+from fix_test_client_rest import (ALLOWED_ORDSTATUS, ORDSTATUS_CANCELED, ORDSTATUS_NEW, GROOVY_LOGON, GROOVY_SEND_NEW_ORDER, Client,
+                                  log, run_script)
 
 # ── Groovy scripts ────────────────────────────────────────────────────────────
 # Templates use __UPPER__ placeholders (not str.format) so the Groovy braces need
@@ -51,21 +51,14 @@ from fix_test_client_rest import (ALLOWED_ORDSTATUS, ORDSTATUS_CANCELED, ORDSTAT
 
 _LOGON = '''
 def clordId = { prefix -> "SMOKE-" + prefix + "-" + fix.uniqueId() }
-''' + GROOVY_LOGON
+''' + GROOVY_LOGON + GROOVY_SEND_NEW_ORDER
 
 _PHASES_123 = _LOGON + '''
 def ids = []
 (1..__RAPID__).each {
     def id = clordId("N")
     ids << id
-    def nos = fix.newOrderSingle()
-    nos.set(new quickfix.field.ClOrdID(id))
-    nos.set(new quickfix.field.Symbol("AAPL"))
-    nos.set(new quickfix.field.Side(quickfix.field.Side.BUY))
-    nos.set(new quickfix.field.OrderQty(100))
-    nos.set(new quickfix.field.Price(100.00))
-    nos.set(new quickfix.field.OrdType(quickfix.field.OrdType.LIMIT))
-    session.send(nos)
+    sendNewOrder(id)
     out.println "SENT_NOS " + id
     sleep(20)
 }

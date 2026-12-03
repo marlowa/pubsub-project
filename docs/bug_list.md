@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 299 |
-| Open | 46 (22 defects, 24 tasks) |
-| Closed | 253 |
-| Next id | BUG-0300 |
+| Bugs recorded | 302 |
+| Open | 47 (22 defects, 25 tasks) |
+| Closed | 255 |
+| Next id | BUG-0303 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 17 low.
+1 high, 28 medium, 18 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,7 +42,6 @@
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0297](#bug_0297) | medium | defect | A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it |
-| [BUG-0014](#bug_0014) | low | defect | Python style warnings across the top-level scripts, and a lint gate that ignores them |
 | [BUG-0058](#bug_0058) | low | task | A member halted by a sequence gap is invisible to monitoring |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -59,6 +58,8 @@
 | [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
 | [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 | [BUG-0299](#bug_0299) | low | task | The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed |
+| [BUG-0300](#bug_0300) | low | defect | `sca.py` reports that every check has completed while threads may still be writing, leaves clang-tidy running when interrupted, and ignores `--output_style` |
+| [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
 
 ---
 
@@ -196,6 +197,45 @@ leading, and holding reports is such a fault. Which engine leads next then depen
 
 **What is wanted.** A decision for Andrew on what an engine must show before it may lead again, and whether the
 working engine must be given the lead first. The scenario as written expects the working engine to take over.
+
+### BUG-0300: `sca.py` reports that every check has completed while threads may still be writing, leaves clang-tidy running when interrupted, and ignores `--output_style` {#bug_0300}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | Turning every pylint check on for the scripts (BUG-0014): pylint reported the three TODO notes in `scripts/sca.py`, and reading the code beside the third found the discarded match |
+| Impact | The static analysis script's output can be read as finished before it is; an interrupted run leaves clang-tidy processes behind; and asking for Visual Studio style output has no effect |
+| Description | `sca.py` runs clang-tidy over the C++ in batches of processes run at the same time. Three things in it are unfinished: its last message can come before the output of the processes still running, nothing stops those processes when the user interrupts it, and the code meant to rewrite each warning in the style `--output_style` asks for throws its match away, so every line is kept as clang wrote it |
+
+**The discarded match.** In `Sca.tidy_output`, the line that matches a clang warning is followed at once by
+`result = None`, so the branch that rewrites the warning with the chosen style's delimiters never runs. Removing that
+line turns the option on, and changes every line of output, including in the default style, so it is to be done with
+a check of the output before and after.
+
+The comments that were TODO notes in `sca.py` now say what is wrong and point here.
+
+### BUG-0301: Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are {#bug_0301}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | Turning every pylint check on for the scripts (BUG-0014) |
+| Impact | Each of these functions is hard to read: most are a script's `main`, which runs every step of the script in one body of 100 to 400 lines |
+| Description | The build runs pylint over every script with every check on, and fails on any message not in `scripts/pylint_exceptions.toml`. The list allows, with a reason for each, the size messages of functions whose code would be no better for being split. It also allows, for now, the messages of 16 functions that would be better split; their entries say "To be split under BUG-0301". This entry is the work of splitting them |
+
+**What is wanted.** Each of the functions listed with "To be split under BUG-0301" split into a function for each of its
+steps, its entries taken off the list in the same change. The functions are the `main` of `build.py`,
+`callgrind_run.py`, `deploy.py`, `devsetup.py`, `perf_run.py` and `db/create_db.py`; `trading_day.py`'s `cmd_start`;
+`fix_capture_test.py`'s `run_test`; `cpu_layout.py`'s `resolve_layout` and `deploy.py`'s `resolve_cpu_layout`;
+`easterly.py`'s `lex`; `metrics_drawing.py`'s `build_figure` and `draw_latency_bands`; `pubsub_metrics.py`'s
+`parse_arguments`; `sca_summary.py`'s `ScaSummary.report`; and `cpu_affinity_report.py`'s
+`CpuAffinityWindow._create_cpu_card`. A script that runs the venue, such as `perf_run.py`, is run before and after
+the change, and must give the same results.
 
 ### BUG-0299: The standalone test scripts that start a component on its own are not run by the build, so they stop working unnoticed {#bug_0299}
 
@@ -365,6 +405,13 @@ and stopping components, the test-event listener, the WAL checks) and one module
 scenario's definition beside its checks; `ha_test.py` becomes the coordinator that parses the options, chooses the
 scenarios and runs them, with the same command line and the same results. All 116 scenarios are run before and after,
 and must give the same results.
+
+**Its pylint messages.** The build runs pylint over every script with every check on (BUG-0014), and fails on any
+message not in `scripts/pylint_exceptions.toml`. Every message pylint reports for `ha_test.py` is on that list, as
+this entry's: the size of the file and of its functions, and its `global` statements. Those set module variables that
+the scenario being run shares with the functions it calls: its settings, which the functions that start the components
+read, its test event listener and install directory, and a count of the FIX test clients started. The restructuring
+passes them as arguments instead, and takes each entry off the list as its message goes.
 
 ### BUG-0253: `binary_load_client --help` prints its help and then tries to connect to the venue {#bug_0253}
 
@@ -1344,40 +1391,6 @@ Two things worth settling when it is picked up: how a burst is defined for this 
 a window, and which window), and whether the venue should do anything about one or merely report
 it. Reporting first is the safer order.
 
-### BUG-0014: Python style warnings across the top-level scripts, and a lint gate that ignores them {#bug_0014}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-08-09 |
-| Recorded | 2026-08-09 (2174fb6) |
-| How | Adding the top-level scripts to the pylint gate after a release check found an undefined variable in `perf_run.py` |
-| Impact | Errors, unchecked subprocesses and unspecified text encodings fail the build; the remaining style warnings do not |
-| Description | The Python scripts are checked by pylint as part of the build, but only some kinds of warning fail the build. Many style warnings remain in the scripts and are ignored |
-
-The pylint gate ran `pylint dsl fix_dictionary` — two package directories — so every script in
-the repository root was checked by nothing. That is how `NameError: name 'prefix' is not
-defined` survived in `perf_run.py`'s FIX path until `release_check.py` ran it.
-
-The gate checks the top-level scripts for errors, explicit subprocess return handling and text
-encodings. All 45 `W1514` findings now specify UTF-8, and the build fails if a script opens a
-text file without an encoding. Each of the 11 `W1510` cases has been considered: eight calls
-inspect non-zero exits, including the two report-generation commands that stop with the child's
-error output. Three optional flamegraph commands use `check=True` and log a warning if they fail.
-Other style messages remain.
-
-**The remaining work is to fix the other warnings and then make the gate fail on them**, so the
-top-level scripts are held to the same standard as the DSL. Two warning classes affect file
-handling and process failures:
-
-- `W1514` unspecified-encoding — addressed by specifying UTF-8 for text files and enabling the
-  warning in the build gate.
-- `W1510` `subprocess.run` without `check` — addressed by explicitly inspecting results where
-  callers handle failures and enabling the warning in the build gate.
-
-Not urgent, but it should not sit indefinitely: the gate as it stands protects against the
-class of defect that stops a script dead, and nothing else.
-
 ### BUG-0045: A member has no defined way to discover its primary gateway is down {#bug_0045}
 
 | | |
@@ -2132,6 +2145,52 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0014: Python style warnings across the top-level scripts, and a lint gate that ignores them {#bug_0014}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-08-09 |
+| Recorded | 2026-08-09 (2174fb6) |
+| How | Adding the top-level scripts to the pylint gate after a release check found an undefined variable in `perf_run.py` |
+| Impact | Errors, unchecked subprocesses and unspecified text encodings failed the build; the remaining style warnings did not |
+| Description | The Python scripts were checked by pylint as part of the build, but only some kinds of warning failed the build. Many style warnings remained in the scripts and were ignored |
+| Fixed | 2026-12-03 -- `scripts/check_pylint.py`, run by `build.py`, runs pylint over every script under `scripts/` and `db/` with every check on, and fails on any message that `scripts/pylint_exceptions.toml` does not list, on a count past the one it lists, and on a listed message pylint no longer reports. `.pylintrc` switches no check off. The warnings were fixed in the scripts; what the list holds is described below |
+
+**What the list of exceptions holds.** 217 entries, each with its reason. The messages of `ha_test.py` belong to
+[BUG-0267](#bug_0267), which restructures it. The messages of 16 functions in other scripts that would be better split
+belong to [BUG-0301](#bug_0301). The rest are size messages, such as a function with more arguments than pylint's
+limit, whose code would be no better for being changed to meet it; each says why.
+
+**What else was found.** Pylint's check for duplicated code found the scripts holding copies of each other's code, three
+of which had drifted into defects ([BUG-0302](#bug_0302)); every copy now comes from one place. The three TODO notes in
+`sca.py` are recorded as [BUG-0300](#bug_0300).
+
+### BUG-0302: Code that `callgrind_run.py`, `perf_run.py` and `ha_test.py` each held a copy of had drifted apart, into three defects in the copies {#bug_0302}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | Pylint's check for duplicated code, turned on for BUG-0014; comparing each pair of copies before keeping one |
+| Impact | `perf_run.py --capture` left the deployed FIX gateway's configuration with its TLS listener, its metrics and cancel on disconnect switched off; `callgrind_run.py` erased per-member settings from the credentials file, and with more than one client sent every client's orders as one member |
+| Description | `callgrind_run.py` began as a copy of `perf_run.py`, and `ha_test.py` held copies of some of the same helpers. Each copy was corrected separately over time, so each had faults the others did not |
+| Fixed | 2026-12-03 -- each helper is kept once, and the other scripts use it: the SCRAM credential writer in `scripts/scram_credentials.py`, the reading of a gateway's port in `scripts/gateway_ports.py`, and the running of the load and the reading of its results in `perf_run.py`, which `callgrind_run.py` imports. Pylint's check for duplicated code, which the build now runs, fails if a copy is made again |
+
+**The three defects.**
+
+- `perf_run.py`'s switch for the FIX capture set every `enabled` setting in the gateway's configuration file, not only
+  the one in `[fix_capture]`: the file also has `enabled` in `[cancel_on_disconnect]`, `[metrics]` and `[fix_tls]`. A run
+  with `--capture` turned all four off at its end. `callgrind_run.py`'s copy had been corrected, and is the one kept.
+- `callgrind_run.py`'s credential writer replaced a member's credential without keeping the settings the database
+  export had written beside it, such as cancel on disconnect, so that member's gateway then used its defaults.
+  `perf_run.py`'s and `ha_test.py`'s copies kept them.
+- `callgrind_run.py` started every FIX test client as the comp id `CLIENT`, so with `--clients` above one the venue
+  saw one member, and the matching engine refused every client's orders but the first as repeated ClOrdIDs.
+  `perf_run.py` gives each client its own comp id; `callgrind_run.py` now uses the same code.
+
 
 ### BUG-0298: When the sequencer does not report a new FIX session's numbering in time, the gateway opens the session without counting the Logon, and takes the member's first message for a gap {#bug_0298}
 

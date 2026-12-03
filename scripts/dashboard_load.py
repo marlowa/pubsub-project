@@ -255,21 +255,9 @@ def warn_if_the_machine_is_not_fit_to_measure_on():
     warns. This one warns, because a dashboard of throughput, protocol mix and the shape of a
     trading day is still worth having on an untuned machine -- only its latency panels are not.
     """
-    try:
-        ready, problems = measurement_machine.describe_state()
-    except (OSError, ValueError):
-        # Reporting the machine is a courtesy; a setting that cannot be read, or read as a number, never stops a run.
-        return
-    if ready:
-        return
-    print("WARNING: this machine's processor settings make every latency figure meaningless:")
-    for problem in problems:
-        print(f"           {problem}")
-    print("         Throughput, protocol mix and the shape of the day will still be right.")
-    print("         The latency panels will read several times too high, and the dashboard")
-    print("         does not record that, so a screenshot of them will mislead whoever sees it.")
-    print("         Put it right with: sudo python3 scripts/measurement_machine.py --on")
-    print()
+    measurement_machine.warn_unless_ready(["Throughput, protocol mix and the shape of the day will still be right.",
+                                           "The latency panels will read several times too high, and the dashboard",
+                                           "does not record that, so a screenshot of them will mislead whoever sees it."])
 
 
 def main(argv=None):

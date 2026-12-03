@@ -400,19 +400,7 @@ def warn_if_the_machine_cannot_be_measured():
     nothing in the output suggests the numbers should not be compared with any others. That has
     already produced one set of wrong conclusions on this project.
     """
-    try:
-        ready, problems = measurement_machine.describe_state()
-    except (OSError, ValueError):
-        # Reporting the machine is a courtesy; a setting that cannot be read, or read as a number, never stops the client.
-        return
-    if ready:
-        return
-    print("WARNING: this machine's processor settings make latency figures meaningless:")
-    for problem in problems:
-        print(f"           {problem}")
-    print("         Timings from this run should not be compared with any others.")
-    print("         Put it right with: sudo python3 scripts/measurement_machine.py --on")
-    print()
+    measurement_machine.warn_unless_ready(["Timings from this run should not be compared with any others."])
 
 
 def run(options):

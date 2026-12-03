@@ -43,15 +43,10 @@ Visualise:
 
 from __future__ import annotations
 import argparse
-import hashlib
-import hmac as _hmac
-import os
 import re
-import secrets
 import signal
 import subprocess
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -60,14 +55,11 @@ from pathlib import Path
 # What the gateway took and answered is read from its counters likewise, and which instance of each pair leads from
 # the components' test events.
 import devenv
-import operator_requests
 import venue_events
-from perf_run import component_metrics_port, read_counter, read_gateway_counters, terminate_clients, wait_for_er_completion
-from perf_run import wait_for_order_completion as wait_for_engine_orders
-
-# ── fix8 authentication ───────────────────────────────────────────────────────
-FIX8_COMP_ID = "CLIENT"
-FIX8_PASSWORD = ""     # empty: f8test sends no Password tag
+from perf_run import (FIX8_PASSWORD, TRADING_DAY, add_load_arguments, check_load_arguments, component_metrics_port, count_status, die,
+                      ensure_binary_load_credentials, ensure_fix8_credentials, export_credentials, fix8_comp_ids, fix8_config_for_client,
+                      gateway_listen_port, log, log_gateway_answers, preflight, read_counter, read_gateway_counters, resolve_prefix,
+                      run_binary_load_session, run_fix8_session, set_fix_capture_enabled, start_trading_once_ready, use_installed_libraries)
 
 # ── tunables ──────────────────────────────────────────────────────────────────
 # Callgrind runs the guest inside an instrumentation VM, typically 20-50x slower
@@ -77,118 +69,16 @@ FIX8_PASSWORD = ""     # empty: f8test sends no Password tag
 # rather than by fixed sleeps tuned for native speed.
 STARTUP_DELAY     = 1.0   # seconds between app launches (staggering only)
 POST_ORDER_WAIT   = 2.0   # seconds after last order before SIGTERM
-POLL_INTERVAL     = 0.1   # seconds between readings of a gateway's counters
 
 # Generous, callgrind-scaled upper bounds (wall-clock).  Waiting returns as soon
 # as the event arrives, so these are ceilings, not fixed delays.
 READY_TIMEOUT = 600.0     # leader election + gateway connected under callgrind
-# The trading day every sequencer is started for: today's date, fixed when the run starts.
-TRADING_DAY = int(time.strftime("%Y%m%d"))
 LOGON_TIMEOUT = 300.0     # FIX SCRAM logon round-trip through the slowed gateway
 ORDER_TIMEOUT = 1800.0    # order/ER completion for a burst through slowed components
 
 # Callgrind only writes its profile when the guest exits CLEANLY.  A SIGKILL'd
 # valgrind writes nothing, so give it a long window to shut down and flush.
 CALLGRIND_FLUSH_TIMEOUT = 600.0  # seconds to wait for clean exit + profile dump
-
-# Processes to profile; set to None to profile all launched processes.
-# Which processes are profiled is decided per run from --gateway, since callgrind slows its
-# target by one to two orders of magnitude and profiling the idle gateway would cost the run
-# dearly for nothing. See callgrind_targets in main().
-
-# The binary gateway's client listener, and the burst size both load tools use, so --burst
-# means the same thing whichever gateway is under the profiler.
-BINARY_GATEWAY_HOST = "127.0.0.1"
-BINARY_GATEWAY_PORT = 9890
-ORDERS_PER_BURST    = 1000
-
-# The binary gateway authenticates with SCRAM, so its load client needs credentials of its
-# own; the load client gives every session a distinct comp id because the gateway refuses a
-# duplicate, so a run needs one credential per session.
-BINARY_LOAD_COMP_ID_PREFIX = "LOADCLIENT"
-BINARY_LOAD_PASSWORD       = "loadclientpassword"
-
-FIX8_DIR  = Path("/home/marlowa/mystuff/fix8_install")
-FIX8_BIN  = FIX8_DIR / "bin" / "f8test"
-FIX8_CFG  = "myfix_gateway_client.xml"
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-def log(msg: str) -> None:
-    """Prints @p msg with the time of day before it."""
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
-
-
-def die(msg: str) -> None:
-    """Logs @p msg as an error and stops the run with status 1."""
-    log(f"ERROR: {msg}")
-    sys.exit(1)
-
-
-def write_scram_credential(creds_file: Path, comp_id: str, password: str) -> None:
-    """Writes into the credentials file @p creds_file a SCRAM credential for @p comp_id with @p password, replacing any
-    the file already holds for it and keeping every other comp id's."""
-    salt = secrets.token_bytes(16)
-    pwd_bytes = password.encode("utf-8")
-    salted = hashlib.pbkdf2_hmac("sha256", pwd_bytes, salt, 4096)
-    client_key = _hmac.new(salted, b"Client Key", hashlib.sha256).digest()
-    stored_key = hashlib.sha256(client_key).digest()
-    server_key = _hmac.new(salted, b"Server Key", hashlib.sha256).digest()
-
-    new_block = (
-        f"[[credential]]\n"
-        f"comp_id    = \"{comp_id}\"\n"
-        f"stored_key = \"{stored_key.hex()}\"\n"
-        f"server_key = \"{server_key.hex()}\"\n"
-        f"salt       = \"{salt.hex()}\"\n"
-        f"iterations = 4096\n"
-    )
-
-    existing = creds_file.read_text() if creds_file.is_file() else ""
-    blocks = re.split(r"\[\[credential\]\]", existing)
-    header = blocks[0]
-    kept = [b for b in blocks[1:]
-            if f'comp_id    = "{comp_id}"' not in b and
-               f'comp_id = "{comp_id}"' not in b]
-    result = header + "".join(f"[[credential]]{b}" for b in kept) + new_block
-    creds_file.write_text(result)
-    log(f"  SCRAM credential for '{comp_id}' (password={password!r}) written to {creds_file.name}")
-
-
-
-def ensure_fix8_credentials(creds_file: Path, comp_id: str, password: str,
-                            logon_mode: str) -> None:
-    """Provision the credential f8test authenticates with, unless proprietary logon is used."""
-    if logon_mode == "proprietary":
-        log(f"  proprietary logon mode -- skipping SCRAM credential rewrite for '{comp_id}'")
-        return
-    write_scram_credential(creds_file, comp_id, password)
-
-
-def binary_load_comp_ids(clients: int) -> list[str]:
-    """The comp ids binary_load_client uses -- must mirror its own naming exactly."""
-    if clients == 1:
-        return [BINARY_LOAD_COMP_ID_PREFIX]
-    return [f"{BINARY_LOAD_COMP_ID_PREFIX}-{index + 1}" for index in range(clients)]
-
-
-def ensure_binary_load_credentials(creds_file: Path, clients: int) -> None:
-    """Provision a credential for every comp id binary_load_client will log on with."""
-    for comp_id in binary_load_comp_ids(clients):
-        write_scram_credential(creds_file, comp_id, BINARY_LOAD_PASSWORD)
-    log(f"  {clients} SCRAM credential(s) written for the binary load client")
-
-
-def set_fix_capture_enabled(config_path: Path, enabled: bool) -> None:
-    """Sets the enabled setting of the gateway configuration's [fix_capture] section, and no other section's: the file has
-    others, such as [metrics] and [fix_tls], each with an enabled setting of its own."""
-    text = config_path.read_text(encoding="utf-8")
-    section = re.search(r'(?ms)^\[fix_capture\]\n(.*?)(?=^\[|\Z)', text)
-    if section is None:
-        die(f"{config_path} has no [fix_capture] section")
-    body = re.sub(r'(?m)^(enabled\s*=\s*)(true|false)', lambda m: m.group(1) + ("true" if enabled else "false"), section.group(1), count=1)
-    config_path.write_text(text[:section.start(1)] + body + text[section.end(1):], encoding="utf-8")
-
 
 # HA/session timeout fields to relax for a profiling run.  Under callgrind the
 # profiled components run ~20-50x slower, so wall-clock timeouts that are fine at
@@ -251,27 +141,6 @@ def restore_configs(originals: dict[Path, str]) -> None:
             log(f"  WARNING: could not restore {path.name}: {exc}")
 
 
-def resolve_prefix(raw: str) -> Path:
-    """The install prefix @p raw as an absolute path, stopping the run if it is not a directory."""
-    p = Path(raw).resolve()
-    if not p.is_dir():
-        die(f"install prefix '{raw}' does not exist or is not a directory")
-    return p
-
-
-def preflight(prefix: Path) -> None:
-    """Stops the run, saying why, unless the FIX test client, valgrind and every binary the run starts are there."""
-    if not FIX8_BIN.is_file() or not os.access(FIX8_BIN, os.X_OK):
-        die(f"f8test not found or not executable: {FIX8_BIN}")
-    if subprocess.call(["which", "valgrind"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
-        die("'valgrind' not found in PATH")
-    for name in ("witness", "arbiter", "sequencer", "matching_engine", "fix_order_gateway"):
-        exe = prefix / "bin" / name
-        if not exe.is_file() or not os.access(exe, os.X_OK):
-            die(f"binary not found or not executable: {exe}")
-
-
 def launch_app_under_callgrind(name: str, bin_name: str, config: Path,
                                bin_dir: Path, log_dir: Path,
                                callgrind_dir: Path,
@@ -316,25 +185,6 @@ def launch_app_under_callgrind(name: str, bin_name: str, config: Path,
         )
     log(f"  {name} running under Callgrind (PID {proc.pid})")
     return proc
-
-
-def wait_for_fix_logons(gateway_metrics_port: int, sessions: int, timeout: float,
-                        client_procs: list[subprocess.Popen], listener) -> bool:
-    """Wait until the gateway's counter says `sessions` FIX sessions have logged on.
-
-    Bails early if a fix8 client exits before logon -- e.g. it could not connect
-    because the profiled gateway was not yet listening, or the logon was rejected.
-    """
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        counts = read_gateway_counters(gateway_metrics_port)
-        if counts is not None and counts["established"] >= sessions:
-            return True
-        if any(p.poll() is not None for p in client_procs):
-            log("  ERROR: a fix8 client exited before its FIX session was established")
-            return False
-        venue_events.keep_reading(listener, POLL_INTERVAL)
-    return False
 
 
 def shutdown_processes(named_procs: list[tuple[str, subprocess.Popen]]) -> None:
@@ -400,137 +250,12 @@ def generate_reports(app_names: list[str], callgrind_dir: Path) -> None:
     log(f"Combined text report : {report_path}")
 
 
-def run_binary_load_session(bin_dir: Path, output_dir: Path, burst: int, clients: int, rate: int) -> None:
-    """Drive the binary gateway with binary_load_client, the counterpart of f8test.
-
-    Simpler than the fix8 path because the client owns both ends: it knows exactly how many
-    orders it sent and how many reports came back, so completion is the process exiting
-    rather than a log-line count reaching a total.
-
-    Under callgrind everything runs one to two orders of magnitude slower, so the client's
-    own timeout would fire long before the run finished. It is given the whole remaining
-    budget instead, and its own stall detection is what catches a genuinely wedged pipeline.
-    """
-    total_orders = clients * burst * ORDERS_PER_BURST
-    log(f"=== Starting binary_load_client, {clients} session(s), {burst} burst(s) each "
-        f"({total_orders} orders total) ===")
-
-    command = [
-        str(bin_dir / "binary_load_client"),
-        "--host", BINARY_GATEWAY_HOST,
-        "--port", str(BINARY_GATEWAY_PORT),
-        "--comp-id-prefix", BINARY_LOAD_COMP_ID_PREFIX,
-        "--password", BINARY_LOAD_PASSWORD,
-        "--sessions", str(clients),
-        "--orders-per-burst", str(ORDERS_PER_BURST),
-        "--bursts", str(burst),
-    ]
-    if rate > 0:
-        command += ["--rate", str(rate)]
-        log(f"  rate limited to {rate} orders/s per session")
-    else:
-        log("  no rate limit; under callgrind the profiler is the constraint anyway")
-
-    try:
-        result = subprocess.run(command, timeout=ORDER_TIMEOUT, check=False,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    except subprocess.TimeoutExpired:
-        die(f"binary_load_client did not finish within {ORDER_TIMEOUT:.0f}s")
-
-    # Echo it and keep a copy. The client's throughput and latency figures are the whole
-    # point of the run, and they used to exist only on the console -- so a run whose output
-    # was not teed left its perf artefacts behind but none of its measurements.
-    summary_file = output_dir / "binary_load_client.txt"
-    summary_file.write_text(result.stdout or "")
-    for line in (result.stdout or "").splitlines():
-        log(f"  {line}")
-    log(f"  load client output saved to {summary_file}")
-
-    if result.returncode != 0:
-        die(f"binary_load_client reported failure (exit {result.returncode}) -- "
-            f"not every order was acknowledged")
-    log("  binary_load_client completed: every order acknowledged")
-
-
-def run_fix8_session(me_metrics_port: int, gateway_metrics_port: int, burst: int, clients: int, listener) -> None:
-    """Runs @p clients FIX test clients, each sending @p burst bursts of a thousand orders, and waits, by the components'
-    metrics, until the matching engine has processed every order and the gateway has sent every execution report."""
-    total_orders = clients * burst * 1000
-    log(f"=== Starting {clients} fix8 client(s), {burst} T burst(s) each "
-        f"({total_orders} orders total) ===")
-
-    procs: list[subprocess.Popen] = []
-    for i in range(clients):
-        # Not in a with block: it outlives this function. A FIX test client, which sends orders while the run measures, and is stopped after it.
-        # pylint: disable-next=consider-using-with
-        proc = subprocess.Popen(
-            [str(FIX8_BIN), "-c", FIX8_CFG, "-N", "GW1"],
-            cwd=str(FIX8_DIR),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        procs.append(proc)
-        log(f"  client {i + 1} of {clients}: f8test PID {proc.pid}")
-
-    # The clients are launched; from here everything runs under try/finally so a
-    # die() (e.g. logon shortfall) or Ctrl-C mid-wait never orphans a fix8 client.
-    try:
-        log(f"  Waiting for {clients} FIX session(s) to log on (poll, up to {LOGON_TIMEOUT:.0f}s) ...")
-        if not wait_for_fix_logons(gateway_metrics_port, clients, LOGON_TIMEOUT, procs, listener):
-            counts = read_gateway_counters(gateway_metrics_port)
-            established = "an unknown number of" if counts is None else str(counts["established"])
-            die(f"only {established} of {clients} FIX session(s) "
-                f"logged on within {LOGON_TIMEOUT:.0f}s — cannot send orders")
-        log(f"  {clients} FIX session(s) established")
-
-        log(f"  Sending {burst} T command(s) to each of {clients} client(s) ...")
-        for i, proc in enumerate(procs):
-            try:
-                # The key alone: f8test takes every key as a command, so a newline after it is one it does not know.
-                for _ in range(burst):
-                    proc.stdin.write(b"T")
-                proc.stdin.flush()
-            except BrokenPipeError:
-                die(f"f8test client {i + 1} stdin pipe broke before T commands were sent")
-
-        # A generous ceiling scaled by order count; polling (with its own idle
-        # bail-out) returns as soon as the pipeline drains, so this only bounds a hang.
-        timeout = ORDER_TIMEOUT * max(1, burst * clients)
-
-        nos_ok = wait_for_engine_orders(me_metrics_port, total_orders, timeout, listener)
-        if not nos_ok:
-            log(f"  the matching engine's orders_processed_total did not reach {total_orders:,} — "
-                f"pipeline still draining; proceeding to ER phase (authoritative)")
-        else:
-            log(f"  All {total_orders:,} NOS confirmed by the matching engine's orders_processed_total")
-
-        er_ok = wait_for_er_completion(gateway_metrics_port, total_orders, timeout, clients, listener)
-        if not er_ok:
-            log(f"  WARNING: not all ERs accounted for before timeout — {total_orders} expected")
-    finally:
-        log("  Terminating fix8 client(s) with SIGKILL ...")
-        terminate_clients(procs, clients)
-
-
 def main() -> None:
     """Starts the venue with each component under callgrind, sends it FIX orders, stops it so that callgrind writes its
     profiles, writes the reports, and puts back every configuration it changed."""
     parser = argparse.ArgumentParser(description=__doc__,
                                        formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("prefix", nargs="?", default="installed",
-                        metavar="install_prefix",
-                        help="Path to the cmake install prefix (default: installed)")
-    parser.add_argument("--burst", type=int, default=1, metavar="N",
-                        help="Number of T commands per fix8 session (each T = 1000 NOS). Default: 1")
-    parser.add_argument("--clients", type=int, default=1, metavar="N",
-                        help="Number of concurrent fix8 sessions. Default: 1")
-    parser.add_argument("--capture", action="store_true", default=False,
-                        help="Enable FIX capture (writes all wire bytes to fix_capture.bin).")
-    parser.add_argument("--gateway", choices=["fix", "binary"], default="fix",
-                        help="Which gateway to load and profile.  'fix' (default): the ASCII "
-                             "FIX gateway via fix8's f8test.  'binary': the binary gateway via "
-                             "binary_load_client.  Both send the same orders into the same book.")
+    add_load_arguments(parser)
     parser.add_argument("--rate", type=int, default=0, metavar="N",
                         help="Orders per second per session (binary gateway only).  Rarely "
                              "needed here: under callgrind the profiler is the constraint.")
@@ -544,26 +269,15 @@ def main() -> None:
                         help="start on the write-ahead logs, open-order regions and lease records earlier runs left, instead "
                              "of clearing them first. Only for a run that means to measure a restart on that state")
     args = parser.parse_args()
-    if args.burst < 1:
-        parser.error("--burst must be >= 1")
-    if args.clients < 1:
-        parser.error("--clients must be >= 1")
+    check_load_arguments(parser, args)
     if args.slowdown_factor < 1:
         parser.error("--slowdown-factor must be >= 1")
-    if args.rate and args.gateway != "binary":
-        parser.error("--rate applies only to --gateway binary; f8test has no rate control")
-    if args.capture and args.gateway != "fix":
-        parser.error("--capture is FIX wire capture and applies only to --gateway fix")
 
-    project_root = Path(__file__).resolve().parent.parent
-    prefix     = resolve_prefix(str(project_root / args.prefix)
-                                if not Path(args.prefix).is_absolute()
-                                else args.prefix)
+    prefix     = resolve_prefix(args.prefix)
     bin_dir    = prefix / "bin"
     etc_dir    = prefix / "etc"
     log_dir    = prefix / "log"
-    ts         = datetime.now().strftime("%Y%m%d_%H%M%S")
-    callgrind_dir = prefix / "callgrind" / ts
+    callgrind_dir = prefix / "callgrind" / datetime.now().strftime("%Y%m%d_%H%M%S")
     me_metrics_port = component_metrics_port(prefix, "matching_engine", "matching_engine_primary")
     # Read once the orders have drained and before the venue is shut down: a stopped engine has no
     # metrics endpoint to read.
@@ -588,7 +302,7 @@ def main() -> None:
         gw_config,  # logon_timeout / scram_auth_timeout
     ]
 
-    preflight(prefix)
+    preflight(prefix, "valgrind")
     log_dir.mkdir(parents=True, exist_ok=True)
     # Every run starts from nothing an earlier run left; see devenv.clear_state_for_a_run.
     if args.keep_state:
@@ -600,9 +314,7 @@ def main() -> None:
     if args.capture and not gw_config.is_file():
         die(f"fix_order_gateway config not found: {gw_config}")
 
-    lib_dir = str(prefix / "lib")
-    existing = os.environ.get("LD_LIBRARY_PATH", "")
-    os.environ["LD_LIBRARY_PATH"] = f"{lib_dir}:{existing}" if existing else lib_dir
+    use_installed_libraries(prefix)
 
     log("=== callgrind_run ===")
     log(f"  install prefix : {prefix}")
@@ -618,26 +330,11 @@ def main() -> None:
     log(f"  logon mode     : {args.logon_mode}")
     log(f"  timeout scale  : x{args.slowdown_factor}")
 
-    log("Exporting credentials ...")
-    creds_file   = etc_dir / "authentication_service" / "credentials.toml"
-    export_script = project_root / "db" / "export_credentials.py"
-    result = subprocess.run(
-        # Host and port are left to export_credentials.py, which resolves them from
-        # PGHOST/PGPORT. Naming them here hardcoded 5432 for every run of this script.
-        [sys.executable, str(export_script),
-         "--credentials-file", str(creds_file),
-         "--firm-shares-file", str(etc_dir / "sequencer" / "firm_shares.toml"),
-         "--db-name", "pubsub",
-         "--db-user", "pubsub_app"],
-        capture_output=True, text=True, check=False,
-    )
-    if result.returncode != 0:
-        die(f"export_credentials.py failed:\n{result.stderr.strip()}")
-    log("  credentials exported")
+    creds_file = export_credentials(etc_dir)
     if args.gateway == "binary":
         ensure_binary_load_credentials(creds_file, args.clients)
     else:
-        ensure_fix8_credentials(creds_file, FIX8_COMP_ID, FIX8_PASSWORD, args.logon_mode)
+        ensure_fix8_credentials(creds_file, fix8_comp_ids(args.clients), FIX8_PASSWORD, args.logon_mode)
 
     steps = [
         ("auth_service_a", "authentication_service",
@@ -730,31 +427,20 @@ def main() -> None:
                     die(f"matching_engine_primary, the profiled matching engine, did not lead within {READY_TIMEOUT:.0f}s")
                 log("  matching_engine_primary leads")
 
-        # Fail fast if any process died immediately at launch (bad config, port
-        # clash, missing lib). A live-but-not-yet-ready process is handled by the
-        # readiness polling below, which self-adjusts to callgrind's slowdown.
-        for name, proc in app_procs:
-            if proc.poll() is not None:
-                die(f"{name} (PID {proc.pid}) died during startup "
-                    f"(exit code {proc.returncode})")
-
-        log(f"Waiting until the venue is ready (up to {READY_TIMEOUT:.0f}s) ...")
-        try:
-            leaders = venue_events.wait_until_ready(listener, gateway_under_test, READY_TIMEOUT, log)
-        except TimeoutError as error:
-            die(f"the venue did not become ready: {error}")
-        # Every member's command is refused until the WAL holds a start of day; the sequencer follows pre-open at once with
-        # open (docs/venue/trading_day_plan.md).
-        log(f"Starting trading day {TRADING_DAY} ...")
-        if not operator_requests.start_trading_day(prefix, TRADING_DAY, Path(__file__).stem, timeout=READY_TIMEOUT, say=log):
-            die(f"trading day {TRADING_DAY} did not start, so every order would be refused")
+        # A component that died at launch (a bad configuration, a port in use, a missing library) stops the run at once; one
+        # still starting is waited for, by its test events, which takes callgrind's slowdown into account.
+        leaders = start_trading_once_ready(prefix, app_procs, listener, gateway_under_test, READY_TIMEOUT)
         if leaders.matching_engine != "matching_engine_primary":
             die(f"{leaders.matching_engine} leads, not matching_engine_primary, which is the one profiled")
 
         if args.gateway == "binary":
-            run_binary_load_session(bin_dir, callgrind_dir, args.burst, args.clients, args.rate)
+            run_binary_load_session(bin_dir, callgrind_dir, args.burst, args.clients, args.rate,
+                                    gateway_listen_port(prefix, "binary", "a"), timeout=ORDER_TIMEOUT)
         else:
-            run_fix8_session(me_metrics_port, gateway_metrics_port, args.burst, args.clients, listener)
+            # Each client logs on as a comp id of its own: clients that shared one would be one session to the venue.
+            run_fix8_session(me_metrics_port, gateway_metrics_port, args.burst, args.clients,
+                             [fix8_config_for_client(prefix, "a", comp_id) for comp_id in fix8_comp_ids(args.clients)],
+                             log_dir, False, listener, logon_timeout=LOGON_TIMEOUT, order_timeout=ORDER_TIMEOUT * max(1, args.burst * args.clients))
 
         log(f"Waiting {POST_ORDER_WAIT:.0f}s for pipeline to drain ...")
         venue_events.keep_reading(listener, POST_ORDER_WAIT)
@@ -785,38 +471,13 @@ def main() -> None:
         log(f"  The gateway's counters could not be read on port {gateway_metrics_port}, so whether every order was answered "
             "is not known. This says nothing about whether any order was lost.")
         return
-    gw_er_sent, gw_nos_recv = gateway_counts["sent"], gateway_counts["received"]
-    gw_er_dropped = gateway_counts["dropped"]
-    gw_gap_fills = gateway_counts["gap_fills"]
-
-    def count_status(actual: int, expected: int) -> str:
-        diff = actual - expected
-        if diff == 0:
-            return "OK"
-        if diff > 0:
-            return f"EXCESS by +{diff:,}"
-        return f"SHORT by {-diff:,}"
-
     log("=== Post-shutdown ground-truth counts ===")
     if me_accepted is None:
         log(f"  ME-ORD        : the matching engine's orders_processed_total could not be read on port {me_metrics_port}")
     else:
         me_final = int(me_accepted)
         log(f"  ME-ORD        : {me_final:>10,} / {total_orders:,}  {count_status(me_final, total_orders)}")
-    log(f"  GW-NOS-RECV   : {gw_nos_recv:>10,} / {total_orders:,}  {count_status(gw_nos_recv, total_orders)}")
-    log(f"  GW-ER-SENT    : {gw_er_sent:>10,} / {total_orders:,}  {count_status(gw_er_sent, total_orders)}")
-    if gw_er_dropped > 0:
-        log(f"  GW-ER-DROPPED : {gw_er_dropped:>10,}            (client disconnected before delivery)")
-    # An ER is accounted for whether delivered or dropped; compare that total to NOS.
-    er_discrepancy = (gw_er_sent + gw_er_dropped) - gw_nos_recv
-    if er_discrepancy == 0:
-        log("  NOS→ER match  : YES — one ER (sent or dropped) per NOS")
-    elif er_discrepancy > 0:
-        log(f"  NOS→ER match  : {er_discrepancy:,} extra ERs (partial fills or late cancel ACKs)")
-    else:
-        log(f"  NOS→ER match  : NO — {-er_discrepancy:,} ERs unaccounted for vs NOS")
-    if gw_gap_fills > 0:
-        log(f"  Gap fills     : {gw_gap_fills}")
+    log_gateway_answers(gateway_counts, total_orders)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,8 @@ test client (java/fix-test-client) through its REST interface.
 The FIX test client accepts a Groovy script on POST /api/script/run, runs it against its FIX session, and reports the
 script's state and output on GET /api/script. It records every FIX message it sends and receives, which
 GET /api/messages returns and DELETE /api/messages clears. This module holds a REST client for that interface, the
-function that runs a script and waits for it to finish, the Groovy that logs the session on, and the FIX values both
+function that runs a script and waits for it to finish, the Groovy that logs the session on and sends a new order,
+and the FIX values both
 tests check the execution reports against.
 """
 
@@ -44,6 +45,21 @@ if (!session.isLoggedOn()) {
 }
 if (!session.isLoggedOn()) { out.println "ERROR: logon did not complete"; return }
 out.println "logged on"
+'''
+
+# Groovy that defines sendNewOrder, which sends one new order with the ClOrdID it is given: a limit order to buy 100
+# AAPL at 100.00, the order both tests send.
+GROOVY_SEND_NEW_ORDER = '''
+def sendNewOrder = { clOrdId ->
+    def nos = fix.newOrderSingle()
+    nos.set(new quickfix.field.ClOrdID(clOrdId))
+    nos.set(new quickfix.field.Symbol("AAPL"))
+    nos.set(new quickfix.field.Side(quickfix.field.Side.BUY))
+    nos.set(new quickfix.field.OrderQty(100))
+    nos.set(new quickfix.field.Price(100.00))
+    nos.set(new quickfix.field.OrdType(quickfix.field.OrdType.LIMIT))
+    session.send(nos)
+}
 '''
 
 

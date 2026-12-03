@@ -67,37 +67,20 @@ def run_check_standards(source_dir):
     print("\n✓ Coding standards check passed")
 
 
-# pylint's exit status is a bitmask of the categories it found, not a pass/fail: 1 fatal,
-# 2 error, 4 warning, 8 refactor, 16 convention, 32 usage error. Warnings fail the gate;
-# refactor and convention messages remain advisory.
-PYLINT_TOLERATED_EXIT_BITS = 8 | 16
-
-
 def run_pylint(source_dir):
-    """Run pylint on the Python DSL, the FIX dictionary generator, and the top-level scripts.
+    """Run pylint on the Python DSL and the FIX dictionary generator, and then on every script under scripts/ and db/.
 
     Two invocations, at two standards, deliberately.
 
     The DSL and dictionary generator are held at 10.00/10, style included: they are library
     code, they are read as much as run, and they are small enough for that to be free.
 
-    The top-level scripts are checked for errors, subprocess return handling, and explicit text
-    encodings. These scripts deploy the venue and run the tests, so errors that stop a script,
-    ignored subprocess failures, and locale-dependent text handling must fail the build. Other
-    style warnings will be added after they have been fixed.
-
-    Globbed rather than listed. A hard-coded list is a list that goes stale, and a new script
-    would silently inherit the very gap this closes.
-
-    import-error is excluded, and that exclusion is load-bearing. It reports what is INSTALLED
-    rather than what the code says: pubsub_metrics.py imports requests, matplotlib and tkinter,
-    none of which exist in the Rocky container, so enabling it makes a C++ toolchain check fail
-    over optional visualisation packages. The checks worth having here -- undefined-variable
-    among them -- are properties of the source and hold in any environment.
-
-    Pylint can report a refactor or convention message even when the selected checks are errors,
-    W1510, and W1514. Those exit bits are tolerated; errors, warnings, and usage errors fail
-    the gate. W1510 and W1514 are not tolerated because they are enabled warnings.
+    The scripts are checked by scripts/check_pylint.py, with every pylint check on. Every message
+    pylint reports fails the build, except those scripts/pylint_exceptions.toml lists, each with
+    its reason; a message the list does not name, or a count past the one it allows, fails the
+    build, and so does an entry pylint no longer reports, so that the list can only shrink.
+    Every script under the two directories is checked, found by searching them rather than by a
+    list of names, so that a new script is checked from the day it is added.
     """
     python_dir = source_dir / "python"
     run_command(
@@ -106,16 +89,11 @@ def run_pylint(source_dir):
         description="Running pylint on Python DSL and FIX dictionary source"
     )
 
-    scripts_dir = source_dir / "scripts"
-    top_level_scripts = sorted(str(path.relative_to(source_dir)) for path in scripts_dir.glob("*.py"))
-    if top_level_scripts:
-        run_command(
-            [sys.executable, "-m", "pylint", "--disable=all", "--enable=E,W1510,W1514",
-             "--disable=import-error", *top_level_scripts],
-            cwd=source_dir,
-            description=f"Running pylint (errors and explicit subprocess handling and encodings) on {len(top_level_scripts)} top-level scripts",
-            tolerated_exit_bits=PYLINT_TOLERATED_EXIT_BITS
-        )
+    run_command(
+        [sys.executable, str(source_dir / "scripts" / "check_pylint.py")],
+        cwd=source_dir,
+        description="Running pylint, every check on, on the scripts under scripts/ and db/, against scripts/pylint_exceptions.toml",
+    )
 
     print("\n✓ pylint passed")
 
@@ -505,8 +483,7 @@ def generate_coverage_report(build_dir, source_dir):
     print("\n✓ Coverage report generated:")
     print(f"  {html_dir}/index.html")
 
-def run_command(cmd, cwd=None, description=None, env=None, quiet=False, stdin_text=None,
-                tolerated_exit_bits=0):
+def run_command(cmd, cwd=None, description=None, env=None, quiet=False, stdin_text=None):
     """Run a shell command, streaming output in real time while capturing it.
 
     On failure, prints the captured output (quiet mode) or the last 30 lines
@@ -515,9 +492,6 @@ def run_command(cmd, cwd=None, description=None, env=None, quiet=False, stdin_te
 
     @param[in] stdin_text Text piped to the command's stdin, for tools configured that
                           way (doxygen reads its configuration from stdin as "doxygen -").
-    @param[in] tolerated_exit_bits Bits that do not count as failure, for a tool whose exit
-                          code is a bitmask of finding categories rather than a pass/fail.
-                          A non-zero status made up only of these bits is a pass.
     """
     if description:
         print(f"\n{'='*60}")
@@ -549,10 +523,7 @@ def run_command(cmd, cwd=None, description=None, env=None, quiet=False, stdin_te
             lines.append(line)
         process.wait()
 
-    tolerated = (process.returncode > 0 and tolerated_exit_bits != 0
-                 and (process.returncode & ~tolerated_exit_bits) == 0)
-
-    if process.returncode != 0 and not tolerated:
+    if process.returncode != 0:
         sys.stdout.flush()
         step = description or (cmd[0] if isinstance(cmd, list) else str(cmd))
         print(f"\n{'='*60}", file=sys.stderr)

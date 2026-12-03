@@ -64,6 +64,7 @@ import json
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 
 def _git(*args: str, cwd: Path) -> str | None:
@@ -148,8 +149,8 @@ def staleness_warnings(install_dir: Path, source_dir: Path | None = None) -> lis
     return warnings
 
 
-def report(install_dir: Path, source_dir: Path | None = None, label: str = 'WARNING') -> bool:
-    """Print the warnings, if any. Returns True when something was printed.
+def report(install_dir: Path, source_dir: Path | None = None, label: str = 'WARNING', say: Callable[[str], None] = print) -> bool:
+    """Print the warnings, if any, each line through @p say. Returns True when something was printed.
 
     Prints rather than raises, and the callers do not stop. Running an older release on purpose is
     legitimate -- rolling back to reproduce an incident, or bisecting -- so this reports and gets
@@ -158,9 +159,9 @@ def report(install_dir: Path, source_dir: Path | None = None, label: str = 'WARN
     lines = staleness_warnings(install_dir, source_dir)
     if not lines:
         return False
-    print(f'{label}: the deployed venue predates changes in this working tree.')
+    say(f'{label}: the deployed venue predates changes in this working tree, so a run measures the older code.')
     for line in lines:
-        print(f'  {line}')
+        say(f'  {line.strip()}')
     return True
 
 

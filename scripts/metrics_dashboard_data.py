@@ -3,6 +3,8 @@
 """The one value pubsub_metrics.py's parts pass between them, DashboardData, the functions that fill it, and the
 formatting of a latency as text. Only the standard library, so any part can use it."""
 
+from dataclasses import dataclass, field
+
 
 # =========================================================================== #
 # DATA MODEL
@@ -13,16 +15,16 @@ formatting of a latency as text. Only the standard library, so any part can use 
 # synthetic demo -- travels one code path. Bounds and counts are numeric
 # (float or int); real Prometheus values are floats.
 
+@dataclass
 class DashboardData:
     """Container for the four kinds of series shown on the dashboard."""
 
-    def __init__(self):
-        self.component = "sample"   # label shown in the figure title
-        self.histograms = []        # list of {"name", "bounds", "counts"}
-        self.bands = []             # list of {"name", "times", "tracks", "ceiling_ns",
-                                    #          "breaches", "observations"}
-        self.counters = []          # list of (name, total, rate)
-        self.gauges = []            # list of (name, value)
+    component: str = "sample"                             # label shown in the figure title
+    histograms: list = field(default_factory=list)        # list of {"name", "bounds", "counts"}
+    bands: list = field(default_factory=list)             # list of {"name", "times", "tracks", "ceiling_ns",
+                                                          #          "breaches", "observations"}
+    counters: list = field(default_factory=list)          # list of (name, total, rate)
+    gauges: list = field(default_factory=list)            # list of (name, value)
 
 
 def set_component(data, name):

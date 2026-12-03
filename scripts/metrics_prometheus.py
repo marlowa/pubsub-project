@@ -7,7 +7,7 @@ import math
 import sys
 import time as time_module
 
-from metrics_components import BAND_QUANTILES, UNSET_APPLICATION, build_demo_component_config, labels_for
+from metrics_components import BAND_QUANTILES, UNSET_APPLICATION, build_demo_component_config, histograms_wanted, labels_for
 from metrics_dashboard_data import DashboardData, add_counter, add_gauge, add_histogram, add_latency_bands, format_latency_ns, set_component
 
 
@@ -566,10 +566,8 @@ def fetch_band_series(spec, labels, prom_url, band_options, hist_filter, data):
     start_epoch_seconds, end_epoch_seconds = resolve_band_window(band_options)
     ceiling_ns = band_options["ceiling_ns"]
 
-    for histogram in spec["histograms"]:
+    for histogram in histograms_wanted(spec, hist_filter):
         name = histogram["name"]
-        if hist_filter and name not in hist_filter:
-            continue
         series_labels = histogram.get("labels", labels)
         metric, scope = histogram["metric"], histogram["scope"]
 
@@ -626,10 +624,8 @@ def fetch_from_prometheus(component, sample, prom_url, metrics_requested, hist_f
     set_component(data, component)
 
     if "histogram" in metrics_requested:
-        for histogram in spec["histograms"]:
+        for histogram in histograms_wanted(spec, hist_filter):
             name = histogram["name"]
-            if hist_filter and name not in hist_filter:
-                continue
             # A histogram may override the component's labels; the comparison view uses
             # that to put one series per gateway on a single figure.
             series_labels = histogram.get("labels", labels)

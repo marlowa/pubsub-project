@@ -518,7 +518,8 @@ def archived_path(path: Path, install_dir: Path, archive: Path) -> Path:
         return archive / _OUTSIDE / path.relative_to(path.anchor)
 
 
-def _checksum(path: Path) -> str:
+def file_checksum(path: Path) -> str:
+    """The SHA-256 digest of the file at @p path, read a megabyte at a time."""
     digest = hashlib.sha256()
     with path.open("rb") as data:
         for block in iter(lambda: data.read(1 << 20), b""):
@@ -556,7 +557,7 @@ def archive_files(install_dir: Path, archive: Path, listing_name: str, heading: 
     listing_path = archive / listing_name
     listing = _read_listing(listing_path)
     for path in files:
-        listing[str(path)] = (_checksum(path), path.stat().st_size)
+        listing[str(path)] = (file_checksum(path), path.stat().st_size)
     lines = [f"# {heading}: SHA-256 checksum, size in bytes, and where the file was.",
              "# Each is archived below this directory at its path below the installation, or below "
              f"{_OUTSIDE}/ at its whole path."]
@@ -573,7 +574,7 @@ def archive_files(install_dir: Path, archive: Path, listing_name: str, heading: 
         checksum, _ = listing[str(original)]
         target = archived_path(original, install_dir, archive)
         if target.exists():
-            if _checksum(target) != checksum:
+            if file_checksum(target) != checksum:
                 print(f"failed: {target} is already in the archive and differs from {original}; neither was changed, and the files "
                       "after it were not moved")
                 return None
@@ -588,7 +589,7 @@ def archive_files(install_dir: Path, archive: Path, listing_name: str, heading: 
             with temporary_copy.open("rb") as copied:
                 os.fsync(copied.fileno())
             os.rename(temporary_copy, target)
-            if _checksum(target) != checksum:
+            if file_checksum(target) != checksum:
                 print(f"failed: the copy of {original} at {target} does not match its checksum; the original is left in place, and the "
                       "files after it were not moved")
                 return None
@@ -596,7 +597,7 @@ def archive_files(install_dir: Path, archive: Path, listing_name: str, heading: 
         _sync_directory(target.parent)
         _sync_directory(original.parent)
 
-    bad = [original for original, (checksum, _) in listing.items() if _checksum(archived_path(Path(original), install_dir, archive)) != checksum]
+    bad = [original for original, (checksum, _) in listing.items() if file_checksum(archived_path(Path(original), install_dir, archive)) != checksum]
     if bad:
         print(f"failed: these archived copies do not match the listing: {', '.join(bad)}")
         return None

@@ -77,6 +77,7 @@ import os
 import sys
 import time
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 # Reasons a thread is not running, as this reports them.
@@ -130,17 +131,16 @@ class Thread:
             return ""
 
 
+@dataclass
 class Stall:
     """One window in which a thread was not running."""
 
-    def __init__(self, thread: str, start: float, duration_ms: float, why: str,
-                 wchans: Counter, states: Counter):
-        self.thread = thread
-        self.start = start
-        self.duration_ms = duration_ms
-        self.why = why
-        self.wchans = wchans
-        self.states = states
+    thread: str
+    start: float
+    duration_ms: float
+    why: str
+    wchans: Counter
+    states: Counter
 
 
 def filesystem_of(path: str) -> tuple[str, str, str]:

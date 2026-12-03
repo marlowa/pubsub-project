@@ -211,7 +211,6 @@ Failover timing:
 from __future__ import annotations
 import argparse
 import hashlib
-import hmac as _hmac
 import os
 import re
 import secrets
@@ -232,9 +231,12 @@ from pathlib import Path
 from typing import Callable, NamedTuple
 
 import deployment_freshness
+import gateway_ports
 import devenv
 import operator_requests
 from fix_raw_client import FixRawClient
+from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
+from scram_credentials import write_scram_credential
 from test_event_listener import (ReceivedEvent, TestEventListener, catch_up, connection_made, follows, granted_to, introduced, lease_changed,
                                  leads, message_of, order_outcome, role_changed)
 
@@ -6538,11 +6540,6 @@ class TestFailure(Exception):
     """Raised by die() to abort the current scenario and print RESULT: FAIL."""
 
 
-def log(msg: str) -> None:
-    """Prints @p msg with the time of day before it."""
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
-
-
 def die(msg: str) -> None:
     """Logs @p msg as the scenario's failure and ends the scenario."""
     log(f"FAIL: {msg}")
@@ -7287,8 +7284,6 @@ def scenario_firm_shares_path(prefix: Path) -> Path:
 
 def logged_on_raw_member(prefix: Path, comp_id: str, password: str, what: str):
     """A member logged on afresh through FIX gateway instance a, as @p comp_id."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from fix_raw_client import FixRawClient  # pylint: disable=import-outside-toplevel
     member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), comp_id, "GATEWAY", password)
     member.connect()
     member.logon(reset_seq_num=True)
@@ -8192,68 +8187,14 @@ def launch_app(name: str, bin_name: str, config: Path,
     return proc
 
 
-# Keys this helper owns and therefore replaces.  Anything else in an existing block --
-# cancel_on_disconnect_enabled, cancel_on_disconnect_grace_period, and whatever provisioning
-# fields come later -- is carried across untouched.
-#
-# Without this, rewriting the SCRAM material silently erased the per-comp-id provisioning
-# that export_credentials.py had just written, so a test asserting on a provisioned value
-# would watch the gateway fall back to its default and report a product failure that was
-# really the harness overwriting its own fixture.
-_SCRAM_KEYS = ("comp_id", "stored_key", "server_key", "salt", "iterations")
-
-
-def _preserved_credential_lines(block: str) -> list[str]:
-    """Lines from an existing credential block that this helper must not discard."""
-    preserved = []
-    for line in block.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        key = stripped.split("=", 1)[0].strip()
-        if key and key not in _SCRAM_KEYS:
-            preserved.append(line.rstrip() + "\n")
-    return preserved
-
-
 def ensure_fix8_credentials(creds_file: Path, comp_id: str, password: str) -> None:
-    """Rewrite the SCRAM credential for comp_id in credentials.toml.
+    """Writes the SCRAM credential for @p comp_id with @p password into @p creds_file, keeping the comp id's other settings.
 
-    Called after export_credentials.py so the fix8 test client always
-    authenticates successfully regardless of what the database holds for the
-    fix8 comp_id (f8test sends an empty password).  Mirrors the identical
-    helper in perf_run.py.
+    Called after export_credentials.py, so that the FIX test client authenticates whatever the database holds for its
+    comp id: f8test sends an empty password.
     """
-    salt = secrets.token_bytes(16)
-    salted = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 4096)
-    client_key = _hmac.new(salted, b"Client Key", hashlib.sha256).digest()
-    stored_key = hashlib.sha256(client_key).digest()
-    server_key = _hmac.new(salted, b"Server Key", hashlib.sha256).digest()
-
-    new_block = (
-        f"[[credential]]\n"
-        f"comp_id    = \"{comp_id}\"\n"
-        f"stored_key = \"{stored_key.hex()}\"\n"
-        f"server_key = \"{server_key.hex()}\"\n"
-        f"salt       = \"{salt.hex()}\"\n"
-        f"iterations = 4096\n"
-    )
-
-    existing = creds_file.read_text() if creds_file.is_file() else ""
-    blocks = re.split(r"\[\[credential\]\]", existing)
-    header = blocks[0]
-    # Carry over any non-SCRAM keys this comp id already had, so rewriting the credential
-    # does not quietly drop its provisioning.
-    for block in blocks[1:]:
-        if f'comp_id    = "{comp_id}"' in block or f'comp_id = "{comp_id}"' in block:
-            new_block += "".join(_preserved_credential_lines(block))
-            break
-    kept = [b for b in blocks[1:]
-            if f'comp_id    = "{comp_id}"' not in b and
-               f'comp_id = "{comp_id}"' not in b]
-    result = header + "".join(f"[[credential]]{b}" for b in kept) + new_block
-    creds_file.write_text(result)
-    log(f"  SCRAM credential for '{comp_id}' (empty password) written to {creds_file.name}")
+    write_scram_credential(creds_file, comp_id, password)
+    log(f"  SCRAM credential for '{comp_id}' written to {creds_file.name}")
 
 
 def run_operator_halt_reading_events(prefix: Path, action: str) -> tuple[int, str]:
@@ -8287,35 +8228,16 @@ def run_operator_halt(prefix: Path, action: str) -> tuple[int, str]:
     return completed.returncode, said
 
 
-def gateway_listen_port(prefix: Path, instance: str) -> int:
-    """Read a FIX gateway instance's client listen port from its deployed configuration.
-
-    Read rather than hardcoded, for the same reason perf_run.py reads it: a constant here
-    drifts from the deployment silently, and the failure then looks like the instance being
-    down rather than the test pointing at the wrong port.
-    """
-    config = prefix / "etc" / "fix_order_gateway" / f"fix_order_gateway_{instance}.toml"
-    if not config.is_file():
-        die(f"fix_order_gateway_{instance} config not found: {config}")
-    for line in config.read_text().splitlines():
-        match = re.match(r"\s*listen_port\s*=\s*(\d+)", line)
-        if match:
-            return int(match.group(1))
-    die(f"no listen_port in {config}")
-    return 0  # unreachable; die() exits
+def gateway_listen_port(prefix: Path, instance: str, gateway: str = "fix") -> int:
+    """The port instance @p instance of the gateway @p gateway ("fix" or "binary") listens on for its members, read from its
+    deployed configuration; ends the scenario if it cannot be read."""
+    return gateway_ports.gateway_listen_port(prefix, gateway, instance, die)
 
 
 def binary_gateway_listen_port(prefix: Path) -> int:
-    """Read binary_order_gateway_a's client listen port from its deployed configuration."""
-    config = prefix / "etc" / "binary_order_gateway" / "binary_order_gateway_a.toml"
-    if not config.is_file():
-        die(f"binary_order_gateway_a config not found: {config}")
-    for line in config.read_text().splitlines():
-        match = re.match(r"\s*listen_port\s*=\s*(\d+)", line)
-        if match:
-            return int(match.group(1))
-    die(f"no listen_port in {config}")
-    return 0  # unreachable; die() exits
+    """The port binary_order_gateway_a listens on for its members, read from its deployed configuration; ends the scenario
+    if it cannot be read."""
+    return gateway_listen_port(prefix, "a", "binary")
 
 
 def count_lines_with_all(log_path: Path, *markers: str, from_byte: int = 0) -> int:
@@ -9198,7 +9120,7 @@ def send_burst(count: int, gw_log: Path, config: str = FIX8_CFG,
     """
     logon_from = _TEST_EVENTS.mark()
     if client_output is None:
-        global _CLIENT_SESSIONS_STARTED  # pylint: disable=global-statement
+        global _CLIENT_SESSIONS_STARTED
         _CLIENT_SESSIONS_STARTED += 1
         client_output = gw_log.parent / f"f8test_session_{_CLIENT_SESSIONS_STARTED}.txt"
     stdout_target = client_output.open("w")
@@ -9969,11 +9891,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 log(f"  matching_engine_publisher_{which}: emptied its write-ahead log in {publisher_wal} ({len(removed)} file(s))")
 
         # ── Phase 1: start all processes ──────────────────────────────────────
-        global _TEST_EVENTS, _REPORT_ORDERS_NOW, _INSTALL_PREFIX, _ANNOUNCEMENT_DELAY_MS_NOW, _DIE_APPLYING_NOW  # pylint: disable=global-statement
-        global _LEASE_LOST_AND_REGAINED_NOW, _STATEMENT_WRITE_DELAY_MS_NOW, _STOP_APPLYING_NOW, _STOP_SENDING_NOW  # pylint: disable=global-statement
-        global _MEMBERS_MOST_CONNECTED_NOW, _LEASE_TICK_NOT_CHECKED_NOW, _SEND_EVERY_REPORT_NOW  # pylint: disable=global-statement
-        global _FIX_UNANSWERED_LIMIT_NOW  # pylint: disable=global-statement
-        global _READ_REPORTS_SLOWLY_US_NOW  # pylint: disable=global-statement
+        global _TEST_EVENTS, _REPORT_ORDERS_NOW, _INSTALL_PREFIX, _ANNOUNCEMENT_DELAY_MS_NOW, _DIE_APPLYING_NOW
+        global _LEASE_LOST_AND_REGAINED_NOW, _STATEMENT_WRITE_DELAY_MS_NOW, _STOP_APPLYING_NOW, _STOP_SENDING_NOW
+        global _MEMBERS_MOST_CONNECTED_NOW, _LEASE_TICK_NOT_CHECKED_NOW, _SEND_EVERY_REPORT_NOW
+        global _FIX_UNANSWERED_LIMIT_NOW
+        global _READ_REPORTS_SLOWLY_US_NOW
         _INSTALL_PREFIX = prefix
         _ANNOUNCEMENT_DELAY_MS_NOW = scenario.delay_session_announcements_ms
         _STATEMENT_WRITE_DELAY_MS_NOW = scenario.delay_statement_writes_ms
@@ -17470,51 +17392,31 @@ def run_scenario(scenario: Scenario, args) -> bool:
             result_pass = False
 
     # ── result summary ─────────────────────────────────────────────────────────
-    log("")
-    log("=" * 60)
+    details = []
     if result_pass:
-        log("  RESULT  : PASS")
-        log(f"  scenario: {scenario.number} — {scenario.description}")
         if scenario.extra_steps:
             for entry in phase4_results:
                 if entry[0] == "kill":
                     _, outcome, label, elapsed = entry
-                    log(kill_summary_line(outcome, label, elapsed))
+                    details.append(kill_summary_line(outcome, label, elapsed))
                 elif entry[0] == "restart":
                     _, proc_name, elapsed = entry
-                    log(f"  restart : {proc_name} ready in {elapsed:.1f}s")
+                    details.append(f"  restart : {proc_name} ready in {elapsed:.1f}s")
                 elif entry[0] == "interim":
                     _, count = entry
-                    log(f"  interim : {count} orders confirmed")
+                    details.append(f"  interim : {count} orders confirmed")
                 elif entry[0] == "verify":
                     _, description, elapsed = entry
-                    log(f"  verified: {description} ({elapsed:.1f}s)")
+                    details.append(f"  verified: {description} ({elapsed:.1f}s)")
         else:
-            for outcome, label, elapsed in kill_results:
-                log(kill_summary_line(outcome, label, elapsed))
-            for proc_name, elapsed in restart_results:
-                log(f"  restart : {proc_name} ready in {elapsed:.1f}s")
-        log(f"  baseline: {before_total} orders — OK")
-        log(f"  recovery: {after_total} orders — OK")
-    else:
-        log("  RESULT  : FAIL")
-        log(f"  scenario: {scenario.number} — {scenario.description}")
-    log("=" * 60)
+            details += [kill_summary_line(outcome, label, elapsed) for outcome, label, elapsed in kill_results]
+            details += [f"  restart : {proc_name} ready in {elapsed:.1f}s" for proc_name, elapsed in restart_results]
+        details += [f"  baseline: {before_total} orders — OK", f"  recovery: {after_total} orders — OK"]
+    log_scenario_result(result_pass, scenario.number, scenario.description, details)
     return result_pass
 
 
 # ── main ──────────────────────────────────────────────────────────────────────
-
-def _scenario_type(value: str):
-    if value == "all":
-        return "all"
-    try:
-        return int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(
-            f"'{value}' is not a valid scenario number or 'all'"
-        ) from error
-
 
 # The two load scenarios, each sending 1.8 million orders, which together take about 12 minutes. They test what overload
 # costs the leaders, which does not depend on which matching engine started first, so "--scenario all" with
@@ -17531,7 +17433,7 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--scenario", type=_scenario_type, required=True, metavar="N|all",
+        "--scenario", type=scenario_number_or_all, required=True, metavar="N|all",
         help=(
             "Scenario to run, or 'all' to run every scenario in order.  "
             "Valid numbers: "
@@ -17539,11 +17441,7 @@ def main() -> None:
             + ".  Run with --help for full scenario descriptions."
         ),
     )
-    parser.add_argument(
-        "prefix", nargs="?", default="installed",
-        metavar="install_prefix",
-        help="Path to the cmake install prefix (default: installed)",
-    )
+    add_install_prefix_argument(parser)
     parser.add_argument(
         "--orders-before", type=int, default=1, metavar="N",
         help="Bursts of 1000 NOS to confirm health before kill (default: 1)",
@@ -17607,11 +17505,7 @@ def main() -> None:
     # older code, and nothing in the output would say so. Warns rather than refuses: running an
     # older release deliberately -- bisecting, or reproducing an incident -- is a real thing to do.
     # See scripts/deployment_freshness.py and docs/bug_list.md, BUG-0015.
-    stale = deployment_freshness.staleness_warnings(prefix)
-    if stale:
-        log("WARNING: the deployed venue predates changes in this tree, so this run measures the older code")
-        for line in stale:
-            log(f"  {line.strip()}")
+    deployment_freshness.report(prefix, say=log)
 
     lib_dir  = str(prefix / "lib")
     existing = os.environ.get("LD_LIBRARY_PATH", "")
@@ -17668,23 +17562,8 @@ def main() -> None:
         if not passed:
             overall_pass = False
 
-    if len(results) > 1:
-        expected = {scenario.number for scenario in scenarios_to_run if scenario.expected_failure}
-        passed_count = sum(1 for num, _, p in results if p and num not in expected)
-        expected_count = sum(1 for num, _, p in results if p and num in expected)
-        failed_count = len(results) - passed_count - expected_count
-        log("")
-        log("=" * 60)
-        log(f"SUMMARY: of {len(results)} scenarios, {passed_count} passed, {expected_count} failed as expected, {failed_count} failed")
-        for num, name, passed in results:
-            status = ("EXPECTED FAILURE" if num in expected else "PASS") if passed else "FAIL"
-            log(f"  Scenario {num:2d} ({name}): {status}")
-        if failed_count:
-            log(f"{failed_count} scenario(s) FAILED")
-        log("=" * 60)
-
-    if not overall_pass:
-        sys.exit(1)
+    log_summary(results, {scenario.number for scenario in scenarios_to_run if scenario.expected_failure})
+    sys.exit(0 if overall_pass else 1)
 
 
 if __name__ == "__main__":

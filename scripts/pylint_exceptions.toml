@@ -1,0 +1,1519 @@
+# The pylint messages check_pylint.py allows: see its docstring. Each entry names the file, the function or class pylint
+# names, the check, the count the function may reach for a check that counts, and the reason it is allowed. The list can
+# only shrink: check_pylint.py reports an entry pylint no longer reports, so that it is taken off.
+
+[[exception]]
+file = "db/create_db.py"
+name = "main"
+check = "too-many-statements"
+count = 52
+reason = "To be split under BUG-0301: the 133-line function main into a function for each of its steps."
+
+[[exception]]
+file = "db/export_credentials.py"
+name = "_query_credentials"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "db/export_credentials.py"
+name = "_query_firm_shares"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
+name = "_do_restore_credential"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
+name = "_do_scram_exchange"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
+name = "_do_set_credential"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
+name = "_encode_restore_credential_request"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
+name = "_run_scenario_6"
+check = "too-many-locals"
+count = 16
+reason = "A 76-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
+name = "_scram_compute"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
+name = "main"
+check = "too-many-locals"
+count = 19
+reason = "A 102-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
+name = "main"
+check = "too-many-statements"
+count = 52
+reason = "A 102-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
+name = "run_scenario"
+check = "too-many-locals"
+count = 17
+reason = "A 44-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/build.py"
+name = "configure_cmake"
+check = "too-many-arguments"
+count = 11
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/build.py"
+name = "main"
+check = "too-many-branches"
+count = 20
+reason = "To be split under BUG-0301: the 260-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/build.py"
+name = "main"
+check = "too-many-statements"
+count = 98
+reason = "To be split under BUG-0301: the 260-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/build.py"
+name = "run_command"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/build_release_deploy.py"
+name = "main"
+check = "too-many-branches"
+count = 17
+reason = "A 98-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/build_release_deploy.py"
+name = "main"
+check = "too-many-statements"
+count = 65
+reason = "A 98-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/callgrind_run.py"
+name = "launch_app_under_callgrind"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/callgrind_run.py"
+name = "launch_app_under_callgrind"
+check = "too-many-locals"
+count = 17
+reason = "A 44-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/callgrind_run.py"
+name = "main"
+check = "too-many-branches"
+count = 23
+reason = "To be split under BUG-0301: the 228-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/callgrind_run.py"
+name = "main"
+check = "too-many-locals"
+count = 33
+reason = "To be split under BUG-0301: the 228-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/callgrind_run.py"
+name = "main"
+check = "too-many-statements"
+count = 122
+reason = "To be split under BUG-0301: the 228-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/check_book_requirements.py"
+name = "check"
+check = "too-many-branches"
+count = 17
+reason = "A 67-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_book_requirements.py"
+name = "check"
+check = "too-many-locals"
+count = 22
+reason = "A 67-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_bug_list.py"
+name = "check_entries"
+check = "too-many-branches"
+count = 13
+reason = "A 42-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_bug_list.py"
+name = "check_index"
+check = "too-many-locals"
+count = 16
+reason = "A 40-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_bug_list.py"
+name = "parse"
+check = "too-many-locals"
+count = 18
+reason = "A 49-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_doc_claims.py"
+name = "Claim.__init__"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/check_doc_claims.py"
+name = "check"
+check = "too-many-return-statements"
+count = 9
+reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
+
+[[exception]]
+file = "scripts/check_doc_claims.py"
+name = "parse_marker"
+check = "too-many-return-statements"
+count = 12
+reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
+
+[[exception]]
+file = "scripts/check_standards.py"
+name = "check_bool_literal_argument"
+check = "too-many-branches"
+count = 14
+reason = "A 62-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_standards.py"
+name = "check_bool_literal_argument"
+check = "too-many-locals"
+count = 21
+reason = "A 62-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_standards.py"
+name = "check_destructor_before_constructors"
+check = "too-many-locals"
+count = 16
+reason = "A 50-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_standards.py"
+name = "check_explicit_single_arg_ctor"
+check = "too-many-branches"
+count = 14
+reason = "A 63-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_standards.py"
+name = "check_explicit_single_arg_ctor"
+check = "too-many-locals"
+count = 23
+reason = "A 63-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_standards.py"
+name = "main"
+check = "too-many-branches"
+count = 21
+reason = "A 95-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_standards.py"
+name = "main"
+check = "too-many-statements"
+count = 52
+reason = "A 95-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_standards.py"
+name = "strip_comments_and_strings"
+check = "too-many-branches"
+count = 19
+reason = "A 73-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/check_standards.py"
+name = "strip_comments_and_strings"
+check = "too-many-statements"
+count = 59
+reason = "A 73-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/coverage_baseline.py"
+name = "compare"
+check = "too-many-branches"
+count = 17
+reason = "A 100-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/coverage_baseline.py"
+name = "compare"
+check = "too-many-locals"
+count = 29
+reason = "A 100-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/coverage_baseline.py"
+name = "compare"
+check = "too-many-statements"
+count = 51
+reason = "A 100-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/coverage_baseline.py"
+name = "main"
+check = "too-many-return-statements"
+count = 8
+reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
+
+[[exception]]
+file = "scripts/coverage_baseline.py"
+name = "write_baseline"
+check = "too-many-locals"
+count = 16
+reason = "A 42-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/cpu_affinity_report.py"
+name = "CpuAffinityWindow"
+check = "too-many-instance-attributes"
+count = 15
+reason = "The attributes are the state of one CpuAffinityWindow, which its methods read and change together; split across objects they would be held apart for no gain."
+
+[[exception]]
+file = "scripts/cpu_affinity_report.py"
+name = "CpuAffinityWindow._create_cpu_card"
+check = "too-many-locals"
+count = 21
+reason = "To be split under BUG-0301: the 137-line function _create_cpu_card into a function for each of its steps."
+
+[[exception]]
+file = "scripts/cpu_affinity_report.py"
+name = "CpuCard"
+check = "too-many-instance-attributes"
+count = 10
+reason = "A record of the values that make up one processor's card, each a field of it."
+
+[[exception]]
+file = "scripts/cpu_affinity_report.py"
+name = "SystemSnapshot"
+check = "too-many-instance-attributes"
+count = 8
+reason = "A record of the values that make up one snapshot of the machine, each a field of it."
+
+[[exception]]
+file = "scripts/cpu_affinity_report.py"
+name = "build_cpu_cards"
+check = "too-many-locals"
+count = 16
+reason = "A 73-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/cpu_affinity_report.py"
+name = "survey_processes"
+check = "too-many-locals"
+count = 20
+reason = "A 65-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/cpu_audit.py"
+name = "audit"
+check = "too-many-branches"
+count = 20
+reason = "A 102-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/cpu_audit.py"
+name = "audit"
+check = "too-many-locals"
+count = 30
+reason = "A 102-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/cpu_audit.py"
+name = "audit"
+check = "too-many-statements"
+count = 58
+reason = "A 102-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/cpu_layout.py"
+name = "Layout"
+check = "too-many-instance-attributes"
+count = 10
+reason = "A record of the values that make up one machine's resolved layout, each a field of it."
+
+[[exception]]
+file = "scripts/cpu_layout.py"
+name = "resolve_layout"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/cpu_layout.py"
+name = "resolve_layout"
+check = "too-many-branches"
+count = 16
+reason = "To be split under BUG-0301: the 183-line function resolve_layout into a function for each of its steps."
+
+[[exception]]
+file = "scripts/cpu_layout.py"
+name = "resolve_layout"
+check = "too-many-locals"
+count = 33
+reason = "To be split under BUG-0301: the 183-line function resolve_layout into a function for each of its steps."
+
+[[exception]]
+file = "scripts/cpu_layout.py"
+name = "resolve_layout"
+check = "too-many-statements"
+count = 54
+reason = "To be split under BUG-0301: the 183-line function resolve_layout into a function for each of its steps."
+
+[[exception]]
+file = "scripts/deploy.py"
+name = "_generate_signed_certificate"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/deploy.py"
+name = "generate_operator_certificates"
+check = "too-many-locals"
+count = 19
+reason = "A 63-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/deploy.py"
+name = "main"
+check = "too-many-branches"
+count = 25
+reason = "To be split under BUG-0301: the 212-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/deploy.py"
+name = "main"
+check = "too-many-locals"
+count = 23
+reason = "To be split under BUG-0301: the 212-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/deploy.py"
+name = "main"
+check = "too-many-nested-blocks"
+count = 6
+reason = "To be split under BUG-0301: the 212-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/deploy.py"
+name = "main"
+check = "too-many-statements"
+count = 106
+reason = "To be split under BUG-0301: the 212-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/deploy.py"
+name = "resolve_cpu_layout"
+check = "too-many-locals"
+count = 22
+reason = "To be split under BUG-0301: the 112-line function resolve_cpu_layout into a function for each of its steps."
+
+[[exception]]
+file = "scripts/devenv.py"
+name = "build_command"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/devenv.py"
+name = "clear_durable_state"
+check = "too-many-branches"
+count = 14
+reason = "A 59-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/devenv.py"
+name = "cmd_restart"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/devenv.py"
+name = "cmd_start"
+check = "too-many-arguments"
+count = 11
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/devenv.py"
+name = "cmd_start"
+check = "too-many-locals"
+count = 16
+reason = "A 65-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/devenv.py"
+name = "start_components"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/devenv.py"
+name = "start_one"
+check = "too-many-arguments"
+count = 9
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/devenv.py"
+name = "start_one"
+check = "too-many-locals"
+count = 23
+reason = "A 106-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/devenv.py"
+name = "write_prometheus_scrape_config"
+check = "too-many-locals"
+count = 19
+reason = "A 61-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/devsetup.py"
+name = "main"
+check = "too-many-branches"
+count = 19
+reason = "To be split under BUG-0301: the 138-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/devsetup.py"
+name = "main"
+check = "too-many-statements"
+count = 78
+reason = "To be split under BUG-0301: the 138-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/easterly.py"
+name = "lex"
+check = "too-many-branches"
+count = 33
+reason = "To be split under BUG-0301: the 175-line lexer, one loop with a branch for each kind of token, into a function for each kind."
+
+[[exception]]
+file = "scripts/easterly.py"
+name = "lex"
+check = "too-many-locals"
+count = 23
+reason = "To be split under BUG-0301: the 175-line lexer, one loop with a branch for each kind of token, into a function for each kind."
+
+[[exception]]
+file = "scripts/easterly.py"
+name = "lex"
+check = "too-many-statements"
+count = 121
+reason = "To be split under BUG-0301: the 175-line lexer, one loop with a branch for each kind of token, into a function for each kind."
+
+[[exception]]
+file = "scripts/easterly.py"
+name = "transform"
+check = "too-many-locals"
+count = 18
+reason = "A 84-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/fix_capture_test.py"
+name = "FixStreamReader"
+check = "too-few-public-methods"
+count = 1
+reason = "A reader with one operation, next_message, which keeps what it has read between calls; that kept state is why it is a class."
+
+[[exception]]
+file = "scripts/fix_capture_test.py"
+name = "run_test"
+check = "too-many-branches"
+count = 28
+reason = "To be split under BUG-0301: the 192-line function run_test into a function for each of its steps."
+
+[[exception]]
+file = "scripts/fix_capture_test.py"
+name = "run_test"
+check = "too-many-locals"
+count = 43
+reason = "To be split under BUG-0301: the 192-line function run_test into a function for each of its steps."
+
+[[exception]]
+file = "scripts/fix_capture_test.py"
+name = "run_test"
+check = "too-many-statements"
+count = 141
+reason = "To be split under BUG-0301: the 192-line function run_test into a function for each of its steps."
+
+[[exception]]
+file = "scripts/fix_load_client.py"
+name = "FixSession"
+check = "too-many-instance-attributes"
+count = 13
+reason = "The attributes are the state of one FixSession, which its methods read and change together; split across objects they would be held apart for no gain."
+
+[[exception]]
+file = "scripts/fix_load_client.py"
+name = "FixSession.read_available"
+check = "too-many-branches"
+count = 15
+reason = "A 49-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/fix_raw_client.py"
+name = "FixRawClient"
+check = "too-many-instance-attributes"
+count = 11
+reason = "The attributes are the state of one FixRawClient, which its methods read and change together; split across objects they would be held apart for no gain."
+
+[[exception]]
+file = "scripts/fix_raw_client.py"
+name = "FixRawClient.__init__"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/fix_raw_client.py"
+name = "FixRawClient.new_order_single"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/fix_raw_client.py"
+name = "FixRawClient.order_cancel_request"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/fix_raw_client.py"
+name = "FixRawClient.send"
+check = "too-many-arguments"
+count = 11
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "(module)"
+check = "too-many-lines"
+count = 17570
+reason = "ha_test.py holds every scenario in one file; BUG-0267 splits it."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "await_order_outcome"
+check = "too-many-arguments"
+count = 6
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "change_the_leading_sequencer"
+check = "too-many-arguments"
+count = 10
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "compare_logs_after"
+check = "too-many-arguments"
+count = 6
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "component_event"
+check = "too-many-arguments"
+count = 6
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "config_with_test_events"
+check = "too-many-arguments"
+count = 18
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "config_with_test_events"
+check = "too-many-branches"
+count = 19
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "config_with_test_events"
+check = "too-many-locals"
+count = 21
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "config_with_values"
+check = "too-many-locals"
+count = 18
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "do_restart_step"
+check = "too-many-arguments"
+count = 7
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "do_restart_step"
+check = "too-many-branches"
+count = 20
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "do_restart_step"
+check = "too-many-locals"
+count = 22
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "do_restart_step"
+check = "too-many-statements"
+count = 63
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "launch_app"
+check = "too-many-arguments"
+count = 7
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "main"
+check = "too-many-branches"
+count = 18
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "main"
+check = "too-many-locals"
+count = 17
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "main"
+check = "too-many-statements"
+count = 68
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "probe_changed_region_capacity"
+check = "too-many-locals"
+count = 17
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_engines_on_the_wal"
+check = "global-statement"
+reason = "Module variables the scenario being run shares with the functions it calls, such as its settings and its test event listener; BUG-0267 passes them as arguments instead."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_engines_on_the_wal"
+check = "too-many-branches"
+count = 16
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_engines_on_the_wal"
+check = "too-many-locals"
+count = 33
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_engines_on_the_wal"
+check = "too-many-statements"
+count = 71
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_scenario"
+check = "global-statement"
+reason = "Module variables the scenario being run shares with the functions it calls, such as its settings and its test event listener; BUG-0267 passes them as arguments instead."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_scenario"
+check = "too-many-boolean-expressions"
+count = 27
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_scenario"
+check = "too-many-branches"
+count = 1130
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_scenario"
+check = "too-many-locals"
+count = 753
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_scenario"
+check = "too-many-nested-blocks"
+count = 6
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_scenario"
+check = "too-many-statements"
+count = 4867
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_scenario._step_label"
+check = "too-many-return-statements"
+count = 8
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "run_wal_replay_check"
+check = "too-many-locals"
+count = 18
+reason = "ha_test.py is restructured under BUG-0267."
+
+[[exception]]
+file = "scripts/ha_test.py"
+name = "send_burst"
+check = "global-statement"
+reason = "Module variables the scenario being run shares with the functions it calls, such as its settings and its test event listener; BUG-0267 passes them as arguments instead."
+
+[[exception]]
+file = "scripts/heap_allocation_count.py"
+name = "Report"
+check = "too-few-public-methods"
+count = 1
+reason = "It reads one report file into its fields when it is made, and the reading is its one operation; its fields are what the rest of the script uses."
+
+[[exception]]
+file = "scripts/heap_allocation_count.py"
+name = "resolve"
+check = "too-many-locals"
+count = 17
+reason = "A 20-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/heap_allocation_count.py"
+name = "summarise"
+check = "too-many-locals"
+count = 16
+reason = "A 21-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/launch.py"
+name = "Launcher"
+check = "too-many-instance-attributes"
+count = 14
+reason = "The attributes are the state of one Launcher, which its methods read and change together; split across objects they would be held apart for no gain."
+
+[[exception]]
+file = "scripts/launch.py"
+name = "Launcher.__init__"
+check = "too-many-arguments"
+count = 10
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/make_grafana_dashboard.py"
+name = "stat"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/make_grafana_dashboard.py"
+name = "ts"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_dashboard_data.py"
+name = "add_latency_bands"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_demo.py"
+name = "_build_demo_for_component"
+check = "too-many-locals"
+count = 20
+reason = "A 43-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/metrics_demo.py"
+name = "_demo_bucket_counts"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_demo.py"
+name = "_demo_latency_bands"
+check = "too-many-locals"
+count = 21
+reason = "A 46-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/metrics_demo.py"
+name = "build_demo_dataset"
+check = "too-many-locals"
+count = 23
+reason = "A 66-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "build_figure"
+check = "too-many-branches"
+count = 13
+reason = "To be split under BUG-0301: the 133-line function build_figure into a function for each of its steps."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "build_figure"
+check = "too-many-locals"
+count = 34
+reason = "To be split under BUG-0301: the 133-line function build_figure into a function for each of its steps."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "build_figure"
+check = "too-many-statements"
+count = 52
+reason = "To be split under BUG-0301: the 133-line function build_figure into a function for each of its steps."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "draw_breach_counts"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "draw_histogram"
+check = "too-many-locals"
+count = 18
+reason = "A 84-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "draw_latency_bands"
+check = "too-many-locals"
+count = 32
+reason = "To be split under BUG-0301: the 113-line function draw_latency_bands into a function for each of its steps."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "draw_latency_bands"
+check = "too-many-statements"
+count = 56
+reason = "To be split under BUG-0301: the 113-line function draw_latency_bands into a function for each of its steps."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "show_dashboard"
+check = "too-many-locals"
+count = 22
+reason = "A 82-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "fetch_band_series"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "fetch_band_series"
+check = "too-many-locals"
+count = 23
+reason = "A 52-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "fetch_from_prometheus"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "fetch_from_prometheus"
+check = "too-many-locals"
+count = 20
+reason = "A 36-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "get_breach_range"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "get_histogram_counts"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "get_observation_range"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "get_percentile_range"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/metrics_snapshot.py"
+name = "_replay_add_latency_bands"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/monitor_memory.py"
+name = "log_row"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/monitor_memory.py"
+name = "update"
+check = "too-many-locals"
+count = 17
+reason = "A 76-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/operator_requests.py"
+name = "ask"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/operator_requests.py"
+name = "ask"
+check = "too-many-locals"
+count = 18
+reason = "A 20-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/operator_requests.py"
+name = "ask_each_sequencer"
+check = "too-many-locals"
+count = 16
+reason = "A 33-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/operator_requests.py"
+name = "ask_for_phase"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/operator_requests.py"
+name = "enter_phases"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/operator_requests.py"
+name = "enter_phases"
+check = "too-many-locals"
+count = 16
+reason = "A 40-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/operator_requests.py"
+name = "read_schedule_file"
+check = "too-many-locals"
+count = 17
+reason = "A 45-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/operator_requests.py"
+name = "replace_schedule"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/operator_requests.py"
+name = "replace_schedule"
+check = "too-many-locals"
+count = 16
+reason = "A 34-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "_wait_for_count"
+check = "too-many-arguments"
+count = 7
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "launch_app"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "main"
+check = "too-many-branches"
+count = 46
+reason = "To be split under BUG-0301: the 403-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "main"
+check = "too-many-locals"
+count = 48
+reason = "To be split under BUG-0301: the 403-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "main"
+check = "too-many-statements"
+count = 200
+reason = "To be split under BUG-0301: the 403-line function main into a function for each of its steps."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "run_binary_load_session"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "run_fix8_session"
+check = "too-many-arguments"
+count = 10
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "run_fix8_session"
+check = "too-many-branches"
+count = 13
+reason = "A 107-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "run_fix8_session"
+check = "too-many-locals"
+count = 23
+reason = "A 107-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "run_profile_phase"
+check = "too-many-arguments"
+count = 8
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "run_profile_phase"
+check = "too-many-locals"
+count = 19
+reason = "A 79-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "run_trading_day"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "validate_profile"
+check = "too-many-locals"
+count = 19
+reason = "A 74-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/pinning_report.py"
+name = "find_problems"
+check = "too-many-branches"
+count = 22
+reason = "A 110-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/pinning_report.py"
+name = "find_problems"
+check = "too-many-locals"
+count = 32
+reason = "A 110-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/plot_performance.py"
+name = "plot_datasets"
+check = "too-many-locals"
+count = 20
+reason = "A 102-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/plot_performance.py"
+name = "plot_datasets"
+check = "too-many-statements"
+count = 60
+reason = "A 102-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/pubsub_metrics.py"
+name = "parse_arguments"
+check = "too-many-branches"
+count = 18
+reason = "To be split under BUG-0301: the 120-line function parse_arguments into a function for each of its steps."
+
+[[exception]]
+file = "scripts/pubsub_metrics.py"
+name = "parse_arguments"
+check = "too-many-statements"
+count = 58
+reason = "To be split under BUG-0301: the 120-line function parse_arguments into a function for each of its steps."
+
+[[exception]]
+file = "scripts/read_fix_capture.py"
+name = "main"
+check = "too-many-locals"
+count = 16
+reason = "A 61-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/release_check.py"
+name = "stage_coverage"
+check = "too-many-return-statements"
+count = 7
+reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
+
+[[exception]]
+file = "scripts/sca.py"
+name = "Sca"
+check = "too-many-instance-attributes"
+count = 20
+reason = "The attributes are the state of one Sca, which its methods read and change together; split across objects they would be held apart for no gain."
+
+[[exception]]
+file = "scripts/sca_summary.py"
+name = "ScaSummary"
+check = "too-many-instance-attributes"
+count = 19
+reason = "The attributes are the state of one ScaSummary, which its methods read and change together; split across objects they would be held apart for no gain."
+
+[[exception]]
+file = "scripts/sca_summary.py"
+name = "ScaSummary.report"
+check = "too-many-branches"
+count = 34
+reason = "To be split under BUG-0301: the 142-line function report into a function for each of its steps."
+
+[[exception]]
+file = "scripts/sca_summary.py"
+name = "ScaSummary.report"
+check = "too-many-locals"
+count = 30
+reason = "To be split under BUG-0301: the 142-line function report into a function for each of its steps."
+
+[[exception]]
+file = "scripts/sca_summary.py"
+name = "ScaSummary.report"
+check = "too-many-statements"
+count = 110
+reason = "To be split under BUG-0301: the 142-line function report into a function for each of its steps."
+
+[[exception]]
+file = "scripts/standalone_component_configuration.py"
+name = "write_authentication_service_toml"
+check = "too-many-arguments"
+count = 6
+reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "scripts/test_event_listener.py"
+name = "TestEventListener"
+check = "too-many-instance-attributes"
+count = 14
+reason = "The attributes are the state of one TestEventListener, which its methods read and change together; split across objects they would be held apart for no gain."
+
+[[exception]]
+file = "scripts/test_event_listener.py"
+name = "_Connection"
+check = "too-many-instance-attributes"
+count = 11
+reason = "A record of the values that make up one test event connection, each a field of it."
+
+[[exception]]
+file = "scripts/tests/test_ha_test_wait.py"
+name = "ExitedProcess"
+check = "too-few-public-methods"
+count = 1
+reason = "A stand-in for a process in a test, with poll, the one method the code under test calls."
+
+[[exception]]
+file = "scripts/tests/test_launch.py"
+name = "test_the_end_of_day_archives_the_components_files_and_its_captured_output_last"
+check = "too-many-locals"
+count = 16
+reason = "A 48-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "Thread"
+check = "too-many-instance-attributes"
+count = 12
+reason = "The attributes are the state of one Thread, which its methods read and change together; split across objects they would be held apart for no gain."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "main"
+check = "too-many-branches"
+count = 14
+reason = "A 79-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "main"
+check = "too-many-locals"
+count = 16
+reason = "A 79-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "main"
+check = "too-many-statements"
+count = 56
+reason = "A 79-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "report"
+check = "too-many-branches"
+count = 16
+reason = "A 71-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "report"
+check = "too-many-locals"
+count = 19
+reason = "A 71-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "report"
+check = "too-many-statements"
+count = 51
+reason = "A 71-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "watch"
+check = "too-many-branches"
+count = 16
+reason = "A 80-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "watch"
+check = "too-many-locals"
+count = 23
+reason = "A 80-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/thread_offcpu.py"
+name = "watch"
+check = "too-many-statements"
+count = 52
+reason = "A 80-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/tla_trace_pages.py"
+name = "Counterexample"
+check = "too-many-instance-attributes"
+count = 9
+reason = "A record of the values that make up one counterexample, each a field of it."
+
+[[exception]]
+file = "scripts/tla_trace_pages.py"
+name = "_describe_arrival"
+check = "too-many-return-statements"
+count = 7
+reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
+
+[[exception]]
+file = "scripts/tla_trace_pages.py"
+name = "caption"
+check = "too-many-branches"
+count = 16
+reason = "A 47-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/tla_trace_pages.py"
+name = "caption"
+check = "too-many-return-statements"
+count = 15
+reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
+
+[[exception]]
+file = "scripts/tla_trace_pages.py"
+name = "main"
+check = "too-many-locals"
+count = 16
+reason = "A 48-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/trading_day.py"
+name = "archive_files"
+check = "too-many-locals"
+count = 17
+reason = "A 56-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/trading_day.py"
+name = "cmd_start"
+check = "too-many-branches"
+count = 21
+reason = "To be split under BUG-0301: the 117-line function cmd_start into a function for each of its steps."
+
+[[exception]]
+file = "scripts/trading_day.py"
+name = "cmd_start"
+check = "too-many-locals"
+count = 21
+reason = "To be split under BUG-0301: the 117-line function cmd_start into a function for each of its steps."
+
+[[exception]]
+file = "scripts/trading_day.py"
+name = "cmd_start"
+check = "too-many-return-statements"
+count = 13
+reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
+
+[[exception]]
+file = "scripts/trading_day.py"
+name = "cmd_start"
+check = "too-many-statements"
+count = 73
+reason = "To be split under BUG-0301: the 117-line function cmd_start into a function for each of its steps."
+
+[[exception]]
+file = "scripts/trading_day_test.py"
+name = "check_launcher_archives"
+check = "too-many-locals"
+count = 18
+reason = "A 36-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/trading_day_test.py"
+name = "main"
+check = "too-many-locals"
+count = 20
+reason = "A 103-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/trading_day_test.py"
+name = "main"
+check = "too-many-statements"
+count = 77
+reason = "A 103-line function doing one job in order; split, its parts would have to pass most of its variables between them."

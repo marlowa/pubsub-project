@@ -7,9 +7,11 @@ import subprocess
 import sys
 
 
-import build
 import devenv
 import target_platform
+# build comes last: pylint, run from the repository root, takes it for the build/ directory there, and wants a module
+# of this project after the others.
+import build
 
 
 SCRIPTS_DIRECTORY = Path(__file__).resolve().parent.parent

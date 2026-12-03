@@ -46,6 +46,7 @@ import argparse
 import bisect
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 # ── Directories skipped during recursive discovery ────────────────────────────
@@ -57,13 +58,13 @@ _EXCLUDE_DIRS = frozenset({
 
 # ── Violation ─────────────────────────────────────────────────────────────────
 
+@dataclass
 class Violation:
     """One breach of the rules: the file, the line, and what is wrong."""
 
-    def __init__(self, path: Path, line_number: int, message: str) -> None:
-        self.path = path
-        self.line_number = line_number
-        self.message = message
+    path: Path
+    line_number: int
+    message: str
 
     def __str__(self) -> str:
         return f"{self.path}:{self.line_number}: {self.message}"

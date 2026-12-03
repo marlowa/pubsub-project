@@ -43,7 +43,7 @@ import sys
 import time
 from pathlib import Path
 
-from fix_test_client_rest import ALLOWED_ORDSTATUS, ORDSTATUS_NEW, GROOVY_LOGON, Client, log, run_script
+from fix_test_client_rest import ALLOWED_ORDSTATUS, ORDSTATUS_NEW, GROOVY_LOGON, GROOVY_SEND_NEW_ORDER, Client, log, run_script
 
 # Log patterns that indicate the WAL path failed to absorb the burst. Backpressure
 # and EPOLLOUT partial writes are handled correctly (they add queueing, not loss)
@@ -56,19 +56,10 @@ INFO_PATTERNS = re.compile(r"backpressure|EPOLLOUT|partial write|retry", re.IGNO
 
 _BURST_SCRIPT = '''
 def clordId = { "BURST-" + fix.uniqueId() }
-''' + GROOVY_LOGON + '''
+''' + GROOVY_LOGON + GROOVY_SEND_NEW_ORDER + '''
 def n = __ORDERS__
 def t0 = System.currentTimeMillis()
-(1..n).each {
-    def nos = fix.newOrderSingle()
-    nos.set(new quickfix.field.ClOrdID(clordId()))
-    nos.set(new quickfix.field.Symbol("AAPL"))
-    nos.set(new quickfix.field.Side(quickfix.field.Side.BUY))
-    nos.set(new quickfix.field.OrderQty(100))
-    nos.set(new quickfix.field.Price(100.00))
-    nos.set(new quickfix.field.OrdType(quickfix.field.OrdType.LIMIT))
-    session.send(nos)
-}
+(1..n).each { sendNewOrder(clordId()) }
 def dt = System.currentTimeMillis() - t0
 out.println "SENT_COUNT " + n
 out.println "ELAPSED_MS " + dt

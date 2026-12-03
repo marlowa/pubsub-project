@@ -18,6 +18,7 @@ an ordinary run does not. The counts of orders come from the components' counter
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -86,13 +87,13 @@ def wait_for_reports_route(listener: TestEventListener, sequencer: str, gateway:
     return listener.wait_for(connection_made(listener.messages, sequencer, report_service_of(gateway)), timeout=timeout) is not None
 
 
+@dataclass
 class Leaders:
     """The instance of each pair that leads once the venue is ready, as the scripts name them."""
 
-    def __init__(self, sequencer: str, arbiter: str, matching_engine: str) -> None:
-        self.sequencer = sequencer
-        self.arbiter = arbiter
-        self.matching_engine = matching_engine
+    sequencer: str
+    arbiter: str
+    matching_engine: str
 
 
 def wait_until_ready(listener: TestEventListener, gateway: str, timeout: float, log: Callable[[str], None]) -> Leaders:

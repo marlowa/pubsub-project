@@ -90,6 +90,14 @@ def faults(messages: list[dict], listed: dict[tuple[str, str, str], dict]) -> li
     return found
 
 
+def _shown(path: Path) -> str:
+    """@p path, an absolute path, relative to the project root when it is inside it, and as it is otherwise."""
+    try:
+        return str(path.relative_to(_PROJECT_ROOT))
+    except ValueError:
+        return str(path)
+
+
 def main() -> int:
     """Runs pylint over scripts/ and db/, compares what it reports with the list of exceptions, and returns the exit
     status the module's docstring describes."""
@@ -97,6 +105,8 @@ def main() -> int:
     parser.add_argument("--exceptions", type=Path, default=_EXCEPTIONS_FILE, metavar="PATH",
                         help=f"the list of exceptions (default: {_EXCEPTIONS_FILE.relative_to(_PROJECT_ROOT)})")
     args = parser.parse_args()
+    # Absolute, so that the summary below can name it relative to the project root whichever directory it was given from.
+    args.exceptions = args.exceptions.resolve()
     try:
         listed = read_exceptions(args.exceptions)
         messages = pylint_messages(_PROJECT_ROOT, python_files(_PROJECT_ROOT))
@@ -108,7 +118,7 @@ def main() -> int:
         print(fault)
     if found:
         print(f"\n{len(found)} fault(s). A message is fixed in the code, or, for a size message whose code would be no better "
-              f"for it, listed in {args.exceptions.relative_to(_PROJECT_ROOT)} with its reason.")
+              f"for it, listed in {_shown(args.exceptions)} with its reason.")
         return 1
     print(f"pylint: every message is fixed or listed ({len(listed)} listed exception(s), each still reported)")
     return 0

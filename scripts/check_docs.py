@@ -42,6 +42,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from check_faults import print_faults
+
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Deliberately outside the book: instructions to an AI assistant, the changelog, which GitHub
@@ -306,11 +308,7 @@ def main() -> int:
     if not args.links_only:
         faults += check_reachable(files, graph)
 
-    for fault in faults:
-        print(fault)
-
-    if faults:
-        print(f'\n{len(faults)} fault(s) found across {len(files)} documents.')
+    if print_faults(faults, f'across {len(files)} documents'):
         return 1
 
     print(f'Documentation is consistent: {len(files)} documents, every link resolves, every one reachable.')

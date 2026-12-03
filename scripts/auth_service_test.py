@@ -75,11 +75,12 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 
+from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
 from standalone_component_configuration import (STUB_ITERATIONS, STUB_SALT, STUB_SERVER_KEY, STUB_STORED_KEY, generate_self_signed_certificate,
                                                 write_authentication_service_toml)
 
@@ -181,11 +182,6 @@ _EXCHANGE_ERRORS = (OSError, EOFError, ValueError, struct.error)
 
 class TestFailure(Exception):
     """Raised by die() to abort the current scenario with RESULT: FAIL."""
-
-
-def log(message: str) -> None:
-    """Prints @p message with the time of day before it."""
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] {message}", flush=True)
 
 
 def die(message: str) -> NoReturn:
@@ -556,6 +552,33 @@ def _shutdown_service(process: subprocess.Popen) -> None:
         log(f"  WARNING: service did not exit within {SHUTDOWN_TIMEOUT:.0f}s — SIGKILL")
         process.kill()
         process.wait()
+
+
+@contextmanager
+def _running_service(binary_path: Path, log_path: Path, config_path: Path, ready_timeout: float, ready_marker: str):
+    """Starts the authentication service @p binary_path with the configuration @p config_path, writing its log to
+    @p log_path, and waits up to @p ready_timeout seconds for the log to say @p ready_marker; then runs the body of the
+    with statement, and stops the service when the body ends, however it ends. Ends the scenario, through die(), if the
+    service exits at once or is not ready in time."""
+    log("=== Starting authentication_service ===")
+    process = _launch_service(binary_path, log_path, config_path)
+    try:
+        time.sleep(STARTUP_DELAY)
+        if process.poll() is not None:
+            die(f"authentication_service exited immediately "
+                f"(exit code {process.returncode})")
+
+        log(f"  Waiting for service ready "
+            f"(timeout {ready_timeout:.0f}s) ...")
+        elapsed = _wait_for_service_ready(log_path, ready_timeout, ready_marker)
+        log(f"  service ready in {elapsed:.2f}s")
+        log("")
+        yield
+    finally:
+        log("")
+        log("=== Shutting down authentication_service ===")
+        _shutdown_service(process)
+        log("  done")
 
 
 # ── SCRAM exchange helper ──────────────────────────────────────────────────────
@@ -1072,58 +1095,21 @@ def run_scenario(
     log(f"  expected outcome : {expected_outcome}")
     log("")
 
-    process     = None
-    result_pass = False
-
     try:
-        log("=== Starting authentication_service ===")
-        process = _launch_service(binary_path, log_path, config_path)
-
-        time.sleep(STARTUP_DELAY)
-        if process.poll() is not None:
-            die(f"authentication_service exited immediately "
-                f"(exit code {process.returncode})")
-
-        log(f"  Waiting for service ready "
-            f"(timeout {args.ready_timeout:.0f}s) ...")
-        elapsed = _wait_for_service_ready(log_path, args.ready_timeout, ready_marker)
-        log(f"  service ready in {elapsed:.2f}s")
-        log("")
-
-        result_pass = runner(log_path, listen_port, args, admin_port)
-
+        with _running_service(binary_path, log_path, config_path, args.ready_timeout, ready_marker):
+            result_pass = runner(log_path, listen_port, args, admin_port)
     except TestFailure:
-        pass
+        # die() has already logged why.
+        result_pass = False
     except KeyboardInterrupt:
-        log("Interrupted — shutting down ...")
-    finally:
-        if process is not None:
-            log("")
-            log("=== Shutting down authentication_service ===")
-            _shutdown_service(process)
-            log("  done")
+        log("Interrupted — the service has been stopped")
+        result_pass = False
 
-    log("")
-    log("=" * 60)
-    log(f"  RESULT  : {'PASS' if result_pass else 'FAIL'}")
-    log(f"  scenario: {number} — {description}")
-    log("=" * 60)
-
+    log_scenario_result(result_pass, number, description)
     return result_pass
 
 
 # ── main ──────────────────────────────────────────────────────────────────────
-
-def _scenario_type(value: str):
-    if value == "all":
-        return "all"
-    try:
-        return int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(
-            f"'{value}' is not a valid scenario number or 'all'"
-        ) from error
-
 
 _TLS_ADMIN_SCENARIOS = frozenset({4, 5, 6})
 
@@ -1144,7 +1130,7 @@ def main() -> None:
         ),
     )
     parser.add_argument(
-        "--scenario", type=_scenario_type, default="all", metavar="N|all",
+        "--scenario", type=scenario_number_or_all, default="all", metavar="N|all",
         help=(
             "Scenario to run, or 'all' to run every available scenario in order. "
             "Valid numbers: "
@@ -1152,11 +1138,7 @@ def main() -> None:
             + ".  (default: all)"
         ),
     )
-    parser.add_argument(
-        "prefix", nargs="?", default="installed",
-        metavar="install_prefix",
-        help="Path to the cmake install prefix (default: installed)",
-    )
+    add_install_prefix_argument(parser)
     parser.add_argument(
         "--ready-timeout", type=float, default=5.0, metavar="SECS",
         help="Max seconds for service startup (default: 5)",
@@ -1231,16 +1213,9 @@ def main() -> None:
                 overall_pass = False
             log("")
 
-        if len(results) > 1:
-            passed_count = sum(1 for _, _, p in results if p)
-            log("=" * 60)
-            log(f"SUMMARY: {passed_count}/{len(results)} scenarios passed")
-            for num, name, passed in results:
-                log(f"  Scenario {num} ({name}): {'PASS' if passed else 'FAIL'}")
-            log("=" * 60)
+        log_summary(results)
 
-    if not overall_pass:
-        sys.exit(1)
+    sys.exit(0 if overall_pass else 1)
 
 
 if __name__ == "__main__":

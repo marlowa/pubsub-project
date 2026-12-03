@@ -40,6 +40,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from check_faults import print_faults
+
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _BUG_LIST = _PROJECT_ROOT / 'docs' / 'bug_list.md'
 
@@ -258,11 +260,7 @@ def main() -> int:
     if not args.skip_citations:
         faults += check_citations(entries)
 
-    for fault in faults:
-        print(fault)
-
-    if faults:
-        print(f'\n{len(faults)} fault(s) found.')
+    if print_faults(faults):
         return 1
 
     open_count = sum(1 for e in entries if e.section == 'Open')

@@ -26,7 +26,10 @@ from subprocess import Popen, PIPE
 import platform
 import re
 
-# TODO the sca checks completed messages is emitted while there are threads running and producing output.
+# The message saying every check has completed can be logged while threads are still writing output; docs/bug_list.md,
+# BUG-0300, records it.
+
+from sca_common import ScaError, run_and_exit
 
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s %(levelname)s:: %(message)s')
 LOGGER = logging.getLogger(__name__)
@@ -64,8 +67,6 @@ LOGGER = logging.getLogger(__name__)
 #     running concurrently might have to have their priority lowered to
 #     avoid crippling the machine.
 
-class MyException(Exception):
-    """Application-specific exception so can be distinguished from RuntimeError"""
 
 # The Windows process priorities clang-tidy is run at, as Popen's creationflags take them.
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
@@ -110,11 +111,11 @@ def replace_using_match(evar_pattern, line, mymatch):
         matches = [(match.start(), match.end()) for match in re.finditer(evar_pattern, value)]
         if matches:
             message = f'Error: Environment variables are not allowed to refer to other environment variables. {key} value is {value}'
-            raise MyException(message)
+            raise ScaError(message)
         line = f'{before}{value}{after}'
     except KeyError as key_error:
         message = f'Error: Reference to non-existent environment variable "{key}", line "{line}"'
-        raise MyException(message) from key_error
+        raise ScaError(message) from key_error
     return line
 
 def replace_variables(evar_pattern, line):
@@ -300,7 +301,7 @@ class Sca:
             self.filelist = self.build_list_of_files_to_process()
             return
         if not os.path.exists(self.filenames):
-            raise MyException(f'The file {self.filenames} does not exist.')
+            raise ScaError(f'The file {self.filenames} does not exist.')
         self.filelist = []
         with open(self.filenames, 'r', encoding='utf-8') as file:
             lines = [line.strip() for line in file]
@@ -337,7 +338,8 @@ class Sca:
         for batch in range(self.batch_count):
             self.process_batch(batch, pool_size)
 
-    # TODO need to think about clang-tidy cleanup after keyboard interrupt.
+    # Nothing stops the clang-tidy processes already running when the user interrupts the script; docs/bug_list.md,
+    # BUG-0300, records it.
     def process_batch(self, batch, pool_size):
         """Process a batch by writing the compile_commands.json then running the clang-tidy commands in parallel"""
         count = self.batch_size
@@ -437,7 +439,8 @@ class Sca:
                 print(f'ERROR: no match: ERROR: leafname {leafname} found using "in" but RE does not find it, line: {line}.')
                 sys.exit(1)
 
-            # TODO Handle other delimiters for source line, column and message when clang output is not in the default format.
+            # Only clang's default format is recognised here, and the match is then discarded, so the line is always kept as
+            # clang wrote it and --output_style has no effect; docs/bug_list.md, BUG-0300, records both.
             result = re.search(
                 r'^(?P<cpp_filename>.+):(?P<line_number>\d+):'
                 r'(?P<character_number>\d+): (?P<warning_type>(warning|note|error)): (?P<warning_text>.*)', line)
@@ -476,7 +479,7 @@ class Sca:
                         print('  },', file=json_file_handle)
                 print(']', file=json_file_handle)
         except OSError as ex:
-            raise MyException("Failed to write compile_commands.json: " + str(ex.args)) from ex
+            raise ScaError("Failed to write compile_commands.json: " + str(ex.args)) from ex
 
     def json_command_for_gcc(self, dirname, leafname):
         """Return the compiler command plus args for the clang-tidy json file for unix"""
@@ -541,30 +544,18 @@ def main():
                              'Headers whose path does not match are not reported on.')
 
     args = parser.parse_args()
-    exit_status = 0
-    try:
-        analyser = Sca(batch_size=args.batch_size,
-                       limit=args.limit,
-                       filenames=args.filenames,
-                       exclusions=args.exclusions,
-                       includes=args.includes,
-                       ignore_checks=args.ignore_checks,
-                       extra_macros=args.extra_macros,
-                       exclude_files=args.exclude_files,
-                       keep_logs=args.keep_logs,
-                       output_style=args.output_style,
-                       header_filter=args.header_filter)
-        analyser.analyse()
-    except MyException as ex:
-        exit_status = -1
-        if str(ex):
-            LOGGER.error(str(ex))
-
-    if exit_status == 0:
-        LOGGER.info('sca: All checks completed.')
-    else:
-        LOGGER.info('Error: sca checking failed.')
-    sys.exit(exit_status)
+    analyser = Sca(batch_size=args.batch_size,
+                   limit=args.limit,
+                   filenames=args.filenames,
+                   exclusions=args.exclusions,
+                   includes=args.includes,
+                   ignore_checks=args.ignore_checks,
+                   extra_macros=args.extra_macros,
+                   exclude_files=args.exclude_files,
+                   keep_logs=args.keep_logs,
+                   output_style=args.output_style,
+                   header_filter=args.header_filter)
+    run_and_exit(analyser.analyse, 'sca: All checks completed.', 'Error: sca checking failed.')
 
 if __name__ == '__main__':
     main()

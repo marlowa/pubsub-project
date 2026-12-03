@@ -1,0 +1,78 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""
+scram_credentials.py -- writes a member's SCRAM credential into the authentication service's credentials file, for the
+scripts that start the venue and log members on to it: perf_run.py, callgrind_run.py and ha_test.py.
+
+Each of those scripts exports the credentials from the database first, with db/export_credentials.py, and then writes
+the credential of each comp id its own clients log on with, so that a run authenticates whatever the database holds
+for those comp ids. The FIX test client f8test, for example, sends no password at all, so its comp id is given a
+credential for the empty password.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+import secrets
+from pathlib import Path
+
+# The number of times PBKDF2 applies its hash to derive the salted password, as the authentication service expects.
+SCRAM_ITERATIONS = 4096
+
+# The settings of a credential that write_scram_credential writes, and therefore replaces. Any other setting a comp
+# id's credential already has, such as cancel_on_disconnect_enabled, which db/export_credentials.py writes from the
+# database, is carried across unchanged: dropping it would make the gateway use its default for that comp id, and a
+# test that checks the setting would then report a fault in the venue that is really in the script.
+_SCRAM_SETTINGS = ("comp_id", "stored_key", "server_key", "salt", "iterations")
+
+
+def _settings_to_keep(credential: str) -> list[str]:
+    """The lines of the existing credential @p credential that set something other than the SCRAM settings."""
+    kept = []
+    for line in credential.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        key = stripped.split("=", 1)[0].strip()
+        if key and key not in _SCRAM_SETTINGS:
+            kept.append(line.rstrip() + "\n")
+    return kept
+
+
+def _is_credential_for(credential: str, comp_id: str) -> bool:
+    """Whether the text of one credential, @p credential, is the credential of @p comp_id."""
+    return f'comp_id    = "{comp_id}"' in credential or f'comp_id = "{comp_id}"' in credential
+
+
+def write_scram_credential(credentials_file: Path, comp_id: str, password: str) -> None:
+    """Writes into @p credentials_file a SCRAM-SHA-256 credential for @p comp_id with @p password, with a new random salt.
+
+    A credential the file already holds for @p comp_id is replaced, keeping its settings other than the SCRAM ones; the
+    credentials of every other comp id are left as they are. The file is created if it does not exist.
+    """
+    salt = secrets.token_bytes(16)
+    salted_password = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, SCRAM_ITERATIONS)
+    client_key = hmac.new(salted_password, b"Client Key", hashlib.sha256).digest()
+    stored_key = hashlib.sha256(client_key).digest()
+    server_key = hmac.new(salted_password, b"Server Key", hashlib.sha256).digest()
+
+    new_credential = (
+        f"[[credential]]\n"
+        f"comp_id    = \"{comp_id}\"\n"
+        f"stored_key = \"{stored_key.hex()}\"\n"
+        f"server_key = \"{server_key.hex()}\"\n"
+        f"salt       = \"{salt.hex()}\"\n"
+        f"iterations = {SCRAM_ITERATIONS}\n"
+    )
+
+    existing = credentials_file.read_text(encoding="utf-8") if credentials_file.is_file() else ""
+    # The text before the first credential, then the text of each credential after its [[credential]] line.
+    header, *credentials = re.split(r"\[\[credential\]\]", existing)
+    for credential in credentials:
+        if _is_credential_for(credential, comp_id):
+            new_credential += "".join(_settings_to_keep(credential))
+            break
+    others = "".join(f"[[credential]]{credential}" for credential in credentials if not _is_credential_for(credential, comp_id))
+    credentials_file.write_text(header + others + new_credential, encoding="utf-8")

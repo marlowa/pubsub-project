@@ -6,17 +6,16 @@
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Optional
+
+from tla_tools import find_jar
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _TLA_DIR = _PROJECT_ROOT / 'docs' / 'framework' / 'tla'
-_TLA_TOOLS_VERSION = '1.8.0'
 _TLC_TIMEOUT_SECONDS = 300
 _EXPECTED_ABA_ERRORS = [
     'Error: Invariant FreeListSound is violated.',
@@ -26,24 +25,6 @@ _EXPECTED_ABA_ERRORS = [
 
 class TlaCheckError(Exception):
     """A TLC run did not produce the result required by its configuration."""
-
-
-def find_jar(explicit: Optional[str]) -> Path:
-    """Locate tla2tools.jar from the command line or environment."""
-    candidates = []
-    if explicit:
-        candidates.append(Path(explicit))
-    if os.environ.get('TLA2TOOLS_JAR'):
-        candidates.append(Path(os.environ['TLA2TOOLS_JAR']))
-    if os.environ.get('THIRDPARTY_DIR'):
-        candidates.append(Path(os.environ['THIRDPARTY_DIR']) / f'tla2tools-{_TLA_TOOLS_VERSION}' / 'tla2tools.jar')
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.resolve()
-    searched = ', '.join(str(candidate) for candidate in candidates)
-    if not searched:
-        searched = 'no --jar, TLA2TOOLS_JAR or THIRDPARTY_DIR was provided'
-    raise TlaCheckError(f'tla2tools.jar not found. Looked in: {searched}')
 
 
 def run_tlc(java: str, jar: Path, config: str) -> tuple[int, str]:
@@ -118,7 +99,7 @@ def main() -> int:
         check_run('PoolFreeList.cfg', jar, arguments.java)
         check_run('PoolFreeValidation.cfg', jar, arguments.java)
         check_run('PoolFreeListNoCounter.cfg', jar, arguments.java, expected_aba_failure=True)
-    except TlaCheckError as error:
+    except (TlaCheckError, FileNotFoundError) as error:
         print(f'TLA check failed: {error}', file=sys.stderr)
         return 1
 

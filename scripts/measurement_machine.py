@@ -144,6 +144,26 @@ def describe_state() -> tuple[bool, list[str]]:
     return not problems, problems
 
 
+def warn_unless_ready(consequences: list[str]) -> None:
+    """Prints a warning when this machine is not in a state where a latency figure means something: what is wrong, the
+    lines @p consequences, which say what that means for the calling script's output, and how to put it right. Prints
+    nothing when the machine is ready, or when its settings cannot be read: reporting the machine is a courtesy, and a
+    setting that cannot be read, or read as a number, never stops the calling script."""
+    try:
+        ready, problems = describe_state()
+    except (OSError, ValueError):
+        return
+    if ready:
+        return
+    print("WARNING: this machine's processor settings make latency figures meaningless:")
+    for problem in problems:
+        print(f"           {problem}")
+    for line in consequences:
+        print(f"         {line}")
+    print("         Put it right with: sudo python3 scripts/measurement_machine.py --on")
+    print()
+
+
 def save_current_state() -> None:
     """Record what to put back, so --off restores what was really there rather than a guess."""
     recorded = {

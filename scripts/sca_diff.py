@@ -6,15 +6,14 @@ These changes can be either improvements (category no longer appears or has a re
 or a worsening (new category of error or an increased count).
 """
 
-import sys
 import argparse
 import logging
+
+from sca_common import ScaError, run_and_exit
 
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s %(levelname)s:: %(message)s')
 LOGGER = logging.getLogger(__name__)
 
-class MyException(Exception):
-    """Application-specific exception so can be distinguished from RuntimeError"""
 
 def report_file_differences(filename, previous_file_summary, current_file_summary):
     """Report differences for the categories for the file, getting worse or better"""
@@ -66,7 +65,7 @@ def read_summary_file(s_filename):
         if len(tokens) != 2:
             message = f'Error in file {filename}, line {line_number} needs to have exactly two tokens separated by pipe.'
             logging.error(message)
-            raise MyException(message)
+            raise ScaError(message)
         filename = tokens[0]
         categories = tokens[1].split(';')
         file_summary = {}
@@ -136,19 +135,7 @@ def main():
     args = parser.parse_args()
     reporter = Reporter(previous=args.previous, current=args.current, verbose=args.verbose)
 
-    exit_status = 0
-    try:
-        reporter.report()
-    except MyException as ex:
-        exit_status = -1
-        if str(ex):
-            LOGGER.error(str(ex))
-
-    if exit_status == 0:
-        LOGGER.info('sca-diff: Report completed.')
-    else:
-        LOGGER.error('Error: sca-diff report failed.')
-    sys.exit(exit_status)
+    run_and_exit(reporter.report, 'sca-diff: Report completed.', 'Error: sca-diff report failed.')
 
 if __name__ == '__main__':
     main()

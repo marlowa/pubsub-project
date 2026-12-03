@@ -51,6 +51,12 @@ _MATCHING_ENGINE_INSTANCES = [
 ]
 
 
+def histograms_wanted(spec, hist_filter):
+    """The histograms of the component description @p spec, leaving out any whose name @p hist_filter does not hold,
+    when @p hist_filter holds any names."""
+    return [histogram for histogram in spec["histograms"] if not hist_filter or histogram["name"] in hist_filter]
+
+
 def labels_for(component, application):
     """The Prometheus label selector for @p component of @p application, as the venue labels its series."""
     return f'application="{application}", component="{component}"'

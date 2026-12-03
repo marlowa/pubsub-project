@@ -4,18 +4,17 @@
 Script to check the results of doing a clang-tidy and summarise results by category and by file.
 """
 import os
-import sys
 import argparse
 import ntpath
 import posixpath
 import re
 import logging
 
+from sca_common import ScaError, run_and_exit
+
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s %(levelname)s:: %(message)s')
 LOGGER = logging.getLogger(__name__)
 
-class MyException(Exception):
-    """Application-specific exception so can be distinguished from RuntimeError"""
 
 def get_filename_and_folder(filename):
     """Return the uppercased leafname from the specified filename"""
@@ -229,11 +228,11 @@ class ScaSummary:
         if self.file is None:
             message = 'File needs to be specified.'
             logging.error(message)
-            raise MyException(message)
+            raise ScaError(message)
         if not os.path.exists(self.file):
             message = f'Input file {self.file} not found.'
             logging.error(message)
-            raise MyException(message)
+            raise ScaError(message)
         #
         # Now read from the report.
         try:
@@ -242,7 +241,7 @@ class ScaSummary:
         except IOError as myexception:
             message = f"Couldn't open file {self.file} for reading: {myexception.args}"
             logging.exception(message)
-            raise MyException(message) from myexception
+            raise ScaError(message) from myexception
 
         leafnameswithfolder = find_all_leafnames()
         summary = {}
@@ -365,7 +364,7 @@ class ScaSummary:
 
         if serious_compilation_error_count > 0:
             message = f'There were {serious_compilation_error_count} serious compilation errors.'
-            raise MyException(message)
+            raise ScaError(message)
 
 def main():
     """Main entrypoint for running as standalone script."""
@@ -377,19 +376,7 @@ def main():
                         help='The name of the output file summarised by file.')
     args = parser.parse_args()
     sca_summary = ScaSummary(file=args.file, output=args.output, output_byfile=args.output_byfile)
-    exit_status = 0
-    try:
-        sca_summary.report()
-    except MyException as ex:
-        exit_status = -1
-        if str(ex):
-            LOGGER.error(str(ex))
-
-    if exit_status == 0:
-        LOGGER.info('sca-summary: Report completed.')
-    else:
-        LOGGER.info('Error: sca-summary report failed.')
-    sys.exit(exit_status)
+    run_and_exit(sca_summary.report, 'sca-summary: Report completed.', 'Error: sca-summary report failed.')
 
 if __name__ == '__main__':
     main()

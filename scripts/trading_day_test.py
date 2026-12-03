@@ -37,7 +37,6 @@ Exit status: 0 when every check passes, 1 otherwise.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import shutil
 import socket
 import subprocess
@@ -113,15 +112,6 @@ def write_schedule(path: Path, phases: dict[str, str]) -> Path:
     return path
 
 
-def checksum(path: Path) -> str:
-    """The SHA-256 digest of the file at @p path, read a megabyte at a time."""
-    digest = hashlib.sha256()
-    with path.open("rb") as data:
-        for block in iter(lambda: data.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def venue_processes(env: dict, install_dir: Path) -> list[str]:
     """The processes of the installation still running, leaving out the components that take no part in the trading day."""
     return [running for running in trading_day.running_processes(env, install_dir) if not running.startswith(_NOT_IN_THE_DAY)]
@@ -165,7 +155,7 @@ def check_launcher_archives(env: dict, install_dir: Path, day: int) -> None:
             digest, _size, original = line.split("  ", 2)
             names.append(Path(original).name)
             copy = trading_day.archived_path(Path(original), install_dir, archive)
-            if not copy.is_file() or checksum(copy) != digest:
+            if not copy.is_file() or trading_day.file_checksum(copy) != digest:
                 mismatched.append(original)
     check(not mismatched and len(names) > 0, f"each of the {len(names)} archived copies matches its checksum in its listing",
           f"not matching: {mismatched}")
@@ -193,7 +183,7 @@ def check_archive(env: dict, install_dir: Path, day: int) -> None:
     mismatched = []
     for digest, _size, original in entries:
         copy = trading_day.archived_path(Path(original), install_dir, archive)
-        if not copy.is_file() or checksum(copy) != digest:
+        if not copy.is_file() or trading_day.file_checksum(copy) != digest:
             mismatched.append(original)
     check(not mismatched and len(entries) > 0, f"each of the {len(entries)} archived copies matches its checksum in the listing",
           f"not matching: {mismatched}")

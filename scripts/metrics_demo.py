@@ -7,7 +7,7 @@ import random
 import sys
 import time
 
-from metrics_components import BAND_QUANTILES, DEMO_BUCKET_BOUNDS_NS, UNSET_APPLICATION, build_demo_component_config
+from metrics_components import BAND_QUANTILES, DEMO_BUCKET_BOUNDS_NS, UNSET_APPLICATION, build_demo_component_config, histograms_wanted
 from metrics_dashboard_data import DashboardData, add_counter, add_gauge, add_histogram, add_latency_bands, format_latency_ns, set_component
 
 
@@ -195,10 +195,8 @@ def _build_demo_for_component(component, metrics_requested, hist_filter, config=
     # render as one bar and teach nothing about reading the distribution.
     centres_ns = [80_000, 150_000, 400_000, 900_000, 20_000_000, 90_000_000]
     if "histogram" in metrics_requested:
-        for histogram in spec["histograms"]:
+        for histogram in histograms_wanted(spec, hist_filter):
             name = histogram["name"]
-            if hist_filter and name not in hist_filter:
-                continue
             _, bounds, counts = _demo_histogram(
                 rng, name, rng.choice(centres_ns), rng.uniform(0.6, 1.0), rng.randint(12_000, 55_000)
             )
@@ -208,10 +206,8 @@ def _build_demo_for_component(component, metrics_requested, hist_filter, config=
     # the histogram is that series summed over the window, the bands are its percentiles
     # kept per interval -- so one is synthesised wherever a histogram is configured.
     if "bands" in metrics_requested:
-        for histogram in spec["histograms"]:
+        for histogram in histograms_wanted(spec, hist_filter):
             name = histogram["name"]
-            if hist_filter and name not in hist_filter:
-                continue
             _, times, tracks, ceiling, breaches, seen = _demo_latency_bands(rng, name, ceiling_ns)
             add_latency_bands(data, name, times, tracks, ceiling, breaches, seen)
 
