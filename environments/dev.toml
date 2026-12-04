@@ -505,7 +505,8 @@ metrics_application = "pubsub"
 # different bounds cannot be compared or aggregated, so a per-gateway value would make
 # the comparison meaningless the first time one of them was tuned alone.
 #
-# The range has to span TWO regimes, which is what earlier, narrower bounds got wrong.
+# The boundaries have to cover three quite different kinds of load, described below. In each
+# one the round trips fall in a different range, from tens of microseconds to minutes.
 #
 #   Service time -- a rate-limited run, where the pipeline keeps up. Round trips of 119,
 #   356 and 528 microseconds were recorded at 4, 20 and 40 concurrent sessions. This is the
@@ -543,9 +544,25 @@ metrics_application = "pubsub"
 # a venue whose timing never changes. These boundaries are the same ones the order-path
 # measurements use, so a figure from one can be subtracted from a figure from the other.
 #
-# Covering all three costs nine extra series per gateway, which is nothing, and the
-# alternative are bucket bounds that are useless in whichever regime is not being run
-# that day.
+# The boundaries between 250 microseconds and 2.5 milliseconds are there for a venue under
+# heavy load. With about 6,000 new orders and 6,000 cancels a second arriving on one FIX
+# session, the median round trip is about 180 microseconds, and the 99th and 99.9th
+# percentiles fall between 250 microseconds and 2.5 milliseconds, because each order waits in
+# a queue behind the ones sent before it. Without boundaries in that range, a percentile that
+# falls there can only be worked out by assuming the orders are spread evenly across a gap of
+# 250 microseconds or more, so the chart cannot say where in the gap it really is. Every
+# boundary the order-path measurements have above 240 microseconds is here too, for the same
+# reason as above.
+#
+# Covering all three kinds of load needs a long list of boundaries, and that has a cost,
+# but the cost is small. Prometheus stores each bucket as a separate time series for each
+# gateway, so the 45 boundaries below, plus the overflow bucket above the last one, make 46
+# series for each gateway, and 184 across all four. Prometheus handles that easily.
+#
+# A shorter list would only suit one kind of load. While the venue was under either of the
+# other two, the histogram would be useless: the percentiles would either be estimates across
+# gaps too wide to mean anything, or they would land in the overflow bucket and be reported as
+# the highest boundary rather than as what actually happened.
 metrics_order_round_trip_buckets = [
     10000, 25000, 40000, 50000,           # 10us 25us 40us 50us    -- service time
     60000, 70000, 80000, 90000, 100000,   # 60us 70us 80us 90us 100us -- where a venue whose
@@ -553,7 +570,10 @@ metrics_order_round_trip_buckets = [
     115000, 130000, 145000, 160000,       # 115us 130us 145us 160us -- where nearly every
     175000, 190000, 205000, 220000,       # 175us 190us 205us 220us    healthy order lands
     240000,                               # 240us
-    250000, 500000, 1000000, 2500000,     # 250us 500us 1ms 2.5ms
+    250000, 260000, 300000, 350000,       # 250us 260us 300us 350us -- where an order lands when it
+    400000, 450000, 500000, 600000,       # 400us 450us 500us 600us    waits behind the ones sent
+    750000, 1000000, 1500000, 2000000,    # 750us 1ms 1.5ms 2ms        before it
+    2500000,                              # 2.5ms
     5000000, 10000000, 25000000,          # 5ms 10ms 25ms
     50000000, 100000000, 250000000,       # 50ms 100ms 250ms       -- queueing
     500000000, 1000000000, 2500000000,    # 500ms 1s 2.5s
@@ -639,8 +659,10 @@ metrics_order_path_elapsed_buckets = [
     80000, 90000, 100000, 115000,         # 80us 90us 100us 115us
     130000, 145000, 160000, 175000,       # 130us 145us 160us 175us -- where the median round trip sits
     190000, 205000, 220000, 240000,       # 190us 205us 220us 240us
-    260000, 300000, 400000, 500000,       # 260us 300us 400us 500us -- a slow journey
-    750000, 1000000, 2500000, 5000000,    # 750us 1ms 2.5ms 5ms     -- a stage is holding things up
+    260000, 300000, 350000, 400000,       # 260us 300us 350us 400us -- a slow journey
+    450000, 500000, 600000, 750000,       # 450us 500us 600us 750us
+    1000000, 1500000, 2000000,            # 1ms 1.5ms 2ms
+    2500000, 5000000,                     # 2.5ms 5ms               -- a stage is holding things up
     10000000, 25000000, 100000000,        # 10ms 25ms 100ms         -- a stall, not a stage
     250000000, 500000000, 1000000000, # 250ms 500ms 1s -- so that a stall longer than 100 ms is measured, not just counted
     2500000000, 5000000000 ] # 2.5s 5s
