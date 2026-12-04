@@ -1,0 +1,13 @@
+# FIX Logon
+8=FIXT.1.1|9=0000|35=A|34=${seqNum()}|52=${now()}|49=APM001|56=GATEWAY|98=0|108=60|789=${inboundSeqNum()}|554=stubpassword|1137=9|10=000|
+# Place an order, attempt an amend, then cancel the original order
+repeat=1
+orderid=${uid()}
+amendid=${uid()}
+cancelid=${uid()}
+8=FIXT.1.1|9=0000|35=D|34=${seqNum()}|52=${now()}|49=APM001|56=GATEWAY|11=${value(orderid)}|55=AAPL|581=3|48=${value(securityId)}|22=8|54=2|60=${now()}|38=10|40=2|44=2401|528=A|529=D|10=000|
+8=FIXT.1.1|9=0000|35=G|34=${seqNum()}|52=${now()}|49=APM001|56=GATEWAY|41=${value(orderid)}|11=${value(amendid)}|55=AAPL|48=${value(securityId)}|22=8|54=2|60=${now()}|38=20|40=2|44=2401|528=A|529=D|10=000|
+8=FIXT.1.1|9=0000|35=F|34=${seqNum()}|52=${now()}|49=APM001|56=GATEWAY|41=${value(orderid)}|11=${value(cancelid)}|55=AAPL|48=${value(securityId)}|22=8|54=2|60=${now()}|10=000|
+endrepeat
+# Logout
+8=FIXT.1.1|9=0000|35=5|34=${seqNum()}|52=${now()}|49=APM001|56=GATEWAY|10=000|
