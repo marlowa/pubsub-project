@@ -454,6 +454,61 @@ on an ordinary timer they waited behind the sequencer's backlog of reports, for 
 working engine looked still for up to 7. And reports the sequencer receives count as progress, because an engine
 pausing while its reports wait to be written answers its query late while its reports keep arriving.
 
+### Waiting for the follower sequencer costs about 40 microseconds, and a heavy load costs more
+
+The leading sequencer does not send an order on to the matching engine as soon as it has written the order to its own
+WAL. It holds the order until the follower sequencer confirms that it has written the order to its WAL as well, and
+only then sends it on (`send_held_order_to_matching_engine` in `applications/sequencer/SequencerThread.cpp`). That
+guarantees that every order the matching engine acts on survives the loss of the leading sequencer. The time this
+takes is the gap between the sequencer's `order_in` and `order_out` checkpoints.
+
+Measured on 4 December 2026 with one million iterations of a loop that sends a new order and then cancels it, all on
+one FIX session to `fix_order_gateway_b`, at about 6,000 iterations a second: 6,000 new orders and 6,000 cancels
+arriving each second, and 12,000 execution reports going back. The primary sequencer and matching engine were
+leading and the secondaries following. Every one of the million orders was processed, and nothing was refused,
+throttled or dropped. Each stage is the difference between the medians of two neighbouring checkpoints, all taken
+over the same million orders:
+
+| Stage | Median |
+|---|---|
+| Gateway reads the order and sends it to the sequencer, of which decoding is 4.8 | 42.0 us |
+| **Sequencer holds the order until the follower sequencer confirms it** | **41.9 us** |
+| Sequencer to matching engine | 20.7 us |
+| Matching engine matches | 2.1 us |
+| Matching engine to sequencer | 27.0 us |
+| Sequencer handles the report | 2.1 us |
+| Sequencer to gateway | 39.2 us |
+| Gateway encodes the report and sends it | 2.9 us |
+| **Round trip** | **177.9 us** |
+
+The stages add up to the measured round trip of 177.9 microseconds. The round trip's percentiles over the run are
+236 microseconds at the 90th, 299 at the 99th and 875 at the 99.9th.
+
+**The wait for the follower is about 40 microseconds whatever the rate.** It is 41.9 microseconds at the median at
+6,000 orders a second, and the measurement of 4 November above gives a mean of 40.6 to 42.0 at 100 a second. It
+is not the disk: the leading sequencer's own write to its WAL takes under 1 microsecond at the median and 4.4 at the
+99th percentile over the same run. What remains is the order travelling to the follower sequencer and the
+confirmation travelling back, which is two more crossings between processes and the hand-offs between threads on
+each side. Against the table in "Almost all of the round trip is moving messages between processes" above, which
+was measured before the sequencer waited for its follower and gives 1.38 microseconds for the sequencer's stage,
+this is the cost of the follower's guarantee: about 40 of the round trip's 103 microseconds at 100 orders a second.
+
+**Under heavy load the round trip grows from about 103 microseconds to 178, and the growth is in the four trips
+between processes.** The sequencer's wait does not grow, and the venue's own work stays at about 12 microseconds.
+It is not orders queueing in front of the threads: over the same run the number of messages still waiting behind
+one taken off a thread's queue is 0 at the median and about 2 at the 99th percentile for the gateway, the sequencer
+and the matching engine, and the wait to be taken off the queue is 3 to 8 microseconds at the median. Where inside
+each trip the extra time goes is not measured.
+
+**This run does not show the venue's capacity.** The queues in front of the threads were nearly empty throughout, so
+the venue was not saturated, and the rate of 6,000 a second was the rate the load client sent at.
+
+Every message between components on this machine also passes through the firewall rules of a VPN client, which stay
+loaded while the VPN is disconnected, and every message pays for them twice, once leaving and once arriving. Every
+figure on this page includes that cost, so comparisons between figures on this page remain fair, but a machine without
+those rules would give lower figures. How much lower is not measured: measuring it needs the VPN client's service
+stopped for one run and started again afterwards.
+
 ## Ruled out by measurement
 
 ### Looking for work more often
