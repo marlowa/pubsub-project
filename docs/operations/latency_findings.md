@@ -509,6 +509,51 @@ figure on this page includes that cost, so comparisons between figures on this p
 those rules would give lower figures. How much lower is not measured: measuring it needs the VPN client's service
 stopped for one run and started again afterwards.
 
+### With four sessions the venue carries about 19,000 iterations a second, and the sequencer is where orders wait
+
+Measured on 4 December 2026, from about 11:34:05 to 11:37:35, with four FIX sessions at once on `fix_order_gateway_b`,
+comp ids `LOADCLIENT-1` to `LOADCLIENT-4`, each running a million iterations of a loop that sends a new order and then
+cancels it. Together they sent about 19,000 iterations a second: 38,000 FIX messages a second arriving and 38,000
+execution reports a second going back. The gateway received exactly 4,000,000 new orders and sent exactly 8,000,000
+execution reports, the matching engine processed 4,000,000 orders, and nothing was refused, throttled or dropped.
+
+| Round trip | One session, 6,300 a second | Four sessions, about 19,000 a second |
+|---|---|---|
+| Median | 180 us | 491 us |
+| 90th percentile | 238 us | 765 us |
+| 99th percentile | 298 us | 4.2 ms |
+| 99.9th percentile | 713 us | 60 ms |
+
+Each stage below is the mean over the run of the median at each checkpoint, read from the "Where the time goes" panel,
+minus the one before it:
+
+| Stage | One session | Four sessions |
+|---|---|---|
+| Gateway reads the order and sends it to the sequencer | 42 us | 123 us |
+| Sequencer waits for the follower sequencer to confirm the order | 42 us | 110 us |
+| Sequencer to matching engine | 21 us | 61 us |
+| Matching engine matches | 2 us | 3 us |
+| Matching engine to sequencer | 27 us | 64 us |
+| Sequencer handles the report | 2 us | 3 us |
+| Sequencer to gateway | 40 us | 120 us |
+| Gateway encodes the report and sends it | 3 us | 2 us |
+| **Round trip** | **180 us** | **486 us** |
+
+**The venue's own work does not grow with the load; the waiting does.** Matching, handling the report and encoding it
+stay at 2 to 3 microseconds each, and the leading sequencer's write to its WAL is 3.8 microseconds at the 99th
+percentile.
+
+**The waiting is centred on the sequencer.** The three stages that grow most all begin or end there. Thirty seconds
+into the run, the number of messages still waiting behind one taken off a thread's queue was 50 at the 99th percentile
+for the sequencer, 32 for the gateway and 15 for the matching engine, against about 2 for each with one session. The
+sequencer is the one component that handles every message on the path, every order, cancel and report, and it also
+sends each one to the follower sequencer. So it is the likely limit on how many messages a second this venue can take
+on this machine, which this run puts close to 20,000 iterations a second. That is not yet shown: it needs a run at a
+higher rate that the venue fails to keep up with.
+
+**The wait for the follower sequencer grows from 42 to 110 microseconds,** because the follower is as busy as the
+leader and each confirmation waits its turn behind the messages before it.
+
 ## Ruled out by measurement
 
 ### Looking for work more often
@@ -753,6 +798,30 @@ That is consistent with the measurements and is not established by them.
 **Why it matters beyond the instrument that found it.** If frame size has an effect of this
 magnitude, it applies to any message that grows, not only to this one. Whatever is behind it is a
 property of the message path.
+
+### With four sessions about one order in 800 takes more than 50 milliseconds
+
+In the four-session run described under "With four sessions the venue carries about 19,000 iterations a second", the
+round trip's 99.9th percentile is 60 milliseconds. Over the run about 5,100 orders, 0.13%, took more than 50
+milliseconds; about 7,400, 0.19%, more than 10 milliseconds; and about 227,000, 5.7%, more than 1 millisecond. These
+counts are Prometheus's estimates over the run, so they are close rather than exact. Queueing at about 19,000
+iterations a second accounts for a few milliseconds at most, so a tail of tens of milliseconds most likely means that
+something pauses now and then, and everything behind it waits.
+
+What is not known is what pauses. Steps that would find it, in order:
+
+1. Find WHEN the slow orders happened: query the round trip's buckets above 10 milliseconds at a step of a few seconds
+   over the run, to see whether the slow orders are spread out or come in a few bursts. Bursts point to a pause.
+2. At those moments, look at which component's stages grow: the order-path checkpoints at the same step, and the
+   thread queue waits and depths for each component. The first stage to grow is where the pause starts.
+3. Look at what that component was doing at those moments: its Quill log, the WAL write times, the pool metrics for
+   pools growing, and the machine's own metrics for the cores it runs on.
+4. Repeat the run with the load clients pinned to processors 0 and 1, as for every latency run, to rule out the load
+   clients competing with the venue for the same cores. The run above did not pin them.
+
+The four sessions are started from the FIX file client with `-D compid=LOADCLIENT-N -D count=1000000` and the password
+of the `LOADCLIENT` comp ids. Four runs of a million iterations use 4 million of the 15 million new orders firm TEST may
+place in a day, so three such runs fit in one trading day.
 
 ### The hop is in two populations
 
