@@ -295,8 +295,18 @@ panels.append(ts(
          '{application="pubsub", component=~"sequencer.*", scope="order_in"}[' + RATE + '])))', "1. reached the sequencer", "A"),
      tgt('histogram_quantile(0.50, sum by (le) (rate(order_path_elapsed_nanoseconds_bucket'
          '{application="pubsub", component=~"sequencer.*", scope="order_out"}[' + RATE + '])))', "2. sequencer sent it on", "B"),
+     # Both matching engines record when an order reaches them, but only the leading engine's
+     # arrival is on the order's path. The follower receives each order after the leader has
+     # already handled it, about 14 microseconds later at the median, and pooling the two puts
+     # this line above line 4, "matched, report sent", which no order can do. So the line counts
+     # only an engine that is sending reports, because only the leading engine sends them. The
+     # name of the engine is not written into the query, because the secondary leads after a
+     # failover, and this way the line follows whichever engine is leading.
      tgt('histogram_quantile(0.50, sum by (le) (rate(order_path_elapsed_nanoseconds_bucket'
-         '{application="pubsub", component=~"matching_engine.*", scope="order_in"}[' + RATE + '])))', "3. reached the matching engine", "C"),
+         '{application="pubsub", component=~"matching_engine.*", scope="order_in"}[' + RATE + '])'
+         ' and on (component) (sum by (component) (rate(order_path_elapsed_nanoseconds_count'
+         '{application="pubsub", component=~"matching_engine.*", scope="er_out"}[' + RATE + '])) > 0)))',
+         "3. reached the matching engine", "C"),
      tgt('histogram_quantile(0.50, sum by (le) (rate(order_path_elapsed_nanoseconds_bucket'
          '{application="pubsub", component=~"matching_engine.*", scope="er_out"}[' + RATE + '])))', "4. matched, report sent", "D"),
      tgt('histogram_quantile(0.50, sum by (le) (rate(order_path_elapsed_nanoseconds_bucket'

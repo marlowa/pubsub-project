@@ -966,7 +966,7 @@
             "type": "prometheus",
             "uid": "pubsub-prom"
           },
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(order_path_elapsed_nanoseconds_bucket{application=\"pubsub\", component=~\"matching_engine.*\", scope=\"order_in\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(order_path_elapsed_nanoseconds_bucket{application=\"pubsub\", component=~\"matching_engine.*\", scope=\"order_in\"}[$__rate_interval]) and on (component) (sum by (component) (rate(order_path_elapsed_nanoseconds_count{application=\"pubsub\", component=~\"matching_engine.*\", scope=\"er_out\"}[$__rate_interval])) > 0)))",
           "legendFormat": "3. reached the matching engine",
           "editorMode": "code",
           "range": true
