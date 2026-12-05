@@ -444,7 +444,7 @@ set(FIX_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/fix_orders.hpp")
 # generated file lives in the source tree. See docs/fix/pdu_generation.md.
 set(FIX_DD_SOURCE "${CMAKE_SOURCE_DIR}/applications/fix_orders.dd.xml")
 set(FIX_DSL_GENERATED "${FIX_DSL_INCLUDE_DIR}/fix_orders.dsl")
-set(FIX_DD_GENERATOR "${CMAKE_SOURCE_DIR}/python/tools/generate_dd_to_dsl.py")
+set(FIX_DD_GENERATOR "${CMAKE_SOURCE_DIR}/python/tools/code_generators/generate_dd_to_dsl.py")
 file(GLOB FIX_DD_GENERATOR_MODULES
     "${CMAKE_SOURCE_DIR}/python/dd_to_dsl/*.py"
     "${CMAKE_SOURCE_DIR}/python/fix_dictionary/*.py")
@@ -464,7 +464,7 @@ add_custom_command(
     VERBATIM
 )
 
-set(FIX_DSL_GENERATOR "${CMAKE_SOURCE_DIR}/python/tools/generate_cpp_from_dsl.py")
+set(FIX_DSL_GENERATOR "${CMAKE_SOURCE_DIR}/python/tools/code_generators/generate_cpp_from_dsl.py")
 # The tool imports the python/dsl package; depend on those modules too so that a
 # generator change (not just a .dsl change) regenerates the headers.
 file(GLOB FIX_DSL_GENERATOR_MODULES "${CMAKE_SOURCE_DIR}/python/dsl/*.py")
@@ -722,7 +722,7 @@ add_custom_target(build_info_generated ALL
 # ------------------------------------------------------------
 set(FIX_DICT_INCLUDE_DIR "${CMAKE_BINARY_DIR}/generated_fix" CACHE INTERNAL "Where fix_dictionary.hpp lives")
 set(FIX_DICT_GENERATED_HPP "${FIX_DICT_INCLUDE_DIR}/fix_codec/fix_dictionary.hpp")
-set(FIX_DICT_GENERATOR "${CMAKE_SOURCE_DIR}/python/tools/generate_fix_dictionary.py")
+set(FIX_DICT_GENERATOR "${CMAKE_SOURCE_DIR}/python/tools/code_generators/generate_fix_dictionary.py")
 set(FIX_DICT_SOURCES
     "${CMAKE_SOURCE_DIR}/libraries/fix_codec/data_dictionary/FIXT11.xml"
     "${CMAKE_SOURCE_DIR}/libraries/fix_codec/data_dictionary/FIX50SP2.xml")

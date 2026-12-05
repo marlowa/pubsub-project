@@ -163,7 +163,7 @@ header is not part of the DSL.
 
 \section dsl_toolchain Toolchain
 
-The generator lives under \c python/tools/generate_cpp_from_dsl.py and is
+The generator lives under \c python/tools/code_generators/generate_cpp_from_dsl.py and is
 driven by CMake's \c add_custom_command during the build, in two places:
 
 - the framework's own DSL files are discovered by \c file(GLOB_RECURSE ...) in
@@ -184,7 +184,7 @@ The Python package is structured as:
 - \c dsl/generator_python.py -- plain Python, standard library only, which the high availability tests use
 - \c dsl/pdu_framing.py -- the framework's PDU header and stream framing, in plain Python
 - \c dsl/loader.py and \c dsl/errors.py -- loading DSL files and reporting errors
-- \c tools/generate_cpp_from_dsl.py -- command-line entry point
+- \c tools/code_generators/generate_cpp_from_dsl.py -- command-line entry point
 
 \see docs/framework/serialisation_dsl.md for the full narrative documentation including
 benchmark results, the list of DSL files in the project, and the BumpAllocator two-pass

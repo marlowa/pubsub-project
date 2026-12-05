@@ -244,7 +244,7 @@ yet, such as lists of lists and fixed arrays (decision 4).
 ### 4.1 What step 2 built
 
 **The generator.** `python/dsl/generator_python.py` writes the module section 3.3 describes, and
-`python/tools/generate_cpp_from_dsl.py` writes it with `--python`. `python/dsl/pdu_framing.py` reads and writes the
+`python/tools/code_generators/generate_cpp_from_dsl.py` writes it with `--python`. `python/dsl/pdu_framing.py` reads and writes the
 PDU header and returns whole PDUs from a stream. Every DSL file of the project generates a module that imports and
 round-trips its messages, on Python 3.12 here and on Python 3.8.17 in the project's Rocky Linux 8 image.
 

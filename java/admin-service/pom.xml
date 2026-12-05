@@ -91,7 +91,7 @@
                         <configuration>
                             <executable>python3</executable>
                             <arguments>
-                                <argument>${project.basedir}/../../python/tools/generate_cpp_from_dsl.py</argument>
+                                <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.basedir}/../../applications/authentication.dsl</argument>
                                 <argument>--java</argument>
                                 <argument>${project.build.directory}/generated-sources/dsl/com/pubsub/admin/protocol/Authentication.java</argument>
@@ -108,7 +108,7 @@
                         <configuration>
                             <executable>python3</executable>
                             <arguments>
-                                <argument>${project.basedir}/../../python/tools/generate_cpp_from_dsl.py</argument>
+                                <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.basedir}/../../libraries/pubsub_itc_fw/include/pubsub_itc_fw/topics.dsl</argument>
                                 <argument>--java</argument>
                                 <argument>${project.build.directory}/generated-sources/dsl/com/pubsub/admin/protocol/Topics.java</argument>
@@ -125,7 +125,7 @@
                         <configuration>
                             <executable>python3</executable>
                             <arguments>
-                                <argument>${project.basedir}/../../python/tools/generate_cpp_from_dsl.py</argument>
+                                <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.basedir}/../../libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl</argument>
                                 <argument>--java</argument>
                                 <argument>${project.build.directory}/generated-sources/dsl/com/pubsub/admin/protocol/LeaderFollower.java</argument>

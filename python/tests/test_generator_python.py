@@ -315,7 +315,7 @@ def test_a_wrong_canary_raises_framing_error():
 
 def test_the_command_line_writes_a_python_module():
     output = _PROJECT_ROOT / "build" / "python_generator_tests" / f"cli_{uuid.uuid4().hex}.py"
-    tool = _PROJECT_ROOT / "python" / "tools" / "generate_cpp_from_dsl.py"
+    tool = _PROJECT_ROOT / "python" / "tools" / "code_generators" / "generate_cpp_from_dsl.py"
     subprocess.run([sys.executable, str(tool), str(cross_language.EVERY_TYPE_DSL), "--python", str(output)], check=True)
     module = _import(output.read_text())
     assert module.MESSAGES_BY_ID[2] is module.Text

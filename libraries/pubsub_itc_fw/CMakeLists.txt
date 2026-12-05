@@ -21,12 +21,12 @@ foreach(DSL_FILE ${DSL_SCHEMAS})
     add_custom_command(
             OUTPUT ${OUT_HPP}
             COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/generate_cpp_from_dsl.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/code_generators/generate_cpp_from_dsl.py
             ${DSL_FILE}
             --cpp ${OUT_HPP}
             --namespace pubsub_itc_fw
             DEPENDS ${DSL_FILE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/generate_cpp_from_dsl.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/code_generators/generate_cpp_from_dsl.py
             ${CMAKE_CURRENT_SOURCE_DIR}/../../python/dsl/generator_cpp.py
             COMMENT "Generating DSL header ${OUT_HPP}"
     )
@@ -39,11 +39,11 @@ foreach(DSL_FILE ${DSL_SCHEMAS})
     add_custom_command(
             OUTPUT ${OUT_PY}
             COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/generate_cpp_from_dsl.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/code_generators/generate_cpp_from_dsl.py
             ${DSL_FILE}
             --python ${OUT_PY}
             DEPENDS ${DSL_FILE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/generate_cpp_from_dsl.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/code_generators/generate_cpp_from_dsl.py
             ${CMAKE_CURRENT_SOURCE_DIR}/../../python/dsl/generator_python.py
             COMMENT "Generating DSL Python module ${OUT_PY}"
     )

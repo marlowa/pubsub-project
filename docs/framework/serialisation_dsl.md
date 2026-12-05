@@ -255,10 +255,10 @@ Lives under `python/`:
 | `dsl/generator_java.py` | Java code emitter |
 | `dsl/generator_topics.py` | Topic registry and topic catalog emitter |
 | `dsl/generator_pybind11.py` | Python bindings over the generated C++, used by the round-trip tests |
-| `tools/generate_cpp_from_dsl.py` | Command-line entry point |
+| `tools/code_generators/generate_cpp_from_dsl.py` | Command-line entry point |
 
 `fix_orders.dsl` is not a source file. It is generated at build time from the FIX data
-dictionary `applications/fix_orders.dd.xml` by `tools/generate_dd_to_dsl.py` (the
+dictionary `applications/fix_orders.dd.xml` by `tools/code_generators/generate_dd_to_dsl.py` (the
 `dd_to_dsl` package); see [PDU generation](../fix/pdu_generation.md).
 
 ### Command-Line Interface

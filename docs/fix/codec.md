@@ -65,11 +65,11 @@ independently testable:
 | Model | `python/fix_dictionary/model.py` | The in-memory `Dictionary` and its derived views |
 | Emit | `python/fix_dictionary/emitter.py` | Render the merged model as a C++ header string |
 
-The CLI wrapper `python/tools/generate_fix_dictionary.py` wires them together:
+The CLI wrapper `python/tools/code_generators/generate_fix_dictionary.py` wires them together:
 `parse_dictionaries(inputs) → emit_header(dictionary, namespace) → write file`.
 
 ```
-python3 python/tools/generate_fix_dictionary.py \
+python3 python/tools/code_generators/generate_fix_dictionary.py \
     libraries/fix_codec/data_dictionary/FIXT11.xml \
     libraries/fix_codec/data_dictionary/FIX50SP2.xml \
     --namespace fix_codec \

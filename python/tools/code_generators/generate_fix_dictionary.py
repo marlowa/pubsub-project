@@ -8,7 +8,7 @@ import sys
 import os
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_PYTHON_DIR = os.path.join(SCRIPT_DIR, "..")
+PROJECT_PYTHON_DIR = os.path.join(SCRIPT_DIR, "..", "..")
 sys.path.insert(0, PROJECT_PYTHON_DIR)
 
 # pylint: disable=wrong-import-position

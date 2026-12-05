@@ -580,7 +580,7 @@ The design borrows the ideas of the hffix library (zero-copy, no heap allocation
 
 **Two parts:**
 
-1. **Generated dictionary header** — a pure-Python generator (`python/tools/generate_fix_dictionary.py` plus the `python/fix_dictionary/` package: `model.py`, `parser.py`, `emitter.py`) parses the QuickFIX-style FIX XML dictionaries (`libraries/fix_codec/data_dictionary/FIXT11.xml` for the session/transport layer and `FIX50SP2.xml` for application messages), merges them by tag number, and emits `fix_dictionary.hpp` (namespace `fix_codec`):
+1. **Generated dictionary header** — a pure-Python generator (`python/tools/code_generators/generate_fix_dictionary.py` plus the `python/fix_dictionary/` package: `model.py`, `parser.py`, `emitter.py`) parses the QuickFIX-style FIX XML dictionaries (`libraries/fix_codec/data_dictionary/FIXT11.xml` for the session/transport layer and `FIX50SP2.xml` for application messages), merges them by tag number, and emits `fix_dictionary.hpp` (namespace `fix_codec`):
    - `namespace tag` — every field as `inline constexpr int` keyed by canonical FIX name.
    - `namespace msg_type` — message types as `std::string_view` (multi-character msgtypes exist).
    - `namespace enum_values` — enumerated field values grouped by field.

@@ -121,7 +121,7 @@
                         <configuration>
                             <executable>python3</executable>
                             <arguments>
-                                <argument>${project.basedir}/../../python/tools/generate_dd_to_dsl.py</argument>
+                                <argument>${project.basedir}/../../python/tools/code_generators/generate_dd_to_dsl.py</argument>
                                 <argument>--dd</argument>
                                 <argument>${project.basedir}/../../applications/fix_orders.dd.xml</argument>
                                 <argument>--message</argument>
@@ -144,7 +144,7 @@
                         <configuration>
                             <executable>python3</executable>
                             <arguments>
-                                <argument>${project.basedir}/../../python/tools/generate_cpp_from_dsl.py</argument>
+                                <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.build.directory}/generated-sources/dsl-schema/fix_orders.dsl</argument>
                                 <argument>--java</argument>
                                 <argument>${project.build.directory}/generated-sources/dsl/com/pubsub/fixtestclient/protocol/FixOrders.java</argument>
@@ -160,7 +160,7 @@
                         <configuration>
                             <executable>python3</executable>
                             <arguments>
-                                <argument>${project.basedir}/../../python/tools/generate_cpp_from_dsl.py</argument>
+                                <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.basedir}/../../applications/binary_session.dsl</argument>
                                 <argument>--java</argument>
                                 <argument>${project.build.directory}/generated-sources/dsl/com/pubsub/fixtestclient/protocol/BinarySession.java</argument>
