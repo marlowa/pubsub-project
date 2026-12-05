@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 307 |
-| Open | 40 (18 defects, 22 tasks) |
-| Closed | 267 |
-| Next id | BUG-0308 |
+| Bugs recorded | 309 |
+| Open | 41 (19 defects, 22 tasks) |
+| Closed | 268 |
+| Next id | BUG-0310 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 10 low.
+1 high, 29 medium, 11 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -53,6 +53,7 @@
 | [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
 | [BUG-0305](#bug_0305) | low | task | Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known |
+| [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
 
 ---
 
@@ -154,6 +155,25 @@ went looking.
 
 ## Open
 
+### BUG-0309: The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject {#bug_0309}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-05 |
+| Recorded | 2026-12-05 |
+| How | Writing the fix for [BUG-0308](#bug_0308), which made the gateway act on a member's SequenceReset |
+| Impact | A member that asks to move its numbering back is not told that the request was refused, so it may go on numbering from the lower value and then be logged out for a number below the one expected, without having been told why the earlier request failed |
+| Description | When a member sends a SequenceReset whose NewSeqNo is below the number the gateway expects next, FIXT.1.1 says the gateway answers with a session-level Reject (SessionRejectReason 5, a value incorrect for the field). The gateway logs a warning and ignores the request, and sends nothing |
+
+**Where.** `FixOrderGatewayThread::advance_expected_inbound` in `applications/fix_order_gateway/FixOrderGatewayThread.cpp`.
+The gateway has a session-level Reject only for a refused OrderCancelRequest (`refuse_cancel`) and for a message that
+fails validation; neither fits a SequenceReset, so answering this one needs a small general Reject for session
+messages.
+
+**How to test it.** Scenario 41 drives the gateway with the raw FIX client, which can send a SequenceReset with any
+NewSeqNo; a ninth rule there would send one below the expected number and require a Reject with RefSeqNum naming it.
+
 ### BUG-0297: A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it {#bug_0297}
 
 | | |
@@ -182,6 +202,13 @@ lifted at 02:05:16.818, the primary engine leading at epoch 5 at 02:05:16.896, a
 newer epoch at 02:05:17.004. Scenario 122 passed in the suite of 29 November and in four of the five runs on its own.
 The logs of both failures are kept in `tmp/ha_test_failures/20261203-014334-scenario-122-engine_stops_sending_reports`
 and `tmp/ha_test_failures/20261203-020530-scenario-122-engine_stops_sending_reports`.
+
+**Seen again, 5 December 2026.** Scenario 122 failed in the full suite and in all three runs of it on its own
+afterwards, four failures in four runs, each with the same steps. In the last, at 19:43, the sequencer said the primary
+engine may lead again at 19:43:43.154, the primary engine led at epoch 5 at 19:43:43.224, and the secondary engine gave
+up asking to lead at 19:43:43.921. These runs use the project's own FIX member client rather than fix8's; the member
+client plays no part in the order in which the two engines ask the arbiter to lead. The logs of the last run are kept in
+`tmp/ha_test_failures/20261205-194356-scenario-122-engine_stops_sending_reports`.
 
 **Why.** Section 5 of [a_matching_engine_that_stops_working.md](availability/a_matching_engine_that_stops_working.md)
 says the statement is withdrawn once the engine, while following, has applied every command committed up to a point
@@ -476,13 +503,22 @@ console and reading its printed output, and writes fix8 configuration variants f
   code it tests. Against the venue, a session that came back from its file believing it was 20 messages behind asked
   for them from the number it expected, was sent the 20 execution reports again, marked PossDupFlag=Y with
   OrigSendingTime, then the gap fill over the session-level messages after them, and carried on.
-- **One difference the harness must allow for.** The client asks for a gap from the number it expected. fix8 asks
-  from one or two numbers later, having accepted the Logon, and sometimes the message after it, before acting on the
-  gap; scenario 22 checks for fix8's numbers, and is changed when it moves.
-- **What remains.** The harness's client helpers rewritten for the new client; the scenarios moved over in groups,
-  each group followed by a full run of the suite (about an hour), keeping fix8 until the last group has moved; then
-  fix8 removed. fix8 is an independent implementation of FIX, so today it checks the gateway against another reading
-  of the standard, which a client of the project's own does not.
+- **The harness.** `ha_test.py` starts the member client for every member session (`start_member_client` and
+  `send_burst`), sends it orders with `send_orders`, and reads what it received from its file (`ClientReports`,
+  `_client_messages`). A session is described by `MemberSessionSettings`: the comp id, the gateway instance, and
+  whether it keeps its sequence numbers. The member comp ids have the password `MEMBER_PASSWORD` rather than an empty
+  one. Moving the harness found [BUG-0308](#bug_0308): the gateway ignored a member's gap fill, which fix8 never sent.
+- **The full suite on the member client, 5 December 2026.** 137 of the 139 scenarios passed, in 2 hours 42 minutes.
+  Scenario 122 failed as [BUG-0297](#bug_0297) describes. Scenario 80 failed in the member client: it sends 600,000
+  baseline orders, and the client fell so far behind in reading the reports that the gateway closed the connection,
+  having 65,536 messages waiting to be written to it. The client wrote and flushed its file of received messages once
+  for every message. It now flushes once for every read from the connection, and stops sending while 10,000 of its
+  orders are unanswered. Run on its own, scenario 80 fails with the client as it was and passes with the client as it
+  is, with the limit and with the limit switched off; so writing less often is what cures it, and the limit makes
+  sure of it.
+- **What remains.** fix8 removed, with the documents that describe it. fix8 is an independent implementation of FIX, so it checks the gateway against another
+  reading of the standard, which a client of the project's own does not. The reverse also holds: BUG-0308 was found
+  because the new client answers a resend in a way fix8 never did.
 
 **A likely cause, not shown (3 December 2026).** Both times the client's output ends at "Cannot get ioctl:", which is
 what fix8's console code prints when it cannot read the terminal settings of its standard input. `ha_test.py` starts the
@@ -2033,6 +2069,30 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0308: The FIX gateway ignored a member's SequenceReset, so a member that answered a resend request with a gap fill was logged out {#bug_0308}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-05 |
+| Recorded | 2026-12-05 |
+| How | Scenario 23 failed when `ha_test.py` was moved from fix8's test client to its own member client ([BUG-0223](#bug_0223)) |
+| Impact | A member that answers the venue's ResendRequest with a gap fill, as FIXT.1.1 allows and as a member that does not keep the orders it sent must, is asked again three times and then logged out, though it did everything the standard asks |
+| Description | When the gateway is missing some of a member's messages, it asks for them with a ResendRequest. A member may answer by sending them again, or by sending one SequenceReset with GapFillFlag=Y saying that the numbers up to NewSeqNo carried nothing to act on. The gateway checked the SequenceReset's own number and then ignored it, so it went on waiting for the numbers the gap fill had covered. A SequenceReset without GapFillFlag, which resets the member's numbering, was ignored in the same way |
+| Fixed | 2026-12-05 -- a gap fill that arrives in order moves the number the gateway expects next to its NewSeqNo, and a reset does so whatever its own number; either closes a gap the new number passes. Scenario 41 has two rules for it, the seventh and the eighth, and fails at the seventh without the fix |
+
+**What was seen.** In scenario 23 the member returned on instance b after instance a was killed with 5,000 of its orders
+in flight. Instance b expected MsgSeqNum 1002 from it and its Logon carried 6002, so the gateway asked for everything
+from 1002 on. The member client keeps no copy of the orders it sent, so it answered with a gap fill numbered 1002 with
+NewSeqNo 6003. The gateway took the gap fill as message 1002 alone and logged "ignoring MsgType='4'", then waited for
+1003, asked again for it and for 1004, and ended the session after three requests. The fix8 client the scenario used
+before kept the orders it sent and sent all 5,000 again, which is why the scenario did not show this.
+
+**The fix.** In `FixOrderGatewayThread.cpp`, a SequenceReset with GapFillFlag=Y passes the ordinary check of its number
+first, as FIXT.1.1 requires; if it is in order, `advance_expected_inbound` moves the expected number to NewSeqNo. A
+SequenceReset without GapFillFlag is handled before that check, by `reset_inbound_sequence`, because its own number is
+ignored. A NewSeqNo below the expected number changes nothing, which is [BUG-0309](#bug_0309).
 
 ### BUG-0273: A matching engine holding reports for want of a connection, or until it knows whether it serves, allocates from the heap for each {#bug_0273}
 

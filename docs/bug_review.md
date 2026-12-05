@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 39 open entries, and each is judged below. The figures:
+There are 41 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,8 +18,8 @@ There are 39 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
 | Investigation | 14 |
-| Test or tool | 5 |
-| Defect that breaks no principle | 0 |
+| Test or tool | 6 |
+| Defect that breaks no principle | 1: BUG-0309 |
 
 **The decisions that would unblock the most.**
 
@@ -121,7 +121,7 @@ Four entries.
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0287](bug_list.md#bug_0287): a matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow | **Investigation**; a **Breach** of V11 if confirmed | In two runs of scenario 129 the following engine, restarted with its region damaged and its lease promises forgotten, began replaying the day, asked to lead after its lease period, gave up when its peer held the votes, and then logged nothing more about its catch-up and never followed in the 11 seconds left; in two other runs it finished within its lease period and followed | Reproduce with a longer wait, find the cause from its catch-up and lease state together, and a scenario that makes it ask to lead during its catch-up every time |
-| [BUG-0297](bug_list.md#bug_0297): a matching engine judged stopped because it holds its reports can take the lead back before the other engine asks for it | **Decision needed from Andrew** | Scenario 122 failed twice in six runs on 3 December 2026: the sequencer lifted its statement two seconds after making it, once the engine had caught up as a follower, and the engine was granted the lead about a tenth of a second before the other engine first asked | What an engine must show before it may lead again, and whether the working engine is given the lead first |
+| [BUG-0297](bug_list.md#bug_0297): a matching engine judged stopped because it holds its reports can take the lead back before the other engine asks for it | **Decision needed from Andrew** | Scenario 122 failed twice in six runs on 3 December 2026, and in four of four on 5 December: the sequencer lifted its statement two seconds after making it, once the engine had caught up as a follower, and the engine was granted the lead about a tenth of a second before the other engine first asked | What an engine must show before it may lead again, and whether the working engine is given the lead first |
 | [BUG-0209](bug_list.md#bug_0209): no scenario reaches the halt when an engine cannot account for the venue's orders | **Test or tool** | The case cannot be reached while the WAL keeps the whole day: a follower that loses its first segment file is sent every record again, and an instance running alone refuses a WAL with a gap | A scenario, possible once BUG-0048 is done |
 | [BUG-0216](bug_list.md#bug_0216): sending every record to the follower engine adds about 2 microseconds at the median | **Investigation** | One run of each build was compared; the spread between runs of one build is not measured | Measure that spread first; only then decide whether to reduce it |
 
@@ -140,7 +140,7 @@ One entry.
 
 ## 5. The gateways and what a member sees
 
-Seven entries.
+Eight entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -150,6 +150,7 @@ Seven entries.
 | [BUG-0046](bug_list.md#bug_0046): the binary gateway has no recovery of reports in flight | **New requirement** | The binary protocol has no resend | A recovery for the binary protocol, designed with the recovery service of BUG-0113 |
 | [BUG-0045](bug_list.md#bug_0045): a member has no defined way to discover that its primary gateway is down | **New requirement**, an open design question | Nothing in the member documentation says what a member should do | A statement of what a member should do, in the member documentation |
 | [BUG-0059](bug_list.md#bug_0059): no defence against a member reconnecting in a loop | **New requirement** | The entry sets out the graduated answer; nothing of it is built | Place in the order of work |
+| [BUG-0309](bug_list.md#bug_0309): the FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject | **Defect that breaks no principle** | The gateway logs a warning and sends nothing; FIXT.1.1 asks for a session-level Reject | A general session-level Reject, and a ninth rule in scenario 41 |
 | [BUG-0242](bug_list.md#bug_0242): the venue has no list of the instruments it trades | **New requirement**, needing its own design | Any Symbol up to `fix_order_limits::max_symbol_length`, 35 characters, is accepted; nothing reads SecurityID (48) or SecurityIDSource (22) | A design, discussed with Andrew first: where the list comes from, what identifies an instrument on an order, how the list changes during a day, what options on futures need, and whether one instrument can be halted |
 
 **Recommended order in this area.** BUG-0281 waits on Andrew's decision. BUG-0203 needs a stress test of many simultaneous logons. The new requirements are placed
@@ -180,7 +181,8 @@ Eight entries.
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0296](bug_list.md#bug_0296): a test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads | **Investigation** | Once in one full `mvn verify` on 29 November 2026; five runs of the test on its own passed | Run it in a loop under load, with the subscriber's connections logged |
-| [BUG-0223](bug_list.md#bug_0223): the fix8 test client sometimes logs on and exits without sending its orders | **Test or tool** | Seen in scenario 22 and scenario 12; the harness notices the exit at once | Keep the client's exit status and standard error when it happens, to find the cause |
+| [BUG-0223](bug_list.md#bug_0223): the fix8 test client sometimes logs on and exits without sending its orders | **Test or tool** | Seen in scenario 22 and scenario 12; the harness notices the exit at once | `ha_test.py` now drives the project's own member client instead, and the full suite passes on it apart from BUG-0297; fix8 removed next |
+| [BUG-0307](bug_list.md#bug_0307): 92 comments in the Python switch pylint checks off line by line | **Test or tool** | `git grep -n 'pylint: *disable' -- '*.py'` lists them; removing the 29 in the tests showed 56 hidden messages | Remove each comment, fixing or listing what it hid, and make `scripts/check_pylint.py` fail on any such comment |
 | [BUG-0173](bug_list.md#bug_0173): no scenario withholds a record during a real catch-up | **Test or tool**, a missing scenario | No scenario does it | As the entry describes |
 | [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |
 | [BUG-0301](bug_list.md#bug_0301): sixteen functions in the other scripts are long enough to be better split | **Test or tool** | Each is on the list of pylint exceptions with the reason "To be split under BUG-0301"; most are a script's `main`, of 100 to 400 lines | Split each into a function for each of its steps, taking its entries off the list |

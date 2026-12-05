@@ -211,6 +211,7 @@ Failover timing:
 from __future__ import annotations
 import argparse
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -253,7 +254,7 @@ _START_DAY_TIMEOUT     = 60.0
 # the fallback is failed here two seconds before the venue would have finished trying --
 # reported as a timeout, which points at the wrong thing entirely. Taking that fallback is
 # still a failure, but the gateway's SessionEstablished event says so, and it is named as itself.
-FIX8_LOGON_WAIT        = 8.0   # seconds for f8test to establish a FIX session
+MEMBER_LOGON_WAIT      = 8.0   # seconds for a member session to be established
 POLL_INTERVAL          = 0.05  # seconds between polls of a file, a client's output or a condition
 SHUTDOWN_TIMEOUT       = 5.0   # seconds per-process for SIGTERM grace period
 SETTLE_AFTER_FAILOVER  = 2.0   # seconds after failover confirmed (let conns stabilise)
@@ -269,7 +270,7 @@ DB_PORT = os.environ.get("PGPORT", "5432")
 # deployed grace_period (30s) or the window would expire mid-test and the scenario
 # would fail for the wrong reason.
 _CANCEL_GRACE_HOLD_TIMEOUT  = 10.0
-# The grace period scenario 19 provisions for FIX8_COMP_ID before running, deliberately
+# The grace period scenario 19 provisions for MEMBER_COMP_ID before running, deliberately
 # different from the gateway's own configured default so the two cannot be confused.
 _PROVISIONED_GRACE_PERIOD_SECONDS = 90
 # The grace period of the scenarios in which cancel on disconnect is carried out after the member's gateway has gone:
@@ -304,8 +305,8 @@ _RESEND_CLIENT_SETTLE         = 3.0
 # instance') and again at the gateway. So a member that leaves and returns finds the venue
 # expecting exactly the number it is expecting, with nothing missing on either side.
 #
-# f8test takes -R, "set next expected receive sequence number", so the reconnecting client is
-# started believing it has received this many fewer than it has. That is what a member looks
+# The member client takes --next-expected-inbound, so the reconnecting client is started
+# believing it has received this many fewer messages than it has. That is what a member looks
 # like after messages died in a socket, it is exact rather than timing-dependent, and it needs
 # no change to the venue to arrange.
 #
@@ -316,17 +317,16 @@ _RESEND_GAP_MESSAGES          = 20
 #
 # Long enough to span a heartbeat, because that is what exposes a resend that left the two
 # sides disagreeing about the numbering: nothing is wrong until the venue next sends, and with
-# the member idle the next thing it sends is a heartbeat reply. The client config asks for a
+# the member idle the next thing it sends is a heartbeat reply. The member client asks for a
 # 10s interval, so this covers two.
 _RESEND_SURVIVAL_WAIT         = 25.0
 # Long enough for the client to send a heartbeat, which the gateway answers with a numbered one
 # of its own. That puts a number the venue cannot replay in the middle of the stream rather than
 # only at the end, which is the case the replay has to gap-fill in place rather than leave to the
-# completion. The generated config asks for a 10s interval.
+# completion. The member client asks for a 10s interval.
 _RESEND_HEARTBEAT_IDLE        = 14.0
-# Orders sent after that heartbeat, so it has reports on both sides of it. Sent one at a time --
-# f8test's 'n' -- because the burst command sends a thousand, and this only has to be enough to
-# sit inside the gap. Must stay comfortably below _RESEND_GAP_MESSAGES, or the gap no longer
+# Orders sent after that heartbeat, so it has reports on both sides of it. Only enough to sit
+# inside the gap, rather than a burst of a thousand. Must stay comfortably below _RESEND_GAP_MESSAGES, or the gap no longer
 # reaches back past the heartbeat and the case being set up disappears.
 _RESEND_TAIL_ORDERS           = 8
 # The bounded range scenario 40 asks for, out of the MIDDLE of the session's history. Chosen well
@@ -335,8 +335,8 @@ _RESEND_TAIL_ORDERS           = 8
 # on both sides of it can tell the two apart. Fifty is a plausible thing for a member to ask.
 _BOUNDED_RESEND_BEGIN         = 100
 _BOUNDED_RESEND_END           = 149
-# The client is asked for the range on its stdin -- f8test's 'R' reads BeginSeqNo then EndSeqNo --
-# and the reply comes back through the sequencer's WAL, so give it room.
+# The client is asked for the range on its stdin, with a "resend" command, and the reply comes
+# back through the sequencer's WAL, so give it room.
 _BOUNDED_RESEND_SETTLE        = 5.0
 # Scenario 41, driven by the raw client. _RAW_SILENCE_TIMEOUT is how long the venue is watched for
 # something it must NOT send; it is short on purpose, because every assertion that expects silence
@@ -388,9 +388,9 @@ _THROTTLE_RETRIES = _THROTTLE_PLACE_LIMIT + 1
 _THROTTLE_EVENT_TIMEOUT = 5.0
 
 # Scenarios 42 and 57, through the binary gateway. A comp id of its own, so the binary client never
-# shares a session with the FIX test client: two gateways holding one comp id would each announce
+# shares a session with the member client: two gateways holding one comp id would each announce
 # it, and reports for one session could be routed to the other. It is not in the database; its
-# credential is written into credentials.toml, with the empty password, as the FIX test client's is.
+# credential is written into credentials.toml, with MEMBER_PASSWORD, as the member client's is.
 _BINARY_COMP_ID = "BINARY-TEST"
 # Scenario 115: the binary load client's comp ids are this prefix, a hyphen and the session's number, and their
 # credentials are written into credentials.toml with this password. Four sessions of 450,000 orders each, sent at 5,000
@@ -514,9 +514,6 @@ _HA_OFF_REFUSERS = {
 # Any past time will do: what matters is that OrigSendingTime is present on a retransmission, not
 # what it says.
 _RAW_ORIG_SENDING_TIME        = "20260101-00:00:00.000"
-# Scenario 23. The client that takes over on instance b after instance a is killed.
-_INFLIGHT_A_CFG               = "myfix_gateway_client_inflight_a.xml"
-_INFLIGHT_CFG                 = "myfix_gateway_client_inflight_b.xml"
 # Bursts left in flight when the gateway is killed. Enough that some are certain to be
 # mid-pipeline at the moment of death -- one burst could conceivably complete first.
 _INFLIGHT_BURSTS              = 5
@@ -532,32 +529,41 @@ _INFLIGHT_REPORT_SETTLE       = 5.0
 _INFLIGHT_START_TIMEOUT       = 20.0
 SETTLE_AFTER_KILL      = 1.0   # seconds after a kill where no failover is expected
 
-FIX8_DIR = Path("/home/marlowa/mystuff/fix8_install")
-FIX8_BIN = FIX8_DIR / "bin" / "f8test"
-FIX8_CFG = "myfix_gateway_client.xml"
-# f8test authenticates as SenderCompID CLIENT with an empty password.  The
-# database-exported CLIENT credential may hold a different (non-empty) password,
-# so we rewrite its SCRAM keys for the empty password before starting the auth
-# service (mirrors perf_run.py::ensure_fix8_credentials).
-FIX8_COMP_ID  = "CLIENT"
-FIX8_PASSWORD = ""
-# A second f8test config, generated from the stock one with reset_sequence_numbers turned OFF.
-#
-# The stock client sends ResetSeqNumFlag=Y on every Logon, which tells the venue to forget
-# where the session's numbering had reached -- and a venue that honours that has nothing to
-# resend, by the member's own account. Scenario 22 is about the opposite case: a member that
-# keeps its numbering, notices the venue is ahead of it, and asks for what it missed.
-FIX8_NO_RESET_CFG = "myfix_gateway_client_no_reset.xml"
+# The program each member session in a scenario runs: one process for each session, which the harness drives through
+# its standard input and which writes each message it receives to a file of its own, one line of JSON for each. See
+# python/tools/fix_file_client/README.md.
+MEMBER_CLIENT = Path(__file__).resolve().parent.parent / "python" / "tools" / "fix_file_client" / "fix_session_client.py"
+# The comp id the scenarios' member sessions log on with, and the password of every comp id whose credential the harness
+# writes into credentials.toml after the export from the database (export_credentials).
+MEMBER_COMP_ID  = "CLIENT"
+MEMBER_PASSWORD = "memberpassword"
 # A SECOND comp id, used by the scenarios that open a fresh session after the baseline one.
 #
-# f8test numbers its ClOrdIDs ord1, ord2, ... from one in every process, so a second session
-# under the same comp id re-uses ClOrdIDs its first session still has resting on the book.
-# Since the matching engine keys an order on (comp id, protocol, ClOrdID) -- deliberately, so
-# that a reconnecting member can manage what it left resting -- those are duplicates, and the
-# venue is right to reject them. A real member does not re-use a live ClOrdID; the test client
-# has no choice about it, so the fresh session gets an identity of its own.
-FIX8_RECOVERY_COMP_ID = "CLIENT-RECOVERY"
-FIX8_RECOVERY_CFG     = "myfix_gateway_client_recovery.xml"
+# The member client numbers its ClOrdIDs ord1, ord2, ... from one in every process, so a second session under the same
+# comp id re-uses ClOrdIDs its first session still has resting on the book. Since the matching engine keys an order on
+# (comp id, protocol, ClOrdID) -- deliberately, so that a reconnecting member can manage what it left resting -- those
+# are duplicates, and the venue is right to reject them. The fresh session gets an identity of its own instead.
+RECOVERY_COMP_ID = "CLIENT-RECOVERY"
+
+
+class MemberSessionSettings(NamedTuple):
+    """How a member session in a scenario is started: the comp id it logs on with, the instance of the FIX gateway it
+    connects to, and whether it keeps its sequence numbers from one session to the next."""
+
+    comp_id: str = MEMBER_COMP_ID
+    instance: str = "a"
+    keep_sequence_numbers: bool = False
+
+
+# The session most scenarios use. Its Logon carries ResetSeqNumFlag=Y, which tells the venue to forget where the
+# session's numbering had reached, so both directions start again at 1.
+MEMBER_SESSION = MemberSessionSettings()
+# A session that keeps its numbering instead, in the file member_sequence_store names, so that a session started after
+# it carries on where it stopped, as a member with a persistent store does. A session that asks for a reset has nothing
+# missing by its own account, and so never asks the venue to send anything again; the resend scenarios need the opposite.
+MEMBER_SESSION_KEEPING_NUMBERS = MemberSessionSettings(keep_sequence_numbers=True)
+# A fresh session under RECOVERY_COMP_ID.
+RECOVERY_SESSION = MemberSessionSettings(comp_id=RECOVERY_COMP_ID)
 # ──────────────────────────────────────────────────────────────────────────────
 
 # What a kill step establishes when nothing else is said: the secondary took over.
@@ -722,7 +728,7 @@ def expect_session_announced_again(sequencer: str) -> Expect:
     and then leads drops every report for a session it has not been told of (BUG-0182).
     """
     return expect_message(sequencer, "told the member's session is still connected", "SessionAnnouncedAgain", "sequencer_test_events",
-                          fields=lambda m: {"comp_id": FIX8_COMP_ID})
+                          fields=lambda m: {"comp_id": MEMBER_COMP_ID})
 
 
 def log_session_announcement_margins() -> None:
@@ -735,7 +741,7 @@ def log_session_announcement_margins() -> None:
     sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
     for sequencer in ("sequencer_primary", "sequencer_secondary"):
         since = _TEST_EVENTS.since_introduction(sequencer)
-        announced = message_of(sequencer_events.SessionAnnouncedAgain, sequencer, comp_id=FIX8_COMP_ID)
+        announced = message_of(sequencer_events.SessionAnnouncedAgain, sequencer, comp_id=MEMBER_COMP_ID)
         took_lead = leads(_TEST_EVENTS.messages, sequencer)
         first_announced = next((event for event in _TEST_EVENTS.events[since:] if announced(event)), None)
         first_led = next((event for event in _TEST_EVENTS.events[since:] if took_lead(event)), None)
@@ -743,7 +749,7 @@ def log_session_announcement_margins() -> None:
             continue
         margin = first_led.arrived - first_announced.arrived
         when = "before" if margin >= 0 else "AFTER"
-        log(f"  {sequencer}: told comp_id='{FIX8_COMP_ID}' is still connected {abs(margin):.1f}s {when} it took the lead")
+        log(f"  {sequencer}: told comp_id='{MEMBER_COMP_ID}' is still connected {abs(margin):.1f}s {when} it took the lead")
 
 
 def log_orders_held_without_an_engine() -> list[int]:
@@ -2685,8 +2691,8 @@ _SCENARIOS: list[Scenario] = [
     # advances a session's outbound number only when it actually sends, and a report for a
     # session that has gone is dropped before that point, so the member returns expecting
     # exactly the number the venue is about to send. The reconnecting client is therefore
-    # started with -R below where the venue has reached -- see _RESEND_GAP_MESSAGES -- which
-    # is what a member looks like after messages died in a socket.
+    # started expecting a number below where the venue has reached -- see _RESEND_GAP_MESSAGES --
+    # which is what a member looks like after messages died in a socket.
     #
     # A heartbeat is let through mid-stream with orders on both sides of it, because the venue
     # cannot replay what a heartbeat's number carried -- the WAL holds reports and nothing else
@@ -3634,9 +3640,9 @@ _SCENARIOS: list[Scenario] = [
 
     # 41 -- what the venue does about a member that is WRONG.
     #
-    # Driven by scripts/fix_raw_client.py rather than fix8, and that is the whole point. f8test is
-    # an engine: it always writes a valid MsgSeqNum and will not send below its own expected
-    # without marking it. Half the rules here are about members that do neither, and a client that
+    # Driven by scripts/fix_raw_client.py rather than the member client, and that is the whole point.
+    # The member client keeps the session rules: it always writes a valid MsgSeqNum and will not
+    # send below its own expected without marking it. Half the rules here are about members that do neither, and a client that
     # refuses to misbehave cannot test them.
     #
     # Six rules, each asserted on what the member is handed rather than on a log line:
@@ -6156,7 +6162,7 @@ _SCENARIOS: list[Scenario] = [
     # undelivered reports, which are read from the WAL by the sequencer's reading thread. The read must take long enough
     # to matter, and the trading member's 99th percentile wait for an acknowledgement must stay well below it. The design names a
     # resend reaching far back; a returning member's undelivered reports are read by the same path, and can be produced at
-    # this scale without fix8's interactive client. Decided from test events and the load client's own measurement.
+    # this scale without a member session client. Decided from test events and the load client's own measurement.
     Scenario(
         number=132,
         short_name="long_read_holds_up_no_orders",
@@ -6710,9 +6716,9 @@ def preflight_ports(prefix: Path, timeout: float = PORT_CLEAR_TIMEOUT) -> None:
 
 
 def preflight(prefix: Path) -> None:
-    """Ends the run, saying why, unless the FIX test client and every binary the scenarios start are installed."""
-    if not FIX8_BIN.is_file() or not os.access(FIX8_BIN, os.X_OK):
-        die(f"f8test not found or not executable: {FIX8_BIN}")
+    """Ends the run, saying why, unless the member client and every binary the scenarios start are installed."""
+    if not MEMBER_CLIENT.is_file():
+        die(f"the member client is not found: {MEMBER_CLIENT}")
     for name in ("witness", "arbiter", "sequencer",
                  "matching_engine", "fix_order_gateway",
                  "authentication_service"):
@@ -6774,7 +6780,7 @@ def provision_throttle_limits(comp_id: str, place: int, amend: int, cancel: int)
 
 
 def export_credentials(project_root: Path, creds_file: Path) -> None:
-    """Regenerate credentials.toml from the database, then re-apply the fix8 credential.
+    """Regenerate credentials.toml from the database, then write the credentials of the comp ids the scenarios log on with.
 
     A function rather than inline setup because scenario 20 re-provisions a comp id
     mid-run and has to push the change down the same path the venue used at startup.
@@ -6793,20 +6799,20 @@ def export_credentials(project_root: Path, creds_file: Path) -> None:
             f"{export_result.stderr.strip()}"
         )
     log(f"  credentials written to {creds_file}")
-    ensure_fix8_credentials(creds_file, FIX8_COMP_ID, FIX8_PASSWORD)
+    ensure_credential(creds_file, MEMBER_COMP_ID, MEMBER_PASSWORD)
     # The fresh-logon comp id is not in the database, so it needs a credential written the
     # same way. Written unconditionally: it costs one block in a file the auth service reads
     # once, and a scenario that needs it and finds it missing fails as an unexplained logon
     # timeout rather than as a missing credential.
-    ensure_fix8_credentials(creds_file, FIX8_RECOVERY_COMP_ID, FIX8_PASSWORD)
+    ensure_credential(creds_file, RECOVERY_COMP_ID, MEMBER_PASSWORD)
     # The comp id the throttle scenario limits. It IS in the database, so its limits arrive with
     # the export and are kept when its SCRAM material is rewritten here.
-    ensure_fix8_credentials(creds_file, _THROTTLED_COMP_ID, FIX8_PASSWORD)
+    ensure_credential(creds_file, _THROTTLED_COMP_ID, MEMBER_PASSWORD)
     # The binary client's comp id, for the scenarios that drive the binary gateway.
-    ensure_fix8_credentials(creds_file, _BINARY_COMP_ID, FIX8_PASSWORD)
+    ensure_credential(creds_file, _BINARY_COMP_ID, MEMBER_PASSWORD)
     # The binary load client's sessions, for scenario 115.
     for session in range(1, _LOAD_SESSIONS + 1):
-        ensure_fix8_credentials(creds_file, f"{_LOAD_COMP_ID_PREFIX}-{session}", _LOAD_PASSWORD)
+        ensure_credential(creds_file, f"{_LOAD_COMP_ID_PREFIX}-{session}", _LOAD_PASSWORD)
 
 
 def provision_gateway_pinning(comp_id: str, primary_instance: int,
@@ -6873,81 +6879,52 @@ def unprovision_gateway_pinning(comp_id: str) -> None:
 def _client_logon_seq_num(client_output: Path) -> int | None:
     """MsgSeqNum of the Logon the CLIENT received, or None if it received none.
 
-    Read from the client's own output because it is the member-observable fact: whether the
+    Read from the client's own record because it is the member-observable fact: whether the
     venue resumed this session's numbering or silently restarted it at 1 is visible in the
     very first message the member is sent, and nowhere else from the member's side.
     """
-    if not client_output.is_file():
-        return None
-    in_logon = False
-    for line in client_output.read_text(errors="replace").splitlines():
-        if "MsgType (35): A" in line:
-            in_logon = True
-        elif in_logon:
-            match = re.search(r"MsgSeqNum \(34\): (\d+)", line)
-            if match:
-                return int(match.group(1))
+    for message in _client_messages(client_output):
+        if message.get("MsgType") == "A" and message.get("MsgSeqNum", "").isdigit():
+            return int(message["MsgSeqNum"])
     return None
 
 
-def _client_report_counts(client_output: Path) -> tuple[int, int]:
-    """(execution reports received, of which marked PossDupFlag=Y) from f8test's own output.
+# The fields the scenarios read from the messages a member session received, by the names the FIX specification gives
+# them; the client records each field by its tag.
+_MEMBER_FIELD_NAMES = {"35": "MsgType", "34": "MsgSeqNum", "43": "PossDupFlag", "122": "OrigSendingTime", "11": "ClOrdID",
+                       "123": "GapFillFlag", "36": "NewSeqNo"}
 
-    f8test prints each received message with field names rather than raw tags, so this reads
-    'MsgType (35): 8' and 'PossDupFlag (43): Y'. Counting the client's view rather than the
-    gateway's is the point: whether a resent report was marked is a fact about what the
-    member was handed.
-    """
-    if not client_output.is_file():
-        return 0, 0
-    text = client_output.read_text(errors="replace")
-    reports = text.count("MsgType (35): 8")
-    poss_dup = len(re.findall(r"PossDupFlag \(43\): [Yy]", text))
-    return reports, poss_dup
+
+def _received_lines(path: Path, position: int) -> tuple[list[dict[str, str]], int]:
+    """The messages the member client has written to @p path from byte @p position on, each a mapping from tag to value,
+    and the position after the last of them. A line the client is still writing is left for the next read."""
+    if not path.is_file():
+        return [], position
+    with open(path, "rb") as handle:
+        handle.seek(position)
+        data = handle.read()
+    complete = data[:data.rfind(b"\n") + 1]
+    return [json.loads(line) for line in complete.decode("ascii", errors="replace").splitlines()], position + len(complete)
 
 
 def _client_messages(client_output: Path) -> list[dict[str, str]]:
-    """Every FIX message the CLIENT printed, as {field name: value}, in the order received.
-
-    f8test prints a message as a header block, a body block and a trailer block, one indented
-    "FieldName (tag): value" line per field. Enum-valued fields print as "NAME (value)" and
-    plain ones print the value alone; both are reduced to the value here, so a caller compares
-    against what the specification calls it rather than against how fix8 chose to render it.
+    """Every FIX message the CLIENT received, in the order received, each as {field name: value} for the fields named in
+    _MEMBER_FIELD_NAMES that it carries.
 
     Parsed per message rather than counted across the file, because the assertions that matter
     are positional. PossDupFlag belongs on the messages inside the requested gap and on no
     others, and a total cannot tell those apart.
     """
-    if not client_output.is_file():
-        return []
-    messages: list[dict[str, str]] = []
-    current: dict[str, str] | None = None
-    for line in client_output.read_text(errors="replace").splitlines():
-        if line.startswith('header ("header")'):
-            current = {}
-            messages.append(current)
-            continue
-        if current is None:
-            continue
-        match = re.match(r"\s+(\w+) \((\d+)\): (.*)$", line)
-        if not match:
-            continue
-        name, _tag, raw = match.groups()
-        enum_value = re.match(r"^.*\((.+)\)$", raw.strip())
-        current[name] = enum_value.group(1) if enum_value else raw.strip()
-    return messages
-
-
-_CLIENT_FIELD = re.compile(r"^\s+\S+(?: \[[^\]]*\])? \((\d+)\): (.*)$")
+    messages, _position = _received_lines(client_output, 0)
+    return [{name: fields[tag] for tag, name in _MEMBER_FIELD_NAMES.items() if tag in fields} for fields in messages]
 
 
 class ClientReports:
     """
-    The execution reports one FIX8 test client received, read from its standard output while it runs.
+    The execution reports one member session received, read from the file its client writes while it runs.
 
-    f8test prints each message it receives as a header block, a body block and a trailer block, one
-    "FieldName (tag): value" line per field, and the trailer ends with the CheckSum (tag 10). Only messages whose
-    CheckSum line has been written are taken, so a message half written when the file is read is taken on the next read.
+    The client writes each message it receives as one line of JSON, mapping each tag to its value. Only complete lines
+    are taken, so a message half written when the file is read is taken on the next read.
 
     This is what the member was told, which is the strongest check of an order: it was sequenced, acted on by the
     matching engine, reported, routed back and delivered. The reports a member can be sent twice (a report sent again
@@ -6957,42 +6934,20 @@ class ClientReports:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._position = 0
-        self._pending = ""
-        self._current: dict[str, str] = {}
         # In the order received, each execution report's fields that the checks use, by tag: ClOrdID (11), ExecType
         # (150), OrderID (37), PossDupFlag (43), OrigClOrdID (41) and OrdRejReason (103).
         self.reports: list[dict[str, str]] = []
         # Each ClOrdID that has had a New report, mapped to the position in reports of its first.
         self.first_new: dict[str, int] = {}
         # How many orders the test has told this client to send (send_orders). The client numbers its ClOrdIDs ord1,
-        # ord2, ... in the order it sends them, from a starting number its configuration decides, so the orders of one
-        # step are the next numbers after those already sent.
+        # ord2, ... in the order it sends them, so the orders of one step are the next numbers after those already sent.
         self.orders_sent = 0
 
     def read(self) -> None:
         """Take every complete message written since the last read."""
-        if not self.path.is_file():
-            return
-        with open(self.path, "r", encoding="utf-8", errors="replace") as handle:
-            handle.seek(self._position)
-            text = handle.read()
-            self._position = handle.tell()
-        text = self._pending + text
-        last_newline = text.rfind("\n")
-        self._pending = text[last_newline + 1:]
-        for line in text[:last_newline + 1].splitlines():
-            if line.startswith('header ("header")'):
-                self._current = {}
-                continue
-            match = _CLIENT_FIELD.match(line)
-            if not match:
-                continue
-            tag, raw = match.groups()
-            enum_value = re.match(r"^.*\((.+)\)$", raw.strip())
-            self._current[tag] = enum_value.group(1) if enum_value else raw.strip()
-            if tag == "10":
-                self._finish(self._current)
-                self._current = {}
+        messages, self._position = _received_lines(self.path, self._position)
+        for fields in messages:
+            self._finish(fields)
 
     def _finish(self, fields: dict[str, str]) -> None:
         if fields.get("35") != "8":
@@ -7044,50 +6999,45 @@ class ClientReports:
                    if report.get("150") == exec_type and all(report.get(tags[name]) == value for name, value in wanted.items()))
 
 
-# What each running FIX8 test client has received, by its process id, for the clients send_burst starts.
+# What each running member client has received, by its process id, for the clients start_member_client starts.
 CLIENT_REPORTS: dict[int, ClientReports] = {}
 # How many clients send_burst has started without being told where to put their output, to name each one's file.
 _CLIENT_SESSIONS_STARTED = 0
 
 
-def client_reports(f8proc: subprocess.Popen) -> ClientReports:
-    """The reports the FIX8 test client f8proc has received."""
-    return CLIENT_REPORTS[f8proc.pid]
+def client_reports(member_proc: subprocess.Popen) -> ClientReports:
+    """The reports the member client member_proc has received."""
+    return CLIENT_REPORTS[member_proc.pid]
 
 
-# How many orders one command to the FIX8 test client sends: "T" sends a burst of a thousand, "n" a single order.
-_ORDERS_PER_COMMAND = {b"T": 1000, b"n": 1}
+# How many orders a burst is: the scenarios send their orders in bursts of a thousand, and count them so.
+ORDERS_PER_BURST = 1000
 
 
-def send_orders(f8proc: subprocess.Popen, command: bytes, times: int) -> int:
-    """Tell the FIX8 test client to run command times, and count the orders it sends.
+def send_orders(member_proc: subprocess.Popen, count: int) -> int:
+    """Tell the member client member_proc to send count orders, and count them.
 
     Returns how many orders it had been told to send before these, which await_new_orders takes to know which ClOrdIDs
     these are."""
-    reports = client_reports(f8proc)
+    reports = client_reports(member_proc)
     sent_before = reports.orders_sent
-    # The command key alone, with no newline. f8test's menu reads its input a key at a time and takes every key as a
-    # command (MyMenu::process), so a newline is a key it does not know, and it prints "Command not found" for it into
-    # the output the reports go to, at whatever point it has reached, even in the middle of a field. In a run of 100,000
-    # orders that split 100 lines, and four reports were not counted.
-    for _ in range(times):
-        f8proc.stdin.write(command)
-    f8proc.stdin.flush()
-    reports.orders_sent += times * _ORDERS_PER_COMMAND[command]
+    member_proc.stdin.write(f"orders {count}\n".encode("ascii"))
+    member_proc.stdin.flush()
+    reports.orders_sent += count
     return sent_before
 
 
-def await_new_orders(f8proc: subprocess.Popen, count: int, sent_before: int, timeout: float) -> tuple[bool, float]:
+def await_new_orders(member_proc: subprocess.Popen, count: int, sent_before: int, timeout: float) -> tuple[bool, float]:
     """Wait up to timeout seconds for each of count orders, the next sent after the first sent_before, to have a New
     report at the client.
 
     Named by their ClOrdIDs rather than counted after a moment in time, so reports still arriving for orders sent earlier
     cannot stand in for these. Returns whether they did, and how long it took."""
-    reports = client_reports(f8proc)
+    reports = client_reports(member_proc)
     started = time.monotonic()
     deadline = started + timeout
     while reports.new_among(sent_before, count) < count:
-        if f8proc.poll() is not None:
+        if member_proc.poll() is not None:
             found = reports.new_among(sent_before, count) >= count
             return found, time.monotonic() - started
         if time.monotonic() >= deadline:
@@ -7100,7 +7050,7 @@ def await_new_orders(f8proc: subprocess.Popen, count: int, sent_before: int, tim
 _RECOVERY_WAIT_LIMIT_SECONDS = 600.0
 
 
-def await_new_orders_while_reports_arrive(f8proc: subprocess.Popen, count: int, sent_before: int,
+def await_new_orders_while_reports_arrive(member_proc: subprocess.Popen, count: int, sent_before: int,
                                           stall_timeout: float) -> tuple[bool, float, float | None]:
     """Wait for each of count orders, the next sent after the first sent_before, to have a New report at the client.
 
@@ -7112,7 +7062,7 @@ def await_new_orders_while_reports_arrive(f8proc: subprocess.Popen, count: int, 
     Returns whether every one was reported, how long the wait took, and how far into it the first of them was reported,
     which is how long the orders ahead of them took; None if none was.
     """
-    reports = client_reports(f8proc)
+    reports = client_reports(member_proc)
     started = time.monotonic()
     last_progress = started
     reports_seen = reports.mark()
@@ -7124,7 +7074,7 @@ def await_new_orders_while_reports_arrive(f8proc: subprocess.Popen, count: int, 
             first_reported_after = now - started
         if reported >= count:
             return True, now - started, first_reported_after
-        if f8proc.poll() is not None:
+        if member_proc.poll() is not None:
             return reports.new_among(sent_before, count) >= count, now - started, first_reported_after
         if len(reports.reports) > reports_seen:
             reports_seen = len(reports.reports)
@@ -7137,21 +7087,6 @@ def await_new_orders_while_reports_arrive(f8proc: subprocess.Popen, count: int, 
 def _fix_flag_is_set(value: str | None) -> bool:
     """True for a FIX boolean the client rendered as set, however it chose to render it."""
     return value is not None and value.strip().lower() in ("y", "yes", "true", "1")
-
-
-def _wait_for_client_prompt(client_output: Path, prompt: str, timeout: float) -> bool:
-    """Wait for f8test to print one of its interactive prompts.
-
-    The menu reads keys in raw mode and takes what it finds in one go, so a whole command written
-    at once is swallowed by the keystroke read and the numbers after it are lost. Each line has to
-    be written only once the client has asked for it, and this is how that is known.
-    """
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if client_output.is_file() and prompt in client_output.read_text(errors="replace"):
-            return True
-        time.sleep(0.2)
-    return False
 
 
 def _client_highest_seq_num(client_output: Path) -> int | None:
@@ -8223,11 +8158,11 @@ def launch_app(name: str, bin_name: str, config: Path,
     return proc
 
 
-def ensure_fix8_credentials(creds_file: Path, comp_id: str, password: str) -> None:
+def ensure_credential(creds_file: Path, comp_id: str, password: str) -> None:
     """Writes the SCRAM credential for @p comp_id with @p password into @p creds_file, keeping the comp id's other settings.
 
-    Called after export_credentials.py, so that the FIX test client authenticates whatever the database holds for its
-    comp id: f8test sends an empty password.
+    Called after export_credentials.py, so that a comp id the scenarios log on with authenticates with the password the
+    harness gives it, whatever the database holds for it.
     """
     write_scram_credential(creds_file, comp_id, password)
     log(f"  SCRAM credential for '{comp_id}' written to {creds_file.name}")
@@ -8594,7 +8529,7 @@ def run_binary_client(bin_dir: Path, port: int, *arguments: str, comp_id: str = 
     3 means it gave up waiting for a reply.
     """
     command = [str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(port),
-               "--comp-id", comp_id, "--password", FIX8_PASSWORD,
+               "--comp-id", comp_id, "--password", MEMBER_PASSWORD,
                "--reply-timeout", str(_BINARY_REPLY_TIMEOUT), *arguments]
     result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=_BINARY_REPLY_TIMEOUT * 4)
     replies: list[dict[str, str]] = []
@@ -8645,7 +8580,7 @@ def await_identifier_refusal(since: int, cl_ord_id: str, timeout: float) -> bool
 def logged_on_fix_member(prefix: Path, comp_id: str, what: str):
     """A FixRawClient logged on to FIX gateway instance a as comp_id. Dies, naming what, if it cannot log on: a test that
     cannot log on looks the same as a venue that refuses everything."""
-    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), comp_id, "GATEWAY", password=FIX8_PASSWORD)
+    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), comp_id, "GATEWAY", password=MEMBER_PASSWORD)
     member.connect()
     member.logon(reset_seq_num=True)
     if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -8725,105 +8660,23 @@ def check_binary_identifier_refusal(replies: list[dict[str, str]], output: str, 
         die(f"{what}: ClOrdID {cl_ord_id} was refused with Text={reply['text']!r}; expected {_IDENTIFIER_USED_TEXT!r}.")
 
 
-def write_fix8_variant(filename: str, *, listen_port: int | None = None,
-                       keep_sequence_numbers: bool = False,
-                       ignore_logon_sequence_check: bool = False,
-                       persist_to_disk: str | None = None) -> str:
-    """Generate an f8test config from the stock one with specific attributes rewritten.
-
-    Generated rather than checked in because it must track the stock config: a divergence
-    in host, comp id or target would make a scenario fail for reasons unrelated to what it
-    tests. Written beside the original because f8test resolves the name relative to its own
-    directory.
-
-    keep_sequence_numbers turns OFF reset_sequence_numbers, so the client keeps its own
-    numbering rather than telling the venue to forget the session's -- which is what makes
-    it notice a gap and ask for what it missed.
-
-    ignore_logon_sequence_check is what lets it survive noticing. fix8 handles a too-high
-    inbound number in Session::enforce, and the branch it takes depends on the session state:
-    once continuous it sends a ResendRequest, but at logon -- where a member reconnecting into
-    a gap first sees the number -- it throws InvalidMsgSequence and logs off, unless this flag
-    is set. So a client without it cannot ask for a gap it detects on the Logon, and answers a
-    venue that resumed its numbering correctly by dropping the session. Set for the resend
-    scenario only, because it is a property of that client, not of the venue.
-
-    persist_to_disk names a file-backed session store, so a restarted client CONTINUES its own
-    numbering instead of beginning again at 1.
-
-    Memory persistence was the original choice and the reasoning was recorded here: a client that
-    remembers, talking to a venue that also remembers, agrees with it -- no gap, no ResendRequest,
-    no replay, and the recovery machinery never exercised. **That reasoning was right about the
-    outbound gap and has been overtaken.** The gap is now manufactured explicitly with -R, so it
-    no longer depends on the client having forgotten anything.
-
-    What memory persistence did instead was make the client a member that no venue would accept.
-    It restarted its own numbering at 1 while `reset_sequence_numbers="false"` told the venue not
-    to reset -- a member saying "keep our numbering" while abandoning its own. That passed only
-    while nothing checked; inbound sequence checking (BUG-0038) logs such a member out, and
-    rightly. A file store makes the client behave the way a real member with a persistent store
-    behaves, which is what these scenarios were always meant to be about.
-
-    The store must be deleted before a run, or a client resumes from where the PREVIOUS run left
-    it while the venue starts fresh -- see clear_fix8_persisted_state.
-    """
-    source = FIX8_DIR / FIX8_CFG
-    if not source.is_file():
-        die(f"fix8 session config not found: {source}")
-    text = source.read_text()
-
-    if keep_sequence_numbers:
-        text, count = re.subn(r'reset_sequence_numbers="[^"]*"', 'reset_sequence_numbers="false"',
-                              text, count=1)
-        if count == 0:
-            die(f"no reset_sequence_numbers attribute to rewrite in {source}")
-    if ignore_logon_sequence_check:
-        text, count = re.subn(r'(\n\s*)reset_sequence_numbers=',
-                              r'\1ignore_logon_sequence_check="true"\1reset_sequence_numbers=',
-                              text, count=1)
-        if count == 0:
-            die(f"nowhere to add ignore_logon_sequence_check in {source}")
-    if persist_to_disk is not None:
-        text, count = re.subn(r'persist="[^"]*"', 'persist="ha_test_file_persist"', text, count=1)
-        if count == 0:
-            die(f"no persist attribute to rewrite in {source}")
-        store = (f'    <persist name="ha_test_file_persist"\n'
-                 f'                type="file" dir="./run"\n'
-                 f'                use_session_id="true"\n'
-                 f'                db="{persist_to_disk}" />\n')
-        text, count = re.subn(r'(\n\s*<persist\b)', "\n" + store + r"\1", text, count=1)
-        if count == 0:
-            die(f"nowhere to add a file persister in {source}")
-    if listen_port is not None:
-        text, count = re.subn(r'port="\d+"', f'port="{listen_port}"', text, count=1)
-        if count == 0:
-            die(f"no port attribute to rewrite in {source}")
-
-    (FIX8_DIR / filename).write_text(text)
-    return filename
+def member_sequence_store(prefix: Path) -> Path:
+    """The file in which a member session that keeps its sequence numbers keeps them. Every such session in a scenario
+    uses the same file, so that each carries on where the last stopped."""
+    return prefix / "run" / "ha_test_member_sequence_numbers"
 
 
-# The file-backed session store the reconnecting clients share, so one continues where the last
-# left off -- which is what a real member with a persistent store does, and what the venue's
-# inbound sequence checking now requires. Written under FIX8_DIR/run by fix8 itself.
-_FIX8_PERSIST_DB = "ha_test_session"
+def clear_member_sequence_store(prefix: Path) -> None:
+    """Delete the member sessions' file of sequence numbers before a run.
 
-
-def clear_fix8_persisted_state() -> None:
-    """Delete the clients' session store before a run.
-
-    Without this a client resumes from where the PREVIOUS run left it while the venue starts
+    Without this a session resumes from where the PREVIOUS run left it while the venue starts
     fresh, so the member's numbering is a thousand ahead of the venue's and every scenario fails
     for a reason that has nothing to do with what it tests.
     """
-    run_dir = FIX8_DIR / "run"
-    if not run_dir.is_dir():
-        return
-    for path in run_dir.glob(f"{_FIX8_PERSIST_DB}*"):
-        try:
-            path.unlink()
-        except OSError as error:
-            die(f"could not clear the fix8 session store at {path}: {error}")
+    try:
+        member_sequence_store(prefix).unlink(missing_ok=True)
+    except OSError as error:
+        die(f"could not clear the member sessions' sequence numbers at {member_sequence_store(prefix)}: {error}")
 
 
 def clear_open_order_regions(prefix: Path) -> None:
@@ -8954,43 +8807,39 @@ def clear_lease_promise_records(prefix: Path) -> None:
             die(f"could not clear the last-state file at {path}: {error}")
 
 
-def write_no_reset_fix8_config() -> None:
-    """The resend scenario's client: instance a, not asking the venue to forget the session,
-    prepared to ask for a gap it first sees on the Logon rather than logging off over it, and
-    remembering its own numbering across a reconnect as a real member does."""
-    write_fix8_variant(FIX8_NO_RESET_CFG, keep_sequence_numbers=True, ignore_logon_sequence_check=True,
-                       persist_to_disk=_FIX8_PERSIST_DB)
+def start_member_client(settings: MemberSessionSettings, client_output: Path,
+                        next_expected_receive: int | None = None) -> subprocess.Popen:
+    """Start the member client for one session with settings, recording what it receives in client_output, and its own
+    account of what it does beside it, with the suffix .out. Returns at once, without waiting for the logon."""
+    command = [sys.executable, str(MEMBER_CLIENT), "--port", str(gateway_listen_port(_INSTALL_PREFIX, settings.instance)),
+               "--sender-comp-id", settings.comp_id, "--password", MEMBER_PASSWORD, "--received", str(client_output),
+               # Longer than the harness waits, so that a logon that does not come is reported by the harness, which says why.
+               "--logon-timeout-seconds", str(MEMBER_LOGON_WAIT + 5.0)]
+    if settings.keep_sequence_numbers:
+        command += ["--keep-sequence-numbers", "--sequence-store", str(member_sequence_store(_INSTALL_PREFIX))]
+    if next_expected_receive is not None:
+        command += ["--next-expected-inbound", str(next_expected_receive)]
+    with client_output.with_suffix(".out").open("w", encoding="utf-8") as account:
+        # Not in a with block: it outlives this point. The member client runs while the scenario watches, and is stopped by the caller.
+        # pylint: disable-next=consider-using-with
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=account, stderr=subprocess.STDOUT)
+    CLIENT_REPORTS[proc.pid] = ClientReports(client_output)
+    return proc
 
 
-def write_recovery_fix8_config() -> None:
-    """Generate the f8test config for the fresh-logon comp id, beside the stock one.
-
-    Identical to the stock config except for the SenderCompID, so it tracks any change to
-    host, port or reset behaviour rather than drifting from it.
-    """
-    source = FIX8_DIR / FIX8_CFG
-    if not source.is_file():
-        die(f"fix8 session config not found: {source}")
-    rewritten, count = re.subn(r'sender_comp_id="[^"]*"', f'sender_comp_id="{FIX8_RECOVERY_COMP_ID}"',
-                               source.read_text(), count=1)
-    if count == 0:
-        die(f"no sender_comp_id attribute to rewrite in {source}")
-    (FIX8_DIR / FIX8_RECOVERY_CFG).write_text(rewritten)
-
-
-def send_burst(count: int, gw_log: Path, config: str = FIX8_CFG,
+def send_burst(count: int, gw_log: Path, settings: MemberSessionSettings = MEMBER_SESSION,
                client_output: Path | None = None,
                next_expected_receive: int | None = None) -> subprocess.Popen:
     """
-    Launch one f8test session, wait for confirmed FIX logon, then send `count`
-    T commands.  Each T command sends 1000 NOS.  Returns the Popen object.
+    Start one member session, wait for confirmed FIX logon, then send `count` bursts of
+    ORDERS_PER_BURST orders.  Returns the Popen object.
     Dies immediately on authentication failure or timeout instead of hanging.
 
-    client_output captures what the CLIENT received, which is the only place some things can
-    be checked: whether a resent report carried PossDupFlag is visible to the member and to
-    nobody else, the gateway's own record of it being below the deployed log level. When it is
-    not given, the output still goes to a file of its own in the log directory, because every
-    order the client sends is confirmed by the report it receives (client_reports).
+    client_output is where the client records what it received, which is the only place some
+    things can be checked: whether a resent report carried PossDupFlag is visible to the member
+    and to nobody else. When it is not given, the record still goes to a file of its own in
+    the log directory, because every order the client sends is confirmed by the report it
+    receives (client_reports).
 
     next_expected_receive starts the client believing the venue's numbering stands at that
     value. Setting it below where the venue has actually reached manufactures a gap the member
@@ -9000,51 +8849,35 @@ def send_burst(count: int, gw_log: Path, config: str = FIX8_CFG,
     if client_output is None:
         global _CLIENT_SESSIONS_STARTED
         _CLIENT_SESSIONS_STARTED += 1
-        client_output = gw_log.parent / f"f8test_session_{_CLIENT_SESSIONS_STARTED}.txt"
-    stdout_target = client_output.open("w")
-    # Line-buffered, so that each report the client prints reaches the file as soon as it is printed. Writing to a file,
-    # its output would otherwise be buffered in blocks, and the last few reports of a burst would sit in the buffer
-    # until the client next printed something, while the test waited for them.
-    command = ["stdbuf", "-oL", "-eL", str(FIX8_BIN), "-c", config, "-N", "GW1"]
-    if next_expected_receive is not None:
-        command += ["-R", str(next_expected_receive)]
-    # Not in a with block: it outlives this point. The FIX test client, which sends its burst while the scenario watches, and is stopped by the caller.
-    # pylint: disable-next=consider-using-with
-    proc = subprocess.Popen(
-        command,
-        cwd=str(FIX8_DIR),
-        stdin=subprocess.PIPE,
-        stdout=stdout_target,
-        stderr=subprocess.STDOUT,
-    )
-    stdout_target.close()  # the client holds its own copy
-    CLIENT_REPORTS[proc.pid] = ClientReports(client_output)
-    log(f"  f8test PID {proc.pid}: waiting up to {FIX8_LOGON_WAIT:.0f}s for FIX logon, output in {client_output.name} ...")
-    outcome = wait_for_fix_logon(gw_log.stem, logon_from, FIX8_LOGON_WAIT)
+        client_output = gw_log.parent / f"member_session_{_CLIENT_SESSIONS_STARTED}.jsonl"
+    proc = start_member_client(settings, client_output, next_expected_receive)
+    log(f"  member client PID {proc.pid}: waiting up to {MEMBER_LOGON_WAIT:.0f}s for FIX logon, output in {client_output.name} ...")
+    outcome = wait_for_fix_logon(gw_log.stem, logon_from, MEMBER_LOGON_WAIT)
     if outcome == "auth_failed":
-        stop_f8test(proc)
+        stop_member_client(proc)
         die("FIX logon failed: authentication rejected — check credentials.toml has an entry for this comp_id")
     if outcome == "sig_mismatch":
-        stop_f8test(proc)
+        stop_member_client(proc)
         die("FIX logon failed: ServerSignature mismatch — auth service identity could not be verified")
     if outcome == "refused":
-        stop_f8test(proc)
+        stop_member_client(proc)
         die("FIX logon failed: the gateway refused it -- the comp id is provisioned for another gateway instance, or its "
             "throttle limits are out of range")
     if outcome == "degraded":
-        stop_f8test(proc)
+        stop_member_client(proc)
         die("FIX logon completed only via the gateway's sequence-state fallback — the session was opened "
             "at a number the sequencer never confirmed. The logon raced the gateway's sequencer links "
             "and the retry on connect did not close the window; see docs/bug_list.md, BUG-0019")
     if outcome == "timeout":
-        stop_f8test(proc)
-        die(f"FIX logon timed out after {FIX8_LOGON_WAIT:.0f}s — gateway or auth service may not be ready")
-    send_orders(proc, b"T", count)
+        stop_member_client(proc)
+        die(f"FIX logon timed out after {MEMBER_LOGON_WAIT:.0f}s — gateway or auth service may not be ready")
+    if count > 0:
+        send_orders(proc, count * ORDERS_PER_BURST)
     return proc
 
 
-def stop_f8test(proc: subprocess.Popen) -> None:
-    """Kills the FIX test client if it is still running, and waits for it to exit."""
+def stop_member_client(proc: subprocess.Popen) -> None:
+    """Kills the member client if it is still running, without a Logout, and waits for it to exit."""
     if proc.poll() is None:
         proc.kill()
     proc.wait()
@@ -9395,7 +9228,7 @@ def place_orders_then_log_out(prefix: Path, count: int, tag: str, timeout: float
     """A member logs on afresh through FIX gateway instance a, places @p count orders, waits for every acceptance, and
     logs out cleanly, which cancels them at once (docs/bug_list.md, BUG-0289). Returns the number the member sends next,
     so that it can log on again continuing its numbering."""
-    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
     member.connect()
     member.logon(reset_seq_num=True)
     if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -9486,7 +9319,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
     if scenario.gateway_b:
         stale_logs.append(gw_b_log)
     # And the test clients' output from an earlier scenario, so that every such file in the log directory is this one's.
-    stale_logs.extend(log_dir.glob("f8test_session_*.txt"))
+    stale_logs.extend(log_dir.glob("member_session_*"))
     for stale in stale_logs:
         stale.unlink(missing_ok=True)
 
@@ -9662,7 +9495,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
     app_procs:       list[tuple[str, subprocess.Popen]] = []
     proc_by_name:    dict[str, subprocess.Popen]        = {}
-    f8proc:          subprocess.Popen | None             = None
+    member_proc:          subprocess.Popen | None             = None
     result_pass      = False
     kill_results:    list[tuple[bool, str, float]]      = []
     restart_results: list[tuple[str, float]]            = []
@@ -9686,17 +9519,17 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # Set here rather than assumed so the scenario is self-contained and re-runnable.
         if scenario.assert_cancel_grace:
             log("=== Provisioning cancel-on-disconnect for the test comp id ===")
-            provision_cancel_on_disconnect(FIX8_COMP_ID, _PROVISIONED_GRACE_PERIOD_SECONDS)
+            provision_cancel_on_disconnect(MEMBER_COMP_ID, _PROVISIONED_GRACE_PERIOD_SECONDS)
         elif scenario.cancel_on_disconnect_after_gateway:
             log("=== Provisioning cancel-on-disconnect with a short grace period ===")
-            provision_cancel_on_disconnect(FIX8_COMP_ID, _GATEWAY_GONE_GRACE_PERIOD_SECONDS,
+            provision_cancel_on_disconnect(MEMBER_COMP_ID, _GATEWAY_GONE_GRACE_PERIOD_SECONDS,
                                            enabled=scenario.cancel_on_disconnect_after_gateway != "kept")
         elif scenario.assert_open_orders_survive:
             # Zero, not the default: the question is what the engine does with the cancels,
             # and a grace period only delays asking it. A value left behind in the database
             # by another scenario would otherwise decide how long this one waits.
             log("=== Provisioning cancel-on-disconnect with no grace period ===")
-            provision_cancel_on_disconnect(FIX8_COMP_ID, 0)
+            provision_cancel_on_disconnect(MEMBER_COMP_ID, 0)
         else:
             # Every other scenario needs the baseline orders to KEEP RESTING when a session
             # drops, because those orders are what a failover promotes with and what a restart
@@ -9711,14 +9544,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # orders queued behind that burst until the timeout. Both looked like defects in
             # the venue and were defects in the harness.
             log("=== Provisioning cancel-on-disconnect so the baseline orders keep resting ===")
-            provision_cancel_on_disconnect(FIX8_COMP_ID, _PROVISIONED_GRACE_PERIOD_SECONDS)
+            provision_cancel_on_disconnect(MEMBER_COMP_ID, _PROVISIONED_GRACE_PERIOD_SECONDS)
 
         # Likewise for session provisioning: the comp id is pinned to the instance this
         # harness runs, so the baseline session is admitted and the gateway has real
         # numbers to name. The scenario then moves it elsewhere and requires a refusal.
         # Always, not only for the scenarios that use it: a store left by an earlier run would
         # have a client resume a thousand messages ahead of a venue that has just started.
-        clear_fix8_persisted_state()
+        clear_member_sequence_store(prefix)
 
         # And the venue's own memory of what it was holding and of what it sequenced, for the same reason: a
         # scenario that began with the previous one's open orders, or its records, would be testing something
@@ -9727,30 +9560,17 @@ def run_scenario(scenario: Scenario, args) -> bool:
         clear_write_ahead_logs(prefix)
         clear_lease_promise_records(prefix)
 
-        if scenario.assert_resend_recovery:
-            write_no_reset_fix8_config()
-
-        if scenario.assert_inflight_recovery:
-            write_fix8_variant(_INFLIGHT_A_CFG, keep_sequence_numbers=True, ignore_logon_sequence_check=True,
-                               persist_to_disk=_FIX8_PERSIST_DB)
-
-        # Written for every scenario, not only the one that logs on afresh. Phase 5 also needs
-        # it after a matching engine restart, where the baseline orders are still open and the
-        # baseline comp id could only send duplicates of them. Generating one small file is
-        # cheaper than working out in advance which scenarios will want it.
-        write_recovery_fix8_config()
-
         # Throttle limits are provisioned for every scenario, not only the one that tests them:
         # the baseline comp id must never be limited, or a scenario's baseline burst would be
         # refused for a reason it is not about, and a value another run left behind would decide
         # which.
         log("=== Provisioning throttle limits ===")
-        provision_throttle_limits(FIX8_COMP_ID, 0, 0, 0)
+        provision_throttle_limits(MEMBER_COMP_ID, 0, 0, 0)
         provision_throttle_limits(_THROTTLED_COMP_ID, _THROTTLE_PLACE_LIMIT, _THROTTLE_AMEND_LIMIT, _THROTTLE_CANCEL_LIMIT)
 
         if scenario.assert_session_provisioning:
             log("=== Provisioning gateway instances for the test comp id ===")
-            provision_gateway_pinning(FIX8_COMP_ID, _PROVISIONED_PRIMARY_INSTANCE,
+            provision_gateway_pinning(MEMBER_COMP_ID, _PROVISIONED_PRIMARY_INSTANCE,
                                       _PROVISIONED_BACKUP_INSTANCE)
 
         log("=== Exporting credentials ===")
@@ -9814,12 +9634,12 @@ def run_scenario(scenario: Scenario, args) -> bool:
                            or scenario.assert_open_orders_survive or scenario.assert_inflight_recovery
                            or scenario.assert_unbound_reports_delivered or scenario.assert_restarted_engine_follows_the_wal
                            or bool(scenario.cancel_on_disconnect_after_gateway) or scenario.assert_cancel_grace)
-        _REPORT_ORDERS_NOW = _REPORT_ORDERS_OF + ((FIX8_COMP_ID,) if member_outcomes else ())
+        _REPORT_ORDERS_NOW = _REPORT_ORDERS_OF + ((MEMBER_COMP_ID,) if member_outcomes else ())
         # The scenarios that check a refused command never reached the matching engine read the engine's outcomes for the
         # comp ids that send it.
         if (scenario.assert_identifier_reuse_refused or scenario.assert_held_identifier_refused_by_gateway
                 or scenario.assert_resubmission_after_gateway_restart_refused or scenario.assert_answered_from_wal):
-            _REPORT_ORDERS_NOW = _REPORT_ORDERS_OF + (FIX8_COMP_ID, FIX8_RECOVERY_COMP_ID, _BINARY_COMP_ID)
+            _REPORT_ORDERS_NOW = _REPORT_ORDERS_OF + (MEMBER_COMP_ID, RECOVERY_COMP_ID, _BINARY_COMP_ID)
         # The previous scenario's listener; its components have all been stopped by now.
         if _TEST_EVENTS is not None:
             _TEST_EVENTS.close()
@@ -10036,44 +9856,44 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
         # The resend scenario needs a client that keeps its own sequence numbering; every
         # other scenario uses the stock one, which resets it on each logon.
-        baseline_config = FIX8_CFG
+        baseline_settings = MEMBER_SESSION
         baseline_output: Path | None = None
-        bounded_output = log_dir / "f8test_bounded_resend.txt"
+        bounded_output = log_dir / "member_bounded_resend.jsonl"
         if scenario.assert_bounded_resend:
             # The member's own record of what it was sent, which is what the reply is checked
             # against. Captured from the start, because the numbers asked about are baseline ones.
             baseline_output = bounded_output
         elif scenario.assert_resend_recovery:
-            baseline_config = FIX8_NO_RESET_CFG
+            baseline_settings = MEMBER_SESSION_KEEPING_NUMBERS
             # Captured because the gap is measured backwards from where the venue's numbering
             # actually reached, and this is where that is visible without asking the venue.
-            baseline_output = log_dir / "f8test_resend_baseline.txt"
+            baseline_output = log_dir / "member_resend_baseline.jsonl"
         elif scenario.assert_inflight_recovery:
-            baseline_config = _INFLIGHT_A_CFG
+            baseline_settings = MEMBER_SESSION_KEEPING_NUMBERS
         if scenario.skip_baseline_orders:
-            f8proc = None
+            member_proc = None
         else:
-            f8proc = send_burst(orders_before, gw_log, baseline_config, baseline_output)
+            member_proc = send_burst(orders_before, gw_log, baseline_settings, baseline_output)
             log(f"  Waiting for the client to receive a New report for each of the {before_total} baseline orders ...")
-            found, elapsed = await_new_orders(f8proc, before_total, 0, timeout=120.0)
+            found, elapsed = await_new_orders(member_proc, before_total, 0, timeout=120.0)
             if not found:
-                exit_code = f8proc.poll()
+                exit_code = member_proc.poll()
                 if exit_code is not None:
-                    die(f"baseline orders did not complete — f8test exited with status {exit_code} before all reports arrived")
+                    die(f"baseline orders did not complete — the member client exited with status {exit_code} before all reports arrived")
                 die("baseline orders did not complete — system is not healthy")
             log(f"  {before_total} baseline orders confirmed ({elapsed:.1f}s)")
 
-        # Send extra T commands WITHOUT waiting, just before Phase 4, so the venue
+        # Send extra bursts WITHOUT waiting, just before Phase 4, so the venue
         # is under load as the kill approaches. At the venue's current speed they are
         # all processed before the kill, so they are not orders sent during the change
         # of leader; scenario 68 tests those. Suppressed for extra_steps scenarios
         # (e.g. WAL recovery) where precise control of order counts between steps is
         # required.
-        if orders_during > 0 and not scenario.extra_steps and f8proc is not None:
+        if orders_during > 0 and not scenario.extra_steps and member_proc is not None:
             log(
                 f"  Sending {orders_during * 1000} orders just before Phase 4, without waiting ..."
             )
-            send_orders(f8proc, b"T", orders_during)
+            send_orders(member_proc, orders_during * ORDERS_PER_BURST)
         log("")
 
         # ── Reconnect before the kill (step 5) ────────────────────────────────
@@ -10087,11 +9907,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.reconnect_before_kill:
             log("=== Dropping the baseline session and reconnecting on a new connection ===")
             reconnect_from = _TEST_EVENTS.mark()
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
             # send_burst waits for the logon and dies on failure, so a fresh session that
             # cannot be established fails here rather than as a confusing shortfall later.
-            f8proc = send_burst(0, gw_log)
+            member_proc = send_burst(0, gw_log)
 
             # The gateway must have told the sequencer, or the rest of this scenario tests
             # the old behaviour and would pass by accident.
@@ -10124,12 +9944,12 @@ def run_scenario(scenario: Scenario, args) -> bool:
             time.sleep(_INFLIGHT_REPORT_SETTLE)
 
             log(f"=== Sending {_INFLIGHT_BURSTS * 1000} orders and killing the gateway while they fly ===")
-            send_orders(f8proc, b"T", _INFLIGHT_BURSTS)
+            send_orders(member_proc, _INFLIGHT_BURSTS * ORDERS_PER_BURST)
 
             # Wait until the flow is genuinely moving before letting Phase 4 kill the gateway.
             #
-            # Writing to the client's stdin does not mean orders are on the wire: f8test has
-            # to read the commands and start generating. Killing immediately after the flush
+            # Writing to the client's stdin does not mean orders are on the wire: the client has
+            # to read the command and start sending. Killing immediately after the flush
             # caught the pipeline empty, so nothing was in flight and the scenario asserted
             # nothing -- which the guard below reported rather than passing vacuously.
             #
@@ -10139,7 +9959,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             deadline = time.monotonic() + _INFLIGHT_START_TIMEOUT
             started = 0
             while time.monotonic() < deadline:
-                started = client_reports(f8proc).new_orders_since(0)
+                started = client_reports(member_proc).new_orders_since(0)
                 if started >= target:
                     break
                 time.sleep(POLL_INTERVAL)
@@ -10151,7 +9971,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("")
 
         # ── Phase 4: execute kill / restart scenario ──────────────────────────
-        # f8proc stays alive so the FIX session remains established.
+        # member_proc stays alive so the FIX session remains established.
         # extra_steps (when present) replaces steps+restart_steps and may
         # include InterimOrdersStep entries that send orders mid-phase.
         #
@@ -10266,7 +10086,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 count = step.count_batches * 1000
                 log(f"  Blocking the leading engine's reports, then sending {count} interim orders, which no member is sent a report of ...")
                 block_flag.touch()
-                unreported_orders_sent_before = send_orders(f8proc, b"T", step.count_batches)
+                unreported_orders_sent_before = send_orders(member_proc, step.count_batches * ORDERS_PER_BURST)
                 if not await_blocking(block_flag, _RAW_REPLY_TIMEOUT):
                     die("interim orders: the leading engine sent no report after the block began, so its reports were never blocked")
                 # Long enough for the leader to apply them and for the follower to be sent them as a follower of the WAL.
@@ -10275,9 +10095,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
             elif isinstance(step, InterimOrdersStep):
                 count = step.count_batches * 1000
                 log(f"  Sending {count} interim orders ...")
-                interim_sent_before = send_orders(f8proc, b"T", step.count_batches)
+                interim_sent_before = send_orders(member_proc, step.count_batches * ORDERS_PER_BURST)
                 log(f"  Waiting for the client to receive a New report for each of the {count} interim orders ...")
-                found, elapsed = await_new_orders(f8proc, count, interim_sent_before, timeout=args.recovery_timeout)
+                found, elapsed = await_new_orders(member_proc, count, interim_sent_before, timeout=args.recovery_timeout)
                 if not found:
                     die(
                         f"interim orders did not appear within "
@@ -10358,13 +10178,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
         else:
             log(f"=== Phase 5: {after_total} recovery orders, confirmed by New reports at the client ===")
 
-            # When ME was restarted while orders were in flight (scenario 10-style),
-            # the old f8test session is blocked waiting for ERs from the orders the
-            # sequencer dropped while ME was disconnected.  Those ERs will never
-            # arrive, so Phase 5 T commands written to the old stdin would just queue
-            # behind them.  Start a fresh FIX session to unblock.
+            # When the matching engine was restarted while orders were in flight
+            # (scenario 10, for example), the sequencer dropped orders while the engine
+            # was disconnected, and their execution reports will never arrive. A fresh
+            # FIX session sends Phase 5's orders apart from them, so that its count of
+            # orders still waiting for a report starts from nothing.
             if me_restarted and orders_during > 0 and not scenario.extra_steps:
-                # Under its own comp id, for the reason FIX8_RECOVERY_COMP_ID gives: the
+                # Under its own comp id, for the reason RECOVERY_COMP_ID gives: the
                 # baseline orders are still open, so the baseline comp id could only send
                 # duplicates of them.
                 #
@@ -10376,34 +10196,34 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 # no accepted order, is what that looks like from here.
                 log("  Restarting FIX session under the recovery comp id "
                     "(old session blocked, and its ClOrdIDs are still live) ...")
-                stop_f8test(f8proc)
-                f8proc = send_burst(0, gw_log, FIX8_RECOVERY_CFG)
+                stop_member_client(member_proc)
+                member_proc = send_burst(0, gw_log, RECOVERY_SESSION)
 
             # Auth-failover scenarios: an established session does not re-authenticate,
             # so force a fresh logon. With the preferred auth instance dead, send_burst
             # only completes if the surviving auth instance authenticates the logon.
             if scenario.fresh_logon_in_recovery:
                 log("  Opening a fresh FIX session (fresh logon must authenticate via the surviving auth) ...")
-                stop_f8test(f8proc)
-                # Under its own comp id: see FIX8_RECOVERY_COMP_ID. The point of this step is
+                stop_member_client(member_proc)
+                # Under its own comp id: see RECOVERY_COMP_ID. The point of this step is
                 # that a fresh logon is authenticated by the surviving auth instance, and that
                 # holds whichever identity logs on -- whereas re-using the baseline comp id
                 # makes every recovery order a duplicate of one still resting on the book.
-                f8proc = send_burst(0, gw_log, FIX8_RECOVERY_CFG)
+                member_proc = send_burst(0, gw_log, RECOVERY_SESSION)
 
             log(f"  Sending {after_total} recovery orders ...")
             # Named by their ClOrdIDs. Orders sent before the failure may still be on their way, and the client sends in
             # order, so these can wait behind thousands of them: the wait goes on while reports keep arriving.
-            reports = client_reports(f8proc)
+            reports = client_reports(member_proc)
             reports.read()
             unanswered_ahead = max(0, reports.orders_sent - len(reports.first_new))
-            recovery_sent_before = send_orders(f8proc, b"T", orders_after)
+            recovery_sent_before = send_orders(member_proc, orders_after * ORDERS_PER_BURST)
 
             log(f"  Waiting for the client to receive a New report for each of the {after_total} recovery orders, behind about "
                 f"{unanswered_ahead} orders sent before them and not yet answered ...")
-            found, elapsed, first_after = await_new_orders_while_reports_arrive(f8proc, after_total, recovery_sent_before,
+            found, elapsed, first_after = await_new_orders_while_reports_arrive(member_proc, after_total, recovery_sent_before,
                                                                                 stall_timeout=args.recovery_timeout)
-            reported = client_reports(f8proc).new_among(recovery_sent_before, after_total)
+            reported = client_reports(member_proc).new_among(recovery_sent_before, after_total)
             if not found:
                 die(f"recovery orders: {reported} of the {after_total} recovery orders had a New report at the client after {elapsed:.0f}s, "
                     f"when no report had arrived for {args.recovery_timeout:.0f}s or the wait reached {_RECOVERY_WAIT_LIMIT_SECONDS:.0f}s. "
@@ -10475,7 +10295,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_held_reports_reach_member:
             sequencer_events = "sequencer_test_events"
             primary_from = _TEST_EVENTS.since_introduction("sequencer_primary")
-            held = component_event("sequencer_primary", sequencer_events, "ReportsHeld", primary_from, args.failover_timeout, comp_id=FIX8_COMP_ID)
+            held = component_event("sequencer_primary", sequencer_events, "ReportsHeld", primary_from, args.failover_timeout, comp_id=MEMBER_COMP_ID)
             if held is None:
                 die("held reports: the restarted sequencer_primary held no report for the member's session. Either it was told of the "
                     "session before the promoted engine sent its kept reports, so the scenario did not make the window it exists for, or "
@@ -10484,7 +10304,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 "gateway instance(s) had not announced")
             delay_seconds = scenario.delay_session_announcements_ms / 1000.0
             released = component_event("sequencer_primary", sequencer_events, "HeldReportsReleased", primary_from, delay_seconds + args.failover_timeout,
-                                       comp_id=FIX8_COMP_ID)
+                                       comp_id=MEMBER_COMP_ID)
             if released is None or released.sent <= 0:
                 die(f"held reports: sequencer_primary did not send the reports it held for the member's session ({released})")
             log(f"  held reports: sequencer_primary sent {released.sent} held report(s) when the session was announced")
@@ -10495,14 +10315,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("held reports: no orders were sent with the leading engine's reports blocked, so no report was owed")
             # Each of the orders must reach the member as a New report: counted at the member, by ClOrdID, so a report lost
             # anywhere is missed.
-            expected = _ORDERS_PER_COMMAND[b"T"]
-            answered, _took = await_new_orders(f8proc, expected, unreported_orders_sent_before, args.recovery_timeout)
+            expected = ORDERS_PER_BURST
+            answered, _took = await_new_orders(member_proc, expected, unreported_orders_sent_before, args.recovery_timeout)
             if not answered:
                 die(f"held reports: the promoted engine sent {kept.count} kept report(s), and the member was not sent a New report for "
                     f"each of the {expected} orders the dead leader applied without its reports reaching the WAL")
             received = expected
             dropped = count_seen(expect_message("sequencer_primary", "a report dropped for a session connected nowhere", "ReportDroppedSessionNotConnected",
-                                                sequencer_events, fields=lambda m: {"comp_id": FIX8_COMP_ID}), primary_from)
+                                                sequencer_events, fields=lambda m: {"comp_id": MEMBER_COMP_ID}), primary_from)
             if dropped > 0:
                 die(f"held reports: sequencer_primary dropped {dropped} report(s) for the member's session as connected nowhere")
             log(f"  held reports: the member received a New report for all {received} order(s) -- OK")
@@ -10672,7 +10492,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # The reports have to reach the members. A cancel nobody is told about is the silent loss this exists to
             # prevent, and it looks identical from here to a cancel that worked. Counted at the member, which is where the
             # reports have to arrive.
-            member_reports = client_reports(f8proc)
+            member_reports = client_reports(member_proc)
             deadline = time.monotonic() + args.recovery_timeout
             while member_reports.count("4") < cancelled and time.monotonic() < deadline:
                 time.sleep(POLL_INTERVAL)
@@ -10687,14 +10507,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # how a member trading into a halt finds out: a Rejected report (ExecType 8) whose reason is that the exchange
             # is closed (OrdRejReason 2).
             log("=== Sending an order into the halt, which must be refused ===")
-            refused_from = client_reports(f8proc).mark()
-            halted_sent_before = send_orders(f8proc, b"T", 1)
+            refused_from = client_reports(member_proc).mark()
+            halted_sent_before = send_orders(member_proc, 1 * ORDERS_PER_BURST)
             deadline = time.monotonic() + args.recovery_timeout
             refused = 0
             while time.monotonic() < deadline and not refused:
-                refused = client_reports(f8proc).count("8", refused_from, ord_rej_reason="2")
+                refused = client_reports(member_proc).count("8", refused_from, ord_rej_reason="2")
                 time.sleep(POLL_INTERVAL)
-            if client_reports(f8proc).new_among(halted_sent_before, _ORDERS_PER_COMMAND[b"T"]):
+            if client_reports(member_proc).new_among(halted_sent_before, ORDERS_PER_BURST):
                 die("recovery limit: the member was sent a New report for an order sent while halted. A halt that still takes "
                     "orders is not a halt (R-0117, R-0023).")
             if not refused:
@@ -10794,7 +10614,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if resumed is None:
                 die(f"waiting engine: {leader} took the lead and never reported resuming as leader, so it did not catch up "
                     "first, and holds none of the orders the other engine accepted while it waited (BUG-0198)")
-            member_open = len(client_reports(f8proc).open_orders())
+            member_open = len(client_reports(member_proc).open_orders())
             if resumed.book_size < member_open:
                 die(f"waiting engine: {leader} resumed as leader holding {resumed.book_size} order(s), and the member was told "
                     f"{member_open} are open. The orders it lacks are lost, and the member was not told")
@@ -10846,7 +10666,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 _TEST_EVENTS.check()
                 return sum(1 for event in _TEST_EVENTS.events[started_at:]
                            if event.component == restarted and isinstance(event.message, module.OrderOutcome)
-                           and event.message.comp_id == FIX8_COMP_ID and event.message.outcome == accepted)
+                           and event.message.comp_id == MEMBER_COMP_ID and event.message.outcome == accepted)
 
             deadline = time.monotonic() + args.recovery_timeout
             while applied_recovery_orders() < after_total and time.monotonic() < deadline:
@@ -10867,14 +10687,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # How many orders the member was told are open, which the venue then cancels: one answer from the engine is
             # wanted for each. Counted from the member's own reports, before its session is dropped, because the gateway
             # keeps no list of a member's orders.
-            expected = len(client_reports(f8proc).open_orders())
+            expected = len(client_reports(member_proc).open_orders())
             if expected <= 0:
                 die(f"open orders: the member was told {expected} order(s) are open before its session was dropped, so nothing "
                     "would be cancelled and the question would not be asked")
 
             log("=== Dropping the client session, so the venue cancels the member's open orders ===")
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
 
             found, _ = await_expectation(
                 expect_message("fix_order_gateway_a", "the dropped session's end",
@@ -10924,8 +10744,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             cancels_from = _TEST_EVENTS.mark()
             if mode == "dropped":
                 log("=== The member drops and does not come back; its gateway stays up ===")
-                stop_f8test(f8proc)
-                f8proc = None
+                stop_member_client(member_proc)
+                member_proc = None
             elif mode == "killed":
                 log("=== Killing the member's gateway; the member does not come back ===")
                 gateway = proc_by_name.get("fix_order_gateway_a")
@@ -10936,24 +10756,24 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 if Path(f"/proc/{gateway.pid}").exists():
                     die(f"fix_order_gateway_a (PID {gateway.pid}) is still running after SIGKILL")
                 log(f"  fix_order_gateway_a (PID {gateway.pid}) confirmed dead")
-                stop_f8test(f8proc)
-                f8proc = None
+                stop_member_client(member_proc)
+                member_proc = None
             else:
                 log(f"=== Restarting the member's gateway, then the member logs on again and drops ({mode}) ===")
                 do_restart_step(RestartStep(proc_name="fix_order_gateway_a", ready_log_name="fix_order_gateway_a.log",
                                             ready=expect_started("fix_order_gateway_a"), ready_timeout=30.0, resets_me_counter=False,
                                             settle_secs=_RAW_CLIENT_SETTLE),
                                 proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
-                stop_f8test(f8proc)
-                f8proc = send_burst(0, gw_log)
+                stop_member_client(member_proc)
+                member_proc = send_burst(0, gw_log)
                 time.sleep(3.0)
                 if outcome_count(engine, cancels_from, "Cancelled") != 0:
                     die("cancel on disconnect: the member's orders were cancelled while it was logged on again within the grace "
                         "period after its gateway restarted")
                 cancels_from = _TEST_EVENTS.mark()
                 log("  the member logged on again within the grace period and kept its orders; now it drops")
-                stop_f8test(f8proc)
-                f8proc = None
+                stop_member_client(member_proc)
+                member_proc = None
             dropped_at = time.monotonic()
 
             # Nothing may be cancelled before the grace period runs out.
@@ -10991,8 +10811,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             gateway_from = _TEST_EVENTS.mark()
 
             log("=== Dropping the client session (gateway stays up) ===")
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
 
             # 1. It must say it is holding, not cancelling. This is the line that
             #    distinguishes the new behaviour from the old one.
@@ -11025,7 +10845,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("cancel grace: the gateway's report of holding the orders was not found")
             if held != _PROVISIONED_GRACE_PERIOD_SECONDS:
                 die(f"cancel grace: the gateway held for {held}s, but comp id "
-                    f"'{FIX8_COMP_ID}' is provisioned for {_PROVISIONED_GRACE_PERIOD_SECONDS}s. "
+                    f"'{MEMBER_COMP_ID}' is provisioned for {_PROVISIONED_GRACE_PERIOD_SECONDS}s. "
                     "The per-comp-id value did not survive the trip from the database. Check, in "
                     "order: the comp_id row, credentials.toml after export, that the harness did "
                     "not overwrite it, and that AuthenticationResult carried the field.")
@@ -11045,7 +10865,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # 3. The point of the whole feature: the same comp id comes back inside the
             #    window and its orders are released without a cancel ever being sent.
             log("=== Reconnecting the same comp id inside the grace window ===")
-            f8proc = send_burst(0, gw_log)
+            member_proc = send_burst(0, gw_log)
             found, elapsed = await_expectation(
                 expect_message("fix_order_gateway_a", "the held orders reclaimed", "SessionReclaimed",
                                "fix_order_gateway_test_events"),
@@ -11065,11 +10885,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("  cancel grace: no cancel was sent at any point in this scenario -- OK")
 
         # ── What the venue does about a member that is wrong (scenario 41) ────
-        # Driven by the raw client, which has no session layer and will send what fix8 will not.
+        # Driven by the raw client, which has no session layer and will send what the member client will not.
         if scenario.assert_inbound_sequence:
             log("=== Driving the venue's inbound sequence checking ===")
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
@@ -11078,13 +10898,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             def open_member() -> "FixRawClient":
                 """A logged-on member starting its numbering afresh, so the venue's expectation
                 is known exactly rather than inherited from whatever ran before."""
-                member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+                member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
                 member.connect()
                 member.logon(reset_seq_num=True)
                 if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
                     member.close()
                     die("inbound sequence: the raw client could not log on. Check the gateway is "
-                        f"listening on {gateway_port} and that credentials.toml has {FIX8_COMP_ID}.")
+                        f"listening on {gateway_port} and that credentials.toml has {MEMBER_COMP_ID}.")
                 return member
 
             # 1. A number above what the venue expects: asked about, and NOT processed.
@@ -11190,6 +11010,49 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 "not move -- OK")
             member.close()
 
+            # 7. A gap answered with a gap fill: the gap is closed, and the member's next message, numbered NewSeqNo, is
+            #    processed. A member that does not keep the messages it sent answers a resend this way, as FIXT.1.1 allows,
+            #    and a venue that read only the fill's own number would wait for numbers that will never come.
+            member = open_member()
+            member.new_order_single("fill-base")
+            if member.receive_until("8", timeout=_RAW_REPLY_TIMEOUT) is None:
+                die("inbound sequence: an in-sequence order produced no ExecutionReport before the gap fill was tried.")
+            expected_next = member.next_send_seq_num
+            member.new_order_single("fill-ahead", seq_num=expected_next + 10)
+            if member.receive_until("2", timeout=_RAW_REPLY_TIMEOUT) is None:
+                die(f"inbound sequence: an order numbered {expected_next + 10} when {expected_next} was expected drew no ResendRequest.")
+            member.send("4", [(123, "Y"), (36, str(expected_next + 11))], seq_num=expected_next, poss_dup=True,
+                        orig_sending_time=_RAW_ORIG_SENDING_TIME, advance=False)
+            member.set_next_send_seq_num(expected_next + 11)
+            member.new_order_single("fill-after")
+            if member.receive_until("8", timeout=_RAW_REPLY_TIMEOUT) is None:
+                die(f"inbound sequence: after a gap fill from {expected_next} to NewSeqNo={expected_next + 11}, the order numbered "
+                    f"{expected_next + 11} was not processed. The venue did not move its expected number to NewSeqNo, so it is still "
+                    "waiting for numbers the gap fill said carried nothing.")
+            if member.receive_until("2", timeout=_RAW_SILENCE_TIMEOUT) is not None:
+                die("inbound sequence: the venue asked again for the numbers the gap fill had covered.")
+            log(f"  inbound sequence: a gap fill to NewSeqNo={expected_next + 11} closes the gap, and the order numbered NewSeqNo is "
+                "processed -- OK")
+            member.close()
+
+            # 8. A reset (SequenceReset without GapFillFlag) moves the expected number to NewSeqNo whatever its own
+            #    number. Numbered 1 here, which in any other message would end the session as too low.
+            member = open_member()
+            member.new_order_single("reset-base")
+            if member.receive_until("8", timeout=_RAW_REPLY_TIMEOUT) is None:
+                die("inbound sequence: an in-sequence order produced no ExecutionReport before the reset was tried.")
+            reset_to = member.next_send_seq_num + 100
+            member.send("4", [(36, str(reset_to))], seq_num=1, advance=False)
+            member.set_next_send_seq_num(reset_to)
+            member.new_order_single("reset-after")
+            if member.receive_until("8", timeout=_RAW_REPLY_TIMEOUT) is None:
+                die(f"inbound sequence: after a SequenceReset to NewSeqNo={reset_to}, the order numbered {reset_to} was not processed.")
+            if member.receive_until("2", "5", timeout=_RAW_SILENCE_TIMEOUT) is not None:
+                die("inbound sequence: the venue asked for a resend or ended the session after a reset, so it took the reset's own "
+                    "number as the member's numbering instead of ignoring it.")
+            log(f"  inbound sequence: a SequenceReset moves the expected number to {reset_to} -- OK")
+            member.close()
+
         # ── High availability off: what has no part in it must refuse ──────────
         for name in scenario.ha_off_refusers:
             bin_name, config_name = _HA_OFF_REFUSERS[name]
@@ -11229,8 +11092,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # venue notices -- step 1 made it notice -- but that the noticing reaches the member.
         if scenario.assert_held_answered:
             log("=== Orders taken while the venue has no matching engine at all ===")
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
@@ -11249,7 +11112,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             engines_gone_at = time.monotonic()
             log("  the venue now has no matching engine at all")
 
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -11377,7 +11240,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_halt_voids_held_orders:
 
             gateway_port = gateway_listen_port(prefix, "a")
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -11538,7 +11401,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_operator_lift:
 
             gateway_port = gateway_listen_port(prefix, "a")
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -11671,7 +11534,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # ── The start of the trading day: refused until started, entered on request, once, in order ──
         if scenario.assert_trading_day_start:
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -12228,7 +12091,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f"socket accepts them, against a limit of {_FIX_OVERLOAD_LIMIT} unanswered commands")
             load = subprocess.run(
                 [sys.executable, str(Path(__file__).resolve().parent / "fix_load_client.py"), "--host", "127.0.0.1", "--port", str(port),
-                 "--comp-id", FIX8_COMP_ID, "--orders-per-burst", str(_FIX_OVERLOAD_BURST), "--bursts", str(bursts),
+                 "--comp-id", MEMBER_COMP_ID, "--password", MEMBER_PASSWORD, "--orders-per-burst", str(_FIX_OVERLOAD_BURST), "--bursts", str(bursts),
                  "--first-cl-ord-id", "4000000", "--drain", "30"],
                 capture_output=True, text=True, check=False, timeout=600)
             if "RESULT         PASS" not in load.stdout:
@@ -12263,9 +12126,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_undelivered_not_overtaken or scenario.assert_long_read_holds_up_no_orders:
             sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
             engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
             long_read = scenario.assert_long_read_holds_up_no_orders
             tag = "long-read" if long_read else "overtaken"
@@ -12311,7 +12174,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             log("  the member logs on again, continuing its numbering")
             returned_from = _TEST_EVENTS.mark()
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.next_send_seq_num = next_send
             member.connect()
             started = time.monotonic()
@@ -12392,9 +12255,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_resend_holds_up_no_orders:
             engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
             sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
             orders = _RESEND_UNDER_LOAD_ORDERS
             tag = f"resend-{datetime.now().strftime('%H%M%S')}"
@@ -12409,7 +12272,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             log("  the member logs on again, continuing its numbering, and is sent the cancel reports produced while it was away")
             returned_from = _TEST_EVENTS.mark()
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.next_send_seq_num = next_send
             member.connect()
             member.logon(reset_seq_num=False)
@@ -12829,7 +12692,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_operator_halt:
 
             gateway_port = gateway_listen_port(prefix, "a")
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -12840,13 +12703,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # A second member that sends nothing: a member not trading learns of a halt and of its lift only from the
             # TradingSessionStatus (35=h) the gateway sends unasked, never from the answer to an order (R-0023, BUG-0065).
             def logged_on_idle_member():
-                client = FixRawClient("127.0.0.1", gateway_port, FIX8_RECOVERY_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+                client = FixRawClient("127.0.0.1", gateway_port, RECOVERY_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
                 client.connect()
                 client.logon(reset_seq_num=True)
                 if client.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
                     client.close()
                     member.close()
-                    die(f"operator's halt: {FIX8_RECOVERY_COMP_ID}, the member that sends nothing, could not log on")
+                    die(f"operator's halt: {RECOVERY_COMP_ID}, the member that sends nothing, could not log on")
                 return client
 
             def idle_member_told(client, wanted_status: str, wanted_text: str, what: str) -> None:
@@ -12987,7 +12850,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
             gateway_events = _TEST_EVENTS.modules["fix_order_gateway_test_events"]
             what = "record nearly full"
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13107,9 +12970,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
             what = "firm's share"
             sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
             tag = f"share-{datetime.now().strftime('%H%M%S')}"
-            first = logged_on_raw_member(prefix, FIX8_COMP_ID, FIX8_PASSWORD, what)
+            first = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
             second = logged_on_raw_member(prefix, _RESEND_TRADER_COMP_ID, _LOAD_PASSWORD, what)
-            other = logged_on_raw_member(prefix, FIX8_RECOVERY_COMP_ID, FIX8_PASSWORD, what)
+            other = logged_on_raw_member(prefix, RECOVERY_COMP_ID, MEMBER_PASSWORD, what)
             placed_from = _TEST_EVENTS.mark()
             first_ids = [f"{tag}-a-{index}" for index in range(25)]
             second_ids = [f"{tag}-b-{index}" for index in range(25)]
@@ -13206,7 +13069,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_edited_share_waits:
             what = "edited share"
             tag = f"edited-{datetime.now().strftime('%H%M%S')}"
-            member = logged_on_raw_member(prefix, FIX8_COMP_ID, FIX8_PASSWORD, what)
+            member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
             before_ids = [f"{tag}-before-{index}" for index in range(20)]
             before_accepted, _ = accepted_and_refused(place_new_orders(member, before_ids, args.recovery_timeout, what), before_ids)
             if len(before_accepted) != len(before_ids):
@@ -13245,7 +13108,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             what = "second cancel"
             sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
             tag = f"cancel2-{datetime.now().strftime('%H%M%S')}"
-            member = logged_on_raw_member(prefix, FIX8_COMP_ID, FIX8_PASSWORD, what)
+            member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
             order_id = f"{tag}-order"
             accepted, _ = accepted_and_refused(place_new_orders(member, [order_id], args.recovery_timeout, what), [order_id])
             if not accepted:
@@ -13293,14 +13156,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
             leader = resolved(ENGINE_LEADING_AT_START)
             follower = resolved(ENGINE_FOLLOWING_AT_START)
             library_events = _TEST_EVENTS.messages
-            # Dropping the FIX8 session cancels the orders it holds; those cancels reach the follower before the break.
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            # Dropping the member session cancels the orders it holds; those cancels reach the follower before the break.
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13415,13 +13278,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             leader = resolved(ENGINE_LEADING_AT_START)
             follower = resolved(ENGINE_FOLLOWING_AT_START)
             block_flag.touch()
-            reports_before = client_reports(f8proc).mark()
-            blocked_sent_before = send_orders(f8proc, b"T", 1)
+            reports_before = client_reports(member_proc).mark()
+            blocked_sent_before = send_orders(member_proc, 1 * ORDERS_PER_BURST)
             if not await_blocking(block_flag, _RAW_REPLY_TIMEOUT):
                 die(f"kept reports: {leader} sent no report after the block began, so its reports were never blocked")
             # Long enough for the leader to apply them and for the follower to be sent them as a follower of the WAL.
             time.sleep(3.0)
-            early = client_reports(f8proc).new_orders_since(reports_before)
+            early = client_reports(member_proc).new_orders_since(reports_before)
             if early > 0:
                 die(f"kept reports: the member was sent {early} New report(s) for orders sent after the leader's reports were blocked, "
                     "so something other than the engine that takes the lead answered them, and the scenario tests nothing")
@@ -13437,13 +13300,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             sent = engine_event(follower, "KeptReportsSent", kill_mark, args.failover_timeout)
             if sent is None:
                 die(f"kept reports: {follower} never said it sent the reports it kept, so it did not take the lead after following")
-            answered, took = await_new_orders(f8proc, _ORDERS_PER_COMMAND[b"T"], blocked_sent_before, args.recovery_timeout)
+            answered, took = await_new_orders(member_proc, ORDERS_PER_BURST, blocked_sent_before, args.recovery_timeout)
             if not answered:
-                die(f"kept reports: the member was not sent a New report for each of the {_ORDERS_PER_COMMAND[b'T']} orders the dead leader "
+                die(f"kept reports: the member was not sent a New report for each of the {ORDERS_PER_BURST} orders the dead leader "
                     f"applied without its reports reaching the WAL; {follower} sent {sent.count} kept report(s) of commands after "
                     f"{sent.reported_through}")
             log(f"  kept reports: {follower} sent {sent.count} report(s) it kept of commands after {sent.reported_through}, and the member "
-                f"was sent a New report for every one of the {_ORDERS_PER_COMMAND[b'T']} orders within {took:.2f}s -- OK")
+                f"was sent a New report for every one of the {ORDERS_PER_BURST} orders within {took:.2f}s -- OK")
 
         # ── Reports that differ: the follower finds it cannot lead ──
         if scenario.assert_follower_finds_reports_differ:
@@ -13466,13 +13329,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log(f"=== {what.capitalize()} ===")
             engine = next(iter(_LEASE_LOST_AND_REGAINED_NOW))
             library_events = _TEST_EVENTS.modules["test_events"]
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13515,13 +13378,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log(f"=== {what.capitalize()} ===")
             named_orders = _STOP_SENDING_NOW if scenario.engine_stops_by == "sending" else _STOP_APPLYING_NOW
             engine = next(iter(named_orders))
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13691,11 +13554,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_following_engine_stop_signalled:
             what = "the matching engine that follows stops"
             log(f"=== {what.capitalize()} ===")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13749,13 +13612,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
             dying = list(_DIE_APPLYING_NOW)
             engines = ("matching_engine_primary", "matching_engine_secondary")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13833,8 +13696,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
         if scenario.assert_order_refusal:
             log("=== Refusing orders the venue cannot process ===")
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
@@ -13848,7 +13711,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             me_proc.kill()
             me_proc.wait()
 
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -14422,14 +14285,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_members_beyond_limit_refused:
             log("=== A gateway refuses a member beyond the number it serves ===")
             limit = scenario.gateway_members_most_connected
-            comp_ids = (FIX8_COMP_ID, FIX8_RECOVERY_COMP_ID, _THROTTLED_COMP_ID)
+            comp_ids = (MEMBER_COMP_ID, RECOVERY_COMP_ID, _THROTTLED_COMP_ID)
             if limit + 1 > len(comp_ids):
                 die(f"members beyond the limit: {len(comp_ids)} members are provisioned, too few for a limit of {limit}")
             fix_port = gateway_listen_port(prefix, "a")
             admitted: list = []
 
             def fix_logon(comp_id: str):
-                client = FixRawClient("127.0.0.1", fix_port, comp_id, "GATEWAY", password=FIX8_PASSWORD)
+                client = FixRawClient("127.0.0.1", fix_port, comp_id, "GATEWAY", password=MEMBER_PASSWORD)
                 client.connect()
                 client.logon(reset_seq_num=True)
                 return client
@@ -14473,7 +14336,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # Not in a with block: it outlives this point. The members holding their connections, which the scenario kills once it has made its point.
             # pylint: disable-next=consider-using-with
             holders = [subprocess.Popen([str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id", comp_id,
-                                         "--password", FIX8_PASSWORD, "--stay-seconds", "30"],
+                                         "--password", MEMBER_PASSWORD, "--stay-seconds", "30"],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                        for comp_id in comp_ids[:limit]]
             try:
@@ -14517,7 +14380,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("leader acts on nothing after its lease: sequencer_primary is not leading")
             primary_config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
             primary_wal = primary_config.parent / installed_toml_section_value(primary_config, "wal", "directory")
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15058,14 +14921,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("=== Reports the leader never forwarded reach the member from the new leader ===")
             if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
                 die("kept reports: sequencer_primary is not leading, so blocking its sends would not stop any report.")
-            # The fix8 client logs on with the same comp id, and two sessions cannot share one.
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            # The member client logs on with the same comp id, and two sessions cannot share one.
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15156,13 +15019,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("logged commands: sequencer_primary is not leading.")
             secondary_config = prefix / "etc" / "sequencer" / "sequencer_secondary.toml"
             secondary_wal = secondary_config.parent / installed_toml_section_value(secondary_config, "wal", "directory")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             # Each order must leave at once. With Nagle's algorithm on, the second and third small
             # writes wait for the first to be acknowledged, up to 40 ms, and the leader is stopped
@@ -15337,13 +15200,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("=== Every order sent while the sequencers change leader is answered, and none twice ===")
             if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
                 die("orders during change: sequencer_primary is not leading.")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             if member.sock is not None:
                 member.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -15429,13 +15292,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("=== After a change of leader, a member is sent again only the reports the old leader had not forwarded ===")
             if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
                 die("few repeats: sequencer_primary is not leading.")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15514,9 +15377,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("unbound reports: sequencer_primary is not leading.")
             primary_config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
             order_port = installed_toml_section_value(primary_config, "network", "listen_port")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
@@ -15524,7 +15387,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             resting = f"unbound-{run_tag}-order"
             cancel = f"unbound-{run_tag}-cancel"
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15546,14 +15409,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if not await_expectation(
                 expect_message("sequencer_primary", "the member's session recorded as unbound",
                                "SessionUnboundRecorded", "sequencer_test_events",
-                               fields=lambda m: {"comp_id": FIX8_COMP_ID}),
+                               fields=lambda m: {"comp_id": MEMBER_COMP_ID}),
                 _RAW_REPLY_TIMEOUT, unbound_from)[0]:
                 die("unbound reports: the sequencer never recorded the member's session as unbound.")
             log("  the member placed an order and disconnected, and its session is unbound")
 
             # The order is cancelled while the member is away: the engine's report has no connection to go to.
             cancelled_from = _TEST_EVENTS.mark()
-            result = subprocess.run([str(bin_dir / "inject_order"), "--port", order_port, "--comp-id", FIX8_COMP_ID, "--protocol", "1",
+            result = subprocess.run([str(bin_dir / "inject_order"), "--port", order_port, "--comp-id", MEMBER_COMP_ID, "--protocol", "1",
                                      "--cl-ord-id", cancel, "--cancel", resting, "--symbol", "BHP"],
                                     capture_output=True, text=True, check=False, timeout=30)
             if result.returncode != 0:
@@ -15565,7 +15428,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # The member comes back, continuing its numbering, and must be told without asking.
             delivered_from = _TEST_EVENTS.mark()
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.next_send_seq_num = next_send
             member.connect()
             member.logon(reset_seq_num=False)
@@ -15586,7 +15449,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if not await_expectation(
                 expect_message("sequencer_primary", "the one report produced while the member was away sent",
                                "UndeliveredReportsSent", "sequencer_test_events",
-                               fields=lambda m: {"comp_id": FIX8_COMP_ID, "count": 1}),
+                               fields=lambda m: {"comp_id": MEMBER_COMP_ID, "count": 1}),
                 2.0, delivered_from)[0]:
                 die("unbound reports: the sequencer did not report sending the one report produced while the session had no connection.")
             log("  the sequencer sent exactly the one report produced while the member was away -- OK")
@@ -15596,13 +15459,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("=== Commands discarded with a closed connection to the leader are sent again when it reconnects ===")
             if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
                 die("reconnection: sequencer_primary is not leading.")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15708,13 +15571,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("=== Orders reaching an engine with no connection for reports are acted on and reported later ===")
             if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
                 die("held reports: sequencer_primary is not leading.")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15832,13 +15695,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("=== Reports for a gateway the leading sequencer has no connection for reports to are held and sent later ===")
             if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
                 die("gateway reports: sequencer_primary is not leading.")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -16056,12 +15919,12 @@ def run_scenario(scenario: Scenario, args) -> bool:
             what = "answer from the WAL"
             if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
                 die(f"{what}: sequencer_primary is not leading, so blocking its sends would not stop any report.")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
             run_tag = datetime.now().strftime("%H%M%S")
-            member = logged_on_fix_member(prefix, FIX8_COMP_ID, what)
+            member = logged_on_fix_member(prefix, MEMBER_COMP_ID, what)
             try:
                 # 1. Before anything is blocked an order is answered, so silence later is the block and nothing else.
                 before = f"fromwal-{run_tag}-before"
@@ -16127,9 +15990,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # ── Identifier used again ─────────────────────────────────────────────
         if scenario.assert_identifier_reuse_refused:
             log("=== A ClOrdID used earlier today is refused, through both gateways ===")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
             run_tag = datetime.now().strftime("%H%M%S")
             engine = me_log.stem
@@ -16138,7 +16001,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # The matching engine does not match orders (docs/venue/matching_engine.md), so no order can be filled; an
             # order that has been cancelled is one whose first use has ended, and is off the book.
-            member = logged_on_fix_member(prefix, FIX8_COMP_ID, what)
+            member = logged_on_fix_member(prefix, MEMBER_COMP_ID, what)
             cancelled = f"reuse-{run_tag}-cancelled"
             cancel = f"reuse-{run_tag}-cancel"
             resting = f"reuse-{run_tag}-resting"
@@ -16200,14 +16063,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # ── Identifier held unanswered ────────────────────────────────────────
         if scenario.assert_held_identifier_refused_by_gateway:
             log("=== A second order under a ClOrdID still waiting for its answer is refused by the gateway, through both gateways ===")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
             run_tag = datetime.now().strftime("%H%M%S")
             what = "identifier held unanswered"
             engine_process = proc_by_name[me_log.stem]
-            member = logged_on_fix_member(prefix, FIX8_COMP_ID, what)
+            member = logged_on_fix_member(prefix, MEMBER_COMP_ID, what)
             first = f"held-{run_tag}"
             held_from = _TEST_EVENTS.mark()
             try:
@@ -16263,16 +16126,16 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # ── Resubmitted after a gateway restart ───────────────────────────────
         if scenario.assert_resubmission_after_gateway_restart_refused:
             log("=== An order resubmitted after its gateway restarts is refused, through both gateways ===")
-            if f8proc is not None:
-                stop_f8test(f8proc)
-                f8proc = None
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
             run_tag = datetime.now().strftime("%H%M%S")
             engine = me_log.stem
             what = "resubmitted after a gateway restart"
             started_from = _TEST_EVENTS.mark()
 
-            member = logged_on_fix_member(prefix, FIX8_COMP_ID, what)
+            member = logged_on_fix_member(prefix, MEMBER_COMP_ID, what)
             resting = f"restart-{run_tag}"
             try:
                 member.new_order_single(resting, symbol=_REUSE_SYMBOL, side="1", price="9.0")
@@ -16282,7 +16145,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             do_restart_step(RestartStep(proc_name="fix_order_gateway_a", ready_log_name="fix_order_gateway_a.log", ready=expect_started("fix_order_gateway_a"),
                                         ready_timeout=30.0, resets_me_counter=False, settle_secs=_RAW_CLIENT_SETTLE),
                             proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
-            member = logged_on_fix_member(prefix, FIX8_COMP_ID, what)
+            member = logged_on_fix_member(prefix, MEMBER_COMP_ID, what)
             resubmitted_from = _TEST_EVENTS.mark()
             try:
                 member.new_order_single(resting, symbol=_REUSE_SYMBOL, side="1", price="9.0")
@@ -16321,8 +16184,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
         if scenario.assert_gateway_throttles:
             log("=== Throttles ===")
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
@@ -16340,7 +16203,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 return replies
 
             def logged_on(comp_id: str) -> FixRawClient:
-                member = FixRawClient("127.0.0.1", gateway_port, comp_id, "GATEWAY", password=FIX8_PASSWORD)
+                member = FixRawClient("127.0.0.1", gateway_port, comp_id, "GATEWAY", password=MEMBER_PASSWORD)
                 member.connect()
                 member.logon(reset_seq_num=True)
                 if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -16522,11 +16385,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # 5. A comp id with no limit sends the same burst and nothing is refused, so the
             #    refusals above came from the limit and not from the venue refusing a burst.
             unlimited_from = _TEST_EVENTS.mark()
-            member = logged_on(FIX8_COMP_ID)
-            if gateway_event("fix_order_gateway_a", "ThrottleApplied", unlimited_from, _THROTTLE_EVENT_TIMEOUT, comp_id=FIX8_COMP_ID,
+            member = logged_on(MEMBER_COMP_ID)
+            if gateway_event("fix_order_gateway_a", "ThrottleApplied", unlimited_from, _THROTTLE_EVENT_TIMEOUT, comp_id=MEMBER_COMP_ID,
                              new_orders_per_second=0, amends_per_second=0, cancels_per_second=0) is None:
                 member.close()
-                die(f"throttles: the gateway never applied no limit (0, 0 and 0) to '{FIX8_COMP_ID}', the comp id provisioned with "
+                die(f"throttles: the gateway never applied no limit (0, 0 and 0) to '{MEMBER_COMP_ID}', the comp id provisioned with "
                     "no limit.")
             unlimited_orders = [f"unthrottled-{run_tag}-{index}" for index in range(_THROTTLE_BURST)]
             for cl_ord_id in unlimited_orders:
@@ -16562,9 +16425,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log(f"  bounded resend: the member holds its own record of numbers "
                 f"{_BOUNDED_RESEND_BEGIN}..{_BOUNDED_RESEND_END}, against which the reply is checked")
 
-            # f8test's 'R' reads BeginSeqNo then EndSeqNo from stdin. Asking on the live session
-            # rather than after a reconnect, because nothing here is about recovery: it is about
-            # whether the venue sends what was asked for.
+            # Asked on the live session rather than after a reconnect, because nothing here is about
+            # recovery: it is about whether the venue sends what was asked for.
             log(f"=== Asking for a bounded resend of {_BOUNDED_RESEND_BEGIN}..{_BOUNDED_RESEND_END} ===")
             sequencer_logs = {name: log_dir / f"{name}.log" for name in ("sequencer_primary", "sequencer_secondary")}
             replay_from = _TEST_EVENTS.mark()
@@ -16581,15 +16443,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 leader.kill()
                 leader.wait()
                 log("  sequencer_primary confirmed dead")
-            for keystroke, prompt in (("R", "Enter BeginSeqNo"),
-                                      (str(_BOUNDED_RESEND_BEGIN), "Enter EndSeqNo"),
-                                      (str(_BOUNDED_RESEND_END), None)):
-                f8proc.stdin.write(f"{keystroke}\n".encode())
-                f8proc.stdin.flush()
-                if prompt is not None and not _wait_for_client_prompt(bounded_output, prompt, _BOUNDED_RESEND_SETTLE):
-                    die(f"bounded resend: the client never asked for '{prompt}' after being sent "
-                        f"{keystroke!r}. Its menu reads keys in raw mode, so each line has to be "
-                        "written only once it has asked for it.")
+            member_proc.stdin.write(f"resend {_BOUNDED_RESEND_BEGIN} {_BOUNDED_RESEND_END}\n".encode("ascii"))
+            member_proc.stdin.flush()
 
             started = time.monotonic()
             found = gateway_event("fix_order_gateway_a", "ResendRequested", replay_from, _RESEND_TIMEOUT, begin_seq_no=_BOUNDED_RESEND_BEGIN,
@@ -16684,7 +16539,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # properly and the figure is exact.
         if scenario.assert_resend_recovery:
             gateway_from = _TEST_EVENTS.mark()
-            client_output = log_dir / "f8test_resend_client.txt"
+            client_output = log_dir / "member_resend_client.jsonl"
 
             # A number the venue cannot replay, with reports on both sides of it. Without this
             # the only such numbers are the Logon and heartbeat of the reconnect itself, which
@@ -16693,16 +16548,16 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # the numbers they came from, would never run.
             log("=== Letting a heartbeat land mid-stream, then sending a few more orders ===")
             time.sleep(_RESEND_HEARTBEAT_IDLE)
-            tail_sent_before = send_orders(f8proc, b"n", _RESEND_TAIL_ORDERS)
-            found, elapsed = await_new_orders(f8proc, _RESEND_TAIL_ORDERS, tail_sent_before, timeout=30.0)
+            tail_sent_before = send_orders(member_proc, _RESEND_TAIL_ORDERS)
+            found, elapsed = await_new_orders(member_proc, _RESEND_TAIL_ORDERS, tail_sent_before, timeout=30.0)
             if not found:
                 die(f"resend: the {_RESEND_TAIL_ORDERS} orders sent after the heartbeat were not all "
                     "reported to the member as New within 30s.")
             log(f"  resend: {_RESEND_TAIL_ORDERS} order(s) reported after the heartbeat ({elapsed:.1f}s)")
 
             log("=== Dropping the session and reconnecting a client that keeps its sequence numbers ===")
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
 
             # Where the venue's numbering stands, read from what the baseline client was sent
             # rather than from the venue's account of itself. The member is then brought back
@@ -16720,7 +16575,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log(f"  resend: the venue's numbering stands at {venue_next}; the member returns "
                 f"expecting {resume_from}, a gap of {_RESEND_GAP_MESSAGES}")
 
-            f8proc = send_burst(0, gw_log, FIX8_NO_RESET_CFG, client_output,
+            member_proc = send_burst(0, gw_log, MEMBER_SESSION_KEEPING_NUMBERS, client_output,
                                 next_expected_receive=resume_from)
 
             started = time.monotonic()
@@ -16748,34 +16603,26 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # 2. The member noticed the gap and asked. Asserted on the number it asked for, not
             #    merely that it asked: a member that requested the wrong range would still log a
             #    ResendRequest, and the range is what the rest of this depends on.
-            # One or two past what -R set. The member accepts the Logon it is holding a gap over --
-            # that is what ignore_logon_sequence_check buys -- and its expected-receive advances
-            # over it before the gap is acted on, so it asks from the number after. The gateway
-            # sends a TradingSessionStatus (35=h) straight after the Logon, and when that arrives
-            # before the member has acted on the gap, its expected-receive advances over that too,
-            # and it asks from the number after that. Which it is depends on timing on the member's
-            # side, so both are accepted; any other number is a wrong range.
-            asks_from_choices = (resume_from + 1, resume_from + 2)
+            # The member sees the gap on the Logon, which is numbered above the number it expects,
+            # and asks from the number it expects: the first it is missing. Any other number is a
+            # wrong range.
+            asks_from = resume_from
             started = time.monotonic()
             requested = gateway_event("fix_order_gateway_a", "ResendRequested", gateway_from, _RESEND_TIMEOUT)
-            found, elapsed = requested is not None and requested.begin_seq_no in asks_from_choices, time.monotonic() - started
-            asks_from = requested.begin_seq_no if found else asks_from_choices[0]
+            found, elapsed = requested is not None and requested.begin_seq_no == asks_from, time.monotonic() - started
             if not found:
                 die(f"resend: the member never asked for the gap. It was started expecting "
                     f"MsgSeqNum={resume_from} and was sent a Logon numbered {logon_seq}, so it had "
                     f"{_RESEND_GAP_MESSAGES} messages missing and should have sent a "
-                    f"ResendRequest BeginSeqNo {asks_from_choices[0]} or {asks_from_choices[1]}"
-                    f"{f', but asked from {requested.begin_seq_no}' if requested is not None else ''}. Check, in order: that -R took (the "
-                    "client's session log names the number it expected); that the generated config "
-                    "carries ignore_logon_sequence_check, without which fix8 logs off over a gap it "
-                    "sees on the Logon instead of asking about it; and that the gateway parsed the "
-                    "request.")
+                    f"ResendRequest BeginSeqNo {asks_from}"
+                    f"{f', but asked from {requested.begin_seq_no}' if requested is not None else ''}. Check, in order: that the "
+                    f"member client was started expecting {resume_from} (the first line of {client_output.with_suffix('.out').name} "
+                    "says what it expected), and that the gateway parsed the request.")
             log(f"  resend: the member asked for the gap from {asks_from} ({elapsed:.1f}s)")
 
-            # The end of the range, and the number the member must be left expecting. The member
-            # detects its gap on the first message after the Logon, so the venue may have moved
-            # on by a heartbeat or a live report before it asks; where the numbering stood at the
-            # reconnect is no longer the answer.
+            # The end of the range, and the number the member must be left expecting. The venue
+            # may have moved on by a heartbeat or a live report before the request reaches it, so
+            # where the numbering stood at the reconnect is not the answer.
             resume_at = requested.resume_at if requested is not None else None
             if resume_at is None:
                 die("resend: the gateway did not say where it would resume after the replay, so "
@@ -16901,7 +16748,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             unbound = count_seen(
                 expect_message("fix_order_gateway_a", "the member's session unbound",
                                "SessionAnnounced", "fix_order_gateway_test_events",
-                               fields=lambda m: {"comp_id": FIX8_COMP_ID, "bound": False}),
+                               fields=lambda m: {"comp_id": MEMBER_COMP_ID, "bound": False}),
                 survival_from)
             if unbound > 0:
                 die("resend: the session died after the resend completed. The venue reported the "
@@ -16911,7 +16758,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     "expected. Check whether the replay reused a number the venue had already "
                     "sent: the range it rewinds into includes whatever administrative traffic "
                     "occupied those numbers, and the WAL holds no record of that.")
-            if f8proc.poll() is not None:
+            if member_proc.poll() is not None:
                 die("resend: the member's client exited after the resend completed. Its session "
                     "log records why; a sequence-number disagreement is the likely cause.")
             log("  resend: the session survived the resend and the heartbeat that followed -- OK")
@@ -16929,7 +16776,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             #    AuthenticationResult chain intact. The baseline session opened back in
             #    Phase 3, so this reads from the gateway's start.
             provisioned = gateway_event("fix_order_gateway_a", "SessionProvisioned", _TEST_EVENTS.since_introduction("fix_order_gateway_a"), 0.0,
-                                        settle=True, comp_id=FIX8_COMP_ID, primary_instance=_PROVISIONED_PRIMARY_INSTANCE,
+                                        settle=True, comp_id=MEMBER_COMP_ID, primary_instance=_PROVISIONED_PRIMARY_INSTANCE,
                                         backup_instance=_PROVISIONED_BACKUP_INSTANCE, this_instance=_PROVISIONED_PRIMARY_INSTANCE)
             if provisioned is None:
                 die("provisioning: the gateway never said it admitted this comp id as provisioned for primary="
@@ -16946,7 +16793,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             #    path for provisioning, and inventing one for the test would prove something
             #    the venue does not do.
             log("=== Re-provisioning the comp id onto a different gateway instance ===")
-            provision_gateway_pinning(FIX8_COMP_ID, _ELSEWHERE_PRIMARY_INSTANCE, None)
+            provision_gateway_pinning(MEMBER_COMP_ID, _ELSEWHERE_PRIMARY_INSTANCE, None)
             export_credentials(project_root, etc_dir / "authentication_service" / "credentials.toml")
 
             # Taken before the restart, not after: the gateway can reconnect faster than the
@@ -16983,21 +16830,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # 3. The same comp id, the same gateway, now provisioned elsewhere: refused.
             log("=== Reconnecting the comp id now provisioned for another instance ===")
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
             logon_from = _TEST_EVENTS.mark()
-            # Not in a with block: it outlives this point. The FIX test client, which runs through the scenario and is stopped at its end.
-            # pylint: disable-next=consider-using-with
-            f8proc = subprocess.Popen(
-                [str(FIX8_BIN), "-c", FIX8_CFG, "-N", "GW1"],
-                cwd=str(FIX8_DIR),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            member_proc = start_member_client(MEMBER_SESSION, log_dir / "member_refused_logon.jsonl")
             gateway_events = _TEST_EVENTS.modules["fix_order_gateway_test_events"]
             started = time.monotonic()
-            refused = gateway_event("fix_order_gateway_a", "LogonRefused", logon_from, _PROVISIONING_LOGON_TIMEOUT, comp_id=FIX8_COMP_ID,
+            refused = gateway_event("fix_order_gateway_a", "LogonRefused", logon_from, _PROVISIONING_LOGON_TIMEOUT, comp_id=MEMBER_COMP_ID,
                                     reason=gateway_events.LogonRefusal.NotProvisionedHere, primary_instance=_ELSEWHERE_PRIMARY_INSTANCE,
                                     backup_instance=0)
             if refused is None:
@@ -17009,7 +16848,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # And refused means refused: no session may have been established alongside it.
             established = count_seen(expect_message("fix_order_gateway_a", "a session established", "SessionEstablished",
-                                                    "fix_order_gateway_test_events", fields=lambda _: {"comp_id": FIX8_COMP_ID}), logon_from)
+                                                    "fix_order_gateway_test_events", fields=lambda _: {"comp_id": MEMBER_COMP_ID}), logon_from)
             if established > 0:
                 die(f"provisioning: the gateway refused the logon but also established "
                     f"{established} session(s) for it. A refusal that leaves a working session "
@@ -17026,7 +16865,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             #    and look identical to a broken venue.
             # Counted at the client, so a lower bound: an order the engine accepted whose report died with the gateway is
             # not counted, which can only make this check harder to pass.
-            accepted = client_reports(f8proc).new_orders_since(0)
+            accepted = client_reports(member_proc).new_orders_since(0)
             if accepted <= before_total:
                 die(f"in-flight: the member was told of {accepted} accepted order(s), no more than the "
                     f"{before_total} baseline -- nothing was actually in flight when the gateway "
@@ -17049,21 +16888,15 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # 3. The member returns on the OTHER instance.
             log("=== Reconnecting the member on instance b ===")
-            stop_f8test(f8proc)
-            f8proc = None
+            stop_member_client(member_proc)
+            member_proc = None
             gateway_b_from = _TEST_EVENTS.mark()
-            client_output = log_dir / "f8test_inflight_client.txt"
-            instance_b_config = write_fix8_variant(
-                _INFLIGHT_CFG,
-                listen_port=gateway_listen_port(prefix, "b"),
-                keep_sequence_numbers=True,
-                ignore_logon_sequence_check=True,
-                # The same store instance a used, so the member arrives on b continuing its own
-                # numbering rather than restarting it -- which the venue would now, correctly,
-                # treat as the member having gone backwards.
-                persist_to_disk=_FIX8_PERSIST_DB,
-            )
-            f8proc = send_burst(0, gw_b_log, instance_b_config, client_output)
+            client_output = log_dir / "member_inflight_client.jsonl"
+            # The same file of sequence numbers the session on instance a used, so the member arrives on b continuing its
+            # own numbering rather than restarting it -- which the venue would, correctly, treat as the member having
+            # gone backwards.
+            instance_b_settings = MemberSessionSettings(instance="b", keep_sequence_numbers=True)
+            member_proc = send_burst(0, gw_b_log, instance_b_settings, client_output)
 
             # 4. The guarantee. The venue resumes this session's numbering ahead of where it
             #    had reached, rather than silently restarting it at 1.
@@ -17097,13 +16930,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # 6. The member asks for what it missed, and the session survives being answered.
             #
-            #    This leg used to be skipped, on the grounds that f8test terminates rather than
-            #    issuing a ResendRequest when the gap appears on the Logon itself. That is what
-            #    it does by default, and it is a property of the client's configuration rather
-            #    than of the venue: fix8 only throws there when ignore_logon_sequence_check is
-            #    unset, which the config above now sets. No gap has to be manufactured, either
-            #    -- the unclean death biased the numbering high, so the member is already short
-            #    by everything the dead instance sent.
+            #    The member client asks for a gap it sees on the Logon itself. No gap has to be
+            #    manufactured: the unclean death biased the numbering high, so the member is
+            #    already short by everything the dead instance sent.
             #
             #    What is pinned here is the member-observable part: it asks, it is answered,
             #    and it comes out of the answer still logged in with its numbering agreeing
@@ -17122,9 +16951,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
             found, elapsed = requested is not None, time.monotonic() - started
             if not found:
                 die("in-flight: the member never asked for what it missed. It was sent a Logon "
-                    f"numbered {logon_seq} while expecting 1, so it was short by everything the "
-                    "dead instance had sent. Check the generated config carries "
-                    "ignore_logon_sequence_check.")
+                    f"numbered {logon_seq}, above the number it expected, so it was short by everything "
+                    f"the dead instance had sent. Check {client_output.with_suffix('.out').name}, which says "
+                    "what the member client expected and why it stopped, if it did.")
             log(f"  in-flight: the member asked instance b for the gap ({elapsed:.1f}s)")
 
             started = time.monotonic()
@@ -17198,14 +17027,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
             unbound = count_seen(
                 expect_message("fix_order_gateway_b", "the member's session unbound",
                                "SessionAnnounced", "fix_order_gateway_test_events",
-                               fields=lambda m: {"comp_id": FIX8_COMP_ID, "bound": False}),
+                               fields=lambda m: {"comp_id": MEMBER_COMP_ID, "bound": False}),
                 survival_from)
             if unbound > 0:
                 die("in-flight: the session died after instance b answered the resend. A member "
                     "that fails over to the surviving gateway and asks for what it missed must "
                     "come out of it still logged in -- losing the session at a failover is the "
                     "moment it can least afford it.")
-            if f8proc.poll() is not None:
+            if member_proc.poll() is not None:
                 die("in-flight: the member's client exited after the resend. Its session log "
                     "records why; a sequence-number disagreement is the likely cause.")
             log("  in-flight: the session survived the resend and the heartbeat that followed -- OK")
@@ -17236,8 +17065,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
     except KeyboardInterrupt:
         log("Interrupted — shutting down ...")
     finally:
-        if f8proc is not None:
-            stop_f8test(f8proc)
+        if member_proc is not None:
+            stop_member_client(member_proc)
         shutdown_all(app_procs)
         # Scenario 20 pins the test comp id to a gateway instance, and its second half
         # deliberately pins it to one this harness does not run. Left behind, that refuses
@@ -17247,7 +17076,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # end of the block: a scenario that fails half way through has still changed it.
         if scenario.assert_session_provisioning:
             log("Restoring the test comp id to unpinned ...")
-            unprovision_gateway_pinning(FIX8_COMP_ID)
+            unprovision_gateway_pinning(MEMBER_COMP_ID)
 
     # Once every process has stopped, so that nothing is written to the WAL while it is read. The engines run on the WAL
     # are not to die applying any order.

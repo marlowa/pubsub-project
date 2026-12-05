@@ -166,6 +166,28 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     /// Reads a message's MsgSeqNum, or 0 when it carries none that can be read.
     static int inbound_seq_num_of(const ParsedFixMessage& msg);
 
+    /// Reads a SequenceReset's NewSeqNo, or 0 when it carries none that can be read.
+    static int new_seq_no_of(const ParsedFixMessage& msg);
+
+    /// Whether a SequenceReset is a gap fill (GapFillFlag=Y), which is numbered and checked like any other message,
+    /// rather than a reset, whose own number is ignored.
+    static bool is_gap_fill(const ParsedFixMessage& msg);
+
+    /**
+     * @brief Moves the number the gateway next expects from the member to @p new_seq_no, when that is higher.
+     *
+     * A lower number is logged and ignored, since a member's numbering never goes back.
+     *
+     * @param[in,out] session The member's session.
+     * @param[in] new_seq_no The NewSeqNo of the member's SequenceReset.
+     * @param[in] what What asked for the change, for the log: "gap fill" or "SequenceReset".
+     */
+    void advance_expected_inbound(FixSession& session, int new_seq_no, std::string_view what);
+
+    /// Acts on a member's SequenceReset that is a reset rather than a gap fill: the next number expected becomes its
+    /// NewSeqNo, if that is higher, and a gap that number passes is closed.
+    void reset_inbound_sequence(FixSession& session, const ParsedFixMessage& msg);
+
     /// Asks the member for everything from the expected number on, once per gap.
     // Sets sessions_awaiting_resend_gauge_ and oldest_open_gap_started_gauge_ from the sessions with a gap open. Called
     // only when a gap opens or closes or a session goes, which is rare, so the look across every session costs nothing on

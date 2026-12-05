@@ -53,6 +53,16 @@ definition wrong by one is the whole game, so it is stated rather than implied.
 | **lower**, `PossDupFlag=Y` | a retransmission of something already processed | discard silently |
 | **lower**, no `PossDupFlag` | the far side has gone backwards | Logout and disconnect |
 
+**A SequenceReset from the member changes the number expected.** A member answers a `ResendRequest`
+either by sending the messages again, marked `PossDupFlag=Y`, or by sending one `SequenceReset` with
+`GapFillFlag=Y`, numbered where the gap begins, whose `NewSeqNo` says that the numbers up to it carried
+nothing for the venue to act on. A gap fill passes the gate like any other message; when it is in
+sequence, the next number expected becomes its `NewSeqNo`, and a gap that number passes is closed. A
+`SequenceReset` without `GapFillFlag` is a reset: FIXT.1.1 says its own `MsgSeqNum` is ignored, so it
+does not pass the gate, and the next number expected becomes its `NewSeqNo`. Either way a `NewSeqNo`
+below the number expected changes nothing, because a member's numbering never goes back; the gateway
+logs it and sends no Reject, which is [BUG-0309](../bug_list.md#bug_0309).
+
 **Higher means lost, not late.** TCP already orders a single connection, so a gap on a live
 connection means the member genuinely skipped those numbers — the messages are not in flight
 behind. No reordering buffer is required, because there is nothing to reorder.
@@ -223,8 +233,8 @@ resuming the venue's sequence state -- outbound=4140 inbound=1002
 
 A member's Logon carries a `MsgSeqNum` like any other message, and the specification is explicit
 that a too-high one is **not** grounds for refusing the logon: complete it, then send the
-`ResendRequest`. (`f8test` does the opposite by default, and configuring around it —
-`ignore_logon_sequence_check` — is needed to test the outbound side at all.)
+`ResendRequest`. (Some FIX engines, fix8 among them, do the opposite by default, and log off over a
+gap they first see on the Logon.)
 
 **But the venue does not know what to expect when the Logon arrives.** The expected-inbound number
 comes back on `SessionBoundAck`, which is asynchronous and arrives after the Logon has been
@@ -250,7 +260,8 @@ effects, so both inbound paths ask the same question and then act on the answer 
 `request_missing_messages` asks once per gap rather than once per message; `send_resend_request`
 arms the five-second timer every time it asks, and `retry_or_abandon_resend_request` runs on it and
 either asks again or ends the session; `end_session_on_sequence_error` sends the Logout and
-disconnects. The timer is cancelled wherever the gap is declared closed, and on connection loss
+disconnects. `advance_expected_inbound` moves the number expected to a member's `NewSeqNo`, for a gap
+fill in sequence and for a reset, which `reset_inbound_sequence` handles before the gate. The timer is cancelled wherever the gap is declared closed, and on connection loss
 beside the other per-session timers.
 
 ## Measured behaviour
@@ -267,15 +278,19 @@ Driven with `scripts/fix_raw_client.py` against a running venue:
 | order with no `MsgSeqNum` | `Reject`, and the counter does **not** advance: the next in-sequence order still works |
 | Logon numbered 25, expecting 5 | Logon **completed first**, then `ResendRequest BeginSeqNo=5` |
 | Logon numbered 2, expecting 5, unmarked | `Logout` with the reason, and the session never opens |
+| order numbered 13, expecting 3; then, asked from 3, a gap fill numbered 3 with `NewSeqNo=14` | the gap is closed, and the order numbered 14 is processed with no further request |
+| `SequenceReset` numbered 1 with `NewSeqNo=103`, expecting 3 | the next number expected is 103: the order numbered 103 is processed, and no request or Logout follows |
 
 ## Testing {#fix_inbound_seq_testing}
 
 **Two clients, for two jobs.**
 
-`f8test` is a FIX engine and is trying to be correct: it always writes a valid `MsgSeqNum` and will
-not send below its own expected without marking it. Its `-S` option sets its next **send** sequence
-number, the mirror of the `-R` used to make the outbound gaps in `ha_test.py` scenarios 22 and 40,
-so it can produce the conforming cases: a member that continues its numbering, restarts it, or
+The member client, `python/tools/fix_file_client/fix_session_client.py`, keeps the session rules: it
+always writes a valid `MsgSeqNum` and will not send below its own expected without marking it. It
+asks the venue to reset the session's numbering at logon, or, with `--keep-sequence-numbers`, keeps
+its numbers in a file and continues them across a reconnect; `--next-expected-inbound` starts it
+expecting less than the venue has sent, which is how `ha_test.py` scenario 22 makes an outbound gap.
+So it produces the conforming cases: a member that continues its numbering, restarts it, or
 genuinely misses messages.
 
 **`scripts/fix_raw_client.py` covers what a conforming engine will not do.** At least two of the
@@ -296,7 +311,10 @@ of these on what the member is handed:
 - below expected with `PossDupFlag` — discarded, session kept usable;
 - below expected unmarked — Logout naming both numbers, session ended;
 - no `MsgSeqNum` — Reject, and **the counter does not move**, checked by sending an ordinary order
-  afterwards and requiring no resend request.
+  afterwards and requiring no resend request;
+- a gap answered with a gap fill — the gap is closed, and the order numbered `NewSeqNo` is processed
+  with no further request;
+- a reset numbered 1 — the next number expected becomes its `NewSeqNo`, with no request and no Logout.
 
 With `classify_inbound_sequence` stubbed to return `InSequence`, the scenario fails on its first
 assertion: *"an order numbered 43 arrived when the venue expected 3 and it asked for nothing"*.
@@ -306,8 +324,8 @@ assertion: *"an order numbered 43 arrived when the venue expected 3 and it asked
 - **The inbound counter surviving a gateway failover.** Scenario 23 logs it, as above, but asserts
   only that the outbound number was resumed.
 - **A member that continues its own send numbering across a reconnect, landing at or above where
-  the venue expects.** `f8test -S` could supply it, but `send_burst` would need to set it per
-  client rather than for the whole run.
+  the venue expects.** `send_burst` starts such a member with `MEMBER_SESSION_KEEPING_NUMBERS`, and
+  scenarios 22 and 23 use one, but no scenario asserts what the venue does with its numbering.
 - **A member that asks for a sequence reset while the provenance record holds ranges**, the shape
   of [BUG-0055](../bug_list.md#bug_0055).
 - **A member that goes silent instead of answering a `ResendRequest`.** It has been measured by

@@ -469,10 +469,22 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
                     const bool is_session_level =
                         (type == MsgType::Heartbeat || type == MsgType::TestRequest || type == MsgType::ResendRequest || type == MsgType::SequenceReset);
 
+                    // A SequenceReset without GapFillFlag=Y resets the member's numbering. FIXT.1.1 says the receiver
+                    // ignores its MsgSeqNum and expects NewSeqNo next, so it does not pass the check below.
+                    if (type == MsgType::SequenceReset && session.session_established && !is_gap_fill(msg)) {
+                        reset_inbound_sequence(session, msg);
+                        return;
+                    }
+
                     if (type != MsgType::Logon && session.session_established) {
                         switch (classify_inbound_sequence(session, msg)) {
                             case InboundSequence::InSequence:
                                 ++session.expected_inbound_seq_num;
+                                if (type == MsgType::SequenceReset) {
+                                    // A gap fill, numbered where the run it fills begins. The numbers from its own up to
+                                    // NewSeqNo carried nothing the venue is to act on, so the next message expected is NewSeqNo.
+                                    advance_expected_inbound(session, new_seq_no_of(msg), "gap fill");
+                                }
                                 if (session.inbound_gap_open && session.expected_inbound_seq_num > session.inbound_gap_through) {
                                     session.inbound_gap_open = false;
                                     cancel_timer(session.resend_request_timer_id);
@@ -519,6 +531,8 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
                         handle_logout(session, msg);
                     } else if (type == MsgType::ResendRequest) {
                         handle_resend_request(session, msg);
+                    } else if (type == MsgType::SequenceReset) {
+                        // Acted on above, where its number is checked: it changes nothing but the numbering.
                     } else if (type == MsgType::NewOrderSingle) {
                         handle_new_order_single(session, msg, reader);
                     } else if (type == MsgType::OrderCancelRequest) {
@@ -3159,6 +3173,51 @@ int FixOrderGatewayThread::inbound_seq_num_of(const ParsedFixMessage& msg) {
         return 0;
     }
     return seq_num;
+}
+
+int FixOrderGatewayThread::new_seq_no_of(const ParsedFixMessage& msg) {
+    const std::string_view field = msg.get(Tag::NewSeqNo);
+    int new_seq_no = 0;
+    if (field.empty() || std::from_chars(field.data(), field.data() + field.size(), new_seq_no).ec != std::errc{} || new_seq_no <= 0) {
+        return 0;
+    }
+    return new_seq_no;
+}
+
+bool FixOrderGatewayThread::is_gap_fill(const ParsedFixMessage& msg) {
+    const std::string_view flag = msg.get(Tag::GapFillFlag);
+    return flag == "Y" || flag == "y";
+}
+
+void FixOrderGatewayThread::advance_expected_inbound(FixSession& session, int new_seq_no, std::string_view what) {
+    if (new_seq_no > session.expected_inbound_seq_num) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                   "FixOrderGatewayThread: connection {} comp_id='{}' {} -- the next MsgSeqNum expected from the member moves from {} to {}",
+                   session.conn_id.get_value(), session.client_comp_id, what, session.expected_inbound_seq_num, new_seq_no);
+        session.expected_inbound_seq_num = new_seq_no;
+        return;
+    }
+    if (new_seq_no < session.expected_inbound_seq_num) {
+        // A member's numbering never goes back. FIXT.1.1 answers such a request with a session-level Reject, which this
+        // gateway does not send for it (docs/bug_list.md, BUG-0309); the request is refused by being ignored.
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "FixOrderGatewayThread: connection {} comp_id='{}' {} asked for NewSeqNo={}, below the {} expected -- ignored, since a member's "
+                   "numbering never goes back",
+                   session.conn_id.get_value(), session.client_comp_id, what, new_seq_no, session.expected_inbound_seq_num);
+    }
+}
+
+void FixOrderGatewayThread::reset_inbound_sequence(FixSession& session, const ParsedFixMessage& msg) {
+    advance_expected_inbound(session, new_seq_no_of(msg), "SequenceReset");
+    if (session.inbound_gap_open && session.expected_inbound_seq_num > session.inbound_gap_through) {
+        session.inbound_gap_open = false;
+        cancel_timer(session.resend_request_timer_id);
+        session.resend_request_timer_id = pubsub_itc_fw::TimerID{};
+        publish_open_gaps();
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                   "FixOrderGatewayThread: connection {} comp_id='{}' the gap is closed by a SequenceReset -- the next MsgSeqNum expected is {}",
+                   session.conn_id.get_value(), session.client_comp_id, session.expected_inbound_seq_num);
+    }
 }
 
 FixOrderGatewayThread::InboundSequence FixOrderGatewayThread::classify_inbound_sequence(const FixSession& session, const ParsedFixMessage& msg) {

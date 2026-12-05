@@ -9,6 +9,8 @@ standard input:
 
     orders N    send N New Order Single messages, with ClOrdIDs ord1, ord2, ... numbered on from the last; the first
                 is ord1 unless --first-order-number says otherwise
+    resend B E  send a ResendRequest for the gateway's messages numbered B to E, E being 0 for all after B; what comes
+                back is recorded like everything else, and duplicates of messages already received change nothing
     logout      send a Logout, wait for the gateway's, and exit
 
 At the end of standard input the session carries on until the gateway logs it out or the process is killed, which is
@@ -58,6 +60,11 @@ BEGIN_STRING = "FIXT.1.1"
 DEFAULT_APPL_VER_ID = "8"
 # How long a read waits before the session checks its heartbeat timers.
 READ_TIMEOUT_SECONDS = 0.5
+# How many orders may be unanswered before the session waits for answers to send more. A gateway stops sending to a
+# member that does not read what it is sent, and the reading thread here shares the Python interpreter with the sending
+# thread; without a limit, a burst of hundreds of thousands of orders gets so far ahead of the reading that the gateway
+# gives up on the member.
+MAX_UNANSWERED_ORDERS = 10_000
 
 # A New Order Single's fields after ClOrdID(11) and before TransactTime(60), and after TransactTime: an order with every
 # repeating group the venue's data dictionary defines, the same order the FIX load client sends, so that the venue does
@@ -180,6 +187,37 @@ def joined(fields: list[tuple[str, str]]) -> str:
     return "".join(f"{tag}={value}\x01" for tag, value in fields)
 
 
+class OrderWindow:
+    """The orders the session has sent and the answers it has had: it numbers the orders, and holds back the next one
+    while too many are unanswered.
+
+    An order is answered by its first execution report, New or Rejected, or by a Reject or a BusinessMessageReject. A
+    report sent again, marked PossDupFlag=Y, answers nothing new and is not counted."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        # The number in the next order's ClOrdID, which is ord followed by this number.
+        self.next_order_number = 1
+        self._unanswered = 0
+        self._answered = threading.Condition()
+
+    def wait_for_room(self, ended: threading.Event) -> None:
+        """Waits until fewer than the limit are unanswered, or until @p ended is set, then counts one more order sent."""
+        with self._answered:
+            while self._unanswered >= self.limit and not ended.is_set():
+                self._answered.wait(0.1)
+            self._unanswered += 1
+
+    def answer(self, fields: dict[str, str]) -> None:
+        """Counts the message @p fields as an answer if it is one."""
+        msg_type = fields.get("35")
+        is_answer = msg_type in ("3", "j") or (msg_type == "8" and fields.get("150") in ("0", "8"))
+        if is_answer and fields.get("43") != "Y":
+            with self._answered:
+                self._unanswered = max(0, self._unanswered - 1)
+                self._answered.notify()
+
+
 @dataclass
 class SessionStatus:
     """What has happened to the session, set by the thread that reads the venue's messages."""
@@ -196,12 +234,13 @@ class SessionStatus:
 class MemberSession:
     """One FIX session to the gateway, as a member keeps it; see the module's description."""
 
-    def __init__(self, settings: SessionSettings, numbering: Numbering, received: IO[str]) -> None:
+    def __init__(self, settings: SessionSettings, numbering: Numbering, received: IO[str],
+                 max_unanswered_orders: int = MAX_UNANSWERED_ORDERS) -> None:
         self._settings = settings
         self._numbering = numbering
         self._received = received
-        # The number in the next order's ClOrdID, which is ord followed by this number.
-        self.next_order_number = 1
+        # The orders sent and answered, and the number of the next ClOrdID.
+        self.orders = OrderWindow(max_unanswered_orders)
         self._status = SessionStatus()
         self._socket: socket.socket | None = None
         self._send_lock = threading.Lock()
@@ -239,12 +278,18 @@ class MemberSession:
             raise FixFileClientError(self._status.failure or f"no Logon from the gateway within {settings.logon_timeout_seconds:.0f}s")
 
     def send_orders(self, count: int) -> None:
-        """Sends @p count New Order Single messages, numbered on from the last ClOrdID sent."""
+        """Sends @p count New Order Single messages, numbered on from the last ClOrdID sent, waiting whenever
+        MAX_UNANSWERED_ORDERS of them are unanswered."""
         for _ in range(count):
-            number = self.next_order_number
-            self.next_order_number += 1
+            self.orders.wait_for_room(self._status.ended)
+            number = self.orders.next_order_number
+            self.orders.next_order_number += 1
             self._send("D", f"11=ord{number}\x01{_ORDER_BEFORE_TRANSACT_TIME}60={format_current_time()}\x01"
                        f"{_ORDER_AFTER_TRANSACT_TIME}")
+
+    def ask_for_resend(self, begin: int, end: int) -> None:
+        """Sends a ResendRequest for the gateway's messages numbered @p begin to @p end, 0 meaning all after @p begin."""
+        self._send("2", joined([("7", str(begin)), ("16", str(end))]))
 
     def log_out(self, timeout: float) -> bool:
         """Sends a Logout and waits up to @p timeout seconds for the gateway's; True if it came."""
@@ -295,8 +340,13 @@ class MemberSession:
                     break
                 for message in buffer.append(data):
                     self._handle(message)
+                # Once for each read rather than for each message, which costs a system call each.
+                self._received.flush()
+                with self._send_lock:
+                    self._numbering.save()
         except (OSError, FixFileClientError, ValueError) as error:
             self._status.failure = self._status.failure or str(error)
+        self._received.flush()
         self._status.ended.set()
 
     def _handle(self, message: bytes) -> None:
@@ -305,7 +355,7 @@ class MemberSession:
         for tag, value in parse_wire_fields(message):
             fields.setdefault(tag, value)
         self._received.write(json.dumps(fields) + "\n")
-        self._received.flush()
+        self.orders.answer(fields)
         self._status.last_received = time.monotonic()
         self._status.test_request_sent = None
         msg_type, number = fields.get("35", ""), int(fields.get("34", "0"))
@@ -320,9 +370,6 @@ class MemberSession:
                 self._send("2", joined([("7", str(self._numbering.inbound.resend_requested_from)), ("16", "0")]))
             if outcome != "duplicate":
                 self._act_on(msg_type, fields)
-        # Under the lock, so that the outbound number saved is not one a send on the other thread is moving on.
-        with self._send_lock:
-            self._numbering.save()
 
     def _sequence_reset(self, fields: dict[str, str], number: int) -> None:
         """A SequenceReset: a reset, which sets the expected number whatever it was, or a gap fill, which takes the
@@ -431,7 +478,10 @@ def _carry_out_commands(session: MemberSession, commands: IO[str]) -> int:
             except OSError as error:
                 session.status.failure = session.status.failure or f"sending orders failed: {error}"
                 return EXIT_SESSION_FAILED
-            print(f"sent {words[1]} order(s); the next ClOrdID is ord{session.next_order_number}", flush=True)
+            print(f"sent {words[1]} order(s); the next ClOrdID is ord{session.orders.next_order_number}", flush=True)
+        elif len(words) == 3 and words[0] == "resend" and words[1].isdigit() and words[2].isdigit():
+            session.ask_for_resend(int(words[1]), int(words[2]))
+            print(f"asked for {words[1]} to {words[2]} again", flush=True)
         elif words == ["logout"]:
             logged_out = session.log_out(10.0)
             print("logged out" if logged_out else "no Logout from the gateway within 10s", flush=True)
@@ -451,7 +501,7 @@ def main() -> int:
     outbound, inbound = starting_numbers(arguments, store)
     with arguments.received.open("w", encoding="ascii") as received:
         session = MemberSession(settings, Numbering(outbound, InboundSequence(inbound), store), received)
-        session.next_order_number = arguments.first_order_number
+        session.orders.next_order_number = arguments.first_order_number
         try:
             session.connect_and_log_on()
         except (OSError, FixFileClientError) as error:

@@ -166,8 +166,17 @@ One client process sends roughly 18,000 to 60,000 orders a second, depending on 
 
 | Command | What it does |
 |---|---|
-| `orders N` | Sends N New Order Single messages. Their ClOrdIDs are `ord1`, `ord2`, and so on, numbered on from the last order sent, or from `--first-order-number`. |
+| `orders N` | Sends N New Order Single messages. Their ClOrdIDs are `ord1`, `ord2`, and so on, numbered on from the last order sent, or from `--first-order-number`. While 10,000 orders are unanswered the client waits, and sends the rest as answers arrive; see below. |
+| `resend B E` | Sends a ResendRequest for the gateway's messages numbered B to E, with E as 0 meaning everything after B. What comes back is recorded like every other message; messages already received change nothing in the session's numbering. |
 | `logout` | Sends a Logout, waits up to 10 seconds for the gateway's, and exits. |
+
+**Why the client limits the orders it has unanswered.** The gateway closes the connection of a member that does not
+read what the gateway sends it: when 65,536 messages are waiting to be written to one member, the gateway takes the
+member to have stopped reading. The client's reading thread shares the Python interpreter with the thread that sends
+orders, so a burst of hundreds of thousands of orders, sent as fast as the client can, gets far enough ahead of the
+reading for the gateway to give up. The client therefore counts an order as unanswered from when it is sent until its
+first execution report (New or Rejected), a Reject or a BusinessMessageReject arrives, and stops sending while 10,000
+are unanswered. A report sent again with PossDupFlag=Y answers nothing new and is not counted.
 
 When its standard input ends, the session stays open until the gateway logs it out or the process is killed. Killing it is how a scenario drops a member without a Logout.
 

@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 
 from fix_file_protocol import FixMessageBuffer, parse_wire_fields
-from fix_session_client import (InboundSequence, MemberSession, Numbering, SequenceStore, SessionSettings, create_argument_parser,
-                                follow_commands, starting_numbers)
+from fix_session_client import (InboundSequence, MemberSession, Numbering, OrderWindow, SequenceStore, SessionSettings,
+                                create_argument_parser, follow_commands, starting_numbers)
 
 
 # ── The numbers expected from the venue ─────────────────────────────────────────────────────────────────────────────
@@ -432,9 +432,70 @@ def test_orders_start_from_the_first_order_number_when_one_is_given() -> None:
     """With a first order number of 1001 the ClOrdIDs are ord1001, ord1002, ..."""
     gateway = StandInGateway()
     session = _session(_settings(gateway), io.StringIO())
-    session.next_order_number = 1001
+    session.orders.next_order_number = 1001
     _log_on(gateway, session, 1)
     session.send_orders(2)
     assert [order["11"] for order in gateway.wait_for("D", 2)] == ["ord1001", "ord1002"]
+    session.close()
+    gateway.close()
+
+
+def test_the_resend_command_asks_for_a_range_and_the_duplicates_it_brings_change_nothing() -> None:
+    """The resend command sends a ResendRequest for the range given; the messages sent again are recorded, and the
+    number the session expects next stays where it was."""
+    gateway = StandInGateway()
+    received = io.StringIO()
+    session = _session(_settings(gateway), received)
+    _log_on(gateway, session, 1)
+    for number in range(2, 6):
+        gateway.send("0", number)
+    answer = threading.Thread(target=lambda: (gateway.wait_for("2"), gateway.send("8", 3, ("11", "again"), poss_dup=True)))
+    answer.start()
+    follow_thread = threading.Thread(target=follow_commands, args=(session, io.StringIO("resend 3 4\n")), daemon=True)
+    follow_thread.start()
+    request = gateway.wait_for("2")
+    assert (request[0]["7"], request[0]["16"]) == ("3", "4")
+    answer.join(5.0)
+    deadline = time.monotonic() + 5.0
+    while '"again"' not in received.getvalue() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert '"again"' in received.getvalue()
+    assert session.expected_inbound == 6
+    assert not session.status.ended.is_set()
+    session.close()
+    gateway.close()
+
+
+def test_the_order_window_counts_first_reports_and_refusals_as_answers_and_nothing_sent_again() -> None:
+    """New and Rejected reports, Rejects and BusinessMessageRejects answer an order; a Canceled report, a report sent
+    again with PossDupFlag=Y, and a heartbeat do not."""
+    ended = threading.Event()
+    window = OrderWindow(100)
+    for _ in range(6):
+        window.wait_for_room(ended)
+    for fields in ({"35": "8", "150": "4"}, {"35": "8", "150": "0", "43": "Y"}, {"35": "0"}):
+        window.answer(fields)
+    assert window._unanswered == 6  # pylint: disable=protected-access
+    for fields in ({"35": "8", "150": "0"}, {"35": "8", "150": "8"}, {"35": "3"}, {"35": "j"}):
+        window.answer(fields)
+    assert window._unanswered == 2  # pylint: disable=protected-access
+
+
+def test_a_session_holds_back_orders_beyond_the_limit_until_they_are_answered() -> None:
+    """With a limit of five unanswered orders, a burst of eight sends five, and sends the rest as answers arrive."""
+    gateway = StandInGateway()
+    settings = _settings(gateway)
+    session = MemberSession(settings, Numbering(1, InboundSequence(1), SequenceStore(None)), io.StringIO(), max_unanswered_orders=5)
+    _log_on(gateway, session, 1)
+    sender = threading.Thread(target=session.send_orders, args=(8,), daemon=True)
+    sender.start()
+    assert len(gateway.wait_for("D", 5)) == 5
+    time.sleep(0.3)
+    assert len(gateway.wait_for("D", 6, timeout=0.1)) == 5, "a sixth order was sent while five were unanswered"
+    for number, order in enumerate(gateway.wait_for("D", 5)[:3], start=2):
+        gateway.send("8", number, ("11", order["11"]), ("150", "0"))
+    assert len(gateway.wait_for("D", 8)) == 8
+    sender.join(5.0)
+    assert not sender.is_alive()
     session.close()
     gateway.close()

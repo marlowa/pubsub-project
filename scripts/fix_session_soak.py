@@ -54,7 +54,7 @@ import time
 from pathlib import Path
 
 from fix_raw_client import FixRawClient
-from ha_test import ensure_fix8_credentials
+from ha_test import ensure_credential
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MEMBER = "CLIENT"
@@ -206,7 +206,7 @@ def prepare_credentials(prefix: Path) -> None:
     """Write empty-password credentials for CLIENT and SOAK-PROBE into the installation's credentials.toml."""
     credentials = prefix / "etc" / "authentication_service" / "credentials.toml"
     for comp_id in (MEMBER, PROBE_MEMBER):
-        ensure_fix8_credentials(credentials, comp_id, "")
+        ensure_credential(credentials, comp_id, "")
 
 
 def main() -> int:
