@@ -4,17 +4,12 @@
 
 """Generate a C++17 FIX dictionary header from QuickFIX-style XML dictionaries."""
 
-import sys
-import os
-
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_PYTHON_DIR = os.path.join(SCRIPT_DIR, "..", "..")
-sys.path.insert(0, PROJECT_PYTHON_DIR)
-
-# pylint: disable=wrong-import-position
 import argparse
+import sys
 from pathlib import Path
 
+# The fix_dictionary package is in the python directory. The build runs this script with that directory on PYTHONPATH; to run it by
+# hand, set PYTHONPATH the same way, for example PYTHONPATH=python from the project root.
 from fix_dictionary import DictionaryError, emit_header, parse_dictionaries
 
 

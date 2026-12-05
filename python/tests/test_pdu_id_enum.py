@@ -9,12 +9,15 @@ from dsl.generator_cpp import CppGenerator
 
 
 def validate(text, pdu_id_enum=False):
+    """The syntax tree of @p text after validation, with the rule that message ids come from the PduId enum applied when
+    @p pdu_id_enum is true."""
     ast = Parser(text).parse()
     Validator(ast).validate(pdu_id_enum=pdu_id_enum)
     return ast
 
 
 def generate(text, pdu_id_enum=False):
+    """The C++ header the C++ generator writes for @p text, in the PduId enum mode when @p pdu_id_enum is true."""
     ast = Parser(text).parse()
     Validator(ast).validate(pdu_id_enum=pdu_id_enum)
     gen = CppGenerator(namespace="test_ns")

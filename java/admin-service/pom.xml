@@ -90,6 +90,9 @@
                         <goals><goal>exec</goal></goals>
                         <configuration>
                             <executable>python3</executable>
+                            <environmentVariables>
+                                <PYTHONPATH>${project.basedir}/../../python</PYTHONPATH>
+                            </environmentVariables>
                             <arguments>
                                 <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.basedir}/../../applications/authentication.dsl</argument>
@@ -107,6 +110,9 @@
                         <goals><goal>exec</goal></goals>
                         <configuration>
                             <executable>python3</executable>
+                            <environmentVariables>
+                                <PYTHONPATH>${project.basedir}/../../python</PYTHONPATH>
+                            </environmentVariables>
                             <arguments>
                                 <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.basedir}/../../libraries/pubsub_itc_fw/include/pubsub_itc_fw/topics.dsl</argument>
@@ -124,6 +130,9 @@
                         <goals><goal>exec</goal></goals>
                         <configuration>
                             <executable>python3</executable>
+                            <environmentVariables>
+                                <PYTHONPATH>${project.basedir}/../../python</PYTHONPATH>
+                            </environmentVariables>
                             <arguments>
                                 <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.basedir}/../../libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl</argument>

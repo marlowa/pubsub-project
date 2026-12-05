@@ -1510,3 +1510,56 @@ name = "main"
 check = "too-many-statements"
 count = 77
 reason = "A 103-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "python/tools/fix_file_client/fix_file_client.py"
+name = "FixFileClient._process_line"
+check = "too-many-arguments"
+count = 6
+reason = "The line, where in the file it came from, whether the Logon has been sent, and its place in a repetition are separate values its callers choose; an object made only to carry them would hide which values the function uses."
+
+[[exception]]
+file = "python/tools/fix_file_client/fix_file_client.py"
+name = "FixFileClient"
+check = "too-few-public-methods"
+reason = "The client has one thing to do, run a file against a gateway, so it has one public method; the work is in its private methods."
+
+[[exception]]
+file = "python/tools/fix_file_client/fix_file_protocol.py"
+name = "ProcessedFixMessage"
+check = "too-many-instance-attributes"
+count = 8
+reason = "A record of one processed message: its bytes and the session fields read from it, each a field of the record."
+
+[[exception]]
+file = "python/tools/fix_file_client/fix_file_protocol.py"
+name = "FixMessageBuffer"
+check = "too-few-public-methods"
+reason = "The buffer has one job, taking bytes in and handing back the complete messages among them, so it has one public method."
+
+[[exception]]
+file = "python/tools/fix_file_client/fix_file_session.py"
+name = "SessionCounters"
+check = "too-many-instance-attributes"
+count = 21
+reason = "A record of the session's counters, one field for each count the client's summary reports."
+
+[[exception]]
+file = "python/tools/fix_file_client/fix_file_session.py"
+name = "SessionState"
+check = "too-many-instance-attributes"
+count = 9
+reason = "The session's state held together, with the lock and condition that guard it, so that it is read and changed under one lock."
+
+[[exception]]
+file = "python/tools/fix_file_client/fix_file_session.py"
+name = "SessionState"
+check = "too-few-public-methods"
+reason = "A holder of state that the session client reads and changes under its lock; it has no behaviour of its own."
+
+[[exception]]
+file = "python/tools/fix_file_client/fix_file_session.py"
+name = "FixSocketClient"
+check = "too-many-instance-attributes"
+count = 9
+reason = "The parts of one connection to the gateway: its configuration, socket, receiving thread, state, locks and the handler for each message type."

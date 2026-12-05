@@ -1,78 +1,64 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for deploy.py's flattening of environment TOML into placeholder values.
+"""Tests of deploy.py's flattening of an environment's TOML file into the values that fill placeholders.
 
-deploy.py lives in scripts/ rather than under python/, so it is loaded by path here. It
-has no package to import and no side effects at import time.
+deploy.py lives in scripts/, which python/pytest.ini puts on the import path, so it is imported like any other module;
+importing it runs nothing.
 
-The array support these cover exists so a value several components must agree on -- the
-order round-trip histogram's bucket bounds -- can be declared once in an environment file
-and expanded into each gateway's config. Before it, flatten_toml silently skipped lists,
-so the placeholder simply never resolved.
+flatten_toml turns each value in an environment file into the text that replaces a placeholder in a component's
+configuration. An array is turned into a TOML array, so that a value several components must agree on, such as the
+bucket bounds of the order round trip histogram, is declared once in the environment file and copied into each
+gateway's configuration.
 """
 
-import importlib.util
-import sys
 from pathlib import Path
 
 import pytest
 
+import deploy
+
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-_SCRIPTS_DIR = _REPOSITORY_ROOT / "scripts"
-_DEPLOY_PATH = _SCRIPTS_DIR / "deploy.py"
 
 
-def _load_deploy():
-    # deploy.py imports cpu_layout, a sibling module in scripts/, so that has to be
-    # importable before the module body runs.
-    if str(_SCRIPTS_DIR) not in sys.path:
-        sys.path.insert(0, str(_SCRIPTS_DIR))
-    spec = importlib.util.spec_from_file_location("deploy_under_test", _DEPLOY_PATH)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-@pytest.fixture(name="deploy", scope="module")
-def deploy_fixture():
-    return _load_deploy()
-
-
-def test_integer_array_renders_as_toml_array(deploy):
+def test_integer_array_renders_as_toml_array():
     """The bucket-bounds case: bare integers, substituted into a component file verbatim."""
     flat = deploy.flatten_toml({"shared": {"metrics_order_round_trip_buckets": [10000, 25000, 50000]}})
     assert flat["shared_metrics_order_round_trip_buckets"] == "[10000, 25000, 50000]"
 
 
-def test_float_array_keeps_its_decimals(deploy):
+def test_float_array_keeps_its_decimals():
+    """An array of floating point numbers keeps each number's decimal places."""
     flat = deploy.flatten_toml({"shared": {"bounds": [1.5, 2.25]}})
     assert flat["shared_bounds"] == "[1.5, 2.25]"
 
 
-def test_string_array_elements_are_quoted(deploy):
+def test_string_array_elements_are_quoted():
     """The rendered text is substituted straight in, so it must be valid TOML by itself."""
     flat = deploy.flatten_toml({"shared": {"hosts": ["alpha", "beta"]}})
     assert flat["shared_hosts"] == '["alpha", "beta"]'
 
 
-def test_boolean_array_uses_toml_literals(deploy):
+def test_boolean_array_uses_toml_literals():
     """Not Python's True/False, which TOML does not accept."""
     flat = deploy.flatten_toml({"shared": {"flags": [True, False]}})
     assert flat["shared_flags"] == "[true, false]"
 
 
-def test_empty_array_renders_as_empty_brackets(deploy):
+def test_empty_array_renders_as_empty_brackets():
+    """An empty array becomes an empty pair of square brackets."""
     flat = deploy.flatten_toml({"shared": {"nothing": []}})
     assert flat["shared_nothing"] == "[]"
 
 
-def test_array_of_tables_is_still_skipped(deploy):
+def test_array_of_tables_is_still_skipped():
     """A component file needs its own [[section]] headers; no substitution can produce them."""
     flat = deploy.flatten_toml({"credential": [{"comp_id": "ALPHA"}]})
     assert "credential" not in flat
 
 
-def test_scalars_and_nesting_are_unaffected(deploy):
+def test_scalars_and_nesting_are_unaffected():
+    """A value that is not an array becomes its text, a TOML boolean in lower case, and a value in a nested table
+    becomes a placeholder named by the table and the key joined by an underscore."""
     flat = deploy.flatten_toml(
         {"shared": {"metrics_enabled": False, "metrics_application": "pubsub"}, "witness": {"metrics_listen_port": 9200}}
     )
@@ -90,7 +76,7 @@ _SHARED_BUCKET_PLACEHOLDERS = (
 
 
 @pytest.mark.parametrize("placeholder", _SHARED_BUCKET_PLACEHOLDERS)
-def test_every_environment_file_defines_the_shared_bucket_placeholder(deploy, placeholder):
+def test_every_environment_file_defines_the_shared_bucket_placeholder(placeholder):
     """Each environment must resolve every shared bucket placeholder.
 
     An undefined placeholder makes deploy.py exit, so a missing entry here would stop a
@@ -108,7 +94,7 @@ def test_every_environment_file_defines_the_shared_bucket_placeholder(deploy, pl
 
 
 @pytest.mark.parametrize("placeholder", _SHARED_BUCKET_PLACEHOLDERS)
-def test_the_bucket_bounds_agree_across_environments(deploy, placeholder):
+def test_the_bucket_bounds_agree_across_environments(placeholder):
     """Not required for correctness, but a difference between environments is worth knowing.
 
     A histogram is only comparable against another with the same bounds, so dev and preprod
@@ -123,7 +109,7 @@ def test_the_bucket_bounds_agree_across_environments(deploy, placeholder):
         f"{placeholder} differs between environments: {bounds_by_environment}"
 
 
-def test_the_two_histograms_do_not_share_bounds(deploy):
+def test_the_two_histograms_do_not_share_bounds():
     """The decode-and-forward histogram measures a part of what the round trip measures.
 
     Giving it the round trip's bounds would put every observation in the lowest bucket and

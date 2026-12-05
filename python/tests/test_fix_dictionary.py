@@ -81,12 +81,16 @@ REQUIRED_XML = """<fix type='FIX' major='5' minor='0' servicepack='2'>
 
 
 def _write(tmp_path, name, text):
+    """Write @p text to the file @p name under @p tmp_path and return its path."""
     path = tmp_path / name
     path.write_text(text, encoding="utf-8")
     return path
 
 
 def test_required_tags_expand_header_trailer_and_components(tmp_path):
+    """A message's required tags are those required in the standard header and trailer, those required in the message's
+    body, and those required inside a required component; an optional field's tag is not among them. A message type the
+    dictionary does not have has no required tags."""
     # Required = header (BeginString 8, MsgType 35) + trailer (CheckSum 10)
     # + body required field (ClOrdID 11) + the required OrderQtyData component's
     # required field (OrderQty 38). The optional Account (1) is excluded.
@@ -96,6 +100,8 @@ def test_required_tags_expand_header_trailer_and_components(tmp_path):
 
 
 def test_permitted_tags_include_optional_and_group_tags(tmp_path):
+    """A message's permitted tags are every tag of the header, trailer and body, optional ones and those of its components
+    included; a field the dictionary defines but the message does not use is not permitted."""
     # Permitted = header (8, 35) + trailer (10) + body: ClOrdID (11), the optional
     # Account (1), and OrderQtyData's OrderQty (38). Side (54) is defined in the
     # dictionary but not referenced by the message, so it is not permitted.
@@ -106,6 +112,8 @@ def test_permitted_tags_include_optional_and_group_tags(tmp_path):
 
 
 def test_emitted_header_has_validation_symbols(tmp_path):
+    """The generated header has the functions the FIX codec checks messages with: the format of each field, the required
+    and permitted tags of each message type, and whether a value is one a field's list of values allows."""
     dictionary = parse_dictionaries([_write(tmp_path, "required.xml", REQUIRED_XML)])
     header = emit_header(dictionary, namespace="fix_codec")
     assert "enum class field_format {" in header
@@ -121,6 +129,8 @@ def test_emitted_header_has_validation_symbols(tmp_path):
 
 
 def test_parse_single_dictionary(tmp_path):
+    """One dictionary is read into its fields, by tag, with their types and listed values, and its messages, by message
+    type."""
     dictionary = parse_dictionaries([_write(tmp_path, "app.xml", APP_XML)])
     assert dictionary.fields[11].name == "ClOrdID"
     assert dictionary.fields[54].type == "CHAR"
@@ -129,6 +139,8 @@ def test_parse_single_dictionary(tmp_path):
 
 
 def test_merge_unions_fields_and_messages(tmp_path):
+    """Reading the session dictionary and the application dictionary together gives the fields and messages of both; a
+    field defined the same way in both is kept once."""
     dictionary = parse_dictionaries([
         _write(tmp_path, "session.xml", SESSION_XML),
         _write(tmp_path, "app.xml", APP_XML),
@@ -141,6 +153,8 @@ def test_merge_unions_fields_and_messages(tmp_path):
 
 
 def test_data_length_pairing_is_by_name(tmp_path):
+    """A DATA field is paired with the LENGTH field that gives its length by their names, not by their tag numbers, which
+    need not be next to each other."""
     # Signature (89, DATA) pairs with SignatureLength (93, LENGTH) despite the
     # non-adjacent tag numbers -- proving the pairing is by name, not by number.
     dictionary = parse_dictionaries([_write(tmp_path, "app.xml", APP_XML)])
@@ -148,6 +162,7 @@ def test_data_length_pairing_is_by_name(tmp_path):
 
 
 def test_conflicting_definition_is_rejected(tmp_path):
+    """Two dictionaries that define the same tag differently are refused."""
     conflict = APP_XML.replace("name='ClOrdID'", "name='Renamed'")
     with pytest.raises(DictionaryError):
         parse_dictionaries([
@@ -157,6 +172,8 @@ def test_conflicting_definition_is_rejected(tmp_path):
 
 
 def test_emitted_header_has_expected_symbols(tmp_path):
+    """The generated header has a constant for each field's tag, each message's type and each listed value, and the pairs
+    of LENGTH and DATA tags."""
     dictionary = parse_dictionaries([
         _write(tmp_path, "session.xml", SESSION_XML),
         _write(tmp_path, "app.xml", APP_XML),
@@ -173,6 +190,8 @@ def test_emitted_header_has_expected_symbols(tmp_path):
 
 @pytest.mark.skipif(not DATA_DICTIONARY_DIR.is_dir(), reason="bundled FIX dictionaries not present")
 def test_real_dictionaries_generate_cleanly():
+    """The FIXT 1.1 and FIX 5.0 SP2 dictionaries the project uses are read and generate a header, in which CheckSum is
+    named Checksum and RawDataLength is paired with RawData."""
     inputs = [DATA_DICTIONARY_DIR / "FIXT11.xml", DATA_DICTIONARY_DIR / "FIX50SP2.xml"]
     dictionary = parse_dictionaries(inputs)
     # Sanity: the well-known session and application tags are present.

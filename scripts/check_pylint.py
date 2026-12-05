@@ -2,8 +2,9 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """
-check_pylint.py -- run pylint over the Python under scripts/ and db/, and fail on every message it reports except
-those the written list of exceptions names.
+check_pylint.py -- run pylint over all the Python in the project, which is under scripts/, db/ and python/, and fail on every
+message it reports except those the written list of exceptions names. python/ holds the DSL code generator, the FIX
+dictionary generator, the FIX data dictionary converter, the tools, and the tests of all of these.
 
 Every pylint check is on, as .pylintrc leaves them, and a message pylint reports fails this check unless
 scripts/pylint_exceptions.toml lists it. The list names, for each exception, the file, the function or class pylint
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -31,15 +33,17 @@ from toml_parser import toml_module
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _EXCEPTIONS_FILE = _PROJECT_ROOT / "scripts" / "pylint_exceptions.toml"
+# The directories checked, relative to the project root. Between them they hold every Python file in the project.
+_CHECKED_DIRECTORIES = ("scripts", "db", "python")
 # A count in a message such as "Too many local variables (16/15)": the count pylint found, then its limit.
 _COUNT = re.compile(r"\((\d+)/(\d+)\)")
 
 
 def python_files(root: Path) -> list[Path]:
-    """Every Python file under scripts/ and db/ in @p root, but not the copies a package build or a virtual environment
+    """Every Python file under scripts/, db/ and python/ in @p root, but not the copies a package build or a virtual environment
     leaves there."""
     not_source = {"__pycache__", "build", ".venv", "venv"}
-    return sorted(path for top in ("scripts", "db") if (root / top).is_dir() for path in (root / top).rglob("*.py")
+    return sorted(path for top in _CHECKED_DIRECTORIES if (root / top).is_dir() for path in (root / top).rglob("*.py")
                   if not_source.isdisjoint(path.relative_to(root).parts))
 
 
@@ -58,9 +62,12 @@ def read_exceptions(path: Path) -> dict[tuple[str, str, str], dict]:
 
 def pylint_messages(root: Path, files: list[Path]) -> list[dict]:
     """Every message pylint reports for @p files, each with its file relative to @p root."""
+    # The dsl, dd_to_dsl and fix_dictionary packages are in python/. pylint is given that directory on PYTHONPATH, as the
+    # build gives it to the code generators, so that it can follow imports of those packages and check how they are used.
+    environment = {**os.environ, "PYTHONPATH": str(root / "python")}
     completed = subprocess.run([sys.executable, "-m", "pylint", f"--rcfile={root / '.pylintrc'}", "--disable=import-error",
                                 "--output-format=json", *[str(path) for path in files]],
-                               cwd=root, capture_output=True, text=True, check=False)
+                               cwd=root, env=environment, capture_output=True, text=True, check=False)
     # pylint's own exit status is a set of flags saying what kinds of message it found; 32 means it could not run.
     if completed.returncode & 32:
         raise RuntimeError(f"pylint could not run: {completed.stderr.strip()[-500:]}")
@@ -99,7 +106,7 @@ def _shown(path: Path) -> str:
 
 
 def main() -> int:
-    """Runs pylint over scripts/ and db/, compares what it reports with the list of exceptions, and returns the exit
+    """Runs pylint over scripts/, db/ and python/, compares what it reports with the list of exceptions, and returns the exit
     status the module's docstring describes."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--exceptions", type=Path, default=_EXCEPTIONS_FILE, metavar="PATH",

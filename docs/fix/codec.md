@@ -66,10 +66,12 @@ independently testable:
 | Emit | `python/fix_dictionary/emitter.py` | Render the merged model as a C++ header string |
 
 The CLI wrapper `python/tools/code_generators/generate_fix_dictionary.py` wires them together:
-`parse_dictionaries(inputs) → emit_header(dictionary, namespace) → write file`.
+`parse_dictionaries(inputs) → emit_header(dictionary, namespace) → write file`. The script imports the
+`fix_dictionary` package, which is in the `python` directory, so it is run with that directory on `PYTHONPATH`, as
+the build runs it. From the project root:
 
 ```
-python3 python/tools/code_generators/generate_fix_dictionary.py \
+PYTHONPATH=python python3 python/tools/code_generators/generate_fix_dictionary.py \
     libraries/fix_codec/data_dictionary/FIXT11.xml \
     libraries/fix_codec/data_dictionary/FIX50SP2.xml \
     --namespace fix_codec \

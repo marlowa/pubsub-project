@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 306 |
-| Open | 39 (17 defects, 22 tasks) |
+| Bugs recorded | 307 |
+| Open | 40 (18 defects, 22 tasks) |
 | Closed | 267 |
-| Next id | BUG-0307 |
+| Next id | BUG-0308 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 10 low.
+1 high, 29 medium, 10 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,6 +42,7 @@
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0297](#bug_0297) | medium | defect | A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it |
+| [BUG-0307](#bug_0307) | medium | defect | 96 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
@@ -235,6 +236,38 @@ the change, and must give the same results.
   comparison with the previous run are kept.
 
 `sca.py` is kept, and its faults fixed ([BUG-0300](#bug_0300)), until this is settled.
+
+### BUG-0307: 96 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide {#bug_0307}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-05 |
+| Recorded | 2026-12-05 |
+| How | Bringing `python/tests` under `scripts/check_pylint.py`: the tests held 29 such comments, and removing them showed 56 messages they had hidden |
+| Impact | A message a `# pylint: disable` comment hides is never reported, so the 10.00/10 score of the `dsl` package and the passing check of the scripts are partly the result of switching checks off. Nothing stops a new comment being added |
+| Description | `scripts/check_pylint.py` runs pylint with every check on and fails on any message not in `scripts/pylint_exceptions.toml`, where each exception has its reason. A `# pylint: disable` comment in the code goes around that list: pylint does not report the message at all, so the check never sees it and the list never names it |
+
+**What happens.** 96 comments switch a check off for one line, the next line, or a whole file: 45 in `python/dsl`, 1
+in `python/dd_to_dsl`, 49 in `scripts/` and 1 in `scripts/tests`. By check, they are import-outside-toplevel (30),
+too-many-arguments (21), consider-using-with (20), line-too-long (8), too-many-statements (6), too-few-public-methods
+(6), and one or two each of too-many-return-statements, too-many-lines, too-many-branches, import-error,
+duplicate-code, unused-argument, too-many-locals and invalid-name. `git grep -n 'pylint: *disable' -- '*.py'` lists
+them.
+
+**What is wanted.**
+
+- Each comment removed, and the message it hid either fixed in the code, or, for a size message whose code would be no
+  better for being split, listed in `scripts/pylint_exceptions.toml` with its reason, as the check's other exceptions
+  are. An import inside a function is usually there because the module is optional, such as matplotlib, and the
+  reason says so; a `subprocess.Popen` that must outlive the block that starts it is a reason for consider-using-with.
+- `scripts/check_pylint.py` made to fail on any such comment, for instance by turning on pylint's `locally-disabled`
+  and `suppressed-message` messages, so that a new one cannot be added. Before that is trusted, a comment added on
+  purpose must be seen to fail the check.
+- The first pylint step in `scripts/build.py`, which holds `dsl`, `fix_dictionary` and `dd_to_dsl` at 10.00/10, still
+  passing once the comments in them are gone.
+
+Related: [BUG-0301](#bug_0301), the functions the list of exceptions allows until they are split.
 
 ### BUG-0296: A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads {#bug_0296}
 

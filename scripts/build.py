@@ -68,31 +68,34 @@ def run_check_standards(source_dir):
 
 
 def run_pylint(source_dir):
-    """Run pylint on the Python DSL and the FIX dictionary generator, and then on every script under scripts/ and db/.
+    """Run pylint over all the Python in the project: first the three packages under python/ at 10.00/10, then every
+    Python file under scripts/, db/ and python/ against the list of exceptions.
 
     Two invocations, at two standards, deliberately.
 
-    The DSL and dictionary generator are held at 10.00/10, style included: they are library
-    code, they are read as much as run, and they are small enough for that to be free.
+    The packages under python/ are the DSL code generator (dsl), the FIX dictionary generator (fix_dictionary) and the
+    converter from a FIX data dictionary to DSL (dd_to_dsl). They are held at 10.00/10, style included: they are
+    library code, they are read as much as run, and they are small enough for that to be free.
 
-    The scripts are checked by scripts/check_pylint.py, with every pylint check on. Every message
-    pylint reports fails the build, except those scripts/pylint_exceptions.toml lists, each with
-    its reason; a message the list does not name, or a count past the one it allows, fails the
-    build, and so does an entry pylint no longer reports, so that the list can only shrink.
-    Every script under the two directories is checked, found by searching them rather than by a
-    list of names, so that a new script is checked from the day it is added.
+    Then scripts/check_pylint.py checks every Python file under scripts/, db/ and python/, with every pylint check
+    on. That includes the three packages again, the tools under python/tools, and the tests under python/tests. Every
+    message pylint reports fails the build, except those scripts/pylint_exceptions.toml lists, each with its reason;
+    a message the list does not name, or a count past the one it allows, fails the build, and so does an entry pylint
+    no longer reports, so that the list can only shrink. The files are found by searching the three directories
+    rather than by a list of names, so that a new file is checked from the day it is added.
     """
     python_dir = source_dir / "python"
     run_command(
-        [sys.executable, "-m", "pylint", "dsl", "fix_dictionary"],
+        [sys.executable, "-m", "pylint", "dsl", "fix_dictionary", "dd_to_dsl"],
         cwd=python_dir,
-        description="Running pylint on Python DSL and FIX dictionary source"
+        description="Running pylint on the Python packages dsl, fix_dictionary and dd_to_dsl under python/"
     )
 
     run_command(
         [sys.executable, str(source_dir / "scripts" / "check_pylint.py")],
         cwd=source_dir,
-        description="Running pylint, every check on, on the scripts under scripts/ and db/, against scripts/pylint_exceptions.toml",
+        description="Running pylint, every check on, on all the Python under scripts/, db/ and python/, "
+                    "including the tests, against scripts/pylint_exceptions.toml",
     )
 
     print("\n✓ pylint passed")
@@ -1173,7 +1176,7 @@ Examples:
     )
 
     parser.add_argument('--no-pylint', action='store_true',
-        help='Skip pylint: the Python DSL and FIX dictionary source, and the top-level scripts'
+        help='Skip pylint, which checks all the Python under scripts/, db/ and python/, the tests included'
     )
 
     parser.add_argument('--no-docs-check', action='store_true',

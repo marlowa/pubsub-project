@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for the FIX file client in python/tools/fix_file_client.
 
-The client's modules import each other by their bare names, as a script's modules do, so the
-client's directory is put on the import path here rather than the client being made a package.
+The client's modules import each other by their bare names, as a script's modules do, so
+python/pytest.ini puts the client's directory on the import path for the tests.
 
 These cover how a repeat count is read. A count is either a positive whole number written in
 the file or ${value(name)}, the value of a -D option, so that one file can be run with any
@@ -11,25 +11,13 @@ count. Both forms of repeat take a count: a block, from repeat=N to endrepeat, a
 line, repeat=N followed by a FIX message.
 """
 
-import importlib
-import sys
-from pathlib import Path
-
 import pytest
 
-_CLIENT_DIRECTORY = Path(__file__).resolve().parents[1] / "tools" / "fix_file_client"
-sys.path.insert(0, str(_CLIENT_DIRECTORY))
-_client = importlib.import_module("fix_file_client")
-_protocol = importlib.import_module("fix_file_protocol")
-
-parse_repeat_count = _client.parse_repeat_count
-parse_source_line = _client.parse_source_line
-FixFromFileMessageProcessor = _protocol.FixFromFileMessageProcessor
-FixFromFileProcessingError = _protocol.FixFromFileProcessingError
-FixValueStore = _protocol.FixValueStore
+from fix_file_client import parse_repeat_count, parse_source_line
+from fix_file_protocol import FixFromFileMessageProcessor, FixFromFileProcessingError, FixValueStore
 
 
-def make_processor(definitions: dict[str, str]):
+def make_processor(definitions: dict[str, str]) -> FixFromFileMessageProcessor:
     """A processor holding the given -D values, as the client builds one from its command line."""
     return FixFromFileMessageProcessor(FixValueStore(definitions))
 

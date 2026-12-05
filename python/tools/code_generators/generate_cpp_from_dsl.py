@@ -2,16 +2,14 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import sys
-import os
-
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_PYTHON_DIR = os.path.join(SCRIPT_DIR, "..", "..")
-sys.path.insert(0, PROJECT_PYTHON_DIR)
+"""Generate C++, Java and Python source, and the topic registry and catalog, from a pubsub_itc_fw DSL schema."""
 
 import argparse
+import sys
 from pathlib import Path
 
+# The dsl package is in the python directory. The build runs this script with that directory on PYTHONPATH; to run it by
+# hand, set PYTHONPATH the same way, for example PYTHONPATH=python from the project root.
 from dsl.loader import load
 from dsl.errors import DslError
 from dsl.validator import Validator
@@ -22,14 +20,15 @@ from dsl.generator_topics import TopicsGenerator
 from dsl.ast import TopicDecl
 
 
-def main():
-    ap = argparse.ArgumentParser(
+def argument_parser() -> argparse.ArgumentParser:
+    """The command line: the schema, and one or more outputs to write from it."""
+    parser = argparse.ArgumentParser(
         description="Generate C++, Java and/or Python source from a DSL schema. "
                     "At least one output must be specified."
     )
-    ap.add_argument("input", help="Input .dsl schema file")
+    parser.add_argument("input", help="Input .dsl schema file")
 
-    cpp_group = ap.add_argument_group("C++ output")
+    cpp_group = parser.add_argument_group("C++ output")
     cpp_group.add_argument("--cpp", metavar="OUTPUT",
                            help="Output .hpp file to write")
     cpp_group.add_argument("--namespace",
@@ -40,18 +39,18 @@ def main():
                                 "Generates the PduId enum as a framework enum class. (This is "
                                 "the pdu-id registry, not the pub/sub topic catalog.)")
 
-    java_group = ap.add_argument_group("Java output")
+    java_group = parser.add_argument_group("Java output")
     java_group.add_argument("--java", metavar="OUTPUT",
                             help="Output .java file to write")
     java_group.add_argument("--package", default="",
                             help="Java package declaration (e.g. com.example.app). "
                                  "Omit for no package.")
 
-    python_group = ap.add_argument_group("Python output")
+    python_group = parser.add_argument_group("Python output")
     python_group.add_argument("--python", metavar="OUTPUT",
                               help="Output .py file to write: a plain Python module, standard library only")
 
-    topics_group = ap.add_argument_group("Topic catalog output")
+    topics_group = parser.add_argument_group("Topic catalog output")
     topics_group.add_argument("--topics-registry", metavar="OUTPUT",
                               help="Output .hpp file for the generated topic registry "
                                    "(Topic enum + pdu-id/topic membership table). "
@@ -59,66 +58,71 @@ def main():
     topics_group.add_argument("--topics-catalog", metavar="OUTPUT",
                               help="Output .md file for the human-readable topic catalog.")
 
-    ap.add_argument("--include-dir", action="append", default=[], dest="include_dirs", metavar="DIR",
+    parser.add_argument("--include-dir", action="append", default=[], dest="include_dirs", metavar="DIR",
                     help="Extra directory searched when resolving `include` directives (repeatable). "
                          "Lets a source .dsl include a .dsl generated into the build tree.")
 
-    args = ap.parse_args()
+    return parser
 
+
+def check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Stop with a usage error if the options given do not make sense together."""
     if not (args.cpp or args.java or args.python or args.topics_registry or args.topics_catalog):
-        ap.error("at least one output (--cpp, --java, --python, --topics-registry, --topics-catalog) "
+        parser.error("at least one output (--cpp, --java, --python, --topics-registry, --topics-catalog) "
                  "must be specified")
     if args.cpp and not args.namespace:
-        ap.error("--namespace is required when --cpp is specified")
+        parser.error("--namespace is required when --cpp is specified")
     if args.topics_registry and not args.namespace:
-        ap.error("--namespace is required when --topics-registry is specified")
+        parser.error("--namespace is required when --topics-registry is specified")
     if args.pdu_id_enum and not args.cpp:
-        ap.error("--pdu-id-enum is only valid with --cpp")
+        parser.error("--pdu-id-enum is only valid with --cpp")
     if args.package and not args.java:
-        ap.error("--package is only valid with --java")
+        parser.error("--package is only valid with --java")
+
+
+def write(path_text: str, text: str) -> None:
+    """Write one generated file, creating its directory if needed."""
+    path = Path(path_text)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def write_outputs(args: argparse.Namespace, schema, input_path: Path) -> None:
+    """Write each output the command line asked for, from the checked schema."""
+    if args.cpp:
+        write(args.cpp, CppGenerator(namespace=args.namespace).emit(schema, pdu_id_enum=args.pdu_id_enum))
+    if args.java:
+        java_generator = JavaGenerator(class_name=Path(args.java).stem, package_name=args.package)
+        write(args.java, java_generator.emit(schema))
+    if args.python:
+        write(args.python, PythonGenerator(source_name=input_path.name).emit(schema))
+    if args.topics_registry or args.topics_catalog:
+        if not any(isinstance(declaration, TopicDecl) for declaration in schema.declarations):
+            print(f"{input_path}: no 'topic' declarations found; nothing to generate for "
+                  f"--topics-registry/--topics-catalog", file=sys.stderr)
+            sys.exit(1)
+        topics_generator = TopicsGenerator(namespace=args.namespace or "")
+        if args.topics_registry:
+            write(args.topics_registry, topics_generator.emit_registry(schema, input_path.name))
+        if args.topics_catalog:
+            write(args.topics_catalog, topics_generator.emit_catalog(schema, input_path.name))
+
+
+def main() -> None:
+    """Read and check the schema, then write the outputs the command line asks for."""
+    parser = argument_parser()
+    args = parser.parse_args()
+    check_arguments(parser, args)
 
     input_path = Path(args.input)
-
     try:
-        ast = load(input_path, include_dirs=args.include_dirs)
-        Validator(ast).validate(pdu_id_enum=bool(args.pdu_id_enum))
+        schema = load(input_path, include_dirs=args.include_dirs)
+        Validator(schema).validate(pdu_id_enum=bool(args.pdu_id_enum))
     except DslError as error:
         print(f"{input_path}: {error}", file=sys.stderr)
         sys.exit(1)
 
-    if args.cpp:
-        gen = CppGenerator(namespace=args.namespace)
-        code = gen.emit(ast, pdu_id_enum=args.pdu_id_enum)
-        cpp_path = Path(args.cpp)
-        cpp_path.parent.mkdir(parents=True, exist_ok=True)
-        cpp_path.write_text(code)
-
-    if args.java:
-        output_path = Path(args.java)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        gen = JavaGenerator(class_name=output_path.stem, package_name=args.package)
-        code = gen.emit(ast)
-        output_path.write_text(code)
-
-    if args.python:
-        output_path = Path(args.python)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(PythonGenerator(source_name=input_path.name).emit(ast))
-
-    if args.topics_registry or args.topics_catalog:
-        if not any(isinstance(decl, TopicDecl) for decl in ast.declarations):
-            print(f"{input_path}: no 'topic' declarations found; nothing to generate for "
-                  f"--topics-registry/--topics-catalog", file=sys.stderr)
-            sys.exit(1)
-        topics_gen = TopicsGenerator(namespace=args.namespace or "")
-        if args.topics_registry:
-            registry_path = Path(args.topics_registry)
-            registry_path.parent.mkdir(parents=True, exist_ok=True)
-            registry_path.write_text(topics_gen.emit_registry(ast, input_path.name))
-        if args.topics_catalog:
-            catalog_path = Path(args.topics_catalog)
-            catalog_path.parent.mkdir(parents=True, exist_ok=True)
-            catalog_path.write_text(topics_gen.emit_catalog(ast, input_path.name))
+    write_outputs(args, schema, input_path)
 
 
 if __name__ == "__main__":

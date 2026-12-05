@@ -1,284 +1,148 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for the bytes type in the DSL."""
+"""Tests of the bytes type, a run of bytes of any length, through each stage of the DSL.
+
+The lexer must see bytes as a keyword, the parser must make a BytesType of it, the validator must accept it alone,
+optional and in a list, and the C++ generator must write code that holds it as a view of the decoded buffer. The
+last tests compile the generated code and check that a bytes field survives being encoded and decoded.
+"""
 
 import pytest
 
-from dsl.lexer import Lexer
-from dsl.parser import Parser
-from dsl.validator import Validator
-from dsl.generator_cpp import CppGenerator
-from dsl.generator_pybind11 import Pybind11Generator
 from dsl.ast import BytesType, MessageDecl
-from tests.utils import compile_and_load
+from dsl.generator_cpp import CppGenerator
+from dsl.lexer import Lexer
+from tests.schemas import LIST_OF_BYTES, ONE_BYTES_FIELD, generate_cpp, parse, parse_and_validate
+from tests.utils import compile_and_load, round_trip
+
+# A message whose only field is an optional run of bytes.
+ONE_OPTIONAL_BYTES_FIELD = """
+    message Foo (id=1)
+        optional bytes payload
+    end
+"""
 
 
-# =============================================================================
-# Lexer
-# =============================================================================
-
-def test_lexer_recognises_bytes_keyword():
-    tokens = []
-    lex = Lexer("bytes")
-    tok = lex.next_token()
-    assert tok.kind == "KEYWORD"
-    assert tok.value == "bytes"
+def test_the_lexer_reads_bytes_as_a_keyword_and_not_a_name() -> None:
+    """The word bytes is one of the DSL's keywords, so the lexer does not read it as the name of something."""
+    token = Lexer("bytes").next_token()
+    assert token.kind == "KEYWORD"
+    assert token.value == "bytes"
 
 
-def test_lexer_bytes_not_treated_as_ident():
-    lex = Lexer("bytes")
-    tok = lex.next_token()
-    assert tok.kind != "IDENT"
+def test_the_parser_makes_a_bytes_type_for_a_bytes_field() -> None:
+    """A field declared as bytes is given the type BytesType, and keeps its name."""
+    message = parse(ONE_BYTES_FIELD).declarations[0]
+    assert isinstance(message, MessageDecl)
+    assert isinstance(message.fields[0].type, BytesType)
+    assert message.fields[0].name == "payload"
 
 
-# =============================================================================
-# Parser
-# =============================================================================
-
-def test_parser_produces_bytes_type():
-    ast = Parser("""
-        message Foo (id=1)
-            bytes payload
-        end
-    """).parse()
-    msg = ast.declarations[0]
-    assert isinstance(msg, MessageDecl)
-    assert isinstance(msg.fields[0].type, BytesType)
+@pytest.mark.parametrize("schema", [ONE_BYTES_FIELD, ONE_OPTIONAL_BYTES_FIELD, LIST_OF_BYTES])
+def test_the_validator_accepts_bytes_alone_optional_and_in_a_list(schema: str) -> None:
+    """A bytes field is valid on its own, as an optional field, and as the element type of a list."""
+    assert len(parse_and_validate(schema).declarations) == 1
 
 
-def test_parser_bytes_field_name_preserved():
-    ast = Parser("""
-        message Foo (id=1)
-            bytes client_nonce
-        end
-    """).parse()
-    assert ast.declarations[0].fields[0].name == "client_nonce"
-
-
-# =============================================================================
-# Validator
-# =============================================================================
-
-def test_validator_accepts_bytes_field():
-    ast = Parser("""
-        message Foo (id=1)
-            bytes payload
-        end
-    """).parse()
-    Validator(ast).validate()
-
-
-def test_validator_accepts_optional_bytes_field():
-    ast = Parser("""
-        message Foo (id=1)
-            optional bytes payload
-        end
-    """).parse()
-    Validator(ast).validate()
-
-
-def test_validator_accepts_list_of_bytes():
-    ast = Parser("""
-        message Foo (id=1)
-            list<bytes> chunks
-        end
-    """).parse()
-    Validator(ast).validate()
-
-
-# =============================================================================
-# C++ code generator
-# =============================================================================
-
-def generate_cpp(text):
-    ast = Parser(text).parse()
-    Validator(ast).validate()
-    return CppGenerator(namespace="ns").emit(ast)
-
-
-def test_generator_emits_bytes_view_struct():
-    code = generate_cpp("message Foo (id=1)\n    bytes payload\nend")
+def test_the_generated_code_defines_a_bytes_view_of_a_pointer_and_a_size() -> None:
+    """The generated code defines BytesView, a view of bytes in a buffer, made of a pointer to the first byte and a
+    count of bytes, and a bytes field is held as one."""
+    code = generate_cpp(ONE_BYTES_FIELD)
     assert "struct BytesView" in code
     assert "const uint8_t* data" in code
     assert "std::size_t size" in code
-
-
-def test_generator_bytes_field_in_owning_struct():
-    code = generate_cpp("message Foo (id=1)\n    bytes payload\nend")
     assert "BytesView payload" in code
 
 
-def test_generator_bytes_field_size_uses_dot_size():
-    code = generate_cpp("message Foo (id=1)\n    bytes payload\nend")
+def test_a_bytes_field_is_encoded_from_its_size_and_data() -> None:
+    """The encoder writes a bytes field using its size and its data."""
+    code = generate_cpp(ONE_BYTES_FIELD)
     assert "message.payload.size" in code
     assert "message.payload.data" in code
 
 
-def test_generator_bytes_field_decode_uses_bytes_view_initialiser():
-    code = generate_cpp("message Foo (id=1)\n    bytes payload\nend")
+def test_a_bytes_field_is_decoded_into_a_bytes_view_and_skipped_by_its_length() -> None:
+    """The decoder makes a BytesView pointing into the buffer, and skips a bytes field by reading its length."""
+    code = generate_cpp(ONE_BYTES_FIELD)
     assert "BytesView{" in code
     assert "out.payload" in code
-
-
-def test_generator_bytes_field_skip_uses_bytes_len():
-    code = generate_cpp("message Foo (id=1)\n    bytes payload\nend")
     assert "bytes_len" in code
 
 
-def test_generator_bytes_view_in_ifdef_guard():
-    code = generate_cpp("message Foo (id=1)\n    bytes payload\nend")
-    guard_start = code.index("NS_DSL_SHARED_HELPERS_DEFINED")
-    bytes_view_pos = code.index("struct BytesView")
-    assert bytes_view_pos > guard_start
+def test_bytes_view_is_defined_inside_the_shared_helpers_guard() -> None:
+    """BytesView is one of the helpers every generated header needs, so it is defined inside the #ifndef guard that
+    stops the helpers being defined twice when two generated headers are included."""
+    code = generate_cpp(ONE_BYTES_FIELD)
+    assert code.index("struct BytesView") > code.index("NS_DSL_SHARED_HELPERS_DEFINED")
 
 
-def test_generator_helpers_guard_is_named_after_the_namespace():
-    # The helpers are defined inside the namespace, so headers generated into two namespaces must
-    # not share a guard: the second header included would otherwise have no helpers of its own.
-    ast = Parser("message Foo (id=1)\n    bytes payload\nend").parse()
-    Validator(ast).validate()
-    first = CppGenerator(namespace="first_space").emit(ast)
-    second = CppGenerator(namespace="second_space").emit(ast)
+def test_the_shared_helpers_guard_is_named_after_the_namespace() -> None:
+    """The helpers are defined inside the namespace, so headers generated into two namespaces must not share a guard:
+    the second header included would otherwise have no helpers of its own."""
+    tree = parse_and_validate(ONE_BYTES_FIELD)
+    first = CppGenerator(namespace="first_space").emit(tree)
+    second = CppGenerator(namespace="second_space").emit(tree)
     assert "#ifndef FIRST_SPACE_DSL_SHARED_HELPERS_DEFINED" in first
     assert "#ifndef SECOND_SPACE_DSL_SHARED_HELPERS_DEFINED" in second
     assert "FIRST_SPACE" not in second
 
 
-# =============================================================================
-# Pybind11 roundtrip — single bytes field
-# =============================================================================
-
-def test_roundtrip_bytes_field():
-    mod = compile_and_load("""
-        message Foo (id=1)
-            bytes payload
-        end
-    """)
-    foo = mod.Foo(payload=b"\x01\x02\x03\x04\x05")
-    buf = mod.encode_Foo(foo)
-    foo2 = mod.decode_Foo(buf)
-    assert foo2.payload == b"\x01\x02\x03\x04\x05"
+@pytest.mark.parametrize("payload", [b"\x01\x02\x03\x04\x05", b"", bytes(range(256))],
+                         ids=["a few bytes", "no bytes", "every byte value"])
+def test_a_bytes_field_survives_encoding_and_decoding(payload: bytes) -> None:
+    """Encoded by the generated C++ and decoded again, a bytes field comes back unchanged: a few bytes, none at all, or
+    every value from 0 to 255."""
+    module = compile_and_load(ONE_BYTES_FIELD)
+    assert round_trip(module, "Foo", payload=payload).payload == payload
 
 
-def test_roundtrip_bytes_field_empty():
-    mod = compile_and_load("""
-        message Foo (id=1)
-            bytes payload
-        end
-    """)
-    foo = mod.Foo(payload=b"")
-    buf = mod.encode_Foo(foo)
-    foo2 = mod.decode_Foo(buf)
-    assert foo2.payload == b""
-
-
-def test_roundtrip_bytes_field_binary_content():
-    mod = compile_and_load("""
-        message Foo (id=1)
-            bytes payload
-        end
-    """)
-    data = bytes(range(256))
-    foo = mod.Foo(payload=data)
-    buf = mod.encode_Foo(foo)
-    foo2 = mod.decode_Foo(buf)
-    assert foo2.payload == data
-
-
-# =============================================================================
-# Pybind11 roundtrip — bytes alongside other field types
-# =============================================================================
-
-def test_roundtrip_mixed_fields_with_bytes():
-    mod = compile_and_load("""
+def test_a_bytes_field_beside_an_integer_survives_encoding_and_decoding() -> None:
+    """A message with an integer and then a bytes field comes back with both unchanged."""
+    module = compile_and_load("""
         message AuthenticationProof (id=1)
             i64 request_id
             bytes client_proof
         end
     """)
-    proof = mod.AuthenticationProof(
-        request_id=42,
-        client_proof=b"\xde\xad\xbe\xef",
-    )
-    buf = mod.encode_AuthenticationProof(proof)
-    view = mod.decode_AuthenticationProof(buf)
-    assert view.request_id == 42
-    assert view.client_proof == b"\xde\xad\xbe\xef"
+    decoded = round_trip(module, "AuthenticationProof", request_id=42, client_proof=b"\xde\xad\xbe\xef")
+    assert decoded.request_id == 42
+    assert decoded.client_proof == b"\xde\xad\xbe\xef"
 
 
-def test_roundtrip_multiple_bytes_fields():
-    mod = compile_and_load("""
+def test_two_bytes_fields_and_an_integer_survive_encoding_and_decoding() -> None:
+    """A message with two bytes fields followed by an integer comes back with all three unchanged, so the decoder
+    finds where the first bytes field ends."""
+    module = compile_and_load("""
         message ScramChallenge (id=1)
             bytes server_nonce
             bytes salt
             i32 iterations
         end
     """)
-    msg = mod.ScramChallenge(
-        server_nonce=b"nonce_server_suffix",
-        salt=b"\x12\x34\x56\x78",
-        iterations=4096,
-    )
-    buf = mod.encode_ScramChallenge(msg)
-    view = mod.decode_ScramChallenge(buf)
-    assert view.server_nonce == b"nonce_server_suffix"
-    assert view.salt == b"\x12\x34\x56\x78"
-    assert view.iterations == 4096
+    decoded = round_trip(module, "ScramChallenge", server_nonce=b"nonce_server_suffix", salt=b"\x12\x34\x56\x78", iterations=4096)
+    assert decoded.server_nonce == b"nonce_server_suffix"
+    assert decoded.salt == b"\x12\x34\x56\x78"
+    assert decoded.iterations == 4096
 
 
-# =============================================================================
-# Pybind11 roundtrip — list<bytes>
-# =============================================================================
-
-def test_roundtrip_list_of_bytes():
-    mod = compile_and_load("""
-        message Foo (id=1)
-            list<bytes> chunks
-        end
-    """)
-    foo = mod.Foo(chunks=[b"hello", b"world", b"\x00\x01\x02"])
-    buf = mod.encode_Foo(foo)
-    foo2 = mod.decode_Foo(buf)
-    assert foo2.chunks.size == 3
-    assert foo2.chunks[0] == b"hello"
-    assert foo2.chunks[1] == b"world"
-    assert foo2.chunks[2] == b"\x00\x01\x02"
+def test_a_list_of_bytes_survives_encoding_and_decoding() -> None:
+    """A list of three runs of bytes comes back with the same three, in order, one of them containing a zero byte."""
+    module = compile_and_load(LIST_OF_BYTES)
+    decoded = round_trip(module, "Foo", chunks=[b"hello", b"world", b"\x00\x01\x02"])
+    assert decoded.chunks.size == 3
+    assert decoded.chunks[0] == b"hello"
+    assert decoded.chunks[1] == b"world"
+    assert decoded.chunks[2] == b"\x00\x01\x02"
 
 
-def test_roundtrip_list_of_bytes_empty():
-    mod = compile_and_load("""
-        message Foo (id=1)
-            list<bytes> chunks
-        end
-    """)
-    foo = mod.Foo(chunks=[])
-    buf = mod.encode_Foo(foo)
-    foo2 = mod.decode_Foo(buf)
-    assert foo2.chunks.size == 0
+def test_an_empty_list_of_bytes_survives_encoding_and_decoding() -> None:
+    """A list of bytes with no elements comes back with no elements."""
+    module = compile_and_load(LIST_OF_BYTES)
+    assert round_trip(module, "Foo", chunks=[]).chunks.size == 0
 
 
-# =============================================================================
-# encoded_size correctness
-# =============================================================================
-
-def test_encoded_size_bytes_field():
-    mod = compile_and_load("""
-        message Foo (id=1)
-            bytes payload
-        end
-    """)
-    foo = mod.Foo(payload=b"hello")
-    size = mod.encoded_size_Foo(foo)
-    # 4 bytes length prefix + 5 bytes data
-    assert size == 9
-
-
-def test_encoded_size_bytes_field_empty():
-    mod = compile_and_load("""
-        message Foo (id=1)
-            bytes payload
-        end
-    """)
-    foo = mod.Foo(payload=b"")
-    size = mod.encoded_size_Foo(foo)
-    assert size == 4
+@pytest.mark.parametrize("payload, expected_size", [(b"hello", 9), (b"", 4)], ids=["five bytes", "no bytes"])
+def test_the_encoded_size_of_a_bytes_field_is_a_four_byte_length_and_the_bytes(payload: bytes, expected_size: int) -> None:
+    """A bytes field takes four bytes for its length, followed by the bytes themselves."""
+    module = compile_and_load(ONE_BYTES_FIELD)
+    assert module.encoded_size_Foo(module.Foo(payload=payload)) == expected_size

@@ -94,7 +94,8 @@ def load_every_type():
     return ast
 
 
-def _declarations(ast):
+def declarations_by_name(ast):
+    """The schema's messages and its enums, as two dictionaries from each declaration's name to the declaration."""
     messages = {d.name: d for d in ast.declarations if isinstance(d, MessageDecl)}
     enums = {d.name: d for d in ast.declarations if isinstance(d, EnumDecl)}
     return messages, enums
@@ -169,10 +170,12 @@ class _CppWriter:
         self.counter = 0
 
     def fresh(self, stem: str) -> str:
+        """A C++ variable name beginning with @p stem that no earlier call has given."""
         self.counter += 1
         return f"{stem}_{self.counter}"
 
     def element_type(self, type_node) -> str:
+        """The C++ type that holds a value of the DSL type @p type_node in a decoded view."""
         if isinstance(type_node, PrimitiveType):
             return {"bool": "bool", "char": "char"}.get(type_node.name) or _CPP_INTEGER_TYPES[type_node.name]
         if isinstance(type_node, StringType):
@@ -191,45 +194,67 @@ class _CppWriter:
             return PrimitiveType(self.enums[type_node.name].underlying_type)
         return type_node
 
-    def value(self, type_node, value) -> str:  # pylint: disable=too-many-return-statements
-        if isinstance(type_node, PrimitiveType):
-            if type_node.name == "bool":
-                return "true" if value else "false"
-            if type_node.name == "char":
-                return f"static_cast<char>({ord(value)})"
-            return f"static_cast<{_CPP_INTEGER_TYPES[type_node.name]}>({_cpp_integer(value)})"
-        if isinstance(type_node, StringType):
-            raw = value.encode("utf-8")
-            if not raw:
-                return "std::string_view{}"
-            name = self.fresh("text")
-            self.lines.append(f"    static const char {name}[] = {{{', '.join(str(b - 256 if b > 127 else b) for b in raw)}}};")
-            return f"std::string_view({name}, {len(raw)})"
-        if isinstance(type_node, BytesType):
-            if not value:
-                return "BytesView{}"
-            name = self.fresh("blob")
-            self.lines.append(f"    static const uint8_t {name}[] = {{{', '.join(str(b) for b in value)}}};")
-            return f"BytesView{{{name}, {len(value)}}}"
-        if isinstance(type_node, ArrayType):
-            items = ", ".join(self.value(type_node.element_type, item) for item in value)
-            return f"std::array<{self.element_type(type_node.element_type)}, {type_node.length}>{{{{{items}}}}}"
-        if isinstance(type_node, ListType):
-            element_node = self.as_list_element(type_node.element_type)
-            element = self.element_type(element_node)
-            if not value:
-                return f"ListView<{element}>{{}}"
-            items = [self.value(element_node, item) for item in value]
-            name = self.fresh("items")
-            self.lines.append(f"    static {element} {name}[] = {{{', '.join(items)}}};")
-            return f"ListView<{element}>{{{name}, {len(value)}}}"
-        if isinstance(type_node, ReferenceType):
-            if type_node.name in self.enums:
-                return f"static_cast<{type_node.name}>({_cpp_integer(value)})"
-            return self.message(type_node.name, value)
+    def value(self, type_node, value) -> str:
+        """The C++ expression for @p value as a value of the DSL type @p type_node. A string, a run of bytes or a list
+        is held in a static array that this adds to the program's lines, and the expression points into it."""
+        writers = ((PrimitiveType, self._primitive_value), (StringType, self._string_value), (BytesType, self._bytes_value),
+                   (ArrayType, self._array_value), (ListType, self._list_value), (ReferenceType, self._reference_value))
+        for node_type, write in writers:
+            if isinstance(type_node, node_type):
+                return write(type_node, value)
         raise RuntimeError(f"no C++ value for {type_node}")
 
+    @staticmethod
+    def _primitive_value(type_node, value) -> str:
+        """A bool as true or false, a char as its code, and an integer cast to the C++ type of its width."""
+        if type_node.name == "bool":
+            return "true" if value else "false"
+        if type_node.name == "char":
+            return f"static_cast<char>({ord(value)})"
+        return f"static_cast<{_CPP_INTEGER_TYPES[type_node.name]}>({_cpp_integer(value)})"
+
+    def _string_value(self, _type_node, value) -> str:
+        """A string_view of the string's UTF-8 bytes, held in a static array of char."""
+        raw = value.encode("utf-8")
+        if not raw:
+            return "std::string_view{}"
+        name = self.fresh("text")
+        self.lines.append(f"    static const char {name}[] = {{{', '.join(str(b - 256 if b > 127 else b) for b in raw)}}};")
+        return f"std::string_view({name}, {len(raw)})"
+
+    def _bytes_value(self, _type_node, value) -> str:
+        """A BytesView of the bytes, held in a static array of uint8_t."""
+        if not value:
+            return "BytesView{}"
+        name = self.fresh("blob")
+        self.lines.append(f"    static const uint8_t {name}[] = {{{', '.join(str(b) for b in value)}}};")
+        return f"BytesView{{{name}, {len(value)}}}"
+
+    def _array_value(self, type_node, value) -> str:
+        """A std::array holding each element's expression."""
+        items = ", ".join(self.value(type_node.element_type, item) for item in value)
+        return f"std::array<{self.element_type(type_node.element_type)}, {type_node.length}>{{{{{items}}}}}"
+
+    def _list_value(self, type_node, value) -> str:
+        """A ListView of the elements, held in a static array of the element type."""
+        element_node = self.as_list_element(type_node.element_type)
+        element = self.element_type(element_node)
+        if not value:
+            return f"ListView<{element}>{{}}"
+        items = [self.value(element_node, item) for item in value]
+        name = self.fresh("items")
+        self.lines.append(f"    static {element} {name}[] = {{{', '.join(items)}}};")
+        return f"ListView<{element}>{{{name}, {len(value)}}}"
+
+    def _reference_value(self, type_node, value) -> str:
+        """An enum value cast to the enum, or the name of a static variable holding the nested message."""
+        if type_node.name in self.enums:
+            return f"static_cast<{type_node.name}>({_cpp_integer(value)})"
+        return self.message(type_node.name, value)
+
     def message(self, message_name: str, values: dict) -> str:
+        """Add the statements that make a static message @p message_name holding @p values, setting the presence flag
+        of each optional field given a value, and return the variable's name."""
         name = self.fresh(message_name.lower())
         assignments = []
         for fld in self.messages[message_name].fields:
@@ -245,11 +270,10 @@ class _CppWriter:
         return name
 
 
-def cpp_program(ast, cases, header_cases=()) -> str:  # pylint: disable=too-many-locals
+def cpp_program(ast, cases, header_cases=()) -> str:
     """The C++ program that prints "case hex" for each case, encoded by the C++ generator's code, and for each
     header case, the whole PDU the framework's PduFramer writes."""
-    messages, enums = _declarations(ast)
-    writer = _CppWriter(messages, enums)
+    writer = _CppWriter(*declarations_by_name(ast))
     prints = []
     for case_name, message_name, values in cases:
         variable = writer.message(message_name, values)
@@ -365,6 +389,7 @@ class _JavaWriter:
         self.counter = 0
 
     def java_type(self, type_node) -> str:
+        """The Java type that holds a value of the DSL type @p type_node."""
         if isinstance(type_node, PrimitiveType):
             return _JAVA_PRIMITIVES[type_node.name]
         if isinstance(type_node, StringType):
@@ -377,38 +402,61 @@ class _JavaWriter:
             return f"{JAVA_CLASS}.{type_node.name}"
         raise RuntimeError(f"no Java type for {type_node}")
 
-    def value(self, type_node, value) -> str:  # pylint: disable=too-many-return-statements
-        if isinstance(type_node, PrimitiveType):
-            name = type_node.name
-            if name == "bool":
-                return "true" if value else "false"
-            if name == "char":
-                return f"(byte) {ord(value)}"
-            if name in ("i8", "i16"):
-                return f"({_JAVA_PRIMITIVES[name]}) {value}"
-            if name == "i32":
-                return str(value)
-            return f"{value}L"
-        if isinstance(type_node, StringType):
-            return '"' + "".join(c if c.isascii() and c.isalnum() or c in " _" else f"\\u{ord(c):04x}" for c in value) + '"'
-        if isinstance(type_node, BytesType):
-            return "new byte[]{" + ", ".join(f"(byte) {b}" for b in value) + "}"
-        if isinstance(type_node, (ListType, ArrayType)):
-            element = self.java_type(type_node.element_type)
-            base, suffix = element, ""
-            while base.endswith("[]"):
-                base, suffix = base[:-2], suffix + "[]"
-            items = ", ".join(self.value(type_node.element_type, item) for item in value)
-            return f"new {base}[]{suffix}{{{items}}}"
-        if isinstance(type_node, ReferenceType):
-            if type_node.name in self.enums:
-                underlying = self.enums[type_node.name].underlying_type
-                literal = f"{value}L" if underlying == "i64" else str(value)
-                return f"{JAVA_CLASS}.{type_node.name}.fromValue({literal})"
-            return self.message(type_node.name, value)
+    def value(self, type_node, value) -> str:
+        """The Java expression for @p value as a value of the DSL type @p type_node."""
+        writers = ((PrimitiveType, self._primitive_value), (StringType, self._string_value), (BytesType, self._bytes_value),
+                   ((ListType, ArrayType), self._sequence_value), (ReferenceType, self._reference_value))
+        for node_type, write in writers:
+            if isinstance(type_node, node_type):
+                return write(type_node, value)
         raise RuntimeError(f"no Java value for {type_node}")
 
+    @staticmethod
+    def _primitive_value(type_node, value) -> str:
+        """A bool as true or false, a char as a byte of its code, i8 and i16 cast to byte and short, i32 as written, and
+        i64 with Java's L suffix."""
+        name = type_node.name
+        if name == "bool":
+            return "true" if value else "false"
+        if name == "char":
+            return f"(byte) {ord(value)}"
+        if name in ("i8", "i16"):
+            return f"({_JAVA_PRIMITIVES[name]}) {value}"
+        if name == "i32":
+            return str(value)
+        return f"{value}L"
+
+    @staticmethod
+    def _string_value(_type_node, value) -> str:
+        """A Java string literal, with every character other than letters, digits, space and underscore written as a
+        unicode escape, so that the literal is plain ASCII whatever the string holds."""
+        return '"' + "".join(c if c.isascii() and c.isalnum() or c in " _" else f"\\u{ord(c):04x}" for c in value) + '"'
+
+    @staticmethod
+    def _bytes_value(_type_node, value) -> str:
+        """A new byte array holding the bytes."""
+        return "new byte[]{" + ", ".join(f"(byte) {b}" for b in value) + "}"
+
+    def _sequence_value(self, type_node, value) -> str:
+        """A new Java array holding each element's expression, for a list or a fixed-length array."""
+        element = self.java_type(type_node.element_type)
+        base, suffix = element, ""
+        while base.endswith("[]"):
+            base, suffix = base[:-2], suffix + "[]"
+        items = ", ".join(self.value(type_node.element_type, item) for item in value)
+        return f"new {base}[]{suffix}{{{items}}}"
+
+    def _reference_value(self, type_node, value) -> str:
+        """An enum value made by the enum's fromValue, or the name of a variable holding the nested message."""
+        if type_node.name in self.enums:
+            underlying = self.enums[type_node.name].underlying_type
+            literal = f"{value}L" if underlying == "i64" else str(value)
+            return f"{JAVA_CLASS}.{type_node.name}.fromValue({literal})"
+        return self.message(type_node.name, value)
+
     def message(self, message_name: str, values: dict) -> str:
+        """Add the statements that make a message @p message_name holding @p values, setting the presence flag of each
+        optional field given a value, and return the variable's name."""
         self.counter += 1
         name = f"{message_name.lower()}_{self.counter}"
         assignments = []
@@ -429,7 +477,7 @@ def java_program(ast, cases) -> str:
     """The Java program: "encode" prints "case hex" for each case; "reencode" reads "case message hex" lines,
     decodes each and encodes it again, and prints "case hex invalid", where invalid is what the decoded message's
     firstInvalidField() returns, or "-" for null; or "case EXCEPTION ..." if that fails."""
-    messages, enums = _declarations(ast)
+    messages, enums = declarations_by_name(ast)
     writer = _JavaWriter(messages, enums)
     prints = []
     for case_name, message_name, values in cases:

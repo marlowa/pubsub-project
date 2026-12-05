@@ -111,6 +111,10 @@ endif()
 # ------------------------------------------------------------
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 message(STATUS "Python3: ${Python3_EXECUTABLE}")
+# The code generators in python/tools/code_generators import the dsl, dd_to_dsl and fix_dictionary packages, which are
+# in the python directory. Every generator is run with that directory on PYTHONPATH, so the scripts import them in the
+# ordinary way and need not find the directory themselves.
+set(GENERATOR_PYTHON ${CMAKE_COMMAND} -E env "PYTHONPATH=${CMAKE_SOURCE_DIR}/python" ${Python3_EXECUTABLE})
 
 # ------------------------------------------------------------
 # C++ coding-standards gate
@@ -452,7 +456,7 @@ file(GLOB FIX_DD_GENERATOR_MODULES
 add_custom_command(
     OUTPUT "${FIX_DSL_GENERATED}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DD_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DD_GENERATOR}"
             --dd "${FIX_DD_SOURCE}"
             --message NewOrderSingle:1000
             --message OrderCancelRequest:1001
@@ -472,7 +476,7 @@ file(GLOB FIX_DSL_GENERATOR_MODULES "${CMAKE_SOURCE_DIR}/python/dsl/*.py")
 add_custom_command(
     OUTPUT "${FIX_DSL_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --pdu-id-enum
             --namespace pubsub_itc_fw_app
             "${FIX_DSL_GENERATED}"
@@ -495,7 +499,7 @@ set(LF_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/leader_follower.hpp")
 add_custom_command(
     OUTPUT "${LF_DSL_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --namespace pubsub_itc_fw_app
             "${LF_DSL_SOURCE}"
             --cpp "${LF_DSL_GENERATED_HPP}"
@@ -514,7 +518,7 @@ set(AUTH_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/authentication.hpp")
 add_custom_command(
     OUTPUT "${AUTH_DSL_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --namespace pubsub_itc_fw_app
             "${AUTH_DSL_SOURCE}"
             --cpp "${AUTH_DSL_GENERATED_HPP}"
@@ -533,7 +537,7 @@ set(BINARY_SESSION_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/binary_session.hpp"
 add_custom_command(
     OUTPUT "${BINARY_SESSION_DSL_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --namespace pubsub_itc_fw_app
             "${BINARY_SESSION_DSL_SOURCE}"
             --cpp "${BINARY_SESSION_DSL_GENERATED_HPP}"
@@ -552,7 +556,7 @@ set(ME_REPL_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/matching_engine_replicatio
 add_custom_command(
     OUTPUT "${ME_REPL_DSL_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --namespace pubsub_itc_fw_app
             "${ME_REPL_DSL_SOURCE}"
             --cpp "${ME_REPL_DSL_GENERATED_HPP}"
@@ -575,7 +579,7 @@ set(ME_TEST_EVENTS_DSL_GENERATED_PY "${ME_TEST_EVENTS_PYTHON_DIR}/matching_engin
 add_custom_command(
     OUTPUT "${ME_TEST_EVENTS_DSL_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --namespace pubsub_itc_fw_app
             "${ME_TEST_EVENTS_DSL_SOURCE}"
             --cpp "${ME_TEST_EVENTS_DSL_GENERATED_HPP}"
@@ -586,7 +590,7 @@ add_custom_command(
 add_custom_command(
     OUTPUT "${ME_TEST_EVENTS_DSL_GENERATED_PY}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${ME_TEST_EVENTS_PYTHON_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             "${ME_TEST_EVENTS_DSL_SOURCE}"
             --python "${ME_TEST_EVENTS_DSL_GENERATED_PY}"
     DEPENDS "${ME_TEST_EVENTS_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
@@ -608,7 +612,7 @@ set(SEQ_TEST_EVENTS_DSL_GENERATED_PY "${SEQ_TEST_EVENTS_PYTHON_DIR}/sequencer_te
 add_custom_command(
     OUTPUT "${SEQ_TEST_EVENTS_DSL_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --namespace pubsub_itc_fw_app
             "${SEQ_TEST_EVENTS_DSL_SOURCE}"
             --cpp "${SEQ_TEST_EVENTS_DSL_GENERATED_HPP}"
@@ -619,7 +623,7 @@ add_custom_command(
 add_custom_command(
     OUTPUT "${SEQ_TEST_EVENTS_DSL_GENERATED_PY}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${SEQ_TEST_EVENTS_PYTHON_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             "${SEQ_TEST_EVENTS_DSL_SOURCE}"
             --python "${SEQ_TEST_EVENTS_DSL_GENERATED_PY}"
     DEPENDS "${SEQ_TEST_EVENTS_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
@@ -641,7 +645,7 @@ set(GW_TEST_EVENTS_DSL_GENERATED_PY "${GW_TEST_EVENTS_PYTHON_DIR}/fix_order_gate
 add_custom_command(
     OUTPUT "${GW_TEST_EVENTS_DSL_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --namespace pubsub_itc_fw_app
             "${GW_TEST_EVENTS_DSL_SOURCE}"
             --cpp "${GW_TEST_EVENTS_DSL_GENERATED_HPP}"
@@ -652,7 +656,7 @@ add_custom_command(
 add_custom_command(
     OUTPUT "${GW_TEST_EVENTS_DSL_GENERATED_PY}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${GW_TEST_EVENTS_PYTHON_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             "${GW_TEST_EVENTS_DSL_SOURCE}"
             --python "${GW_TEST_EVENTS_DSL_GENERATED_PY}"
     DEPENDS "${GW_TEST_EVENTS_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
@@ -680,7 +684,7 @@ add_custom_command(
     OUTPUT "${PUBSUB_TOPICS_REGISTRY_HPP}" "${PUBSUB_TOPICS_CATALOG_MD}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${PUBSUB_TOPICS_CATALOG_DIR}"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DSL_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --namespace pubsub_itc_fw_app
             --include-dir "${FIX_DSL_INCLUDE_DIR}"
             --include-dir "${CMAKE_SOURCE_DIR}/libraries/pubsub_itc_fw/include/pubsub_itc_fw"
@@ -732,7 +736,7 @@ file(GLOB FIX_DICT_GENERATOR_MODULES "${CMAKE_SOURCE_DIR}/python/fix_dictionary/
 add_custom_command(
     OUTPUT "${FIX_DICT_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DICT_INCLUDE_DIR}/fix_codec"
-    COMMAND ${Python3_EXECUTABLE} "${FIX_DICT_GENERATOR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DICT_GENERATOR}"
             ${FIX_DICT_SOURCES}
             --namespace fix_codec
             --output "${FIX_DICT_GENERATED_HPP}"

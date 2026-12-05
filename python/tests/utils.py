@@ -1,10 +1,18 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+"""Compiling the C++ code the DSL generators write into a Python extension module, so that tests can call it.
+
+compile_and_load takes the text of a schema, has the C++ generator write the header and the pybind11 generator write
+the bindings, compiles both with CMake into an extension module, and loads it. A test can then build a message in
+Python, encode it with the generated C++ encoder and decode it with the generated C++ decoder; round_trip does those
+three steps.
+"""
 
 import os
 import shutil
 import uuid
 import subprocess
+import sys
 import tempfile
 import importlib.util
 from pathlib import Path
@@ -97,53 +105,16 @@ def compile_and_load(dsl_text: str, namespace: str = "ns"):
     """
     ast = Parser(dsl_text).parse()
     Validator(ast).validate()
-
-    cpp_gen = CppGenerator(namespace=namespace)
-    header_code = cpp_gen.emit(ast)
-
     module_name = f"dslgen_{uuid.uuid4().hex}"
-
-    pyb_gen = Pybind11Generator(namespace=namespace, module_name=module_name)
-    bindings_code = pyb_gen.emit(ast)
 
     _MODULE_BUILD_ROOT.mkdir(parents=True, exist_ok=True)
     tmpdir = tempfile.mkdtemp(prefix="dslgen_", dir=_MODULE_BUILD_ROOT)
     try:
         tmp = Path(tmpdir)
-
-        (tmp / "generated.hpp").write_text(header_code)
-        (tmp / "bindings.cpp").write_text(bindings_code)
+        (tmp / "generated.hpp").write_text(CppGenerator(namespace=namespace).emit(ast))
+        (tmp / "bindings.cpp").write_text(Pybind11Generator(namespace=namespace, module_name=module_name).emit(ast))
         (tmp / "CMakeLists.txt").write_text(_cmakelists())
-
-        configure_cmd = ["cmake", "-S", str(tmp), "-B", str(tmp / "build")]
-        # Help cmake find pybind11 when it is pip-installed (e.g. a RHEL8 venv)
-        # rather than provided as a system cmake package (as on the dev box,
-        # where the pybind11 Python module is absent but /usr/lib/cmake/pybind11
-        # exists). When importable, point find_package straight at its cmake dir;
-        # otherwise fall back to cmake's default search.
-        try:
-            import pybind11
-            configure_cmd.append(f"-Dpybind11_DIR={pybind11.get_cmake_dir()}")
-        except Exception:
-            pass
-
-        configure_result = subprocess.run(
-            configure_cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        if configure_result.returncode != 0:
-            raise RuntimeError(f"cmake configure failed:\n{configure_result.stdout}")
-
-        build_result = subprocess.run(
-            ["cmake", "--build", str(tmp / "build")],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        if build_result.returncode != 0:
-            compiler_output = build_result.stdout.decode() + build_result.stderr.decode()
-            raise RuntimeError(f"cmake build failed:\n{compiler_output}")
+        _configure_and_build(tmp)
 
         so_files = list((tmp / "build").glob("dslgen*.so"))
         if not so_files:
@@ -157,6 +128,39 @@ def compile_and_load(dsl_text: str, namespace: str = "ns"):
         return _load_extension(so_files[0], module_name)
     finally:
         _discard_scratch_dir(Path(tmpdir))
+
+
+def round_trip(module, message_name: str, **field_values):
+    """Build message @p message_name from @p field_values, encode it with the generated C++ encoder in @p module, and
+    return what the generated C++ decoder makes of the encoded bytes."""
+    message = getattr(module, message_name)(**field_values)
+    encoded = getattr(module, f"encode_{message_name}")(message)
+    return getattr(module, f"decode_{message_name}")(encoded)
+
+
+def _pybind11_cmake_directory() -> str:
+    """The directory holding pybind11's CMake package when pybind11 is installed as a Python package, as it is in a
+    virtual environment on Rocky 8; or the empty string when it is not, as on a machine where pybind11 comes from the
+    system's package manager and CMake finds it by itself."""
+    answer = subprocess.run([sys.executable, "-m", "pybind11", "--cmakedir"], capture_output=True, text=True, check=False)
+    return answer.stdout.strip() if answer.returncode == 0 else ""
+
+
+def _configure_and_build(tmp: Path) -> None:
+    """Configure and build the CMake project in @p tmp, raising RuntimeError with CMake's output if either step fails."""
+    configure_cmd = ["cmake", "-S", str(tmp), "-B", str(tmp / "build")]
+    pybind11_directory = _pybind11_cmake_directory()
+    if pybind11_directory:
+        configure_cmd.append(f"-Dpybind11_DIR={pybind11_directory}")
+
+    configure_result = subprocess.run(configure_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    if configure_result.returncode != 0:
+        raise RuntimeError(f"cmake configure failed:\n{configure_result.stdout}")
+
+    build_result = subprocess.run(["cmake", "--build", str(tmp / "build")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, check=False)
+    if build_result.returncode != 0:
+        raise RuntimeError(f"cmake build failed:\n{build_result.stdout}")
 
 
 def _cmakelists() -> str:

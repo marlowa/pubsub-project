@@ -20,7 +20,7 @@ foreach(DSL_FILE ${DSL_SCHEMAS})
 
     add_custom_command(
             OUTPUT ${OUT_HPP}
-            COMMAND ${Python3_EXECUTABLE}
+            COMMAND ${GENERATOR_PYTHON}
             ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/code_generators/generate_cpp_from_dsl.py
             ${DSL_FILE}
             --cpp ${OUT_HPP}
@@ -38,7 +38,7 @@ foreach(DSL_FILE ${DSL_SCHEMAS})
     set(OUT_PY ${DSL_PYTHON_OUTPUT_DIR}/${DSL_NAME}.py)
     add_custom_command(
             OUTPUT ${OUT_PY}
-            COMMAND ${Python3_EXECUTABLE}
+            COMMAND ${GENERATOR_PYTHON}
             ${CMAKE_CURRENT_SOURCE_DIR}/../../python/tools/code_generators/generate_cpp_from_dsl.py
             ${DSL_FILE}
             --python ${OUT_PY}

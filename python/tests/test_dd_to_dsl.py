@@ -1,6 +1,6 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for the full-message DD->DSL generator (dd_to_dsl)."""
+"""Tests of dd_to_dsl, which converts messages of a FIX data dictionary, an XML file, into DSL message declarations."""
 
 import re
 
@@ -57,6 +57,8 @@ DD_XML = """<fix major="9" minor="9">
 
 
 def _generate(tmp_path, messages=None):
+    """The DSL the converter writes from the small dictionary above, for @p messages, or for DemoOrder alone when no
+    messages are given."""
     dd = tmp_path / "demo.xml"
     dd.write_text(DD_XML, encoding="utf-8")
     spec = Spec(
@@ -69,12 +71,15 @@ def _generate(tmp_path, messages=None):
 
 
 def _message_body(dsl, name):
+    """The lines between the header of message @p name in @p dsl and its end."""
     match = re.search(rf"^message {name} .*?\n(.*?)\nend", dsl, re.DOTALL | re.MULTILINE)
     assert match, f"message {name} not found"
     return match.group(1)
 
 
 def test_char_field_with_values_is_a_char_enum(tmp_path):
+    """A FIX CHAR field with listed values becomes an enum whose underlying type is char, with each value's description
+    as the entry's name, and the message's field is of that enum."""
     dsl = _generate(tmp_path)
     assert "enum OrdType : char {" in dsl
     assert "Market = '1'" in dsl and "Limit = '2'" in dsl
@@ -82,6 +87,7 @@ def test_char_field_with_values_is_a_char_enum(tmp_path):
 
 
 def test_int_field_with_values_is_an_i32_enum(tmp_path):
+    """A FIX INT field with listed values becomes an enum whose underlying type is i32."""
     dsl = _generate(tmp_path)
     assert "enum OrdRejReason : i32 {" in dsl
     assert "Broker = 0" in dsl and "UnknownSymbol = 1" in dsl
@@ -89,29 +95,38 @@ def test_int_field_with_values_is_an_i32_enum(tmp_path):
 
 
 def test_string_field_with_values_is_not_an_enum(tmp_path):
+    """A FIX STRING field stays a string even when the dictionary lists values for it, because a string's values may be
+    longer than one character and a DSL enum's may not."""
     dsl = _generate(tmp_path)
     assert "enum SymbolSfx" not in dsl
     assert "string symbol_sfx" in _message_body(dsl, "DemoOrder")
 
 
 def test_multiplecharvalue_field_is_not_an_enum(tmp_path):
+    """A FIX MULTIPLECHARVALUE field, which holds several values separated by spaces, stays a string."""
     dsl = _generate(tmp_path)
     assert "enum ExecInst" not in dsl
     assert "string exec_inst" in _message_body(dsl, "DemoOrder")
 
 
 def test_plain_char_field_maps_to_char_not_string(tmp_path):
+    """A FIX CHAR field with no listed values becomes a char, not a string, so that it is still shown as a character
+    rather than as a number."""
     # Preserves the int-vs-char display distinction: a non-enum CHAR is a `char`.
     dsl = _generate(tmp_path)
     assert "char handl_inst" in _message_body(dsl, "DemoOrder")
 
 
 def test_component_is_inlined_not_emitted_as_a_message(tmp_path):
+    """The fields of a FIX component are written into each message that uses the component; the component does not
+    become a message of its own."""
     dsl = _generate(tmp_path)
     assert "message Parties" not in dsl  # the component is spliced in, not its own message
 
 
 def test_repeating_group_becomes_list_and_nested_group_precedes_parent(tmp_path):
+    """A FIX repeating group becomes a list of a message holding one repetition, named after the group without its No
+    prefix. A group inside another group is declared before the message of the group that holds it."""
     dsl = _generate(tmp_path)
     # The group appears on the parent as a list of its body message (No-prefix dropped).
     assert "list<PartyIDs> no_party_i_ds" in _message_body(dsl, "DemoOrder")
@@ -121,17 +136,20 @@ def test_repeating_group_becomes_list_and_nested_group_precedes_parent(tmp_path)
 
 
 def test_required_vs_optional_follows_the_dd(tmp_path):
+    """A field the dictionary marks required is a plain field, and one it marks not required is optional."""
     body = _message_body(_generate(tmp_path), "DemoOrder")
     assert re.search(r"^    string cl_ord_id", body, re.MULTILINE)          # required -> no 'optional'
     assert re.search(r"^    optional char handl_inst", body, re.MULTILINE)  # required='N' -> optional
 
 
 def test_unknown_message_raises(tmp_path):
+    """Asking for a message the dictionary does not have is refused."""
     with pytest.raises(GeneratorError):
         _generate(tmp_path, messages=[MessageSpec(name="NoSuchMessage", pdu_id=1)])
 
 
 def test_cli_all_assigns_ids_from_base(tmp_path, capsys):
+    """With --all, the command line converts every message, numbering them upwards from the --id-base given."""
     dd = tmp_path / "demo.xml"
     dd.write_text(DD_XML, encoding="utf-8")
     rc = main(["--dd", str(dd), "--all", "--id-base", "1000", "--stdout"])
@@ -141,6 +159,7 @@ def test_cli_all_assigns_ids_from_base(tmp_path, capsys):
 
 
 def test_cli_explicit_message_and_bad_arg(tmp_path, capsys):
+    """--message Name:id converts that message with that id; --message without an id is refused with exit status 1."""
     dd = tmp_path / "demo.xml"
     dd.write_text(DD_XML, encoding="utf-8")
     assert main(["--dd", str(dd), "--message", "DemoOrder:2000", "--stdout"]) == 0

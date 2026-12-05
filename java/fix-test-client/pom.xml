@@ -120,6 +120,9 @@
                         <goals><goal>exec</goal></goals>
                         <configuration>
                             <executable>python3</executable>
+                            <environmentVariables>
+                                <PYTHONPATH>${project.basedir}/../../python</PYTHONPATH>
+                            </environmentVariables>
                             <arguments>
                                 <argument>${project.basedir}/../../python/tools/code_generators/generate_dd_to_dsl.py</argument>
                                 <argument>--dd</argument>
@@ -143,6 +146,9 @@
                         <goals><goal>exec</goal></goals>
                         <configuration>
                             <executable>python3</executable>
+                            <environmentVariables>
+                                <PYTHONPATH>${project.basedir}/../../python</PYTHONPATH>
+                            </environmentVariables>
                             <arguments>
                                 <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.build.directory}/generated-sources/dsl-schema/fix_orders.dsl</argument>
@@ -159,6 +165,9 @@
                         <goals><goal>exec</goal></goals>
                         <configuration>
                             <executable>python3</executable>
+                            <environmentVariables>
+                                <PYTHONPATH>${project.basedir}/../../python</PYTHONPATH>
+                            </environmentVariables>
                             <arguments>
                                 <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
                                 <argument>${project.basedir}/../../applications/binary_session.dsl</argument>

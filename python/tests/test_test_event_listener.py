@@ -1,22 +1,22 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# pylint: disable=redefined-outer-name
 """Tests of the high availability tests' end of the test event channel (scripts/test_event_listener.py).
 
 A component is played by a socket in the test, sending what the library's TestEventChannel sends. The generated
-test_events module is made from the library's DSL file into the build tree, as the build makes it.
+test_events module is made from the library's DSL file into the build tree, as the build makes it. python/pytest.ini
+puts scripts/ on the import path, so that test_event_listener is imported like any other module.
 """
 
 import os
 import socket
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 
 import pytest
+import test_event_listener
 
 from dsl.generator_python import PythonGenerator
 from dsl.loader import load
@@ -25,9 +25,6 @@ from dsl import pdu_framing
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 _PYTHON_DIR = _PROJECT_ROOT / "build" / "test_event_listener_tests"
-sys.path.insert(0, str(_PROJECT_ROOT / "scripts"))
-
-import test_event_listener  # noqa: E402  pylint: disable=wrong-import-position,wrong-import-order
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -44,8 +41,9 @@ def generated_modules():
     (_PYTHON_DIR / "pdu_framing.py").write_text(Path(pdu_framing.__file__).read_text(encoding="utf-8"))
 
 
-@pytest.fixture
-def listener():
+@pytest.fixture(name="listener")
+def listener_fixture():
+    """A listener reading the generated modules, closed when the test ends."""
     made = test_event_listener.TestEventListener(_PYTHON_DIR)
     yield made
     made.close()
@@ -61,12 +59,15 @@ def _component(listener, name="sequencer_primary", process_id=None):
 
 
 def _role_changed(listener, to_role, epoch=1):
+    """The framed bytes of a RoleChanged event saying the primary sequencer has moved to @p to_role in @p epoch."""
     events = listener.messages
     message = events.RoleChanged(owner="sequencer", instance=1, from_role=events.LeadershipRole.Unknown, to_role=to_role, epoch=epoch)
     return pdu_framing.encode_pdu(events.RoleChanged.MESSAGE_ID, 1, message.encode())
 
 
 def test_an_event_sent_a_byte_at_a_time_arrives_whole_with_its_sender(listener):
+    """An event whose bytes arrive one at a time is put back together, and recorded with the component and thread
+    that sent it."""
     sock = _component(listener)
     for byte in _role_changed(listener, listener.messages.LeadershipRole.Leader, epoch=7):
         sock.sendall(bytes([byte]))
@@ -77,6 +78,7 @@ def test_an_event_sent_a_byte_at_a_time_arrives_whole_with_its_sender(listener):
 
 
 def test_events_joined_in_one_send_all_arrive_in_order(listener):
+    """Three events sent together in one write are all recorded, in the order they were sent."""
     sock = _component(listener)
     roles = listener.messages.LeadershipRole
     sock.sendall(_role_changed(listener, roles.Follower, 1) + _role_changed(listener, roles.Leader, 2) + _role_changed(listener, roles.Follower, 3))
@@ -86,6 +88,8 @@ def test_events_joined_in_one_send_all_arrive_in_order(listener):
 
 
 def test_mark_and_since_consider_only_later_events(listener):
+    """A wait given the position mark() returned looks only at events recorded after that position, so an event that
+    arrived before it is not found."""
     sock = _component(listener)
     sock.sendall(_role_changed(listener, listener.messages.LeadershipRole.Leader, 1))
     assert listener.wait_for(lambda e: True, timeout=5.0) is not None
@@ -95,6 +99,9 @@ def test_mark_and_since_consider_only_later_events(listener):
 
 
 def test_an_introduction_is_kept_as_an_event_and_marks_where_the_present_process_began(listener):
+    """The hello a component sends when it connects is recorded as an event. When the component connects again, as
+    it does after being restarted, since_introduction gives the position of the second hello, so that events from
+    before the restart can be left out; for a component never introduced it gives the start."""
     first = _component(listener)
     first.sendall(_role_changed(listener, listener.messages.LeadershipRole.Leader, 1))
     assert listener.wait_for(test_event_listener.leads(listener.messages, "sequencer_primary"), timeout=5.0) is not None
@@ -111,6 +118,8 @@ def test_an_introduction_is_kept_as_an_event_and_marks_where_the_present_process
 
 
 def test_an_engine_order_outcome_arrives_decoded_with_its_sender(listener):
+    """An OrderOutcome event from the matching engine is decoded from the engine's own event module, and is found
+    only by a search that matches its order id, its outcome and whether it happened during catch up."""
     sock = _component(listener, "matching_engine")
     engine = listener.modules["matching_engine_test_events"]
     outcome = engine.OrderOutcome(comp_id="INJECT-TEST", cl_ord_id="ord-1", outcome=engine.OrderOutcomeKind.RefusedTooLong,
@@ -125,6 +134,8 @@ def test_an_engine_order_outcome_arrives_decoded_with_its_sender(listener):
 
 
 def test_a_catch_up_stage_arrives_decoded_and_is_matched_by_its_stage(listener):
+    """A CatchUp event from the matching engine is decoded with its counts, and is found only by a search for the
+    stage it reports."""
     sock = _component(listener, "matching_engine")
     engine = listener.modules["matching_engine_test_events"]
     stage = engine.CatchUp(stage=engine.CatchUpStage.Completed, through_seq_no=40, records_applied=3, records_sent=3, reports_sent=1, book_size=9)
@@ -137,6 +148,8 @@ def test_a_catch_up_stage_arrives_decoded_and_is_matched_by_its_stage(listener):
 
 
 def test_a_message_is_matched_by_its_type_sender_and_fields(listener):
+    """message_of finds an event by its message type, the component that sent it, and the values of chosen fields; an
+    event of the right type but with a different field value is not found."""
     sock = _component(listener, "sequencer_primary")
     events = listener.messages
     agree = events.WalsAgree(owner="SequencerThread", instance=1, side=events.WalSide.Follower, through=12)
@@ -152,7 +165,11 @@ def test_a_message_is_matched_by_its_type_sender_and_fields(listener):
 
 
 def test_two_event_modules_defining_one_message_id_are_refused():
-    # The clash is made by loading the library's module twice under two names, in the build tree's test directory.
+    """The listener refuses to start when two of the event modules it reads give the same message id to a message,
+    because an event with that id could then not be decoded with certainty.
+
+    The clash is made by copying the library's module under a second name, in the build tree's test directory.
+    """
     (_PYTHON_DIR / "test_events_again.py").write_text((_PYTHON_DIR / "test_events.py").read_text())
     try:
         with pytest.raises(test_event_listener.TestEventFailure, match="defined by both test_events and test_events_again"):
@@ -162,11 +179,14 @@ def test_two_event_modules_defining_one_message_id_are_refused():
 
 
 def test_settling_a_component_with_no_connection_needs_no_checkpoint(listener):
+    """Settling a component that has no connection succeeds at once, with no failure recorded, because there is
+    nothing to wait for."""
     assert listener.settle("sequencer_primary", timeout=0.5)
     assert not listener.failures
 
 
 def test_a_message_id_that_is_not_a_test_event_fails_the_test(listener):
+    """An event whose message id no event module defines makes the next wait fail, naming the id."""
     sock = _component(listener)
     sock.sendall(pdu_framing.encode_pdu(999, 1, b"\x00"))
     with pytest.raises(test_event_listener.TestEventFailure, match="999"):
@@ -175,6 +195,7 @@ def test_a_message_id_that_is_not_a_test_event_fails_the_test(listener):
 
 
 def test_a_wrong_canary_fails_the_test(listener):
+    """A PDU whose canary, the fixed value in its header, is wrong makes the next wait fail, saying so."""
     sock = _component(listener)
     frame = bytearray(_role_changed(listener, listener.messages.LeadershipRole.Leader))
     frame[16] ^= 0xFF
@@ -185,6 +206,8 @@ def test_a_wrong_canary_fails_the_test(listener):
 
 
 def test_a_connection_closing_while_its_process_runs_on_fails_the_test():
+    """A component closing its connection while its process is still running fails the test, once a short grace period
+    has passed without the process ending, and the failure names the component."""
     short_grace = test_event_listener.TestEventListener(_PYTHON_DIR, close_grace=0.3)
     try:
         sock = _component(short_grace, "sequencer_secondary")  # this test's own process, which goes on running
@@ -198,9 +221,10 @@ def test_a_connection_closing_while_its_process_runs_on_fails_the_test():
 
 
 def test_a_connection_closing_because_its_process_ended_is_expected():
+    """A component closing its connection because its process has ended is expected, and is not a failure."""
     short_grace = test_event_listener.TestEventListener(_PYTHON_DIR, close_grace=0.3)
-    finished = subprocess.Popen(["true"])  # pylint: disable=consider-using-with
-    finished.wait()
+    with subprocess.Popen(["true"]) as finished:
+        finished.wait()
     try:
         sock = _component(short_grace, "sequencer_secondary", process_id=finished.pid)
         short_grace.mark()
@@ -211,13 +235,13 @@ def test_a_connection_closing_because_its_process_ended_is_expected():
 
 
 def test_a_process_that_has_ended_but_not_been_waited_for_is_not_running():
-    zombie = subprocess.Popen(["true"])  # pylint: disable=consider-using-with
-    deadline = time.monotonic() + 5.0
-    while test_event_listener.process_is_running(zombie.pid) and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert not test_event_listener.process_is_running(zombie.pid)
-    assert test_event_listener.process_is_running(os.getpid())
-    zombie.wait()
+    """A process that has ended is not running, even before its parent has waited for it, while this process is."""
+    with subprocess.Popen(["true"]) as zombie:
+        deadline = time.monotonic() + 5.0
+        while test_event_listener.process_is_running(zombie.pid) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not test_event_listener.process_is_running(zombie.pid)
+        assert test_event_listener.process_is_running(os.getpid())
 
 
 def _answer_checkpoints(sock, events, stop):
@@ -239,6 +263,7 @@ def _answer_checkpoints(sock, events, stop):
 
 
 def test_a_checkpoint_is_reached_once_the_component_answers(listener):
+    """A checkpoint succeeds once the component answers the checkpoint request with the request's number."""
     sock = _component(listener)
     listener.mark()
     stop = threading.Event()
@@ -253,6 +278,8 @@ def test_a_checkpoint_is_reached_once_the_component_answers(listener):
 
 
 def test_a_checkpoint_not_answered_fails(listener):
+    """A checkpoint the component does not answer fails after the whole timeout, and records that the component did
+    not answer."""
     sock = _component(listener)
     listener.mark()
     started = time.monotonic()
@@ -263,5 +290,6 @@ def test_a_checkpoint_not_answered_fails(listener):
 
 
 def test_a_checkpoint_of_a_component_with_no_connection_fails(listener):
+    """A checkpoint of a component with no connection fails, and records that there is no connection."""
     assert not listener.checkpoint("sequencer_primary", timeout=0.5)
     assert "no open test event connection" in listener.failures[-1]

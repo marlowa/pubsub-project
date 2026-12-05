@@ -195,7 +195,7 @@ def main() -> None:
     build_group.add_argument("--skip-tla", action="store_true",
         help="skip the install-time TLA+ counterexample check and page generation")
     build_group.add_argument("--no-pylint", action="store_true",
-        help="skip pylint: the Python DSL and FIX dictionary source, and the top-level scripts")
+        help="skip pylint, which checks all the Python under scripts/, db/ and python/, the tests included")
     build_group.add_argument("--no-pytest", action="store_true",
         help="skip both Python test suites, the DSL tests and the script tests (pytest)")
     build_group.add_argument("--jobs", "-j", type=int, metavar="N",
