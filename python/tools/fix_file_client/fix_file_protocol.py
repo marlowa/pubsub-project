@@ -167,6 +167,119 @@ def _compile_line(stripped_line: str) -> _CompiledLine:
     return _CompiledLine(stripped_line, False, tuple(fields), positions[0])
 
 
+# The functions a template evaluates itself, each with the kind of argument it takes: none, an optional name, or a name.
+_TEMPLATE_FUNCTIONS = {"now": "none", "seqNum": "none", "seqnum": "none", "inboundSeqNum": "none", "uid": "optional name",
+                       "value": "name"}
+# The header fields a message must hold exactly once, and HeartBtInt(108), which it may hold once.
+_REQUIRED_ONCE = ("8", "34", "35", "49", "56")
+
+
+@dataclass(frozen=True, slots=True)
+class _Slot:
+    """One function call in a template: the position in the template's pieces its result goes to, and the call."""
+
+    position: int
+    function: str
+    name: str | None
+
+
+@dataclass(frozen=True)
+class _Template:
+    """A source line with functions, split once into the pieces of the message body it makes.
+
+    The body, every field but BeginString(8), BodyLength(9) and CheckSum(10), each ending in SOH, is the join of
+    pieces: fixed text, and one empty piece for each function call and for the value of MsgSeqNum(34), which rendering
+    fills in. Each header field the session reads is a range of pieces, so that its value is read from the rendered
+    pieces rather than by parsing the message again.
+    """
+
+    begin_string: str
+    pieces: tuple[str, ...]
+    slots: tuple[_Slot, ...]
+    sequence_position: int
+    uses_now: bool
+    # For each of MsgType, SenderCompID, TargetCompID and HeartBtInt present: (tag, first piece, piece after the last).
+    value_ranges: tuple[tuple[str, int, int], ...]
+
+
+def _split_value(value: str) -> list[tuple[str, str | None, str | None]] | None:
+    """The parts of one field value: (text, None, None) for fixed text and ("", function, argument) for a call; None if
+    the value holds anything a template does not evaluate exactly as the expansion path would."""
+    parts: list[tuple[str, str | None, str | None]] = []
+    position = 0
+    for match in FUNCTION_PATTERN.finditer(value):
+        name, argument = match.group(1), match.group(2).strip()
+        kind = _TEMPLATE_FUNCTIONS.get(name)
+        if kind is None or (kind == "none" and argument) or (kind == "name" and NAME_PATTERN.fullmatch(argument) is None):
+            return None
+        if kind == "optional name" and argument and NAME_PATTERN.fullmatch(argument) is None:
+            return None
+        if match.start() > position:
+            parts.append((value[position:match.start()], None, None))
+        parts.append(("", name, argument or None))
+        position = match.end()
+    rest = value[position:]
+    if "${" in rest or "${" in "".join(text for text, _, _ in parts):
+        return None
+    if rest:
+        parts.append((rest, None, None))
+    return parts
+
+
+def _template_fields(line: str) -> list[tuple[str, list[tuple[str, str | None, str | None]]]] | None:
+    """The fields of @p line, a source line with functions, each with its value split by _split_value; or None if the
+    line is malformed in any way, or uses functions somewhere a template cannot reproduce exactly: in BeginString,
+    BodyLength or CheckSum, or with a separator inside a call. The expansion path then reports the fault with the
+    message it has always given."""
+    if any(VISIBLE_SEPARATOR in match.group(0) for match in FUNCTION_PATTERN.finditer(line)):
+        return None
+    try:
+        fields = parse_source_fields(line)
+    except FixFromFileProcessingError:
+        return None
+    tags = [tag for tag, _ in fields]
+    if any(tags.count(tag) != 1 for tag in _REQUIRED_ONCE) or tags.count("108") > 1:
+        return None
+    result = []
+    for tag, value in fields:
+        parts = _split_value(value)
+        if parts is None or (tag in ("8", "9", "10") and any(function is not None for _, function, _ in parts)):
+            return None
+        result.append((tag, parts))
+    return result
+
+
+def _compile_template(line: str) -> _Template | None:
+    """The template for @p line, a source line with functions, or None if it must go through the expansion path, as
+    _template_fields decides."""
+    fields = _template_fields(line)
+    if fields is None:
+        return None
+    pieces: list[str] = []
+    slots: list[_Slot] = []
+    ranges: list[tuple[str, int, int]] = []
+    sequence_position = -1
+    for tag, parts in fields:
+        if tag in ("8", "9", "10"):
+            continue
+        pieces.append(f"{tag}=")
+        if tag == "34":
+            sequence_position = len(pieces)
+            pieces.append("")
+        else:
+            start = len(pieces)
+            for text, function, argument in parts:
+                if function is not None:
+                    slots.append(_Slot(len(pieces), function, argument))
+                pieces.append(text)
+            if tag in ("35", "49", "56", "108") and all(tag != earlier for earlier, _, _ in ranges):
+                ranges.append((tag, start, len(pieces)))
+        pieces.append("\x01")
+    begin_string = next("".join(text for text, _, _ in parts) for tag, parts in fields if tag == "8")
+    return _Template(begin_string, tuple(pieces), tuple(slots), sequence_position,
+                     any(slot.function == "now" for slot in slots), tuple(ranges))
+
+
 class FixFromFileMessageProcessor:
     """Convert one file-format FIX line into a wire-format FIX message."""
 
@@ -175,13 +288,22 @@ class FixFromFileMessageProcessor:
         value_store: FixValueStore,
         now_provider: Callable[[], str] | None = None,
         uid_provider: Callable[[], str] | None = None,
+        *,
+        compile_templates: bool = True,
     ) -> None:
-        """Initialise function providers and named values."""
+        """Initialise function providers and named values.
+
+        A line with functions is compiled into a template the first time it is processed, and later processed from it,
+        which gives the same message as expanding the functions in the line each time at a fraction of the cost. With
+        @p compile_templates False every such line is expanded instead; the tests use that to compare the two."""
         self._value_store = value_store
         self._now_provider = now_provider or format_current_time
         self._uid_provider = uid_provider
         self._compile_lock = threading.Lock()
         self._compiled: dict[str, _CompiledLine] = {}
+        # The template compiled for each source line with functions, or None for a line that has none; None in place of
+        # the whole dictionary when templates are not to be used.
+        self._templates: dict[str, _Template | None] | None = {} if compile_templates else None
         self._function_handlers = {
             "now": self._evaluate_now,
             "seqnum": self._evaluate_outbound_sequence,
@@ -212,6 +334,9 @@ class FixFromFileMessageProcessor:
             raise FixFromFileProcessingError("FIX message is empty")
         compiled = self._compiled_line(stripped_line)
         if compiled.has_functions:
+            template = self._template(stripped_line)
+            if template is not None:
+                return self._render(template, context)
             functions = ExpandedFunctions(context, self._now_provider())
             fields = parse_source_fields(self._expand_functions(stripped_line, functions))
             fields = replace_sequence_number(fields, context.outbound_sequence_number)
@@ -232,6 +357,65 @@ class FixFromFileMessageProcessor:
             context.source_location,
             context.repetition_number,
         )
+
+    def _template(self, stripped_line: str) -> _Template | None:
+        """The template for one source line with functions, compiled on first use, or None if it has none or templates
+        are not to be used."""
+        if self._templates is None:
+            return None
+        try:
+            return self._templates[stripped_line]
+        except KeyError:
+            with self._compile_lock:
+                return self._templates.setdefault(stripped_line, _compile_template(stripped_line))
+
+    def _render(self, template: _Template, context: MessageProcessingContext) -> ProcessedFixMessage:
+        """The message @p template makes in @p context: each function evaluated in the order it appears in the line, as
+        the expansion path evaluates them, and every ${now()} in the message given the same time."""
+        pieces = list(template.pieces)
+        pieces[template.sequence_position] = str(context.outbound_sequence_number)
+        message_time = self._now_provider() if template.uses_now else ""
+        for slot in template.slots:
+            pieces[slot.position] = self._evaluate_slot(slot, context, message_time)
+        try:
+            body = "".join(pieces).encode("ascii")
+        except UnicodeEncodeError as exception:
+            raise FixFromFileProcessingError("FIX fields must contain ASCII characters only") from exception
+        head = f"8={template.begin_string}\x019={len(body):04d}\x01".encode("ascii")
+        message = head + body
+        values = {tag: "".join(pieces[start:end]) for tag, start, end in template.value_ranges}
+        heartbeat_value = values.get("108")
+        try:
+            heart_bt_int = int(heartbeat_value) if heartbeat_value is not None else None
+        except ValueError as exception:
+            raise FixFromFileProcessingError(f"HeartBtInt(108) is not an integer: '{heartbeat_value}'") from exception
+        return ProcessedFixMessage(
+            message + f"10={sum(message) % 256:03d}\x01".encode("ascii"),
+            values["35"],
+            context.outbound_sequence_number,
+            values["49"],
+            values["56"],
+            heart_bt_int,
+            context.source_location,
+            context.repetition_number,
+        )
+
+    def _evaluate_slot(self, slot: _Slot, context: MessageProcessingContext, message_time: str) -> str:
+        """The value of one function call in a template, as the expansion path's handler for it would give."""
+        if slot.function == "now":
+            return message_time
+        if slot.function in ("seqNum", "seqnum"):
+            return str(context.outbound_sequence_number)
+        if slot.function == "inboundSeqNum":
+            if context.inbound_sequence_number is None:
+                raise FixFromFileProcessingError(
+                    "function 'inboundSeqNum' is only available when processing an inbound message"
+                )
+            return str(context.inbound_sequence_number)
+        if slot.function == "uid":
+            return self._value_store.generate_uid(slot.name, self._uid_provider)
+        assert slot.name is not None
+        return self._value_store.value(slot.name)
 
     def begin_repeat_iteration(self) -> None:
         """Begin a block-local value scope."""
@@ -469,11 +653,19 @@ def validate_name(function_name: str, name: str) -> str:
     return name
 
 
+_formatted_second: list = [None, ""]
+
+
 def format_current_time() -> str:
-    """Return current UTC as a FIX UTC timestamp with nine fractional digits."""
+    """Return current UTC as a FIX UTC timestamp with nine fractional digits.
+
+    The date and time to the second are formatted once for each second and kept, since a client sending thousands of
+    messages a second would otherwise format the same second for every one of them."""
     seconds, fractional_nanoseconds = divmod(time.time_ns(), 1_000_000_000)
-    timestamp = datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y%m%d-%H:%M:%S")
-    return f"{timestamp}.{fractional_nanoseconds:09d}"
+    if _formatted_second[0] != seconds:
+        _formatted_second[1] = datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y%m%d-%H:%M:%S")
+        _formatted_second[0] = seconds
+    return f"{_formatted_second[1]}.{fractional_nanoseconds:09d}"
 
 
 class FixMessageBuffer:
@@ -550,6 +742,20 @@ def parse_wire_fields(message: bytes) -> list[tuple[str, str]]:
     return fields
 
 
+def first_field_value(message: bytes, tag: bytes) -> str | None:
+    """The value of the first field with tag @p tag in the framed message @p message, or None if it has none.
+
+    Found by searching for SOH, the tag and '=', which marks the start of that field and nothing else, since no value
+    may contain SOH; so it gives what fields_to_map(parse_wire_fields(message)) gives for the tag, without splitting the
+    whole message into fields. BeginString(8), the one field with no SOH before it, is never asked for."""
+    marker = SOH + tag + b"="
+    start = message.find(marker)
+    if start < 0:
+        return None
+    start += len(marker)
+    return message[start:message.find(SOH, start)].decode("ascii")
+
+
 def fields_to_map(fields: list[tuple[str, str]]) -> dict[str, str]:
     """Build a first-value lookup map for session fields."""
     result: dict[str, str] = {}
@@ -559,7 +765,24 @@ def fields_to_map(fields: list[tuple[str, str]]) -> dict[str, str]:
 
 
 def validate_wire_message(message: bytes) -> None:
-    """Validate BodyLength and CheckSum for one complete wire message."""
+    """Validate BodyLength and CheckSum for one complete wire message.
+
+    A message whose CheckSum field is the usual three digits and a closing SOH is checked from that field alone, without
+    splitting the message into fields: the session splits it once when it handles it, and that refuses text that is not
+    ASCII or a field without '='. Any other message is checked in full."""
+    checksum_start = message.rfind(b"10=")
+    declared = message[checksum_start + 3:-1]
+    length_text = message[len(FIX_MESSAGE_PREFIX):message.find(SOH, len(FIX_MESSAGE_PREFIX))]
+    if (message.startswith(FIX_MESSAGE_PREFIX) and length_text.isdigit() and len(declared) == 3 and declared.isdigit()
+            and message.endswith(SOH)):
+        _check_length_and_sum(message, checksum_start, int(length_text), int(declared))
+        return
+    _validate_wire_message_fully(message)
+
+
+def _validate_wire_message_fully(message: bytes) -> None:
+    """Validate the standard header and trailer, BodyLength and CheckSum of one complete wire message, splitting it into
+    fields to do so."""
     fields = parse_wire_fields(message)
     if len(fields) < 3 or fields[0][0] != "8" or fields[1][0] != "9" or fields[-1][0] != "10":
         raise FixProtocolError("inbound FIX message has an invalid standard header or trailer")
@@ -568,8 +791,13 @@ def validate_wire_message(message: bytes) -> None:
         declared_checksum = int(fields[-1][1])
     except ValueError as exception:
         raise FixProtocolError("inbound BodyLength or CheckSum is not numeric") from exception
+    _check_length_and_sum(message, message.rfind(b"10="), declared_body_length, declared_checksum)
+
+
+def _check_length_and_sum(message: bytes, checksum_start: int, declared_body_length: int, declared_checksum: int) -> None:
+    """Check that @p message, whose CheckSum field starts at @p checksum_start, has the body length and checksum it
+    declares."""
     second_soh = message.find(SOH, message.find(SOH) + 1)
-    checksum_start = message.rfind(b"10=")
     actual_body_length = checksum_start - second_soh - 1
     actual_checksum = sum(message[:checksum_start]) % 256
     if actual_body_length != declared_body_length:

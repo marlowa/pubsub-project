@@ -40,11 +40,12 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -76,6 +77,12 @@ FIX_LOAD_ORDERS = _PROJECT_ROOT / "python" / "tools" / "fix_file_client" / "exam
 FIX_LOAD_PASSWORD = "fixloadpassword"
 # How long a Python client may take, once every order has been answered, to log out and exit.
 FIX_CLIENT_EXIT_TIMEOUT = 60.0
+# How long a Python client waits for its socket to take one message before it gives up. A gateway that cannot keep up
+# stops reading, and the socket then takes nothing until it catches up: that is the backpressure a saturation run
+# exists to produce, so the client must wait through it, as f8test does, rather than fail after its default 5 seconds.
+FIX_CLIENT_SEND_TIMEOUT = 120.0
+# The figures each Python client's summary ends with: its offered and answered rates, and how much its sends waited.
+_FIX_CLIENT_FIGURES = re.compile(r"offeredPerSecond=(\d+) answeredPerSecond=(\d+) socketSendSeconds=([\d.]+) sendsThatWaited=(\d+)")
 
 # ── tunables ──────────────────────────────────────────────────────────────────
 STARTUP_DELAY   = 1.0    # seconds between app launches
@@ -337,7 +344,7 @@ def check_load_arguments(parser: argparse.ArgumentParser, args: argparse.Namespa
     if args.clients < 1:
         parser.error("--clients must be >= 1")
     if args.rate and args.gateway != "binary":
-        parser.error("--rate applies only to --gateway binary; f8test has no rate control")
+        parser.error("--rate applies only to --gateway binary; neither FIX load client, f8test or the Python client, has rate control")
     if args.capture and args.gateway != "fix":
         parser.error("--capture is FIX wire capture and applies only to --gateway fix")
     if args.fix_client == "python" and getattr(args, "logon_mode", "scram") != "scram":
@@ -1476,7 +1483,9 @@ def run_python_fix_session(load: FixLoad, comp_ids: list[str], port: int) -> Non
     gateway listening on @p port, and wait until the gateway has answered every order.
 
     Each client sends its orders as soon as its own logon is accepted, so sending begins with the first logon rather
-    than, as with f8test, once every session is established. The waits are those of run_fix8_session: every session
+    than, as with f8test, once every session is established. Each client's output goes to load.client_log_dir, or to a
+    temporary directory when that is None, and each client's offered and answered rates and the time its sends waited
+    for the socket are reported from it at the end. The waits are those of run_fix8_session: every session
     established, the leading matching engine's orders_processed_total, then the gateway's counters saying every order
     was answered. A client then logs out and exits by itself; one that has not within FIX_CLIENT_EXIT_TIMEOUT is killed,
     and a client exiting with a status other than 0 stops the run, since its load was not what was asked for.
@@ -1485,51 +1494,83 @@ def run_python_fix_session(load: FixLoad, comp_ids: list[str], port: int) -> Non
     total_orders = clients * load.burst * ORDERS_PER_BURST
     log(f"=== Starting {clients} Python FIX client(s), {load.burst * ORDERS_PER_BURST:,} orders each "
         f"({total_orders:,} orders total) ===")
-    procs: list[subprocess.Popen] = []
-    log_handles: list = []
     sending_started = time.monotonic()
-    try:
-        for comp_id in comp_ids:
-            procs.append(_start_python_fix_client(load, comp_id, port, log_handles))
-        established = wait_for_fix_logons(load.gateway_metrics_port, clients, load.logon_timeout, load.listener, procs)
-        if established < clients:
-            die(f"only {established} of {clients} FIX session(s) established within {load.logon_timeout:.0f}s; "
-                "run again with --client-logs to see why")
-        timeout = load.completion_timeout(clients)
-        if wait_for_order_completion(load.me_metrics_port, total_orders, timeout, load.listener):
-            log(f"  All {total_orders:,} NOS confirmed by the matching engine's orders_processed_total")
-        if not wait_for_er_completion(load.gateway_metrics_port, total_orders, timeout, clients, load.listener):
-            die(f"the gateway did not answer all {total_orders:,} orders within the time allowed")
-        report_completion(True, total_orders, time.monotonic() - sending_started)
-        _wait_for_python_fix_clients_to_exit(comp_ids, procs)
-    finally:
-        terminate_clients(procs, clients)
-        for handle in log_handles:
-            handle.close()
+    with tempfile.TemporaryDirectory(prefix="fix_file_client_") as scratch:
+        started = _PythonFixClients(load.client_log_dir if load.client_log_dir is not None else Path(scratch))
+        try:
+            _run_python_fix_clients(load, comp_ids, port, started, sending_started)
+        finally:
+            terminate_clients(started.procs, clients)
+            for handle in started.log_handles:
+                handle.close()
+        _report_python_fix_clients(comp_ids, started.output_dir)
 
 
-def _start_python_fix_client(load: FixLoad, comp_id: str, port: int, log_handles: list) -> subprocess.Popen:
-    """Start the Python FIX client that logs on to @p port as @p comp_id and sends load.burst thousand orders, and return
-    its process. Its output is discarded unless load.client_log_dir is given, when it goes to a file there whose handle
-    is added to @p log_handles, for the caller to close."""
+@dataclass
+class _PythonFixClients:
+    """The Python FIX clients of one run: the directory their output goes to, their processes, and the handles of their
+    output files, which run_python_fix_session closes when the clients have exited or been killed."""
+
+    output_dir: Path
+    procs: list[subprocess.Popen] = field(default_factory=list)
+    log_handles: list = field(default_factory=list)
+
+
+def _run_python_fix_clients(load: FixLoad, comp_ids: list[str], port: int, started: _PythonFixClients,
+                            sending_started: float) -> None:
+    """Start the Python FIX clients run_python_fix_session describes, recording each in @p started; then wait for the
+    gateway to answer every order and for the clients to exit."""
+    clients = len(comp_ids)
+    total_orders = clients * load.burst * ORDERS_PER_BURST
+    for comp_id in comp_ids:
+        started.procs.append(_start_python_fix_client(load, comp_id, port, started))
+    established = wait_for_fix_logons(load.gateway_metrics_port, clients, load.logon_timeout, load.listener, started.procs)
+    if established < clients:
+        die(f"only {established} of {clients} FIX session(s) established within {load.logon_timeout:.0f}s; "
+            f"see the clients' output in {started.output_dir}")
+    timeout = load.completion_timeout(clients)
+    if wait_for_order_completion(load.me_metrics_port, total_orders, timeout, load.listener):
+        log(f"  All {total_orders:,} NOS confirmed by the matching engine's orders_processed_total")
+    if not wait_for_er_completion(load.gateway_metrics_port, total_orders, timeout, clients, load.listener):
+        die(f"the gateway did not answer all {total_orders:,} orders within the time allowed")
+    report_completion(True, total_orders, time.monotonic() - sending_started)
+    _wait_for_python_fix_clients_to_exit(comp_ids, started.procs)
+
+
+def _start_python_fix_client(load: FixLoad, comp_id: str, port: int, started: _PythonFixClients) -> subprocess.Popen:
+    """Start the Python FIX client that logs on to @p port as @p comp_id and sends load.burst thousand orders, writing
+    its output to a file in started.output_dir whose handle is added to started.log_handles, and return its
+    process. The client writes a few lines in all, its logon, progress and summary, so the file costs nothing to write."""
     orders = load.burst * ORDERS_PER_BURST
     command = [sys.executable, str(FIX_FILE_CLIENT), "--host", "127.0.0.1", "--port", str(port),
                "-D", f"compid={comp_id}", "-D", f"password={FIX_LOAD_PASSWORD}", "-D", f"count={orders}",
-               "--colour", "never", "--progress-interval", str(orders), str(FIX_LOAD_ORDERS)]
-    stdout_target = subprocess.DEVNULL
-    destination = "discarded (--client-logs to capture)"
-    if load.client_log_dir is not None:
-        load.client_log_dir.mkdir(parents=True, exist_ok=True)
-        client_log = load.client_log_dir / f"fix_file_client_{comp_id}.log"
-        stdout_target = client_log.open("w")
-        log_handles.append(stdout_target)
-        destination = client_log.name
+               "--send-timeout-seconds", str(FIX_CLIENT_SEND_TIMEOUT), "--colour", "never", "--progress-interval", str(orders),
+               str(FIX_LOAD_ORDERS)]
+    started.output_dir.mkdir(parents=True, exist_ok=True)
+    client_log = started.output_dir / f"fix_file_client_{comp_id}.log"
+    stdout_target = client_log.open("w")
+    started.log_handles.append(stdout_target)
     # Not in a with block: it outlives this function, and is waited for or killed by run_python_fix_session.
     # pylint: disable-next=consider-using-with
     proc = subprocess.Popen(client_command(command, load.client_cpus), stdin=subprocess.DEVNULL, stdout=stdout_target,
                             stderr=subprocess.STDOUT)
-    log(f"  {comp_id}: fix_file_client PID {proc.pid} → {destination}")
+    log(f"  {comp_id}: fix_file_client PID {proc.pid} → {client_log}")
     return proc
+
+
+def _report_python_fix_clients(comp_ids: list[str], output_dir: Path) -> None:
+    """Report, from the summary each Python FIX client wrote to @p output_dir, its offered and answered rates and how
+    much its sends waited for the socket. Waiting sends show that the gateway pushed back on the client: it stopped
+    reading because it could not keep up, which is what a saturation run must show."""
+    for comp_id in comp_ids:
+        text = (output_dir / f"fix_file_client_{comp_id}.log").read_text(encoding="utf-8", errors="replace")
+        figures = _FIX_CLIENT_FIGURES.search(text)
+        if figures is None:
+            log(f"  {comp_id}: the client wrote no summary")
+            continue
+        offered, answered, send_seconds, waited = figures.groups()
+        log(f"  {comp_id}: offered {int(offered):,} orders/s, answered {int(answered):,} orders/s; "
+            f"{int(waited):,} sends waited for the socket, {float(send_seconds):.2f}s in all")
 
 
 def _wait_for_python_fix_clients_to_exit(comp_ids: list[str], procs: list[subprocess.Popen]) -> None:

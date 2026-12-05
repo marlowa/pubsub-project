@@ -211,7 +211,9 @@ class FixFileClient:
                 f"repeat is not permitted for MsgType(35)={message.msg_type}"
             )
         self._socket_client.send_processed_message(message)
-        if not self._configuration.output.echo_sent_fix:
+        # The check comes first because the arguments are evaluated before debug() looks at the level, and turning every
+        # message into readable text costs as much as building it.
+        if not self._configuration.output.echo_sent_fix and self._logger.isEnabledFor(logging.DEBUG):
             self._logger.debug(
                 "Sent FIX message from %s repetition %d of %d: %s",
                 source_line.location.prefix(),
@@ -372,6 +374,21 @@ class FixFileClient:
     def _source_line_is_logout(line: str) -> bool:
         return "35=5" in line.split(VISIBLE_SEPARATOR)
 
+    def _rates(self) -> tuple[float, float]:
+        """The offered rate, application requests sent a second from the gateway's Logon to the last request sent, and
+        the answered rate, requests answered a second from the Logon to the last answer; 0 for one that cannot be
+        measured. The two are equal when the gateway keeps up, and the answered rate is the lower when it does not."""
+        state = self._socket_client.state
+        sending, counters = state.timing.sending, state.counters
+        if sending.logon_accepted is None:
+            return 0.0, 0.0
+        answered = (counters.matched_execution_reports + counters.matched_business_message_rejects
+                    + counters.matched_order_cancel_rejects + counters.matched_session_rejects)
+        offered_seconds = (sending.last_application_sent or sending.logon_accepted) - sending.logon_accepted
+        answered_seconds = state.timing.last_application_response - sending.logon_accepted
+        return (counters.application_messages_sent / offered_seconds if offered_seconds > 0 else 0.0,
+                answered / answered_seconds if answered and answered_seconds > 0 else 0.0)
+
     def _report_summary(self, elapsed_seconds: float, result: int) -> None:
         state = self._socket_client.state
         counters = state.counters
@@ -388,7 +405,8 @@ class FixFileClient:
             "Summary: sent=%d received=%d newOrdersSent=%d cancelRequestsSent=%d replaceRequestsSent=%d "
             "applicationMessagesSent=%d executionReports=%d businessMessageRejects=%d orderCancelRejects=%d "
             "sessionRejects=%d matchedSessionRejects=%d unmatchedSessionRejects=%d "
-            "unresolvedApplicationMessages=%d heartbeats=%d rejects=%d skippedLines=%d elapsedSeconds=%.6f",
+            "unresolvedApplicationMessages=%d heartbeats=%d rejects=%d skippedLines=%d elapsedSeconds=%.6f "
+            "offeredPerSecond=%.0f answeredPerSecond=%.0f socketSendSeconds=%.3f sendsThatWaited=%d",
             counters.sent_messages,
             counters.received_messages,
             counters.new_orders_sent,
@@ -406,6 +424,9 @@ class FixFileClient:
             counters.rejects,
             counters.skipped_lines,
             elapsed_seconds,
+            *self._rates(),
+            state.timing.sending.socket_send_seconds,
+            state.timing.sending.sends_that_waited,
             extra={"colour": "green" if clean_run else "red"},
         )
 

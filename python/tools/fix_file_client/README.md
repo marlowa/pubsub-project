@@ -134,6 +134,23 @@ The client matches Execution Reports and rejects to outstanding requests by `ClO
 
 The summary is green only when the run completes cleanly. It is red for a nonzero exit, skipped input, a FIX rejection, a fatal session error, or unresolved application requests. A Logon sequence-retry warning alone does not make the run red.
 
+The summary ends with four figures about sending:
+
+| Figure | Meaning |
+|---|---|
+| `offeredPerSecond` | Application requests sent per second, from the gateway's Logon to the last request sent. |
+| `answeredPerSecond` | Application requests answered per second, from the gateway's Logon to the last answer. It equals the offered rate when the gateway keeps up, and falls below it when the gateway does not. |
+| `socketSendSeconds` | The total time spent handing application requests to the socket. |
+| `sendsThatWaited` | How many of those sends took longer than a millisecond because the socket had no room. |
+
+## Sending as fast as a gateway accepts
+
+The client does not pause between messages. It sends each message as soon as it is built, with `TCP_NODELAY` set so that the kernel does not hold a message back to combine it with the next, and a separate thread reads the gateway's replies at the same time. A gateway that cannot keep up stops reading, its socket fills, and the client's sends then wait until it reads again: the client is held back by the gateway, which is what a saturation test must show. `socketSendSeconds` and `sendsThatWaited` say how much of that happened.
+
+A send that cannot be completed within `--send-timeout-seconds` fails the session. The default of 5 seconds is too short for a gateway that is deliberately overloaded, so give a saturation run a longer limit, such as 120 seconds.
+
+One client process sends roughly 15,000 to 50,000 orders a second, depending on the core it runs on and on how busy the gateway is. Run several clients, one to a core and each with its own SenderCompID, to offer more than one process can. `scripts/perf_run.py --fix-client python --clients N` does this.
+
 | Exit code | Meaning |
 |---:|---|
 | `0` | Clean completion. |

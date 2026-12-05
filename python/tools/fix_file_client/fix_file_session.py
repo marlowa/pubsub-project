@@ -16,7 +16,7 @@ from fix_file_config import ClientConfiguration
 from fix_file_protocol import (FixFileClientError, FixFromFileMessageProcessor,
                                FixMessageBuffer, FixProtocolError,
                                ProcessedFixMessage, SessionMessageRequest,
-                               SourceLocation, display_fix, fields_to_map, parse_wire_fields)
+                               SourceLocation, display_fix, fields_to_map, first_field_value, parse_wire_fields)
 
 MSG_SEQ_NUM_TOO_LOW = re.compile(r"MsgSeqNum too low, expecting (\d+) but received (\d+)")
 NEXT_EXPECTED_TOO_HIGH = re.compile(r"Next Expected MSN too high, MSN to be sent is (\d+) but received (\d+)")
@@ -74,6 +74,22 @@ class SessionIdentity:
 
 
 @dataclass
+class SendTiming:
+    """When the session began and finished sending application requests, and how long the socket held those sends back.
+
+    A gateway that cannot keep up stops reading, its socket fills, and the client's sends then wait until it reads again.
+    The time spent in sends, and how many waited longer than SEND_WAIT_SECONDS, say whether, and for how long, that
+    happened.
+    """
+
+    # When the gateway's Logon arrived, and when the last application request was sent; None until each happens.
+    logon_accepted: float | None = None
+    last_application_sent: float | None = None
+    socket_send_seconds: float = 0.0
+    sends_that_waited: int = 0
+
+
+@dataclass
 class SessionTiming:
     """Track session activity and heartbeat state."""
 
@@ -82,6 +98,7 @@ class SessionTiming:
     last_received: float = field(default_factory=time.monotonic)
     last_application_response: float = field(default_factory=time.monotonic)
     test_request_sent: float | None = None
+    sending: SendTiming = field(default_factory=SendTiming)
 
 
 @dataclass
@@ -133,6 +150,10 @@ class SessionCounters:
     heartbeats: int = 0
     rejects: int = 0
     skipped_lines: int = 0
+
+
+# A send that takes longer than this has waited for the socket to make room; one that has not takes microseconds.
+SEND_WAIT_SECONDS = 0.001
 
 
 class SessionState:
@@ -189,6 +210,9 @@ class FixSocketClient:
             self._socket = socket.create_connection((connection.host, connection.port),
                                                     timeout=connection.timeout_seconds)
             self._socket.settimeout(0.5)
+            # Each message is sent as soon as it is written, as f8test sends them, rather than held to be combined with
+            # the next.
+            self._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except OSError as exception:
             raise FixFileClientError(
                 f"failed to connect to {connection.host}:{connection.port}: {exception}") from exception
@@ -227,7 +251,7 @@ class FixSocketClient:
                 raise FixProtocolError(f"outbound sequence mismatch: expected {expected}, message contains {message.sequence_number}")
             self._register_pending_application_message(pending_message)
         try:
-            self._send_bytes(message.wire_bytes)
+            send_seconds = self._send_bytes(message.wire_bytes)
         except FixSendError as exception:
             with self._state.condition:
                 if exception.bytes_sent == 0:
@@ -240,6 +264,11 @@ class FixSocketClient:
             self._state.counters.sent_messages += 1
             if pending_message is not None:
                 self._state.counters.application_messages_sent += 1
+                sending = self._state.timing.sending
+                sending.socket_send_seconds += send_seconds
+                if send_seconds > SEND_WAIT_SECONDS:
+                    sending.sends_that_waited += 1
+                sending.last_application_sent = self._state.timing.last_sent
                 if message.msg_type == "D":
                     self._state.counters.new_orders_sent += 1
                 elif message.msg_type == "F":
@@ -327,10 +356,13 @@ class FixSocketClient:
                     raise FixProtocolError(f"timed out waiting for the {description}")
                 self._state.condition.wait(timeout=remaining)
 
-    def _send_bytes(self, message: bytes) -> None:
-        """Send one complete FIX message without interleaving concurrent session writes."""
+    def _send_bytes(self, message: bytes) -> float:
+        """Send one complete FIX message without interleaving concurrent session writes, and return how long the socket
+        took to take it."""
         with self._send_lock:
+            started = time.monotonic()
             self._send_message_fragments(message)
+            return time.monotonic() - started
 
     def _send_message_fragments(self, message: bytes) -> None:
         """Retry temporary send blockage while retaining the exact byte offset."""
@@ -452,6 +484,7 @@ class FixSocketClient:
                 raise FixProtocolError(f"gateway expects client outbound sequence {expected}, but the configured client next sequence is "
                                        f"{self._state.sequences.next_outbound}; retry with --outbound-sequence-number {expected}")
         self._state.timing.heartbeat_interval_seconds = integer_field(fields, "108", "HeartBtInt")
+        self._state.timing.sending.logon_accepted = time.monotonic()
         self._state.status.logged_on = True
         self._logger.info("Received Logon: %s", display_fix(message))
 
@@ -554,12 +587,12 @@ class FixSocketClient:
         """Build pending-request metadata before the message can reach the gateway."""
         if message.msg_type not in APPLICATION_MESSAGE_TYPES:
             return None
-        fields = fields_to_map(parse_wire_fields(message.wire_bytes))
-        client_order_id = fields.get("11")
+        client_order_id = first_field_value(message.wire_bytes, b"11")
         if client_order_id is None:
             return None
         return PendingApplicationMessage(message.sequence_number, message.msg_type, client_order_id,
-                                         fields.get("41"), message.source_location, message.repetition_number)
+                                         first_field_value(message.wire_bytes, b"41"), message.source_location,
+                                         message.repetition_number)
 
     def _register_pending_application_message(self, pending_message: PendingApplicationMessage | None) -> None:
         """Make a request visible to the receive thread before sending its bytes."""
