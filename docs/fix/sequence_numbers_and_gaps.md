@@ -338,9 +338,9 @@ and that a message with no sequence number is rejected without moving the counte
 - **A duplicate ResendRequest mid-replay**, which the code handles deliberately and nothing checks.
 - **`BeginSeqNo` beyond the current outbound number**, i.e. a member asking for messages that do
   not exist.
-- **A second engine.** The resend assertions in scenarios 22, 23 and 40 are made against
-  `f8test`, whose own session-layer behaviour shaped the diagnosis of BUG-0051 more than once.
-  Nothing cross-checks that the venue's bytes satisfy a different FIX engine.
+- **A second engine.** The resend assertions in scenarios 22, 23 and 40 are made against the
+  project's own member client, `python/tools/fix_file_client/fix_session_client.py`. Nothing
+  checks that the venue's bytes satisfy a FIX engine written independently of the venue.
 
 ---
 

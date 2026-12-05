@@ -385,7 +385,7 @@ struct FixSession {
     //   4. Feed those bytes to the parser and commit them. Update
     //      absolute_bytes_committed_.
     //
-    // For the bursts this gateway sees (single fix8 client, max ~64 KB of
+    // For the bursts this gateway sees (a single member's client, at most about 64 KB of
     // unacknowledged FIX text), these counters do not overflow and the
     // MirroredBuffer never wraps in the absolute byte-offset sense, so this
     // simple linear math works. If wrap-around becomes possible in future,

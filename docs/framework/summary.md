@@ -96,29 +96,29 @@ How to make a latency measurement that can be trusted, and what has been measure
 
 Output goes to `installed/perf/<YYYYMMDD_HHMMSS>/`. Requires `perf` in PATH and the FlameGraph scripts at `/home/marlowa/mystuff/FlameGraph`.
 
-### Manual fix8 testing
+### Manual FIX testing
 
-fix8 is installed at `/home/marlowa/mystuff/fix8_install`. The test binary and config must be run from that directory:
+`python/tools/fix_file_client/fix_session_client.py` is the FIX member client that `scripts/ha_test.py` drives, and it
+can be run by hand against a running venue. It logs on, sends orders when told to on its standard input, and writes
+every message it receives as one line of JSON to the file `--received` names:
 
 ```
-cd /home/marlowa/mystuff/fix8_install
-./bin/f8test -c myfix_gateway_client.xml -N GW1
+python3 python/tools/fix_file_client/fix_session_client.py --port 9879 --sender-comp-id CLIENT \
+    --received /path/to/received.jsonl
 ```
 
-`-N GW1` selects the session name from the XML config. Once the FIX Logon is established, interactive commands at the prompt:
+`--password` gives the comp id's password. When it is left out, the Logon carries no password, which is right for a
+comp id whose password in the venue's database is empty. Once the session is established, these lines on standard
+input drive it:
 
 | Command | Effect |
 |---|---|
-| `T` | Send 1 000 NewOrderSingle messages |
-| `T` repeated | Each `T` sends another 1 000; type it N times for N × 1 000 orders |
-| `d` | Toggle debug output |
-| `q` | Quit (sends FIX Logout) |
+| `orders N` | Send N NewOrderSingle messages, with ClOrdIDs `ord1`, `ord2` and so on |
+| `resend B E` | Send a ResendRequest for the gateway's messages numbered B to E, with E as 0 meaning everything after B |
+| `logout` | Send a Logout, wait for the gateway's, and exit |
 
-Add `-d` on the command line for verbose debug output from startup:
-
-```
-./bin/f8test -d -c myfix_gateway_client.xml -N GW1
-```
+`--help` describes the rest of its options, and
+[python/tools/fix_file_client/README.md](../../python/tools/fix_file_client/README.md) describes the client in full.
 
 The gateway listens for FIX connections on port 9879. With its log level at Debug, the matching engine log at `installed/log/matching_engine.log` has a line for each order it accepts, naming the order's OrderID.
 

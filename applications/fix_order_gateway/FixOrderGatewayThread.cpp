@@ -1557,9 +1557,9 @@ void FixOrderGatewayThread::handle_resend_request(FixSession& session, const Par
     // followed: application messages are resent (with PossDupFlag=Y), and only the
     // administrative remainder is gap-filled, which is done when the replay completes.
     //
-    // A resend already running is not restarted. fix8 will re-ask if it is still short, and
-    // restarting would re-issue sequence numbers the first pass is still consuming -- which
-    // is the feedback loop the old comment here described, arrived at from the other side.
+    // A resend already running is not restarted. A member that is still short of messages once
+    // it ends will ask again, and restarting would send again sequence numbers the first pass is
+    // still sending, which would make the member ask again, without end.
     if (session.replay_in_progress) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} ResendRequest BeginSeqNo={} while a resend is already running -- ignoring the duplicate request",

@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 309 |
-| Open | 41 (19 defects, 22 tasks) |
-| Closed | 268 |
+| Open | 40 (18 defects, 22 tasks) |
+| Closed | 269 |
 | Next id | BUG-0310 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 11 low.
+1 high, 29 medium, 10 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -45,7 +45,6 @@
 | [BUG-0307](#bug_0307) | medium | defect | 92 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
-| [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
 | [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 17,000 lines, its checks in one function of 7,900 lines |
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
@@ -444,90 +443,6 @@ An identifier the venue assigns has a fixed width, so the matching engine could 
    reaches the matching engines and the gateways, and how members are told. The venue halts only as a whole today.
 
 Related: [BUG-0241](#bug_0241), the length of Symbol; docs/venue/gateway_refusals.md, for the exchange documents cited.
-
-### BUG-0223: The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario {#bug_0223}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-11-02 |
-| Recorded | 2026-11-02 |
-| Mitigated | 2026-11-06 -- order-report waits stop when `f8test` exits, and the baseline failure reports its exit status instead of waiting for the report timeout. Reopened 2026-11-10, when it happened again |
-| How | The full ha_test suite with the primary engine first, for phase 9 step 3: 97 of 98 passed, and scenario 22 failed with "baseline orders did not complete" |
-| Impact | A scenario fails without any fault in the venue, so a full suite has to be read failure by failure before a change can be judged |
-| Description | The fix8 test client, used by several test scenarios to send orders, occasionally logs on and then exits at once without sending any. The scenario then fails although nothing is wrong with the venue |
-
-**What happened.** In scenario 22 (`resend_recovery`) the `f8test` client, started for the 1000 baseline orders, logged
-on and 0.24 seconds later closed its connection, having sent no order; the scenario waited two minutes for reports and
-failed. Its output (`f8test_resend_baseline.txt`, kept in `tmp/ha_test_failures/20261102-195521-scenario-22-resend_recovery`)
-ends at the transition to the continuous state, after the line "Cannot get ioctl:", with no order and no error. No
-venue component logged a refusal or a fault: the gateway saw the logon, then the connection lost by the peer.
-
-**What was done.** `ha_test.py` now stops waiting for reports when the client exits, and the baseline failure includes
-the client's exit status. Two focused tests check that both report-wait functions return when the client has exited.
-Scenario 22 passed on 6 November against the installed venue, but the early exit did not recur, so its cause remains
-unknown. The bug is closed because the failure is not readily reproducible and the test now detects an early client
-exit without waiting through the full report timeout.
-
-**It happened again on 2026-11-10, so it is open again.** In a full run of the suite, scenario 12
-(`me_death_both_arbiters_dead`) failed in its fifth phase: the client started under the recovery comp id logged on, and
-0.26 seconds later closed its connection, having sent none of the 1,000 recovery orders. Its output
-(`f8test_session_15.txt`, kept in `tmp/ha_test_failures/20261110-024147-scenario-12-me_death_both_arbiters_dead`) ends
-as before, at the transition to the continuous state after "Cannot get ioctl:", with no error; the gateway logged the
-logon, the session established, and then the connection lost by the peer. Scenario 12 then passed three times in a row.
-Twice in about 250 scenario runs, each in a different scenario, so a full run of the suite fails on it now and then
-without any fault in the venue. The cause is still not known; the next step is to capture the client's own exit status
-and standard error when it happens, which the harness does not keep.
-
-**Replacing fix8 with a FIX client of the project's own.** This is under way, and it removes this failure along with
-fix8. `ha_test.py` drives `f8test`, a program from the third-party fix8 engine, by typing commands into its interactive
-console and reading its printed output, and writes fix8 configuration variants for it. `perf_run.py` and
-`callgrind_run.py` no longer use fix8: they send their FIX load with the FIX file client in
-`python/tools/fix_file_client`.
-
-- **What the scenarios ask of fix8.** To log on, as `CLIENT` or as a second comp id, `CLIENT-RECOVERY`, for a fresh
-  session; to send orders in bursts of 1,000 or one at a time, with ClOrdIDs `ord1`, `ord2`, and so on; to answer
-  heartbeats and test requests; to ask the venue to reset the session's numbering at logon, or, in some
-  configurations, to keep it, with both its own number and the number it expects from the venue kept in a file across
-  a restart; to start believing it has received fewer messages than it has (fix8's `-R` option), which is how the
-  resend scenarios make a gap; to ask for the missing messages when it sees a gap, the Logon included, and take the
-  messages sent again and the gap fills; to connect to gateway instance a or b; and to be killed without a Logout.
-  The harness reads from fix8's printed output each execution report, the MsgSeqNum of the Logon, the highest MsgSeqNum
-  received, and every message in order with PossDupFlag and OrigSendingTime. The scenarios that overload the gateway
-  use other clients and do not change.
-- **The new client.** `python/tools/fix_file_client/fix_session_client.py` does all of these. The harness starts one
-  process for each member session, writes `orders N` or `logout` lines to its standard input, and reads the file it
-  writes, one line of JSON for each message received. Its exit status says whether the session ended with a Logout or
-  failed. `python/tests/test_fix_session_client.py` tests its numbering rules, its file of numbers, and whole sessions
-  against a stand-in gateway that makes gaps, resends and gap fills on purpose; each test was checked by breaking the
-  code it tests. Against the venue, a session that came back from its file believing it was 20 messages behind asked
-  for them from the number it expected, was sent the 20 execution reports again, marked PossDupFlag=Y with
-  OrigSendingTime, then the gap fill over the session-level messages after them, and carried on.
-- **The harness.** `ha_test.py` starts the member client for every member session (`start_member_client` and
-  `send_burst`), sends it orders with `send_orders`, and reads what it received from its file (`ClientReports`,
-  `_client_messages`). A session is described by `MemberSessionSettings`: the comp id, the gateway instance, and
-  whether it keeps its sequence numbers. The member comp ids have the password `MEMBER_PASSWORD` rather than an empty
-  one. Moving the harness found [BUG-0308](#bug_0308): the gateway ignored a member's gap fill, which fix8 never sent.
-- **The full suite on the member client, 5 December 2026.** 137 of the 139 scenarios passed, in 2 hours 42 minutes.
-  Scenario 122 failed as [BUG-0297](#bug_0297) describes. Scenario 80 failed in the member client: it sends 600,000
-  baseline orders, and the client fell so far behind in reading the reports that the gateway closed the connection,
-  having 65,536 messages waiting to be written to it. The client wrote and flushed its file of received messages once
-  for every message. It now flushes once for every read from the connection, and stops sending while 10,000 of its
-  orders are unanswered. Run on its own, scenario 80 fails with the client as it was and passes with the client as it
-  is, with the limit and with the limit switched off; so writing less often is what cures it, and the limit makes
-  sure of it.
-- **What remains.** fix8 removed, with the documents that describe it. fix8 is an independent implementation of FIX, so it checks the gateway against another
-  reading of the standard, which a client of the project's own does not. The reverse also holds: BUG-0308 was found
-  because the new client answers a resend in a way fix8 never did.
-
-**A likely cause, not shown (3 December 2026).** Both times the client's output ends at "Cannot get ioctl:", which is
-what fix8's console code prints when it cannot read the terminal settings of its standard input. `ha_test.py` starts the
-client with a pipe for its standard input (`subprocess.PIPE`), to write the `T` commands to, so the client always runs
-its console without a terminal, and how it behaves then is not known: the fix8 source is not on this machine, only the
-installed client. A client given a pseudo-terminal (Python's `pty.openpty()`) for its standard input, with the commands
-written to the other end, would not take that path. That is the change to try, and it needs several full suites to show
-anything, since the fault happens about twice in 250 scenario runs.
-
 
 ### BUG-0229: The functional specification has not been checked against the code, and specifies recovery far more than normal operation {#bug_0229}
 
@@ -2069,6 +1984,92 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0223: The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario {#bug_0223}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-11-02 |
+| Recorded | 2026-11-02 |
+| Mitigated | 2026-11-06 -- order-report waits stop when `f8test` exits, and the baseline failure reports its exit status instead of waiting for the report timeout. Reopened 2026-11-10, when it happened again |
+| How | The full ha_test suite with the primary engine first, for phase 9 step 3: 97 of 98 passed, and scenario 22 failed with "baseline orders did not complete" |
+| Impact | A scenario fails without any fault in the venue, so a full suite has to be read failure by failure before a change can be judged |
+| Description | The fix8 test client, used by several test scenarios to send orders, occasionally logs on and then exits at once without sending any. The scenario then fails although nothing is wrong with the venue |
+| Fixed | 2026-12-05 -- `ha_test.py` sends its orders through the project's own FIX member client, `python/tools/fix_file_client/fix_session_client.py`, and no longer runs fix8 at all |
+
+**What happened.** In scenario 22 (`resend_recovery`) the `f8test` client, started for the 1000 baseline orders, logged
+on and 0.24 seconds later closed its connection, having sent no order; the scenario waited two minutes for reports and
+failed. Its output (`f8test_resend_baseline.txt`, kept in `tmp/ha_test_failures/20261102-195521-scenario-22-resend_recovery`)
+ends at the transition to the continuous state, after the line "Cannot get ioctl:", with no order and no error. No
+venue component logged a refusal or a fault: the gateway saw the logon, then the connection lost by the peer.
+
+**What was done.** `ha_test.py` now stops waiting for reports when the client exits, and the baseline failure includes
+the client's exit status. Two focused tests check that both report-wait functions return when the client has exited.
+Scenario 22 passed on 6 November against the installed venue, but the early exit did not recur, so its cause remains
+unknown. The bug is closed because the failure is not readily reproducible and the test now detects an early client
+exit without waiting through the full report timeout.
+
+**It happened again on 2026-11-10, so it is open again.** In a full run of the suite, scenario 12
+(`me_death_both_arbiters_dead`) failed in its fifth phase: the client started under the recovery comp id logged on, and
+0.26 seconds later closed its connection, having sent none of the 1,000 recovery orders. Its output
+(`f8test_session_15.txt`, kept in `tmp/ha_test_failures/20261110-024147-scenario-12-me_death_both_arbiters_dead`) ends
+as before, at the transition to the continuous state after "Cannot get ioctl:", with no error; the gateway logged the
+logon, the session established, and then the connection lost by the peer. Scenario 12 then passed three times in a row.
+Twice in about 250 scenario runs, each in a different scenario, so a full run of the suite fails on it now and then
+without any fault in the venue. The cause is still not known; the next step is to capture the client's own exit status
+and standard error when it happens, which the harness does not keep.
+
+**Replacing fix8 with a FIX client of the project's own.** This is under way, and it removes this failure along with
+fix8. `ha_test.py` drives `f8test`, a program from the third-party fix8 engine, by typing commands into its interactive
+console and reading its printed output, and writes fix8 configuration variants for it. `perf_run.py` and
+`callgrind_run.py` no longer use fix8: they send their FIX load with the FIX file client in
+`python/tools/fix_file_client`.
+
+- **What the scenarios ask of fix8.** To log on, as `CLIENT` or as a second comp id, `CLIENT-RECOVERY`, for a fresh
+  session; to send orders in bursts of 1,000 or one at a time, with ClOrdIDs `ord1`, `ord2`, and so on; to answer
+  heartbeats and test requests; to ask the venue to reset the session's numbering at logon, or, in some
+  configurations, to keep it, with both its own number and the number it expects from the venue kept in a file across
+  a restart; to start believing it has received fewer messages than it has (fix8's `-R` option), which is how the
+  resend scenarios make a gap; to ask for the missing messages when it sees a gap, the Logon included, and take the
+  messages sent again and the gap fills; to connect to gateway instance a or b; and to be killed without a Logout.
+  The harness reads from fix8's printed output each execution report, the MsgSeqNum of the Logon, the highest MsgSeqNum
+  received, and every message in order with PossDupFlag and OrigSendingTime. The scenarios that overload the gateway
+  use other clients and do not change.
+- **The new client.** `python/tools/fix_file_client/fix_session_client.py` does all of these. The harness starts one
+  process for each member session, writes `orders N` or `logout` lines to its standard input, and reads the file it
+  writes, one line of JSON for each message received. Its exit status says whether the session ended with a Logout or
+  failed. `python/tests/test_fix_session_client.py` tests its numbering rules, its file of numbers, and whole sessions
+  against a stand-in gateway that makes gaps, resends and gap fills on purpose; each test was checked by breaking the
+  code it tests. Against the venue, a session that came back from its file believing it was 20 messages behind asked
+  for them from the number it expected, was sent the 20 execution reports again, marked PossDupFlag=Y with
+  OrigSendingTime, then the gap fill over the session-level messages after them, and carried on.
+- **The harness.** `ha_test.py` starts the member client for every member session (`start_member_client` and
+  `send_burst`), sends it orders with `send_orders`, and reads what it received from its file (`ClientReports`,
+  `_client_messages`). A session is described by `MemberSessionSettings`: the comp id, the gateway instance, and
+  whether it keeps its sequence numbers. The member comp ids have the password `MEMBER_PASSWORD` rather than an empty
+  one. Moving the harness found [BUG-0308](#bug_0308): the gateway ignored a member's gap fill, which fix8 never sent.
+- **The full suite on the member client, 5 December 2026.** 137 of the 139 scenarios passed, in 2 hours 42 minutes.
+  Scenario 122 failed as [BUG-0297](#bug_0297) describes. Scenario 80 failed in the member client: it sends 600,000
+  baseline orders, and the client fell so far behind in reading the reports that the gateway closed the connection,
+  having 65,536 messages waiting to be written to it. The client wrote and flushed its file of received messages once
+  for every message. It now flushes once for every read from the connection, and stops sending while 10,000 of its
+  orders are unanswered. Run on its own, scenario 80 fails with the client as it was and passes with the client as it
+  is, with the limit and with the limit switched off; so writing less often is what cures it, and the limit makes
+  sure of it.
+- **fix8 removed from the repository.** Nothing in the repository runs fix8, and no document or comment describes it as
+  the project's client; it is named only as an example of a FIX engine outside the project. fix8 is an independent implementation of FIX, so it checks the gateway against another
+  reading of the standard, which a client of the project's own does not. The reverse also holds: BUG-0308 was found
+  because the new client answers a resend in a way fix8 never did.
+
+**A likely cause, not shown (3 December 2026).** Both times the client's output ends at "Cannot get ioctl:", which is
+what fix8's console code prints when it cannot read the terminal settings of its standard input. `ha_test.py` starts the
+client with a pipe for its standard input (`subprocess.PIPE`), to write the `T` commands to, so the client always runs
+its console without a terminal, and how it behaves then is not known: the fix8 source is not on this machine, only the
+installed client. A client given a pseudo-terminal (Python's `pty.openpty()`) for its standard input, with the commands
+written to the other end, would not take that path. That is the change to try, and it needs several full suites to show
+anything, since the fault happens about twice in 250 scenario runs.
+
 
 ### BUG-0308: The FIX gateway ignored a member's SequenceReset, so a member that answered a resend request with a gap fill was logged out {#bug_0308}
 

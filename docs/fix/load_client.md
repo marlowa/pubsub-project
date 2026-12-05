@@ -73,8 +73,7 @@ different, much larger project, and each item in the second list below is a rout
 
 - initiator only, one session per comp id
 - Logon, Logout, Heartbeat, TestRequest — SCRAM and proprietary, since the gateway supports both
-- outbound sequence numbers, and **surviving an inbound gap without dying**, which is the one
-  thing `f8test` gets wrong
+- outbound sequence numbers, and **surviving an inbound gap without dying**
 - NewOrderSingle and OrderCancelRequest encoded through `fix_codec`, driven by the data
   dictionary
 - ExecutionReport decoded far enough to match ClOrdID and close the round trip
@@ -144,7 +143,7 @@ loop.
 is larger — session layer, TLS, SCRAM logon, dictionary-driven encoding — but the estimate is
 **1,200–1,800 lines, of which roughly 300 already exists** and would move into the shared harness.
 
-The session layer is the hard part, and it is exactly where `f8test` fails.
+The session layer is the hard part.
 
 ## Open questions
 

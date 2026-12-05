@@ -3,15 +3,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Drive the FIX order gateway with load, as binary_load_client drives the binary one.
 
-The venue already has a FIX client -- the Java fix_test_client, which replaced fix8 -- but it
-is single-user and single-session, built for interactive and scripted testing rather than for
-offering load at a chosen rate. Comparing the two gateways needs something that can, so this
+The venue already has FIX clients -- the Java fix_test_client, and the member client the HA
+tests drive -- but each holds one session, built for interactive and scripted testing rather than
+for offering load at a chosen rate. Comparing the two gateways needs something that can, so this
 is the FIX counterpart to binary_load_client and deliberately mirrors it: same order shape,
 same knobs, same summary.
 
 The order shape matters more than it looks. binary_load_client's own help says a minimal order
-is "NOT comparable with a fix8 run, which sends a full order with nested groups", and the same
-trap applies here: a FIX order carrying three underlyings compared against a binary order
+is "NOT comparable with a run that sends a full order with nested groups", and the same trap
+applies here: a FIX order carrying three underlyings compared against a binary order
 carrying none measures the groups, not the protocols. Every field and group below is copied
 from BinaryLoadClientMain.cpp for that reason, values included.
 
@@ -92,8 +92,8 @@ SOH = "\x01"
 DEFAULT_SENDER_COMP_ID = "CLIENT"
 DEFAULT_TARGET_COMP_ID = "GATEWAY"
 
-# CLIENT authenticates with an empty password: perf_run.py records that fix8's f8test never
-# sends tag 554 at all, and the venue's credential for CLIENT was derived to match.
+# CLIENT's password in the venue's database is empty, so by default the Logon carries no password
+# (tag 554). ha_test.py gives CLIENT a password of its own, and passes it with --password.
 DEFAULT_PASSWORD = ""
 
 DEFAULT_HOST = "127.0.0.1"
@@ -418,7 +418,7 @@ def run(options):
     started = time.monotonic()
 
     # With --bursts 0 the session is driven from stdin instead: one burst per "T" line, which
-    # is binary_load_client's contract and f8test's before it. That is what lets a caller hold
+    # is binary_load_client's contract. That is what lets a caller hold
     # ONE session open for a whole run and vary the rate by how often it writes a T -- rather
     # than starting a fresh client per phase, where each logout triggers cancel-on-disconnect
     # for every order still resting and dumps thousands of cancels on the matching engine at

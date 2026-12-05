@@ -1,15 +1,15 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Load generator for the binary gateway: the counterpart of fix8's f8test, which
-// perf_run.py and callgrind_run.py drive against the FIX gateway.
+// Load generator for the binary gateway: the counterpart of the Python FIX load client
+// (python/tools/fix_file_client/fix_file_client.py), which perf_run.py and callgrind_run.py
+// drive against the FIX gateway.
 //
-// It follows f8test's interface deliberately so the harness can drive either tool the
-// same way: sessions are established at start-up, then each newline-terminated "T" on
+// Sessions are established at start-up, then each newline-terminated "T" on
 // stdin fires one burst of orders per session, and the process stays alive afterwards so
 // the gateway can deliver the execution reports.
 //
-// Two things it does that f8test cannot, because it owns both ends of the exchange:
+// Two things it does because it is written for this venue rather than being a general client:
 //
 //   - It reports ground truth itself. The FIX harness counts log lines to decide when a
 //     run has finished; this client knows exactly how many orders it sent and how many
@@ -69,7 +69,7 @@ struct Options {
     std::string symbol{"AAPL"};
     int session_count{1};
     int orders_per_burst{1000};
-    int bursts{0};            // 0 means take bursts from stdin, as f8test does
+    int bursts{0};            // 0 means take one burst for each "T" line on stdin
     int orders_per_second{0}; // per session; 0 means send as fast as the socket accepts
     // First ClOrdID suffix this run will use, so that consecutive runs against a venue
     // that is still holding the previous run's orders do not collide. The matching engine
@@ -154,7 +154,7 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("  --sessions          concurrent logged-on sessions, each with its own comp id\n");
             fmt::print("  --orders-per-burst  orders each session sends per burst (default 1000)\n");
             fmt::print("  --bursts            fire N bursts then wait; omit to take one burst per\n");
-            fmt::print("                      \"T\" line on stdin, as f8test does\n");
+            fmt::print("                      \"T\" line on stdin\n");
             fmt::print("  --rate              orders per second per session. Omit for a throughput\n");
             fmt::print("                      test: orders go out as fast as the socket accepts them,\n");
             fmt::print("                      which offers load far faster than the pipeline drains,\n");
@@ -164,8 +164,8 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("  --parties           NoPartyIDs instances per order (default 1)\n");
             fmt::print("  --party-sub-ids     NoPartySubIDs per party (default 1)\n");
             fmt::print("  --minimal-order     send only the required fields and no groups. Useful to\n");
-            fmt::print("                      isolate per-field cost, but NOT comparable with a fix8\n");
-            fmt::print("                      run, which sends a full order with nested groups.\n");
+            fmt::print("                      isolate per-field cost, but NOT comparable with a run\n");
+            fmt::print("                      that sends a full order with nested groups.\n");
             return argument == "--help" ? CommandLine::HelpOnly : CommandLine::Invalid;
         }
     }
@@ -207,11 +207,11 @@ bool read_fully(int socket_fd, uint8_t* data, size_t size) {
 /**
  * @brief How complex an order to send.
  *
- * This matters more than it looks. fix8's f8test sends a full NewOrderSingle with nested
+ * This matters more than it looks. The FIX load client sends a full NewOrderSingle with nested
  * repeating groups, so a load client that sent six fields would flatter the binary gateway
  * enormously -- most of a gateway's per-order work scales with the field and group count,
  * not with the message arriving. The defaults therefore populate the whole DD-derived
- * order, including both repeating groups, so a binary run and a fix8 run are measuring
+ * order, including both repeating groups, so a binary run and a FIX run are measuring
  * comparable work.
  */
 struct OrderShape {
@@ -770,7 +770,7 @@ int main(int argc, char** argv) {
             ++bursts_run;
         }
     } else {
-        // f8test's interface: one burst per "T" line, so the harness drives the pace.
+        // One burst per "T" line, so the harness drives the pace.
         std::string line;
         while (std::getline(std::cin, line)) {
             if (line.empty() || line[0] == 'q') {
@@ -832,7 +832,7 @@ int main(int argc, char** argv) {
     fmt::print("\n=== binary_load_client summary ===\n");
     fmt::print("  sessions       {}\n", options.session_count);
     if (options.minimal_order) {
-        fmt::print("  order shape    minimal -- NOT comparable with a fix8 run\n");
+        fmt::print("  order shape    minimal -- NOT comparable with a run that sends full orders\n");
     } else {
         fmt::print("  order shape    full: all scalars, {} underlying(s), {} party/parties x {} sub-id(s)\n", options.underlyings, options.parties,
                    options.party_sub_ids);

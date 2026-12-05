@@ -216,8 +216,7 @@ class FixSocketClient:
             self._socket = socket.create_connection((connection.host, connection.port),
                                                     timeout=connection.timeout_seconds)
             self._socket.settimeout(0.5)
-            # Each message is sent as soon as it is written, as f8test sends them, rather than held to be combined with
-            # the next.
+            # Each message is sent as soon as it is written, rather than held to be combined with the next.
             self._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except OSError as exception:
             raise FixFileClientError(

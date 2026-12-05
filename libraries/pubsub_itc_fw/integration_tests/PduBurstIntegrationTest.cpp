@@ -10,7 +10,7 @@
  *
  * Motivation
  *   When the sample applications (gateway / sequencer / matching_engine) were
- *   exercised with a fix8 client sending many NewOrderSingles in quick
+ *   exercised with a FIX client sending many NewOrderSingles in quick
  *   succession, ExecutionReports arriving back at the gateway were observed
  *   to be corrupted: ClOrdID fields shifted by one byte, the same ClOrdID
  *   appearing twice, occasional decode failures. The hex dumps logged by the

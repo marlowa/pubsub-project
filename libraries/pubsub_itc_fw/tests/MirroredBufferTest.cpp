@@ -134,7 +134,7 @@ TEST_F(MirroredBufferTest, HandlesExhaustiveWrapAroundStress) {
 
 /*
  * Regression test for the wrapping-counter bug discovered when running the
- * fix_order_gateway under a multi-T burst from fix8.
+ * fix_order_gateway under several bursts of 1000 NewOrderSingles from one FIX client.
  *
  * Background: head() and tail() are documented as indices that the consumer
  * can compare across deliveries "to detect unambiguously whether the tail
@@ -481,7 +481,7 @@ TEST_F(MirroredBufferTest, SideChannelVisibilityFailure) {
 
 /*
  * Regression test for the dangling-pointer bug discovered when running the
- * fix_order_gateway under a 1000-NewOrderSingle burst from fix8.
+ * fix_order_gateway under a burst of 1000 NewOrderSingles from one FIX client.
  *
  * Background: RawBytesProtocolHandler enqueues RawSocketCommunication events
  * to an ApplicationThread queue. Each event carries a pointer into the
@@ -510,7 +510,7 @@ TEST_F(MirroredBufferTest, SideChannelVisibilityFailure) {
  *
  * The test does not exercise threading or the queue. The framework-level
  * scenario is tested end-to-end by running the fix_order_gateway
- * under fix8's T command; this unit test pins down the invariant that
+ * under bursts of 1000 orders from a FIX client; this unit test pins down the invariant that
  * makes that scenario work.
  */
 TEST_F(MirroredBufferTest, EventMessageHoldsSharedOwnershipOfMirroredBuffer) {

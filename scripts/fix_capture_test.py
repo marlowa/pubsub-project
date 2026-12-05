@@ -14,8 +14,8 @@ to verify that all three capture points fire correctly:
   - inbound: Logon, NOS, Logout captured
   - outbound: Logon reply, reject ERs, Logout reply captured
 
-The test uses a plain Python FIX client so it has no dependency on f8test or
-any external FIX engine config file.
+The test uses a plain Python FIX client so it has no dependency on any external
+FIX engine or its config file.
 
 Run from the project root:
     ./fix_capture_test.py [install_prefix]

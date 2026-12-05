@@ -55,11 +55,12 @@ The two pairs of terms are not interchangeable. See the glossary in
 
 ### FIX clients (representative; external)
 
-`fix8-client-1` and `fix8-client-2` are drawn as representative external FIX
-clients. Real deployments have many such clients. Each client is logged on to
+`member-client-1` and `member-client-2` are drawn as representative external FIX
+clients: the FIX engines the members run, which the venue does not supply. Real
+deployments have many such clients. Each client is logged on to
 one gateway instance at a time.
 
-The fix8 clients are part of the system's environment, not part of the
+The members' clients are part of the system's environment, not part of the
 framework's deployment. They are drawn so that the entry-point of the FIX wire
 is visible.
 
@@ -137,7 +138,7 @@ control-plane connections.
 These carry order flow, execution report flow, FIX traffic, and replication of
 state that is part of processing orders:
 
-1. **FIX wire** — `fix8-client-N` ↔ `gateway-N`. Bidirectional FIX text
+1. **FIX wire** — `member-client-N` ↔ `gateway-N`. Bidirectional FIX text
    protocol. The gateway terminates the FIX session, encodes orders, decodes
    execution reports.
 

@@ -56,7 +56,7 @@ EXIT_NOT_ESTABLISHED = 2
 EXIT_SESSION_FAILED = 3
 
 BEGIN_STRING = "FIXT.1.1"
-# DefaultApplVerID(1137) on the Logon: 8 is FIX 5.0 SP1, what f8test sends, and what the gateway expects.
+# DefaultApplVerID(1137) on the Logon: 8 is FIX 5.0 SP1, which the gateway expects.
 DEFAULT_APPL_VER_ID = "8"
 # How long a read waits before the session checks its heartbeat timers.
 READ_TIMEOUT_SECONDS = 0.5

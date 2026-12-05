@@ -6,8 +6,8 @@ scripts that start the venue and log members on to it: perf_run.py, callgrind_ru
 
 Each of those scripts exports the credentials from the database first, with db/export_credentials.py, and then writes
 the credential of each comp id its own clients log on with, so that a run authenticates whatever the database holds
-for those comp ids. The FIX test client f8test, for example, sends no password at all, so its comp id is given a
-credential for the empty password.
+for those comp ids. ha_test.py, for example, gives the member comp ids CLIENT and CLIENT-RECOVERY a password of its
+own, and perf_run.py gives its load clients' comp ids another.
 """
 
 from __future__ import annotations

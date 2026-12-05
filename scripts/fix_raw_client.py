@@ -4,9 +4,10 @@
 """
 fix_raw_client.py — a FIX client that will send whatever it is told to, including nonsense.
 
-Why this exists, when the project already drives fix8
------------------------------------------------------
-f8test is an engine. It is trying to be correct: it always writes a valid MsgSeqNum, it never
+Why this exists, beside the member client
+-----------------------------------------
+python/tools/fix_file_client/fix_session_client.py, the member client the HA tests drive, has a
+session layer, and it is trying to be correct: it always writes a valid MsgSeqNum, it never
 sends a number below its own expected without marking it, and it will not emit a malformed body.
 That is exactly what makes it useful for the conforming flows, and exactly why it cannot test what
 the venue does about a member that is WRONG.
@@ -29,8 +30,8 @@ one. A venue that numbers a message and then fails to deliver it leaves exactly 
 member running a real session layer would log off at it, so a test that ignored it would pass
 while a real member was disconnected.
 
-**It is not a replacement for f8test**, which stays for anything that needs volume, a real session
-layer, or a second implementation's view of the venue's bytes.
+**It is not a replacement for the member client**, which is used for anything that needs volume or
+a real session layer.
 
 Authentication is a plaintext password on tag 554 of the Logon, and an empty password means the
 field is simply absent -- the SCRAM exchange happens between the gateway and the authentication
@@ -252,7 +253,7 @@ class FixRawClient:
                          quantity: str = "100", price: str = "10.0", ord_type: str = "2",
                          time_in_force: str = "0", **send_args: object) -> bytes:
         """A minimal NewOrderSingle. Deliberately without the party and underlying groups the
-        fix8 sample client pads its orders with -- the venue does not require them, and a test
+        member client's orders carry -- the venue does not require them, and a test
         client that sends more than it must cannot show which fields matter."""
         body = [(11, cl_ord_id), (55, symbol), (54, side), (60, utc_timestamp()),
                 (38, quantity), (40, ord_type), (44, price), (59, time_in_force)]

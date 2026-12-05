@@ -35,8 +35,8 @@ skinparam database {
 ' =====================================================================
 ' FIX clients (external; representative)
 ' =====================================================================
-node "fix8-client-1\n(machine)"  as FIX1
-node "fix8-client-2\n(machine)"  as FIX2
+node "member-client-1\n(machine)"  as FIX1
+node "member-client-2\n(machine)"  as FIX2
 
 ' =====================================================================
 ' One gateway protocol's two instances, a and b
@@ -99,7 +99,7 @@ node "witness\n(machine, failure-independent\npower / switch / segment)" as W_M 
 ' Each direction shown as a separate arrow, labelled with what flows.
 ' =====================================================================
 
-' --- FIX wire: fix8 client <-> gateway (each client logs on to one instance at a time)
+' --- FIX wire: a member's FIX client <-> gateway (each client logs on to one instance at a time)
 FIX1 --> GW1 : "FIX orders, logon,\nheartbeats, resends"
 GW1  --> FIX1 : "FIX execution reports,\nlogon ack, heartbeats"
 

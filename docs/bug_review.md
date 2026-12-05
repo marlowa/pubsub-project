@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 41 open entries, and each is judged below. The figures:
+There are 40 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 41 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
 | Investigation | 14 |
-| Test or tool | 6 |
+| Test or tool | 5 |
 | Defect that breaks no principle | 1: BUG-0309 |
 
 **The decisions that would unblock the most.**
@@ -181,7 +181,6 @@ Eight entries.
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0296](bug_list.md#bug_0296): a test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads | **Investigation** | Once in one full `mvn verify` on 29 November 2026; five runs of the test on its own passed | Run it in a loop under load, with the subscriber's connections logged |
-| [BUG-0223](bug_list.md#bug_0223): the fix8 test client sometimes logs on and exits without sending its orders | **Test or tool** | Seen in scenario 22 and scenario 12; the harness notices the exit at once | `ha_test.py` now drives the project's own member client instead, and the full suite passes on it apart from BUG-0297; fix8 removed next |
 | [BUG-0307](bug_list.md#bug_0307): 92 comments in the Python switch pylint checks off line by line | **Test or tool** | `git grep -n 'pylint: *disable' -- '*.py'` lists them; removing the 29 in the tests showed 56 hidden messages | Remove each comment, fixing or listing what it hid, and make `scripts/check_pylint.py` fail on any such comment |
 | [BUG-0173](bug_list.md#bug_0173): no scenario withholds a record during a real catch-up | **Test or tool**, a missing scenario | No scenario does it | As the entry describes |
 | [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |
@@ -190,8 +189,8 @@ Eight entries.
 | [BUG-0068](bug_list.md#bug_0068): the specification states behaviour that almost nothing tests | **Investigation**, a record of coverage | `scripts/check_book_requirements.py` reports the figures on every build | Kept open as the record of coverage; worked with BUG-0229 |
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
 
-**Recommended order in this area.** BUG-0223 first, because a client that exits without sending its orders
-makes a scenario's verdict harder to trust. BUG-0267 is a large change with no effect on what is tested, best done
+**Recommended order in this area.** BUG-0307 first, because each comment it removes may hide a message pylint
+would otherwise give. BUG-0267 is a large change with no effect on what is tested, best done
 when the suite is not otherwise being changed. BUG-0301 changes only developer tools, and can be done a function at
 a time.
 

@@ -78,7 +78,7 @@ TEST(FixMessageValidatorTest, ConformingNewOrderSinglePasses) {
 
 // ----- Repeating groups ---------------------------------------------------------
 
-// Appends the nested repeating-group payload the f8test client sends on a
+// Appends the nested repeating-group payload the member client sends on a
 // NewOrderSingle: NoUnderlyings(711)=3 with UnderlyingSymbol(311) as the instance
 // delimiter, a nested NoUnderlyingSecurityAltID(457) group in the second instance,
 // and a nested NoUnderlyingStips(887) group in the third. Every recurring tag here
