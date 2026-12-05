@@ -1299,8 +1299,31 @@ class FixLoad:
 
 def run_fix_load(load: FixLoad, prefix: Path, instance: str, clients: int) -> None:
     """Send the FIX load @p load to instance @p instance of the FIX gateway under @p prefix, from @p clients sessions,
-    each a comp id of its own."""
+    each a comp id of its own, then report whether the gateway stopped reading its members at its limit on unanswered
+    commands while it did."""
+    events_from = load.listener.mark()
     run_python_fix_session(load, fix_load_comp_ids(clients), gateway_listen_port(prefix, "fix", instance))
+    report_gateway_reading(load.listener, gateway_component("fix", instance), events_from)
+
+
+def report_gateway_reading(listener, gateway: str, events_from: int) -> None:
+    """Report, from the test events @p gateway has sent since position @p events_from in @p listener's events, whether it
+    stopped reading its members because as many commands were unanswered as its limit allows, how many times, and the
+    most it had unanswered at once.
+
+    This is the gateway's own statement that the load was more than the venue could answer: once it stops reading, the
+    orders wait in the members' sockets, and the load clients' sends wait for the socket to make room. A load that slows
+    the venue without reaching the limit leaves no such event, and the report says that the limit was not reached. The
+    gateway applies the limit only with high availability on; without it the gateway never stops reading."""
+    venue_events.keep_reading(listener, 0.5)
+    changes = [event.message for event in listener.events[events_from:]
+               if event.component == gateway and isinstance(event.message, listener.messages.CommandReadingChanged)]
+    stops = [change for change in changes if change.stopped]
+    if not stops:
+        log(f"  {gateway} never stopped reading its members: its limit on unanswered commands was not reached")
+        return
+    log(f"  {gateway} stopped reading its members {len(stops)} time(s) at its limit on unanswered commands; the most "
+        f"unanswered at once was {max(change.most_unanswered for change in changes):,}")
 
 
 def run_python_fix_session(load: FixLoad, comp_ids: list[str], port: int) -> None:
