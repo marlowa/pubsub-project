@@ -159,3 +159,32 @@ One client process sends roughly 18,000 to 60,000 orders a second, depending on 
 | `3` | Connection failure. |
 | `4` | File processing or Logon failure. |
 | `5` | FIX session or protocol failure. |
+
+## A member session for the test harness
+
+`fix_session_client.py` is a second program in this directory. It keeps one FIX session open as a member would, for `scripts/ha_test.py` to drive while a scenario runs. It reads commands from its standard input, one to a line:
+
+| Command | What it does |
+|---|---|
+| `orders N` | Sends N New Order Single messages. Their ClOrdIDs are `ord1`, `ord2`, and so on, numbered on from the last order sent, or from `--first-order-number`. |
+| `logout` | Sends a Logout, waits up to 10 seconds for the gateway's, and exits. |
+
+When its standard input ends, the session stays open until the gateway logs it out or the process is killed. Killing it is how a scenario drops a member without a Logout.
+
+It writes every message it receives, as it arrives, to the file named by `--received`. Each message is one line of JSON, an object mapping each tag to its value; where a tag repeats inside a repeating group, the first value is the one written.
+
+It keeps to the session rules a member keeps to:
+
+- It answers heartbeats and test requests. It sends a heartbeat after a heartbeat interval in which it sent nothing, and a test request after one in which it received nothing.
+- By default its Logon carries ResetSeqNumFlag=Y and both directions are numbered from 1. With `--keep-sequence-numbers` it does not ask for a reset, and starts from the numbers in the file named by `--sequence-store`. That file holds its next outbound number and the number it next expects from the gateway, and is rewritten every time either changes, so a session killed at any moment leaves the numbers it had reached.
+- When a message arrives numbered above the number it expects, the Logon included, it sends one ResendRequest from the number it expects. It takes the messages sent again (PossDupFlag=Y) and the gap fills until the gap is closed. `--next-expected-inbound N` starts it expecting N, whatever the file says, so that a test can make such a gap on purpose.
+- A message numbered below the number it expects and not marked PossDupFlag=Y ends the session as a failure.
+- It answers the gateway's ResendRequest with a gap fill to its next number: a member's orders are not sent twice.
+
+| Exit code | Meaning |
+|---:|---|
+| `0` | The session ended with a Logout, sent by either side. |
+| `2` | The session could not be established: no connection, or no Logon from the gateway. |
+| `3` | The session failed after logon, or the gateway's answer to a Logout did not come within 10 seconds. |
+
+`--help` lists every option.

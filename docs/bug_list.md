@@ -452,34 +452,37 @@ Twice in about 250 scenario runs, each in a different scenario, so a full run of
 without any fault in the venue. The cause is still not known; the next step is to capture the client's own exit status
 and standard error when it happens, which the harness does not keep.
 
-**Replacing fix8 with a FIX client of the project's own, and how much work it is.** Considered on 11 November
-2026 and deferred by Andrew. Such a client would give the harness control of the client's behaviour, its exit status
-and its error output, and remove this failure along with fix8. The size of the work:
+**Replacing fix8 with a FIX client of the project's own.** This is under way, and it removes this failure along with
+fix8. `ha_test.py` drives `f8test`, a program from the third-party fix8 engine, by typing commands into its interactive
+console and reading its printed output, and writes fix8 configuration variants for it. `perf_run.py` and
+`callgrind_run.py` no longer use fix8: they send their FIX load with the FIX file client in
+`python/tools/fix_file_client`.
 
-- **What it replaces.** `f8test`, a program from the third-party fix8 engine, which the harness drives by typing
-  commands into its interactive console and reading its printed output (`send_orders`, `client_reports`,
-  `await_new_orders` in `scripts/ha_test.py`). `ha_test.py` refers to the fix8 client 133 times through its process
-  handles. `perf_run.py` and `callgrind_run.py` do not use fix8: they send their FIX load with the FIX file client in
-  `python/tools/fix_file_client`, which keeps no stored numbering and does not answer resend requests, and so cannot
-  yet replace fix8 in `ha_test.py`. The harness also writes fix8 configuration
-  variants (`write_fix8_variant`, `write_no_reset_fix8_config`, `write_recovery_fix8_config`), provisions fix8's
-  credentials, and clears fix8's stored session state between scenarios.
-- **What the client must do, because the scenarios depend on it.** Log on with credentials; send and answer
-  heartbeats and test requests; keep its message numbers on disk so that they survive a restart, in configurations
-  that keep or reset them; answer a resend request and ask for one, with gap fills; send orders and cancels in counted
-  bursts; and report every execution report and refusal in a form the harness reads directly, with an exit status
-  that says whether it failed. Each of these has to be right, or the scenarios test the client instead of the venue.
-- **What exists to build on.** The `fix_codec` library reads, writes and validates FIX messages.
-  `BinaryLoadClientMain.cpp` (858 lines) has the generation, pacing and counting of orders and the time each took to
-  be answered, which a FIX client needs too and could share. `scripts/fix_load_client.py` (538 lines) is a FIX client
-  for load, with no resend handling and no stored numbering.
-- **The steps.** An inventory of every fix8 behaviour `ha_test.py` uses; a design, agreed before code; the client,
-  with a FIX session layer the binary client does not need, so estimated at two to three times the binary client's
-  size, with unit tests; then the harness's client helpers rewritten, and the scenarios moved over in groups, each
-  group followed by a full run of the suite (about an hour), keeping fix8 until the last group has moved.
-- **The cost besides the work.** fix8 is an independent implementation of FIX, so today it checks the gateway against
-  another reading of the standard. A client of the project's own shares the project's reading. A small set of
-  scenarios should stay on fix8, or another independent engine, as a check of conformance.
+- **What the scenarios ask of fix8.** To log on, as `CLIENT` or as a second comp id, `CLIENT-RECOVERY`, for a fresh
+  session; to send orders in bursts of 1,000 or one at a time, with ClOrdIDs `ord1`, `ord2`, and so on; to answer
+  heartbeats and test requests; to ask the venue to reset the session's numbering at logon, or, in some
+  configurations, to keep it, with both its own number and the number it expects from the venue kept in a file across
+  a restart; to start believing it has received fewer messages than it has (fix8's `-R` option), which is how the
+  resend scenarios make a gap; to ask for the missing messages when it sees a gap, the Logon included, and take the
+  messages sent again and the gap fills; to connect to gateway instance a or b; and to be killed without a Logout.
+  The harness reads from fix8's printed output each execution report, the MsgSeqNum of the Logon, the highest MsgSeqNum
+  received, and every message in order with PossDupFlag and OrigSendingTime. The scenarios that overload the gateway
+  use other clients and do not change.
+- **The new client.** `python/tools/fix_file_client/fix_session_client.py` does all of these. The harness starts one
+  process for each member session, writes `orders N` or `logout` lines to its standard input, and reads the file it
+  writes, one line of JSON for each message received. Its exit status says whether the session ended with a Logout or
+  failed. `python/tests/test_fix_session_client.py` tests its numbering rules, its file of numbers, and whole sessions
+  against a stand-in gateway that makes gaps, resends and gap fills on purpose; each test was checked by breaking the
+  code it tests. Against the venue, a session that came back from its file believing it was 20 messages behind asked
+  for them from the number it expected, was sent the 20 execution reports again, marked PossDupFlag=Y with
+  OrigSendingTime, then the gap fill over the session-level messages after them, and carried on.
+- **One difference the harness must allow for.** The client asks for a gap from the number it expected. fix8 asks
+  from one or two numbers later, having accepted the Logon, and sometimes the message after it, before acting on the
+  gap; scenario 22 checks for fix8's numbers, and is changed when it moves.
+- **What remains.** The harness's client helpers rewritten for the new client; the scenarios moved over in groups,
+  each group followed by a full run of the suite (about an hour), keeping fix8 until the last group has moved; then
+  fix8 removed. fix8 is an independent implementation of FIX, so today it checks the gateway against another reading
+  of the standard, which a client of the project's own does not.
 
 **A likely cause, not shown (3 December 2026).** Both times the client's output ends at "Cannot get ioctl:", which is
 what fix8's console code prints when it cannot read the terminal settings of its standard input. `ha_test.py` starts the
