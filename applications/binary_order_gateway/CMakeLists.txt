@@ -67,10 +67,10 @@ install(TARGETS binary_client
 )
 
 # ── Load generator ────────────────────────────────────────────────────────────
-# The counterpart of fix8's f8test, which perf_run.py drives against the FIX
-# gateway. Same stdin interface ("T" fires a burst) so the harness can drive
-# either, but it reports its own sent/received counts and per-order round-trip
-# latency rather than leaving the harness to infer completion from log lines.
+# The counterpart of the Python FIX client in python/tools/fix_file_client,
+# which perf_run.py drives against the FIX gateway. It reports its own
+# sent and received counts and each order's round trip, and perf_run.py
+# takes its exit as the end of the load.
 add_executable(binary_load_client
         tools/BinaryLoadClientMain.cpp
 )
