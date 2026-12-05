@@ -79,7 +79,7 @@ FORMS_TAKING_PATH_ONLY = ("exists", "missing")
 class Claim:
     """One marked claim: where it was written, and what it asserts."""
 
-    def __init__(self, doc: Path, line: int, form: str, target: str, text: str | None, count: int | None):
+    def __init__(self, doc: Path, line: int, form: str, target: str, *, text: str | None, count: int | None):
         self.doc = doc
         self.line = line
         self.form = form
@@ -115,7 +115,7 @@ def parse_marker(doc: Path, line_number: int, body: str) -> tuple[Claim | None, 
     if form in FORMS_TAKING_PATH_ONLY:
         if len(parts) != 2:
             return None, f"'{form}' takes a path and nothing else"
-        return Claim(doc, line_number, form, parts[1], None, None), None
+        return Claim(doc, line_number, form, parts[1], text=None, count=None), None
 
     if form not in FORMS_TAKING_TEXT:
         known = ", ".join(sorted(FORMS_TAKING_TEXT + FORMS_TAKING_PATH_ONLY))
@@ -130,13 +130,13 @@ def parse_marker(doc: Path, line_number: int, body: str) -> tuple[Claim | None, 
             return None, f"'{parts[3]}' is not a number of occurrences"
         if wanted < 0:
             return None, "a count cannot be negative"
-        return Claim(doc, line_number, form, parts[1], parts[2], wanted), None
+        return Claim(doc, line_number, form, parts[1], text=parts[2], count=wanted), None
 
     if len(parts) != 3:
         return None, f"'{form}' takes a path and some text"
     if not parts[2]:
         return None, f"'{form}' was given no text to look for, which every file satisfies"
-    return Claim(doc, line_number, form, parts[1], parts[2], None), None
+    return Claim(doc, line_number, form, parts[1], text=parts[2], count=None), None
 
 
 def fenced_spans(text: str) -> list[tuple[int, int]]:

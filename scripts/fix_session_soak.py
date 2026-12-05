@@ -116,7 +116,7 @@ class Soak:
 
     def member(self, comp_id: str = MEMBER):
         """A new, unconnected client for the given comp id, with an empty password."""
-        return self.client_class("127.0.0.1", self.port, comp_id, "GATEWAY", "")
+        return self.client_class("127.0.0.1", self.port, comp_id, "GATEWAY", password="")
 
     def next_order(self) -> str:
         """A ClOrdID not used before in this run."""

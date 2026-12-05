@@ -81,7 +81,7 @@ def tls_context(install_dir: Path, certificate: Path | None = None, key: Path | 
     return context
 
 
-def ask(listener: tuple[str, str, int], context: ssl.SSLContext, request, answer_type, pdu_framing, timeout: float):
+def ask(listener: tuple[str, str, int], context: ssl.SSLContext, request, answer_type, pdu_framing, *, timeout: float):
     """Sends request to one sequencer and returns its answer, decoded as answer_type, or a string saying why there is
     none."""
     name, host, port = listener
@@ -161,7 +161,7 @@ def ask_each_sequencer(args: argparse.Namespace, make_request, answer_type_name:
     outcomes_written = written(leader_follower)
     status = 2
     for listener in listeners:
-        answer = ask(listener, context, request, answer_type, pdu_framing, args.timeout)
+        answer = ask(listener, context, request, answer_type, pdu_framing, timeout=args.timeout)
         if isinstance(answer, str):
             print(answer)
             continue
@@ -271,7 +271,7 @@ def ask_for_phase(install_dir: Path, trading_day: int, phase_name: str, operator
     listeners = listeners if listeners is not None else deployed_listeners(install_dir)
     result = PhaseAnswer(answered_by=None, answer=None, lines=[])
     for listener in listeners:
-        answer = ask(listener, context, request, leader_follower.TradingPhaseAnswer, pdu_framing, timeout)
+        answer = ask(listener, context, request, leader_follower.TradingPhaseAnswer, pdu_framing, timeout=timeout)
         if isinstance(answer, str):
             result.lines.append(answer)
             continue
@@ -349,7 +349,7 @@ def trading_state(install_dir: Path, operator: str, *, timeout: float = 30.0, sa
     while True:
         result = PhaseAnswer(answered_by=None, answer=None, lines=[])
         for listener in listeners:
-            answer = ask(listener, context, query, leader_follower.TradingPhaseAnswer, pdu_framing, 5.0)
+            answer = ask(listener, context, query, leader_follower.TradingPhaseAnswer, pdu_framing, timeout=5.0)
             if isinstance(answer, str):
                 result.lines.append(answer)
                 continue
@@ -401,7 +401,7 @@ def replace_schedule(install_dir: Path, trading_day: int, schedule: Schedule, op
     while True:
         result = ScheduleAnswer(answered_by=None, answer=None, lines=[])
         for listener in listeners:
-            answer = ask(listener, context, request, leader_follower.TradingScheduleAnswer, pdu_framing, 5.0)
+            answer = ask(listener, context, request, leader_follower.TradingScheduleAnswer, pdu_framing, timeout=5.0)
             if isinstance(answer, str):
                 result.lines.append(answer)
                 continue

@@ -936,7 +936,7 @@ def expectation_seen(expect: Expect, since: int) -> bool:
     return all(_condition_met(condition, since) for condition in expect.conditions)
 
 
-def component_event(component: str, module: str, message: str, since: int, timeout: float, settle: bool = False, **fields):
+def component_event(component: str, module: str, message: str, since: int, timeout: float, *, settle: bool = False, **fields):
     """The first event named message, from the generated module named module, sent by component at or after since with
     the field values given, waiting up to timeout seconds for it; or None. With settle, the component is first asked for a
     checkpoint, so that None means it sent none."""
@@ -949,12 +949,12 @@ def component_event(component: str, module: str, message: str, since: int, timeo
 
 def engine_event(engine: str, message: str, since: int, timeout: float, settle: bool = False):
     """component_event for the matching engine's events (matching_engine_test_events.dsl)."""
-    return component_event(engine, "matching_engine_test_events", message, since, timeout, settle)
+    return component_event(engine, "matching_engine_test_events", message, since, timeout, settle=settle)
 
 
 def gateway_event(gateway: str, message: str, since: int, timeout: float, settle: bool = False, **fields):
     """component_event for a FIX gateway's events (fix_order_gateway_test_events.dsl)."""
-    return component_event(gateway, "fix_order_gateway_test_events", message, since, timeout, settle, **fields)
+    return component_event(gateway, "fix_order_gateway_test_events", message, since, timeout, settle=settle, **fields)
 
 
 def count_seen(expect: Expect, since: int) -> int:
@@ -998,7 +998,7 @@ def order_outcomes(engine: str, since: int, cl_ord_id: str, outcome: str | None 
     return sum(1 for event in _TEST_EVENTS.events[since:] if matches(event))
 
 
-def await_order_outcome(engine: str, cl_ord_id: str, outcome: str, timeout: float, since: int, during_catch_up: bool | None = False) -> bool:
+def await_order_outcome(engine: str, cl_ord_id: str, outcome: str, timeout: float, since: int, *, during_catch_up: bool | None = False) -> bool:
     """Wait up to timeout seconds for the matching engine to report outcome for cl_ord_id, at or after since; live only by
     default, as order_outcomes."""
     deadline = time.monotonic() + timeout
@@ -7284,7 +7284,7 @@ def scenario_firm_shares_path(prefix: Path) -> Path:
 
 def logged_on_raw_member(prefix: Path, comp_id: str, password: str, what: str):
     """A member logged on afresh through FIX gateway instance a, as @p comp_id."""
-    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), comp_id, "GATEWAY", password)
+    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), comp_id, "GATEWAY", password=password)
     member.connect()
     member.logon(reset_seq_num=True)
     if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -7315,7 +7315,7 @@ def accepted_and_refused(answers: dict[str, dict[int, str]], cl_ord_ids: list[st
     return ([c for c in cl_ord_ids if answers[c].get(39) == "0"], [c for c in cl_ord_ids if answers[c].get(39) == "8"])
 
 
-def change_the_leading_sequencer(old: str, new: str, proc_by_name: dict, app_procs: list, launch_table: list, bin_dir: Path, log_dir: Path,
+def change_the_leading_sequencer(old: str, new: str, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path, log_dir: Path,
                                  prefix: Path, failover_timeout: float, what: str) -> None:
     """Kills the leading sequencer @p old, confirms it died, waits until @p new leads, and starts @p old again, as the
     follower: the follower takes the lead only once the old leader's lease has run out, so starting the old leader at
@@ -7336,7 +7336,7 @@ def change_the_leading_sequencer(old: str, new: str, proc_by_name: dict, app_pro
     rejoined_from = _TEST_EVENTS.mark()
     do_restart_step(RestartStep(proc_name=old, ready_log_name=f"{old}.log", ready=expect_started(old), ready_timeout=30.0,
                                 resets_me_counter=False, settle_secs=0.0),
-                    proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                    proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
     if not await_expectation(expect_message(old, "its WAL agrees with the leader's", "WalsAgree", fields=lambda m: {"side": m.WalSide.Follower}),
                              30.0, rejoined_from)[0]:
         die(f"{what}: {old}, started again, never reported that its WAL agrees with the new leader's")
@@ -8088,7 +8088,7 @@ _TEST_EVENT_COMPONENTS = ("sequencer", "matching_engine", "arbiter", "fix_order_
 
 
 def config_with_test_events(config: Path, listener: TestEventListener, name: str, report_orders_of: tuple = (),
-                            comp_ids_without_session: tuple = (), delay_session_announcements_ms: int = 0,
+                            comp_ids_without_session: tuple = (), *, delay_session_announcements_ms: int = 0,
                             die_applying: tuple[str, bool] | None = None, lose_and_regain_lease_after: str | None = None,
                             hold_sequencer_connections: bool = False, read_reports_slowly_us: int = 0, pace_reports: bool = True,
                             delay_statement_writes_ms: int = 0, stop_applying_after: str | None = None,
@@ -8163,7 +8163,7 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
 
 
 def launch_app(name: str, bin_name: str, config: Path,
-               bin_dir: Path, log_dir: Path, run_dir: Path | None = None,
+               bin_dir: Path, log_dir: Path, *, run_dir: Path | None = None,
                extra_environment: dict[str, str] | None = None) -> subprocess.Popen:
     """Start one component, optionally under scripts/launch.py.
 
@@ -8185,20 +8185,20 @@ def launch_app(name: str, bin_name: str, config: Path,
         # inject_order's comp id reaches the sequencer with no gateway holding a session for it, so its reports are
         # expected to reach no session.
         config = config_with_test_events(config, _TEST_EVENTS, name, _REPORT_ORDERS_NOW if bin_name == "matching_engine" else (),
-                                         _COMP_IDS_WITHOUT_SESSION if bin_name == "sequencer" else (),
-                                         _ANNOUNCEMENT_DELAY_MS_NOW if bin_name in ("fix_order_gateway", "binary_order_gateway") else 0,
-                                         _DIE_APPLYING_NOW.get(name) if bin_name == "matching_engine" else None,
-                                         _LEASE_LOST_AND_REGAINED_NOW.get(name) if bin_name == "matching_engine" else None,
-                                         bin_name == "matching_engine" and name in _HOLD_SEQUENCER_CONNECTIONS_NOW,
-                                         _READ_REPORTS_SLOWLY_US_NOW if bin_name == "sequencer" else 0,
-                                         _PACE_REPORTS_NOW if bin_name == "matching_engine" else True,
-                                         _STATEMENT_WRITE_DELAY_MS_NOW if bin_name == "arbiter" else 0,
-                                         _STOP_APPLYING_NOW.get(name) if bin_name == "matching_engine" else None,
-                                         _STOP_SENDING_NOW.get(name) if bin_name == "matching_engine" else None,
-                                         _MEMBERS_MOST_CONNECTED_NOW if bin_name in ("fix_order_gateway", "binary_order_gateway") else 0,
-                                         _LEASE_TICK_NOT_CHECKED_NOW if bin_name == "sequencer" else False,
-                                         _SEND_EVERY_REPORT_NOW if bin_name == "sequencer" else False,
-                                         _FIX_UNANSWERED_LIMIT_NOW if bin_name == "fix_order_gateway" else 0)
+                                         _COMP_IDS_WITHOUT_SESSION if bin_name == "sequencer" else (), delay_session_announcements_ms=(
+                                             _ANNOUNCEMENT_DELAY_MS_NOW if bin_name in ("fix_order_gateway", "binary_order_gateway") else 0),
+                                         die_applying=_DIE_APPLYING_NOW.get(name) if bin_name == "matching_engine" else None,
+                                         lose_and_regain_lease_after=_LEASE_LOST_AND_REGAINED_NOW.get(name) if bin_name == "matching_engine" else None,
+                                         hold_sequencer_connections=bin_name == "matching_engine" and name in _HOLD_SEQUENCER_CONNECTIONS_NOW,
+                                         read_reports_slowly_us=_READ_REPORTS_SLOWLY_US_NOW if bin_name == "sequencer" else 0,
+                                         pace_reports=_PACE_REPORTS_NOW if bin_name == "matching_engine" else True,
+                                         delay_statement_writes_ms=_STATEMENT_WRITE_DELAY_MS_NOW if bin_name == "arbiter" else 0,
+                                         stop_applying_after=_STOP_APPLYING_NOW.get(name) if bin_name == "matching_engine" else None,
+                                         stop_sending_reports_after=_STOP_SENDING_NOW.get(name) if bin_name == "matching_engine" else None,
+                                         members_most_connected=_MEMBERS_MOST_CONNECTED_NOW if bin_name in ("fix_order_gateway", "binary_order_gateway") else 0,
+                                         lease_tick_not_checked_between_messages=_LEASE_TICK_NOT_CHECKED_NOW if bin_name == "sequencer" else False,
+                                         send_every_report=_SEND_EVERY_REPORT_NOW if bin_name == "sequencer" else False,
+                                         unanswered_limit=_FIX_UNANSWERED_LIMIT_NOW if bin_name == "fix_order_gateway" else 0)
     # Run each process from its config directory (etc/<component>), matching
     # devenv's per-component workdir.  Config-relative paths — notably the
     # gateway's fix_gateway.crt — resolve against this dir.  Log and config are
@@ -8286,7 +8286,7 @@ def count_lines_with_all(log_path: Path, *markers: str, from_byte: int = 0) -> i
 
 
 def compare_logs_after(label: str, leader_dir: Path, leader_from: tuple[int, int], follower_dir: Path, follower_from: tuple[int, int],
-                       after_seq_no: int) -> int:
+                       *, after_seq_no: int) -> int:
     """Fail unless the two logs hold the same records, with the same contents, numbered above after_seq_no, without a gap."""
     leader = wal_records_after(leader_dir, after_seq_no, leader_from)
     follower = wal_records_after(follower_dir, after_seq_no, follower_from)
@@ -8645,7 +8645,7 @@ def await_identifier_refusal(since: int, cl_ord_id: str, timeout: float) -> bool
 def logged_on_fix_member(prefix: Path, comp_id: str, what: str):
     """A FixRawClient logged on to FIX gateway instance a as comp_id. Dies, naming what, if it cannot log on: a test that
     cannot log on looks the same as a venue that refuses everything."""
-    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), comp_id, "GATEWAY", FIX8_PASSWORD)
+    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), comp_id, "GATEWAY", password=FIX8_PASSWORD)
     member.connect()
     member.logon(reset_seq_num=True)
     if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -9272,7 +9272,7 @@ def do_restart_step(
     app_procs: list[tuple[str, subprocess.Popen]],
     launch_table: list,
     bin_dir: Path,
-    log_dir: Path,
+    *, log_dir: Path,
     var_dir: Path,
 ) -> float:
     """
@@ -9395,7 +9395,7 @@ def place_orders_then_log_out(prefix: Path, count: int, tag: str, timeout: float
     """A member logs on afresh through FIX gateway instance a, places @p count orders, waits for every acceptance, and
     logs out cleanly, which cancels them at once (docs/bug_list.md, BUG-0289). Returns the number the member sends next,
     so that it can log on again continuing its numbering."""
-    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
     member.connect()
     member.logon(reset_seq_num=True)
     if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -9879,7 +9879,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 log(f"  {name} has libblock_sends_to_ports.so preloaded, blocking ports "
                     f"{extra_environment['PUBSUB_TEST_BLOCK_PORTS']} once {block_flag.name} exists")
             proc = launch_app(name, bin_name, config, bin_dir, log_dir,
-                              run_dir if name in scenario.supervised else None, extra_environment)
+                              run_dir=run_dir if name in scenario.supervised else None, extra_environment=extra_environment)
             app_procs.append((name, proc))
             proc_by_name[name] = proc
             launched_configs[name] = config
@@ -10195,7 +10195,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 phase4_results.append(("kill", outcome, label, elapsed))
             elif isinstance(step, RestartStep):
                 elapsed = do_restart_step(
-                    step, proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix),
+                    step, proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix),
                 )
                 restart_results.append((step.proc_name, elapsed))
                 phase4_results.append(("restart", step.proc_name, elapsed))
@@ -10943,7 +10943,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 do_restart_step(RestartStep(proc_name="fix_order_gateway_a", ready_log_name="fix_order_gateway_a.log",
                                             ready=expect_started("fix_order_gateway_a"), ready_timeout=30.0, resets_me_counter=False,
                                             settle_secs=_RAW_CLIENT_SETTLE),
-                                proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                                proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
                 stop_f8test(f8proc)
                 f8proc = send_burst(0, gw_log)
                 time.sleep(3.0)
@@ -11078,7 +11078,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             def open_member() -> "FixRawClient":
                 """A logged-on member starting its numbering afresh, so the venue's expectation
                 is known exactly rather than inherited from whatever ran before."""
-                member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+                member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
                 member.connect()
                 member.logon(reset_seq_num=True)
                 if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -11249,7 +11249,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             engines_gone_at = time.monotonic()
             log("  the venue now has no matching engine at all")
 
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -11323,7 +11323,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     resets_me_counter=False,
                     settle_secs=_ME_SETTLE,
                 ),
-                proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix),
+                proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix),
             )
 
             # Everything the member is handed for each order, not merely the first thing. A terminal status ends an
@@ -11377,7 +11377,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_halt_voids_held_orders:
 
             gateway_port = gateway_listen_port(prefix, "a")
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -11456,7 +11456,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     resets_me_counter=False,
                     settle_secs=_ME_SETTLE,
                 ),
-                proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix),
+                proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix),
             )
 
             receive_halt_reports(_HELD_ANSWER_TIMEOUT,
@@ -11538,7 +11538,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_operator_lift:
 
             gateway_port = gateway_listen_port(prefix, "a")
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -11609,7 +11609,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     resets_me_counter=False,
                     settle_secs=_ME_SETTLE,
                 ),
-                proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix),
+                proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix),
             )
             engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
             restarted_from = _TEST_EVENTS.since_introduction("matching_engine_primary")
@@ -11671,7 +11671,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # ── The start of the trading day: refused until started, entered on request, once, in order ──
         if scenario.assert_trading_day_start:
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -12311,7 +12311,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             log("  the member logs on again, continuing its numbering")
             returned_from = _TEST_EVENTS.mark()
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.next_send_seq_num = next_send
             member.connect()
             started = time.monotonic()
@@ -12409,7 +12409,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             log("  the member logs on again, continuing its numbering, and is sent the cancel reports produced while it was away")
             returned_from = _TEST_EVENTS.mark()
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.next_send_seq_num = next_send
             member.connect()
             member.logon(reset_seq_num=False)
@@ -12602,7 +12602,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                          f"{follower} taking the lead")
                 do_restart_step(RestartStep(proc_name=leader, ready_log_name=f"{leader}.log", ready=expect_started(leader), ready_timeout=30.0,
                                             resets_me_counter=False, settle_secs=0.0),
-                                proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                                proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
                 processes = dict(app_procs)
                 log(f"  {follower} leads, and {leader} is started again, to rejoin as the follower")
                 wait_for(lambda: last_technical_event(follower)[0] == leader_follower.TradingPhase.EndOfDayEnd, 90.0,
@@ -12788,7 +12788,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             for name, context, what in strangers:
                 request = leader_follower.OperatorHaltRequest(halt=True, operator_name=name)
                 for listener in listeners:
-                    answer = operator_requests.ask(listener, context, request, leader_follower.OperatorHaltAnswer, pdu_framing, 5.0)
+                    answer = operator_requests.ask(listener, context, request, leader_follower.OperatorHaltAnswer, pdu_framing, timeout=5.0)
                     if not isinstance(answer, str):
                         die(f"listener for operators: {listener[0]} answered a client presenting {what}: {answer}")
                     log(f"  {listener[0]}, client presenting {what}: {answer}")
@@ -12829,7 +12829,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_operator_halt:
 
             gateway_port = gateway_listen_port(prefix, "a")
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -12840,7 +12840,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # A second member that sends nothing: a member not trading learns of a halt and of its lift only from the
             # TradingSessionStatus (35=h) the gateway sends unasked, never from the answer to an order (R-0023, BUG-0065).
             def logged_on_idle_member():
-                client = FixRawClient("127.0.0.1", gateway_port, FIX8_RECOVERY_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+                client = FixRawClient("127.0.0.1", gateway_port, FIX8_RECOVERY_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
                 client.connect()
                 client.logon(reset_seq_num=True)
                 if client.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -12987,7 +12987,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
             gateway_events = _TEST_EVENTS.modules["fix_order_gateway_test_events"]
             what = "record nearly full"
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13080,8 +13080,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # The refusal depends only on how full the record is, so the sequencer that leads after a change of leader, which
             # rebuilt the record from its WAL, refuses it too.
-            change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir, log_dir, prefix,
-                                         args.failover_timeout, what)
+            change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir=bin_dir,
+                                         log_dir=log_dir, prefix=prefix, failover_timeout=args.failover_timeout, what=what)
             status, said = run_operator_halt(prefix, "lift")
             if status != 1 or "sequencer_secondary: CommandRecordNearlyFull" not in said:
                 die(f"{what}: after the change of leader the lift was answered with exit {status} and '{said}'; sequencer_secondary, now leading, "
@@ -13162,8 +13162,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die(f"{what}: after the raise to {raised}, {len(after_accepted)} of {len(after_ids)} new orders were accepted; all were wanted")
             log(f"  after the raise, {len(after_ids)} more orders were accepted -- OK")
 
-            change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir, log_dir, prefix,
-                                         args.failover_timeout, what)
+            change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir=bin_dir,
+                                         log_dir=log_dir, prefix=prefix, failover_timeout=args.failover_timeout, what=what)
             last_ids = [f"{tag}-last-{index}" for index in range(15)]
             last_accepted, last_refused = accepted_and_refused(place_new_orders(first, last_ids, args.failover_timeout + args.recovery_timeout, what),
                                                                last_ids)
@@ -13219,7 +13219,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             restarted_from = _TEST_EVENTS.mark()
             do_restart_step(RestartStep(proc_name="sequencer_secondary", ready_log_name="sequencer_secondary.log", ready=expect_started("sequencer_secondary"),
                                         ready_timeout=30.0, resets_me_counter=False, settle_secs=0.0),
-                            proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                            proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
             if not await_expectation(expect_message("sequencer_secondary", "its WAL agrees with the leader's", "WalsAgree",
                                                     fields=lambda m: {"side": m.WalSide.Follower}), 30.0, restarted_from)[0]:
                 die(f"{what}: the restarted follower never reported that its WAL agrees with the leader's")
@@ -13228,8 +13228,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if not await_expectation(expect_message("sequencer_primary", "saying the follower may lead again", "PeerMayLeadChanged",
                                                     fields=lambda m: {"peer_may_lead": True}), 30.0, restarted_from)[0]:
                 die(f"{what}: the leader never said the restarted follower may lead again")
-            change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir, log_dir, prefix,
-                                         args.failover_timeout, what)
+            change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir=bin_dir,
+                                         log_dir=log_dir, prefix=prefix, failover_timeout=args.failover_timeout, what=what)
             log("  both sequencers were restarted, reading the edited file, and sequencer_secondary leads")
             after_ids = [f"{tag}-after-{index}" for index in range(30)]
             after_accepted, after_refused = accepted_and_refused(place_new_orders(member, after_ids, args.failover_timeout + args.recovery_timeout, what),
@@ -13300,7 +13300,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13472,7 +13472,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13521,7 +13521,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13648,7 +13648,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                         restart_mark = _TEST_EVENTS.mark()
                         do_restart_step(RestartStep(proc_name=engine, ready_log_name=f"{engine}.log", ready=expect_started(engine),
                                                     ready_timeout=30.0, resets_me_counter=False, settle_secs=0.0),
-                                        proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                                        proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
                         log(f"  {engine} started again")
                         withdrawn = _TEST_EVENTS.wait_for(message_of(sequencer_events.EngineMayLeadAgain), timeout=30.0, since=restart_mark)
                         if withdrawn is None:
@@ -13695,7 +13695,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 stop_f8test(f8proc)
                 f8proc = None
             time.sleep(_RAW_CLIENT_SETTLE)
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13755,7 +13755,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -13848,7 +13848,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             me_proc.kill()
             me_proc.wait()
 
-            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_port, FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -14015,7 +14015,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # has already failed is not safer.
             log("  restarting the matching engine -- nothing else is done")
             do_restart_step(_me_restart_step(), proc_by_name, app_procs, launch_table,
-                            bin_dir, log_dir, venue_state_dir(prefix))
+                            bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
             resumed_by = time.monotonic() + _REFUSAL_DEADLINE
             attempt = 0
             while True:
@@ -14116,7 +14116,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # The same records again, while the restarted engine catches up. The refusals were not
             # published, so the engine is sent them again from the write-ahead log.
             log("  restarting the matching engine, which must replay and refuse the same records")
-            do_restart_step(_me_restart_step(), proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+            do_restart_step(_me_restart_step(), proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
             # Only the restarted engine's events count: those since its newest introduction.
             caught_up = expect_catch_up(me_log.stem, "Completed")
             found, _ = await_expectation(caught_up, _ME_READY_TIMEOUT * 2, since_present_processes(caught_up))
@@ -14429,7 +14429,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             admitted: list = []
 
             def fix_logon(comp_id: str):
-                client = FixRawClient("127.0.0.1", fix_port, comp_id, "GATEWAY", FIX8_PASSWORD)
+                client = FixRawClient("127.0.0.1", fix_port, comp_id, "GATEWAY", password=FIX8_PASSWORD)
                 client.connect()
                 client.logon(reset_seq_num=True)
                 return client
@@ -14517,7 +14517,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("leader acts on nothing after its lease: sequencer_primary is not leading")
             primary_config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
             primary_wal = primary_config.parent / installed_toml_section_value(primary_config, "wal", "directory")
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -14625,7 +14625,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 RestartStep(proc_name=follower, ready_log_name=f"{follower}.log", ready=expect_engine_reachable(follower), ready_timeout=_ME_READY_TIMEOUT,
                             resets_me_counter=False, settle_secs=_ME_SETTLE, forget_lease_promises=True,
                             damage_region=region_file_name(prefix, follower)),
-                proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix),
+                proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix),
             )
             if not await_expectation(expect_follows(follower), _ME_READY_TIMEOUT, restarted_from)[0]:
                 die(f"repeats after a restart: {follower}, restarted, never followed")
@@ -14833,7 +14833,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             agreed_from = _TEST_EVENTS.mark()
             do_restart_step(RestartStep(proc_name="sequencer_secondary", ready_log_name="sequencer_secondary.log", ready=expect_started("sequencer_secondary"),
                                         ready_timeout=30.0, resets_me_counter=False, settle_secs=0.0),
-                            proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                            proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
             if not await_expectation(
                 expect_message("sequencer_primary", "the follower's WAL agrees", "WalsAgree",
                                fields=lambda m: {"side": m.WalSide.Leader}),
@@ -14858,7 +14858,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             inject_orders(order_ports["primary"], f"after-{run_tag}")
             time.sleep(2.0)
             compared = compare_logs_after("follower restarts", wal_dirs["primary"], start_positions["primary"], wal_dirs["secondary"],
-                                          start_positions["secondary"], stopped_at)
+                                          start_positions["secondary"], after_seq_no=stopped_at)
             log(f"  the restarted follower's log holds the same {compared} records as the leader's from record {stopped_at + 1}, with no gap -- OK")
             gauge = sequencer_running_alone_gauge(configs["primary"])
             if gauge not in ("0", "0.0"):
@@ -14943,7 +14943,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             discarded_from = _TEST_EVENTS.since_introduction("sequencer_primary")
             do_restart_step(RestartStep(proc_name="sequencer_primary", ready_log_name="sequencer_primary.log", ready=expect_started("sequencer_primary"),
                                         ready_timeout=30.0, resets_me_counter=False, settle_secs=0.0),
-                            proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                            proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
             if not await_expectation(
                 expect_message("sequencer_primary", "its WAL agrees with the leader's", "WalsAgree",
                                fields=lambda m: {"side": m.WalSide.Follower}),
@@ -14963,7 +14963,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die(f"old leader rejoins: inject_order failed (exit {result.returncode}):\n{result.stdout}{result.stderr}")
             time.sleep(2.0)
             compared = compare_logs_after("old leader rejoins", wal_dirs["secondary"], start_positions["secondary"], wal_dirs["primary"],
-                                          start_positions["primary"], agreed_through)
+                                          start_positions["primary"], after_seq_no=agreed_through)
             log(f"  the old leader's log now holds the same {compared} records as the new leader's from record {agreed_through + 1} -- OK")
 
         # ── Rule 11: a follower that is behind does not lead ──────────────────
@@ -15010,7 +15010,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 arbiter_from = _TEST_EVENTS.since_introduction("arbiter_primary")
                 do_restart_step(RestartStep(proc_name="arbiter_primary", ready_log_name="arbiter_primary.log", ready=expect_started("arbiter_primary"),
                                             ready_timeout=30.0, resets_me_counter=False, settle_secs=0.0),
-                                proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                                proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
                 if not await_expectation(
                     expect_message("arbiter_primary", "holds the statement that instance 2 may not lead",
                                    "StatementRecorded", fields=lambda m: {"instance_may_not_lead": 2}),
@@ -15040,7 +15040,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             leader_from = _TEST_EVENTS.since_introduction("sequencer_primary")
             do_restart_step(RestartStep(proc_name="sequencer_primary", ready_log_name="sequencer_primary.log", ready=expect_started("sequencer_primary"),
                                         ready_timeout=30.0, resets_me_counter=False, settle_secs=0.0),
-                            proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                            proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
             if not has_led("sequencer_primary", args.failover_timeout * 2):
                 die("rule 11: the restarted old leader did not take the lead back.")
             if behind.encode() not in b"".join(path.read_bytes() for path in primary_wal.glob("wal_*.log")):
@@ -15065,7 +15065,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15162,7 +15162,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             # Each order must leave at once. With Nagle's algorithm on, the second and third small
             # writes wait for the first to be acknowledged, up to 40 ms, and the leader is stopped
@@ -15343,7 +15343,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             if member.sock is not None:
                 member.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -15435,7 +15435,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15524,7 +15524,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             resting = f"unbound-{run_tag}-order"
             cancel = f"unbound-{run_tag}-cancel"
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15565,7 +15565,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # The member comes back, continuing its numbering, and must be told without asking.
             delivered_from = _TEST_EVENTS.mark()
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.next_send_seq_num = next_send
             member.connect()
             member.logon(reset_seq_num=False)
@@ -15602,7 +15602,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15714,7 +15714,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -15817,7 +15817,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             as_launched = [(name, bin_name, launched_configs.get(name, config)) for name, bin_name, config in launch_table]
             do_restart_step(RestartStep(proc_name=leader, ready_log_name=f"{leader}.log", ready=expect_started(leader),
                                         ready_timeout=30.0, resets_me_counter=False, settle_secs=0.0),
-                            proc_by_name, app_procs, as_launched, bin_dir, log_dir, venue_state_dir(prefix))
+                            proc_by_name, app_procs, as_launched, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
             if not has_led(leader, args.failover_timeout * 2):
                 die(f"different settings: the restarted {leader} did not take the lead back, so no engine leads.")
             if component_event(leader, engine_events, "SettingsDifferFromPeer", _TEST_EVENTS.since_introduction(leader), 30.0, barred_peer=True) is None:
@@ -15838,7 +15838,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 time.sleep(_RAW_CLIENT_SETTLE)
 
 
-            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", FIX8_PASSWORD)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), FIX8_COMP_ID, "GATEWAY", password=FIX8_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
             if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
@@ -16281,7 +16281,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 member.close()
             do_restart_step(RestartStep(proc_name="fix_order_gateway_a", ready_log_name="fix_order_gateway_a.log", ready=expect_started("fix_order_gateway_a"),
                                         ready_timeout=30.0, resets_me_counter=False, settle_secs=_RAW_CLIENT_SETTLE),
-                            proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                            proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
             member = logged_on_fix_member(prefix, FIX8_COMP_ID, what)
             resubmitted_from = _TEST_EVENTS.mark()
             try:
@@ -16301,7 +16301,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             do_restart_step(RestartStep(proc_name="binary_order_gateway_a", ready_log_name="binary_order_gateway_a.log",
                                         ready=expect_started("binary_order_gateway_a"), ready_timeout=30.0, resets_me_counter=False,
                                         settle_secs=_RAW_CLIENT_SETTLE),
-                            proc_by_name, app_procs, launch_table, bin_dir, log_dir, venue_state_dir(prefix))
+                            proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
             binary_from = _TEST_EVENTS.mark()
             _status, replies, output = run_binary_client(bin_dir, binary_port, "--cl-ord-id", binary_resting, "--symbol", _REUSE_SYMBOL, "--price", "9.00")
             check_binary_identifier_refusal(replies, output, binary_resting, "order", what)
@@ -16340,7 +16340,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 return replies
 
             def logged_on(comp_id: str) -> FixRawClient:
-                member = FixRawClient("127.0.0.1", gateway_port, comp_id, "GATEWAY", FIX8_PASSWORD)
+                member = FixRawClient("127.0.0.1", gateway_port, comp_id, "GATEWAY", password=FIX8_PASSWORD)
                 member.connect()
                 member.logon(reset_seq_num=True)
                 if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:

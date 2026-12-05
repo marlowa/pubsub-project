@@ -236,7 +236,7 @@ class FixFileClient:
         for repetition_number in range(1, repeat_count + 1):
             skipped_lines = self._socket_client.state.counters.skipped_lines
             first_message_seen = self._process_line(
-                line, location, first_message_seen, repetition_number, repeat_count
+                line, location, first_message_seen, repetition_number, repeat_count=repeat_count
             )
             if self._socket_client.state.counters.skipped_lines != skipped_lines:
                 break
@@ -248,7 +248,7 @@ class FixFileClient:
         location: SourceLocation,
         first_message_seen: bool,
         repetition_number: int = 1,
-        repeat_count: int = 1,
+        *, repeat_count: int = 1,
     ) -> bool:
         if not first_message_seen:
             self._send_logon_with_retries(line, location)

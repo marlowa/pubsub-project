@@ -196,7 +196,7 @@ def is_pid_alive(pid: int) -> bool:
 # ── Process management ────────────────────────────────────────────────────────
 
 def build_command(
-    name: str, comp: dict, install_dir: Path, log_dir: Path, run_dir: Path, debug: bool = False,
+    name: str, comp: dict, install_dir: Path, log_dir: Path, run_dir: Path, *, debug: bool = False,
 ) -> tuple[list[str], Path]:
     """Return (command_list, working_dir) for a component.
 
@@ -309,7 +309,7 @@ MAX_INTERRUPTIONS_PER_SESSION = 2
 def start_one(
     name: str, comp: dict,
     install_dir: Path, log_dir: Path, run_dir: Path,
-    delay: float, debug: bool = False, supervised: bool = False, environment_file: str | None = None,
+    *, delay: float, debug: bool = False, supervised: bool = False, environment_file: str | None = None,
 ) -> None:
     """Start a single component, writing a PID file on success.
 
@@ -881,7 +881,7 @@ def clear_state_for_a_run(install_dir: Path) -> None:
 
 def cmd_start(
     env: dict, ha_enabled: bool, delay: float, debug: bool = False,
-    component: str | None = None, with_prometheus: bool = True, supervised: bool = False,
+    component: str | None = None, *, with_prometheus: bool = True, supervised: bool = False,
     fresh_book: bool = False, fresh_wal: bool = False, trading_day: int | None = None, start_day: bool = True,
 ) -> None:
     """Implement the 'start' subcommand: export credentials then start all components.
@@ -926,7 +926,7 @@ def cmd_start(
         # restarting it by itself.
         if comp.get("metrics_only", False):
             write_prometheus_scrape_config(env, install_dir, run_dir)
-        start_one(component, comp, install_dir, log_dir, run_dir, delay, debug=debug, supervised=supervised,
+        start_one(component, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised,
                   environment_file=env.get("environment_file"))
         return
 
@@ -988,7 +988,7 @@ def start_components(
     print(f"=== starting components for trading day {trading_day} ===")
     for name in order:
         comp = env["components"][name]
-        start_one(name, comp, install_dir, log_dir, run_dir, delay, debug=debug, supervised=supervised,
+        start_one(name, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised,
                   environment_file=env.get("environment_file"))
     print()
     print(f"all components started.  logs → {log_dir}/")
@@ -1028,7 +1028,7 @@ def cmd_status(env: dict) -> None:
 
 def cmd_restart(
     env: dict, ha_enabled: bool, delay: float, component: str | None, debug: bool = False,
-    with_prometheus: bool = True, supervised: bool = False, start_day: bool = True,
+    *, with_prometheus: bool = True, supervised: bool = False, start_day: bool = True,
 ) -> None:
     """Implement the 'restart' subcommand: stop and restart all or one named component.
 
@@ -1068,7 +1068,7 @@ def cmd_restart(
         comp = env["components"][component]
         if comp.get("metrics_only", False):
             write_prometheus_scrape_config(env, install_dir, run_dir)
-        start_one(component, comp, install_dir, log_dir, run_dir, delay, debug=debug, supervised=supervised,
+        start_one(component, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised,
                   environment_file=env.get("environment_file"))
     else:
         cmd_stop(env)

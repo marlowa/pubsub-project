@@ -278,7 +278,7 @@ def main(argv=None):
     else:
         data = metrics_prometheus.fetch_from_prometheus(
             arguments.component, arguments.sample, arguments.prom_url,
-            metrics_requested, arguments.hist, arguments.window, config,
+            metrics_requested, arguments.hist, window=arguments.window, config=config,
             band_options={
                 "since_minutes": arguments.since,
                 "window_start": (None if arguments.window_start is None

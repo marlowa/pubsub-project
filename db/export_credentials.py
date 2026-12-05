@@ -56,7 +56,7 @@ _DEFAULT_CREDS = (
 
 
 def _query_credentials(host: str, port: int, username: str, password: str,
-                        db_name: str, table_prefix: str) -> list[dict]:
+                        db_name: str, *, table_prefix: str) -> list[dict]:
     firm_table    = f"{table_prefix}firm"
     comp_id_table = f"{table_prefix}comp_id"
     inner_sql = (
@@ -93,7 +93,7 @@ def _query_credentials(host: str, port: int, username: str, password: str,
 
 
 def _query_firm_shares(host: str, port: int, username: str, password: str,
-                       db_name: str, table_prefix: str) -> list[dict]:
+                       db_name: str, *, table_prefix: str) -> list[dict]:
     """Each enabled firm and its share of the record of command identifiers; an empty share means the default."""
     firm_table = f"{table_prefix}firm"
     inner_sql = (
@@ -278,7 +278,7 @@ def main() -> None:
     print("--- Querying database ---")
     rows = _query_credentials(
         args.db_host, args.db_port, args.db_user, password,
-        args.db_name, args.table_prefix,
+        args.db_name, table_prefix=args.table_prefix,
     )
     print(f"  found {len(rows)} active credential(s)")
     for row in rows:
@@ -296,7 +296,7 @@ def main() -> None:
 
     if args.firm_shares_file is not None:
         print("--- Writing firm shares file ---")
-        firms = _query_firm_shares(args.db_host, args.db_port, args.db_user, password, args.db_name, args.table_prefix)
+        firms = _query_firm_shares(args.db_host, args.db_port, args.db_user, password, args.db_name, table_prefix=args.table_prefix)
         write_firm_shares_toml(args.firm_shares_file, firms, rows)
         print(f"  {len(firms)} firm(s), {len(rows)} comp id(s): {args.firm_shares_file}")
         print()

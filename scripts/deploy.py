@@ -370,7 +370,7 @@ def _generate_certificate_authority(certificate_path: Path, key_path: Path) -> N
 
 
 def _generate_signed_certificate(certificate_path: Path, key_path: Path, common_name: str, extensions: list[str],
-                                 authority_certificate: Path, authority_key: Path) -> None:
+                                 authority_certificate: Path, *, authority_key: Path) -> None:
     """Make a key and a certificate for it signed by the certificate authority, with the X.509 extensions given."""
     request_path = certificate_path.with_suffix(".csr")
     extensions_path = certificate_path.with_suffix(".ext")
@@ -432,7 +432,7 @@ def generate_operator_certificates(env: dict, install_dir: Path, force: bool) ->
     if renew_every_certificate or not operator_certificate.exists() or not operator_key.exists():
         _generate_signed_certificate(operator_certificate, operator_key, settings["operator_name"],
                                      ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment", "extendedKeyUsage=clientAuth"],
-                                     authority_certificate, authority_key)
+                                     authority_certificate, authority_key=authority_key)
         print(f"  generated: {operator_certificate.relative_to(install_dir)} (operator {settings['operator_name']})")
 
     for listener in settings.get("listeners", []):
@@ -462,7 +462,7 @@ def generate_operator_certificates(env: dict, install_dir: Path, force: bool) ->
         _generate_signed_certificate(certificate, key, f"{listener} listener for operators",
                                      ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment", "extendedKeyUsage=serverAuth",
                                       "subjectAltName=" + ",".join(dict.fromkeys(names))],
-                                     authority_certificate, authority_key)
+                                     authority_certificate, authority_key=authority_key)
         print(f"  generated: {certificate.relative_to(install_dir)}")
 
 

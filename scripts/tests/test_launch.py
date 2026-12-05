@@ -197,7 +197,7 @@ def test_never_giving_up_is_the_default(tmp_path):
     """Giving up leaves the component down, so it is off unless explicitly asked for."""
     arguments = launch.parse_arguments(["--name", "x", "--run-dir", str(tmp_path), "--", "prog"])
     assert arguments.max_consecutive_failures == 0
-    launcher = launch.Launcher("x", tmp_path, ["prog"], 2.0, 5.0, 0)
+    launcher = launch.Launcher("x", tmp_path, ["prog"], 2.0, failure_sleep=5.0, max_consecutive_failures=0)
     launcher.consecutive_failures = 1000
     assert launcher.give_up() is False
 

@@ -311,7 +311,7 @@ def resolve_layout(
     ranks: dict[str, int],
     thread_counts: dict[str, int],
     topology: list[Core],
-    minimum_background_cores: int = 0,
+    *, minimum_background_cores: int = 0,
     reserve_cpu0: bool = True,
     quill_backend_components: list[str] | None = None,
 ) -> Layout:

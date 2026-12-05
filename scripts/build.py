@@ -486,7 +486,7 @@ def generate_coverage_report(build_dir, source_dir):
     print("\n✓ Coverage report generated:")
     print(f"  {html_dir}/index.html")
 
-def run_command(cmd, cwd=None, description=None, env=None, quiet=False, stdin_text=None):
+def run_command(cmd, cwd=None, description=None, env=None, quiet=False, *, stdin_text=None):
     """Run a shell command, streaming output in real time while capturing it.
 
     On failure, prints the captured output (quiet mode) or the last 30 lines
@@ -607,7 +607,7 @@ def run_doxygen(source_dir, build_dir=None):
 
 
 def configure_cmake(build_dir, source_dir, enable_valgrind=False, enable_coverage=False,
-                    enable_asan=False, enable_tsan=False, install_dir=None,
+                    enable_asan=False, *, enable_tsan=False, install_dir=None,
                     enable_doxygen=True, enable_tla_pages=True, debug=False, compiler=None):
     """Runs cmake to configure @p build_dir from @p source_dir with the options given, each passed explicitly, ON or OFF,
     so that a setting left in the cache by an earlier configuration cannot carry over."""

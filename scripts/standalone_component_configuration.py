@@ -94,7 +94,7 @@ def no_technical_events_section() -> str:
 
 
 def write_authentication_service_toml(path: Path, listen_port: int, admin_port: int, certificate_path: Path | None,
-                                      key_path: Path | None, connection_inactivity_limit: str = "600s") -> None:
+                                      key_path: Path | None, *, connection_inactivity_limit: str = "600s") -> None:
     """Writes the authentication service's configuration to @p path, and its credentials file, for every member in
     TEST_COMP_IDS, beside it.
 

@@ -13,7 +13,7 @@ import datetime
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
-_default_log = f"memory_monitor_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+_DEFAULT_LOG = f"memory_monitor_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
 
 parser = argparse.ArgumentParser(description="Monitor top-RSS process + system memory")
 parser.add_argument(
@@ -44,9 +44,9 @@ parser.add_argument(
 )
 parser.add_argument(
     "-o", "--output",
-    default=_default_log,
+    default=_DEFAULT_LOG,
     metavar="FILE",
-    help=f"ASCII log file for vmstat-style figures (default: {_default_log})",
+    help=f"ASCII log file for vmstat-style figures (default: {_DEFAULT_LOG})",
 )
 args = parser.parse_args()
 
@@ -287,7 +287,7 @@ def draw_target_changes():
         _drawn_changes.append(elapsed)
 
 
-def log_row(elapsed, proc_label, pid, rss_mb, vsize_mb, vm, swap):
+def log_row(elapsed, proc_label, pid, rss_mb, vsize_mb, *, vm, swap):
     """Writes one sample, of the process and of the machine, as a row of the log, in fixed columns."""
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     row = (
@@ -369,7 +369,7 @@ def update(_frame):
             # itself into the same width as it lengthens and the start stays on the chart.
             # A step can then be read against where memory began rather than against
             # whatever happened to be on screen a few seconds earlier.
-            log_row(elapsed, proc_label, pid, rss_mb, vsize_mb, vm, swap)
+            log_row(elapsed, proc_label, pid, rss_mb, vsize_mb, vm=vm, swap=swap)
 
             if paused[0]:
                 # Everything above still ran: the sample was taken, kept and logged. Only the
@@ -403,7 +403,7 @@ def update(_frame):
             # passed over. A fault in drawing the chart is not one, and is left to show itself.
             note_sample_failure(elapsed, failure)
     else:
-        log_row(elapsed, "(none)", 0, 0.0, 0.0, vm, swap)
+        log_row(elapsed, "(none)", 0, 0.0, 0.0, vm=vm, swap=swap)
 
     return line_rss, line_vsize
 

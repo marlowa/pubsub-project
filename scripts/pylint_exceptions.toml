@@ -1050,13 +1050,6 @@ count = 8
 reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
 
 [[exception]]
-file = "scripts/metrics_snapshot.py"
-name = "_replay_add_latency_bands"
-check = "too-many-arguments"
-count = 7
-reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
-
-[[exception]]
 file = "scripts/monitor_memory.py"
 name = "log_row"
 check = "too-many-arguments"

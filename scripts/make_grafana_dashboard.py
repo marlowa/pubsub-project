@@ -58,7 +58,7 @@ def tgt(expr, legend, ref="A", fmt=None):
 LEGEND_ROWS_THAT_FIT_BELOW = 4
 
 
-def ts(title, targets, w=12, h=11, unit="ns", desc="", many_series=False):
+def ts(title, targets, w=12, h=11, unit="ns", *, desc="", many_series=False):
     """A time series panel.
 
     @param[in] many_series Say so when the legend is a template such as "{{component}}" and
@@ -109,7 +109,7 @@ def heat(title, expr, w=24, h=10, desc=""):
     }
 
 
-def stat(title, targets, w=12, h=11, unit="short", desc=""):
+def stat(title, targets, w=12, h=11, unit="short", *, desc=""):
     """A panel showing one figure for each query, green at zero and red from one, for counts that should stay at zero."""
     return {
         "type": "stat", "title": title, "description": desc,

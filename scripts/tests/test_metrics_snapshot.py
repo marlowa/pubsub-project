@@ -4,6 +4,8 @@
 the standard library, so it runs on every machine, the build hosts included."""
 
 
+import pytest
+
 import metrics_dashboard_data as data_model
 import metrics_snapshot
 
@@ -53,3 +55,12 @@ def test_a_snapshot_written_before_names_were_quoted_still_reads(tmp_path):
     assert read.component == "matching_engine_primary"
     assert read.histograms == [{"name": "apply", "bounds": [1000, 2000], "counts": [4, 1]}]
     assert read.counters == [("orders", 9, 0.5)]
+
+
+def test_a_line_with_the_wrong_number_of_fields_is_refused_naming_the_file_and_line(tmp_path):
+    """A line of a snapshot whose function is given too few fields is refused, and the error gives the file, the line
+    number and the function."""
+    path = tmp_path / "short.txt"
+    path.write_text("# prometheus metrics snapshot -- replayable call transcript\nadd_gauge sessions\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"short\.txt:2: bad arguments for 'add_gauge'"):
+        metrics_snapshot.read_dataset(path)

@@ -143,7 +143,7 @@ def restore_configs(originals: dict[Path, str]) -> None:
 
 def launch_app_under_callgrind(name: str, bin_name: str, config: Path,
                                bin_dir: Path, log_dir: Path,
-                               callgrind_dir: Path,
+                               *, callgrind_dir: Path,
                                workdir: Path | None = None) -> subprocess.Popen:
     """Starts the component @p name under valgrind's callgrind, writing its profile into @p callgrind_dir, and returns its
     process; stops the run if its configuration is missing."""
@@ -420,7 +420,7 @@ def main() -> None:
             config = venue_events.with_test_events(config, listener, name)
             if name in callgrind_targets:
                 proc = launch_app_under_callgrind(
-                    name, bin_name, config, bin_dir, log_dir, callgrind_dir, workdir
+                    name, bin_name, config, bin_dir, log_dir, callgrind_dir=callgrind_dir, workdir=workdir
                 )
             else:
                 log_file = log_dir / f"{name}.log"
@@ -452,12 +452,13 @@ def main() -> None:
 
         if args.gateway == "binary":
             run_binary_load_session(bin_dir, callgrind_dir, args.burst, args.clients, args.rate,
-                                    gateway_listen_port(prefix, "binary", "a"), timeout=ORDER_TIMEOUT)
+                                    port=gateway_listen_port(prefix, "binary", "a"), timeout=ORDER_TIMEOUT)
         else:
             # Each client logs on as a comp id of its own: clients that shared one would be one session to the venue.
             run_fix8_session(me_metrics_port, gateway_metrics_port, args.burst, args.clients,
                              [fix8_config_for_client(prefix, "a", comp_id) for comp_id in fix8_comp_ids(args.clients)],
-                             log_dir, False, listener, logon_timeout=LOGON_TIMEOUT, order_timeout=ORDER_TIMEOUT * max(1, args.burst * args.clients))
+                             client_log_dir=log_dir, capture_client_logs=False, listener=listener, logon_timeout=LOGON_TIMEOUT,
+                             order_timeout=ORDER_TIMEOUT * max(1, args.burst * args.clients))
 
         log(f"Waiting {POST_ORDER_WAIT:.0f}s for pipeline to drain ...")
         venue_events.keep_reading(listener, POST_ORDER_WAIT)

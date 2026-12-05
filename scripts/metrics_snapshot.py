@@ -108,29 +108,42 @@ def write_dataset(data, path):
         handle.write("\n".join(lines) + "\n")
 
 
-def _replay_add_histogram(data, name, bounds, counts):
+# Each replay function takes the DashboardData being rebuilt and the list of text fields that follow the function's
+# name on one line of the transcript, and unpacks the fields itself; a line with the wrong number of fields raises
+# ValueError, which read_dataset reports with the file and line.
+
+def _replay_set_component(data, fields):
+    (name,) = fields
+    set_component(data, name)
+
+
+def _replay_add_histogram(data, fields):
+    name, bounds, counts = fields
     add_histogram(data, name, _text_to_numbers(bounds), _text_to_numbers(counts))
 
 
-def _replay_add_latency_bands(data, name, times, tracks, ceiling, breaches, observations):
+def _replay_add_latency_bands(data, fields):
+    name, times, tracks, ceiling, breaches, observations = fields
     add_latency_bands(
         data, name, _text_to_numbers(times), _text_to_tracks(tracks),
         None if ceiling == _ABSENT else _text_to_number(ceiling),
-        _text_to_optional_numbers(breaches),
-        _text_to_optional_numbers(observations),
+        breaches=_text_to_optional_numbers(breaches),
+        observations=_text_to_optional_numbers(observations),
     )
 
 
-def _replay_add_counter(data, name, total, rate):
+def _replay_add_counter(data, fields):
+    name, total, rate = fields
     add_counter(data, name, _text_to_number(total), _text_to_number(rate))
 
 
-def _replay_add_gauge(data, name, value):
+def _replay_add_gauge(data, fields):
+    name, value = fields
     add_gauge(data, name, _text_to_number(value))
 
 
 REPLAY_DISPATCH = {
-    "set_component": set_component,
+    "set_component": _replay_set_component,
     "add_histogram": _replay_add_histogram,
     "add_latency_bands": _replay_add_latency_bands,
     "add_counter": _replay_add_counter,
@@ -151,7 +164,7 @@ def read_dataset(path):
             if handler is None:
                 raise ValueError(f"{path}:{line_number}: unknown function {function_name!r}")
             try:
-                handler(data, *arguments)
-            except TypeError as error:
+                handler(data, arguments)
+            except (TypeError, ValueError) as error:
                 raise ValueError(f"{path}:{line_number}: bad arguments for {function_name!r}: {error}") from error
     return data

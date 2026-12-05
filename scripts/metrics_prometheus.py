@@ -374,7 +374,7 @@ def align_to_step_grid(pairs, start_epoch_seconds, end_epoch_seconds, step_secon
 
 
 def get_percentile_range(metric, scope, labels, quantile, start_epoch_seconds,
-                         end_epoch_seconds, step_seconds, prom_url):
+                         *, end_epoch_seconds, step_seconds, prom_url):
     """Fetch one percentile of a histogram, evaluated at every step across the window.
 
     histogram_quantile does the work server-side, and the rate() inside it is what makes
@@ -436,7 +436,7 @@ def describe_nearest_bounds(metric, scope, labels, ceiling_ns, prom_url):
 
 
 def get_observation_range(metric, scope, labels, start_epoch_seconds,
-                          end_epoch_seconds, step_seconds, prom_url):
+                          end_epoch_seconds, *, step_seconds, prom_url):
     """Fetch how many observations the histogram recorded in each interval.
 
     Read from the _count series, which is the same population the percentiles are taken
@@ -451,7 +451,7 @@ def get_observation_range(metric, scope, labels, start_epoch_seconds,
 
 
 def get_breach_range(metric, scope, labels, bound_label, start_epoch_seconds,
-                     end_epoch_seconds, step_seconds, prom_url):
+                     *, end_epoch_seconds, step_seconds, prom_url):
     """Fetch how many observations exceeded the ceiling in each interval.
 
     This is a subtraction of two cumulative bucket counters, not an estimate: everything
@@ -468,7 +468,7 @@ def get_breach_range(metric, scope, labels, bound_label, start_epoch_seconds,
                                step_seconds, prom_url))
 
 
-def get_histogram_counts(metric, scope, sample, labels, prom_url, window):
+def get_histogram_counts(metric, scope, sample, labels, prom_url, *, window):
     """Fetch cumulative bucket counts (grouped by 'le') for one histogram series.
 
     ``window`` selects what the counts mean:
@@ -560,7 +560,7 @@ def buckets_to_bounds_counts(per_bucket):
     return bounds, counts
 
 
-def fetch_band_series(spec, labels, prom_url, band_options, hist_filter, data):
+def fetch_band_series(spec, labels, prom_url, band_options, hist_filter, *, data):
     """Fetch the percentile-over-time tracks for every histogram a component exposes."""
     step_seconds = band_options["step_seconds"]
     start_epoch_seconds, end_epoch_seconds = resolve_band_window(band_options)
@@ -579,8 +579,8 @@ def fetch_band_series(spec, labels, prom_url, band_options, hist_filter, data):
         for quantile, label in BAND_QUANTILES:
             pairs = align_to_step_grid(
                 get_percentile_range(metric, scope, series_labels, quantile,
-                                     start_epoch_seconds, end_epoch_seconds,
-                                     step_seconds, prom_url),
+                                     start_epoch_seconds, end_epoch_seconds=end_epoch_seconds,
+                                     step_seconds=step_seconds, prom_url=prom_url),
                 start_epoch_seconds, end_epoch_seconds, step_seconds)
             if not times:
                 times = [timestamp for timestamp, _ in pairs]
@@ -589,7 +589,7 @@ def fetch_band_series(spec, labels, prom_url, band_options, hist_filter, data):
         observations = [value for _, value in align_to_step_grid(
             get_observation_range(metric, scope, series_labels,
                                   start_epoch_seconds, end_epoch_seconds,
-                                  step_seconds, prom_url),
+                                  step_seconds=step_seconds, prom_url=prom_url),
             start_epoch_seconds, end_epoch_seconds, step_seconds)]
 
         breaches = None
@@ -607,14 +607,14 @@ def fetch_band_series(spec, labels, prom_url, band_options, hist_filter, data):
             else:
                 breaches = [value for _, value in align_to_step_grid(
                     get_breach_range(metric, scope, series_labels, bound_label,
-                                     start_epoch_seconds, end_epoch_seconds,
-                                     step_seconds, prom_url),
+                                     start_epoch_seconds, end_epoch_seconds=end_epoch_seconds,
+                                     step_seconds=step_seconds, prom_url=prom_url),
                     start_epoch_seconds, end_epoch_seconds, step_seconds)]
 
-        add_latency_bands(data, name, times, tracks, ceiling_ns, breaches, observations)
+        add_latency_bands(data, name, times, tracks, ceiling_ns, breaches=breaches, observations=observations)
 
 
-def fetch_from_prometheus(component, sample, prom_url, metrics_requested, hist_filter, window,
+def fetch_from_prometheus(component, sample, prom_url, metrics_requested, hist_filter, *, window,
                           config=None, band_options=None):
     """Query Prometheus for one component and return a populated DashboardData."""
     spec = config[component]
@@ -631,13 +631,13 @@ def fetch_from_prometheus(component, sample, prom_url, metrics_requested, hist_f
             series_labels = histogram.get("labels", labels)
             per_bucket = cumulative_to_counts(
                 parse_buckets(get_histogram_counts(histogram["metric"], histogram["scope"], sample,
-                                                   series_labels, prom_url, window))
+                                                   series_labels, prom_url, window=window))
             )
             bounds, counts = buckets_to_bounds_counts(per_bucket)
             add_histogram(data, name, bounds, counts)
 
     if "bands" in metrics_requested and band_options is not None:
-        fetch_band_series(spec, labels, prom_url, band_options, hist_filter, data)
+        fetch_band_series(spec, labels, prom_url, band_options, hist_filter, data=data)
 
     if "counter" in metrics_requested:
         for metric in spec["counters"]:

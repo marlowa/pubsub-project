@@ -423,7 +423,7 @@ def preflight(prefix: Path, profiler: str = "perf") -> None:
 
 def launch_app(name: str, bin_name: str, config: Path,
                bin_dir: Path, log_dir: Path,
-               workdir: Path | None = None) -> subprocess.Popen:
+               *, workdir: Path | None = None) -> subprocess.Popen:
     """Start one component with its stdout and stderr captured to the log directory.
 
     The working directory matters: a component resolves its certificates and data files
@@ -470,7 +470,7 @@ def attach_perf(name: str, pid: int, perf_dir: Path) -> subprocess.Popen:
 
 
 def _wait_for_count(read_count, label: str, target: int, timeout: float, listener=None,
-                    min_idle_timeout: float = 8.0, done_predicate=None) -> bool:
+                    *, min_idle_timeout: float = 8.0, done_predicate=None) -> bool:
     """
     Waits until read_count(), a cumulative count read from a component's counters, reaches target.
 
@@ -745,7 +745,7 @@ def generate_reports(app_names: list[str], perf_dir: Path) -> None:
 
 
 def run_binary_load_session(bin_dir: Path, output_dir: Path, burst: int, clients: int, rate: int,
-                            port: int, timeout: float | None = None, client_cpus: str = "") -> None:
+                            *, port: int, timeout: float | None = None, client_cpus: str = "") -> None:
     """
     Drive the binary order gateway with binary_load_client, the counterpart of f8test.
 
@@ -1075,7 +1075,7 @@ def check_profile_fits_the_load_firms_share(prefix: Path, profile_path: Path, se
 
 
 def run_profile_phase(bin_dir: Path, output_dir: Path, phase: dict, sessions: int,
-                      port: int, manifest: list[dict], first_cl_ord_id: int, client_cpus: str) -> int:
+                      port: int, *, manifest: list[dict], first_cl_ord_id: int, client_cpus: str) -> int:
     """Run one phase, appending its actual timings to the manifest.
 
     One binary_load_client invocation per phase. That means a logon at each phase
@@ -1168,7 +1168,7 @@ def write_manifest(output_dir: Path, manifest: list[dict]) -> None:
 
 
 def run_trading_day(bin_dir: Path, output_dir: Path, profile_path: Path, sessions: int,
-                    port: int, client_cpus: str) -> list[dict]:
+                    port: int, *, client_cpus: str) -> list[dict]:
     """Run a whole trading-day profile, phase by phase, with the load client on the CPUs @p client_cpus (see
     client_command)."""
     profile = read_toml(profile_path)
@@ -1179,7 +1179,7 @@ def run_trading_day(bin_dir: Path, output_dir: Path, profile_path: Path, session
     next_cl_ord_id = 0
     for phase in phases:
         next_cl_ord_id = run_profile_phase(bin_dir, output_dir, phase, sessions, port,
-                                           manifest, next_cl_ord_id, client_cpus)
+                                           manifest=manifest, first_cl_ord_id=next_cl_ord_id, client_cpus=client_cpus)
 
     total = sum(entry["actual_seconds"] for entry in manifest)
     log(f"=== Trading day complete: {total / 60.0:.1f} minutes across {len(manifest)} phases ===")
@@ -1297,7 +1297,7 @@ def wait_for_fix_logons(gateway_port: int, expected: int, timeout: float, listen
 
 
 def run_fix8_session(me_metrics_port: int, gateway_metrics_port: int, burst: int, clients: int,
-                     fix8_configs: list[str], client_log_dir: Path,
+                     fix8_configs: list[str], *, client_log_dir: Path,
                      capture_client_logs: bool, listener,
                      logon_timeout: float = FIX8_LOGON_TIMEOUT, order_timeout: float | None = None) -> None:
     """
@@ -1611,7 +1611,7 @@ def main() -> None:
         for name, bin_name, config, workdir in steps:
             if not config.is_file():
                 die(f"config not found: {config}")
-            proc = launch_app(name, bin_name, venue_events.with_test_events(config, listener, name), bin_dir, log_dir, workdir)
+            proc = launch_app(name, bin_name, venue_events.with_test_events(config, listener, name), bin_dir, log_dir, workdir=workdir)
             app_procs.append((name, proc))
             venue_events.keep_reading(listener, STARTUP_DELAY)
 
@@ -1634,15 +1634,15 @@ def main() -> None:
         load_started = time.time()
         if args.profile:
             profile_manifest = run_trading_day(bin_dir, perf_dir, Path(args.profile), args.clients,
-                                               gateway_listen_port(prefix, "binary", args.gateway_instance), args.client_cpus)
+                                               gateway_listen_port(prefix, "binary", args.gateway_instance), client_cpus=args.client_cpus)
         elif args.gateway == "binary":
             run_binary_load_session(bin_dir, perf_dir, args.burst, args.clients, args.rate,
-                                    gateway_listen_port(prefix, "binary", args.gateway_instance), client_cpus=args.client_cpus)
+                                    port=gateway_listen_port(prefix, "binary", args.gateway_instance), client_cpus=args.client_cpus)
         else:
             run_fix8_session(me_metrics_port, gateway_metrics_port, args.burst, args.clients,
                              [fix8_config_for_client(prefix, args.gateway_instance, comp_id)
-                              for comp_id in fix8_comp_ids(args.clients)], log_dir,
-                             args.client_logs, listener)
+                              for comp_id in fix8_comp_ids(args.clients)], client_log_dir=log_dir,
+                             capture_client_logs=args.client_logs, listener=listener)
 
         log(f"Waiting {POST_ORDER_WAIT:.0f}s for pipeline to drain ...")
         venue_events.keep_reading(listener, POST_ORDER_WAIT)

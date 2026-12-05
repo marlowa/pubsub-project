@@ -337,7 +337,7 @@ def draw_latency_bands(axis, breach_axis, band):
 BAND_VOLUME_COLOUR = "#6B7280"
 
 
-def draw_breach_counts(axis, times, breaches, ceiling_ns, observations, gaps=None, step_seconds=None):
+def draw_breach_counts(axis, times, breaches, ceiling_ns, observations, *, gaps=None, step_seconds=None):
     """Draw orders over the ceiling, and how many orders there were, beneath the percentiles.
 
     The two share this axis because they are both counts per interval, and because they are

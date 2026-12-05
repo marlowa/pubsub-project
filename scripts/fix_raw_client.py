@@ -140,7 +140,7 @@ class FixRawClient:
     all_receive_numbering_faults: list[str] = []
 
     def __init__(self, host: str, port: int, sender_comp_id: str, target_comp_id: str,
-                 password: str = "") -> None:
+                 *, password: str = "") -> None:
         self.host = host
         self.port = port
         self.sender_comp_id = sender_comp_id
@@ -384,7 +384,7 @@ def main() -> int:
                         help="cancels to send after the orders, each naming one of them as OrigClOrdID")
     args = parser.parse_args()
 
-    client = FixRawClient(args.host, args.port, args.comp_id, args.target_comp_id, args.password)
+    client = FixRawClient(args.host, args.port, args.comp_id, args.target_comp_id, password=args.password)
     client.connect()
     try:
         client.logon(seq_num=args.logon_seq, reset_seq_num=args.reset_seq_num)

@@ -11,7 +11,7 @@ from metrics_components import BAND_QUANTILES, DEMO_BUCKET_BOUNDS_NS, UNSET_APPL
 from metrics_dashboard_data import DashboardData, add_counter, add_gauge, add_histogram, add_latency_bands, format_latency_ns, set_component
 
 
-def _demo_bucket_counts(random_module, bounds, centre_ns, spread, total, counts=None):
+def _demo_bucket_counts(random_module, bounds, centre_ns, spread, total, *, counts=None):
     """Draw ``total`` lognormal latencies and bin them into ``bounds``.
 
     Observations above the last bound land in the last band, matching the histogram
@@ -147,7 +147,7 @@ def _demo_latency_bands(random_module, name, ceiling_ns=None):
         centre_ns, spread, volume, late = _demo_band_phase(elapsed_minutes)
         counts = _demo_bucket_counts(random_module, bounds, centre_ns, spread, volume)
         if late:
-            _demo_bucket_counts(random_module, bounds, ceiling_ns * 4, 0.5, late, counts)
+            _demo_bucket_counts(random_module, bounds, ceiling_ns * 4, 0.5, late, counts=counts)
 
         for quantile, label in BAND_QUANTILES:
             values[label].append(_interpolated_percentile(bounds, counts, quantile))
@@ -209,7 +209,7 @@ def _build_demo_for_component(component, metrics_requested, hist_filter, config=
         for histogram in histograms_wanted(spec, hist_filter):
             name = histogram["name"]
             _, times, tracks, ceiling, breaches, seen = _demo_latency_bands(rng, name, ceiling_ns)
-            add_latency_bands(data, name, times, tracks, ceiling, breaches, seen)
+            add_latency_bands(data, name, times, tracks, ceiling, breaches=breaches, observations=seen)
 
     if "counter" in metrics_requested:
         for name in spec["counters"]:
@@ -262,7 +262,7 @@ def build_demo_dataset(component=None, metrics_requested=None, hist_filter=None,
     if "bands" in metrics_requested:
         bname, times, tracks, ceiling, breaches, seen = _demo_latency_bands(
             random, "order_round_trip_latency", ceiling_ns)
-        add_latency_bands(data, bname, times, tracks, ceiling, breaches, seen)
+        add_latency_bands(data, bname, times, tracks, ceiling, breaches=breaches, observations=seen)
 
     counters = [] if "counter" not in metrics_requested else [
         ("orders_accepted_total", 4_821_337, 1250.4),

@@ -147,7 +147,7 @@ def _compute_auth_message(comp_id: str, client_nonce: bytes, server_nonce: bytes
 
 def _scram_compute(password: str, salt: bytes, iterations: int,
                    comp_id: str, client_nonce: bytes,
-                   server_nonce: bytes) -> tuple[bytes, bytes]:
+                   *, server_nonce: bytes) -> tuple[bytes, bytes]:
     """
     Compute (client_proof, expected_server_signature) for a SCRAM-SHA-256 exchange.
 
@@ -367,7 +367,7 @@ def _do_set_credential(
     comp_id: str,
     password: str,
     iterations: int,
-    reply_timeout: float,
+    *, reply_timeout: float,
 ) -> SetCredentialResult:
     """Send SetCredentialRequest over the TLS admin channel and return the result."""
     _send_pdu(connection, PDU_ID_SET_CREDENTIAL_REQUEST,
@@ -413,7 +413,7 @@ def _do_remove_credential(
 
 def _encode_restore_credential_request(request_id: int, comp_id: str,
                                         stored_key: bytes, server_key: bytes,
-                                        salt: bytes, iterations: int) -> bytes:
+                                        salt: bytes, *, iterations: int) -> bytes:
     return (
         _encode_i64(request_id) +
         _encode_string(comp_id) +
@@ -465,14 +465,14 @@ def _do_restore_credential(
     comp_id: str,
     stored_key: bytes,
     server_key: bytes,
-    salt: bytes,
+    *, salt: bytes,
     iterations: int,
     reply_timeout: float,
 ) -> RestoreCredentialResult:
     """Send RestoreCredentialRequest over the TLS admin channel and return the result."""
     _send_pdu(connection, PDU_ID_RESTORE_CREDENTIAL_REQUEST,
               _encode_restore_credential_request(request_id, comp_id,
-                                                  stored_key, server_key, salt, iterations))
+                                                  stored_key, server_key, salt, iterations=iterations))
     pdu_id, payload = _recv_pdu(connection, reply_timeout)
     if pdu_id != PDU_ID_RESTORE_CREDENTIAL_RESULT:
         die(f"expected PDU {PDU_ID_RESTORE_CREDENTIAL_RESULT} (RestoreCredentialResult), got {pdu_id}")
@@ -589,7 +589,7 @@ def _do_scram_exchange(
     comp_id: str,
     client_nonce: bytes,
     reply_timeout: float,
-    password: str = STUB_PASSWORD,
+    *, password: str = STUB_PASSWORD,
 ) -> tuple[AuthenticationChallenge, AuthenticationResult]:
     """
     Perform one full SCRAM-SHA-256 exchange on an established connection:
@@ -624,7 +624,7 @@ def _do_scram_exchange(
     # Step 3 -- compute real ClientProof and send AuthenticationProof.
     client_proof, expected_server_sig = _scram_compute(
         password, challenge.salt, challenge.iterations,
-        comp_id, client_nonce, challenge.server_nonce)
+        comp_id, client_nonce, server_nonce=challenge.server_nonce)
 
     _send_pdu(connection, PDU_ID_AUTHENTICATION_PROOF,
               _encode_authentication_proof(request_id, client_proof))
@@ -795,7 +795,7 @@ def _run_scenario_4(service_log: Path, port: int, args, admin_port: int = 0) -> 
 
     log(f"  SetCredentialRequest: comp_id={comp_id} new_password=<redacted>")
     result = _do_set_credential(admin_conn, request_id, comp_id, new_password, 0,
-                                args.reply_timeout)
+                                reply_timeout=args.reply_timeout)
     admin_conn.close()
 
     if result.outcome != SET_CREDENTIAL_OUTCOME_SUCCESS:
@@ -838,7 +838,7 @@ def _run_scenario_5(_service_log: Path, port: int, args, admin_port: int = 0) ->
 
     log(f"  SetCredentialRequest: comp_id={comp_id} (new identity)")
     result = _do_set_credential(admin_conn, request_id, comp_id, password, 4096,
-                                args.reply_timeout)
+                                reply_timeout=args.reply_timeout)
     admin_conn.close()
 
     if result.outcome != SET_CREDENTIAL_OUTCOME_SUCCESS:
@@ -918,8 +918,8 @@ def _run_scenario_6(service_log: Path, port: int, args, admin_port: int = 0) -> 
     admin_conn = _connect_tls("127.0.0.1", admin_port)
     restore_result = _do_restore_credential(
         admin_conn, request_id + 3, comp_id,
-        stored_key_bytes, server_key_bytes, salt_bytes, STUB_ITERATIONS,
-        args.reply_timeout,
+        stored_key_bytes, server_key_bytes, salt=salt_bytes, iterations=STUB_ITERATIONS,
+        reply_timeout=args.reply_timeout,
     )
     admin_conn.close()
     if restore_result.outcome != RESTORE_CREDENTIAL_OUTCOME_SUCCESS:

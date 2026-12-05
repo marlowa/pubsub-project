@@ -49,7 +49,7 @@ def add_histogram(data, name, bounds, counts):
     )
 
 
-def add_latency_bands(data, name, times, tracks, ceiling_ns=None, breaches=None,
+def add_latency_bands(data, name, times, tracks, ceiling_ns=None, *, breaches=None,
                       observations=None):
     """Append one percentile-over-time chart: how the distribution moved during the window.
 

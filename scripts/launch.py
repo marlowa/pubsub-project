@@ -169,7 +169,7 @@ class Launcher:
     """Starts one command and restarts it when it exits."""
 
     def __init__(self, name: str, run_dir: Path, command: list, minimum_runtime: float,
-                 failure_sleep: float, max_consecutive_failures: int, max_interruptions: int = 0,
+                 *, failure_sleep: float, max_consecutive_failures: int, max_interruptions: int = 0,
                  environment_file: Path | None = None, trading_day: int | None = None) -> None:
         self.name = name
         self.run_dir = run_dir
@@ -530,9 +530,9 @@ def main() -> int:
     arguments = parse_arguments(sys.argv[1:])
     log.name = arguments.name
     launcher = Launcher(arguments.name, arguments.run_dir, arguments.command,
-                        arguments.minimum_runtime, arguments.failure_sleep,
-                        arguments.max_consecutive_failures, arguments.max_interruptions,
-                        arguments.environment, arguments.trading_day)
+                        arguments.minimum_runtime, failure_sleep=arguments.failure_sleep,
+                        max_consecutive_failures=arguments.max_consecutive_failures, max_interruptions=arguments.max_interruptions,
+                        environment_file=arguments.environment, trading_day=arguments.trading_day)
     return launcher.run()
 
 
