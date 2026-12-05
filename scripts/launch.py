@@ -126,8 +126,8 @@ Stopping it
   checks before every start: that is the file to use when something other than a
   signal has to ask it to stand down.
 
-Python 3.8 is the floor: release_check.py runs its Rocky 8 stage on 3.8, so
-nothing here may need more than that.
+It runs on Python 3.12, the oldest Python the project supports: the version of the
+RHEL8 host, and of the Rocky 8 image that release_check.py builds and tests in.
 """
 
 from __future__ import annotations

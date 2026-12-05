@@ -14,7 +14,7 @@ is in network byte order (big-endian), while the DSL message after it is little-
     filler_b     4 bytes             zero
 
 The C++ parser checks only the canary, and closes the connection when it is wrong; PduReader does the same check
-and raises FramingError. It runs on Python 3.8 and later, using only the standard library.
+and raises FramingError. It runs on Python 3.12 and later, using only the standard library.
 """
 
 from __future__ import annotations

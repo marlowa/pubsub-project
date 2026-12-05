@@ -32,17 +32,16 @@ one of them is a property of the *target toolchain* rather than of the source.
 The lesson is that a release needs to be built somewhere other than the machine
 it was written on.
 
-What this cannot tell you
--------------------------
-The Rocky 8 container shares RHEL8's gcc 8.5, so it would have caught (1). It
-does NOT match a real RHEL8 deployment in Python: the image installs python38,
-whereas the work RHEL8 host runs 3.12.13. So it would NOT have caught (2) or
-(3), which are Python-toolchain differences.
+What it covers, and what it does not
+------------------------------------
+The Rocky 8 container has RHEL8's gcc 8.5, so it would have caught (1). It runs
+Python 3.12, the version the RHEL8 host runs, with pylint and pybind11 at the
+versions python/pyproject.toml pins, so it would have caught (2) and (3) too.
 
-Treat a green run here as "the C++ toolchain agrees" and not as "it works on the
-target". Anything Python-facing -- pylint, pytest, the pybind11 extension build
--- still needs running on the real target host before a release is trusted.
-That gap is real and is stated here rather than papered over.
+It is still not the RHEL8 host. Its Python is Rocky 8's build of 3.12, whose
+patch release can differ from the host's, and the host has its own installed
+packages. Treat a green run here as "the toolchains agree", and run the build
+on the host itself before a release is trusted.
 """
 
 from __future__ import annotations
@@ -510,8 +509,8 @@ def report(results: list[StageResult]) -> int:
         print("NOTE: this was not a full release check. Stages not run: "
               + ", ".join(missing))
         print("      Do not tag a GitHub release on a partial run.")
-    print("Remember: the Rocky image shares RHEL8's gcc but not its Python, so pylint,")
-    print("pytest and the pybind11 extension build still need checking on the real target.")
+    print("Remember: the Rocky image has RHEL8's gcc and Python 3.12, but it is not the RHEL8 host;")
+    print("build on the host itself before a release is trusted.")
     return 0
 
 

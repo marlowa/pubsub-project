@@ -19,10 +19,6 @@ difference between what the book specifies and what the venue does; a book with 
 list records as closed is a gap describing behaviour the venue no longer has, which is how the book comes to contradict the code it specifies.
 """
 
-# The annotations below use builtin generics -- list[dict], dict[str, str] and so on. Python
-# evaluates a function's annotations when the def is executed, and builtins became subscriptable
-# only in 3.9, so without this import the module raises TypeError on import under the Python 3.8
-# that RHEL8 and Rocky 8 ship, and this check cannot run on the platform the venue is built for.
 from __future__ import annotations
 
 import argparse

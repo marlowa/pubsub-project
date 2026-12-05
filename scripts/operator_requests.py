@@ -25,6 +25,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Tuple
+from zoneinfo import ZoneInfo
 
 import target_platform
 from toml_parser import toml_module
@@ -180,16 +181,6 @@ class PhaseAnswer:
     lines: list[str]
 
 
-def _zone_info(name: str):
-    """The time zone called name, from `zoneinfo`, which Python has from 3.9, or the `backports.zoneinfo` package on an
-    older Python. Imported when a schedule is first read, so that a script that reads none needs neither."""
-    try:
-        from zoneinfo import ZoneInfo  # pylint: disable=import-outside-toplevel
-    except ImportError:
-        from backports.zoneinfo import ZoneInfo  # type: ignore[no-redef]  # pylint: disable=import-outside-toplevel
-    return ZoneInfo(name)
-
-
 def schedule_entries(leader_follower, schedule: Schedule | None) -> list:
     """schedule as the TradingScheduleEntry messages a request carries."""
     return [leader_follower.TradingScheduleEntry(phase=leader_follower.TradingPhase[phase_name], earliest_utc_ns=earliest)
@@ -226,7 +217,7 @@ def read_schedule_file(path: Path, trading_day: int) -> Schedule:
     if not isinstance(zone_name, str):
         raise ValueError(f"{path}: time_zone is missing; it names the zone the times are in, such as \"Europe/London\"")
     try:
-        zone = _zone_info(zone_name)
+        zone = ZoneInfo(zone_name)
     except (KeyError, ValueError) as error:
         raise ValueError(f"{path}: time_zone {zone_name!r} is not a time zone this machine knows: {error}") from error
     phases = contents.get("phases", {})

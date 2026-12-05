@@ -7,7 +7,7 @@ RUN dnf install -y \
     git \
     cmake \
     make \
-    python38 \
+    python3.12 \
     findutils \
     wget \
     tar \
@@ -23,7 +23,7 @@ RUN dnf install -y \
     libcurl-devel \
     epel-release \
     && dnf install -y lcov \
-    && alternatives --set python3 /usr/bin/python3.8 \
+    && alternatives --set python3 /usr/bin/python3.12 \
     && dnf clean all
 
 # PostgreSQL — use the version native to Rocky 8 (matches RHEL8 target environment).
@@ -43,16 +43,15 @@ ENV PATH="${JAVA_HOME}/bin:${PATH}"
 RUN dnf install -y maven \
     && dnf clean all
 
-# Python tooling for the DSL test suite and linting. python38-devel supplies
-# Python.h (needed to *compile* the generated extension) and the pip pybind11
-# supplies the module plus its cmake dir (the DSL test harness does
-# `import pybind11` and feeds cmake -Dpybind11_DIR); both are required for the
-# pybind11 round-trip tests to configure, build, and load. backports.zoneinfo gives
-# Python 3.8 the time zones that scripts/operator_requests.py reads a day's schedule
-# with; Python has them itself from 3.9.
-RUN dnf install -y python3-pip python38-devel \
+# Python tooling for the DSL test suite and linting. The image runs Python 3.12, the version the RHEL8 host runs, so
+# that pylint, pytest and the pybind11 extension build behave here as they do there. python3.12-devel supplies Python.h,
+# needed to compile the generated extension, and pybind11 from pip supplies the module and its cmake directory: the DSL
+# tests import pybind11 and give its cmake directory to cmake as pybind11_DIR. pylint and pybind11 are pinned to the
+# versions python/pyproject.toml pins, so that this image, the development machine and the RHEL8 host run the same
+# checks. pip is run as python3.12's own module, so that the packages go to that Python and no other.
+RUN dnf install -y python3.12-pip python3.12-devel \
     && dnf clean all \
-    && pip3 install pytest pylint tomli gcovr pybind11 backports.zoneinfo
+    && python3.12 -m pip install pytest pylint==4.0.5 gcovr pybind11==3.0.4
 
 # Liquibase — copied from the host installation in docker-deps/ (no internet required)
 COPY docker-deps/liquibase /opt/liquibase

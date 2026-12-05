@@ -42,7 +42,7 @@
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0297](#bug_0297) | medium | defect | A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it |
-| [BUG-0307](#bug_0307) | medium | defect | 96 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide |
+| [BUG-0307](#bug_0307) | medium | defect | 92 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
@@ -237,7 +237,7 @@ the change, and must give the same results.
 
 `sca.py` is kept, and its faults fixed ([BUG-0300](#bug_0300)), until this is settled.
 
-### BUG-0307: 96 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide {#bug_0307}
+### BUG-0307: 92 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide {#bug_0307}
 
 | | |
 |---|---|
@@ -248,8 +248,8 @@ the change, and must give the same results.
 | Impact | A message a `# pylint: disable` comment hides is never reported, so the 10.00/10 score of the `dsl` package and the passing check of the scripts are partly the result of switching checks off. Nothing stops a new comment being added |
 | Description | `scripts/check_pylint.py` runs pylint with every check on and fails on any message not in `scripts/pylint_exceptions.toml`, where each exception has its reason. A `# pylint: disable` comment in the code goes around that list: pylint does not report the message at all, so the check never sees it and the list never names it |
 
-**What happens.** 96 comments switch a check off for one line, the next line, or a whole file: 45 in `python/dsl`, 1
-in `python/dd_to_dsl`, 49 in `scripts/` and 1 in `scripts/tests`. By check, they are import-outside-toplevel (30),
+**What happens.** 92 comments switch a check off for one line, the next line, or a whole file: 45 in `python/dsl`, 1
+in `python/dd_to_dsl`, 45 in `scripts/` and 1 in `scripts/tests`. By check, they are import-outside-toplevel (26),
 too-many-arguments (21), consider-using-with (20), line-too-long (8), too-many-statements (6), too-few-public-methods
 (6), and one or two each of too-many-return-statements, too-many-lines, too-many-branches, import-error,
 duplicate-code, unused-argument, too-many-locals and invalid-name. `git grep -n 'pylint: *disable' -- '*.py'` lists

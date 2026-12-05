@@ -14,7 +14,6 @@ max-line-length=160
 max-module-lines=2000
 
 [MASTER]
-# The floor is Python 3.8: release_check.py runs its Rocky 8 stage there, so a script using a
-# later feature builds here and fails on the target. Telling pylint the version makes it say
-# so rather than leaving it to be discovered downstream.
-py-version=3.8
+# The oldest Python the project supports is 3.12: the version of the RHEL8 host, and of the Rocky 8 image that
+# release_check.py builds and tests in. Telling pylint the version makes it report a feature newer than that.
+py-version=3.12

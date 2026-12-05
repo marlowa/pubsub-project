@@ -10,7 +10,7 @@ authors = [
     { name = "Andrew Marlow" }
 ]
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.12"
 license = { text = "MIT" }
 
 [project.optional-dependencies]

@@ -173,7 +173,7 @@ def _project_dsl_files():
 
 @pytest.mark.parametrize("path", _project_dsl_files(), ids=lambda p: Path(p).name)
 def test_every_project_dsl_file_generates_imports_and_round_trips(path):
-    """For every schema in the project, the generated Python is valid Python 3.8, imports, and each of its messages,
+    """For every schema in the project, the generated Python is valid Python 3.12, imports, and each of its messages,
     left at its default values, comes back unchanged from being encoded and decoded.
 
     A schema is validated first as an ordinary schema and then with the message ids taken from a PduId enum. A schema
@@ -190,7 +190,7 @@ def test_every_project_dsl_file_generates_imports_and_round_trips(path):
     if tree is None:
         pytest.skip(f"{Path(path).name} does not load or validate on its own here")
     source = PythonGenerator(source_name=Path(path).name).emit(tree)
-    python_ast.parse(source, feature_version=(3, 8))
+    python_ast.parse(source, feature_version=(3, 12))
     module = _import(source)
     for message_class in module.MESSAGES_BY_ID.values():
         default = message_class()
@@ -198,12 +198,12 @@ def test_every_project_dsl_file_generates_imports_and_round_trips(path):
         assert decoded == default and end == len(default.encode())
 
 
-def test_generated_code_and_framing_parse_as_python_3_8(every_type):
-    """The generated Python, and pdu_framing.py, use nothing newer than Python 3.8, the oldest Python the project
+def test_generated_code_and_framing_parse_as_python_3_12(every_type):
+    """The generated Python, and pdu_framing.py, use nothing newer than Python 3.12, the oldest Python the project
     supports."""
     tree, _, _ = every_type
-    python_ast.parse(PythonGenerator().emit(tree), feature_version=(3, 8))
-    python_ast.parse(Path(pdu_framing.__file__).read_text(encoding="utf-8"), feature_version=(3, 8))
+    python_ast.parse(PythonGenerator().emit(tree), feature_version=(3, 12))
+    python_ast.parse(Path(pdu_framing.__file__).read_text(encoding="utf-8"), feature_version=(3, 12))
 
 
 def test_messages_by_id_maps_each_message_id_to_its_class(every_type):

@@ -170,9 +170,8 @@ canary value that must be `0xC0FFEE00`. The framing is written once by hand, as 
 beside the generator: it reads a header, checks the canary, and returns whole messages from a stream however the
 bytes arrive, keeping an incomplete one until the rest comes.
 
-**Python 3.8.** The Rocky Linux 8 image in the project's `Dockerfile` has Python 3.8, and this development
-machine has 3.12. The generated code must run on both, so it uses nothing newer than 3.8: no `match`, and
-`typing.List` rather than `list[...]` in annotations.
+**Python 3.12.** The generated code runs on Python 3.12, the oldest Python the project supports: the version of
+the RHEL8 host, of the Rocky Linux 8 image in the project's `Dockerfile`, and of this development machine.
 
 **Where the code goes.** Generated into the build tree, never into the source tree, as the C++ is; installed by
 the release step into `installed/lib/python/`, from where `ha_test.py`, which runs against the installed venue,
@@ -193,8 +192,8 @@ against the C++ code byte for byte:
    them and checks every field.
 4. The same for the PDU header, against the bytes the framework's own `PduFramer` writes, compiled into the C++
    program.
-5. Every DSL file in the project is generated, and the modules are imported, on Python 3.8 in the Rocky image
-   and on 3.12 here.
+5. Every DSL file in the project is generated, and the modules are imported, on Python 3.12, here and in the
+   Rocky image.
 6. Each test is made to fail on purpose before it is trusted: a generator that writes a big-endian integer, that
    leaves out an optional field's flag, that writes a list's count in two bytes, or framing that ignores the
    canary.
@@ -246,7 +245,7 @@ yet, such as lists of lists and fixed arrays (decision 4).
 **The generator.** `python/dsl/generator_python.py` writes the module section 3.3 describes, and
 `python/tools/code_generators/generate_cpp_from_dsl.py` writes it with `--python`. `python/dsl/pdu_framing.py` reads and writes the
 PDU header and returns whole PDUs from a stream. Every DSL file of the project generates a module that imports and
-round-trips its messages, on Python 3.12 here and on Python 3.8.17 in the project's Rocky Linux 8 image.
+round-trips its messages, on Python 3.12, here and in the project's Rocky Linux 8 image.
 
 **The check against the C++ code.** `python/tests/resources/every_type.dsl` and `python/tests/cross_language.py`,
 with the tests in `python/tests/test_generator_python.py`. For each of 15 sets of values, the Python code writes the

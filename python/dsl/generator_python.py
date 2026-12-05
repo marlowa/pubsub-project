@@ -4,7 +4,7 @@
 
 Writes one plain Python module for a DSL file, using only the standard library, so that a Python program -- the
 high availability test harness first of all -- can encode and decode the same messages as the C++ and Java code,
-byte for byte. The generated code runs on Python 3.8 and later, because the Rocky Linux 8 image has 3.8.
+byte for byte. The generated code runs on Python 3.12 and later, the oldest Python the project supports.
 
 The wire format is the one in docs/dsl_design.dox, section "Wire format", and the generated code does what the
 C++ generator's code does wherever the two could differ:

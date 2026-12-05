@@ -14,10 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List
 
-try:  # Python 3.11+
-    import tomllib as _toml
-except ModuleNotFoundError:  # Python 3.8-3.10 (the RHEL8 / dev interpreter)
-    import tomli as _toml
+import tomllib as _toml
 
 
 class SpecError(Exception):
