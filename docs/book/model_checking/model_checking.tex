@@ -1,101 +1,349 @@
 \chapter{Model checking with TLA+}
 \label{ch:model_checking}
 
-Some behaviour depends on the order in which concurrent operations occur. Tests exercise
-selected runs of the venue, but cannot cover every possible order of thread steps, message
-arrivals, failures, and restarts. The project also describes selected concurrent algorithms
-in TLA+ and checks those descriptions with TLC, the TLA+ model checker.
+\section{Why model concurrent systems?}
 
-\section{What model checking checks}
+TLA, the Temporal Logic of Actions, is a mathematical foundation for describing
+concurrent systems. TLA+ is a language for writing specifications in that logic, and
+TLC checks finite instances of those specifications. Leslie Lamport introduced TLA as
+a temporal logic for describing concurrent systems
+\cite{lamport1994tla,lamport2002specifying}.
 
-A TLA+ specification describes the state of a system, the actions that can change that
-state, and properties that must hold. TLC starts from the specified initial state and
-explores every state reachable under the chosen configuration. A configuration sets finite
-bounds, such as the number of threads, messages, failures, or leadership changes.
+This chapter builds the ideas from the beginning: first states, actions, and
+properties; then how TLC explores a model; and finally two independent examples. One
+uses a theoretical fixed-size pool allocator whose free slots form a Treiber stack.
+The other considers a high-availability design in which two machines receive
+time-limited permission from a voter. Together they show how to model different kinds
+of concurrency and how to interpret a result without claiming more than it proves.
 
-A property that must hold in every reachable state is a safety property. Examples include
-never using a slab after it has been destroyed and never allowing two instances to act as
-leader at the same time. A liveness property describes progress, such as eventually
-choosing a leader. Liveness checks depend on assumptions about which actions continue to
-occur and how messages are delivered; the assumptions are part of the model and its
-configuration.
+\section{Describe a system as states and steps}
 
-When TLC finds a state that violates a property, it reports the sequence of actions that
-reaches that state. This sequence is a counterexample. A counterexample makes the
-failure concrete: it shows which operations can occur, in which order, and where the
-property stops holding.
+A \emph{state} is a snapshot of the information needed to answer a question about a
+system. For an allocator, that information might include which slots are free, which
+thread holds each allocated slot, and which slot is at the head of the free list. For a
+high-availability design, it might include which machine has a lease, which messages
+are in transit, and which records each machine has received.
 
-\section{Models in the project}
+An \emph{action} describes one step that can change the state. An allocator action
+might move a slot from the free list to a thread's set of held slots. A network action
+might deliver a message, or let a timeout expire. A specification describes which
+states may occur initially, and which actions may take place next.
 
-\subsection{High availability}
+The Temporal Logic of Actions (TLA) is the mathematical foundation for this way of
+describing systems. TLA+ gives engineers a practical language for writing the
+description. A TLA+ specification usually names its initial-state predicate
+\texttt{Init} and its next-state relation \texttt{Next}. \texttt{Init} says what may
+be true at the start; \texttt{Next} says what one step may change.
 
-The high-availability models examine leadership and replication behaviour. The current
-leadership model, \texttt{MajorityLeaseHA.tla}, describes two instances and a third voter.
-It checks properties including whether two instances can act as leader at once and whether
-they can lead under the same epoch. It also checks progress under stated assumptions about
-message timing, fairness, and restarts.
+\subsection{A small TLA+ specification}
 
-\texttt{FollowerBehindHA.tla} checks the rule that an instance must not take the lead when
-its matching engine has acted on commands that the instance does not hold. This model
-treats leadership as an abstract decision and concentrates on the commands in each log,
-the statements that restrict a follower from leading, and the events that write or copy
-those records. The high-availability section of this book describes the properties,
-results, and limits of these models in more detail.
+This example describes two clients sharing one resource. The variables say whether
+each client holds the resource. The acquisition actions require that neither client
+already holds it:
 
-\subsection{Framework algorithms}
+\begin{verbatim}
+---- MODULE TwoClients ----
+VARIABLES hasA, hasB
 
-The framework models focus on algorithms shared by multiple venue components:
+vars == <<hasA, hasB>>
+
+Init ==
+    /\ hasA = FALSE
+    /\ hasB = FALSE
+
+AcquireA ==
+    /\ ~hasA
+    /\ ~hasB
+    /\ hasA' = TRUE
+    /\ UNCHANGED hasB
+
+ReleaseA ==
+    /\ hasA
+    /\ hasA' = FALSE
+    /\ UNCHANGED hasB
+
+AcquireB ==
+    /\ ~hasA
+    /\ ~hasB
+    /\ hasB' = TRUE
+    /\ UNCHANGED hasA
+
+ReleaseB ==
+    /\ hasB
+    /\ hasB' = FALSE
+    /\ UNCHANGED hasA
+
+Next ==
+    \/ AcquireA
+    \/ ReleaseA
+    \/ AcquireB
+    \/ ReleaseB
+
+Spec == Init /\ [][Next]_vars
+MutualExclusion == ~(hasA /\ hasB)
+====
+\end{verbatim}
+
+The notation describes conditions before and after each step. \texttt{Init} says
+neither client holds the resource initially. In an action, an unprimed variable such
+as \texttt{hasA} refers to its current value; \texttt{hasA'} is its value after the
+step. In TLA+ code, \verb|/\|, \verb|\/|, and \verb|~| mean logical “and”,
+“or”, and “not”. In mathematical notation, these are \(\land\), \(\lor\), and
+\(\lnot\), respectively. The \texttt{UNCHANGED} clauses say that the other client's
+state does not change during this action.
+
+\texttt{Next} allows any one of the four actions to happen. \texttt{Spec} says that
+the system starts in \texttt{Init} and continues with steps from \texttt{Next};
+\texttt{[][Next]\_vars} also permits the state to remain unchanged in a step.
+\texttt{MutualExclusion} is the property to check: both clients must not hold the
+resource at once.
+
+A TLC configuration for this example contains:
+
+\begin{verbatim}
+SPECIFICATION Spec
+INVARIANT MutualExclusion
+\end{verbatim}
+
+TLC explores the reachable states and checks the invariant. If one client's
+acquisition action is changed so it checks only whether that client is not already
+holding the resource, TLC can find an ordering that lets both clients hold it. That
+trace shows how the stated property fails.
+
+The way an operation is divided into actions is important. If an allocation is
+described as one indivisible step, the model cannot let another thread run halfway
+through it. To explore races, a specification separates the operation into the
+observable steps between which another thread can act.
+
+TLA+ also allows a step that leaves the state unchanged, called \emph{stuttering}.
+This makes it possible to describe one component as part of a larger system even when
+that component does nothing during a particular system step. The notation can be
+formal, but the central idea is simple: specify the permitted starting states, the
+permitted steps, and the claims that must hold for every resulting behaviour.
+
+\section{Properties: safety and progress}
+
+A \emph{safety property} says that something bad never happens. Examples include:
 
 \begin{itemize}
-  \item \texttt{SlabReclaim.tla} checks when an empty slab can be queued and destroyed,
-  including whether any thread can still access it.
-  \item \texttt{QueueOfEmptySlabs.tla} checks the linked queue used to return empty slabs
-  for reclamation, including whether a slab can be lost or taken more than once.
-  \item \texttt{PoolFreeList.tla} checks the concurrent free list used by the fixed-size
-  memory pool, including the counter that prevents an ABA error and the validation of
-  free requests at the allocator boundary.
-  \item \texttt{FollowerHandOver.tla} checks that a follower catching up with a
-  write-ahead log receives every released record in order when responsibility passes
-  from the reading thread to the thread that owns the log.
+  \item a memory slot is never held by two threads at once;
+  \item a slot is never both free and allocated;
+  \item two machines are never both entitled to lead.
 \end{itemize}
 
-The detailed specifications, configurations, properties, and results are recorded in
-\texttt{docs/availability/tla/findings.md} and
-\texttt{docs/framework/tla/findings.md}.
+In a TLA+ model, a safety property is often written as an invariant: a condition that
+must hold in every reachable state. TLC checks the invariant after every represented
+step.
 
-\section{Checking that a model can find faults}
+A \emph{liveness property} says that something good eventually happens. Examples
+include an allocation eventually completing or a leader eventually being chosen.
+Liveness claims need assumptions. If a thread may be paused forever, a message may be
+lost forever, or a required voter may never respond, the system cannot promise progress
+without qualification. A model must make clear which actions are expected to continue
+and which messages are eventually delivered.
 
-A run in which TLC finds no violation is useful only if the model and its properties are
-capable of exposing a fault. The project therefore includes configurations that remove or
-change a rule and expect TLC to find the resulting violation. For example, the free-list
-model is also checked without its counter; TLC must then find a sequence in which a slot
-appears to be available while another thread still holds it. The slab queue and follower
-handover models also have configurations that remove rules needed to preserve their
-properties.
+Safety and liveness answer different questions. A design may prevent two leaders from
+acting at once but remain without a leader forever. It may also make progress quickly
+while occasionally allowing two leaders. A useful specification states both kinds of
+requirement where both matter.
 
-The build can reproduce the recorded counterexamples for the high-availability lease
-models and generate a page that presents them as step-by-step traces. When Java and the
-TLA+ tools are available and this build feature is enabled, installation fails if the
-counterexamples no longer reproduce their expected violations. The separate
-\texttt{scripts/check\_pool\_free\_list\_tla.py} command checks two free-list
-configurations that must pass and one configuration that must find the expected
-violation.
+\section{How TLC explores a model}
 
-\section{What the results establish}
+TLC starts from every state allowed by \texttt{Init}. It applies each enabled action
+in every possible order, recording the states reached. It checks the requested
+invariants and temporal properties as it explores. If a property fails, TLC reports a
+\emph{counterexample}: a sequence of actions from an initial state to a state or
+behaviour that violates the property.
 
-TLC checks the specification, not the compiled C++ implementation. A result applies to
-the behaviour described by the model, for the bounds and assumptions in the configuration.
-It does not establish that the specification matches every relevant part of the
-implementation. The specification must be compared with the code and kept aligned with
-it.
+TLC is not a random stress test. Within the model's bounds and assumptions, it
+systematically explores every reachable state. A counterexample is therefore
+repeatable and can be inspected one step at a time. It shows not only that a property
+fails, but how the failure arises.
 
-The framework models also abstract from details that TLC does not check. In particular,
-they do not verify that the C++ memory ordering of each atomic operation is sufficient,
-or that the compiler emits the instruction the model assumes. A model can check all
-interleavings of its abstract actions without checking the hardware and language rules
-that implement those actions.
+The model must be finite for TLC's exhaustive exploration to finish. A configuration
+chooses finite values such as the number of threads, slots, machines, or messages that
+may be in transit. These values define the scope of the check. If a model checks two
+threads and three slots, its result does not automatically cover an arbitrary number
+of threads and slots.
 
-An exhaustive result is therefore evidence about a defined model, not a guarantee about
-every possible execution of the venue. The finite bounds, timing assumptions, and
-behaviour left out of each model determine what its result can support. Those limits are
-recorded alongside the individual specifications.
+The number of possible states grows quickly as threads and values are added. A good
+model includes enough detail to express the question, but avoids modelling details that
+do not affect it. Small models are often effective because concurrency faults can
+appear with only two or three threads and a few objects.
+
+\subsection{Download and run TLC}
+
+TLC is distributed with the TLA+ tools. Download a release containing
+\texttt{tla2tools.jar} from the official release page:
+\url{https://github.com/tlaplus/tlaplus/releases}. A Java runtime is also required.
+
+To run the example in this section, save the TLA+ module as
+\texttt{TwoClients.tla} and the configuration as \texttt{TwoClients.cfg}. Put
+\texttt{tla2tools.jar} in the same directory, open a terminal there, and run:
+
+\begin{verbatim}
+java -cp tla2tools.jar tlc2.TLC -config TwoClients.cfg TwoClients.tla
+\end{verbatim}
+
+TLC reports whether the invariant holds for the states it explored. If the
+acquisition rule is changed to allow both clients to hold the resource, TLC reports
+the counterexample that reaches that state.
+
+\section{Example: a pool allocator with a Treiber stack}
+
+Consider a theoretical fixed-size pool. It contains a fixed number of slots, and each
+slot can be allocated to a caller or returned to the pool. To manage free slots without
+a lock, the allocator links them into a stack. Each free slot points to the next free
+slot, and a shared head identifies the first one. Threads take a slot from the head
+with a \emph{pop} operation and return one with a \emph{push} operation. This lock-free
+linked stack is known as a Treiber stack.
+
+\subsection{The ABA problem}
+
+Suppose the stack starts with slot A at the head and slot B after it. Thread 1 reads
+the head as A and reads B as the next slot. It pauses before changing the head. Thread
+2 then performs three operations:
+
+\begin{enumerate}
+  \item Thread 2 takes A from the stack.
+  \item Thread 2 takes B from the stack.
+  \item Thread 2 returns A to the stack.
+\end{enumerate}
+
+The head is A again, so a compare-and-swap that checks only the pointer appears to
+match Thread 1's old observation. But the stack is no longer in the state Thread 1
+read: B is held by Thread 2. If Thread 1's stale operation succeeds, it makes B the
+head even though B is already in use.
+
+The pointer changed from A to another value and then back to A. This is the
+\emph{ABA problem}. The value at the head looks unchanged, but the history of the
+value matters.
+
+\subsection{Adding a counter to the head}
+
+One common way to detect this change is to store a counter alongside the pointer. The
+head is then a pair such as (A, 10), rather than just A. Every successful change to
+the head increments the counter. After Thread 2 takes A, takes B, and returns A, the
+head might be (A, 13). Its pointer is again A, but the pair no longer matches Thread
+1's earlier observation. Thread 1's compare-and-swap fails, and it retries using the
+current head.
+
+The protection depends on comparing the pointer and counter together as one value. If
+the counter wraps all the way around while a thread holds an old observation, the
+same pair could eventually appear again. A model can either include wraparound in its
+finite state space or state that it checks operation before wraparound and explain why
+that is a reasonable operating assumption. The assumption must not be confused with a
+proof that wraparound is impossible.
+
+\subsection{Modelling and checking the allocator}
+
+A useful model records the stack head, the next-slot link in each slot, the step each
+thread has reached, and the slots held by each thread. A pop is split into reading the
+head, reading the next-slot link, and attempting to change the head. A push is split
+into reading the head, setting the returned slot's next link, and attempting to change
+the head. TLC can then interleave the threads between these steps.
+
+The model can check invariants such as:
+
+\begin{itemize}
+  \item no slot is taken while another thread already holds it;
+  \item the free list has no cycle and contains no slot held by a thread;
+  \item every slot is either on the free list or held by a thread, including a slot
+        part way through being returned.
+\end{itemize}
+
+To check that the model can expose the race, create a faulty version in which the
+compare-and-swap checks only the pointer and ignores the counter. TLC should produce
+the ABA sequence above. With the counter included, the stale comparison fails in the
+same finite model. This does not prove that every implementation of a Treiber stack is
+correct, but it demonstrates how a precise model can make a concurrency argument
+testable and produce a concrete counterexample when a rule is missing.
+
+\section{Example: leases and high availability}
+
+The same method applies to a distributed system. Consider two machines that can
+perform the same role, and a voter that grants one machine permission to act for a
+limited time. The machines communicate with the voter and copy records from one
+another. Messages can be delayed or lost; a machine can stop and restart; a network
+link can fail.
+
+A model can represent each machine's current view of its lease, the voter's promises,
+the records each machine holds, and messages that are in transit. Its actions can
+include requesting or granting a lease, receiving a message, losing a link, and
+restarting a machine. Each of these actions changes only part of the state, so TLC can
+explore different interleavings.
+
+Important safety properties might say that both machines are never entitled to act at
+the same time, and that a machine never acts using a lease that has expired. A
+liveness property might say that a machine eventually becomes leader when a voter
+quorum is available and the required messages continue to be delivered.
+
+The assumptions determine what the result means. A model that allows arbitrary
+message delay cannot promise a bounded takeover time. A model that assumes a quorum
+eventually communicates can examine progress under that condition. TLC can also show
+why a rule matters: if a faulty version grants a new lease before an earlier promise
+has expired, the model may produce a trace in which both machines act as leader.
+
+This example highlights a useful distinction. A model does not need to reproduce a
+whole production system. It needs to represent the state and steps that can affect the
+property being checked. Omitting irrelevant detail makes the model smaller; omitting a
+step that affects the property can make the result misleading.
+
+\section{Make the model demonstrate its value}
+
+A passing model check is more persuasive when a nearby faulty model fails in the
+expected way. For the allocator example, remove the counter comparison and check that
+TLC finds the ABA trace. For the lease example, remove a rule that prevents overlapping
+leases and check that TLC can reach two active leaders.
+
+This practice checks both the design and the model. If the faulty version still passes,
+the model may be missing an important state or interleaving, or the property may not
+express the requirement. A counterexample from the faulty version gives evidence that
+the model can detect the kind of mistake it is intended to prevent.
+
+\section{What model checking establishes}
+
+TLC checks a specification, not a compiled program. A passing result means that TLC
+finds no violation in the specified model for the chosen finite values and assumptions.
+It does not prove that the specification captures every detail of an implementation.
+The model must be compared with the code, and that comparison must be maintained as
+either one changes.
+
+Models of concurrent algorithms also abstract from language and hardware details.
+For example, a model might treat a read and a compare-and-swap as atomic actions. It
+does not thereby prove that the compiler emits the expected instructions or that the
+program uses valid memory ordering. Separate reasoning and implementation tests are
+needed for those questions.
+
+Finite bounds are another limit. TLC exhaustively checks the behaviours represented
+within those bounds, not every possible number of threads, objects, or failures. A
+larger model can find behaviours outside a smaller one, while also requiring more
+resources to explore.
+
+Progress needs particular care. If the model does not include fairness assumptions
+that require enabled actions to run, TLC cannot establish that an operation eventually
+completes. A safety result can still be valuable without a liveness result, but the
+two claims should not be confused.
+
+\section{A practical way to begin}
+
+Start with one precise question, such as whether a free slot can be handed to two
+threads, or whether two machines can hold overlapping leadership leases. Then:
+
+\begin{enumerate}
+  \item list the smallest set of state variables needed to express the question;
+  \item describe the initial state and split each concurrent operation into
+        interleavable actions;
+  \item state the safety or liveness property in a form that can be checked;
+  \item choose small finite bounds and use TLC to explore the reachable behaviours;
+  \item inspect every counterexample and compare its steps with the intended design;
+  \item make a deliberately faulty version and confirm that TLC finds the expected
+        violation;
+  \item compare the model with the implementation and record its assumptions and
+        limits.
+\end{enumerate}
+
+The aim is not to replace careful engineering with a tool. The aim is to make the
+reasoning about concurrency explicit, ask the tool to examine every ordering in a
+small but meaningful system, and learn from a counterexample before relying on the
+design.
