@@ -56,10 +56,10 @@ from pathlib import Path
 # the components' test events.
 import devenv
 import venue_events
-from perf_run import (FIX8_PASSWORD, TRADING_DAY, add_load_arguments, check_load_arguments, component_metrics_port, count_status, die,
-                      ensure_binary_load_credentials, ensure_fix8_credentials, export_credentials, fix8_comp_ids, fix8_config_for_client,
-                      gateway_listen_port, log, log_gateway_answers, preflight, read_counter, read_gateway_counters, resolve_prefix,
-                      run_binary_load_session, run_fix8_session, set_fix_capture_enabled, start_trading_once_ready, use_installed_libraries)
+from perf_run import (add_load_arguments, check_load_arguments, component_metrics_port, count_status, die, ensure_binary_load_credentials,
+                      ensure_fix8_credentials, export_credentials, fix8_comp_ids, fix_load_password, FixLoad, gateway_listen_port, log, log_gateway_answers,
+                      preflight, read_counter, read_gateway_counters, resolve_prefix, run_binary_load_session, run_fix_load, set_fix_capture_enabled,
+                      start_trading_once_ready, TRADING_DAY, use_installed_libraries)
 
 # ── tunables ──────────────────────────────────────────────────────────────────
 # Callgrind runs the guest inside an instrumentation VM, typically 20-50x slower
@@ -320,7 +320,7 @@ def main() -> None:
         gw_config,  # logon_timeout / scram_auth_timeout
     ]
 
-    preflight(prefix, "valgrind")
+    preflight(prefix, "valgrind", fix_client=args.fix_client)
     log_dir.mkdir(parents=True, exist_ok=True)
     # Every run starts from nothing an earlier run left; see devenv.clear_state_for_a_run.
     if args.keep_state:
@@ -352,7 +352,7 @@ def main() -> None:
     if args.gateway == "binary":
         ensure_binary_load_credentials(creds_file, args.clients)
     else:
-        ensure_fix8_credentials(creds_file, fix8_comp_ids(args.clients), FIX8_PASSWORD, args.logon_mode)
+        ensure_fix8_credentials(creds_file, fix8_comp_ids(args.clients), fix_load_password(args.fix_client), args.logon_mode)
 
     steps = [
         ("auth_service_a", "authentication_service",
@@ -455,10 +455,9 @@ def main() -> None:
                                     port=gateway_listen_port(prefix, "binary", "a"), timeout=ORDER_TIMEOUT)
         else:
             # Each client logs on as a comp id of its own: clients that shared one would be one session to the venue.
-            run_fix8_session(me_metrics_port, gateway_metrics_port, args.burst, args.clients,
-                             [fix8_config_for_client(prefix, "a", comp_id) for comp_id in fix8_comp_ids(args.clients)],
-                             client_log_dir=log_dir, capture_client_logs=False, listener=listener, logon_timeout=LOGON_TIMEOUT,
-                             order_timeout=ORDER_TIMEOUT * max(1, args.burst * args.clients))
+            run_fix_load(args.fix_client, FixLoad(me_metrics_port, gateway_metrics_port, args.burst, None, listener,
+                                                  logon_timeout=LOGON_TIMEOUT, order_timeout=ORDER_TIMEOUT * max(1, args.burst * args.clients)),
+                         prefix, "a", args.clients)
 
         log(f"Waiting {POST_ORDER_WAIT:.0f}s for pipeline to drain ...")
         venue_events.keep_reading(listener, POST_ORDER_WAIT)

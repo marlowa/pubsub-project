@@ -55,6 +55,7 @@ python3 fix_file_client.py \
 The repository examples are:
 
 - `examples/place_cancel-1000.fix`: 1,000 place/cancel cycles. With no outstanding requests, a clean run should finish green.
+- `examples/new_orders_with_groups.fix`: a number of new orders, each with repeating groups, given with `-D count=N`, and the password with `-D password=...`. `scripts/perf_run.py --fix-client python` runs one client with this file for each session.
 - `examples/place_amend_cancel.fix` and `examples/place_amend_cancel-1000.fix`: place, send an amend, and cancel the original order. The current venue ignores `35=G` (OrderCancelReplaceRequest), so the amend remains pending and the client reports it after the response-drain timeout. A red result for this example is expected until the venue supports amendments.
 
 Each request needs its own `ClOrdID(11)`. The examples use separate `orderid`, `amendid`, and `cancelid` values. The cancel's `OrigClOrdID(41)` identifies the order version it cancels.

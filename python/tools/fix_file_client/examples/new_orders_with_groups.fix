@@ -1,0 +1,25 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# The load scripts/perf_run.py and scripts/callgrind_run.py send to the FIX order gateway: a Logon, a number of New Order
+# Single messages, and a Logout. Run it with these values defined:
+#
+#   -D compid=NAME      the session's SenderCompID, which needs a credential in the venue's credentials.toml
+#   -D password=TEXT    that credential's password, sent in tag 554
+#   -D count=N          how many orders to send
+#
+# Every order carries repeating groups: an allocation with nested parties, three underlyings, one with alternative
+# security ids and one with five stipulations. A minimal order costs the gateway far less to decode, so a load of
+# minimal orders and a load of these are different experiments, and figures measured with one cannot be compared with
+# figures measured with the other. The binary load client, BinaryLoadClientMain.cpp, sends orders of the same shape.
+#
+# Each order has its own ClOrdID (tag 11), and none is cancelled, so every order rests on the book until the end of the
+# run.
+
+8=FIXT.1.1|9=0000|35=A|34=${seqNum()}|52=${now()}|49=${value(compid)}|56=GATEWAY|98=0|108=10|141=Y|789=${inboundSeqNum()}|554=${value(password)}|1137=9|10=000|
+
+repeat=${value(count)}
+8=FIXT.1.1|9=0000|35=D|34=${seqNum()}|52=${now()}|49=${value(compid)}|56=GATEWAY|11=${uid()}|453=0|78=1|79=Account1|539=1|524=nestedpartyID1|804=1|545=subnestedpartyID1|55=BHP|711=3|311=BLAH|879=916.0|311=FOO|457=2|458=UnderBlah|458=OverFoo|311=BOOM|887=5|888=Reverera|888=Orlanda|888=Withroon|888=Longweed|888=Blechnod|54=1|60=${now()}|38=1657.0|40=2|44=31.94852|59=4|10=000|
+endrepeat
+
+8=FIXT.1.1|9=0000|35=5|34=${seqNum()}|52=${now()}|49=${value(compid)}|56=GATEWAY|10=000|

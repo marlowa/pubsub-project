@@ -82,7 +82,7 @@ kills, stops or restarts processes, and checks what follows: `./scripts/ha_test.
 `--scenario all`. A scenario marked as expected to fail records a known gap: it does not fail the
 suite while it fails, and does fail it once it passes.
 
-**`perf_run.py`** — starts the full system, attaches `perf record` to gateway and ME, sends bursts of orders (through the FIX gateway with fix8's `f8test`, or with `--gateway binary` through the binary gateway with `binary_load_client`), waits for completion, SIGTERMs everything, then produces per-process perf reports and flamegraph SVGs. `--rate` paces the orders, which any latency measurement needs.
+**`perf_run.py`** — starts the full system, attaches `perf record` to gateway and ME, sends bursts of orders (through the FIX gateway with fix8's `f8test`, or with `--fix-client python` with the FIX file client in `python/tools/fix_file_client`, or with `--gateway binary` through the binary gateway with `binary_load_client`), waits for completion, SIGTERMs everything, then produces per-process perf reports and flamegraph SVGs. `--rate` paces the orders, which any latency measurement needs.
 
 ```
 ./scripts/perf_run.py                              # 1 client, 1 burst (1 000 orders)

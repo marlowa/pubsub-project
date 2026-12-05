@@ -956,17 +956,10 @@ reason = "Each argument is a separate value its callers choose; an object made o
 
 [[exception]]
 file = "scripts/perf_run.py"
-name = "run_fix8_session"
-check = "too-many-arguments"
-count = 10
-reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
-
-[[exception]]
-file = "scripts/perf_run.py"
-name = "run_fix8_session"
-check = "too-many-branches"
-count = 13
-reason = "A 107-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+name = "FixLoad"
+check = "too-many-instance-attributes"
+count = 8
+reason = "Each attribute is a separate setting of a run of FIX load, which perf_run.py and callgrind_run.py choose and both FIX load clients use; splitting the record would separate settings that always travel together."
 
 [[exception]]
 file = "scripts/perf_run.py"
