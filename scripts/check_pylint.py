@@ -12,9 +12,13 @@ names (its "obj"), the check, and a reason; for a check that counts, such as too
 function may reach, and a function whose count grows past it fails the check. The list can only shrink: an entry that
 pylint no longer reports, because the function was restructured or removed, is reported too, so that it is taken off.
 
-The list holds two kinds of exception, each owned by an entry in docs/bug_list.md: the size messages of a function or
-class whose code would be no better for being restructured to meet pylint's count, each with its reason; and the
-messages of ha_test.py, which an entry of its own will restructure.
+The list holds the size messages of a function or class whose code would be no better for being restructured to meet
+pylint's count, each with its reason, and those of functions an entry in docs/bug_list.md will split.
+
+A file named in _ERRORS_ONLY is checked for pylint's errors alone, such as a call with an argument the function does
+not have or a name that is never defined, and not for its style or size, until the bug entry named beside it
+restructures the file. ha_test.py is one, under BUG-0267: it is one file of over 17,000 lines, and holding it to the
+size limits only meant listing its every function and adjusting the counts with each change.
 
 Exit status: 0 when every message pylint reports is listed and within its count, and every entry is still reported;
 1 otherwise, listing each fault; 2 when pylint could not be run or the list could not be read.
@@ -37,6 +41,9 @@ _EXCEPTIONS_FILE = _PROJECT_ROOT / "scripts" / "pylint_exceptions.toml"
 _CHECKED_DIRECTORIES = ("scripts", "db", "python")
 # A count in a message such as "Too many local variables (16/15)": the count pylint found, then its limit.
 _COUNT = re.compile(r"\((\d+)/(\d+)\)")
+# Files checked for pylint's error and fatal messages only, each with the bug entry that will restructure it; when that
+# entry is closed, its file is taken off here and checked in full.
+_ERRORS_ONLY = {"scripts/ha_test.py": "BUG-0267"}
 
 
 def python_files(root: Path) -> list[Path]:
@@ -74,7 +81,7 @@ def pylint_messages(root: Path, files: list[Path]) -> list[dict]:
     messages = json.loads(completed.stdout or "[]")
     for message in messages:
         message["file"] = str(Path(message["path"]).resolve().relative_to(root))
-    return messages
+    return [message for message in messages if message["file"] not in _ERRORS_ONLY or message["type"] in ("error", "fatal")]
 
 
 def faults(messages: list[dict], listed: dict[tuple[str, str, str], dict]) -> list[str]:

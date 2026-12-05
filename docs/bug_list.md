@@ -47,7 +47,7 @@
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0223](#bug_0223) | low | defect | The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
-| [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 15,000 lines, its checks in one function of 6,500 lines |
+| [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 17,000 lines, its checks in one function of 7,900 lines |
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
 | [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
 | [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
@@ -319,7 +319,7 @@ each record).
 was, and the follower kept in step at the rate the leader sustains, or the rate at which it falls behind stated as the
 venue's ceiling.
 
-### BUG-0267: `ha_test.py` is one script of 15,000 lines, its checks in one function of 6,500 lines {#bug_0267}
+### BUG-0267: `ha_test.py` is one script of 17,000 lines, its checks in one function of 7,900 lines {#bug_0267}
 
 | | |
 |---|---|
@@ -328,27 +328,32 @@ venue's ceiling.
 | Found | 2026-11-19 |
 | Recorded | 2026-11-19 |
 | How | Andrew's observation, while the end of day ([BUG-0137](#bug_0137)) was being built |
-| Impact | The script is hard to read and to change: a scenario's definition and its checks are far apart, and every scenario's checks share one function |
-| Description | The high-availability test harness is a single Python file of about 15,000 lines, and all its checks sit in one function of about 6,500 lines. A scenario's definition is far from the code that checks it, which makes the harness hard to read and to change |
+| Impact | The script is hard to read and to change: a scenario's definition and its checks are far apart, and every scenario's checks share one function. Until it is restructured, pylint checks it for errors only, not for its style or size |
+| Description | The high-availability test harness is a single Python file of about 17,000 lines, and all its checks sit in one function of about 7,900 lines. A scenario's definition is far from the code that checks it, which makes the harness hard to read and to change |
 
 **What happens.** On 19 November 2026 `scripts/ha_test.py` has 15,144 lines and 116 scenarios. Each scenario turns
 on one or two of the 58 switches on its `Scenario` record, and `run_scenario`, 6,562 lines, runs each of 65 blocks whose
-switch is on. The scenarios fall into a few groups: failover and restart; the WAL and catch-up; the order path
+switch is on. On 5 December 2026 it has 17,450 lines, 139 scenarios, and a `run_scenario` of 7,869 lines.
+
+The scenarios fall into a few groups: failover and restart; the WAL and catch-up; the order path
 (gateways, throttles, identifiers, reports); the trading day (phases, schedules, halts, start and end of day); and
 load.
 
 **What is wanted.** A package, `scripts/ha_test/`, with one module of the machinery every scenario shares (starting
 and stopping components, the test-event listener, the WAL checks) and one module for each group, holding each
 scenario's definition beside its checks; `ha_test.py` becomes the coordinator that parses the options, chooses the
-scenarios and runs them, with the same command line and the same results. All 116 scenarios are run before and after,
-and must give the same results.
+scenarios and runs them, with the same command line and the same results. All the scenarios are run before and after,
+and must give the same results. Once it is done, `ha_test.py` is taken out of `_ERRORS_ONLY` in
+`scripts/check_pylint.py`, and the package is held to every pylint check like the other scripts.
 
-**Its pylint messages.** The build runs pylint over every script with every check on (BUG-0014), and fails on any
-message not in `scripts/pylint_exceptions.toml`. Every message pylint reports for `ha_test.py` is on that list, as
-this entry's: the size of the file and of its functions, and its `global` statements. Those set module variables that
-the scenario being run shares with the functions it calls: its settings, which the functions that start the components
-read, its test event listener and install directory, and a count of the FIX test clients started. The restructuring
-passes them as arguments instead, and takes each entry off the list as its message goes.
+**Its pylint messages.** The build runs pylint over every script with every check on, and fails on any message not in
+`scripts/pylint_exceptions.toml`. `ha_test.py` is the exception: `scripts/check_pylint.py` names it in `_ERRORS_ONLY`,
+so that pylint checks it only for errors, such as a call with an argument the function does not have or a name never
+defined, and not for its style or size. Holding it to the size limits meant listing each of its long functions in the
+list of exceptions and changing the counts with almost every change to the file. The style messages include its
+`global` statements, which set module variables that the scenario being run shares with the functions it calls: its
+settings, which the functions that start the components read, its test event listener and install directory, and a
+count of the FIX test clients started. The restructuring passes them as arguments instead.
 
 ### BUG-0245: In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it {#bug_0245}
 
