@@ -321,7 +321,7 @@ end
 # ------------------------------------------------------------
 message EnginePositionQuery (id=118, version=1)
     i64 request_id         # echoed on the answer, so a late answer to an earlier query is recognised
-    bool answer_while_following  # true: answered by an engine that follows too, for the leading sequencer to tell whether an engine it barred from leading applies commands again (docs/availability/a_matching_engine_that_stops_working.md, section 5)
+    bool answer_while_following  # true: answered by an engine that follows too, for the leading sequencer to tell which process answers for an engine it barred from leading, and whether the following engine keeps up (docs/availability/a_matching_engine_that_stops_working.md, sections 5 and 6)
 end
 
 # ------------------------------------------------------------
@@ -343,6 +343,7 @@ message EnginePosition (id=119, version=1)
     bool leads               # true: the engine acts on orders; false: it follows, answering a query that asked it to
     i32 engine_epoch         # the epoch of the engines' leadership the engine knows
     i64 reports_held_for_leading_sequencer # of reports_held, those not yet sent to the sequencer that leads, while its connection for reports is up; 0 when none leads or that connection is down
+    i64 process_started_ns   # when the engine's process started, in nanoseconds since the Unix epoch: the leading sequencer lifts its statement that an engine may not lead only for a process other than the one it barred
 end
 
 # ------------------------------------------------------------

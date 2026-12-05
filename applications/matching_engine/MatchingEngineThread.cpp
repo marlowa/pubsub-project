@@ -92,6 +92,9 @@ MatchingEngineThread::MatchingEngineThread(pubsub_itc_fw::ApplicationThread::Con
     , epoch_recording_(config.epoch_state_file, config.trading_day, "MatchingEngineThread", logger)
     , epoch_recorded_before_asking_(epoch_recording_, config.lease.period, "MatchingEngineThread", logger)
     , lease_promise_store_(config.epoch_state_file + ".lease_promise", pubsub_itc_fw::LeasePromiseStore::current_boot_id(), config.trading_day) {
+    // The thread is made once, as the process starts, so this is when the process started, near enough to tell one process
+    // from the next: a restart takes seconds.
+    process_started_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     // Wired before the reserve below, so even the initial capacity is reported if it is
     // large. The book is the venue's biggest consumer of memory and was, until this,
     // completely uninstrumented: the pool and slab allocators cover objects with a message
@@ -1104,7 +1107,24 @@ void MatchingEngineThread::handle_statement_from_sequencer(const pubsub_itc_fw::
     if (statement_from_sequencer_.offer(pubsub_itc_fw::HeldStatementFromAnotherPair::Statement{
             view.maker_epoch, view.number, pubsub_itc_fw::InstancesBarredFromLeading{view.first_may_not_lead, view.second_may_not_lead}})) {
         apply_statement_from_sequencer();
+        stop_if_barred_after_leading(view.maker_epoch, view.number);
     }
+}
+
+void MatchingEngineThread::stop_if_barred_after_leading(int32_t statement_epoch, int64_t statement_number) {
+    if (!ha_enabled_ || !has_led_ || stopping_because_barred_ || !statement_from_sequencer_.barred_instances().contains(config_.instance_id)) {
+        return;
+    }
+    stopping_because_barred_ = true;
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
+               "MatchingEngineThread: the leading sequencer says this engine (instance {}) may not lead (statement {} at epoch {}), having judged it to "
+               "have stopped working while it led -- stopping with a failure status, so that it can come back only as a new process",
+               config_.instance_id, statement_number, statement_epoch);
+    if (test_events_.has_value()) {
+        test_events_->send_event(pubsub_itc_fw_app::StoppingBecauseBarred::message_pdu_id,
+                                 pubsub_itc_fw_app::StoppingBecauseBarred{process_started_ns_, statement_epoch, statement_number});
+    }
+    get_reactor().shutdown_for_a_failure("the leading sequencer says this matching engine may not lead, having judged it to have stopped working");
 }
 
 void MatchingEngineThread::apply_statement_from_sequencer() {
@@ -1278,6 +1298,7 @@ void MatchingEngineThread::adopt_leader_role() {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: adopting LEADER role (epoch={})", epoch_);
     report_role_change(role_.role(), MeRole::Leader);
     role_.became_leader();
+    has_led_ = true;
     keep_looking_for_work_while_leading();
     announce_role();
 
@@ -1955,6 +1976,7 @@ void MatchingEngineThread::handle_engine_position_query(const pubsub_itc_fw::Eve
     answer.leads = acting_on_orders;
     answer.engine_epoch = epoch_;
     answer.reports_held_for_leading_sequencer = reports_held_for_leading_sequencer();
+    answer.process_started_ns = process_started_ns_;
     send_pdu(message.connection_id(), pubsub_itc_fw_app::EnginePosition::message_pdu_id, 0, answer);
     // Debug: the leading sequencer asks once a second, to judge whether this engine works
     // (docs/availability/a_matching_engine_that_stops_working.md).

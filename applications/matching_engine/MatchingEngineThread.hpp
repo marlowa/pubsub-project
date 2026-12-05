@@ -301,6 +301,18 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     [[nodiscard]] int64_t reports_held_for_leading_sequencer() const;
     void apply_statement_from_sequencer();
     pubsub_itc_fw::HeldStatementFromAnotherPair statement_from_sequencer_;
+    // Stops this process with a failure status when a statement made under @p statement_epoch, numbered @p statement_number,
+    // says this engine may not lead and this process has led: whatever made the sequencer judge it to have stopped working
+    // is in this process, and only a new process is evidence that it has gone. A process that has never led is barred as a
+    // voter is told, and otherwise goes on, since the statement is about the process before it
+    // (docs/availability/a_matching_engine_that_stops_working.md, section 5).
+    void stop_if_barred_after_leading(int32_t statement_epoch, int64_t statement_number);
+    // When this process started, in nanoseconds since the Unix epoch, which it gives in every EnginePosition, so that the
+    // leading sequencer can tell a new process from the one it barred.
+    int64_t process_started_ns_{0};
+    // Whether this process has led, and whether it is stopping because it was barred after leading.
+    bool has_led_{false};
+    bool stopping_because_barred_{false};
 
     void handle_sequencer_role_announcement(const pubsub_itc_fw::EventMessage& message);
 

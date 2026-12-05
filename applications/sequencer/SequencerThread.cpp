@@ -3,6 +3,7 @@
 
 #include "SequencerThread.hpp"
 
+#include "BarredEngineRule.hpp"
 #include "PublisherRecordFromWal.hpp"
 #include "StalledEngineRule.hpp"
 
@@ -3048,6 +3049,11 @@ void SequencerThread::handle_engine_position(const pubsub_itc_fw::ConnectionID& 
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode EnginePosition -- dropping");
         return;
     }
+    for (int64_t instance = 1; instance <= 2; ++instance) {
+        if (conn_id == engine_routing_.connection_of(instance) && view.process_started_ns != 0) {
+            engine_process_started_ns_[static_cast<size_t>(instance - 1)] = view.process_started_ns;
+        }
+    }
     if (view.request_id >= follower_request_ids_from) {
         if (conn_id == judged_follower_) {
             const int64_t arrived_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -3173,7 +3179,7 @@ void SequencerThread::say_engine_may_not_lead(int64_t engine_instance) {
     // have stopped, neither leads and trading halts by the limit on automatic recovery.
     (engine_instance == 1 ? engines_said_may_not_lead_.first : engines_said_may_not_lead_.second) = true;
     barred_engines_[static_cast<size_t>(engine_instance - 1)] =
-        BarredEngine{engine_routing_.announced_epoch(), highest_command_sent_to_ == engine_routing_.active() ? highest_command_sent_ : 0, 0, 0};
+        BarredEngine{engine_process_started_ns_[static_cast<size_t>(engine_instance - 1)], engine_routing_.connection_of(engine_instance), 0};
     ++statement_about_engine_number_;
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                "SequencerThread: saying that matching engine instance {} may not lead{} (statement {} at epoch {}), to both arbiters and the engines, so "
@@ -3215,7 +3221,6 @@ void SequencerThread::ask_barred_engines() {
     if (statement_about_engine_number_ == 0 || role_ != pubsub_itc_fw_app::Role::leader) {
         return;
     }
-    const int64_t sent_now = highest_command_sent_to_ == engine_routing_.active() ? highest_command_sent_ : 0;
     for (int64_t instance = 1; instance <= 2; ++instance) {
         if (!engines_said_may_not_lead_.contains(instance)) {
             continue;
@@ -3225,9 +3230,6 @@ void SequencerThread::ask_barred_engines() {
             continue;
         }
         BarredEngine& barred = barred_engines_[static_cast<size_t>(instance - 1)];
-        // It must have applied every command sent when it was barred, which includes those it did not apply then, and every
-        // command sent since, up to this question.
-        barred.required = barred.command_when_barred > sent_now ? barred.command_when_barred : sent_now;
         barred.request_id = withdrawal_request_ids_from + ++next_withdrawal_request_id_;
         pubsub_itc_fw_app::EnginePositionQuery query{};
         query.request_id = barred.request_id;
@@ -3247,16 +3249,19 @@ void SequencerThread::consider_withdrawal(const pubsub_itc_fw_app::EnginePositio
         if (!engines_said_may_not_lead_.contains(instance) || answer.request_id != barred.request_id) {
             continue;
         }
-        if (answer.leads || answer.engine_epoch < barred.epoch_led_in || answer.highest_applied < barred.required) {
+        if (!BarredEngineRule::may_lead_again(
+                instance, BarredEngineRule::Barred{barred.process_started_ns, barred.connection},
+                BarredEngineRule::Now{answer.leads, answer.process_started_ns, engine_routing_.connection_of(instance), engine_routing_.announced_leader()})) {
             return;
         }
+        const int64_t other = instance == 1 ? 2 : 1;
         (instance == 1 ? engines_said_may_not_lead_.first : engines_said_may_not_lead_.second) = false;
         ++statement_about_engine_number_;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "SequencerThread: matching engine instance {} follows and has applied every command through seq={}, at least the {} it had to -- "
-                   "saying it may lead again (statement {} at epoch {})",
-                   instance, answer.highest_applied, barred.required, statement_about_engine_number_, statement_about_engine_epoch_);
-        report(pubsub_itc_fw_app::EngineMayLeadAgain{instance, answer.highest_applied, barred.required});
+                   "SequencerThread: matching engine instance {} answers from a new process (started at {} ns, the one barred at {} ns) and instance {} "
+                   "leads -- saying it may lead again (statement {} at epoch {})",
+                   instance, answer.process_started_ns, barred.process_started_ns, other, statement_about_engine_number_, statement_about_engine_epoch_);
+        report(pubsub_itc_fw_app::EngineMayLeadAgain{instance, barred.process_started_ns, answer.process_started_ns, other});
         send_statement_about_engine();
         return;
     }

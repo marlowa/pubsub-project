@@ -171,8 +171,8 @@ When the sequencer judges that the leading engine has stopped working, it:
    engine judged stopped is added to the first rather than replacing it -- with the sequencer's own epoch, and a number
    that goes up by one each time the sequencer changes what it says, so that a late message cannot undo a newer one, as
    every statement is numbered now. It is the library's message `StatementFromAnotherPair` (PDU 403), which names the
-   pair, so the library knows nothing of sequencers or engines. The stalled engine receiving it changes nothing, since an
-   instance's vote for itself does not pass through the refusal. The statement is made only when a second engine is
+   pair, so the library knows nothing of sequencers or engines. An instance's vote for itself does not pass through the
+   refusal, so the stalled engine cannot use the statement to refuse itself; instead, having led, it stops (section 5). The statement is made only when a second engine is
    connected: with one there is nothing to promote and no voter to tell.
 2. **Stops counting the engine as taking orders**, so that it holds the orders that arrive from then on, exactly as it
    does when an engine disconnects. The orders already sent to the stalled engine are in the WAL.
@@ -192,8 +192,8 @@ statement also does not give way to the stalled engine under lease rule 9, which
 peer's request at a higher epoch. The model check in section 4.3 shows each of these is needed.
 
 The stalled engine then has only its own vote. Its lease runs out within one lease period. If its thread is still
-running, it notices this by the lease rules it already follows and stops acting as leader; if it is not running, it
-does nothing at all, which is equally safe. The other engine is granted the lead by the arbiter once the arbiter's
+running, it receives the statement too, and stops with a failure status (section 5); if it is not running, it does
+nothing at all, which is equally safe, and the reactor's check for a stuck thread stops it later. The other engine is granted the lead by the arbiter once the arbiter's
 promise to the stalled engine has run out, catches up from the WAL, and is sent the held orders, as after any change of
 engine leader.
 
@@ -294,37 +294,47 @@ be added later as a faster check for the cases it does see, and is not needed fo
 
 ## 5. When the engine may lead again
 
-A statement that an engine may not lead lasts until the sequencer says it may. The sequencer withdraws it, with a new
-statement under a higher number, once the engine shows that it is applying commands again: once, while following, it
-has applied every command committed up to a point after the statement was made.
+A statement that an engine may not lead lasts until the sequencer says it may. Two things must be true first.
 
-To know that, the sequencer asks the following engine for its position in the same way as the leading one. Today a
-following engine does not answer `EnginePositionQuery`; in this design it answers, and `EnginePosition` gains two
-fields: whether the engine leads or follows, and the epoch of the engine pair's leadership it knows. The sequencer
-withdraws the statement only on an answer that
+**The process that was barred has gone.** Whatever made the engine stop working is in that process: in its memory, its
+threads or its connections. Watching it follow would show only that it applies commands, and nothing of a fault that
+appears only while it leads. Holding back reports is such a fault, since a following engine sends no reports at all.
+So an engine that has led, and then receives a statement that it may not lead, logs at Error that it is stopping and
+why, sends the test event `StoppingBecauseBarred`, and stops with the failure status, 1. `scripts/launch.py` starts it
+again ([process_death.md](process_death.md)), and the new process rebuilds its order book from the WAL and catches up
+as a follower before it does anything else. A process that has never led ignores a statement about its instance, apart
+from being refused as a voter is told: the statement is about the process before it.
 
-- carries the `request_id` of the latest query it sent that engine, so a late answer to an earlier query is ignored;
-- was asked after the statement was made, so it cannot describe the engine as it was before;
-- says the engine follows, under an engine epoch at least as high as the one the stalled engine led in; and
-- gives a `highest_applied` at or above the highest command the sequencer had sent the engine orders are routed to,
-  both when it made the statement, which includes the commands the stalled engine never applied, and when it sent this
-  query.
+To tell a new process from the one it barred, the sequencer needs to know which process answers for an engine. Every
+`EnginePosition` carries `process_started_ns`, when the engine's process started, and the sequencer keeps the latest
+from each engine. When it bars an engine it notes that time, and the connection the engine is on. Afterwards it asks
+the barred engine once a second, with `EnginePositionQuery` and `answer_while_following` set, which process answers for
+it. An answer from a process with a different start time shows the barred process has gone. If the barred process never
+said when it started, a connection other than the one it was barred on is what shows it.
 
-The question is the ordinary `EnginePositionQuery` with a new flag, `answer_while_following`, set: only those questions
-are answered by a following engine, so every other use of the query is unchanged.
+**The other engine leads.** Without this, a new process could ask to lead before the engine that works had been
+granted the lead, and whichever asked first would lead. The engine that works must take over first; the restarted one
+is the standby, and leads again only if the engine that took over fails in turn.
 
-The withdrawal is a new statement with a higher number, so a delayed copy of the statement it replaces cannot undo it. A following engine applies every committed command from the WAL
-([both_engines_apply_the_wal.md](both_engines_apply_the_wal.md)), so a working one keeps up, and the usual way for a
-stalled one to start working again is to be restarted, catch up as a follower, and so show that it applies commands.
+When both are true, the sequencer withdraws the statement about that engine with a new statement under a higher
+number, so that a delayed copy of the one it replaces cannot undo it, and sends the test event `EngineMayLeadAgain`.
+The rule is the class `BarredEngineRule` in the sequencer.
 
-Without this, an engine judged stalled once could never lead again that day, and the venue would be left without a
-standby for the rest of it even after the engine was restarted. This is decision 5.
+The cost is a restart. If the sequencer ever judges a healthy engine stopped, the engine is restarted and rebuilds its
+book from the WAL, rather than being barred for a moment. And a venue run without a launcher has no standby after a
+barred engine stops until a person starts it again; that is a loss of resilience, not of service, and the following
+engine's absence is reported as section 6 describes. An engine barred again and again is stopped again and again, and
+the launcher gives up on it at its second interruption, as for any instance that keeps dying
+([process_death.md](process_death.md), "A slow flap is a loss of service"). This is decision 5.
 
 ## 6. Both engines, the follower, and the end of the day
 
-**Both engines stall.** The sequencer says the first may not lead, the second leads and stalls in turn, and the
-sequencer says the second may not lead either. No engine can then take orders, and the existing recovery limit halts
-trading and tells the gateways why. That is the right outcome: the venue cannot process orders, and a person must
+**Both engines stall.** The sequencer says the first may not lead, the first stops, and the second leads and stalls in
+turn. What follows depends on whether the first has been started again by then. If it has not, the second is the only
+engine connected: the sequencer judges it and holds orders, but makes no statement, since there is no engine to promote.
+If it has, the new process follows, its statement was withdrawn once the second led, and the sequencer says the second
+may not lead; the second stops, and the restarted engine leads. When no engine that works can then take orders, the
+existing recovery limit halts trading and tells the gateways why. That is the right outcome: the venue cannot process orders, and a person must
 decide. Nothing new is needed. This is decision 6.
 
 **The following engine stops applying.** That is a loss of resilience, not of service, and principle V11 asks that it
@@ -377,17 +387,21 @@ Each test below was made to fail on purpose, by removing the rule it checks, bef
    peer it may not let lead; an arbiter's voter made after it becomes active refuses the barred instance; the held
    statement accepts only the leadership at the highest epoch known, keeps the highest number, and is dropped when a
    later leadership is known.
-3. **The configuration check** has unit tests: a stall limit below two queries, or one that with its query outlasts
+3. **The rule that withdraws the statement**, `BarredEngineRule`, has unit tests: a new process may lead again once the
+   other engine leads, and not before; the process barred never may, however long it follows; an answer that says it
+   leads, or gives no start time, withdraws nothing; and when the barred process never said when it started, only a new
+   connection shows a new process.
+4. **The configuration check** has unit tests: a stall limit below two queries, or one that with its query outlasts
    the longest orders are held, is refused.
-4. **`ha_test.py` scenarios**, decided from test events and members' messages, never from a Quill log:
+5. **`ha_test.py` scenarios**, decided from test events and members' messages, never from a Quill log:
 
    | Scenario | What happens | What is required |
    |---|---|---|
    | 119 | The one engine stops applying | Judged stopped; orders refused; trading halts by the recovery limit |
-   | 120 | The leading engine stops applying | Judged stopped; the other engine leads; each order the stalled one left is answered once, as accepted; trading goes on |
-   | 121 | Both engines stop applying, one after the other | Each is judged stopped; neither leads again; trading halts |
-   | 122 | The leading engine applies and holds every report | Judged for sending none; the other engine leads and answers each unreported order once |
-   | 123 | A replaced engine is started again, and the engine that took over is killed | The statement about it is withdrawn once it has caught up; it leads |
+   | 120 | The leading engine stops applying | Judged stopped; it stops by itself with the failure status; the other engine leads; each order the stalled one left is answered once, as accepted; trading goes on |
+   | 121 | Both engines stop applying, one after the other, with the first not started again | Each is judged stopped; the first stops by itself; neither leads again; trading halts |
+   | 122 | The leading engine applies and holds every report | Judged for sending none; it stops by itself; the other engine leads and answers each unreported order once |
+   | 123 | A replaced engine is started again, and the engine that took over is killed | The statement about it is withdrawn once a new process answers for it and the other engine leads; it leads |
    | 124 | As scenario 116, with the sequencers reading reports slowly | The engine is seen held up behind the sequencer and is not judged stopped |
    | 125 | The following engine is frozen with SIGSTOP | The venue says it has no working standby, goes on trading, and says so again when it resumes |
 
@@ -397,7 +411,9 @@ Each test below was made to fail on purpose, by removing the rule it checks, bef
    Scenarios 120, 122 and 123 count every answer to each order the stalled engine left, and fail on a rejection or a
    second answer. They watch for a second answer for two seconds after every order has been answered once: that covers
    the change of engine leader in which a duplicate would arise, and does not prove that none could ever arrive later.
-5. **The model check** of section 4.3, with each new rule removed in turn to show it fails.
+6. **The model check** of section 4.3, with each new rule removed in turn to show it fails. The model lets a voter drop
+   the statement at any moment, which includes every moment the sequencer could withdraw it, so the rule of section 5,
+   which only narrows when it is withdrawn, needs no change to the model.
 
 ## 9. Decisions
 
@@ -428,10 +444,10 @@ receives the statement, and with the new path model-checked rather than argued f
 **Yes,** covering both of the engine's connections and the sequencer's queue, and tested against a slow disk
 (section 8).
 
-### Decision 5. Is the statement withdrawn once the engine, following, has applied every command committed up to a point after the statement, with a following engine answering `EnginePositionQuery` for this (section 5)? (Yes or no.)
+### Decision 5. Does an engine that has led and is then barred stop with a failure status, and is the statement withdrawn only once a new process answers for it and the other engine leads (section 5)? (Yes or no.)
 
-**Yes,** with the answer saying the engine's role and epoch, and a late answer unable to withdraw a newer statement
-(section 5).
+**Yes.** Following shows only that an engine applies commands, not that a fault seen only while it leads has gone; a
+new process is evidence that it has. The other engine leading first makes sure the engine that works takes over.
 
 ### Decision 6. When both engines stall, is the existing halt by the recovery limit the outcome, with nothing new added (section 6)? (Yes or no.)
 

@@ -267,3 +267,17 @@ message SessionOrdersCancelled (id=223, version=1)
     i64 seq_no              # the record in the WAL that holds the command
     i64 orders_cancelled    # the orders cancelled, each with a report
 end
+
+# ------------------------------------------------------------
+#  245 -- StoppingBecauseBarred
+#  The engine has led in this process, and the leading sequencer says it
+#  may not lead: it stops with a failure status, so that it comes back,
+#  if it is started again, as a new process
+#  (docs/availability/a_matching_engine_that_stops_working.md,
+#  section 5).
+# ------------------------------------------------------------
+message StoppingBecauseBarred (id=245, version=1)
+    i64 process_started_ns  # when this process started, nanoseconds since the Unix epoch
+    i32 statement_epoch     # the epoch of the sequencer leadership that made the statement
+    i64 statement_number    # the statement's number within that leadership
+end

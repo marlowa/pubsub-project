@@ -331,16 +331,16 @@ end
 # ------------------------------------------------------------
 #  227 -- EngineMayLeadAgain
 #  The leading sequencer withdrew its statement that a matching engine
-#  may not lead: the engine, following, has applied every command the
-#  sequencer had sent when it asked, which is at least every command it
-#  had sent when it made the statement
+#  may not lead: the process it barred has gone, a new process answers
+#  for that engine, and the other engine leads
 #  (docs/availability/a_matching_engine_that_stops_working.md,
 #  section 5).
 # ------------------------------------------------------------
-message EngineMayLeadAgain (id=227, version=1)
+message EngineMayLeadAgain (id=227, version=2)
     i64 engine_instance                  # the engine that may lead again
-    i64 highest_applied                  # the highest command it said it has applied
-    i64 required                         # the highest command it had to have applied
+    i64 barred_process_started_ns        # when the process it barred started, nanoseconds since the Unix epoch; 0 if that process never said
+    i64 process_started_ns               # when the process that answers for the engine now started
+    i64 leading_engine_instance          # the other engine, which leads
 end
 
 # ------------------------------------------------------------

@@ -1758,7 +1758,7 @@ class Scenario(NamedTuple):
     # sequencer must bar both, so that neither leads and trading halts by the limit on automatic recovery (section 6).
     assert_both_engines_stop: bool = False
     # When True, with two engines, once the other engine has taken over, the stopped engine is started again; the sequencer
-    # must say it may lead again once it follows and has caught up, and, with the engine that took over killed, it must lead
+    # must say it may lead again once a new process answers for it, and, with the engine that took over killed, it must lead
     # (docs/availability/a_matching_engine_that_stops_working.md, section 5).
     assert_barred_engine_may_lead_again: bool = False
     # How long the sequencers spend on each report from an engine, in microseconds, with their connections for reports
@@ -5894,9 +5894,9 @@ _SCENARIOS: list[Scenario] = [
     # 121 -- both matching engines stop working, one after the other, and the venue halts.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, section 6. The leading engine stops applying commands and
-    # is replaced, as in scenario 120. Then the engine that took over stops too, just after its own named order. The
-    # sequencer must say that neither may lead, not only the second, so that the first, still running and asking, cannot win
-    # its lease back; the gateways are told to refuse orders, and trading halts by the limit on automatic recovery.
+    # is replaced, as in scenario 120, and stops by itself. Then the engine that took over stops too, just after its own
+    # named order. With the first not started again, the second is the only engine connected, so the sequencer judges it and
+    # holds the orders; the gateways are told to refuse orders, and trading halts by the limit on automatic recovery.
     Scenario(
         number=121,
         short_name="both_engines_stop_working",
@@ -5938,20 +5938,20 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
-    # 123 -- an engine barred from leading, started again, may lead again once it has caught up.
+    # 123 -- an engine barred from leading stops by itself, and once started again as a new process may lead again.
     #
-    # docs/availability/a_matching_engine_that_stops_working.md, section 5. As scenario 120, the leading engine stops and is
-    # replaced. Then it is started again: it follows, and catches up from the WAL. The sequencer, asking it while it follows,
-    # must withdraw its statement once it has applied every command sent when it was barred and since; and when the engine
-    # that took over is killed, the restarted engine must lead, so the venue is not left without a standby for the rest of
-    # the day.
+    # docs/availability/a_matching_engine_that_stops_working.md, section 5. As scenario 120, the leading engine stops working,
+    # is barred, stops by itself with a failure status, and is replaced. Then it is started again, as a launcher would start
+    # it. The sequencer, asking it while it follows, must withdraw its statement once a new process answers for it and the
+    # other engine leads; and when the engine that took over is killed, the restarted engine must lead, so the venue is not
+    # left without a standby for the rest of the day.
     Scenario(
         number=123,
         short_name="barred_engine_may_lead_again",
-        description="A matching engine barred from leading, started again, may lead again once it has caught up",
+        description="A matching engine barred from leading stops by itself, and started again as a new process may lead again",
         expected_outcome=(
-            "the engine is judged stopped and replaced; started again, it is said to be able to lead again once caught up; when the "
-            "engine that took over is killed, it leads, and a new order is accepted"
+            "the engine is judged stopped, stops by itself and is replaced; started again, it is said to be able to lead again once a "
+            "new process answers for it; when the engine that took over is killed, it leads, and a new order is accepted"
         ),
         me_ha=True,
         assert_engine_stops_working=True,
@@ -13458,6 +13458,21 @@ def run_scenario(scenario: Scenario, args) -> bool:
                              f"as accepted, by {by}")
                 log(f"  {by} answered each of {', '.join(after)} once, as accepted -- OK")
 
+            def stops_because_barred(barred: str, since: int) -> None:
+                """The engine @p barred, which led and was then barred, says it stops and exits with a failure status, so that it can
+                come back only as a new process (section 5 of the design)."""
+                engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
+                if _TEST_EVENTS.wait_for(message_of(engine_events.StoppingBecauseBarred, barred), timeout=15.0, since=since) is None:
+                    fail(f"{barred} never said it stops, although it led and the sequencer said it may not lead")
+                barred_proc = proc_by_name[barred]
+                try:
+                    status = barred_proc.wait(timeout=15.0)
+                except subprocess.TimeoutExpired:
+                    fail(f"{barred} (PID {barred_proc.pid}) said it stops, and is still running 15 s later")
+                if status != 1:
+                    fail(f"{barred} exited with status {status}, where it must exit with the failure status 1 so that a launcher restarts it")
+                log(f"  {barred} stopped by itself, with the failure status 1, once barred -- OK")
+
             def refused_then_halted(since: int) -> None:
                 if _TEST_EVENTS.wait_for(message_of(gateway_events.OrderAcceptanceChanged, "fix_order_gateway_a", accepting=False),
                                          timeout=15.0, since=since) is None:
@@ -13483,10 +13498,12 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 if _TEST_EVENTS.wait_for(leads(library_events, other), timeout=15.0, since=first_mark) is None:
                     fail(f"{other} never said it leads, although the sequencer said {engine} may not lead")
                 log(f"  {other} leads -- OK")
+                stops_because_barred(engine, first_mark)
                 answered_once(other, after_first)
                 if scenario.assert_both_engines_stop:
-                    # The engine that took over stops too. The sequencer must bar it as well as the first, so that neither leads
-                    # and trading halts, rather than the first, still alive, winning its lease back (section 6).
+                    # The engine that took over stops too. The first has stopped by itself and nothing here starts it again, so the
+                    # second is the only engine connected: the sequencer judges it, holds the orders, and trading halts by the limit
+                    # on automatic recovery (section 6).
                     second_mark = _TEST_EVENTS.mark()
                     after_second = ("after-second-stop-1", "after-second-stop-2")
                     stop(other, named_orders[other], after_second)
@@ -13506,8 +13523,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
                                                     halted_for_recovery=True), since=first_mark) is not None:
                         fail(f"trading halted, although {other} took the lead")
                     if scenario.assert_barred_engine_may_lead_again:
-                        # The stopped engine is started again, follows and catches up, so the sequencer must withdraw its statement;
-                        # then, with the engine that took over killed, the restarted one must lead (section 5 of the design).
+                        # The barred engine stopped by itself; it is started again, as a launcher would start it, so a new process answers
+                        # for it while the other engine leads, and the sequencer must withdraw its statement; then, with the engine that took
+                        # over killed, the restarted one must lead (section 5 of the design).
                         restart_mark = _TEST_EVENTS.mark()
                         do_restart_step(RestartStep(proc_name=engine, ready_log_name=f"{engine}.log", ready=expect_started(engine),
                                                     ready_timeout=30.0, resets_me_counter=False, settle_secs=0.0),
@@ -13515,12 +13533,17 @@ def run_scenario(scenario: Scenario, args) -> bool:
                         log(f"  {engine} started again")
                         withdrawn = _TEST_EVENTS.wait_for(message_of(sequencer_events.EngineMayLeadAgain), timeout=30.0, since=restart_mark)
                         if withdrawn is None:
-                            fail(f"the sequencer never said {engine} may lead again, although it was started again, follows and catches up")
+                            fail(f"the sequencer never said {engine} may lead again, although a new process answers for it and {other} leads")
                         if withdrawn.message.engine_instance != first_judgement.message.engine_instance:
                             fail(f"the sequencer said engine instance {withdrawn.message.engine_instance} may lead again, not "
                                  f"{first_judgement.message.engine_instance}, the one it barred")
-                        log(f"  {withdrawn.component} said {engine} may lead again: it has applied through seq={withdrawn.message.highest_applied}, "
-                            f"at least the {withdrawn.message.required} required -- OK")
+                        if withdrawn.message.process_started_ns == withdrawn.message.barred_process_started_ns:
+                            fail(f"the sequencer said {engine} may lead again for the process it barred, not a new one")
+                        if withdrawn.message.leading_engine_instance == withdrawn.message.engine_instance:
+                            fail(f"the sequencer said {engine} may lead again while it, not the other engine, leads")
+                        log(f"  {withdrawn.component} said {engine} may lead again: a new process answers for it (started "
+                            f"{(withdrawn.message.process_started_ns - withdrawn.message.barred_process_started_ns) / 1e9:.1f} s after the one "
+                            f"barred) and engine instance {withdrawn.message.leading_engine_instance} leads -- OK")
                         kill_mark = _TEST_EVENTS.mark()
                         killed = proc_by_name[other]
                         killed_at = time.monotonic()

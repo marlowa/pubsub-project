@@ -942,17 +942,21 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // barred, the highest command sent to the engine orders were routed to when it was barred, and the latest question
     // asked of it, while it follows, and the highest command it must have applied for the answer to withdraw the statement
     // (section 5 of the design).
+    // The process an engine was barred in: when it started, as its last EnginePosition before the statement said (0 if it
+    // never said), and the connection it was on; and the latest question asked of the engine since.
     struct BarredEngine {
-        int32_t epoch_led_in{0};
-        int64_t command_when_barred{0};
+        int64_t process_started_ns{0};
+        pubsub_itc_fw::ConnectionID connection{};
         int64_t request_id{0};
-        int64_t required{0};
     };
     std::array<BarredEngine, 2> barred_engines_{};
     int64_t next_withdrawal_request_id_{0};
-    /// Asks each barred engine, while it follows, how far it has applied.
+    // When each engine's process started, as its latest EnginePosition says; 0 until one has.
+    std::array<int64_t, 2> engine_process_started_ns_{};
+    /// Asks each barred engine, while it follows, which process answers for it.
     void ask_barred_engines();
-    /// An answer to ask_barred_engines: withdraws the statement about that engine if it follows and has applied enough.
+    /// An answer to ask_barred_engines: withdraws the statement about that engine once a process other than the one barred
+    /// answers for it and the other engine leads (docs/availability/a_matching_engine_that_stops_working.md, section 5).
     void consider_withdrawal(const pubsub_itc_fw_app::EnginePositionView& answer);
     /// Makes the statement that @p engine_instance may not lead, and sends it.
     void say_engine_may_not_lead(int64_t engine_instance);

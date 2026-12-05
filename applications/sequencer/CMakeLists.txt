@@ -48,6 +48,7 @@ target_sources(sequencer PRIVATE
         ServingWalFollowers.hpp
         Sequencer.hpp
         StalledEngineRule.hpp
+        BarredEngineRule.hpp
         TradingHaltState.hpp
         VenueStateFromTheWal.hpp
         VoidFromWal.hpp
@@ -110,6 +111,7 @@ add_executable(sequencer_tests
         tests/EngineAbsenceRuleTest.cpp
         tests/RecoveryLimitRuleTest.cpp
         tests/StalledEngineRuleTest.cpp
+        tests/BarredEngineRuleTest.cpp
         tests/KeptReportStoreTest.cpp
         tests/ReportsHeldForUnknownSessionsTest.cpp
         tests/SequencerCommandIdentityTest.cpp
