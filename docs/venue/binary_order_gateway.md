@@ -262,19 +262,20 @@ answer, and exits.
 
 ## Load generator
 
-`bin/binary_load_client` is the counterpart of fix8's `f8test`, which `perf_run.py` drives
-against the FIX gateway. It follows the same interface -- a `T` on stdin fires a burst -- so
-the harness can drive either, and `perf_run.py --gateway binary` selects it.
+`bin/binary_load_client` is the counterpart of the FIX file client in
+`python/tools/fix_file_client`, which `perf_run.py` drives against the FIX gateway. Both send
+`--burst` thousands of orders on each of `--clients` sessions, so the harness can drive either,
+and `perf_run.py --gateway binary` selects it.
 
 ```
 binary_load_client --sessions 4 --orders-per-burst 1000 --bursts 2
 binary_load_client --sessions 4 --orders-per-burst 2000 --bursts 1 --rate 2000
 ```
 
-Two things it does that `f8test` cannot, because it owns both ends: it reports its own
-sent-versus-received counts rather than leaving the harness to infer completion from log
-lines, and it measures true per-order round-trip latency by matching each report to its send
-time by ClOrdID.
+Two things it does that the harness does not ask of the FIX client: it reports its own
+sent-versus-received counts, which the harness takes as the completion of the run rather than
+reading the gateway's counters, and it measures true per-order round-trip latency by matching
+each report to its send time by ClOrdID.
 
 **Give it a `--rate` for any latency measurement.** Without one it offers orders as fast as
 the socket accepts them, which is far faster than the pipeline drains, so the reported
@@ -282,7 +283,7 @@ latencies are dominated by queueing rather than service time. The tool says so i
 output, but the distinction is easy to miss and the difference is two orders of magnitude.
 
 Its orders carry the full DD-derived field set including both repeating groups by default,
-matching what `f8test` sends. A binary run against a minimal order would flatter this gateway
+matching what the FIX load client sends. A binary run against a minimal order would flatter this gateway
 badly, since most per-order work scales with field and group count.
 
 ## Java web test client

@@ -451,15 +451,15 @@ before it with enough order flow to leave 50–100 resting orders to sweep.
 
 ## Rate control is binary-only, and that is the first decision
 
-`perf_run.py` rejects `--rate` for the FIX gateway, because f8test has no rate control. So:
+`perf_run.py` rejects `--rate` for the FIX gateway, because its FIX load client has no rate control. So:
 
 1. **Binary gateway first.** Full shaping immediately, no new client. Recommended for the first
    version — it makes every pattern above reachable today.
-2. **FIX by session waves.** Start and stop f8test sessions to vary *aggregate* load. No
+2. **FIX by session waves.** Start and stop FIX load client sessions to vary *aggregate* load. No
    per-session control and coarse, but it produces genuine bursts and quiet periods through the
    real FIX stack.
-3. **A rate-controlled FIX load client.** Most faithful, most work, and replacing f8test was
-   already judged disproportionate once.
+3. **A rate-controlled FIX load client.** Most faithful and most work; see
+   [FIX Load Client](../fix/load_client.md).
 
 The profile format above is agnostic; only the driver differs.
 

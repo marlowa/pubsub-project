@@ -2,22 +2,22 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """
-perf_run.py — start the full FIX sequencer system under perf, fire NOS orders
-              via fix8, SIGTERM all processes, and produce per-process perf
-              reports and flamegraph SVGs.
+perf_run.py — start the full FIX sequencer system under perf, send it New Order
+              Single messages with the Python FIX client or binary_load_client,
+              SIGTERM all processes, and produce per-process perf reports and
+              flamegraph SVGs.
 
 Usage (from the project root):
     ./perf_run.py                              # 1 client, 1 burst
-    ./perf_run.py --burst=5                    # 1 client, 5 x T = 5000 orders
+    ./perf_run.py --burst=5                    # 1 client, 5 x 1000 = 5000 orders
     ./perf_run.py --clients=3                  # 3 concurrent clients, 1 burst each
     ./perf_run.py --burst=4 --clients=2        # 2 clients x 4 bursts = 8000 orders
     ./perf_run.py installed --burst=2    # explicit install prefix
 
 Options:
-    --burst=N    Number of times the 'T' command is sent per fix8 session.
-                 Each 'T' sends 1000 NOS messages.  Default: 1.
-    --clients=N  Number of concurrent fix8 sessions.  All sessions start
-                 simultaneously and each sends --burst T commands.  Default: 1.
+    --burst=N    Thousands of orders each session sends.  Default: 1.
+    --clients=N  Number of concurrent sessions, each a client process with a
+                 SenderCompID of its own.  Default: 1.
 
 Output directory:
     <prefix>/perf/<YYYYMMDD_HHMMSS>/
@@ -59,18 +59,13 @@ from gateway_ports import gateway_component
 from scram_credentials import write_scram_credential
 from toml_parser import read_toml
 
-# ── fix8 authentication ───────────────────────────────────────────────────────
-# fix8's f8test never sends tag 554 (Password), so it authenticates with an
-# empty password.  FIX8_COMP_ID is the SenderCompID in myfix_gateway_client.xml.
-# ensure_fix8_credentials() rewrites the credential in credentials.toml before
-# the auth service starts, bypassing whatever the database holds.
-FIX8_COMP_ID = "CLIENT"
-FIX8_PASSWORD = ""       # empty: f8test sends no Password tag
-
-# ── the Python FIX client ─────────────────────────────────────────────────────
-# --fix-client python sends the FIX load with python/tools/fix_file_client instead of f8test. Each client is one process
-# that logs on, sends the orders in FIX_LOAD_ORDERS, waits for every one to be answered, logs out and exits, with an
-# exit status that says whether all of that happened. It sends a password, so its credentials are written for this one.
+# ── the FIX load client ───────────────────────────────────────────────────────
+# The FIX load is sent by python/tools/fix_file_client. Each client is one process that logs on as a SenderCompID of its
+# own, FIX_LOAD_COMP_ID or FIX_LOAD_COMP_ID-N, with the password FIX_LOAD_PASSWORD, sends the orders in FIX_LOAD_ORDERS,
+# waits for every one to be answered, logs out and exits, with an exit status that says whether all of that happened.
+# A credential is written for each SenderCompID before the authentication service starts, so that the run does not
+# depend on what the database holds.
+FIX_LOAD_COMP_ID = "CLIENT"
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FIX_FILE_CLIENT = _PROJECT_ROOT / "python" / "tools" / "fix_file_client" / "fix_file_client.py"
 FIX_LOAD_ORDERS = _PROJECT_ROOT / "python" / "tools" / "fix_file_client" / "examples" / "new_orders_with_groups.fix"
@@ -79,7 +74,7 @@ FIX_LOAD_PASSWORD = "fixloadpassword"
 FIX_CLIENT_EXIT_TIMEOUT = 60.0
 # How long a Python client waits for its socket to take one message before it gives up. A gateway that cannot keep up
 # stops reading, and the socket then takes nothing until it catches up: that is the backpressure a saturation run
-# exists to produce, so the client must wait through it, as f8test does, rather than fail after its default 5 seconds.
+# exists to produce, so the client must wait through it rather than fail after its default 5 seconds.
 FIX_CLIENT_SEND_TIMEOUT = 120.0
 # The figures each Python client's summary ends with: its offered and answered rates, and how much its sends waited.
 _FIX_CLIENT_FIGURES = re.compile(r"offeredPerSecond=(\d+) answeredPerSecond=(\d+) socketSendSeconds=([\d.]+) sendsThatWaited=(\d+)")
@@ -94,7 +89,7 @@ TRADING_DAY = int(time.strftime("%Y%m%d"))
 # Longest we will wait for every FIX session to be established before giving up. A limit
 # rather than a fixed sleep: the wait ends as soon as the gateway reports the last session,
 # so a fast machine is not delayed, and a slow one is not sent orders it cannot deliver.
-FIX8_LOGON_TIMEOUT = 30.0
+FIX_LOGON_TIMEOUT = 30.0
 ORDER_TIMEOUT   = 180.0  # seconds to wait for ord1000 in the ME log
 POST_ORDER_WAIT = 15.0   # seconds after last order before SIGTERM, for the pipeline to
                          # drain.  It used to also have to cover the cancel-on-disconnect
@@ -113,8 +108,8 @@ FREQ             = 99      # perf sample frequency (Hz)
 # the hot path is gateway and ME.  The set is built in main() from --gateway and
 # --gateway-instance, because which gateway is the target is a per-run choice.
 
-# The binary gateway's client listener host, and the burst size both load tools use.
-# 1000 is fix8's "T" command, so --burst means the same thing for either gateway.  The
+# The binary gateway's client listener host, and the burst size both load tools use:
+# --burst counts thousands of orders a session sends, for either gateway.  The
 # port is not a constant: it is read from the chosen instance's deployed configuration,
 # because the instances listen on different ports and a constant would drift.
 BINARY_GATEWAY_HOST = "127.0.0.1"
@@ -152,9 +147,6 @@ GATEWAY_COUNTERS = {
     "gap_fills": "gateway_gap_fills_sent_total",
 }
 
-FIX8_DIR  = Path("/home/marlowa/mystuff/fix8_install")
-FIX8_BIN  = FIX8_DIR / "bin" / "f8test"
-FIX8_CFG  = "myfix_gateway_client.xml"
 FLAMEGRAPH = Path("/home/marlowa/mystuff/FlameGraph")
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -179,11 +171,6 @@ def die(msg: str) -> None:
 # The port is always read from the instance's own deployed TOML rather than kept as a
 # constant here, because a constant drifts from the deployment silently and the failure
 # looks like the gateway being down.
-#
-# For FIX there is a second reason: f8test takes its target from an XML session config
-# that lives in the fix8 installation, outside this repo. Rather than requiring a
-# hand-maintained file per instance, the port read here is written into a generated copy
-# of that config.
 
 def gateway_listen_port(prefix: Path, gateway: str, instance: str) -> int:
     """The port instance @p instance of the gateway @p gateway listens on for its members, read from its deployed
@@ -191,73 +178,28 @@ def gateway_listen_port(prefix: Path, gateway: str, instance: str) -> int:
     return gateway_ports.gateway_listen_port(prefix, gateway, instance, die)
 
 
-def fix_load_password(fix_client: str) -> str:
-    """The password the FIX load client @p fix_client logs on with: none for f8test, which sends no Password tag, and
-    FIX_LOAD_PASSWORD for the Python client."""
-    return FIX8_PASSWORD if fix_client == "fix8" else FIX_LOAD_PASSWORD
-
-
-def fix8_comp_ids(clients: int) -> list[str]:
-    """The comp id each f8test client logs on with -- one per client, never shared.
+def fix_load_comp_ids(clients: int) -> list[str]:
+    """The comp id each FIX load client logs on with -- one per client, never shared.
 
     Mirrors binary_load_comp_ids deliberately: a single session keeps the bare name, and
     more than one appends an index.
 
     Concurrent clients MUST NOT share a comp id. A comp id plus its protocol is the session
     identity the matching engine keys its book by and the sequencer routes reports by, so N
-    clients sharing one are one session as far as the venue is concerned -- and since
-    f8test numbers its ClOrdIDs ord1, ord2, ... from one in every process, all but the first
-    client's orders would be rejected as duplicates. The venue rule is the same: one comp id
-    holds a session once.
+    clients sharing one would be one session as far as the venue is concerned, and the
+    venue lets a comp id hold only one session at a time.
     """
     if clients == 1:
-        return [FIX8_COMP_ID]
-    return [f"{FIX8_COMP_ID}-{index + 1}" for index in range(clients)]
+        return [FIX_LOAD_COMP_ID]
+    return [f"{FIX_LOAD_COMP_ID}-{index + 1}" for index in range(clients)]
 
 
-def fix8_config_for_client(prefix: Path, instance: str, comp_id: str) -> str:
-    """Return the name of an f8test config aimed at one gateway instance as one comp id.
-
-    The stock config is used unchanged only for the common case -- instance 'a' with a
-    single client under the default comp id -- so that the simplest run behaves exactly as
-    it always has. Anything else gets a generated copy with the port and the sender comp id
-    rewritten, written beside the original because f8test resolves the name relative to its
-    own directory.
-    """
-    if instance == "a" and comp_id == FIX8_COMP_ID:
-        return FIX8_CFG
-
-    port = gateway_listen_port(prefix, "fix", instance)
-    source = FIX8_DIR / FIX8_CFG
-    if not source.is_file():
-        die(f"fix8 session config not found: {source}")
-
-    text, port_count = re.subn(r'port="\d+"', f'port="{port}"', source.read_text(), count=1)
-    if port_count == 0:
-        die(f"no port attribute to rewrite in {source}")
-    text, comp_count = re.subn(r'sender_comp_id="[^"]*"', f'sender_comp_id="{comp_id}"', text, count=1)
-    if comp_count == 0:
-        die(f"no sender_comp_id attribute to rewrite in {source}")
-
-    generated_name = f"myfix_gateway_client_{instance}_{comp_id}.xml"
-    (FIX8_DIR / generated_name).write_text(text)
-    return generated_name
-
-
-def ensure_fix8_credentials(creds_file: Path, comp_ids: list[str], password: str,
-                            logon_mode: str) -> None:
-    """Provision a credential for every comp id the f8test clients authenticate with.
-
-    One per client, because each client now has its own identity -- see fix8_comp_ids.
-
-    Skipped when logon_mode == 'proprietary' (no SCRAM involved).
-    """
-    if logon_mode == "proprietary":
-        log(f"  proprietary logon mode -- skipping SCRAM credential rewrite for {len(comp_ids)} comp id(s)")
-        return
+def ensure_fix_load_credentials(creds_file: Path, comp_ids: list[str]) -> None:
+    """Provision a credential, with the password FIX_LOAD_PASSWORD, for every comp id in @p comp_ids, one for each FIX
+    load client: see fix_load_comp_ids."""
     for comp_id in comp_ids:
-        write_scram_credential(creds_file, comp_id, password)
-        log(f"  SCRAM credential for '{comp_id}' (password={password!r}) written to {creds_file.name}")
+        write_scram_credential(creds_file, comp_id, FIX_LOAD_PASSWORD)
+        log(f"  SCRAM credential for '{comp_id}' (password={FIX_LOAD_PASSWORD!r}) written to {creds_file.name}")
 
 
 def ensure_binary_load_credentials(creds_file: Path, clients: int) -> None:
@@ -265,7 +207,7 @@ def ensure_binary_load_credentials(creds_file: Path, clients: int) -> None:
 
     The binary gateway authenticates every session, and the load client gives each of its
     sessions a distinct comp id because the gateway refuses a duplicate. So a run needs one
-    credential per session, not the single one f8test needs, and the names have to match
+    credential per session, and the names have to match
     exactly what the client derives from its prefix.
     """
     for comp_id in binary_load_comp_ids(clients):
@@ -319,19 +261,14 @@ def add_load_arguments(parser: argparse.ArgumentParser) -> None:
                         metavar="install_prefix",
                         help="Path to the cmake install prefix (default: installed)")
     parser.add_argument("--burst", type=int, default=1, metavar="N",
-                        help="Number of T commands per fix8 session (each T = 1000 NOS). Default: 1")
+                        help="Thousands of orders each session sends. Default: 1")
     parser.add_argument("--clients", type=int, default=1, metavar="N",
-                        help="Number of concurrent fix8 sessions. Default: 1")
+                        help="Number of concurrent sessions, each a client process with a comp id of its own. Default: 1")
     parser.add_argument("--capture", action="store_true", default=False,
                         help="Enable FIX capture (writes all wire bytes to fix_capture.bin).")
-    parser.add_argument("--fix-client", choices=["fix8", "python"], default="fix8",
-                        help="Which program sends the FIX load. 'fix8' (default): f8test, one process per session, each "
-                             "T command 1,000 orders. 'python': python/tools/fix_file_client, one process per session, "
-                             "sending the orders in its examples/new_orders_with_groups.fix, which have the same fields "
-                             "and groups as f8test's.")
     parser.add_argument("--gateway", choices=["fix", "binary"], default="fix",
                         help="Which gateway to load and profile.  'fix' (default): the ASCII "
-                             "FIX gateway, driven by fix8's f8test.  'binary': the binary "
+                             "FIX gateway, driven by python/tools/fix_file_client.  'binary': the binary "
                              "gateway, driven by binary_load_client.  Both send the same "
                              "orders into the same book, so the two runs are comparable.")
 
@@ -344,11 +281,9 @@ def check_load_arguments(parser: argparse.ArgumentParser, args: argparse.Namespa
     if args.clients < 1:
         parser.error("--clients must be >= 1")
     if args.rate and args.gateway != "binary":
-        parser.error("--rate applies only to --gateway binary; neither FIX load client, f8test or the Python client, has rate control")
+        parser.error("--rate applies only to --gateway binary; the FIX load client has no rate control")
     if args.capture and args.gateway != "fix":
         parser.error("--capture is FIX wire capture and applies only to --gateway fix")
-    if args.fix_client == "python" and getattr(args, "logon_mode", "scram") != "scram":
-        parser.error("--fix-client python logs on with a password, so it needs --logon-mode scram")
 
 
 def use_installed_libraries(prefix: Path) -> None:
@@ -435,19 +370,16 @@ def log_gateway_answers(gateway_counts: dict[str, int], total_orders: int) -> No
         log(f"  Gap fills     : {gateway_counts['gap_fills']:>10,}  (FIX SequenceReset-GapFill sent in response to ResendRequest)")
 
 
-def preflight(prefix: Path, profiler: str = "perf", fix_client: str = "fix8") -> None:
-    """Checks that the FIX load client @p fix_client, the profiler @p profiler and every binary a run starts are there,
+def preflight(prefix: Path, profiler: str = "perf") -> None:
+    """Checks that the FIX load client, the profiler @p profiler and every binary a run starts are there,
     and stops the run, saying which is missing, if one is not.
 
     Run before the venue rather than after, so a missing profiler or an unbuilt component is
     reported in seconds instead of after a venue has been brought up and torn down.
     """
-    if fix_client == "fix8" and (not FIX8_BIN.is_file() or not os.access(FIX8_BIN, os.X_OK)):
-        die(f"f8test not found or not executable: {FIX8_BIN}")
-    if fix_client == "python":
-        for path in (FIX_FILE_CLIENT, FIX_LOAD_ORDERS):
-            if not path.is_file():
-                die(f"the Python FIX client needs {path}, which is not there")
+    for path in (FIX_FILE_CLIENT, FIX_LOAD_ORDERS):
+        if not path.is_file():
+            die(f"the FIX load client needs {path}, which is not there")
     if subprocess.call(["which", profiler],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
         die(f"'{profiler}' not found in PATH")
@@ -599,7 +531,7 @@ def wait_for_er_completion(gateway_port: int, total_orders: int, timeout: float,
     """Phase 2: wait for the gateway to answer every order: a report delivered to its client, one dropped because the
     client had gone, or a refusal, as the gateway's counters say.
 
-    This is the completion criterion, because a fix8 T command sends its orders without waiting for their reports, so
+    This is the completion criterion, because the load clients send their orders without waiting for their reports, so
     the matching engine finishing says only that the orders went in. The wait ends early once every client has logged on
     and every one has since gone: no session remains, so any further report can only be dropped. Requiring every client
     on both counts keeps one client that connects and drops during ramp-up from ending it.
@@ -629,7 +561,8 @@ def report_completion(answered: bool, total_orders: int, seconds: float) -> None
 
 
 def terminate_clients(procs: list[subprocess.Popen], clients: int) -> None:
-    """SIGKILL and reap all the FIX load clients still running (f8test ignores SIGTERM).
+    """SIGKILL and reap all the load clients still running: a client still running here has failed or been abandoned,
+    and has nothing to save.
 
     Safe to call from a finally: this guarantees the clients are never orphaned,
     even when the session aborts via die() or Ctrl-C mid-wait.
@@ -793,11 +726,11 @@ def generate_reports(app_names: list[str], perf_dir: Path) -> None:
 def run_binary_load_session(bin_dir: Path, output_dir: Path, burst: int, clients: int, rate: int,
                             *, port: int, timeout: float | None = None, client_cpus: str = "") -> None:
     """
-    Drive the binary order gateway with binary_load_client, the counterpart of f8test.
+    Drive the binary order gateway with binary_load_client, the counterpart of the FIX load client.
 
-    Simpler than the fix8 path because the client owns both ends of the exchange: it
+    Simpler than the FIX path because the client owns both ends of the exchange: it
     knows exactly how many orders it sent and how many reports came back, so completion
-    is the process exiting rather than a log-line count reaching a total. It also reports
+    is the process exiting rather than the gateway's counters reaching a total. It also reports
     per-order round-trip latency, which the FIX path cannot measure from outside.
 
     Deliberately NOT mirrored on the FIX side: the binary gateway does not log a line per
@@ -1320,7 +1253,7 @@ def wait_for_fix_logons(gateway_port: int, expected: int, timeout: float, listen
     was refused, and waiting longer would not bring its session.
 
     Counted at the gateway rather than at the clients because the gateway is the authority on whether a session exists:
-    f8test's own output says it sent a Logon, not that the venue accepted it. The gateway counts a session once its
+    a client's own output says it sent a Logon, not that the venue accepted it. The gateway counts a session once its
     member has been authenticated.
     """
     deadline = time.monotonic() + timeout
@@ -1353,7 +1286,7 @@ class FixLoad:
     client_log_dir: Path | None
     listener: object
     client_cpus: str = ""
-    logon_timeout: float = FIX8_LOGON_TIMEOUT
+    logon_timeout: float = FIX_LOGON_TIMEOUT
     order_timeout: float | None = None
 
     def completion_timeout(self, clients: int) -> float:
@@ -1364,118 +1297,10 @@ class FixLoad:
         return min(ORDER_TIMEOUT * max(1, self.burst * clients), MAX_ORDER_TIMEOUT)
 
 
-def run_fix_load(fix_client: str, load: FixLoad, prefix: Path, instance: str, clients: int) -> None:
+def run_fix_load(load: FixLoad, prefix: Path, instance: str, clients: int) -> None:
     """Send the FIX load @p load to instance @p instance of the FIX gateway under @p prefix, from @p clients sessions,
-    each a comp id of its own, with the client @p fix_client: f8test or the Python FIX client."""
-    comp_ids = fix8_comp_ids(clients)
-    if fix_client == "python":
-        run_python_fix_session(load, comp_ids, gateway_listen_port(prefix, "fix", instance))
-    else:
-        run_fix8_session(load, [fix8_config_for_client(prefix, instance, comp_id) for comp_id in comp_ids])
-
-
-def run_fix8_session(load: FixLoad, fix8_configs: list[str]) -> None:
-    """
-    Start one f8test process for each config in @p fix8_configs, wait for the gateway to confirm every FIX session is
-    established, then send load.burst 'T' commands to each (each T = 1000 NOS).
-
-    Two-phase completion:
-      Phase 1 — wait for the leading matching engine's orders_processed_total to reach the orders sent.
-      Phase 2 — wait for the gateway's counters to say every order was answered.  fix8 T commands
-                 fire NOS messages without waiting for ERs, so only phase 2
-                 measures true round-trip throughput.
-
-    fix8 clients are kept alive through both phases so the gateway can deliver
-    ERs.  They are killed only after phase 2 completes (or times out).
-    """
-    clients = len(fix8_configs)
-    burst = load.burst
-    total_orders = clients * burst * 1000
-    log(f"=== Starting {clients} fix8 client(s), {burst} T burst(s) each "
-        f"({total_orders} orders total) ===")
-
-    # Client output is discarded by default and captured only on request. f8test echoes
-    # every message, which is about 5 MB per client per run: writing that during a timed run
-    # makes the load generator do disk I/O it would not otherwise do, and the load generator
-    # is what sets the offered rate. Since a client that fails to log on is now caught before
-    # any order is sent, the logs are needed only to explain WHY one failed -- which is a
-    # deliberate second run with --client-logs, not something every run should pay for.
-    if load.client_log_dir is not None:
-        load.client_log_dir.mkdir(parents=True, exist_ok=True)
-
-    procs: list[subprocess.Popen] = []
-    log_handles: list = []
-    for i in range(clients):
-        if load.client_log_dir is not None:
-            client_log = load.client_log_dir / f"f8test_client_{i + 1}.log"
-            # Handle deliberately left open: the child needs it for its whole lifetime, and
-            # the children outlive this loop. Closed in the finally block below.
-            stdout_target = client_log.open("w")
-            log_handles.append(stdout_target)
-            destination = client_log.name
-        else:
-            stdout_target = subprocess.DEVNULL
-            destination = "discarded (--client-logs to capture)"
-        # One config per client, each naming that client's own comp id: concurrent
-        # clients are separate sessions, not one session opened many times.
-        # Not in a with block: it outlives this function. The load client, which runs for the whole phase and is waited for at its end.
-        # pylint: disable-next=consider-using-with
-        proc = subprocess.Popen(
-            client_command([str(FIX8_BIN), "-c", fix8_configs[i], "-N", "GW1"], load.client_cpus),
-            cwd=str(FIX8_DIR),
-            stdin=subprocess.PIPE,
-            stdout=stdout_target,
-            stderr=subprocess.STDOUT,
-        )
-        procs.append(proc)
-        log(f"  client {i + 1} of {clients}: f8test PID {proc.pid} → {destination}")
-
-    # The clients are launched; from here everything runs under try/finally so a
-    # die() or Ctrl-C mid-wait never orphans a fix8 client.
-    try:
-        # Wait for the gateway to report every session established, rather than sleeping a
-        # fixed interval and hoping. A blind sleep here produced a run in which one of four
-        # clients had not finished its SCRAM handshake when the T commands were written: it
-        # sent nothing, the run came up 5,000 orders short, and -- because the shortfall was
-        # then reported as ERs lost in the pipeline -- it looked like the venue had dropped
-        # them. The venue had processed every order it received.
-        established = wait_for_fix_logons(load.gateway_metrics_port, clients, load.logon_timeout, load.listener, procs)
-        if established < clients:
-            die(f"only {established} of {clients} FIX session(s) established within "
-                f"{load.logon_timeout:.0f}s -- not sending orders, as the run could not be "
-                f"complete. See the f8test client logs in the perf output directory.")
-
-        log(f"  Sending {burst} T command(s) to each of {clients} client(s) ...")
-        sending_started = time.monotonic()
-        for i, proc in enumerate(procs):
-            try:
-                # The key alone: f8test takes every key as a command, so a newline after it is one it does not know.
-                for _ in range(burst):
-                    proc.stdin.write(b"T")
-                proc.stdin.flush()
-            except BrokenPipeError:
-                die(f"f8test client {i + 1} stdin pipe broke before T commands were sent")
-
-        timeout = load.completion_timeout(clients)
-
-        # Phase 1: matching engine intake.  A progress indicator only: a stall here does not mean
-        # orders are lost, since the gateway's answers are the end-to-end signal.
-        nos_ok = wait_for_order_completion(load.me_metrics_port, total_orders, timeout, load.listener)
-        if not nos_ok:
-            log(f"  ME-ORD live count did not reach {total_orders:,} — "
-                f"pipeline still draining; proceeding to ER phase (authoritative)")
-        else:
-            log(f"  All {total_orders:,} NOS confirmed by the matching engine's orders_processed_total")
-
-        # Phase 2: full round-trip — wait for gateway to account for all ERs
-        # (delivered or dropped for a disconnected client). Same timeout budget.
-        er_ok = wait_for_er_completion(load.gateway_metrics_port, total_orders, timeout, clients, load.listener)
-        report_completion(er_ok, total_orders, time.monotonic() - sending_started)
-    finally:
-        log("  Terminating fix8 client(s) with SIGKILL ...")
-        terminate_clients(procs, clients)
-        for handle in log_handles:
-            handle.close()
+    each a comp id of its own."""
+    run_python_fix_session(load, fix_load_comp_ids(clients), gateway_listen_port(prefix, "fix", instance))
 
 
 def run_python_fix_session(load: FixLoad, comp_ids: list[str], port: int) -> None:
@@ -1483,12 +1308,12 @@ def run_python_fix_session(load: FixLoad, comp_ids: list[str], port: int) -> Non
     gateway listening on @p port, and wait until the gateway has answered every order.
 
     Each client sends its orders as soon as its own logon is accepted, so sending begins with the first logon rather
-    than, as with f8test, once every session is established. Each client's output goes to load.client_log_dir, or to a
-    temporary directory when that is None, and each client's offered and answered rates and the time its sends waited
-    for the socket are reported from it at the end. The waits are those of run_fix8_session: every session
-    established, the leading matching engine's orders_processed_total, then the gateway's counters saying every order
-    was answered. A client then logs out and exits by itself; one that has not within FIX_CLIENT_EXIT_TIMEOUT is killed,
-    and a client exiting with a status other than 0 stops the run, since its load was not what was asked for.
+    than once every session is established. Each client's output goes to load.client_log_dir, or to a temporary
+    directory when that is None, and each client's offered and answered rates and the time its sends waited for the
+    socket are reported from it at the end. The run waits for every session to be established, then for the leading
+    matching engine's orders_processed_total, then for the gateway's counters to say every order was answered. A client
+    then logs out and exits by itself; one that has not within FIX_CLIENT_EXIT_TIMEOUT is killed, and a client exiting
+    with a status other than 0 stops the run, since its load was not what was asked for.
     """
     clients = len(comp_ids)
     total_orders = clients * load.burst * ORDERS_PER_BURST
@@ -1545,6 +1370,11 @@ def _start_python_fix_client(load: FixLoad, comp_id: str, port: int, started: _P
     command = [sys.executable, str(FIX_FILE_CLIENT), "--host", "127.0.0.1", "--port", str(port),
                "-D", f"compid={comp_id}", "-D", f"password={FIX_LOAD_PASSWORD}", "-D", f"count={orders}",
                "--send-timeout-seconds", str(FIX_CLIENT_SEND_TIMEOUT), "--colour", "never", "--progress-interval", str(orders),
+               # The client's own limits on waiting for the gateway default to 5 seconds, which a venue running under
+               # callgrind cannot meet: its logon and logout are given the run's logon limit, and the wait for the next
+               # answer to an order the run's limit on completing one client's orders.
+               "--logon-timeout-seconds", str(load.logon_timeout), "--logout-timeout-seconds", str(load.logon_timeout),
+               "--response-drain-timeout-seconds", str(load.completion_timeout(1)),
                str(FIX_LOAD_ORDERS)]
     started.output_dir.mkdir(parents=True, exist_ok=True)
     client_log = started.output_dir / f"fix_file_client_{comp_id}.log"
@@ -1592,10 +1422,9 @@ def main() -> None:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     add_load_arguments(parser)
     parser.add_argument("--client-logs", action="store_true",
-                        help="Capture f8test client output to <prefix>/log/f8test_client_N.log. "
-                             "Off by default: f8test echoes every message (~5 MB per client per "
-                             "run), and making the load generator do that I/O during a timed run "
-                             "perturbs the offered rate. Use it to diagnose a failed logon.")
+                        help="Keep each FIX load client's output in <prefix>/log/fix_file_client_<comp id>.log. "
+                             "Without it the output is written to a temporary directory, read for the clients' "
+                             "figures, and deleted. Use it to diagnose a failed logon.")
     parser.add_argument("--gateway-instance", choices=["a", "b"], default="a",
                         help="Which instance of the chosen gateway to drive and profile "
                              "(default: a). Every instance of both protocols is launched "
@@ -1613,11 +1442,6 @@ def main() -> None:
                              "throughput test, which offers load faster than the pipeline "
                              "drains so the latency figures are queueing-dominated.  Set a "
                              "sustainable rate to measure service latency.")
-    parser.add_argument("--logon-mode", choices=["scram", "proprietary"], default="scram",
-                        help="Authentication mode for fix8 clients.  'scram' (default): "
-                             "standard SCRAM-SHA-256 with an empty password (fix8 sends no "
-                             "tag 554).  'proprietary': skip SCRAM credential rewrite, used "
-                             "when testing on RHEL8 with the proprietary logon path.")
     parser.add_argument("--allow-untuned-machine", action="store_true",
                         help="run even though this machine's processor settings make latency figures meaningless. "
                              "For a run wanted for something other than latency")
@@ -1640,7 +1464,7 @@ def main() -> None:
     # run_trading_day() asks for the binary listen port and nothing consults --gateway on the
     # way there. Everything *else* keyed off --gateway therefore has to be told, or it
     # configures the run for a client that never logs on: credentials are provisioned for
-    # f8test's comp id while binary_load_client logs on as LOADCLIENT and is refused, perf
+    # the FIX load client's comp ids while binary_load_client logs on as LOADCLIENT and is refused, perf
     # attaches to the idle FIX gateway, and the post-shutdown ground-truth check takes the
     # wrong branch. That combination cost a run: every phase exited 1 in zero seconds with
     # "logon refused (AuthenticationFailed)", which reads like a broken venue rather than a
@@ -1683,7 +1507,7 @@ def main() -> None:
 
     gw_config = prefix / "etc" / "fix_order_gateway" / f"fix_order_gateway_{args.gateway_instance}.toml"
 
-    preflight(prefix, fix_client=args.fix_client)
+    preflight(prefix)
     if args.profile:
         check_profile_fits_the_record_of_commands(prefix, Path(args.profile), args.clients)
     # Every run starts from nothing an earlier run left; see devenv.clear_state_for_a_run.
@@ -1721,7 +1545,6 @@ def main() -> None:
     log(f"  clients        : {args.clients}")
     log(f"  burst          : {args.burst}  ({args.clients * args.burst * 1000} orders total)")
     log(f"  FIX capture    : {'enabled' if args.capture else 'disabled'}")
-    log(f"  logon mode     : {args.logon_mode}, FIX client {args.fix_client}")
 
     creds_file = export_credentials(etc_dir)
     if args.profile:
@@ -1729,7 +1552,7 @@ def main() -> None:
     if args.gateway == "binary":
         ensure_binary_load_credentials(creds_file, args.clients)
     else:
-        ensure_fix8_credentials(creds_file, fix8_comp_ids(args.clients), fix_load_password(args.fix_client), args.logon_mode)
+        ensure_fix_load_credentials(creds_file, fix_load_comp_ids(args.clients))
 
     # -- launch applications in dependency order (mirrors dev.toml startup_order)
     stop_resource_monitor = None
@@ -1820,8 +1643,8 @@ def main() -> None:
             run_binary_load_session(bin_dir, perf_dir, args.burst, args.clients, args.rate,
                                     port=gateway_listen_port(prefix, "binary", args.gateway_instance), client_cpus=args.client_cpus)
         else:
-            run_fix_load(args.fix_client, FixLoad(me_metrics_port, gateway_metrics_port, args.burst, log_dir if args.client_logs else None,
-                                                  listener, args.client_cpus), prefix, args.gateway_instance, args.clients)
+            run_fix_load(FixLoad(me_metrics_port, gateway_metrics_port, args.burst, log_dir if args.client_logs else None,
+                                 listener, args.client_cpus), prefix, args.gateway_instance, args.clients)
 
         log(f"Waiting {POST_ORDER_WAIT:.0f}s for pipeline to drain ...")
         venue_events.keep_reading(listener, POST_ORDER_WAIT)
@@ -1867,7 +1690,7 @@ def main() -> None:
 
     # Post-shutdown ground-truth counts.  Read after all processes have exited so
     # any in-flight log entries are flushed.  GW-ER-SENT is the authoritative
-    # end-to-end signal: it confirms the full NOS→ME→sequencer→gateway→fix8 path.
+    # end-to-end signal: it confirms the full NOS→ME→sequencer→gateway→client path.
     # A profile offers what its phases offered, not clients x burst x 1000 -- that
     # arithmetic belongs to a flat run and reported a phantom mismatch against a profile.
     # Cancels are excluded deliberately: this figure is checked against the matching

@@ -55,7 +55,7 @@ python3 fix_file_client.py \
 The repository examples are:
 
 - `examples/place_cancel-1000.fix`: 1,000 place/cancel cycles. With no outstanding requests, a clean run should finish green.
-- `examples/new_orders_with_groups.fix`: a number of new orders, each with repeating groups, given with `-D count=N`, and the password with `-D password=...`. `scripts/perf_run.py --fix-client python` runs one client with this file for each session.
+- `examples/new_orders_with_groups.fix`: a number of new orders, each with repeating groups, given with `-D count=N`, and the password with `-D password=...`. `scripts/perf_run.py` and `scripts/callgrind_run.py` run one client with this file for each session of their FIX load.
 - `examples/place_amend_cancel.fix` and `examples/place_amend_cancel-1000.fix`: place, send an amend, and cancel the original order. The current venue ignores `35=G` (OrderCancelReplaceRequest), so the amend remains pending and the client reports it after the response-drain timeout. A red result for this example is expected until the venue supports amendments.
 
 Each request needs its own `ClOrdID(11)`. The examples use separate `orderid`, `amendid`, and `cancelid` values. The cancel's `OrigClOrdID(41)` identifies the order version it cancels.
@@ -149,7 +149,7 @@ The client does not pause between messages. It sends each message as soon as it 
 
 A send that cannot be completed within `--send-timeout-seconds` fails the session. The default of 5 seconds is too short for a gateway that is deliberately overloaded, so give a saturation run a longer limit, such as 120 seconds.
 
-One client process sends roughly 15,000 to 50,000 orders a second, depending on the core it runs on and on how busy the gateway is. Run several clients, one to a core and each with its own SenderCompID, to offer more than one process can. `scripts/perf_run.py --fix-client python --clients N` does this.
+One client process sends roughly 15,000 to 50,000 orders a second, depending on the core it runs on and on how busy the gateway is. Run several clients, one to a core and each with its own SenderCompID, to offer more than one process can. `scripts/perf_run.py --clients N` does this.
 
 | Exit code | Meaning |
 |---:|---|

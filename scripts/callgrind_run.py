@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 callgrind_run.py — start the full FIX sequencer system under valgrind callgrind,
-                   fire NOS orders via fix8, then SIGTERM the profiled processes
+                   send it New Order Single messages with the Python FIX client or
+                   binary_load_client, then SIGTERM the profiled processes
                    so callgrind flushes one profile per process.
 
 This is the callgrind counterpart of perf_run.py, but it is NOT a drop-in copy:
@@ -20,16 +21,15 @@ shape this script:
 
 Usage (from the project root):
     ./callgrind_run.py                         # 1 client, 1 burst
-    ./callgrind_run.py --burst=5               # 1 client, 5 x T = 5000 orders
+    ./callgrind_run.py --burst=5               # 1 client, 5 x 1000 = 5000 orders
     ./callgrind_run.py --clients=3             # 3 concurrent clients, 1 burst each
     ./callgrind_run.py --burst=4 --clients=2   # 2 clients x 4 bursts = 8000 orders
     ./callgrind_run.py installed --burst=2     # explicit install prefix
 
 Options:
-    --burst=N     Number of times the 'T' command is sent per fix8 session.
-                  Each 'T' sends 1000 NOS messages.  Default: 1.
-    --clients=N   Number of concurrent fix8 sessions.  All sessions start
-                  simultaneously and each sends --burst T commands.  Default: 1.
+    --burst=N     Thousands of orders each session sends.  Default: 1.
+    --clients=N   Number of concurrent sessions, each a client process with a
+                  SenderCompID of its own.  Default: 1.
 
 Output directory:
     <prefix>/callgrind/<YYYYMMDD_HHMMSS>/
@@ -57,7 +57,7 @@ from pathlib import Path
 import devenv
 import venue_events
 from perf_run import (add_load_arguments, check_load_arguments, component_metrics_port, count_status, die, ensure_binary_load_credentials,
-                      ensure_fix8_credentials, export_credentials, fix8_comp_ids, fix_load_password, FixLoad, gateway_listen_port, log, log_gateway_answers,
+                      ensure_fix_load_credentials, export_credentials, fix_load_comp_ids, FixLoad, gateway_listen_port, log, log_gateway_answers,
                       preflight, read_counter, read_gateway_counters, resolve_prefix, run_binary_load_session, run_fix_load, set_fix_capture_enabled,
                       start_trading_once_ready, TRADING_DAY, use_installed_libraries)
 
@@ -277,8 +277,6 @@ def main() -> None:
     parser.add_argument("--rate", type=int, default=0, metavar="N",
                         help="Orders per second per session (binary gateway only).  Rarely "
                              "needed here: under callgrind the profiler is the constraint.")
-    parser.add_argument("--logon-mode", choices=["scram", "proprietary"], default="scram",
-                        help="Authentication mode for fix8 clients.")
     parser.add_argument("--slowdown-factor", type=int, default=50, metavar="N",
                         help="Multiply HA/session timeouts by N for the run so callgrind's "
                              "~20-50x slowdown does not trip failover or FIX logon timeouts. "
@@ -320,7 +318,7 @@ def main() -> None:
         gw_config,  # logon_timeout / scram_auth_timeout
     ]
 
-    preflight(prefix, "valgrind", fix_client=args.fix_client)
+    preflight(prefix, "valgrind")
     log_dir.mkdir(parents=True, exist_ok=True)
     # Every run starts from nothing an earlier run left; see devenv.clear_state_for_a_run.
     if args.keep_state:
@@ -345,14 +343,13 @@ def main() -> None:
     log(f"  clients        : {args.clients}")
     log(f"  burst          : {args.burst}  ({args.clients * args.burst * 1000} orders total)")
     log(f"  FIX capture    : {'enabled' if args.capture else 'disabled'}")
-    log(f"  logon mode     : {args.logon_mode}")
     log(f"  timeout scale  : x{args.slowdown_factor}")
 
     creds_file = export_credentials(etc_dir)
     if args.gateway == "binary":
         ensure_binary_load_credentials(creds_file, args.clients)
     else:
-        ensure_fix8_credentials(creds_file, fix8_comp_ids(args.clients), fix_load_password(args.fix_client), args.logon_mode)
+        ensure_fix_load_credentials(creds_file, fix_load_comp_ids(args.clients))
 
     steps = [
         ("auth_service_a", "authentication_service",
@@ -455,8 +452,8 @@ def main() -> None:
                                     port=gateway_listen_port(prefix, "binary", "a"), timeout=ORDER_TIMEOUT)
         else:
             # Each client logs on as a comp id of its own: clients that shared one would be one session to the venue.
-            run_fix_load(args.fix_client, FixLoad(me_metrics_port, gateway_metrics_port, args.burst, None, listener,
-                                                  logon_timeout=LOGON_TIMEOUT, order_timeout=ORDER_TIMEOUT * max(1, args.burst * args.clients)),
+            run_fix_load(FixLoad(me_metrics_port, gateway_metrics_port, args.burst, None, listener,
+                                 logon_timeout=LOGON_TIMEOUT, order_timeout=ORDER_TIMEOUT * max(1, args.burst * args.clients)),
                          prefix, "a", args.clients)
 
         log(f"Waiting {POST_ORDER_WAIT:.0f}s for pipeline to drain ...")

@@ -959,14 +959,7 @@ file = "scripts/perf_run.py"
 name = "FixLoad"
 check = "too-many-instance-attributes"
 count = 8
-reason = "Each attribute is a separate setting of a run of FIX load, which perf_run.py and callgrind_run.py choose and both FIX load clients use; splitting the record would separate settings that always travel together."
-
-[[exception]]
-file = "scripts/perf_run.py"
-name = "run_fix8_session"
-check = "too-many-locals"
-count = 23
-reason = "A 107-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+reason = "Each attribute is a separate setting of a run of FIX load, which perf_run.py and callgrind_run.py choose and the FIX load clients use; splitting the record would separate settings that always travel together."
 
 [[exception]]
 file = "scripts/perf_run.py"

@@ -17,17 +17,19 @@ for it.
 
 ## The gap
 
-`binary_load_client` drives the binary gateway. There is no counterpart for FIX, and two
-consequences follow that are easy to miss.
+`binary_load_client` drives the binary gateway at a chosen rate. `perf_run.py` has no FIX client
+that can be paced, and two consequences follow that are easy to miss.
 
 **The trading-day profile is binary-only.** `perf_run.py`'s `run_profile_phase()` invokes
 `binary_load_client` unconditionally, and `fix_load_client.py` is not used by `perf_run.py`. Every scenario in
 [Compressed Trading Day Load Profile](../operations/trading_day_load.md) — the phases, the cancels, the
 sustained hour, the memory findings — is unavailable over FIX.
 
-**`perf_run.py --gateway fix` drives `f8test`, which is not ours.** It is external to this repository, and
-it dies on a Logon-level gap, which is why the gateway's resend path has no end-to-end test. Owning the client removes an external
-dependency that is known to fail on the case a load run is most likely to produce.
+**`perf_run.py --gateway fix` drives the FIX file client in `python/tools/fix_file_client`**, one
+process for each session. It sends as fast as the gateway accepts and has no rate control, which is
+why the trading-day profile cannot use it either. On the development machine eight of its processes
+saturate the FIX gateway, so it serves for throughput and saturation runs, but not for the paced phases of a
+trading day.
 
 ## Why this is worth building
 

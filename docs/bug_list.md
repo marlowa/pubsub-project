@@ -459,7 +459,9 @@ and its error output, and remove this failure along with fix8. The size of the w
 - **What it replaces.** `f8test`, a program from the third-party fix8 engine, which the harness drives by typing
   commands into its interactive console and reading its printed output (`send_orders`, `client_reports`,
   `await_new_orders` in `scripts/ha_test.py`). `ha_test.py` refers to the fix8 client 133 times through its process
-  handles, `perf_run.py` 26 times and `callgrind_run.py` 11 times. The harness also writes fix8 configuration
+  handles. `perf_run.py` and `callgrind_run.py` do not use fix8: they send their FIX load with the FIX file client in
+  `python/tools/fix_file_client`, which keeps no stored numbering and does not answer resend requests, and so cannot
+  yet replace fix8 in `ha_test.py`. The harness also writes fix8 configuration
   variants (`write_fix8_variant`, `write_no_reset_fix8_config`, `write_recovery_fix8_config`), provisions fix8's
   credentials, and clears fix8's stored session state between scenarios.
 - **What the client must do, because the scenarios depend on it.** Log on with credentials; send and answer
@@ -471,7 +473,7 @@ and its error output, and remove this failure along with fix8. The size of the w
   `BinaryLoadClientMain.cpp` (858 lines) has the generation, pacing and counting of orders and the time each took to
   be answered, which a FIX client needs too and could share. `scripts/fix_load_client.py` (538 lines) is a FIX client
   for load, with no resend handling and no stored numbering.
-- **The steps.** An inventory of every fix8 behaviour the three scripts use; a design, agreed before code; the client,
+- **The steps.** An inventory of every fix8 behaviour `ha_test.py` uses; a design, agreed before code; the client,
   with a FIX session layer the binary client does not need, so estimated at two to three times the binary client's
   size, with unit tests; then the harness's client helpers rewritten, and the scenarios moved over in groups, each
   group followed by a full run of the suite (about an hour), keeping fix8 until the last group has moved.
