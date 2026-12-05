@@ -27,7 +27,7 @@ sustained hour, the memory findings — is unavailable over FIX.
 
 **`perf_run.py --gateway fix` drives the FIX file client in `python/tools/fix_file_client`**, one
 process for each session. It sends as fast as the gateway accepts and has no rate control, which is
-why the trading-day profile cannot use it either. On the development machine eight of its processes
+why the trading-day profile cannot use it either. On the development machine six of its processes
 saturate the FIX gateway, so it serves for throughput and saturation runs, but not for the paced phases of a
 trading day.
 

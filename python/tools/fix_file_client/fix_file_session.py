@@ -154,6 +154,12 @@ class SessionCounters:
 
 # A send that takes longer than this has waited for the socket to make room; one that has not takes microseconds.
 SEND_WAIT_SECONDS = 0.001
+# How long the receiving thread waits, after a read that returned data, before it reads again. A gateway answers each
+# order soon after it arrives, so without the wait each read returns one report, and the receiving thread wakes once
+# for every order and takes the interpreter from the sending thread to handle it: two thread switches an order, which
+# cost a fifth of the client's time. With it, one read returns the reports of a millisecond together. A read that
+# returns nothing is not followed by a wait, so a reply after a quiet spell is handled as soon as it arrives.
+RECEIVE_PAUSE_SECONDS = 0.001
 
 
 class SessionState:
@@ -409,6 +415,7 @@ class FixSocketClient:
                     return
                 for message in buffer.append(data):
                     self._handle_inbound_message(message)
+                self._stop_event.wait(RECEIVE_PAUSE_SECONDS)
         except (FixFileClientError, OSError) as exception:
             if not self._stop_event.is_set():
                 self._set_fatal_error(str(exception))

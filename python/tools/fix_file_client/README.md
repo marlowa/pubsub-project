@@ -149,7 +149,7 @@ The client does not pause between messages. It sends each message as soon as it 
 
 A send that cannot be completed within `--send-timeout-seconds` fails the session. The default of 5 seconds is too short for a gateway that is deliberately overloaded, so give a saturation run a longer limit, such as 120 seconds.
 
-One client process sends roughly 15,000 to 50,000 orders a second, depending on the core it runs on and on how busy the gateway is. Run several clients, one to a core and each with its own SenderCompID, to offer more than one process can. `scripts/perf_run.py --clients N` does this.
+One client process sends roughly 18,000 to 60,000 orders a second, depending on the core it runs on and on how busy the gateway is. Run several clients, one to a core and each with its own SenderCompID, to offer more than one process can. `scripts/perf_run.py --clients N` does this.
 
 | Exit code | Meaning |
 |---:|---|
