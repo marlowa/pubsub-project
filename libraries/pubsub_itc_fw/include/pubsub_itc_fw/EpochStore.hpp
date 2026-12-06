@@ -120,7 +120,7 @@ class EpochStore {
         if (formatted.size == 0 || formatted.size > sizeof(buf)) {
             return false;
         }
-        const int len = static_cast<int>(formatted.size);
+        const int length = static_cast<int>(formatted.size);
 
         const int fd = ::open(temp_path_.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
         if (fd < 0) {
@@ -128,8 +128,8 @@ class EpochStore {
         }
 
         int written = 0;
-        while (written < len) {
-            const ssize_t n = ::write(fd, buf + written, static_cast<size_t>(len - written));
+        while (written < length) {
+            const ssize_t n = ::write(fd, buf + written, static_cast<size_t>(length - written));
             if (n < 0) {
                 if (errno == EINTR) {
                     continue;

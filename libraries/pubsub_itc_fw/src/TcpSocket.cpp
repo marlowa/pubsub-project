@@ -447,9 +447,9 @@ int TcpSocketImpl::get_file_descriptor() const {
     }
 
     int error = 0;
-    socklen_t len = sizeof(error);
+    socklen_t length = sizeof(error);
     // NOLINTNEXTLINE(misc-include-cleaner)
-    if (::getsockopt(socket_file_descriptor, SOL_SOCKET, SO_ERROR, &error, &len) == -1) {
+    if (::getsockopt(socket_file_descriptor, SOL_SOCKET, SO_ERROR, &error, &length) == -1) {
         return {false, fmt::format("Failed to get SO_ERROR for socket {}: {}", socket_file_descriptor, StringUtils::get_error_string(error))};
     }
 
@@ -557,9 +557,9 @@ bool TcpSocket::is_connected() const {
     }
 
     int error = 0;
-    socklen_t len = sizeof(error);
+    socklen_t length = sizeof(error);
 
-    if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0) {
+    if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) < 0) {
         return false;
     }
 

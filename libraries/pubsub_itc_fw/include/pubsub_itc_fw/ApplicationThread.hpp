@@ -878,14 +878,14 @@ class ApplicationThread {
         auto [slab_id, chunk] = outbound_allocator_.allocate(frame_size);
 
         // Write PduHeader in network byte order.
-        auto* hdr = static_cast<PduHeader*>(chunk);
-        hdr->byte_count = htonl(static_cast<uint32_t>(bytes_needed));
-        hdr->pdu_id = static_cast<int16_t>(htons(static_cast<uint16_t>(pdu_id)));
-        hdr->version = 1;
-        hdr->filler_a = 0;
-        hdr->seq_no = static_cast<int64_t>(htobe64(static_cast<uint64_t>(seq_no)));
-        hdr->canary = htonl(pdu_canary_value);
-        hdr->filler_b = 0;
+        auto* header = static_cast<PduHeader*>(chunk);
+        header->byte_count = htonl(static_cast<uint32_t>(bytes_needed));
+        header->pdu_id = static_cast<int16_t>(htons(static_cast<uint16_t>(pdu_id)));
+        header->version = 1;
+        header->filler_a = 0;
+        header->seq_no = static_cast<int64_t>(htobe64(static_cast<uint64_t>(seq_no)));
+        header->canary = htonl(pdu_canary_value);
+        header->filler_b = 0;
 
         // Pass 2: encode payload directly into the slab chunk after the header.
         // The buffer is sized exactly to bytes_needed so this must succeed.

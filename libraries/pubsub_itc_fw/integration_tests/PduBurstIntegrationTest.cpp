@@ -650,16 +650,16 @@ TEST_F(FrameworkPduBurstIntegrationTest, ExecutionReportBurstUnderConcurrentRawP
         // small so the receiver gets called many times while the framework-
         // PDU burst is in progress.
         const std::string payload = "FIX-RAW-FILLER";
-        const uint32_t len_be = htonl(static_cast<uint32_t>(payload.size()));
+        const uint32_t length_big_endian = htonl(static_cast<uint32_t>(payload.size()));
 
         while (!stop_raw_client.load(std::memory_order_acquire)) {
-            if (!send_all(sock, &len_be, sizeof(len_be))) {
+            if (!send_all(sock, &length_big_endian, sizeof(length_big_endian))) {
                 break;
             }
             if (!send_all(sock, payload.data(), payload.size())) {
                 break;
             }
-            raw_bytes_sent.fetch_add(static_cast<int>(sizeof(len_be) + payload.size()), std::memory_order_acq_rel);
+            raw_bytes_sent.fetch_add(static_cast<int>(sizeof(length_big_endian) + payload.size()), std::memory_order_acq_rel);
             // Small sleep so we don't dominate the CPU; the goal is sustained
             // concurrent activity, not throughput maximisation.
             std::this_thread::sleep_for(std::chrono::microseconds(50));
@@ -1461,8 +1461,8 @@ TEST_F(FrameworkPduBurstIntegrationTest, PollingReactorServesSeveralClientsEvenl
             const auto frame_bytes = static_cast<int64_t>(sizeof(uint32_t) + payload.size());
             int64_t delivered = 0;
             while (delivered < bytes_each_client_sends) {
-                const uint32_t len_be = htonl(static_cast<uint32_t>(payload.size()));
-                if (!send_all(sock, &len_be, sizeof(len_be)) || !send_all(sock, payload.data(), payload.size())) {
+                const uint32_t length_big_endian = htonl(static_cast<uint32_t>(payload.size()));
+                if (!send_all(sock, &length_big_endian, sizeof(length_big_endian)) || !send_all(sock, payload.data(), payload.size())) {
                     break;
                 }
                 delivered += frame_bytes;

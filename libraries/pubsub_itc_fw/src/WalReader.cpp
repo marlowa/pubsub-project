@@ -88,9 +88,9 @@ WalReader::SegmentScan WalReader::scan_segment(const std::string& path, size_t s
         const size_t entry_size = valid_entry_size_at(base, file_size, offset);
         if (entry_size != 0) {
             if (callback) {
-                WalEntryHeader hdr{};
-                std::memcpy(&hdr, base + offset, sizeof(WalEntryHeader));
-                callback(hdr.record_id, offset, base + offset + sizeof(WalEntryHeader), static_cast<size_t>(hdr.payload_size));
+                WalEntryHeader header{};
+                std::memcpy(&header, base + offset, sizeof(WalEntryHeader));
+                callback(header.record_id, offset, base + offset + sizeof(WalEntryHeader), static_cast<size_t>(header.payload_size));
             }
             offset += entry_size;
             continue;

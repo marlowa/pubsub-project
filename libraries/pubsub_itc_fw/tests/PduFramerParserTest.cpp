@@ -134,18 +134,18 @@ class StubStream : public ByteStreamInterface {
 
     // Helper: feed a complete framed PDU into receive_bytes.
     void feed_pdu(int16_t pdu_id, int8_t version, const uint8_t* payload, uint32_t payload_size) {
-        PduHeader hdr{};
-        hdr.byte_count = htonl(payload_size);
-        hdr.pdu_id = htons(static_cast<uint16_t>(pdu_id));
-        hdr.version = version;
-        hdr.filler_a = 0;
-        hdr.seq_no = 0;
-        hdr.canary = htonl(pdu_canary_value);
-        hdr.filler_b = 0;
+        PduHeader header{};
+        header.byte_count = htonl(payload_size);
+        header.pdu_id = htons(static_cast<uint16_t>(pdu_id));
+        header.version = version;
+        header.filler_a = 0;
+        header.seq_no = 0;
+        header.canary = htonl(pdu_canary_value);
+        header.filler_b = 0;
 
-        const auto* hdr_bytes = reinterpret_cast<const uint8_t*>(&hdr);
+        const auto* header_bytes = reinterpret_cast<const uint8_t*>(&header);
         for (size_t i = 0; i < sizeof(PduHeader); ++i) {
-            receive_bytes.push_back(hdr_bytes[i]);
+            receive_bytes.push_back(header_bytes[i]);
         }
         for (uint32_t i = 0; i < payload_size; ++i) {
             receive_bytes.push_back(payload[i]);
@@ -216,14 +216,14 @@ TEST_F(PduFramerParserTest, SendWritesHeaderAndPayload) {
     ASSERT_EQ(stream_.sent_bytes.size(), sizeof(PduHeader) + sizeof(payload));
 
     // Verify header fields in network byte order.
-    const PduHeader* hdr = reinterpret_cast<const PduHeader*>(stream_.sent_bytes.data());
-    EXPECT_EQ(ntohl(hdr->byte_count), static_cast<uint32_t>(sizeof(payload)));
-    EXPECT_EQ(static_cast<int16_t>(ntohs(static_cast<uint16_t>(hdr->pdu_id))), 100);
-    EXPECT_EQ(hdr->version, 1);
-    EXPECT_EQ(hdr->filler_a, 0u);
-    EXPECT_EQ(static_cast<int64_t>(be64toh(static_cast<uint64_t>(hdr->seq_no))), 0);
-    EXPECT_EQ(ntohl(hdr->canary), pdu_canary_value);
-    EXPECT_EQ(hdr->filler_b, 0u);
+    const PduHeader* header = reinterpret_cast<const PduHeader*>(stream_.sent_bytes.data());
+    EXPECT_EQ(ntohl(header->byte_count), static_cast<uint32_t>(sizeof(payload)));
+    EXPECT_EQ(static_cast<int16_t>(ntohs(static_cast<uint16_t>(header->pdu_id))), 100);
+    EXPECT_EQ(header->version, 1);
+    EXPECT_EQ(header->filler_a, 0u);
+    EXPECT_EQ(static_cast<int64_t>(be64toh(static_cast<uint64_t>(header->seq_no))), 0);
+    EXPECT_EQ(ntohl(header->canary), pdu_canary_value);
+    EXPECT_EQ(header->filler_b, 0u);
 
     // Verify payload bytes.
     const uint8_t* sent_payload = stream_.sent_bytes.data() + sizeof(PduHeader);
@@ -321,14 +321,14 @@ namespace {
 
 std::vector<uint8_t> make_prebuilt_frame(int16_t pdu_id, int8_t version, const uint8_t* payload, uint32_t payload_size) {
     std::vector<uint8_t> frame(sizeof(PduHeader) + payload_size);
-    PduHeader* hdr = reinterpret_cast<PduHeader*>(frame.data());
-    hdr->byte_count = htonl(payload_size);
-    hdr->pdu_id = htons(static_cast<uint16_t>(pdu_id));
-    hdr->version = version;
-    hdr->filler_a = 0;
-    hdr->seq_no = 0;
-    hdr->canary = htonl(pdu_canary_value);
-    hdr->filler_b = 0;
+    PduHeader* header = reinterpret_cast<PduHeader*>(frame.data());
+    header->byte_count = htonl(payload_size);
+    header->pdu_id = htons(static_cast<uint16_t>(pdu_id));
+    header->version = version;
+    header->filler_a = 0;
+    header->seq_no = 0;
+    header->canary = htonl(pdu_canary_value);
+    header->filler_b = 0;
     std::memcpy(frame.data() + sizeof(PduHeader), payload, payload_size);
     return frame;
 }
@@ -530,19 +530,19 @@ TEST_F(PduFramerParserTest, ParseDetectsCanaryMismatch) {
     PduParser parser(stream_, *thread_, slab_allocator_, logger_with_sink_->logger, nullptr, pubsub_itc_fw::ConnectionID{});
 
     // Feed a frame with a corrupt canary.
-    PduHeader hdr{};
+    PduHeader header{};
     const uint8_t payload[] = {0x01};
-    hdr.byte_count = htonl(sizeof(payload));
-    hdr.pdu_id = htons(100);
-    hdr.version = 1;
-    hdr.filler_a = 0;
-    hdr.seq_no = 0;
-    hdr.canary = htonl(0xDEADBEEFU); // wrong canary
-    hdr.filler_b = 0;
+    header.byte_count = htonl(sizeof(payload));
+    header.pdu_id = htons(100);
+    header.version = 1;
+    header.filler_a = 0;
+    header.seq_no = 0;
+    header.canary = htonl(0xDEADBEEFU); // wrong canary
+    header.filler_b = 0;
 
-    const auto* hdr_bytes = reinterpret_cast<const uint8_t*>(&hdr);
+    const auto* header_bytes = reinterpret_cast<const uint8_t*>(&header);
     for (size_t i = 0; i < sizeof(PduHeader); ++i) {
-        stream_.receive_bytes.push_back(hdr_bytes[i]);
+        stream_.receive_bytes.push_back(header_bytes[i]);
     }
     stream_.receive_bytes.push_back(payload[0]);
 

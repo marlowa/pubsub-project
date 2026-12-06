@@ -75,11 +75,11 @@ struct OrderEntry {
     // after a restart has to say which order it is, and a successor with the session but not
     // the identifier could not file it, could not answer a cancel for it, and could not name
     // it in a report. The other half, the session, is above.
-    uint8_t cl_ord_id_len{};
+    uint8_t cl_ord_id_length{};
     std::array<char, max_cl_ord_id_length> cl_ord_id{};
-    uint8_t symbol_len{};
-    uint8_t order_qty_len{};
-    uint8_t price_len{};
+    uint8_t symbol_length{};
+    uint8_t order_qty_length{};
+    uint8_t price_length{};
     std::array<char, max_symbol_length> symbol{};
     std::array<char, max_qty_length> order_qty{};
     std::array<char, max_price_length> price{};
@@ -87,33 +87,33 @@ struct OrderEntry {
     // Each setter copies at most the field's length. The engine refuses an order with a longer field before it stores the
     // order, so the limit is never reached here; it stops a defect elsewhere from writing past the array.
     void set_cl_ord_id(std::string_view sv) {
-        cl_ord_id_len = static_cast<uint8_t>(std::min(sv.size(), max_cl_ord_id_length));
-        std::memcpy(cl_ord_id.data(), sv.data(), cl_ord_id_len);
+        cl_ord_id_length = static_cast<uint8_t>(std::min(sv.size(), max_cl_ord_id_length));
+        std::memcpy(cl_ord_id.data(), sv.data(), cl_ord_id_length);
     }
     void set_symbol(std::string_view sv) {
-        symbol_len = static_cast<uint8_t>(std::min(sv.size(), max_symbol_length));
-        std::memcpy(symbol.data(), sv.data(), symbol_len);
+        symbol_length = static_cast<uint8_t>(std::min(sv.size(), max_symbol_length));
+        std::memcpy(symbol.data(), sv.data(), symbol_length);
     }
     void set_order_qty(std::string_view sv) {
-        order_qty_len = static_cast<uint8_t>(std::min(sv.size(), max_qty_length));
-        std::memcpy(order_qty.data(), sv.data(), order_qty_len);
+        order_qty_length = static_cast<uint8_t>(std::min(sv.size(), max_qty_length));
+        std::memcpy(order_qty.data(), sv.data(), order_qty_length);
     }
     void set_price(std::string_view sv) {
-        price_len = static_cast<uint8_t>(std::min(sv.size(), max_price_length));
-        std::memcpy(price.data(), sv.data(), price_len);
+        price_length = static_cast<uint8_t>(std::min(sv.size(), max_price_length));
+        std::memcpy(price.data(), sv.data(), price_length);
     }
 
     [[nodiscard]] std::string_view get_cl_ord_id() const {
-        return {cl_ord_id.data(), cl_ord_id_len};
+        return {cl_ord_id.data(), cl_ord_id_length};
     }
     [[nodiscard]] std::string_view get_symbol() const {
-        return {symbol.data(), symbol_len};
+        return {symbol.data(), symbol_length};
     }
     [[nodiscard]] std::string_view get_order_qty() const {
-        return {order_qty.data(), order_qty_len};
+        return {order_qty.data(), order_qty_length};
     }
     [[nodiscard]] std::string_view get_price() const {
-        return {price.data(), price_len};
+        return {price.data(), price_length};
     }
 };
 

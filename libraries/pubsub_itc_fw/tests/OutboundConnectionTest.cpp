@@ -159,8 +159,8 @@ static std::pair<int, uint16_t> make_listener() {
     }
 
     sockaddr_in bound{};
-    socklen_t len = sizeof(bound);
-    ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &len);
+    socklen_t length = sizeof(bound);
+    ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &length);
     return {fd, ntohs(bound.sin_port)};
 }
 
@@ -290,8 +290,8 @@ TEST_F(OutboundConnectionTest, SecondaryEndpointRetry) {
         temporary_address.sin_addr.s_addr = inet_addr("127.0.0.1");
         ::bind(tmp_fd, reinterpret_cast<sockaddr*>(&temporary_address), sizeof(temporary_address));
         sockaddr_in bound{};
-        socklen_t len = sizeof(bound);
-        ::getsockname(tmp_fd, reinterpret_cast<sockaddr*>(&bound), &len);
+        socklen_t length = sizeof(bound);
+        ::getsockname(tmp_fd, reinterpret_cast<sockaddr*>(&bound), &length);
         refused_port = ntohs(bound.sin_port);
         ::close(tmp_fd);
     }
@@ -511,8 +511,8 @@ class OutboundConnectionManagerTest : public ::testing::Test {
 
         accept_thread_ = std::thread([this, listen_fd = listen_fd]() {
             sockaddr_in peer{};
-            socklen_t len = sizeof(peer);
-            peer_fd_ = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
+            socklen_t length = sizeof(peer);
+            peer_fd_ = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &length);
             ::close(listen_fd);
             accepted_.store(true, std::memory_order_release);
         });
@@ -558,13 +558,13 @@ class OutboundConnectionManagerTest : public ::testing::Test {
     Frame make_frame(size_t payload_size) {
         const uint32_t total = static_cast<uint32_t>(sizeof(PduHeader) + payload_size);
         auto [slab_id, chunk] = outbound_allocator_->allocate(total);
-        auto* hdr = static_cast<PduHeader*>(chunk);
-        hdr->byte_count = htonl(static_cast<uint32_t>(payload_size));
-        hdr->pdu_id = htons(static_cast<uint16_t>(42));
-        hdr->version = 1;
-        hdr->filler_a = 0;
-        hdr->canary = htonl(pdu_canary_value);
-        hdr->filler_b = 0;
+        auto* header = static_cast<PduHeader*>(chunk);
+        header->byte_count = htonl(static_cast<uint32_t>(payload_size));
+        header->pdu_id = htons(static_cast<uint16_t>(42));
+        header->version = 1;
+        header->filler_a = 0;
+        header->canary = htonl(pdu_canary_value);
+        header->filler_b = 0;
         std::memset(static_cast<uint8_t*>(chunk) + sizeof(PduHeader), 0xAB, payload_size);
         return {slab_id, chunk, total};
     }
@@ -827,13 +827,13 @@ TEST_F(OutboundConnectionManagerTest, OnDataReadyParseErrorTeardownsConnection) 
 
     // Write a frame header with a bad canary from the server side.
     // PduParser detects the mismatch after reading the complete 24-byte header.
-    PduHeader bad_hdr{};
-    bad_hdr.byte_count = htonl(4);
-    bad_hdr.pdu_id = htons(static_cast<uint16_t>(99));
-    bad_hdr.canary = htonl(0xDEADBEEFu); // wrong canary
-    bad_hdr.filler_b = 0;
-    const ssize_t written = ::write(peer_fd_, reinterpret_cast<const char*>(&bad_hdr), sizeof(bad_hdr));
-    ASSERT_EQ(written, static_cast<ssize_t>(sizeof(bad_hdr)));
+    PduHeader bad_header{};
+    bad_header.byte_count = htonl(4);
+    bad_header.pdu_id = htons(static_cast<uint16_t>(99));
+    bad_header.canary = htonl(0xDEADBEEFu); // wrong canary
+    bad_header.filler_b = 0;
+    const ssize_t written = ::write(peer_fd_, reinterpret_cast<const char*>(&bad_header), sizeof(bad_header));
+    ASSERT_EQ(written, static_cast<ssize_t>(sizeof(bad_header)));
     ::close(peer_fd_);
     peer_fd_ = -1;
 

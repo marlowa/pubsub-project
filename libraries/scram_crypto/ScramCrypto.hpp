@@ -62,10 +62,10 @@ struct ScramCredential {
  * The AuthMessage is a deterministic binary encoding of the exchange parameters
  * that both the client and server can reproduce independently:
  *
- *   uint32_le(len(comp_id))     || comp_id_utf8
- *   uint32_le(len(client_nonce))|| client_nonce
- *   uint32_le(len(server_nonce))|| server_nonce
- *   uint32_le(len(salt))        || salt
+ *   uint32_le(length(comp_id))     || comp_id_utf8
+ *   uint32_le(length(client_nonce))|| client_nonce
+ *   uint32_le(length(server_nonce))|| server_nonce
+ *   uint32_le(length(salt))        || salt
  *   uint32_le(iterations)
  *
  * All length prefixes and the iterations field are little-endian unsigned 32-bit.

@@ -38,15 +38,15 @@ SSL_CTX* make_client_ctx() {
 class TlsStateTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        ctx_ = make_client_ctx();
-        ASSERT_NE(ctx_, nullptr);
+        context_ = make_client_ctx();
+        ASSERT_NE(context_, nullptr);
     }
 
     void TearDown() override {
-        SSL_CTX_free(ctx_);
+        SSL_CTX_free(context_);
     }
 
-    SSL_CTX* ctx_{nullptr};
+    SSL_CTX* context_{nullptr};
 };
 
 // Default construction
@@ -102,7 +102,7 @@ TEST_F(TlsStateTest, DestructorEmptyStateIsNoop) {
 
 TEST_F(TlsStateTest, MoveConstructorTransfersFields) {
     TlsState source;
-    source.ssl = SSL_new(ctx_);
+    source.ssl = SSL_new(context_);
     source.rbio = BIO_new(BIO_s_mem());
     source.wbio = BIO_new(BIO_s_mem());
     source.handshake_phase = TlsState::HandshakePhase::Complete;
@@ -125,7 +125,7 @@ TEST_F(TlsStateTest, MoveConstructorTransfersFields) {
 
 TEST_F(TlsStateTest, MoveConstructorNullsOutSource) {
     TlsState source;
-    source.ssl = SSL_new(ctx_);
+    source.ssl = SSL_new(context_);
     source.rbio = BIO_new(BIO_s_mem());
     source.wbio = BIO_new(BIO_s_mem());
     source.pending_outbound_offset = 5;
@@ -151,7 +151,7 @@ TEST_F(TlsStateTest, MoveConstructorFromEmptyState) {
 
 TEST_F(TlsStateTest, MoveAssignmentTransfersFields) {
     TlsState source;
-    source.ssl = SSL_new(ctx_);
+    source.ssl = SSL_new(context_);
     source.handshake_phase = TlsState::HandshakePhase::Failed;
     source.pending_outbound = {0xAA, 0xBB};
 
@@ -167,7 +167,7 @@ TEST_F(TlsStateTest, MoveAssignmentTransfersFields) {
 
 TEST_F(TlsStateTest, MoveAssignmentNullsOutSource) {
     TlsState source;
-    source.ssl = SSL_new(ctx_);
+    source.ssl = SSL_new(context_);
     source.pending_outbound_offset = 3;
 
     TlsState dest;
@@ -183,10 +183,10 @@ TEST_F(TlsStateTest, MoveAssignmentFreesExistingDestinationSsl) {
     // dest already owns an SSL object. Assignment must free it, then take ownership
     // of source's SSL. If it doesn't free the old one, asan/valgrind will catch it.
     TlsState dest;
-    dest.ssl = SSL_new(ctx_);
+    dest.ssl = SSL_new(context_);
 
     TlsState source;
-    source.ssl = SSL_new(ctx_);
+    source.ssl = SSL_new(context_);
 
     SSL* expected_ssl = source.ssl;
     dest = std::move(source);
@@ -203,7 +203,7 @@ TEST_F(TlsStateTest, MoveAssignmentFreesExistingDestinationBios) {
     dest.wbio = BIO_new(BIO_s_mem());
 
     TlsState source;
-    source.ssl = SSL_new(ctx_);
+    source.ssl = SSL_new(context_);
 
     SSL* expected_ssl = source.ssl;
     dest = std::move(source);
@@ -214,7 +214,7 @@ TEST_F(TlsStateTest, MoveAssignmentFreesExistingDestinationBios) {
 
 TEST_F(TlsStateTest, MoveAssignmentSelfAssignmentIsNoop) {
     TlsState state;
-    state.ssl = SSL_new(ctx_);
+    state.ssl = SSL_new(context_);
     SSL* original = state.ssl;
 
     // Route through a reference to defeat the -Wself-move diagnostic while

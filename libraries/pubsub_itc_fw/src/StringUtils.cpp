@@ -21,7 +21,7 @@ namespace pubsub_itc_fw {
 bool StringUtils::starts_with(const std::string& str, const std::string& prefix) {
     // Check if the string is at least as long as the prefix.
     // Then, use std::string::compare to check the prefix.
-    // compare(pos, len, str) compares a substring of length 'len' starting at 'pos'
+    // compare(pos, length, str) compares a substring of length 'len' starting at 'pos'
     // with 'str'. If they are equal, it returns 0.
     return str.size() >= prefix.size() && str.compare(0, prefix.size(), prefix) == 0;
 }
@@ -71,19 +71,19 @@ std::string StringUtils::leafname(const std::string& filename) {
     return filename;
 }
 
-std::string StringUtils::hex_dump(const void* data, size_t len) {
+std::string StringUtils::hex_dump(const void* data, size_t length) {
     const auto* bytes = static_cast<const uint8_t*>(data);
 
     constexpr size_t bytes_per_line = 16;
 
     std::string out;
-    out.reserve(len * 4); // rough heuristic
+    out.reserve(length * 4); // rough heuristic
 
     // Header
-    out += std::to_string(len);
+    out += std::to_string(length);
     out += " bytes\n";
 
-    for (size_t i = 0; i < len; i += bytes_per_line) {
+    for (size_t i = 0; i < length; i += bytes_per_line) {
         // format_to appends straight into out, so there is no intermediate buffer and no
         // second copy of every field on the way in.
         auto sink = std::back_inserter(out);
@@ -93,7 +93,7 @@ std::string StringUtils::hex_dump(const void* data, size_t len) {
 
         // Hex column
         for (size_t j = 0; j < bytes_per_line; ++j) {
-            if (i + j < len) {
+            if (i + j < length) {
                 fmt::format_to(sink, "{:02X} ", bytes[i + j]);
             } else {
                 out += "   ";
@@ -104,7 +104,7 @@ std::string StringUtils::hex_dump(const void* data, size_t len) {
 
         // ASCII column (strict)
         for (size_t j = 0; j < bytes_per_line; ++j) {
-            if (i + j < len) {
+            if (i + j < length) {
                 const uint8_t c = bytes[i + j];
                 if (c >= 32 && c <= 126) {
                     out += static_cast<char>(c);

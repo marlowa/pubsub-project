@@ -55,15 +55,15 @@ class PduParserTestStream : public ByteStreamInterface {
     std::string recv_error_message;
 
     void feed_header_only(int16_t pdu_id, int8_t version, uint32_t payload_size) {
-        PduHeader hdr{};
-        hdr.byte_count = htonl(payload_size);
-        hdr.pdu_id = htons(static_cast<uint16_t>(pdu_id));
-        hdr.version = version;
-        hdr.filler_a = 0;
-        hdr.seq_no = 0;
-        hdr.canary = htonl(pdu_canary_value);
-        hdr.filler_b = 0;
-        const auto* b = reinterpret_cast<const uint8_t*>(&hdr);
+        PduHeader header{};
+        header.byte_count = htonl(payload_size);
+        header.pdu_id = htons(static_cast<uint16_t>(pdu_id));
+        header.version = version;
+        header.filler_a = 0;
+        header.seq_no = 0;
+        header.canary = htonl(pdu_canary_value);
+        header.filler_b = 0;
+        const auto* b = reinterpret_cast<const uint8_t*>(&header);
         for (size_t i = 0; i < sizeof(PduHeader); ++i) {
             receive_bytes.push_back(b[i]);
         }

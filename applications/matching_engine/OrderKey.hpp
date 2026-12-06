@@ -42,7 +42,7 @@ namespace matching_engine {
  */
 struct OrderKey {
     fix_common::SessionIdentity session;
-    uint8_t cl_ord_id_len{};
+    uint8_t cl_ord_id_length{};
     std::array<char, fix_order_limits::max_cl_ord_id_length> cl_ord_id{};
 
     /**
@@ -71,13 +71,14 @@ struct OrderKey {
     static OrderKey make(const fix_common::SessionIdentity& session, std::string_view id) {
         OrderKey key;
         key.session = session;
-        key.cl_ord_id_len = static_cast<uint8_t>(std::min(id.size(), fix_order_limits::max_cl_ord_id_length));
-        std::memcpy(key.cl_ord_id.data(), id.data(), key.cl_ord_id_len);
+        key.cl_ord_id_length = static_cast<uint8_t>(std::min(id.size(), fix_order_limits::max_cl_ord_id_length));
+        std::memcpy(key.cl_ord_id.data(), id.data(), key.cl_ord_id_length);
         return key;
     }
 
     bool operator==(const OrderKey& other) const {
-        return session == other.session && cl_ord_id_len == other.cl_ord_id_len && std::memcmp(cl_ord_id.data(), other.cl_ord_id.data(), cl_ord_id_len) == 0;
+        return session == other.session && cl_ord_id_length == other.cl_ord_id_length &&
+               std::memcmp(cl_ord_id.data(), other.cl_ord_id.data(), cl_ord_id_length) == 0;
     }
 };
 
@@ -85,7 +86,7 @@ struct OrderKey {
 struct OrderKeyHash {
     size_t operator()(const OrderKey& key) const {
         size_t hash = fix_common::SessionIdentityHash{}(key.session);
-        for (uint8_t index = 0; index < key.cl_ord_id_len; ++index) {
+        for (uint8_t index = 0; index < key.cl_ord_id_length; ++index) {
             hash ^= static_cast<uint8_t>(key.cl_ord_id[index]);
             hash *= 1'099'511'628'211ULL;
         }

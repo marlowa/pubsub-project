@@ -56,8 +56,8 @@ static std::pair<int, uint16_t> make_listener() {
     }
 
     sockaddr_in bound{};
-    socklen_t len = sizeof(bound);
-    ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &len);
+    socklen_t length = sizeof(bound);
+    ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &length);
     return {fd, ntohs(bound.sin_port)};
 }
 
@@ -131,8 +131,8 @@ TEST_F(TcpConnectorTest, ConnectToListeningSocketSucceeds) {
         // Accept on the listener side to allow the handshake to complete.
         std::thread accept_thread([listen_fd = listen_fd]() {
             sockaddr_in peer{};
-            socklen_t len = sizeof(peer);
-            const int client_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
+            socklen_t length = sizeof(peer);
+            const int client_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &length);
             if (client_fd != -1) {
                 ::close(client_fd);
             }

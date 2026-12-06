@@ -49,29 +49,29 @@ namespace fix_common {
 struct SessionIdentity {
     /// Which order-entry protocol the session speaks; see GatewayIds.hpp.
     int16_t protocol{gateway_ids::default_when_absent};
-    uint8_t comp_id_len{};
+    uint8_t comp_id_length{};
     std::array<char, fix_order_limits::max_comp_id_length> comp_id{};
 
     static SessionIdentity make(std::string_view comp_id, int16_t protocol) {
         SessionIdentity identity;
         identity.protocol = protocol;
-        identity.comp_id_len = static_cast<uint8_t>(std::min(comp_id.size(), fix_order_limits::max_comp_id_length));
-        std::memcpy(identity.comp_id.data(), comp_id.data(), identity.comp_id_len);
+        identity.comp_id_length = static_cast<uint8_t>(std::min(comp_id.size(), fix_order_limits::max_comp_id_length));
+        std::memcpy(identity.comp_id.data(), comp_id.data(), identity.comp_id_length);
         return identity;
     }
 
     /// The comp id as text, valid as long as this struct is.
     [[nodiscard]] std::string_view comp_id_view() const {
-        return std::string_view(comp_id.data(), comp_id_len);
+        return std::string_view(comp_id.data(), comp_id_length);
     }
 
     /// True when this identity names nothing -- a record with no originating client session.
     [[nodiscard]] bool empty() const {
-        return comp_id_len == 0;
+        return comp_id_length == 0;
     }
 
     bool operator==(const SessionIdentity& other) const {
-        return protocol == other.protocol && comp_id_len == other.comp_id_len && std::memcmp(comp_id.data(), other.comp_id.data(), comp_id_len) == 0;
+        return protocol == other.protocol && comp_id_length == other.comp_id_length && std::memcmp(comp_id.data(), other.comp_id.data(), comp_id_length) == 0;
     }
 
     bool operator!=(const SessionIdentity& other) const {
@@ -88,7 +88,7 @@ struct SessionIdentityHash {
             hash ^= protocol_bytes[index];
             hash *= 1'099'511'628'211ULL;
         }
-        for (uint8_t index = 0; index < identity.comp_id_len; ++index) {
+        for (uint8_t index = 0; index < identity.comp_id_length; ++index) {
             hash ^= static_cast<uint8_t>(identity.comp_id[index]);
             hash *= 1'099'511'628'211ULL;
         }

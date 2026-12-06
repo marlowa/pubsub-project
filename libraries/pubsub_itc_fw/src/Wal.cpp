@@ -82,44 +82,44 @@ bool Wal::load_snapshot(WalPosition& out_pos) {
         throw PubSubItcException("Wal: load_snapshot open(" + path + "): " + StringUtils::get_errno_string());
     }
 
-    WalSnapshotHeader hdr{};
-    const ssize_t n = ::read(fd, &hdr, sizeof(hdr));
+    WalSnapshotHeader header{};
+    const ssize_t n = ::read(fd, &header, sizeof(header));
     ::close(fd);
 
-    if (n != static_cast<ssize_t>(sizeof(hdr))) {
+    if (n != static_cast<ssize_t>(sizeof(header))) {
         return false;
     }
-    if (hdr.magic != snapshot_magic || hdr.version != snapshot_version) {
+    if (header.magic != snapshot_magic || header.version != snapshot_version) {
         return false;
     }
 
     Crc32 crc;
-    crc.feed(&hdr, snapshot_checksum_offset);
-    if (crc.finalize() != hdr.checksum) {
+    crc.feed(&header, snapshot_checksum_offset);
+    if (crc.finalize() != header.checksum) {
         return false;
     }
 
-    last_seq_no_ = hdr.last_seq_no;
-    record_count_ = static_cast<size_t>(hdr.record_count);
-    out_pos = {hdr.wal_segment, hdr.wal_offset};
+    last_seq_no_ = header.last_seq_no;
+    record_count_ = static_cast<size_t>(header.record_count);
+    out_pos = {header.wal_segment, header.wal_offset};
     return true;
 }
 
 void Wal::take_snapshot() {
     const WalPosition pos = writer_.current_position();
 
-    WalSnapshotHeader hdr{};
-    hdr.magic = snapshot_magic;
-    hdr.version = snapshot_version;
-    hdr.last_seq_no = last_seq_no_;
-    hdr.record_count = static_cast<uint64_t>(record_count_);
-    hdr.wal_segment = pos.segment;
-    hdr.wal_offset = pos.offset;
-    hdr.filler = 0;
+    WalSnapshotHeader header{};
+    header.magic = snapshot_magic;
+    header.version = snapshot_version;
+    header.last_seq_no = last_seq_no_;
+    header.record_count = static_cast<uint64_t>(record_count_);
+    header.wal_segment = pos.segment;
+    header.wal_offset = pos.offset;
+    header.filler = 0;
 
     Crc32 crc;
-    crc.feed(&hdr, snapshot_checksum_offset);
-    hdr.checksum = crc.finalize();
+    crc.feed(&header, snapshot_checksum_offset);
+    header.checksum = crc.finalize();
 
     const std::string tmp = snapshot_path() + ".tmp";
     const std::string final_path = snapshot_path();
@@ -129,10 +129,10 @@ void Wal::take_snapshot() {
         throw PubSubItcException("Wal: take_snapshot open(" + tmp + "): " + StringUtils::get_errno_string());
     }
 
-    const ssize_t written = ::write(fd, &hdr, sizeof(hdr));
+    const ssize_t written = ::write(fd, &header, sizeof(header));
     ::close(fd);
 
-    if (written != static_cast<ssize_t>(sizeof(hdr))) {
+    if (written != static_cast<ssize_t>(sizeof(header))) {
         throw PubSubItcException("Wal: take_snapshot write to " + tmp + " incomplete");
     }
 

@@ -42,15 +42,15 @@ TEST_F(MirroredBufferTest, InitialisesWithExpectedCapacity) {
 TEST_F(MirroredBufferTest, HandlesSimpleSequentialAccess) {
     MirroredBuffer buffer(test_capacity);
     const std::string data = "The quick brown fox jumps over the lazy dog";
-    const auto len = static_cast<int64_t>(data.size());
+    const auto length = static_cast<int64_t>(data.size());
 
-    std::memcpy(buffer.write_ptr(), data.data(), static_cast<size_t>(len));
-    buffer.advance_head(len);
+    std::memcpy(buffer.write_ptr(), data.data(), static_cast<size_t>(length));
+    buffer.advance_head(length);
 
-    EXPECT_EQ(buffer.bytes_available(), len);
-    EXPECT_EQ(std::memcmp(buffer.read_ptr(), data.data(), static_cast<size_t>(len)), 0);
+    EXPECT_EQ(buffer.bytes_available(), length);
+    EXPECT_EQ(std::memcmp(buffer.read_ptr(), data.data(), static_cast<size_t>(length)), 0);
 
-    buffer.advance_tail(len);
+    buffer.advance_tail(length);
     EXPECT_EQ(buffer.bytes_available(), 0);
 }
 
@@ -518,9 +518,9 @@ TEST_F(MirroredBufferTest, EventMessageHoldsSharedOwnershipOfMirroredBuffer) {
 
     // Write a recognisable marker into the buffer.
     const std::string marker = "the-marker-must-survive";
-    const auto len = static_cast<int64_t>(marker.size());
-    std::memcpy(buffer->write_ptr(), marker.data(), static_cast<size_t>(len));
-    buffer->advance_head(len);
+    const auto length = static_cast<int64_t>(marker.size());
+    std::memcpy(buffer->write_ptr(), marker.data(), static_cast<size_t>(length));
+    buffer->advance_head(length);
 
     ASSERT_EQ(buffer.use_count(), 1L);
 

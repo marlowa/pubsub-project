@@ -31,12 +31,12 @@ namespace pubsub_itc_fw {
 // We allow extra space for potential scope IDs.
 constexpr int MaximumIpAddressStringLength = INET6_ADDRSTRLEN + 16;
 
-InetAddress::InetAddress(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_len) : address_length_(sockaddr_len) {
-    if (sockaddr_ptr != nullptr && sockaddr_len > 0 && sockaddr_len <= sizeof(address_storage_)) {
+InetAddress::InetAddress(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_length) : address_length_(sockaddr_length) {
+    if (sockaddr_ptr != nullptr && sockaddr_length > 0 && sockaddr_length <= sizeof(address_storage_)) {
         // Copy the sockaddr structure into the internal storage.
         // Use memset first to clear any potential padding bytes, then memcpy.
         memset(&address_storage_, 0, sizeof(address_storage_));
-        memcpy(&address_storage_, sockaddr_ptr, sockaddr_len);
+        memcpy(&address_storage_, sockaddr_ptr, sockaddr_length);
     } else {
         // Handle invalid input, though factory methods should prevent this.
         // For robustness, initialize to empty if an invalid pointer or length is passed.
@@ -96,17 +96,17 @@ InetAddress::InetAddress(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr
     return {nullptr, error_detail};
 }
 
-[[nodiscard]] std::tuple<std::unique_ptr<InetAddress>, std::string> InetAddress::create(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_len) {
-    if (sockaddr_ptr == nullptr || sockaddr_len == 0) {
+[[nodiscard]] std::tuple<std::unique_ptr<InetAddress>, std::string> InetAddress::create(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_length) {
+    if (sockaddr_ptr == nullptr || sockaddr_length == 0) {
         return {nullptr, "Invalid sockaddr pointer or zero length provided."};
     }
 
-    if (sockaddr_len > sizeof(sockaddr_storage)) {
-        return {nullptr, fmt::format("Provided sockaddr length ({}) exceeds internal storage capacity ({}).", sockaddr_len, sizeof(sockaddr_storage))};
+    if (sockaddr_length > sizeof(sockaddr_storage)) {
+        return {nullptr, fmt::format("Provided sockaddr length ({}) exceeds internal storage capacity ({}).", sockaddr_length, sizeof(sockaddr_storage))};
     }
 
     // Use private constructor, then wrap in unique_ptr
-    return {std::unique_ptr<InetAddress>(new InetAddress(sockaddr_ptr, sockaddr_len)), ""};
+    return {std::unique_ptr<InetAddress>(new InetAddress(sockaddr_ptr, sockaddr_length)), ""};
 }
 
 std::string InetAddress::get_ip_address_string() const {

@@ -177,16 +177,16 @@ bool MappedSlotStore::open(const std::string& path, uint32_t payload_size, SlotI
         return true;
     }
 
-    Header* hdr = header();
+    Header* store_header = header();
 
     // Nothing was there, so this is a new store and it starts empty.
-    hdr->magic = store_magic;
-    hdr->version = store_version;
-    hdr->payload_size = payload_size;
-    hdr->slot_count = slot_count;
-    hdr->published.store(0, std::memory_order_relaxed);
-    hdr->payload_format = payload_format;
-    for (std::atomic<int64_t>& value : hdr->owner_values) {
+    store_header->magic = store_magic;
+    store_header->version = store_version;
+    store_header->payload_size = payload_size;
+    store_header->slot_count = slot_count;
+    store_header->published.store(0, std::memory_order_relaxed);
+    store_header->payload_format = payload_format;
+    for (std::atomic<int64_t>& value : store_header->owner_values) {
         value.store(0, std::memory_order_relaxed);
     }
     for (SlotIndex i = 0; i < slot_count; ++i) {
@@ -195,7 +195,7 @@ bool MappedSlotStore::open(const std::string& path, uint32_t payload_size, SlotI
         s->seq_no = 0;
         s->next_free = (i + 1 < slot_count) ? (i + 1) : no_slot;
     }
-    hdr->free_head.store(0, std::memory_order_release);
+    store_header->free_head.store(0, std::memory_order_release);
     return false;
 }
 
@@ -261,12 +261,12 @@ int MappedSlotStore::lock_in_memory() const {
 }
 
 MappedSlotStore::SlotIndex MappedSlotStore::acquire() {
-    Header* hdr = header();
-    const SlotIndex head = hdr->free_head.load(std::memory_order_relaxed);
+    Header* store_header = header();
+    const SlotIndex head = store_header->free_head.load(std::memory_order_relaxed);
     if (head == no_slot) {
         return no_slot;
     }
-    hdr->free_head.store(slot(head)->next_free, std::memory_order_relaxed);
+    store_header->free_head.store(slot(head)->next_free, std::memory_order_relaxed);
     return head;
 }
 
@@ -286,11 +286,11 @@ void MappedSlotStore::commit(SlotIndex index, int64_t seq_no) {
 }
 
 void MappedSlotStore::release(SlotIndex index) {
-    Header* hdr = header();
+    Header* store_header = header();
     SlotHeader* s = slot(index);
     s->state.store(slot_free, std::memory_order_release);
-    s->next_free = hdr->free_head.load(std::memory_order_relaxed);
-    hdr->free_head.store(index, std::memory_order_relaxed);
+    s->next_free = store_header->free_head.load(std::memory_order_relaxed);
+    store_header->free_head.store(index, std::memory_order_relaxed);
 }
 
 void MappedSlotStore::set_owner_value(size_t index, int64_t value) {
@@ -336,7 +336,7 @@ bool MappedSlotStore::is_recoverable(SlotIndex index) const {
 }
 
 MappedSlotStore::SlotIndex MappedSlotStore::rebuild_free_list() {
-    Header* hdr = header();
+    Header* store_header = header();
     SlotIndex recoverable = 0;
     SlotIndex head = no_slot;
 
@@ -357,7 +357,7 @@ MappedSlotStore::SlotIndex MappedSlotStore::rebuild_free_list() {
         head = index;
     }
 
-    hdr->free_head.store(head, std::memory_order_release);
+    store_header->free_head.store(head, std::memory_order_release);
     return recoverable;
 }
 

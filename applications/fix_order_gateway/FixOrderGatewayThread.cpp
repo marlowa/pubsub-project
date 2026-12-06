@@ -414,8 +414,8 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
     // bytes. The hex string is expensive to build so we guard it with a level check.
     if (get_logger().log_level() <= pubsub_itc_fw::FwLogLevel{pubsub_itc_fw::FwLogLevel::Trace}) {
         constexpr int hex_dump_limit = 256;
-        const int hex_dump_len = (available < hex_dump_limit) ? available : hex_dump_limit;
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Trace, pubsub_itc_fw::StringUtils::hex_dump(data, hex_dump_len));
+        const int hex_dump_length = (available < hex_dump_limit) ? available : hex_dump_limit;
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Trace, pubsub_itc_fw::StringUtils::hex_dump(data, hex_dump_length));
     }
 
     // Create a session on first data from this connection if not already present.
@@ -641,17 +641,17 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
         session.absolute_head_seen_ = event_absolute_head;
     }
 
-    const int64_t new_bytes_len64 = session.absolute_head_seen_ - session.absolute_bytes_committed_;
-    if (new_bytes_len64 <= 0) {
+    const int64_t new_bytes_length64 = session.absolute_head_seen_ - session.absolute_bytes_committed_;
+    if (new_bytes_length64 <= 0) {
         // Nothing new in this event; our pending commits will catch up.
         return;
     }
 
     const int64_t window_offset64 = session.absolute_bytes_committed_ - event_tail_position;
-    // window_offset must be within [0, available - new_bytes_len]. Defensive
+    // window_offset must be within [0, available - new_bytes_length]. Defensive
     // check guards against arithmetic surprises (e.g. an unexpected wrap or
     // a bug in absolute_bytes_committed_).
-    if (window_offset64 < 0 || window_offset64 + new_bytes_len64 > static_cast<int64_t>(available)) {
+    if (window_offset64 < 0 || window_offset64 + new_bytes_length64 > static_cast<int64_t>(available)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "FixOrderGatewayThread: connection {} cumulative-bytes invariant violation: "
                    "event_tail={} payload_size={} absolute_head_seen={} absolute_bytes_committed={} "
@@ -661,7 +661,7 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
         return;
     }
 
-    const int new_bytes_len = static_cast<int>(new_bytes_len64);
+    const int new_bytes_length = static_cast<int>(new_bytes_length64);
     const uint8_t* new_bytes_ptr = data + static_cast<std::ptrdiff_t>(window_offset64);
 
     if (!session.preamble_verified) {
@@ -676,8 +676,8 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
                        conn_id.get_value());
             disconnect_session(session, "invalid FIX preamble");
             // Commit only the new bytes so the buffer drains correctly.
-            commit_raw_bytes(conn_id, static_cast<int64_t>(new_bytes_len));
-            session.absolute_bytes_committed_ += new_bytes_len;
+            commit_raw_bytes(conn_id, static_cast<int64_t>(new_bytes_length));
+            session.absolute_bytes_committed_ += new_bytes_length;
             return;
         }
 
@@ -699,7 +699,7 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
     // consumed count. On the next event the window will begin at those partial
     // bytes, followed by whatever new TCP data arrived, and the parser picks up
     // exactly where it left off.
-    const size_t consumed = session.parser.feed(new_bytes_ptr, static_cast<size_t>(new_bytes_len));
+    const size_t consumed = session.parser.feed(new_bytes_ptr, static_cast<size_t>(new_bytes_length));
     if (capture_ != nullptr && consumed > 0) {
         capture_->capture(FixCapture::Direction::Inbound, new_bytes_ptr, consumed, config_.wall_clock->now_ns());
     }

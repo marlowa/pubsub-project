@@ -60,19 +60,19 @@ std::tuple<bool, std::string> PduParser::receive() {
             }
 
             // Full header received -- validate canary.
-            const auto* hdr = reinterpret_cast<const PduHeader*>(header_buffer_);
-            if (ntohl(hdr->canary) != pdu_canary_value) {
+            const auto* header = reinterpret_cast<const PduHeader*>(header_buffer_);
+            if (ntohl(header->canary) != pdu_canary_value) {
                 return {false, "PduParser: canary mismatch -- wire corruption or framing error"};
             }
 
-            current_payload_size_ = ntohl(hdr->byte_count);
-            current_pdu_id_ = static_cast<int16_t>(ntohs(static_cast<uint16_t>(hdr->pdu_id)));
-            current_seq_no_ = static_cast<int64_t>(be64toh(static_cast<uint64_t>(hdr->seq_no)));
+            current_payload_size_ = ntohl(header->byte_count);
+            current_pdu_id_ = static_cast<int16_t>(ntohs(static_cast<uint16_t>(header->pdu_id)));
+            current_seq_no_ = static_cast<int64_t>(be64toh(static_cast<uint64_t>(header->seq_no)));
 
             PUBSUB_LOG(logger_, FwLogLevel::Trace,
                        "TRACE PduParser::receive: connection_id={} decoded header: "
                        "canary=0x{:08x} byte_count={} pdu_id={} version={}",
-                       connection_id_.get_value(), ntohl(hdr->canary), current_payload_size_, current_pdu_id_, static_cast<int>(hdr->version));
+                       connection_id_.get_value(), ntohl(header->canary), current_payload_size_, current_pdu_id_, static_cast<int>(header->version));
 
             PUBSUB_LOG(logger_, FwLogLevel::Trace,
                        "TRACE PduParser::receive: header bytes: "

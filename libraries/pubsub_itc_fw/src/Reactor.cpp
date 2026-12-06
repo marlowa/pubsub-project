@@ -1691,8 +1691,8 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
 
                 if (ev & EPOLLERR) {
                     int error = 0;
-                    socklen_t len = sizeof(error);
-                    ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len);
+                    socklen_t length = sizeof(error);
+                    ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length);
                     const std::string reason =
                         fmt::format("socket error on inbound connection from '{}': {}", conn->peer_description(), StringUtils::get_error_string(error));
                     inbound_manager_.teardown_connection(conn->id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});

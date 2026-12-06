@@ -531,19 +531,19 @@ void WalWriter::append(int64_t record_id, const void* payload, size_t size) {
     const size_t total = sizeof(WalEntryHeader) + size + sizeof(uint32_t);
     ensure_capacity(total);
 
-    WalEntryHeader hdr{};
-    hdr.magic = entry_magic;
-    hdr.payload_size = static_cast<uint32_t>(size);
-    hdr.record_id = record_id;
-    hdr.filler = 0;
+    WalEntryHeader header{};
+    header.magic = entry_magic;
+    header.payload_size = static_cast<uint32_t>(size);
+    header.record_id = record_id;
+    header.filler = 0;
 
     uint8_t* dest = mmap_ptr_ + write_offset_;
 
-    std::memcpy(dest, &hdr, sizeof(WalEntryHeader));
+    std::memcpy(dest, &header, sizeof(WalEntryHeader));
     std::memcpy(dest + sizeof(WalEntryHeader), payload, size);
 
     Crc32 crc;
-    crc.feed(&hdr, sizeof(WalEntryHeader));
+    crc.feed(&header, sizeof(WalEntryHeader));
     crc.feed(payload, size);
     const uint32_t checksum = crc.finalize();
 

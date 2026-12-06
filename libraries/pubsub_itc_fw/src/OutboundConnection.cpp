@@ -34,11 +34,11 @@ OutboundConnection::OutboundConnection(ConnectionID id, ThreadID requesting_thre
     }
     if (endpoints_.tls.has_value()) {
         const TlsClientConfiguration& tls_config = *endpoints_.tls;
-        auto [ctx, ctx_error] = TlsContext::create_client(tls_config.ca_path, tls_config.certificate_path, tls_config.private_key_path);
-        if (!ctx) {
-            throw PubSubItcException("OutboundConnection: TlsContext::create_client failed: " + ctx_error);
+        auto [context, context_error] = TlsContext::create_client(tls_config.ca_path, tls_config.certificate_path, tls_config.private_key_path);
+        if (!context) {
+            throw PubSubItcException("OutboundConnection: TlsContext::create_client failed: " + context_error);
         }
-        tls_context_ = std::move(ctx);
+        tls_context_ = std::move(context);
     }
 }
 

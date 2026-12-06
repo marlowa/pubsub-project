@@ -601,8 +601,8 @@ uint16_t InboundConnectionManager::get_listener_port(int index) const {
     }
     const int listen_fd = listener_fds_in_registration_order_[static_cast<size_t>(index)];
     sockaddr_storage address{};
-    socklen_t len = sizeof(address);
-    if (::getsockname(listen_fd, reinterpret_cast<sockaddr*>(&address), &len) == -1) {
+    socklen_t length = sizeof(address);
+    if (::getsockname(listen_fd, reinterpret_cast<sockaddr*>(&address), &length) == -1) {
         return 0;
     }
     if (address.ss_family == AF_INET) {

@@ -136,7 +136,7 @@ TEST(OrderKeyTest, ClOrdIdIsTruncatedAtTheSharedMaximum) {
     const std::string over_long(fix_order_limits::max_cl_ord_id_length + 10, 'X');
     const OrderKey key = OrderKey::make(fix_session("MEMBER-A"), over_long);
 
-    EXPECT_EQ(key.cl_ord_id_len, fix_order_limits::max_cl_ord_id_length);
+    EXPECT_EQ(key.cl_ord_id_length, fix_order_limits::max_cl_ord_id_length);
 }
 
 // The comp id half of the identity truncates at the database column's width. Nothing that
@@ -147,7 +147,7 @@ TEST(OrderKeyTest, CompIdIsTruncatedAtTheSharedMaximum) {
     const std::string over_long(fix_order_limits::max_comp_id_length + 10, 'M');
     const SessionIdentity identity = SessionIdentity::make(over_long, gateway_ids::fix_order_gateway);
 
-    EXPECT_EQ(identity.comp_id_len, fix_order_limits::max_comp_id_length);
+    EXPECT_EQ(identity.comp_id_length, fix_order_limits::max_comp_id_length);
 }
 
 // A session with no comp id is a record with no originating client at all -- a replication

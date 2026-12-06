@@ -139,21 +139,21 @@ std::string try_decode_tls_framed(const uint8_t* data, int available, int64_t& b
 // Certificate generation helpers
 
 EVP_PKEY* generate_ec_key() {
-    EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr);
-    if (!ctx) {
+    EVP_PKEY_CTX* context = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr);
+    if (!context) {
         return nullptr;
     }
-    if (EVP_PKEY_keygen_init(ctx) <= 0) {
-        EVP_PKEY_CTX_free(ctx);
+    if (EVP_PKEY_keygen_init(context) <= 0) {
+        EVP_PKEY_CTX_free(context);
         return nullptr;
     }
-    if (EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx, NID_X9_62_prime256v1) <= 0) {
-        EVP_PKEY_CTX_free(ctx);
+    if (EVP_PKEY_CTX_set_ec_paramgen_curve_nid(context, NID_X9_62_prime256v1) <= 0) {
+        EVP_PKEY_CTX_free(context);
         return nullptr;
     }
     EVP_PKEY* key = nullptr;
-    EVP_PKEY_keygen(ctx, &key);
-    EVP_PKEY_CTX_free(ctx);
+    EVP_PKEY_keygen(context, &key);
+    EVP_PKEY_CTX_free(context);
     return key;
 }
 
@@ -323,7 +323,7 @@ class TlsCertDirectory {
  */
 struct TlsClientConnection {
     int fd{-1};
-    SSL_CTX* ctx{nullptr};
+    SSL_CTX* context{nullptr};
     SSL* ssl{nullptr};
 
     ~TlsClientConnection() {
@@ -332,9 +332,9 @@ struct TlsClientConnection {
 
     TlsClientConnection() = default;
 
-    TlsClientConnection(TlsClientConnection&& other) : fd(other.fd), ctx(other.ctx), ssl(other.ssl) {
+    TlsClientConnection(TlsClientConnection&& other) : fd(other.fd), context(other.context), ssl(other.ssl) {
         other.fd = -1;
-        other.ctx = nullptr;
+        other.context = nullptr;
         other.ssl = nullptr;
     }
 
@@ -348,9 +348,9 @@ struct TlsClientConnection {
             ::close(fd);
             fd = -1;
         }
-        if (ctx) {
-            SSL_CTX_free(ctx);
-            ctx = nullptr;
+        if (context) {
+            SSL_CTX_free(context);
+            context = nullptr;
         }
     }
 
@@ -378,21 +378,21 @@ namespace {
 TlsClientConnection connect_tls(uint16_t port, const std::string& ca_path, const std::string& client_cert_path = {}, const std::string& client_key_path = {}) {
     TlsClientConnection conn;
 
-    conn.ctx = SSL_CTX_new(TLS_client_method());
-    if (!conn.ctx) {
+    conn.context = SSL_CTX_new(TLS_client_method());
+    if (!conn.context) {
         return conn;
     }
 
-    SSL_CTX_set_min_proto_version(conn.ctx, TLS1_2_VERSION);
+    SSL_CTX_set_min_proto_version(conn.context, TLS1_2_VERSION);
 
     if (!ca_path.empty()) {
-        SSL_CTX_load_verify_locations(conn.ctx, ca_path.c_str(), nullptr);
-        SSL_CTX_set_verify(conn.ctx, SSL_VERIFY_PEER, nullptr);
+        SSL_CTX_load_verify_locations(conn.context, ca_path.c_str(), nullptr);
+        SSL_CTX_set_verify(conn.context, SSL_VERIFY_PEER, nullptr);
     }
 
     if (!client_cert_path.empty()) {
-        SSL_CTX_use_certificate_chain_file(conn.ctx, client_cert_path.c_str());
-        SSL_CTX_use_PrivateKey_file(conn.ctx, client_key_path.c_str(), SSL_FILETYPE_PEM);
+        SSL_CTX_use_certificate_chain_file(conn.context, client_cert_path.c_str());
+        SSL_CTX_use_PrivateKey_file(conn.context, client_key_path.c_str(), SSL_FILETYPE_PEM);
     }
 
     conn.fd = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -411,7 +411,7 @@ TlsClientConnection connect_tls(uint16_t port, const std::string& ca_path, const
         return conn;
     }
 
-    conn.ssl = SSL_new(conn.ctx);
+    conn.ssl = SSL_new(conn.context);
     if (!conn.ssl) {
         return conn;
     }
@@ -910,19 +910,19 @@ TEST_F(TlsProtocolHandlerIntegrationTest, HandshakeFailure) {
     std::atomic<bool> client_thread_done{false};
 
     std::thread client_thread([&]() {
-        SSL_CTX* ctx = SSL_CTX_new(TLS_client_method());
-        if (!ctx) {
+        SSL_CTX* context = SSL_CTX_new(TLS_client_method());
+        if (!context) {
             client_thread_done.store(true, std::memory_order_release);
             return;
         }
 
         // Deliberately do NOT load any CA cert. SSL_VERIFY_PEER with no trusted
         // roots causes SSL_connect to fail when the server presents its certificate.
-        SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, nullptr);
+        SSL_CTX_set_verify(context, SSL_VERIFY_PEER, nullptr);
 
         const int sock_fd = ::socket(AF_INET, SOCK_STREAM, 0);
         if (sock_fd == -1) {
-            SSL_CTX_free(ctx);
+            SSL_CTX_free(context);
             client_thread_done.store(true, std::memory_order_release);
             return;
         }
@@ -935,7 +935,7 @@ TEST_F(TlsProtocolHandlerIntegrationTest, HandshakeFailure) {
         address.sin_port = htons(listen_port);
         address.sin_addr.s_addr = inet_addr("127.0.0.1");
         if (::connect(sock_fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
-            SSL* ssl = SSL_new(ctx);
+            SSL* ssl = SSL_new(context);
             if (ssl) {
                 SSL_set_fd(ssl, sock_fd);
                 if (SSL_connect(ssl) != 1) {
@@ -946,7 +946,7 @@ TEST_F(TlsProtocolHandlerIntegrationTest, HandshakeFailure) {
         }
 
         ::close(sock_fd);
-        SSL_CTX_free(ctx);
+        SSL_CTX_free(context);
         client_thread_done.store(true, std::memory_order_release);
     });
 

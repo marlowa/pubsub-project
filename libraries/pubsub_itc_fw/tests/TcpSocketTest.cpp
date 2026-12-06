@@ -101,8 +101,8 @@ static std::pair<int, uint16_t> make_ipv4_listener() {
         return {-1, 0};
     }
     sockaddr_in bound{};
-    socklen_t len = sizeof(bound);
-    ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &len);
+    socklen_t length = sizeof(bound);
+    ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &length);
     return {fd, ntohs(bound.sin_port)};
 }
 
@@ -132,8 +132,8 @@ static std::pair<int, uint16_t> make_ipv6_listener() {
         return {-1, 0};
     }
     sockaddr_in6 bound{};
-    socklen_t len = sizeof(bound);
-    ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &len);
+    socklen_t length = sizeof(bound);
+    ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &length);
     return {fd, ntohs(bound.sin6_port)};
 }
 
@@ -161,8 +161,8 @@ TEST_F(TcpSocketTest, GetPeerAddressIPv4) {
 
     // Accept the connection on the server side.
     sockaddr_in peer{};
-    socklen_t len = sizeof(peer);
-    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
+    socklen_t length = sizeof(peer);
+    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &length);
     ASSERT_NE(accepted_fd, -1);
 
     auto [peer_address, peer_error] = client_socket->get_peer_address();
@@ -210,8 +210,8 @@ TEST_F(TcpSocketTest, GetPeerAddressIPv6) {
     EXPECT_TRUE(connect_error.empty()) << "connect() error: " << connect_error;
 
     sockaddr_in6 peer{};
-    socklen_t len = sizeof(peer);
-    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
+    socklen_t length = sizeof(peer);
+    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &length);
     ASSERT_NE(accepted_fd, -1);
 
     auto [peer_address, peer_error] = client_socket->get_peer_address();
@@ -257,8 +257,8 @@ TEST_F(TcpSocketTest, ShutdownHalfClose) {
     EXPECT_TRUE(connect_error.empty()) << "connect() error: " << connect_error;
 
     sockaddr_in peer{};
-    socklen_t len = sizeof(peer);
-    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
+    socklen_t length = sizeof(peer);
+    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &length);
     ASSERT_NE(accepted_fd, -1);
 
     auto [ok, error] = client_socket->shutdown(SHUT_WR);
@@ -282,8 +282,8 @@ TEST_F(TcpSocketTest, ShutdownBothDirections) {
     EXPECT_TRUE(connect_error.empty()) << "connect() error: " << connect_error;
 
     sockaddr_in peer{};
-    socklen_t len = sizeof(peer);
-    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
+    socklen_t length = sizeof(peer);
+    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &length);
     ASSERT_NE(accepted_fd, -1);
 
     auto [ok, error] = client_socket->shutdown(SHUT_RDWR);
@@ -402,8 +402,8 @@ TEST_F(TcpSocketTest, ConnectImmediateLoopback) {
     }
 
     sockaddr_in peer{};
-    socklen_t len = sizeof(peer);
-    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
+    socklen_t length = sizeof(peer);
+    const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &length);
     // Accept may fail if the connect was still in progress and we did not wait.
     // That is acceptable for this test.
     if (accepted_fd != -1) {

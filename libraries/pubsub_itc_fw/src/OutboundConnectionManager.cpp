@@ -217,14 +217,14 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
         ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &ev);
 
         {
-            auto ctx_it = retry_contexts_.find(conn.service_name());
-            if (ctx_it != retry_contexts_.end()) {
+            auto context_iterator = retry_contexts_.find(conn.service_name());
+            if (context_iterator != retry_contexts_.end()) {
                 const auto elapsed_s =
-                    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - ctx_it->second.first_fail_time).count();
+                    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - context_iterator->second.first_fail_time).count();
                 const bool runtime_reconnect = ever_established_services_.count(conn.service_name()) > 0;
                 PUBSUB_LOG(logger_, runtime_reconnect ? departure_level() : FwLogLevel::Info, "OutboundConnectionManager: service '{}' reconnected after {}s",
                            conn.service_name(), elapsed_s);
-                retry_contexts_.erase(ctx_it);
+                retry_contexts_.erase(context_iterator);
             } else {
                 PUBSUB_LOG(logger_, FwLogLevel::Info, "OutboundConnectionManager::on_connect_ready: connection {} to service '{}' established",
                            conn.id().get_value(), conn.service_name());
@@ -267,14 +267,14 @@ void OutboundConnectionManager::on_data_ready(OutboundConnection& conn) {
         if (!was_established && conn.protocol_handler()->is_handshake_complete()) {
             conn.mark_as_established();
             {
-                auto ctx_it = retry_contexts_.find(service_name);
-                if (ctx_it != retry_contexts_.end()) {
+                auto context_iterator = retry_contexts_.find(service_name);
+                if (context_iterator != retry_contexts_.end()) {
                     const auto elapsed_s =
-                        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - ctx_it->second.first_fail_time).count();
+                        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - context_iterator->second.first_fail_time).count();
                     const bool runtime_reconnect = ever_established_services_.count(service_name) > 0;
                     PUBSUB_LOG(logger_, runtime_reconnect ? FwLogLevel::Warning : FwLogLevel::Info,
                                "OutboundConnectionManager: service '{}' reconnected (TLS) after {}s", service_name, elapsed_s);
-                    retry_contexts_.erase(ctx_it);
+                    retry_contexts_.erase(context_iterator);
                 } else {
                     PUBSUB_LOG(logger_, FwLogLevel::Info,
                                "OutboundConnectionManager::on_data_ready: TLS handshake complete, connection {} to service '{}' established", id.get_value(),
@@ -724,15 +724,15 @@ void OutboundConnectionManager::retry_failed_connections(const std::function<Con
         pending_retries_.erase(it);
 
         // Emit periodic "still failing" reminder if the warning interval has elapsed.
-        auto ctx_it = retry_contexts_.find(service_name);
-        if (ctx_it != retry_contexts_.end() && config_.connect_retry_warning_interval_.count() > 0) {
-            if (now - ctx_it->second.last_warning_time >= config_.connect_retry_warning_interval_) {
-                const auto total_s = std::chrono::duration_cast<std::chrono::seconds>(now - ctx_it->second.first_fail_time).count();
+        auto context_iterator = retry_contexts_.find(service_name);
+        if (context_iterator != retry_contexts_.end() && config_.connect_retry_warning_interval_.count() > 0) {
+            if (now - context_iterator->second.last_warning_time >= config_.connect_retry_warning_interval_) {
+                const auto total_s = std::chrono::duration_cast<std::chrono::seconds>(now - context_iterator->second.first_fail_time).count();
                 PUBSUB_LOG(logger_, departure_level(),
                            "OutboundConnectionManager: service '{}' still not connected "
                            "({} seconds disconnected); still retrying every {}ms",
                            service_name, total_s, config_.connect_retry_interval_.count());
-                ctx_it->second.last_warning_time = now;
+                context_iterator->second.last_warning_time = now;
             }
         }
 

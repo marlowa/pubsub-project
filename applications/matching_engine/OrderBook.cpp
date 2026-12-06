@@ -65,7 +65,7 @@ bool OrderBook::add(const OrderKey& key, const OrderEntry& entry, int64_t seq_no
     // Written here rather than left to the caller. The identity is what files the record, so a
     // record that did not carry it could be stored and then never found again.
     written->session = key.session;
-    written->set_cl_ord_id(std::string_view(key.cl_ord_id.data(), key.cl_ord_id_len));
+    written->set_cl_ord_id(std::string_view(key.cl_ord_id.data(), key.cl_ord_id_length));
     store_.commit(slot, seq_no);
     // The map can fail to grow. The record is released again, so that a failure here leaves the book as it was rather
     // than holding a record the map does not know of, which a restart would then put on the book.

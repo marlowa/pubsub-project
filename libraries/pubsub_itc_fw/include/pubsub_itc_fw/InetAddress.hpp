@@ -60,11 +60,11 @@ class InetAddress : public IpAddressInterface {
      * and its length is appropriate for internal storage.
      *
      * @param[in] sockaddr_ptr A pointer to the system `sockaddr` structure.
-     * @param[in] sockaddr_len The size of the `sockaddr` structure.
+     * @param[in] sockaddr_length The size of the `sockaddr` structure.
      * @return A `std::unique_ptr<InetAddress>` if successful, or `nullptr` on failure,
      * along with an error string.
      */
-    [[nodiscard]] static std::tuple<std::unique_ptr<InetAddress>, std::string> create(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_len);
+    [[nodiscard]] static std::tuple<std::unique_ptr<InetAddress>, std::string> create(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_length);
 
     /**
      * @brief Returns the IP address as a human-readable string.
@@ -138,9 +138,9 @@ class InetAddress : public IpAddressInterface {
      * Initializes the internal `sockaddr_storage` with the provided address data.
      * This constructor is used by the static factory methods.
      * @param[in] sockaddr_ptr A pointer to the system `sockaddr` structure.
-     * @param[in] sockaddr_len The size of the `sockaddr` structure.
+     * @param[in] sockaddr_length The size of the `sockaddr` structure.
      */
-    InetAddress(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_len);
+    InetAddress(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_length);
 
     /**
      * @brief The internal storage for the IP address and port.

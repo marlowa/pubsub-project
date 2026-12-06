@@ -158,21 +158,21 @@ std::string try_decode_outbound_framed(const uint8_t* data, int available, int64
 // Certificate generation helpers
 
 EVP_PKEY* generate_outbound_ec_key() {
-    EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr);
-    if (!ctx) {
+    EVP_PKEY_CTX* context = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr);
+    if (!context) {
         return nullptr;
     }
-    if (EVP_PKEY_keygen_init(ctx) <= 0) {
-        EVP_PKEY_CTX_free(ctx);
+    if (EVP_PKEY_keygen_init(context) <= 0) {
+        EVP_PKEY_CTX_free(context);
         return nullptr;
     }
-    if (EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx, NID_X9_62_prime256v1) <= 0) {
-        EVP_PKEY_CTX_free(ctx);
+    if (EVP_PKEY_CTX_set_ec_paramgen_curve_nid(context, NID_X9_62_prime256v1) <= 0) {
+        EVP_PKEY_CTX_free(context);
         return nullptr;
     }
     EVP_PKEY* key = nullptr;
-    EVP_PKEY_keygen(ctx, &key);
-    EVP_PKEY_CTX_free(ctx);
+    EVP_PKEY_keygen(context, &key);
+    EVP_PKEY_CTX_free(context);
     return key;
 }
 
@@ -360,8 +360,8 @@ class BlockingTlsServer {
         if (listen_fd_ != -1) {
             ::close(listen_fd_);
         }
-        if (ctx_) {
-            SSL_CTX_free(ctx_);
+        if (context_) {
+            SSL_CTX_free(context_);
         }
     }
 
@@ -374,18 +374,18 @@ class BlockingTlsServer {
      */
     BlockingTlsServer(const std::string& server_cert_path, const std::string& server_key_path, const std::string& ca_path = {},
                       bool require_client_cert = false) {
-        ctx_ = SSL_CTX_new(TLS_server_method());
-        if (!ctx_) {
+        context_ = SSL_CTX_new(TLS_server_method());
+        if (!context_) {
             return;
         }
 
-        SSL_CTX_set_min_proto_version(ctx_, TLS1_2_VERSION);
-        SSL_CTX_use_certificate_chain_file(ctx_, server_cert_path.c_str());
-        SSL_CTX_use_PrivateKey_file(ctx_, server_key_path.c_str(), SSL_FILETYPE_PEM);
+        SSL_CTX_set_min_proto_version(context_, TLS1_2_VERSION);
+        SSL_CTX_use_certificate_chain_file(context_, server_cert_path.c_str());
+        SSL_CTX_use_PrivateKey_file(context_, server_key_path.c_str(), SSL_FILETYPE_PEM);
 
         if (require_client_cert && !ca_path.empty()) {
-            SSL_CTX_load_verify_locations(ctx_, ca_path.c_str(), nullptr);
-            SSL_CTX_set_verify(ctx_, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
+            SSL_CTX_load_verify_locations(context_, ca_path.c_str(), nullptr);
+            SSL_CTX_set_verify(context_, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
         }
 
         listen_fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -408,8 +408,8 @@ class BlockingTlsServer {
         }
 
         sockaddr_in bound{};
-        socklen_t bound_len = sizeof(bound);
-        if (::getsockname(listen_fd_, reinterpret_cast<sockaddr*>(&bound), &bound_len) == 0) {
+        socklen_t bound_length = sizeof(bound);
+        if (::getsockname(listen_fd_, reinterpret_cast<sockaddr*>(&bound), &bound_length) == 0) {
             port_ = ntohs(bound.sin_port);
         }
 
@@ -446,7 +446,7 @@ class BlockingTlsServer {
         timeval timeout{5, 0};
         ::setsockopt(client_fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
-        ssl_ = SSL_new(ctx_);
+        ssl_ = SSL_new(context_);
         if (!ssl_) {
             ::close(client_fd_);
             client_fd_ = -1;
@@ -565,7 +565,7 @@ class BlockingTlsServer {
         return true;
     }
 
-    SSL_CTX* ctx_{nullptr};
+    SSL_CTX* context_{nullptr};
     SSL* ssl_{nullptr};
     int listen_fd_{-1};
     int client_fd_{-1};
