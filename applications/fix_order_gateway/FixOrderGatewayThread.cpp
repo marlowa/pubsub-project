@@ -203,7 +203,7 @@ FixOrderGatewayThread::FixOrderGatewayThread(pubsub_itc_fw::ApplicationThread::C
     : ApplicationThread(token, logger, reactor, "FixOrderGatewayThread", pubsub_itc_fw::ThreadID{1}, make_queue_config(), make_allocator_config(config, logger),
                         make_thread_config())
     , config_(config)
-    , er_inbound_svc_("inbound:" + std::to_string(config.er_listen_port))
+    , er_inbound_service_("inbound:" + std::to_string(config.er_listen_port))
     , serialiser_(config.sender_comp_id, config.default_target_comp_id, *config.wall_clock)
     , sequencer_primary_conn_id_{}
     , sequencer_secondary_conn_id_{}
@@ -304,7 +304,7 @@ void FixOrderGatewayThread::on_connection_established(pubsub_itc_fw::ConnectionI
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_connection_established(secondary_sequencer_destination, id);
         }
-    } else if (id.service_name() == er_inbound_svc_) {
+    } else if (id.service_name() == er_inbound_service_) {
         // Inbound FrameworkPdu connection from a sequencer on the ER listener.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: sequencer ER inbound connection {} established", id.get_value());
         // If it is the leader's, made again, reports dropped while it was down are answered from the WAL once their
@@ -374,7 +374,7 @@ void FixOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::ConnectionID
             unanswered_commands_->on_connection_lost(secondary_sequencer_destination);
         }
         PUBSUB_LOG(get_logger(), departure_level(), "FixOrderGatewayThread: secondary sequencer connection {} lost: {}", id.get_value(), reason);
-    } else if (id.service_name() == er_inbound_svc_) {
+    } else if (id.service_name() == er_inbound_service_) {
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_answer_connection_lost(id);
         }

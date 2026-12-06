@@ -69,10 +69,10 @@ MatchingEnginePublisherThread::MatchingEnginePublisherThread(pubsub_itc_fw::Appl
                         pubsub_itc_fw::ApplicationThreadConfiguration{})
     , config_(config)
     , follower_name_("mep_" + std::to_string(config.instance_id))
-    , orders_inbound_svc_("inbound:" + std::to_string(config.orders_listen_port))
-    , er_inbound_svc_("inbound:" + std::to_string(config.er_listen_port))
-    , technical_events_inbound_svc_("inbound:" + std::to_string(config.technical_events_listen_port))
-    , peer_inbound_svc_("inbound:" + std::to_string(config.peer_listen_port))
+    , orders_inbound_service_("inbound:" + std::to_string(config.orders_listen_port))
+    , er_inbound_service_("inbound:" + std::to_string(config.er_listen_port))
+    , technical_events_inbound_service_("inbound:" + std::to_string(config.technical_events_listen_port))
+    , peer_inbound_service_("inbound:" + std::to_string(config.peer_listen_port))
     , orders_publisher_(
           *this, std::string(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::Topic::orders)),
           [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::orders); }, config.wal_directory)
@@ -174,32 +174,32 @@ void MatchingEnginePublisherThread::on_app_ready_event() {
 }
 
 void MatchingEnginePublisherThread::on_connection_established(pubsub_itc_fw::ConnectionID id) {
-    const std::string_view svc = id.service_name();
+    const std::string_view service = id.service_name();
 
-    if (svc == "sequencer" || svc == "sequencer_secondary") {
-        if (svc == "sequencer") {
+    if (service == "sequencer" || service == "sequencer_secondary") {
+        if (service == "sequencer") {
             sequencer_conn_id_ = id;
         } else {
             sequencer_secondary_conn_id_ = id;
         }
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: {} connection {} established -- asking to be sent the records after {}", svc,
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: {} connection {} established -- asking to be sent the records after {}", service,
                    id.get_value(), follower_client_->last_seq_no());
         follower_client_->on_connected(id);
-    } else if (svc == "arbiter_primary") {
+    } else if (service == "arbiter_primary") {
         arbiter_primary_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: arbiter-primary connection {} established", id.get_value());
-    } else if (svc == "arbiter_secondary") {
+    } else if (service == "arbiter_secondary") {
         arbiter_secondary_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: arbiter-secondary connection {} established", id.get_value());
-    } else if (svc == "peer") {
+    } else if (service == "peer") {
         peer_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: outbound peer connection {} established", id.get_value());
-    } else if (svc == peer_inbound_svc_) {
+    } else if (service == peer_inbound_service_) {
         peer_inbound_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: inbound peer connection {} established", id.get_value());
-    } else if (svc == orders_inbound_svc_ || svc == er_inbound_svc_ || svc == technical_events_inbound_svc_) {
+    } else if (service == orders_inbound_service_ || service == er_inbound_service_ || service == technical_events_inbound_service_) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "MepThread: topic subscriber connection {} established on {} -- awaiting TopicSubscribeRequest", id.get_value(), svc);
+                   "MepThread: topic subscriber connection {} established on {} -- awaiting TopicSubscribeRequest", id.get_value(), service);
     }
 }
 
@@ -243,7 +243,7 @@ void MatchingEnginePublisherThread::on_connection_writable(pubsub_itc_fw::Connec
 
 void MatchingEnginePublisherThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
     const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
-    const std::string_view svc = conn_id.service_name();
+    const std::string_view service = conn_id.service_name();
 
     // Peer PDUs.
     if (conn_id == peer_conn_id_ || conn_id == peer_inbound_conn_id_) {
@@ -290,7 +290,7 @@ void MatchingEnginePublisherThread::on_framework_pdu_message(const pubsub_itc_fw
     }
 
     // Topic subscriber PDUs.
-    if (svc == orders_inbound_svc_ || svc == er_inbound_svc_ || svc == technical_events_inbound_svc_) {
+    if (service == orders_inbound_service_ || service == er_inbound_service_ || service == technical_events_inbound_service_) {
         if (message.pdu_id() == pubsub_itc_fw::TopicSubscribeRequest::message_pdu_id) {
             handle_topic_subscribe_request(conn_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::TopicAck::message_pdu_id) {
@@ -303,7 +303,7 @@ void MatchingEnginePublisherThread::on_framework_pdu_message(const pubsub_itc_fw
         return;
     }
 
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: PDU on unrecognised connection {} ({}) -- dropping", conn_id.get_value(), svc);
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: PDU on unrecognised connection {} ({}) -- dropping", conn_id.get_value(), service);
     release_pdu_payload(message);
 }
 

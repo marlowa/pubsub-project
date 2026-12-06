@@ -106,10 +106,10 @@ bool InboundConnectionManager::initialize_listeners() {
 
         inbound_listeners_[listen_fd] = std::move(listener);
 
-        epoll_event ev{};
-        ev.events = EPOLLIN;
-        ev.data.fd = listen_fd;
-        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, listen_fd, &ev) == -1) {
+        epoll_event event{};
+        event.events = EPOLLIN;
+        event.data.fd = listen_fd;
+        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, listen_fd, &event) == -1) {
             PUBSUB_LOG(logger_, FwLogLevel::Error, "InboundConnectionManager::initialize_listeners: epoll_ctl ADD failed -- {}",
                        StringUtils::get_errno_string());
             return false;
@@ -175,10 +175,10 @@ void InboundConnectionManager::on_accept(InboundListener& listener, ConnectionID
     connections_[populated_id] = std::move(conn);
     connections_by_fd_[fd] = conn_ptr;
 
-    epoll_event ev{};
-    ev.events = EPOLLIN | EPOLLERR;
-    ev.data.fd = fd;
-    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, fd, &ev) == -1) {
+    epoll_event event{};
+    event.events = EPOLLIN | EPOLLERR;
+    event.data.fd = fd;
+    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, fd, &event) == -1) {
         PUBSUB_LOG(logger_, FwLogLevel::Error,
                    "InboundConnectionManager::on_accept: epoll_ctl ADD failed for "
                    "connection from {} -- {}",
@@ -219,13 +219,13 @@ void InboundConnectionManager::on_data_ready(InboundConnection& conn) {
         // if a send is currently in flight so writability events still come
         // through, and always keep EPOLLERR for error detection.
         const int fd = conn.get_fd();
-        epoll_event ev{};
-        ev.events = EPOLLERR;
+        epoll_event event{};
+        event.events = EPOLLERR;
         if (conn.has_sends_to_write()) {
-            ev.events |= EPOLLOUT;
+            event.events |= EPOLLOUT;
         }
-        ev.data.fd = fd;
-        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &ev) == -1) {
+        event.data.fd = fd;
+        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event) == -1) {
             PUBSUB_LOG(logger_, FwLogLevel::Error,
                        "InboundConnectionManager::on_data_ready: epoll_ctl MOD (pause) failed "
                        "for connection from '{}': {}",
@@ -244,13 +244,13 @@ void InboundConnectionManager::on_data_ready(InboundConnection& conn) {
         // Without this, any later send waits in the connection's queue and is never
         // started, because EPOLLOUT never fires.
         const int fd = conn.get_fd();
-        epoll_event ev{};
-        ev.events = EPOLLOUT | EPOLLERR;
+        epoll_event event{};
+        event.events = EPOLLOUT | EPOLLERR;
         if (wants_reads(conn)) {
-            ev.events |= EPOLLIN;
+            event.events |= EPOLLIN;
         }
-        ev.data.fd = fd;
-        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &ev) == -1) {
+        event.data.fd = fd;
+        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event) == -1) {
             PUBSUB_LOG(logger_, FwLogLevel::Error,
                        "InboundConnectionManager::on_data_ready: epoll_ctl MOD (arm EPOLLOUT) failed "
                        "for connection from '{}': {}",
@@ -545,13 +545,13 @@ bool InboundConnectionManager::process_commit_raw_bytes(ConnectionID id, int64_t
         // Read-side backpressure released: re-register EPOLLIN, unless the application has paused
         // reading too. Preserve EPOLLOUT if a send is currently in flight, and always keep EPOLLERR.
         const int fd = conn.get_fd();
-        epoll_event ev{};
-        ev.events = EPOLLIN | EPOLLERR;
+        epoll_event event{};
+        event.events = EPOLLIN | EPOLLERR;
         if (conn.has_sends_to_write()) {
-            ev.events |= EPOLLOUT;
+            event.events |= EPOLLOUT;
         }
-        ev.data.fd = fd;
-        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &ev) == -1) {
+        event.data.fd = fd;
+        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event) == -1) {
             PUBSUB_LOG(logger_, FwLogLevel::Error,
                        "InboundConnectionManager::process_commit_raw_bytes: epoll_ctl MOD "
                        "(resume) failed for connection {} from '{}': {}",
@@ -619,18 +619,18 @@ bool InboundConnectionManager::wants_reads(const InboundConnection& conn) {
 }
 
 void InboundConnectionManager::rearm(InboundConnection& conn) {
-    epoll_event ev{};
-    ev.events = EPOLLERR;
+    epoll_event event{};
+    event.events = EPOLLERR;
     if (wants_reads(conn)) {
-        ev.events |= EPOLLIN;
+        event.events |= EPOLLIN;
     }
     // Watched for room while a message is part written, or while sends wait with none part written, which happens when
     // the socket had no room for any of a gathered write.
     if (conn.handler()->has_pending_send() || !conn.waiting_sends().empty()) {
-        ev.events |= EPOLLOUT;
+        event.events |= EPOLLOUT;
     }
-    ev.data.fd = conn.get_fd();
-    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn.get_fd(), &ev) == -1) {
+    event.data.fd = conn.get_fd();
+    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn.get_fd(), &event) == -1) {
         PUBSUB_LOG(logger_, FwLogLevel::Error, "InboundConnectionManager::rearm: epoll_ctl MOD failed for connection {} from '{}': {}", conn.id().get_value(),
                    conn.peer_description(), StringUtils::get_errno_string());
     }

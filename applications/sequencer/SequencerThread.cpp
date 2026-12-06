@@ -175,9 +175,9 @@ SequencerThread::SequencerThread(pubsub_itc_fw::ApplicationThread::ConstructorTo
     : ApplicationThread(token, logger, reactor, "SequencerThread", pubsub_itc_fw::ThreadID{1}, make_queue_config(), make_allocator_config(config, logger),
                         make_thread_config())
     , config_(config)
-    , order_inbound_svc_("inbound:" + std::to_string(config.listen_port))
-    , er_inbound_svc_("inbound:" + std::to_string(config.er_listen_port))
-    , wal_subscriber_inbound_svc_("inbound:" + std::to_string(config.wal_subscriber_listen_port))
+    , order_inbound_service_("inbound:" + std::to_string(config.listen_port))
+    , er_inbound_service_("inbound:" + std::to_string(config.er_listen_port))
+    , wal_subscriber_inbound_service_("inbound:" + std::to_string(config.wal_subscriber_listen_port))
     , peer_conn_id_{}
     , peer_inbound_conn_id_{}
     , arbiter_primary_conn_id_{}
@@ -471,11 +471,11 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
         replicated_wal_->report_role_to_test_events();
         return;
     }
-    const std::string_view svc = id.service_name();
-    const std::string peer_inbound_svc = "inbound:" + std::to_string(config_.peer_listen_port);
+    const std::string_view service = id.service_name();
+    const std::string peer_inbound_service = "inbound:" + std::to_string(config_.peer_listen_port);
 
     const auto endpoint = std::find_if(config_.gateway_endpoints.begin(), config_.gateway_endpoints.end(),
-                                       [&svc](const auto& candidate) { return candidate.service_name() == svc; });
+                                       [&service](const auto& candidate) { return candidate.service_name() == service; });
     if (endpoint != config_.gateway_endpoints.end()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: gateway protocol={} instance={} connection {} established",
                    endpoint->protocol, endpoint->instance, id.get_value());
@@ -488,7 +488,7 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
         if (!presence_.refresh_order_acceptance(std::chrono::steady_clock::now())) {
             send_order_acceptance(id);
         }
-    } else if (svc == "matching_engine") {
+    } else if (service == "matching_engine") {
         // Claim the order connection only if nothing else currently holds it. An engine that
         // connects here is the one configured as primary, which is not the same thing as the
         // one that leads: after a failover the promoted secondary holds leadership, and a
@@ -505,7 +505,7 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
                        id.get_value(), engine_routing_.active().get_value());
         }
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: matching engine order connection {} established", id.get_value());
-    } else if (svc == "matching_engine_secondary") {
+    } else if (service == "matching_engine_secondary") {
         engine_routing_.connected(me_secondary_instance_id, id, ClaimIfNothingRoutedFlag{ClaimIfNothingRoutedFlag::DoNotClaimIfNothingRouted});
         if (engine_routing_.active() == id) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
@@ -514,35 +514,35 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
         }
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: ME-secondary standby connection {} established (pre-warmed for failover)",
                    id.get_value());
-    } else if (svc == "arbiter_primary") {
+    } else if (service == "arbiter_primary") {
         arbiter_primary_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: arbiter-primary connection {} established", id.get_value());
-    } else if (svc == "arbiter_secondary") {
+    } else if (service == "arbiter_secondary") {
         arbiter_secondary_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: arbiter-secondary connection {} established", id.get_value());
-    } else if (svc == "peer") {
+    } else if (service == "peer") {
         peer_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: outbound peer connection {} established", id.get_value());
         if (replicated_wal_.has_value()) {
             replicated_wal_->on_peer_connection_established(std::chrono::steady_clock::now());
         }
-    } else if (svc == peer_inbound_svc) {
+    } else if (service == peer_inbound_service) {
         peer_inbound_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: inbound peer connection {} established", id.get_value());
         if (replicated_wal_.has_value()) {
             replicated_wal_->on_peer_connection_established(std::chrono::steady_clock::now());
         }
-    } else if (svc == "inbound:" + std::to_string(config_.listen_port)) {
+    } else if (service == "inbound:" + std::to_string(config_.listen_port)) {
         // A gateway's connection for orders. While reading from the gateways is paused, a gateway that
         // connects is paused too.
         orders_.order_connection_established(id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: gateway order connection {} established{}", id.get_value(),
                    orders_.reading() != OrderRelease::Reading::reading ? " -- reading from it is paused while orders wait" : "");
-    } else if (svc == wal_subscriber_inbound_svc_) {
+    } else if (service == wal_subscriber_inbound_service_) {
         publisher_connections_.push_back(id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: publisher connection {} established -- awaiting WalFollowRequest",
                    id.get_value());
-    } else if (svc == "inbound:" + std::to_string(config_.er_listen_port)) {
+    } else if (service == "inbound:" + std::to_string(config_.er_listen_port)) {
         report_connections_.push_back(id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: connection {} from a matching engine for reports established",
                    id.get_value());
@@ -564,7 +564,7 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
             connect_now("matching_engine_secondary");
         }
     } else {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: inbound connection {} established ({})", id.get_value(), svc);
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: inbound connection {} established ({})", id.get_value(), service);
     }
 
     // An engine connection that opens may be to an engine that already announced that it leads.
@@ -669,10 +669,10 @@ void SequencerThread::on_connection_lost(const pubsub_itc_fw::ConnectionID& id, 
 
 void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
     const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
-    const std::string_view svc = conn_id.service_name();
+    const std::string_view service = conn_id.service_name();
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "TRACE on_framework_pdu_message: message.connection_id value={} service_name=[{}]",
-               conn_id.get_value(), svc);
+               conn_id.get_value(), service);
 
     if (test_events_.has_value() && test_events_->on_framework_pdu_message(message)) {
         release_pdu_payload(message);
@@ -741,7 +741,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     }
 
     // The matching engine publishers' requests to follow the WAL.
-    if (svc == wal_subscriber_inbound_svc_) {
+    if (service == wal_subscriber_inbound_service_) {
         if (message.pdu_id() == pubsub_itc_fw::WalFollowRequest::message_pdu_id) {
             handle_publisher_follow_request(conn_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::WalHeldReply::message_pdu_id) {
@@ -789,8 +789,8 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         return;
     }
 
-    const bool is_order_pdu = (svc == order_inbound_svc_);
-    const bool is_er_pdu = (svc == er_inbound_svc_);
+    const bool is_order_pdu = (service == order_inbound_service_);
+    const bool is_er_pdu = (service == er_inbound_service_);
 
     if (is_order_pdu) {
         // Order arrives from the gateway wrapped in a WalRecord envelope: the routing
@@ -1021,7 +1021,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     } else {
         // Unknown source -- log and discard.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: PDU on unexpected connection {} ({}) -- dropping",
-                   message.connection_id().get_value(), svc);
+                   message.connection_id().get_value(), service);
         release_pdu_payload(message);
     }
 }

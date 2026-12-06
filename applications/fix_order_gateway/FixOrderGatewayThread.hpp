@@ -564,7 +564,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     std::vector<uint8_t> group_arena_buffer_;
 
     // Precomputed inbound service name for the sequencer ER listener port.
-    const std::string er_inbound_svc_;
+    const std::string er_inbound_service_;
 
     // Active FIX client sessions keyed by ConnectionID.
     std::unordered_map<pubsub_itc_fw::ConnectionID, FixSession> sessions_;

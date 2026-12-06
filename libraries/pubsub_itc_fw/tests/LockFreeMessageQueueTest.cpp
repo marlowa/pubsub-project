@@ -1402,10 +1402,10 @@ class MockReactor {
         epoll_fd_ = epoll_create1(0);
         // Create a dummy pipe just so epoll has a valid descriptor to wait on
         if (pipe(pipe_fds_) == 0) {
-            epoll_event ev{};
-            ev.events = EPOLLIN;
-            ev.data.fd = pipe_fds_[0];
-            epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, pipe_fds_[0], &ev);
+            epoll_event event{};
+            event.events = EPOLLIN;
+            event.data.fd = pipe_fds_[0];
+            epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, pipe_fds_[0], &event);
             // Make read non-blocking
             fcntl(pipe_fds_[0], F_SETFL, O_NONBLOCK);
         }

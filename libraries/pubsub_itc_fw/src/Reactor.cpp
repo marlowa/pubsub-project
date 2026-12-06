@@ -133,11 +133,11 @@ Reactor::Reactor(const ReactorConfiguration& reactor_configuration, const Servic
         throw PubSubItcException("eventfd for wake_fd failed in Reactor constructor");
     }
 
-    epoll_event ev{};
-    ev.events = EPOLLIN;
-    ev.data.fd = wake_fd_;
+    epoll_event event{};
+    event.events = EPOLLIN;
+    event.data.fd = wake_fd_;
 
-    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, wake_fd_, &ev) == -1) {
+    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, wake_fd_, &event) == -1) {
         throw PubSubItcException("epoll_ctl ADD failed for wake_fd in Reactor constructor");
     }
 
@@ -1008,11 +1008,11 @@ void Reactor::register_handler(std::unique_ptr<EventHandler> handler) {
 
     const int fd = handler->get_fd();
 
-    epoll_event ev{};
-    ev.events = EPOLLIN;
-    ev.data.fd = fd;
+    epoll_event event{};
+    event.events = EPOLLIN;
+    event.data.fd = fd;
 
-    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, fd, &ev) == -1) {
+    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, fd, &event) == -1) {
         throw PubSubItcException("epoll_ctl ADD failed in register_handler");
     }
 
@@ -1621,14 +1621,14 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
         {
             OutboundConnection* conn = outbound_manager_.find_by_fd(fd);
             if (conn != nullptr) {
-                const uint32_t ev = events[i].events;
+                const uint32_t event = events[i].events;
 
-                if ((ev & EPOLLERR) && conn->is_established()) {
+                if ((event & EPOLLERR) && conn->is_established()) {
                     // Error on an established connection. The manager tears it down AND schedules
                     // the reconnect: doing the first here and leaving the second to be remembered
                     // is what left a service disconnected for the life of the process (BUG-0078).
                     outbound_manager_.handle_socket_error(*conn);
-                } else if (conn->is_connecting() && ((ev & EPOLLOUT) || (ev & EPOLLERR))) {
+                } else if (conn->is_connecting() && ((event & EPOLLOUT) || (event & EPOLLERR))) {
                     // EPOLLOUT signals connect completion (success or failure).
                     // EPOLLERR on a connecting socket (e.g. ECONNREFUSED) also
                     // surfaces here -- delegate to on_connect_ready which calls
@@ -1646,19 +1646,19 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
                     // outbound ciphertext. EPOLLERR is routed through on_data_ready
                     // so that recv() returns the socket error and on_data_ready tears
                     // down the connection via the normal TLS error path.
-                    if ((ev & EPOLLOUT) && conn->has_pending_send()) {
+                    if ((event & EPOLLOUT) && conn->has_pending_send()) {
                         outbound_manager_.on_write_ready(*conn);
                         if (outbound_manager_.find_by_fd(fd) == nullptr) {
                             continue;
                         }
                     }
-                    if (ev & (EPOLLIN | EPOLLERR)) {
+                    if (event & (EPOLLIN | EPOLLERR)) {
                         const int64_t readable_at_ns = HighResolutionClock::now().time_since_epoch().count();
                         outbound_manager_.on_data_ready(*conn);
                         observe_receive_path(readable_at_ns);
                     }
                 } else if (conn->is_established()) {
-                    if ((ev & EPOLLOUT) && conn->has_sends_to_write()) {
+                    if ((event & EPOLLOUT) && conn->has_sends_to_write()) {
                         outbound_manager_.on_write_ready(*conn);
                         // on_write_ready() may have invoked the disconnect handler
                         // synchronously, destroying this connection. Check whether
@@ -1673,7 +1673,7 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
                             continue; // LCOV_EXCL_LINE
                         }
                     }
-                    if (ev & EPOLLIN) {
+                    if (event & EPOLLIN) {
                         const int64_t readable_at_ns = HighResolutionClock::now().time_since_epoch().count();
                         outbound_manager_.on_data_ready(*conn);
                         observe_receive_path(readable_at_ns);
@@ -1687,9 +1687,9 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
         {
             InboundConnection* conn = inbound_manager_.find_by_fd(fd);
             if (conn != nullptr) {
-                const uint32_t ev = events[i].events;
+                const uint32_t event = events[i].events;
 
-                if (ev & EPOLLERR) {
+                if (event & EPOLLERR) {
                     int error = 0;
                     socklen_t length = sizeof(error);
                     ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length);
@@ -1697,7 +1697,7 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
                         fmt::format("socket error on inbound connection from '{}': {}", conn->peer_description(), StringUtils::get_error_string(error));
                     inbound_manager_.teardown_connection(conn->id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
                 } else {
-                    if ((ev & EPOLLOUT) && conn->has_sends_to_write()) {
+                    if ((event & EPOLLOUT) && conn->has_sends_to_write()) {
                         inbound_manager_.on_write_ready(*conn);
                         // on_write_ready() may have invoked the disconnect handler
                         // synchronously, destroying this connection. Check whether
@@ -1706,7 +1706,7 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
                             continue;
                         }
                     }
-                    if (ev & EPOLLIN) {
+                    if (event & EPOLLIN) {
                         const int64_t readable_at_ns = HighResolutionClock::now().time_since_epoch().count();
                         inbound_manager_.on_data_ready(*conn);
                         observe_receive_path(readable_at_ns);

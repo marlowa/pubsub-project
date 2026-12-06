@@ -150,9 +150,9 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // Precomputed inbound service name strings derived from config ports.
     // Used in on_framework_pdu_message to classify inbound PDUs without
     // constructing strings on every call.
-    const std::string order_inbound_svc_;
-    const std::string er_inbound_svc_;
-    const std::string wal_subscriber_inbound_svc_;
+    const std::string order_inbound_service_;
+    const std::string er_inbound_service_;
+    const std::string wal_subscriber_inbound_service_;
 
     // How ReportForwarding sends reports, reaches the member sessions, and tells the test.
     class ReportLinks : public ReportForwardingLinksInterface {
@@ -816,7 +816,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     void handle_publisher_held_reply(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
     // Whether @p connection is a matching engine publisher's.
     [[nodiscard]] bool is_publisher_connection(const pubsub_itc_fw::ConnectionID& connection) const {
-        return connection.service_name() == wal_subscriber_inbound_svc_;
+        return connection.service_name() == wal_subscriber_inbound_service_;
     }
 
     // ME failover reconciliation (Slice D).

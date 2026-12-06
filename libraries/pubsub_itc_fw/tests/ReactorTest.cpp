@@ -847,10 +847,10 @@ TEST_F(ReactorTest, DispatchEventsUnknownFdIsIgnored) {
     const ReactorConfiguration configuration;
     Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
-    epoll_event ev{};
-    ev.data.fd = 9999; // bogus FD
+    epoll_event event{};
+    event.data.fd = 9999; // bogus FD
 
-    reactor.dispatch_events(1, &ev);
+    reactor.dispatch_events(1, &event);
 }
 
 TEST_F(ReactorTest, ExitedThreadTriggersShutdown) {

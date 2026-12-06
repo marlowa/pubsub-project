@@ -81,10 +81,10 @@ void OutboundConnectionManager::process_connect_command(const ReactorControlComm
     if (connected_immediately) {
         on_connect_ready(*conn_ptr);
     } else {
-        epoll_event ev{};
-        ev.events = EPOLLOUT | EPOLLERR;
-        ev.data.fd = fd;
-        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, fd, &ev) == -1) {
+        epoll_event event{};
+        event.events = EPOLLOUT | EPOLLERR;
+        event.data.fd = fd;
+        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, fd, &event) == -1) {
             PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::process_connect_command: epoll_ctl ADD failed for fd {}", fd);
             teardown_connection(id, "epoll_ctl failed during connect", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
             target_thread->enqueue(EventMessage::create_connection_failed_event("epoll_ctl failed during connect"));
@@ -153,10 +153,10 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
                 if (connected_immediately) {
                     on_connect_ready(conn);
                 } else {
-                    epoll_event ev{};
-                    ev.events = EPOLLOUT | EPOLLERR;
-                    ev.data.fd = new_fd;
-                    ::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, new_fd, &ev);
+                    epoll_event event{};
+                    event.events = EPOLLOUT | EPOLLERR;
+                    event.data.fd = new_fd;
+                    ::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, new_fd, &event);
                 }
                 return;
             }
@@ -203,18 +203,18 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
         if (conn.protocol_handler()->has_pending_send()) {
             epoll_events |= EPOLLOUT;
         }
-        epoll_event ev{};
-        ev.events = epoll_events;
-        ev.data.fd = fd;
-        ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &ev);
+        epoll_event event{};
+        event.events = epoll_events;
+        event.data.fd = fd;
+        ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event);
 
         PUBSUB_LOG(logger_, FwLogLevel::Info, "OutboundConnectionManager::on_connect_ready: TLS handshake initiated for service '{}'", conn.service_name());
         // ConnectionEstablished is delivered from on_data_ready() once the handshake completes.
     } else {
-        epoll_event ev{};
-        ev.events = EPOLLIN | EPOLLERR;
-        ev.data.fd = fd;
-        ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &ev);
+        epoll_event event{};
+        event.events = EPOLLIN | EPOLLERR;
+        event.data.fd = fd;
+        ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event);
 
         {
             auto context_iterator = retry_contexts_.find(conn.service_name());
@@ -297,16 +297,16 @@ void OutboundConnectionManager::on_data_ready(OutboundConnection& conn) {
         const bool needs_epoll_mod = pause_reads || conn.protocol_handler()->has_pending_send();
         if (needs_epoll_mod) {
             const int conn_fd = conn.get_fd();
-            epoll_event ev{};
-            ev.events = EPOLLERR;
+            epoll_event event{};
+            event.events = EPOLLERR;
             if (!pause_reads && !conn.reading_paused_by_application()) {
-                ev.events |= EPOLLIN;
+                event.events |= EPOLLIN;
             }
             if (conn.protocol_handler()->has_pending_send()) {
-                ev.events |= EPOLLOUT;
+                event.events |= EPOLLOUT;
             }
-            ev.data.fd = conn_fd;
-            ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn_fd, &ev);
+            event.data.fd = conn_fd;
+            ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn_fd, &event);
         }
         return;
     }
@@ -378,13 +378,13 @@ void OutboundConnectionManager::on_write_ready(OutboundConnection& conn) {
             // connection still in its handshake alone: a connection left watched for room to write
             // with nothing to write would wake the reactor continuously.
             const int fd = conn.get_fd();
-            epoll_event ev{};
-            ev.events = EPOLLERR;
+            epoll_event event{};
+            event.events = EPOLLERR;
             if (wants_reads(conn)) {
-                ev.events |= EPOLLIN;
+                event.events |= EPOLLIN;
             }
-            ev.data.fd = fd;
-            ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &ev);
+            event.data.fd = fd;
+            ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event);
             deliver_owed_writable_notification(conn);
         }
         return;
@@ -638,13 +638,13 @@ bool OutboundConnectionManager::process_commit_raw_bytes(ConnectionID id, int64_
     const bool resume_reads = conn.protocol_handler()->commit_bytes(bytes_consumed);
     if (resume_reads && !conn.reading_paused_by_application()) {
         const int conn_fd = conn.get_fd();
-        epoll_event ev{};
-        ev.events = EPOLLIN | EPOLLERR;
+        epoll_event event{};
+        event.events = EPOLLIN | EPOLLERR;
         if (conn.protocol_handler()->has_pending_send()) {
-            ev.events |= EPOLLOUT;
+            event.events |= EPOLLOUT;
         }
-        ev.data.fd = conn_fd;
-        ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn_fd, &ev);
+        event.data.fd = conn_fd;
+        ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn_fd, &event);
     }
     return true;
 }
@@ -879,18 +879,18 @@ void OutboundConnectionManager::rearm(OutboundConnection& conn) {
         // data; the application's pause takes effect when it is.
         return;
     }
-    epoll_event ev{};
-    ev.events = EPOLLERR;
+    epoll_event event{};
+    event.events = EPOLLERR;
     if (wants_reads(conn)) {
-        ev.events |= EPOLLIN;
+        event.events |= EPOLLIN;
     }
     // Watched for room while a message is part written, or while sends wait with none part written, which happens when
     // the socket had no room for any of a gathered write.
     if (conn.has_pending_send() || !conn.waiting_sends().empty()) {
-        ev.events |= EPOLLOUT;
+        event.events |= EPOLLOUT;
     }
-    ev.data.fd = conn.get_fd();
-    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn.get_fd(), &ev) == -1) {
+    event.data.fd = conn.get_fd();
+    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn.get_fd(), &event) == -1) {
         PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::rearm: epoll_ctl MOD failed for connection {} to '{}': {}", conn.id().get_value(),
                    conn.service_name(), StringUtils::get_errno_string());
     }

@@ -92,10 +92,10 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
 
     // Precomputed strings.
     const std::string follower_name_;
-    const std::string orders_inbound_svc_;
-    const std::string er_inbound_svc_;
-    const std::string technical_events_inbound_svc_;
-    const std::string peer_inbound_svc_;
+    const std::string orders_inbound_service_;
+    const std::string er_inbound_service_;
+    const std::string technical_events_inbound_service_;
+    const std::string peer_inbound_service_;
 
     // MEP's own WAL.
     pubsub_itc_fw::Wal wal_;

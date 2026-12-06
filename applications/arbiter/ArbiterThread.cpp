@@ -190,22 +190,22 @@ void ArbiterThread::on_other_connection_established(pubsub_itc_fw::ConnectionID 
         }
         return;
     }
-    const std::string_view svc = id.service_name();
-    const std::string peer_inbound_svc = "inbound:" + std::to_string(config_.peer_listen_port);
+    const std::string_view service = id.service_name();
+    const std::string peer_inbound_service = "inbound:" + std::to_string(config_.peer_listen_port);
 
-    if (svc == "peer" || svc == peer_inbound_svc) {
-        (svc == "peer" ? peer_conn_id_ : peer_inbound_conn_id_) = id;
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: {} peer connection {} established", svc == "peer" ? "outbound" : "inbound",
-                   id.get_value());
+    if (service == "peer" || service == peer_inbound_service) {
+        (service == "peer" ? peer_conn_id_ : peer_inbound_conn_id_) = id;
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: {} peer connection {} established",
+                   service == "peer" ? "outbound" : "inbound", id.get_value());
         // A peer that has just restarted knows no epochs at all. Telling it the highest granted in
         // each group means it will not grant a lower one if it becomes active; telling it each
         // statement means it will not grant a lease to an instance a leader has said may not lead.
         send_whole_state_to_peer(id);
-    } else if (svc == "witness") {
+    } else if (service == "witness") {
         witness_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: witness connection {} established", id.get_value());
     } else {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: component connection {} established ({})", id.get_value(), svc);
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: component connection {} established ({})", id.get_value(), service);
     }
 }
 

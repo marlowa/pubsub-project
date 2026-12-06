@@ -322,33 +322,33 @@ void MatchingEngineThread::on_connection_established(pubsub_itc_fw::ConnectionID
         }
         return;
     }
-    const std::string_view svc = id.service_name();
-    const std::string order_inbound_svc = "inbound:" + std::to_string(config_.listen_port);
-    const std::string peer_inbound_svc = "inbound:" + std::to_string(config_.peer_listen_port);
+    const std::string_view service = id.service_name();
+    const std::string order_inbound_service = "inbound:" + std::to_string(config_.listen_port);
+    const std::string peer_inbound_service = "inbound:" + std::to_string(config_.peer_listen_port);
 
-    if (svc == "sequencer_er") {
+    if (service == "sequencer_er") {
         report_sending_.connection_established(EngineReportSending::Sequencer::primary, id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: primary sequencer ER connection {} established", id.get_value());
         announce_role();
         report_sending_.release_for_connection(epoch_, holding_reports_until_entitled());
-    } else if (svc == "sequencer_er_secondary") {
+    } else if (service == "sequencer_er_secondary") {
         report_sending_.connection_established(EngineReportSending::Sequencer::secondary, id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: secondary sequencer ER connection {} established", id.get_value());
         announce_role();
         report_sending_.release_for_connection(epoch_, holding_reports_until_entitled());
-    } else if (svc == "me_peer") {
+    } else if (service == "me_peer") {
         // Our dial to the peer's listener, for the lease requests between the pair and the settings check.
         outbound_peer_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: connection {} to the peer engine established", id.get_value());
         send_engine_settings(id);
         died_applying_check_.peer_connected();
-    } else if (svc == "arbiter_primary") {
+    } else if (service == "arbiter_primary") {
         arbiter_primary_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: arbiter-primary connection {} established", id.get_value());
-    } else if (svc == "arbiter_secondary") {
+    } else if (service == "arbiter_secondary") {
         arbiter_secondary_conn_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: arbiter-secondary connection {} established", id.get_value());
-    } else if (ha_enabled_ && svc == peer_inbound_svc) {
+    } else if (ha_enabled_ && service == peer_inbound_service) {
         // The peer's dial to us, which carries the same as ours. The settings go on it too: lease messages use whichever
         // connection to the peer is up, so the peer must learn this instance's settings on either (BUG-0231).
         inbound_peer_conn_id_ = id;
