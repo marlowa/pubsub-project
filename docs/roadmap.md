@@ -261,16 +261,17 @@ account of each is in <a href="history/framework_notebook.md">framework_notebook
   summary describes the code as it is.
 
 - **Check the high availability design with TLA+** (high availability) -- done 2026-09-27.
-  The design the code implements is specified in two TLA+ descriptions, one of the sequencer pair
-  and its arbiter and one of the arbiter pool and the witness, and checked with the model checker
-  TLC. Model checking found eight defects; the code addresses six in full and part of another. A
-  third description specifies a proposed replacement, in which an instance leads only while a
-  majority of three voters grants it a lease, and it is a proposal only. The results are in
-  [findings.md](availability/tla/findings.md), the proposal in
+  The design the code implements, in which an instance leads only while a majority of three voters
+  grants it a lease, is specified in two TLA+ descriptions and checked with the model checker TLC.
+  `MajorityLeaseHA.tla` describes the leases, for a pair of component instances and for the pair of
+  arbiters. `FollowerBehindHA.tla` describes rule 11, which keeps an instance whose WAL lacks commands
+  the matching engine has acted on from taking the lead. The results are in
+  [findings.md](availability/tla/findings.md), the design in
   [majority_leases.md](availability/majority_leases.md), and the functional specification states
   the checking and its requirement (R-0145) in the high availability chapter. The install step
-  reruns every recorded counterexample and writes a page that steps through them; see
-  [building.md](orientation/building.md#tla_pages).
+  reruns every recorded counterexample of both descriptions and writes a page that steps through
+  them; see [building.md](orientation/building.md#tla_pages). The configurations in which the
+  properties must hold are not rerun by the build ([BUG-0311](bug_list.md#bug_0311)).
 
 - **Pub/sub WAL** (item 7) — done as slice 10. Topic-based fan-out over the WAL, streamed and
   socket-paced, with replay from a cursor. See [Pub/Sub](pubsub/pubsub.md). The MEP is the

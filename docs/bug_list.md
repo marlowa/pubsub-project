@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 314 |
-| Open | 44 (18 defects, 26 tasks) |
-| Closed | 270 |
+| Open | 43 (17 defects, 26 tasks) |
+| Closed | 271 |
 | Next id | BUG-0315 |
 
 ## Open bugs by severity
 
-1 high, 30 medium, 13 low.
+1 high, 30 medium, 12 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -54,7 +54,6 @@
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
 | [BUG-0305](#bug_0305) | low | task | Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known |
 | [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
-| [BUG-0310](#bug_0310) | low | defect | The roadmap calls the majority lease design a proposal, and the book leaves out the rule 11 counterexamples the build reruns |
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 
@@ -236,19 +235,6 @@ the same message, when Java or `tla2tools.jar` is missing. The long lease run is
 
 The passing results also have no requirement naming them in the functional specification. R-0145 is deliberately
 about the counterexamples, so a new requirement is needed rather than a wider R-0145.
-
-### BUG-0310: The roadmap calls the majority lease design a proposal, and the book leaves out the rule 11 counterexamples the build reruns {#bug_0310}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-06 |
-| Recorded | 2026-12-06 |
-| How | An outside review of the model checking, checked against the documents |
-| Impact | A reader of the roadmap is told the venue's leadership design is only proposed, and a reader of the book is told fewer counterexamples are checked than are |
-| Description | `docs/roadmap.md` says the majority lease design "is a proposal only" and points at two older specifications and their eight defects, though `docs/availability/majority_leases.md` and the findings describe it as the design the venue uses. `docs/book/high_availability/enabled/model_checking.tex` says the counterexamples reproduced are those of the majority design, but `scripts/tla_trace_pages.py` also reruns the seven traces of `FollowerBehindHA.tla` (rule 11), and R-0145's list of what covers it does not name them |
-
-**Where.** `docs/roadmap.md`, the item on model checking (around line 266); `model_checking.tex`, line 69.
 
 ### BUG-0309: The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject {#bug_0309}
 
@@ -2046,6 +2032,20 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0310: The roadmap calls the majority lease design a proposal, and the book leaves out the rule 11 counterexamples the build reruns {#bug_0310}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| How | An outside review of the model checking, checked against the documents |
+| Impact | A reader of the roadmap is told the venue's leadership design is only proposed, and a reader of the book is told fewer counterexamples are checked than are |
+| Description | `docs/roadmap.md` says the majority lease design "is a proposal only" and points at two older specifications and their eight defects, though `docs/availability/majority_leases.md` and the findings describe it as the design the venue uses. `docs/book/high_availability/enabled/model_checking.tex` says the counterexamples reproduced are those of the majority design, but `scripts/tla_trace_pages.py` also reruns the seven traces of `FollowerBehindHA.tla` (rule 11), and R-0145's list of what covers it does not name them |
+| Fixed | 2026-12-06 -- the roadmap item describes the majority lease design as the one the code implements, in its two TLA+ descriptions; the book says the counterexamples of both descriptions are reproduced, and R-0145 names the seven of `FollowerBehindHA.tla` among what covers it |
+
+**Where.** `docs/roadmap.md`, the item on model checking (around line 266); `model_checking.tex`, line 69.
 
 ### BUG-0297: A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it {#bug_0297}
 

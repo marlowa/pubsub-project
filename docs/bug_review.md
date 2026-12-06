@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 44 open entries, and each is judged below. The figures:
+There are 43 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 44 open entries, and each is judged below. The figures:
 | New requirement | 10 |
 | Investigation | 15 |
 | Test or tool | 8 |
-| Defect that breaks no principle | 2: BUG-0309, BUG-0310 |
+| Defect that breaks no principle | 1: BUG-0309 |
 
 **The decisions that would unblock the most.**
 
@@ -177,7 +177,7 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Eleven entries.
+Ten entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -191,7 +191,6 @@ Eleven entries.
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
 | [BUG-0311](bug_list.md#bug_0311): the build reruns only the model configurations that must fail, not the ones that must pass | **Test or tool** | The install step runs `tla_trace_pages.py`, which reruns the counterexamples only; nothing in the build calls `check_pool_free_list_tla.py` | Run the committed passing configurations where the counterexamples are rerun, and give them a requirement of their own |
 | [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | A scheduled run at the committed configuration, recording the fingerprint function |
-| [BUG-0310](bug_list.md#bug_0310): the roadmap calls the majority lease design a proposal, and the book leaves out the rule 11 counterexamples the build reruns | **Defect that breaks no principle**, in two documents | `docs/roadmap.md` says "it is a proposal only"; `model_checking.tex` line 69 names only the majority design's counterexamples | Correct both, and name the rule 11 traces in R-0145's cover list |
 
 **Recommended order in this area.** BUG-0307 first, because each comment it removes may hide a message pylint
 would otherwise give. BUG-0267 is a large change with no effect on what is tested, best done

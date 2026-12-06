@@ -63,9 +63,14 @@ The descriptions, the counterexamples and the full results are in
   few seconds.}
   \covers{tla:lease-1-holder-counts-from-arrival, tla:lease-2-candidate-ignores-own-grant,
   tla:lease-3-restart-does-not-wait, tla:lease-4-degraded-promotion,
-  tla:lease-5-epoch-regresses, tla:lease-6-no-yield-livelock, tla:lease-7-no-peer-vote}
+  tla:lease-5-epoch-regresses, tla:lease-6-no-yield-livelock, tla:lease-7-no-peer-vote,
+  tla:behind-1-no-statement, tla:behind-2-leader-keeps-no-record,
+  tla:behind-3-leader-starts-saying-may-lead, tla:behind-4-arbiter-forgets,
+  tla:behind-5-follower-records-in-memory, tla:behind-6-passive-arbiter-lacks-statement,
+  tla:behind-7-arbiter-does-not-know-it-is-behind}
 \end{requirement}
 
-The counterexamples reproduced today are those of the majority design.
+The counterexamples reproduced are those of both descriptions: seven of
+\texttt{MajorityLeaseHA.tla} and seven of \texttt{FollowerBehindHA.tla}.
 \texttt{scripts/tla\_trace\_pages.py} reruns them at install time, and writes a web
 page that steps through each one.
