@@ -115,12 +115,12 @@ std::string_view build_new_order_single(char* buffer, size_t capacity) {
 
 void report(const char* name, long long avg_ns, long long min_ns, long long max_ns) {
     const double per_second = avg_ns > 0 ? 1e9 / static_cast<double>(avg_ns) : 0.0;
-    fmt::print("{:<16} avg {:5} ns   min {:5} ns   max {:6} ns   {:10.0f} msg/s\n", name, avg_ns, min_ns, max_ns, per_second);
+    fmt::print("{:<16} avg {:5} ns   min {:5} ns   max {:6} ns   {:10.0f} message(s) per second\n", name, avg_ns, min_ns, max_ns, per_second);
 }
 
 void report_batched(const char* name, double nanoseconds) {
     const double per_second = nanoseconds > 0.0 ? 1e9 / nanoseconds : 0.0;
-    fmt::print("{:<16} {:7.1f} ns   {:10.0f} msg/s\n", name, nanoseconds, per_second);
+    fmt::print("{:<16} {:7.1f} ns   {:10.0f} message(s) per second\n", name, nanoseconds, per_second);
 }
 
 } // namespaces
