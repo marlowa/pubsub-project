@@ -96,3 +96,6 @@ order_book_test_*/
 # only the README listing them, and where to download each, is in the repository.
 /external_documentation/*
 !/external_documentation/README.md
+
+# Coverage reports kept from each release check, one directory per release; regenerated from the code
+/coverage_reports/
