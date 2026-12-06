@@ -38,7 +38,7 @@ class RefusedCommandTest : public ::testing::Test {
   protected:
     pubsub_itc_fw_app::CommandRefusedView refusal_carrying(int16_t command_pdu_id, const std::vector<uint8_t>& command) {
         pubsub_itc_fw_app::CommandRefused refused{};
-        refused.gateway_session_conn_id = 7;
+        refused.gateway_session_connection_id = 7;
         refused.sender_comp_id = "MEMBER-A";
         refused.cl_ord_id = "ORDER-1";
         refused.command_pdu_id = command_pdu_id;
@@ -71,7 +71,7 @@ TEST_F(RefusedCommandTest, ANewOrderIsDecodedWithTheFieldsARejectionEchoes) {
     order.order_qty = "250";
     const std::vector<uint8_t> command = encoded(order);
     const pubsub_itc_fw_app::CommandRefusedView view = refusal_carrying(pubsub_itc_fw_app::NewOrderSingle::message_pdu_id, command);
-    EXPECT_EQ(view.gateway_session_conn_id, 7);
+    EXPECT_EQ(view.gateway_session_connection_id, 7);
     EXPECT_EQ(view.sender_comp_id, "MEMBER-A");
     EXPECT_EQ(view.first_seq_no, 42);
 

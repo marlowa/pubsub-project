@@ -10284,7 +10284,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                                                 "fix_order_gateway_test_events"), gateway_events_pre_kill)
             if dropped > 0:
                 die(f"ME-HA: gateway dropped {dropped} ExecutionReport(s) for a missing "
-                    "gateway_session_conn_id -- ER routing via the envelope is broken")
+                    "gateway_session_connection_id -- ER routing via the envelope is broken")
 
         # ── Held reports: a restarted sequencer leads before it is told of the session ──
         # BUG-0190. The restarted primary takes the lead while the gateways are still waiting, as this scenario asks them

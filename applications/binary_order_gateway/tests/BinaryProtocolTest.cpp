@@ -101,8 +101,8 @@ TEST_F(BinaryProtocolTest, EnvelopeCarriesTheOriginatingGatewayId) {
     envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle);
     envelope.payload.data = order_payload.data();
     envelope.payload.size = order_payload.size();
-    envelope.has_gateway_session_conn_id = true;
-    envelope.gateway_session_conn_id = 42;
+    envelope.has_gateway_session_connection_id = true;
+    envelope.gateway_session_connection_id = 42;
     envelope.has_origin_gateway_id = true;
     envelope.origin_gateway_id = gateway_ids::binary_order_gateway;
     const std::vector<uint8_t> wire = encode_message(envelope);
@@ -115,7 +115,7 @@ TEST_F(BinaryProtocolTest, EnvelopeCarriesTheOriginatingGatewayId) {
 
     ASSERT_TRUE(view.has_origin_gateway_id);
     EXPECT_EQ(view.origin_gateway_id, gateway_ids::binary_order_gateway);
-    EXPECT_EQ(view.gateway_session_conn_id, 42);
+    EXPECT_EQ(view.gateway_session_connection_id, 42);
 }
 
 // The compatibility promise made in leader_follower.dsl and relied on by every WAL
@@ -129,8 +129,8 @@ TEST_F(BinaryProtocolTest, EnvelopeWithoutAGatewayIdStillDecodesAndMeansTheOrder
     envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle);
     envelope.payload.data = order_payload.data();
     envelope.payload.size = order_payload.size();
-    envelope.has_gateway_session_conn_id = true;
-    envelope.gateway_session_conn_id = 7;
+    envelope.has_gateway_session_connection_id = true;
+    envelope.gateway_session_connection_id = 7;
     // Left unset, which reproduces the bytes a pre-binary-gateway writer produced.
     envelope.has_origin_gateway_id = false;
     const std::vector<uint8_t> wire = encode_message(envelope);
@@ -142,7 +142,7 @@ TEST_F(BinaryProtocolTest, EnvelopeWithoutAGatewayIdStillDecodesAndMeansTheOrder
     ASSERT_TRUE(pubsub_itc_fw_app::decode(view, wire.data(), wire.size(), bytes_consumed, arena, arena_bytes_needed));
 
     EXPECT_FALSE(view.has_origin_gateway_id);
-    EXPECT_EQ(view.gateway_session_conn_id, 7);
+    EXPECT_EQ(view.gateway_session_connection_id, 7);
     EXPECT_EQ(gateway_ids::default_when_absent, gateway_ids::fix_order_gateway);
 }
 
@@ -165,8 +165,8 @@ TEST_F(BinaryProtocolTest, EnvelopeCarriesTheOriginatingGatewayInstance) {
     envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle);
     envelope.payload.data = order_payload.data();
     envelope.payload.size = order_payload.size();
-    envelope.has_gateway_session_conn_id = true;
-    envelope.gateway_session_conn_id = 11;
+    envelope.has_gateway_session_connection_id = true;
+    envelope.gateway_session_connection_id = 11;
     envelope.has_origin_gateway_id = true;
     envelope.origin_gateway_id = gateway_ids::fix_order_gateway;
     envelope.has_gateway_instance_id = true;
@@ -182,7 +182,7 @@ TEST_F(BinaryProtocolTest, EnvelopeCarriesTheOriginatingGatewayInstance) {
     ASSERT_TRUE(view.has_gateway_instance_id);
     EXPECT_EQ(view.gateway_instance_id, 2);
     EXPECT_EQ(view.origin_gateway_id, gateway_ids::fix_order_gateway);
-    EXPECT_EQ(view.gateway_session_conn_id, 11);
+    EXPECT_EQ(view.gateway_session_connection_id, 11);
 }
 
 // The same compatibility promise origin_gateway_id makes: the field is optional and
@@ -195,8 +195,8 @@ TEST_F(BinaryProtocolTest, EnvelopeWithoutAnInstanceIdStillDecodesAndMeansInstan
     envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle);
     envelope.payload.data = order_payload.data();
     envelope.payload.size = order_payload.size();
-    envelope.has_gateway_session_conn_id = true;
-    envelope.gateway_session_conn_id = 5;
+    envelope.has_gateway_session_connection_id = true;
+    envelope.gateway_session_connection_id = 5;
     envelope.has_origin_gateway_id = true;
     envelope.origin_gateway_id = gateway_ids::binary_order_gateway;
     // Left unset, reproducing the bytes every writer produced before this field existed.
@@ -211,7 +211,7 @@ TEST_F(BinaryProtocolTest, EnvelopeWithoutAnInstanceIdStillDecodesAndMeansInstan
 
     EXPECT_FALSE(view.has_gateway_instance_id);
     EXPECT_EQ(view.origin_gateway_id, gateway_ids::binary_order_gateway);
-    EXPECT_EQ(view.gateway_session_conn_id, 5);
+    EXPECT_EQ(view.gateway_session_connection_id, 5);
     EXPECT_EQ(gateway_ids::default_instance_when_absent, gateway_ids::first_instance);
     EXPECT_EQ(gateway_ids::first_instance, 1);
 }

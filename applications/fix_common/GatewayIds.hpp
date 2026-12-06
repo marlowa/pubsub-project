@@ -40,7 +40,7 @@ inline constexpr int16_t default_when_absent = fix_order_gateway;
 // mean anything else -- they are already written into every WAL record on disk. Running two
 // instances of the same protocol therefore needs a second axis, and this is it.
 //
-// The triple (origin_gateway_id, gateway_instance_id, gateway_session_conn_id) identifies a
+// The triple (origin_gateway_id, gateway_instance_id, gateway_session_connection_id) identifies a
 // client session venue-wide: the protocol, the process serving it, and the connection within
 // that process.
 //

@@ -1178,8 +1178,8 @@ fix_common::GatewayRefusal BinaryOrderGatewayThread::forward_order_in_envelope(i
     envelope.payload.data = payload;
     envelope.payload.size = size;
     // The sequencer stamps seq_no and wall_time_ns; both are left zero here.
-    envelope.has_gateway_session_conn_id = true;
-    envelope.gateway_session_conn_id = session.connection_id.get_value();
+    envelope.has_gateway_session_connection_id = true;
+    envelope.gateway_session_connection_id = session.connection_id.get_value();
     envelope.has_origin_gateway_id = true;
     envelope.origin_gateway_id = gateway_ids::binary_order_gateway;
     envelope.has_gateway_instance_id = true;
@@ -1235,7 +1235,7 @@ void BinaryOrderGatewayThread::announce_session_bound(const BinarySession& sessi
     bound.comp_id = session.comp_id;
     bound.gateway_protocol_id = gateway_ids::binary_order_gateway;
     bound.gateway_instance_id = config_.instance_id;
-    bound.gateway_session_conn_id = session.connection_id.get_value();
+    bound.gateway_session_connection_id = session.connection_id.get_value();
     // The member's instruction for its resting orders when its connection ends, as far as this gateway was told it,
     // so that the sequencer keeps it with the session.
     bound.has_cancel_on_disconnect_enabled = session.cancel_on_disconnect_enabled.has_value();
@@ -1264,7 +1264,7 @@ void BinaryOrderGatewayThread::announce_sessions_on_new_link(const pubsub_itc_fw
         bound.comp_id = session.comp_id;
         bound.gateway_protocol_id = gateway_ids::binary_order_gateway;
         bound.gateway_instance_id = config_.instance_id;
-        bound.gateway_session_conn_id = session.connection_id.get_value();
+        bound.gateway_session_connection_id = session.connection_id.get_value();
         // The member's instruction for its resting orders when its connection ends, as far as this gateway was told it,
         // so that the sequencer keeps it with the session.
         bound.has_cancel_on_disconnect_enabled = session.cancel_on_disconnect_enabled.has_value();
@@ -1313,7 +1313,7 @@ void BinaryOrderGatewayThread::announce_session_unbound(const BinarySession& ses
     unbound.comp_id = session.comp_id;
     unbound.gateway_protocol_id = gateway_ids::binary_order_gateway;
     unbound.gateway_instance_id = config_.instance_id;
-    unbound.gateway_session_conn_id = session.connection_id.get_value();
+    unbound.gateway_session_connection_id = session.connection_id.get_value();
     // The binary protocol has no Logout, so a session always ends as a dropped connection does.
     unbound.logged_out = false;
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionUnbound::message_pdu_id, unbound);
@@ -1360,12 +1360,12 @@ void BinaryOrderGatewayThread::handle_command_refused(const pubsub_itc_fw::Event
         static_cast<void>(unanswered_commands_->answered(view.sender_comp_id, view.cl_ord_id));
     }
 
-    BinarySession* session = find_session_by_conn_id(view.gateway_session_conn_id);
+    BinarySession* session = find_session_by_conn_id(view.gateway_session_connection_id);
     if (session == nullptr || session->comp_id != view.sender_comp_id) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: the sequencer refused comp_id='{}' ClOrdID={}, whose ClOrdID was first used by record {}, but the member is "
                    "no longer connected on connection {} -- it cannot be told",
-                   view.sender_comp_id, view.cl_ord_id, view.first_seq_no, view.gateway_session_conn_id);
+                   view.sender_comp_id, view.cl_ord_id, view.first_seq_no, view.gateway_session_connection_id);
         return;
     }
 
@@ -1440,14 +1440,14 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
         static_cast<void>(unanswered_commands_->answered(envelope.sender_comp_id, envelope.cl_ord_id));
     }
 
-    if (!envelope.has_gateway_session_conn_id) {
+    if (!envelope.has_gateway_session_connection_id) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: ER seq={} carries no session connection id -- dropping",
                    envelope.seq_no);
         release_pdu_payload(message);
         return;
     }
 
-    auto it = sessions_.find(envelope.gateway_session_conn_id);
+    auto it = sessions_.find(envelope.gateway_session_connection_id);
     if (it == sessions_.end()) {
         // The ordinary case is a client that disconnected while its order was in flight,
         // including the acknowledgements of the cancels sent on its behalf.
@@ -1456,7 +1456,7 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
         report_order_progress();
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
                    "BinaryOrderGatewayThread: ER seq={} for connection {} -- client already disconnected -- dropping", envelope.seq_no,
-                   envelope.gateway_session_conn_id);
+                   envelope.gateway_session_connection_id);
         release_pdu_payload(message);
         return;
     }
@@ -1512,8 +1512,8 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
     ++execution_reports_sent_;
     progress_metrics_.count_report_sent();
     report_order_progress();
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "GW-ER-SENT connection={} seq={} comp_id={}", envelope.gateway_session_conn_id, envelope.seq_no,
-               it->second.comp_id);
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "GW-ER-SENT connection={} seq={} comp_id={}", envelope.gateway_session_connection_id,
+               envelope.seq_no, it->second.comp_id);
     release_pdu_payload(message);
 }
 

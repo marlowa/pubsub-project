@@ -69,8 +69,8 @@ enum class EngineRecordFromWal : int8_t {
     envelope.pdu_id = view.pdu_id;
     envelope.payload = view.payload;
     envelope.wall_time_ns = view.wall_time_ns;
-    envelope.has_gateway_session_conn_id = view.has_gateway_session_conn_id;
-    envelope.gateway_session_conn_id = view.gateway_session_conn_id;
+    envelope.has_gateway_session_connection_id = view.has_gateway_session_connection_id;
+    envelope.gateway_session_connection_id = view.gateway_session_connection_id;
     envelope.has_sender_comp_id = view.has_sender_comp_id;
     envelope.sender_comp_id = view.sender_comp_id;
     envelope.has_origin_gateway_id = view.has_origin_gateway_id;

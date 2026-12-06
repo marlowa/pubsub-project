@@ -3083,7 +3083,7 @@ gateway's plain listener, so the TLS handler's redelivery is covered by its same
 **What happens.** In `SequencerThread::forward_report_from_engine`, a report whose session is connected to no gateway,
 and which is not held, is counted as dropped and then sent to a gateway regardless (`send_now`). With no session to
 take the gateway from, it goes to `gateway_ids::default_when_absent`, the FIX gateway, first instance, with no session
-connection on its envelope. The FIX gateway drops it ("has no gateway_session_conn_id -- dropping") and sends the test
+connection on its envelope. The FIX gateway drops it ("has no gateway_session_connection_id -- dropping") and sends the test
 event `ReportDroppedNoSession` for it.
 
 The report is sent so that the gateway can count the member's command answered, whether or not the member is still

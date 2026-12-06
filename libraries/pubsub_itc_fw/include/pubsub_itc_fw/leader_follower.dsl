@@ -147,9 +147,9 @@ message WalRecord (id=103, version=1)
     # originating order (the seq_no==0 cancel-on-failover ERs). Optional says "there was no
     # client session here", which a receiver must be able to distinguish from a real session
     # that happens to be numbered zero.
-    optional i32 gateway_session_conn_id  # originating client session; sequencer routes the ER back to it
+    optional i32 gateway_session_connection_id  # originating client session; sequencer routes the ER back to it
     optional string sender_comp_id        # originating client comp id, retained for audit
-    # Which gateway the order came from. gateway_session_conn_id is only unique within one
+    # Which gateway the order came from. gateway_session_connection_id is only unique within one
     # gateway -- each numbers its own client connections -- so with more than one gateway
     # (the ASCII FIX one and the binary one) the pair (origin_gateway_id, session conn id)
     # is what identifies a client session.
@@ -161,14 +161,14 @@ message WalRecord (id=103, version=1)
     # mistake this project has already made at three separate layers; see
     # docs/availability/gateway_ha.md.
     #
-    # The triple (origin_gateway_id, gateway_instance_id, gateway_session_conn_id)
+    # The triple (origin_gateway_id, gateway_instance_id, gateway_session_connection_id)
     # identifies a client session venue-wide.
     #
     # Read sites currently substitute gateway_ids::default_when_absent and
     # gateway_ids::first_instance when these are missing. That substitution is a leftover:
     # it was there to let older records route, and since the records it protected no longer
     # exist it now only turns a genuinely absent origin into a plausible-looking wrong one.
-    # Both fields are set exactly when gateway_session_conn_id is, so a reader that has
+    # Both fields are set exactly when gateway_session_connection_id is, so a reader that has
     # already checked that has nothing left to default.
     optional i16 gateway_instance_id
     # Wall-clock nanoseconds at which the originating gateway first read this order off the
@@ -379,7 +379,7 @@ message SessionBound (id=120, version=1)
     string comp_id                # the session identity, with the protocol below
     i16    gateway_protocol_id    # which order-entry protocol: see GatewayIds.hpp
     i16    gateway_instance_id    # which instance of that protocol now holds it
-    i32    gateway_session_conn_id # the connection within that instance: the destination
+    i32    gateway_session_connection_id # the connection within that instance: the destination
     # The member asked, on its Logon, for both sides to restart at 1 (ResetSeqNumFlag=Y).
     #
     # The sequencer has to be told, because everything it remembers about this session describes
@@ -486,7 +486,7 @@ message SessionUnbound (id=121, version=1)
     string comp_id
     i16    gateway_protocol_id
     i16    gateway_instance_id
-    i32    gateway_session_conn_id # the connection going away; ignored if not the current one
+    i32    gateway_session_connection_id # the connection going away; ignored if not the current one
     # Where the session's sequence numbers had reached when it ended, handed back so the
     # next gateway to hold this session can carry on from them rather than restarting at 1.
     # A member that saw its sequence reset on every reconnect would see a break it cannot
@@ -679,7 +679,7 @@ message SessionSequenceUpdate (id=126, version=1)
     string comp_id
     i16    gateway_protocol_id
     i16    gateway_instance_id
-    i32    gateway_session_conn_id
+    i32    gateway_session_connection_id
     i32    outbound_seq_num        # next number this gateway would send to the member
     # Next number this gateway expects from the member, reported for the same reason as the one
     # above: a gateway that is killed sends no unbind, so a figure that only ever travelled at
@@ -719,7 +719,7 @@ message UndeliveredReportsRequest (id=128, version=1)
     string comp_id
     i16    gateway_protocol_id
     i16    gateway_instance_id
-    i32    gateway_session_conn_id
+    i32    gateway_session_connection_id
 end
 
 # ------------------------------------------------------------
@@ -1330,7 +1330,7 @@ enum CommandRefusedReason : i8 {
 #  docs/availability/one_check_against_sequencing_twice.md, section 4.
 # ------------------------------------------------------------
 message CommandRefused (id=164, version=1)
-    i32 gateway_session_conn_id     # the member's session at the gateway, as the command's envelope carried it
+    i32 gateway_session_connection_id     # the member's session at the gateway, as the command's envelope carried it
     string sender_comp_id           # the member's comp id, as the command's envelope carried it
     string cl_ord_id                # the command's ClOrdID, as the command's envelope carried it
     i16 command_pdu_id              # what the command is: NewOrderSingle or OrderCancelRequest

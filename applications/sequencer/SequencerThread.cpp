@@ -794,7 +794,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
 
     if (is_order_pdu) {
         // Order arrives from the gateway wrapped in a WalRecord envelope: the routing
-        // metadata (gateway_session_conn_id, sender_comp_id) rides on the envelope so
+        // metadata (gateway_session_connection_id, sender_comp_id) rides on the envelope so
         // the DD-derived FIX PDU stays pure. The FIX payload is opaque here -- no field
         // hand-copy. Decode only the envelope, stamp seq_no + wall_time_ns, then
         // persist / replicate / stream / forward the SAME stamped envelope.
@@ -908,8 +908,8 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         envelope.wall_time_ns = wall_time_ns;
         envelope.has_leader_epoch = true;
         envelope.leader_epoch = current_epoch();
-        envelope.has_gateway_session_conn_id = inbound.has_gateway_session_conn_id;
-        envelope.gateway_session_conn_id = inbound.gateway_session_conn_id;
+        envelope.has_gateway_session_connection_id = inbound.has_gateway_session_connection_id;
+        envelope.gateway_session_connection_id = inbound.gateway_session_connection_id;
         envelope.has_sender_comp_id = inbound.has_sender_comp_id;
         envelope.sender_comp_id = inbound.sender_comp_id;
         // The session is its comp id AND its gateway protocol, so the protocol and the instance are
@@ -955,7 +955,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         // the session may be on a different socket or a different gateway instance; see
         // docs/availability/gateway_ha.md.
         if (!inbound.has_sender_comp_id || inbound.sender_comp_id.empty()) {
-            if (inbound.has_gateway_session_conn_id) {
+            if (inbound.has_gateway_session_connection_id) {
                 // An order with a connection but no comp id cannot be routed home: the address
                 // it arrived on is not an identity, and there is nothing else to file it under.
                 // Warned rather than passed over, because it means a gateway stopped stamping
@@ -1149,8 +1149,8 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     envelope.wall_time_ns = er_wall_time_ns;
     envelope.has_leader_epoch = true;
     envelope.leader_epoch = current_epoch();
-    envelope.has_gateway_session_conn_id = has_routing_connection;
-    envelope.gateway_session_conn_id = routing_connection_id;
+    envelope.has_gateway_session_connection_id = has_routing_connection;
+    envelope.gateway_session_connection_id = routing_connection_id;
     envelope.has_origin_gateway_id = has_routing_connection;
     envelope.origin_gateway_id = routing_gateway_id;
     envelope.has_gateway_instance_id = has_routing_connection;
@@ -2172,7 +2172,7 @@ void SequencerThread::refuse_by_phase(const pubsub_itc_fw::ConnectionID& came_by
 void SequencerThread::send_command_refused(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound,
                                            pubsub_itc_fw_app::CommandRefusedReason reason, int64_t first_seq_no) {
     pubsub_itc_fw_app::CommandRefused refused{};
-    refused.gateway_session_conn_id = inbound.has_gateway_session_conn_id ? inbound.gateway_session_conn_id : 0;
+    refused.gateway_session_connection_id = inbound.has_gateway_session_connection_id ? inbound.gateway_session_connection_id : 0;
     refused.sender_comp_id = inbound.sender_comp_id;
     refused.cl_ord_id = inbound.cl_ord_id;
     refused.command_pdu_id = inbound.pdu_id;
@@ -3008,8 +3008,8 @@ bool SequencerThread::answer_from_wal(const pubsub_itc_fw_app::WalRecordView& in
     envelope.seq_no = found->report_seq_no;
     envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
     envelope.payload = pubsub_itc_fw_app::BytesView{found->payload.data(), found->payload.size()};
-    envelope.has_gateway_session_conn_id = true;
-    envelope.gateway_session_conn_id = destination->connection_id;
+    envelope.has_gateway_session_connection_id = true;
+    envelope.gateway_session_connection_id = destination->connection_id;
     envelope.has_origin_gateway_id = true;
     envelope.origin_gateway_id = protocol;
     envelope.has_gateway_instance_id = true;
@@ -3447,7 +3447,7 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
     const fix_common::SessionIdentity identity = fix_common::SessionIdentity::make(view.comp_id, view.gateway_protocol_id);
     fix_common::SessionDestination destination{};
     destination.instance = view.gateway_instance_id;
-    destination.connection_id = view.gateway_session_conn_id;
+    destination.connection_id = view.gateway_session_connection_id;
 
     // The member's instruction for its resting orders when its connection ends, kept with the session by every instance,
     // leading or not, as the binding is (docs/availability/cancel_on_disconnect_where_the_orders_are.md, section 3.4).
@@ -3562,7 +3562,7 @@ void SequencerThread::handle_session_unbound(const pubsub_itc_fw::EventMessage& 
     reported.report_seq_nums = to_seq_num_ranges(view.report_seq_nums);
     reported.has_last_report_delivered = view.has_last_report_delivered;
     reported.last_report_delivered = view.last_report_delivered;
-    if (sessions_.unbind(identity, view.gateway_instance_id, view.gateway_session_conn_id, reported)) {
+    if (sessions_.unbind(identity, view.gateway_instance_id, view.gateway_session_connection_id, reported)) {
         session_ended(identity, LoggedOutFlag{view.logged_out ? LoggedOutFlag::LoggedOut : LoggedOutFlag::ConnectionLost});
     }
 }
@@ -3617,8 +3617,8 @@ void SequencerThread::handle_undelivered_reports_request(const pubsub_itc_fw::Ev
         envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
         // The first byte kept says whether the report was already marked as a possible repeat; the payload follows.
         envelope.payload = pubsub_itc_fw_app::BytesView{record.kept.data() + 1, record.kept.size() - 1};
-        envelope.has_gateway_session_conn_id = true;
-        envelope.gateway_session_conn_id = destination.connection_id;
+        envelope.has_gateway_session_connection_id = true;
+        envelope.gateway_session_connection_id = destination.connection_id;
         envelope.has_origin_gateway_id = true;
         envelope.origin_gateway_id = identity.protocol;
         envelope.has_gateway_instance_id = true;

@@ -200,7 +200,7 @@ the sequencer's.
 | Scenarios | Function | Log | Phrase or helper | Proves | Replaced by |
 |---|---|---|---|---|---|
 | 21 | `run_scenario` | gw_log | "announced session" \| "bound to instance" | the gateway announced the reconnected session to the sequencer | **Event**: SessionBound(comp_id, instance) from the gateway |
-| 23 scenarios | `run_scenario` | gw_log | "has no gateway_session_conn_id -- dropping" | the sequencer or gateway dropped execution reports for a dead or missing session | **Event**: ReportDropped(session) from the sequencer or the gateway |
+| 23 scenarios | `run_scenario` | gw_log | "has no gateway_session_connection_id -- dropping" | the sequencer or gateway dropped execution reports for a dead or missing session | **Event**: ReportDropped(session) from the sequencer or the gateway |
 | 18 | `run_scenario` | seq_primary_log | drop_marker | the sequencer or gateway dropped execution reports for a dead or missing session | **Event**: ReportDropped(session) from the sequencer or the gateway |
 | 18 | `run_scenario` | seq_primary_log | drop_marker | the sequencer or gateway dropped execution reports for a dead or missing session | **Event**: ReportDropped(session) from the sequencer or the gateway |
 | 50 | `run_scenario` | gw_log | "disconnected with" \| "open order" | the gateway held, cancelled, or gave back a dropped session's open orders | **Event**: SessionDisconnected and SessionReclaimed from the gateway; what was cancelled, from the matching engine's OrderOutcome for the member's comp id |

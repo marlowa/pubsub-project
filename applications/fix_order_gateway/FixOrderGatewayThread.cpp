@@ -780,7 +780,7 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     size_t bytes_consumed = 0;
 
     // The sequencer forwards the ExecutionReport wrapped in a WalRecord envelope;
-    // the routing metadata (gateway_session_conn_id) rides on the envelope, not
+    // the routing metadata (gateway_session_connection_id) rides on the envelope, not
     // inside the DD-derived PDU. Unwrap the envelope, then decode the inner ER.
     pubsub_itc_fw_app::WalRecordView envelope{};
     if (!pubsub_itc_fw_app::decode(envelope, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
@@ -830,17 +830,17 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
         ++orders_answered_;
     }
 
-    // Route to the exact FIX session identified by gateway_session_conn_id, which
+    // Route to the exact FIX session identified by gateway_session_connection_id, which
     // the gateway stamped on the original NOS envelope and the sequencer echoes here.
-    if (!envelope.has_gateway_session_conn_id) {
+    if (!envelope.has_gateway_session_connection_id) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "FixOrderGatewayThread: ExecutionReport OrderID={} ExecID={} has no gateway_session_conn_id -- dropping", view.order_id, view.exec_id);
+                   "FixOrderGatewayThread: ExecutionReport OrderID={} ExecID={} has no gateway_session_connection_id -- dropping", view.order_id, view.exec_id);
         report(pubsub_itc_fw_app::ReportDroppedNoSession{view.order_id, view.exec_id});
         release_pdu_payload(message);
         return;
     }
 
-    FixSession* session_ptr = find_session_by_conn_id(envelope.gateway_session_conn_id);
+    FixSession* session_ptr = find_session_by_conn_id(envelope.gateway_session_connection_id);
     if (!session_ptr) {
         // Expected after a client disconnect: in-flight ERs and cancel ACKs
         // arrive for sessions that are already gone.
@@ -848,9 +848,9 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
         progress_metrics_.count_report_dropped();
         report_order_progress();
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
-                   "FixOrderGatewayThread: ExecutionReport gateway_session_conn_id={} -- "
+                   "FixOrderGatewayThread: ExecutionReport gateway_session_connection_id={} -- "
                    "client already disconnected -- dropping",
-                   envelope.gateway_session_conn_id);
+                   envelope.gateway_session_connection_id);
         release_pdu_payload(message);
         return;
     }
@@ -872,8 +872,8 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     ++execution_reports_sent_;
     progress_metrics_.count_report_sent();
     report_order_progress();
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "GW-ER-SENT connection={} OrderID={} ExecID={} gateway_session_conn_id={}",
-               session.connection_id.get_value(), view.order_id, view.exec_id, envelope.gateway_session_conn_id);
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "GW-ER-SENT connection={} OrderID={} ExecID={} gateway_session_connection_id={}",
+               session.connection_id.get_value(), view.order_id, view.exec_id, envelope.gateway_session_connection_id);
 
     // Encode the FIX ExecutionReport into a reusable, growable buffer. encode_execution_report
     // returns an empty view if the buffer is too small (a large ER -- many echoed group
@@ -1371,7 +1371,7 @@ void FixOrderGatewayThread::complete_session_establishment(FixSession& session, 
     undelivered.comp_id = session.client_comp_id;
     undelivered.gateway_protocol_id = gateway_ids::fix_order_gateway;
     undelivered.gateway_instance_id = config_.instance_id;
-    undelivered.gateway_session_conn_id = session.connection_id.get_value();
+    undelivered.gateway_session_connection_id = session.connection_id.get_value();
     forward_pdu_to_sequencers(pubsub_itc_fw_app::UndeliveredReportsRequest::message_pdu_id, undelivered);
 
     progress_metrics_.count_session_established();
@@ -1685,12 +1685,12 @@ void FixOrderGatewayThread::handle_command_refused(const pubsub_itc_fw::EventMes
         static_cast<void>(unanswered_commands_->answered(view.sender_comp_id, view.cl_ord_id));
     }
 
-    FixSession* session = find_session_by_conn_id(view.gateway_session_conn_id);
+    FixSession* session = find_session_by_conn_id(view.gateway_session_connection_id);
     if (session == nullptr || session->client_comp_id != view.sender_comp_id) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: the sequencer refused comp_id='{}' ClOrdID={}, whose ClOrdID was first used by record {}, but the member is no "
                    "longer connected on connection {} -- it cannot be told",
-                   view.sender_comp_id, view.cl_ord_id, view.first_seq_no, view.gateway_session_conn_id);
+                   view.sender_comp_id, view.cl_ord_id, view.first_seq_no, view.gateway_session_connection_id);
         return;
     }
     // A resend is running for this session: the refusal waits, as a report does, until it is complete, and then goes in
@@ -3053,7 +3053,7 @@ void FixOrderGatewayThread::report_session_sequence_numbers() {
         update.comp_id = session.client_comp_id;
         update.gateway_protocol_id = gateway_ids::fix_order_gateway;
         update.gateway_instance_id = config_.instance_id;
-        update.gateway_session_conn_id = session.connection_id.get_value();
+        update.gateway_session_connection_id = session.connection_id.get_value();
         update.outbound_seq_num = session.outbound_seq_num;
         update.inbound_seq_num = session.expected_inbound_seq_num;
         std::vector<pubsub_itc_fw_app::SeqNumRange> wire_ranges = unreported_report_seq_nums(session);
@@ -3083,7 +3083,7 @@ void FixOrderGatewayThread::announce_session_bound(const FixSession& session) {
     bound.comp_id = session.client_comp_id;
     bound.gateway_protocol_id = gateway_ids::fix_order_gateway;
     bound.gateway_instance_id = config_.instance_id;
-    bound.gateway_session_conn_id = session.connection_id.get_value();
+    bound.gateway_session_connection_id = session.connection_id.get_value();
     // Told at bind time, not left to be inferred. The gateway discards what it is handed when
     // the member asked for a reset, but the sequencer would otherwise keep it -- and keep the
     // report-number ranges with it, which then describe a numbering that no longer exists.
@@ -3119,7 +3119,7 @@ void FixOrderGatewayThread::announce_sessions_on_new_link(pubsub_itc_fw::Connect
         bound.comp_id = session.client_comp_id;
         bound.gateway_protocol_id = gateway_ids::fix_order_gateway;
         bound.gateway_instance_id = config_.instance_id;
-        bound.gateway_session_conn_id = session.connection_id.get_value();
+        bound.gateway_session_connection_id = session.connection_id.get_value();
         // The member's instruction for its resting orders when its connection ends, as far as this gateway was told it,
         // so that the sequencer keeps it with the session.
         bound.has_cancel_on_disconnect_enabled = session.cancel_on_disconnect_enabled.has_value();
@@ -3437,7 +3437,7 @@ void FixOrderGatewayThread::announce_session_unbound(const FixSession& session) 
     unbound.comp_id = session.client_comp_id;
     unbound.gateway_protocol_id = gateway_ids::fix_order_gateway;
     unbound.gateway_instance_id = config_.instance_id;
-    unbound.gateway_session_conn_id = session.connection_id.get_value();
+    unbound.gateway_session_connection_id = session.connection_id.get_value();
     // Where this session's numbering reached, so the next gateway to hold it carries on from
     // here rather than restarting the member at 1.
     unbound.outbound_seq_num = session.outbound_seq_num;
@@ -3456,8 +3456,8 @@ void FixOrderGatewayThread::announce_session_unbound(const FixSession& session) 
     report(pubsub_itc_fw_app::SessionAnnounced{session.client_comp_id, session.connection_id.get_value(), false});
 }
 
-FixSession* FixOrderGatewayThread::find_session_by_conn_id(int32_t gateway_session_conn_id) {
-    auto it = sessions_.find(pubsub_itc_fw::ConnectionID{gateway_session_conn_id});
+FixSession* FixOrderGatewayThread::find_session_by_conn_id(int32_t gateway_session_connection_id) {
+    auto it = sessions_.find(pubsub_itc_fw::ConnectionID{gateway_session_connection_id});
     if (it == sessions_.end()) {
         return nullptr;
     }

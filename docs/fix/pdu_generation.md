@@ -96,7 +96,7 @@ stored are the same bytes sent. Its fields:
 | Field | Purpose |
 |---|---|
 | `seq_no`, `pdu_id`, `payload`, `wall_time_ns` | The sequence number, which PDU the payload holds, the encoded FIX PDU itself, and the time the leader sequenced it, which the matching engine uses as the order's time and replay uses as its clock |
-| `gateway_session_conn_id`, `origin_gateway_id`, `gateway_instance_id`, `sender_comp_id` | Which client session the message came from: the connection within the gateway, the gateway's protocol and instance, and the member's comp id. Set together, and absent when there is no originating session, as on a report the matching engine produces for an order it is cancelling after a failover |
+| `gateway_session_connection_id`, `origin_gateway_id`, `gateway_instance_id`, `sender_comp_id` | Which client session the message came from: the connection within the gateway, the gateway's protocol and instance, and the member's comp id. Set together, and absent when there is no originating session, as on a report the matching engine produces for an order it is cancelling after a failover |
 | `gateway_ingress_ns` | When the gateway read the order off the member's connection, for `order_round_trip_nanoseconds` and `order_path_elapsed_nanoseconds` |
 | `poss_resend`, `sent_again`, `cl_ord_id` | Marks on a message that may repeat one already seen, and the ClOrdID, so a repeat can be recognised without decoding the payload |
 | `leader_epoch` | Which sequencer leadership sent it |

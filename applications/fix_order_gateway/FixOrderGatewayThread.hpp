@@ -396,7 +396,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     //         commands is full, or a command with the same comp id and ClOrdID is already waiting for its answer.
     // @param[in] orig_cl_ord_id On a cancel, the ClOrdID of the order it cancels; empty for a new order.
     template <typename MessageType>
-    [[nodiscard]] fix_common::GatewayRefusal forward_order_in_envelope(int16_t inner_pdu_id, const MessageType& message, int32_t gateway_session_conn_id,
+    [[nodiscard]] fix_common::GatewayRefusal forward_order_in_envelope(int16_t inner_pdu_id, const MessageType& message, int32_t gateway_session_connection_id,
                                                                        std::string_view sender_comp_id, int64_t gateway_ingress_ns, int64_t member_msg_seq_num,
                                                                        std::string_view orig_cl_ord_id = {}) {
         size_t bytes_written = 0;
@@ -422,8 +422,8 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
         envelope.pdu_id = inner_pdu_id;
         envelope.payload.data = order_encode_buffer_.data();
         envelope.payload.size = bytes_written;
-        envelope.has_gateway_session_conn_id = true;
-        envelope.gateway_session_conn_id = gateway_session_conn_id;
+        envelope.has_gateway_session_connection_id = true;
+        envelope.gateway_session_connection_id = gateway_session_connection_id;
         // Which gateway this came from, so the sequencer can send the ER back here rather
         // than to the binary gateway, whose session connection ids are numbered separately
         // and would otherwise be indistinguishable from these.
@@ -593,11 +593,11 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // FIX capture: non-null only when fix_capture_enabled=true in config.
     std::unique_ptr<FixCapture> capture_;
 
-    // gateway_session_conn_id -> FixSession lookup: O(1) direct map lookup by
+    // gateway_session_connection_id -> FixSession lookup: O(1) direct map lookup by
     // the internal connection ID stamped by the gateway on each NOS and echoed
     // back by the sequencer on each forwarded ER.  Returns nullptr if the
     // session has since disconnected.
-    FixSession* find_session_by_conn_id(int32_t gateway_session_conn_id);
+    FixSession* find_session_by_conn_id(int32_t gateway_session_connection_id);
 
     // Tell the sequencer where this session's execution reports should go, and that they
     // should stop coming here when it ends. The sequencer keys its routing on the session

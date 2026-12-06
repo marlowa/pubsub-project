@@ -19,8 +19,8 @@ namespace fix_common {
     pubsub_itc_fw_app::WalRecord again{};
     again.pdu_id = kept.pdu_id;
     again.payload = kept.payload;
-    again.has_gateway_session_conn_id = kept.has_gateway_session_conn_id;
-    again.gateway_session_conn_id = kept.gateway_session_conn_id;
+    again.has_gateway_session_connection_id = kept.has_gateway_session_connection_id;
+    again.gateway_session_connection_id = kept.gateway_session_connection_id;
     again.has_sender_comp_id = kept.has_sender_comp_id;
     again.sender_comp_id = kept.sender_comp_id;
     again.has_origin_gateway_id = kept.has_origin_gateway_id;

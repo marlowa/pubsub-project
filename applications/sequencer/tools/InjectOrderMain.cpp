@@ -208,8 +208,8 @@ std::vector<uint8_t> encode_command(const Options& options, const std::string& c
     envelope.pdu_id = inner_pdu_id;
     envelope.payload.data = payload.data();
     envelope.payload.size = payload.size();
-    envelope.has_gateway_session_conn_id = true;
-    envelope.gateway_session_conn_id = 999'999;
+    envelope.has_gateway_session_connection_id = true;
+    envelope.gateway_session_connection_id = 999'999;
     envelope.has_origin_gateway_id = true;
     envelope.origin_gateway_id = options.protocol;
     envelope.has_sender_comp_id = true;
