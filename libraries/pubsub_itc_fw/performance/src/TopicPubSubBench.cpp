@@ -94,27 +94,27 @@ int64_t steady_now_ns() {
 }
 
 QueueConfiguration make_queue_config() {
-    QueueConfiguration cfg{};
-    cfg.low_watermark = 1;
-    cfg.high_watermark = 64;
-    return cfg;
+    QueueConfiguration configuration{};
+    configuration.low_watermark = 1;
+    configuration.high_watermark = 64;
+    return configuration;
 }
 
 AllocatorConfiguration make_allocator_config(const std::string& name) {
-    AllocatorConfiguration cfg{};
-    cfg.pool_name = name;
-    cfg.objects_per_pool = 64;
-    cfg.initial_pools = 1;
-    return cfg;
+    AllocatorConfiguration configuration{};
+    configuration.pool_name = name;
+    configuration.objects_per_pool = 64;
+    configuration.initial_pools = 1;
+    return configuration;
 }
 
 ReactorConfiguration make_reactor_config() {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
-    return cfg;
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
+    return configuration;
 }
 
 std::string make_wal_dir() {

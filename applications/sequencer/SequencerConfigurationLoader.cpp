@@ -41,9 +41,9 @@ void check_engine_stall_limit(const SequencerConfiguration& config) {
 SequencerConfiguration SequencerConfigurationLoader::load(const std::string& file_path) {
     pubsub_itc_fw::TomlConfiguration toml;
 
-    auto [ok, err] = toml.load_file(file_path);
+    auto [ok, error] = toml.load_file(file_path);
     if (!ok) {
-        throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: failed to load '" + file_path + "': " + err);
+        throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: failed to load '" + file_path + "': " + error);
     }
     return load(toml);
 }

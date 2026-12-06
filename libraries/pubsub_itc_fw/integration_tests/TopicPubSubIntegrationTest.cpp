@@ -678,12 +678,12 @@ class TopicPubSubTest : public ::testing::Test {
     }
 
     static ReactorConfiguration make_reactor_config() {
-        ReactorConfiguration cfg{};
-        cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-        cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-        cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-        cfg.connect_timeout = std::chrono::milliseconds(2000);
-        return cfg;
+        ReactorConfiguration configuration{};
+        configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+        configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+        configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+        configuration.connect_timeout = std::chrono::milliseconds(2000);
+        return configuration;
     }
 
     // One WAL record for the "orders" topic, as Wal::append stores it (WalEntryContents.hpp),

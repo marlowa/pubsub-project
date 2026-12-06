@@ -152,19 +152,19 @@ QuillLogger::QuillLogger(const std::string& file_path, FileOpenMode file_mode, F
     file_config.set_open_mode(file_mode == FileOpenMode(FileOpenMode::Append) ? 'a' : 'w');
     if (m_rolling_logfile_configuration.mode == RollingLogfileConfiguration::Mode::Size) {
         applog_sink_ = PubsubFrontend::create_or_get_sink<quill::RotatingFileSink>(file_path, [file_mode, this]() {
-            quill::RotatingFileSinkConfig cfg;
-            cfg.set_open_mode(file_mode == FileOpenMode(FileOpenMode::Append) ? 'a' : 'w');
-            cfg.set_rotation_max_file_size(m_rolling_logfile_configuration.max_file_size);
-            cfg.set_max_backup_files(m_rolling_logfile_configuration.max_backup_files);
-            return cfg;
+            quill::RotatingFileSinkConfig configuration;
+            configuration.set_open_mode(file_mode == FileOpenMode(FileOpenMode::Append) ? 'a' : 'w');
+            configuration.set_rotation_max_file_size(m_rolling_logfile_configuration.max_file_size);
+            configuration.set_max_backup_files(m_rolling_logfile_configuration.max_backup_files);
+            return configuration;
         }());
     } else if (m_rolling_logfile_configuration.mode == RollingLogfileConfiguration::Mode::Daily) {
         applog_sink_ = PubsubFrontend::create_or_get_sink<quill::RotatingFileSink>(file_path, [file_mode, this]() {
-            quill::RotatingFileSinkConfig cfg;
-            cfg.set_open_mode(file_mode == FileOpenMode(FileOpenMode::Append) ? 'a' : 'w');
-            cfg.set_rotation_time_daily(m_rolling_logfile_configuration.rotation_time);
-            cfg.set_max_backup_files(m_rolling_logfile_configuration.max_backup_files);
-            return cfg;
+            quill::RotatingFileSinkConfig configuration;
+            configuration.set_open_mode(file_mode == FileOpenMode(FileOpenMode::Append) ? 'a' : 'w');
+            configuration.set_rotation_time_daily(m_rolling_logfile_configuration.rotation_time);
+            configuration.set_max_backup_files(m_rolling_logfile_configuration.max_backup_files);
+            return configuration;
         }());
     } else {
         applog_sink_ = PubsubFrontend::create_or_get_sink<quill::FileSink>(file_path, file_config, quill::FileEventNotifier{});

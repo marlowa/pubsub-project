@@ -89,8 +89,8 @@ pair_id = 3
 
 arbiter::ArbiterConfiguration load_with_pairs(const std::string& pair_tables) {
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(std::string(required_sections) + pair_tables);
-    EXPECT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(std::string(required_sections) + pair_tables);
+    EXPECT_TRUE(ok) << error;
     return arbiter::ArbiterConfigurationLoader::load(toml);
 }
 

@@ -48,27 +48,27 @@ namespace {
 // Helpers: QueueConfiguration, AllocatorConfiguration
 // Note: the parameter values here are different from the helpers in TestConfigurations
 QueueConfiguration make_queue_config() {
-    QueueConfiguration cfg{};
-    cfg.low_watermark = 1;
-    cfg.high_watermark = 3;
-    cfg.for_client_use = nullptr;
-    cfg.gone_below_low_watermark_handler = nullptr;
-    cfg.gone_above_high_watermark_handler = nullptr;
-    return cfg;
+    QueueConfiguration configuration{};
+    configuration.low_watermark = 1;
+    configuration.high_watermark = 3;
+    configuration.for_client_use = nullptr;
+    configuration.gone_below_low_watermark_handler = nullptr;
+    configuration.gone_above_high_watermark_handler = nullptr;
+    return configuration;
 }
 
 AllocatorConfiguration make_allocator_config() {
-    AllocatorConfiguration cfg{};
-    cfg.pool_name = "ATestPool";
-    cfg.objects_per_pool = 128;
-    cfg.initial_pools = 1;
-    cfg.expansion_threshold_hint = 0;
-    cfg.handler_for_pool_exhausted = nullptr;
-    cfg.handler_for_invalid_free = nullptr;
-    cfg.handler_for_huge_pages_error = nullptr;
-    cfg.use_huge_pages_flag = UseHugePagesFlag(UseHugePagesFlag::DoNotUseHugePages);
-    cfg.context = nullptr;
-    return cfg;
+    AllocatorConfiguration configuration{};
+    configuration.pool_name = "ATestPool";
+    configuration.objects_per_pool = 128;
+    configuration.initial_pools = 1;
+    configuration.expansion_threshold_hint = 0;
+    configuration.handler_for_pool_exhausted = nullptr;
+    configuration.handler_for_invalid_free = nullptr;
+    configuration.handler_for_huge_pages_error = nullptr;
+    configuration.use_huge_pages_flag = UseHugePagesFlag(UseHugePagesFlag::DoNotUseHugePages);
+    configuration.context = nullptr;
+    return configuration;
 }
 
 class ApplicationThreadTestEnv : public ::testing::Environment {
@@ -834,8 +834,8 @@ TEST_F(ApplicationThreadTest, LoggerIsolationAcrossThreads)
     logger1->clear();
     logger2->clear();
 
-    ReactorConfiguration cfg{};
-    Reactor reactor(cfg, logger1->logger);
+    ReactorConfiguration configuration{};
+    Reactor reactor(configuration, logger1->logger);
 
     auto t1 = std::make_shared<TestThread>(logger1->logger,
                       *reactor_, "TestThread101", ThreadID(1),

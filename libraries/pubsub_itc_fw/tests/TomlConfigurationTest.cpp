@@ -9,10 +9,10 @@
  *   - set / get_required for all supported types
  *   - Nested key access using dotted path notation
  *   - Duration suffix parsing and lossless/lossy conversion rules
- *   - get_required error paths: missing key, wrong type, out-of-range
- *   - get_required_except: throws ConfigurationException on error
+ *   - get_required read_error paths: missing key, wrong type, out-of-range
+ *   - get_required_except: throws ConfigurationException on read_error
  *   - Multiple fetches in a try block using get_required_except
- *   - load_file: missing file returns error
+ *   - load_file: missing file returns read_error
  */
 
 #include <chrono>
@@ -38,40 +38,40 @@ class TomlConfigurationTest : public ::testing::Test {
 // load_string
 
 TEST_F(TomlConfigurationTest, LoadStringValidToml) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [gateway]
         sender_comp_id = "GATEWAY"
         listen_port = 9878
     )");
     EXPECT_TRUE(ok);
-    EXPECT_TRUE(err.empty());
+    EXPECT_TRUE(error.empty());
 }
 
 TEST_F(TomlConfigurationTest, LoadStringInvalidTomlReturnsFalse) {
-    auto [ok, err] = config.load_string("this is not valid toml ][[[");
+    auto [ok, error] = config.load_string("this is not valid toml ][[[");
     EXPECT_FALSE(ok);
-    EXPECT_FALSE(err.empty());
+    EXPECT_FALSE(error.empty());
 }
 
 TEST_F(TomlConfigurationTest, LoadStringInvalidTomlIncludesLineNumber) {
-    auto [ok, err] = config.load_string("key = \n][[[");
+    auto [ok, error] = config.load_string("key = \n][[[");
     EXPECT_FALSE(ok);
     // Error message should contain a line number
-    EXPECT_NE(err.find("line"), std::string::npos);
+    EXPECT_NE(error.find("line"), std::string::npos);
 }
 
 TEST_F(TomlConfigurationTest, LoadStringLeavesConfigUnchangedOnFailure) {
     // Load valid config first
-    auto [ok1, err1] = config.load_string(R"(name = "original")");
+    auto [ok1, error1] = config.load_string(R"(name = "original")");
     EXPECT_TRUE(ok1);
 
     // Attempt to load invalid config -- should leave config unchanged
-    auto [ok2, err2] = config.load_string("not valid ][");
+    auto [ok2, error2] = config.load_string("not valid ][");
     EXPECT_FALSE(ok2);
 
     // Original value should still be accessible
     std::string name;
-    auto [ok3, err3] = config.get_required("name", name);
+    auto [ok3, error3] = config.get_required("name", name);
     EXPECT_TRUE(ok3);
     EXPECT_EQ(name, "original");
 }
@@ -79,9 +79,9 @@ TEST_F(TomlConfigurationTest, LoadStringLeavesConfigUnchangedOnFailure) {
 // load_file
 
 TEST_F(TomlConfigurationTest, LoadFileNonExistentFileReturnsFalse) {
-    auto [ok, err] = config.load_file(pubsub_itc_fw::tests_common::scratch_path_that_does_not_exist("config.toml"));
+    auto [ok, error] = config.load_file(pubsub_itc_fw::tests_common::scratch_path_that_does_not_exist("config.toml"));
     EXPECT_FALSE(ok);
-    EXPECT_FALSE(err.empty());
+    EXPECT_FALSE(error.empty());
 }
 
 // set / get_required: std::string
@@ -89,25 +89,25 @@ TEST_F(TomlConfigurationTest, LoadFileNonExistentFileReturnsFalse) {
 TEST_F(TomlConfigurationTest, SetAndGetString) {
     config.set("name", std::string{"hello"});
     std::string value;
-    auto [ok, err] = config.get_required("name", value);
+    auto [ok, error] = config.get_required("name", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, "hello");
 }
 
 TEST_F(TomlConfigurationTest, GetStringMissingKeyReturnsFalse) {
     std::string value;
-    auto [ok, err] = config.get_required("missing_key", value);
+    auto [ok, error] = config.get_required("missing_key", value);
     EXPECT_FALSE(ok);
-    EXPECT_FALSE(err.empty());
-    EXPECT_NE(err.find("missing_key"), std::string::npos);
+    EXPECT_FALSE(error.empty());
+    EXPECT_NE(error.find("missing_key"), std::string::npos);
 }
 
 TEST_F(TomlConfigurationTest, GetStringWrongTypeReturnsFalse) {
     config.set("count", int32_t{42});
     std::string value;
-    auto [ok, err] = config.get_required("count", value);
+    auto [ok, error] = config.get_required("count", value);
     EXPECT_FALSE(ok);
-    EXPECT_FALSE(err.empty());
+    EXPECT_FALSE(error.empty());
 }
 
 // set / get_required: bool
@@ -115,7 +115,7 @@ TEST_F(TomlConfigurationTest, GetStringWrongTypeReturnsFalse) {
 TEST_F(TomlConfigurationTest, SetAndGetBoolTrue) {
     config.set("flag", true);
     bool value = false;
-    auto [ok, err] = config.get_required("flag", value);
+    auto [ok, error] = config.get_required("flag", value);
     EXPECT_TRUE(ok);
     EXPECT_TRUE(value);
 }
@@ -123,7 +123,7 @@ TEST_F(TomlConfigurationTest, SetAndGetBoolTrue) {
 TEST_F(TomlConfigurationTest, SetAndGetBoolFalse) {
     config.set("flag", false);
     bool value = true;
-    auto [ok, err] = config.get_required("flag", value);
+    auto [ok, error] = config.get_required("flag", value);
     EXPECT_TRUE(ok);
     EXPECT_FALSE(value);
 }
@@ -131,7 +131,7 @@ TEST_F(TomlConfigurationTest, SetAndGetBoolFalse) {
 TEST_F(TomlConfigurationTest, GetBoolWrongTypeReturnsFalse) {
     config.set("name", std::string{"hello"});
     bool value = false;
-    auto [ok, err] = config.get_required("name", value);
+    auto [ok, error] = config.get_required("name", value);
     EXPECT_FALSE(ok);
 }
 
@@ -140,7 +140,7 @@ TEST_F(TomlConfigurationTest, GetBoolWrongTypeReturnsFalse) {
 TEST_F(TomlConfigurationTest, SetAndGetInt32) {
     config.set("port", int32_t{9878});
     int32_t value = 0;
-    auto [ok, err] = config.get_required("port", value);
+    auto [ok, error] = config.get_required("port", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, 9878);
 }
@@ -149,9 +149,9 @@ TEST_F(TomlConfigurationTest, GetInt32OutOfRangeReturnsFalse) {
     // Set a value that is valid int64 but out of int32 range
     config.set("big", int64_t{3'000'000'000LL});
     int32_t value = 0;
-    auto [ok, err] = config.get_required("big", value);
+    auto [ok, error] = config.get_required("big", value);
     EXPECT_FALSE(ok);
-    EXPECT_NE(err.find("range"), std::string::npos);
+    EXPECT_NE(error.find("range"), std::string::npos);
 }
 
 // set / get_required: int64_t
@@ -159,7 +159,7 @@ TEST_F(TomlConfigurationTest, GetInt32OutOfRangeReturnsFalse) {
 TEST_F(TomlConfigurationTest, SetAndGetInt64) {
     config.set("big", int64_t{3'000'000'000LL});
     int64_t value = 0;
-    auto [ok, err] = config.get_required("big", value);
+    auto [ok, error] = config.get_required("big", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, 3'000'000'000LL);
 }
@@ -169,7 +169,7 @@ TEST_F(TomlConfigurationTest, SetAndGetInt64) {
 TEST_F(TomlConfigurationTest, SetAndGetDouble) {
     config.set("ratio", 3.14);
     double value = 0.0;
-    auto [ok, err] = config.get_required("ratio", value);
+    auto [ok, error] = config.get_required("ratio", value);
     EXPECT_TRUE(ok);
     EXPECT_DOUBLE_EQ(value, 3.14);
 }
@@ -182,8 +182,8 @@ TEST_F(TomlConfigurationTest, SetAndGetNestedKey) {
 
     std::string sender;
     int32_t port = 0;
-    auto [ok1, err1] = config.get_required("gateway.sender_comp_id", sender);
-    auto [ok2, err2] = config.get_required("gateway.listen_port", port);
+    auto [ok1, error1] = config.get_required("gateway.sender_comp_id", sender);
+    auto [ok2, error2] = config.get_required("gateway.listen_port", port);
 
     EXPECT_TRUE(ok1);
     EXPECT_EQ(sender, "GATEWAY");
@@ -192,7 +192,7 @@ TEST_F(TomlConfigurationTest, SetAndGetNestedKey) {
 }
 
 TEST_F(TomlConfigurationTest, LoadStringNestedKey) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [gateway]
         sender_comp_id = "GATEWAY"
         listen_port = 9878
@@ -201,8 +201,8 @@ TEST_F(TomlConfigurationTest, LoadStringNestedKey) {
 
     std::string sender;
     int32_t port = 0;
-    auto [ok1, err1] = config.get_required("gateway.sender_comp_id", sender);
-    auto [ok2, err2] = config.get_required("gateway.listen_port", port);
+    auto [ok1, error1] = config.get_required("gateway.sender_comp_id", sender);
+    auto [ok2, error2] = config.get_required("gateway.listen_port", port);
 
     EXPECT_TRUE(ok1);
     EXPECT_EQ(sender, "GATEWAY");
@@ -215,7 +215,7 @@ TEST_F(TomlConfigurationTest, LoadStringNestedKey) {
 TEST_F(TomlConfigurationTest, SetAndGetSeconds) {
     config.set("timeout", std::chrono::seconds{30});
     std::chrono::seconds value{0};
-    auto [ok, err] = config.get_required("timeout", value);
+    auto [ok, error] = config.get_required("timeout", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::seconds{30});
 }
@@ -223,7 +223,7 @@ TEST_F(TomlConfigurationTest, SetAndGetSeconds) {
 TEST_F(TomlConfigurationTest, SetAndGetMilliseconds) {
     config.set("interval", std::chrono::milliseconds{500});
     std::chrono::milliseconds value{0};
-    auto [ok, err] = config.get_required("interval", value);
+    auto [ok, error] = config.get_required("interval", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::milliseconds{500});
 }
@@ -231,7 +231,7 @@ TEST_F(TomlConfigurationTest, SetAndGetMilliseconds) {
 TEST_F(TomlConfigurationTest, SetAndGetMicroseconds) {
     config.set("latency", std::chrono::microseconds{100});
     std::chrono::microseconds value{0};
-    auto [ok, err] = config.get_required("latency", value);
+    auto [ok, error] = config.get_required("latency", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::microseconds{100});
 }
@@ -239,7 +239,7 @@ TEST_F(TomlConfigurationTest, SetAndGetMicroseconds) {
 TEST_F(TomlConfigurationTest, SetAndGetNanoseconds) {
     config.set("precision", std::chrono::nanoseconds{500});
     std::chrono::nanoseconds value{0};
-    auto [ok, err] = config.get_required("precision", value);
+    auto [ok, error] = config.get_required("precision", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::nanoseconds{500});
 }
@@ -247,7 +247,7 @@ TEST_F(TomlConfigurationTest, SetAndGetNanoseconds) {
 TEST_F(TomlConfigurationTest, SetAndGetMinutes) {
     config.set("window", std::chrono::minutes{5});
     std::chrono::minutes value{0};
-    auto [ok, err] = config.get_required("window", value);
+    auto [ok, error] = config.get_required("window", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::minutes{5});
 }
@@ -255,7 +255,7 @@ TEST_F(TomlConfigurationTest, SetAndGetMinutes) {
 TEST_F(TomlConfigurationTest, SetAndGetHours) {
     config.set("session", std::chrono::hours{8});
     std::chrono::hours value{0};
-    auto [ok, err] = config.get_required("session", value);
+    auto [ok, error] = config.get_required("session", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::hours{8});
 }
@@ -265,7 +265,7 @@ TEST_F(TomlConfigurationTest, SetAndGetHours) {
 TEST_F(TomlConfigurationTest, SecondsConvertedToMilliseconds) {
     config.set("timeout", std::chrono::seconds{30});
     std::chrono::milliseconds value{0};
-    auto [ok, err] = config.get_required("timeout", value);
+    auto [ok, error] = config.get_required("timeout", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::milliseconds{30'000});
 }
@@ -273,7 +273,7 @@ TEST_F(TomlConfigurationTest, SecondsConvertedToMilliseconds) {
 TEST_F(TomlConfigurationTest, SecondsConvertedToMicroseconds) {
     config.set("timeout", std::chrono::seconds{1});
     std::chrono::microseconds value{0};
-    auto [ok, err] = config.get_required("timeout", value);
+    auto [ok, error] = config.get_required("timeout", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::microseconds{1'000'000});
 }
@@ -281,7 +281,7 @@ TEST_F(TomlConfigurationTest, SecondsConvertedToMicroseconds) {
 TEST_F(TomlConfigurationTest, MillisecondsConvertedToMicroseconds) {
     config.set("interval", std::chrono::milliseconds{5});
     std::chrono::microseconds value{0};
-    auto [ok, err] = config.get_required("interval", value);
+    auto [ok, error] = config.get_required("interval", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::microseconds{5000});
 }
@@ -291,7 +291,7 @@ TEST_F(TomlConfigurationTest, MillisecondsConvertedToMicroseconds) {
 TEST_F(TomlConfigurationTest, ExactMillisecondsConvertedToSeconds) {
     config.set("timeout", std::chrono::milliseconds{1000});
     std::chrono::seconds value{0};
-    auto [ok, err] = config.get_required("timeout", value);
+    auto [ok, error] = config.get_required("timeout", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::seconds{1});
 }
@@ -299,7 +299,7 @@ TEST_F(TomlConfigurationTest, ExactMillisecondsConvertedToSeconds) {
 TEST_F(TomlConfigurationTest, ExactMicrosecondsConvertedToMilliseconds) {
     config.set("latency", std::chrono::microseconds{2000});
     std::chrono::milliseconds value{0};
-    auto [ok, err] = config.get_required("latency", value);
+    auto [ok, error] = config.get_required("latency", value);
     EXPECT_TRUE(ok);
     EXPECT_EQ(value, std::chrono::milliseconds{2});
 }
@@ -309,70 +309,70 @@ TEST_F(TomlConfigurationTest, ExactMicrosecondsConvertedToMilliseconds) {
 TEST_F(TomlConfigurationTest, LossyMillisecondsToSecondsReturnsFalse) {
     config.set("timeout", std::chrono::milliseconds{500});
     std::chrono::seconds value{0};
-    auto [ok, err] = config.get_required("timeout", value);
+    auto [ok, error] = config.get_required("timeout", value);
     EXPECT_FALSE(ok);
-    EXPECT_NE(err.find("precision"), std::string::npos);
+    EXPECT_NE(error.find("precision"), std::string::npos);
 }
 
 TEST_F(TomlConfigurationTest, LossyMicrosecondsToMillisecondsReturnsFalse) {
     config.set("latency", std::chrono::microseconds{100});
     std::chrono::milliseconds value{0};
-    auto [ok, err] = config.get_required("latency", value);
+    auto [ok, error] = config.get_required("latency", value);
     EXPECT_FALSE(ok);
 }
 
 // Duration: load_string with suffix
 
 TEST_F(TomlConfigurationTest, LoadStringDurationSeconds) {
-    auto [ok, err] = config.load_string(R"(logon_timeout = "30s")");
+    auto [ok, error] = config.load_string(R"(logon_timeout = "30s")");
     EXPECT_TRUE(ok);
     std::chrono::seconds value{0};
-    auto [ok2, err2] = config.get_required("logon_timeout", value);
+    auto [ok2, error2] = config.get_required("logon_timeout", value);
     EXPECT_TRUE(ok2);
     EXPECT_EQ(value, std::chrono::seconds{30});
 }
 
 TEST_F(TomlConfigurationTest, LoadStringDurationMilliseconds) {
-    auto [ok, err] = config.load_string(R"(interval = "500ms")");
+    auto [ok, error] = config.load_string(R"(interval = "500ms")");
     EXPECT_TRUE(ok);
     std::chrono::milliseconds value{0};
-    auto [ok2, err2] = config.get_required("interval", value);
+    auto [ok2, error2] = config.get_required("interval", value);
     EXPECT_TRUE(ok2);
     EXPECT_EQ(value, std::chrono::milliseconds{500});
 }
 
 TEST_F(TomlConfigurationTest, LoadStringDurationMinutes) {
-    auto [ok, err] = config.load_string(R"(window = "5m")");
+    auto [ok, error] = config.load_string(R"(window = "5m")");
     EXPECT_TRUE(ok);
     std::chrono::minutes value{0};
-    auto [ok2, err2] = config.get_required("window", value);
+    auto [ok2, error2] = config.get_required("window", value);
     EXPECT_TRUE(ok2);
     EXPECT_EQ(value, std::chrono::minutes{5});
 }
 
 TEST_F(TomlConfigurationTest, LoadStringDurationHours) {
-    auto [ok, err] = config.load_string(R"(session = "8h")");
+    auto [ok, error] = config.load_string(R"(session = "8h")");
     EXPECT_TRUE(ok);
     std::chrono::hours value{0};
-    auto [ok2, err2] = config.get_required("session", value);
+    auto [ok2, error2] = config.get_required("session", value);
     EXPECT_TRUE(ok2);
     EXPECT_EQ(value, std::chrono::hours{8});
 }
 
 TEST_F(TomlConfigurationTest, LoadStringDurationUnknownSuffixReturnsFalse) {
-    auto [ok, err] = config.load_string(R"(timeout = "30x")");
+    auto [ok, error] = config.load_string(R"(timeout = "30x")");
     EXPECT_TRUE(ok); // parses as valid TOML string
     std::chrono::seconds value{0};
-    auto [ok2, err2] = config.get_required("timeout", value);
+    auto [ok2, error2] = config.get_required("timeout", value);
     EXPECT_FALSE(ok2);
-    EXPECT_NE(err2.find("unknown"), std::string::npos);
+    EXPECT_NE(error2.find("unknown"), std::string::npos);
 }
 
 TEST_F(TomlConfigurationTest, LoadStringDurationMalformedReturnsFalse) {
-    auto [ok, err] = config.load_string(R"(timeout = "abcs")");
+    auto [ok, error] = config.load_string(R"(timeout = "abcs")");
     EXPECT_TRUE(ok); // parses as valid TOML string
     std::chrono::seconds value{0};
-    auto [ok2, err2] = config.get_required("timeout", value);
+    auto [ok2, error2] = config.get_required("timeout", value);
     EXPECT_FALSE(ok2);
 }
 
@@ -447,7 +447,7 @@ TEST_F(TomlConfigurationTest, GetRequiredExceptFirstFailureAbortsTryBlock) {
 }
 
 // get_required_except: one happy-path test per uncovered overload.
-// The error path (throws ConfigurationException) is already covered
+// The read_error path (throws ConfigurationException) is already covered
 // by GetRequiredExceptThrowsOnMissingKey above -- these tests exist
 // solely to ensure each overload's function body is entered.
 
@@ -519,17 +519,17 @@ TEST_F(TomlConfigurationTest, ArraySizeNonArrayKeyReturnsZero) {
 }
 
 TEST_F(TomlConfigurationTest, ArraySizeOneEntry) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [[credential]]
         comp_id = "GATEWAY_ALPHA"
         iterations = 4096
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
     EXPECT_EQ(config.array_size("credential"), size_t{1});
 }
 
 TEST_F(TomlConfigurationTest, ArraySizeTwoEntries) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [[credential]]
         comp_id = "GATEWAY_ALPHA"
         iterations = 4096
@@ -538,12 +538,12 @@ TEST_F(TomlConfigurationTest, ArraySizeTwoEntries) {
         comp_id = "GATEWAY_BETA"
         iterations = 8192
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
     EXPECT_EQ(config.array_size("credential"), size_t{2});
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfTablesFieldAccess) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [[credential]]
         comp_id = "GATEWAY_ALPHA"
         iterations = 4096
@@ -552,42 +552,42 @@ TEST_F(TomlConfigurationTest, ArrayOfTablesFieldAccess) {
         comp_id = "GATEWAY_BETA"
         iterations = 8192
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::string comp_id_0;
     int32_t iterations_0 = 0;
-    auto [ok0a, err0a] = config.get_required("credential[0].comp_id", comp_id_0);
-    auto [ok0b, err0b] = config.get_required("credential[0].iterations", iterations_0);
-    EXPECT_TRUE(ok0a) << err0a;
-    EXPECT_TRUE(ok0b) << err0b;
+    auto [ok0a, error0a] = config.get_required("credential[0].comp_id", comp_id_0);
+    auto [ok0b, error0b] = config.get_required("credential[0].iterations", iterations_0);
+    EXPECT_TRUE(ok0a) << error0a;
+    EXPECT_TRUE(ok0b) << error0b;
     EXPECT_EQ(comp_id_0, "GATEWAY_ALPHA");
     EXPECT_EQ(iterations_0, 4096);
 
     std::string comp_id_1;
     int32_t iterations_1 = 0;
-    auto [ok1a, err1a] = config.get_required("credential[1].comp_id", comp_id_1);
-    auto [ok1b, err1b] = config.get_required("credential[1].iterations", iterations_1);
-    EXPECT_TRUE(ok1a) << err1a;
-    EXPECT_TRUE(ok1b) << err1b;
+    auto [ok1a, error1a] = config.get_required("credential[1].comp_id", comp_id_1);
+    auto [ok1b, error1b] = config.get_required("credential[1].iterations", iterations_1);
+    EXPECT_TRUE(ok1a) << error1a;
+    EXPECT_TRUE(ok1b) << error1b;
     EXPECT_EQ(comp_id_1, "GATEWAY_BETA");
     EXPECT_EQ(iterations_1, 8192);
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfTablesIndexOutOfBoundsReturnsFalse) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [[credential]]
         comp_id = "GATEWAY_ALPHA"
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::string value;
-    auto [ok2, err2] = config.get_required("credential[1].comp_id", value);
+    auto [ok2, error2] = config.get_required("credential[1].comp_id", value);
     EXPECT_FALSE(ok2);
-    EXPECT_FALSE(err2.empty());
+    EXPECT_FALSE(error2.empty());
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfTablesGetRequiredExceptIteration) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [[credential]]
         comp_id    = "GATEWAY_ALPHA"
         iterations = 4096
@@ -598,7 +598,7 @@ TEST_F(TomlConfigurationTest, ArrayOfTablesGetRequiredExceptIteration) {
         iterations = 4096
         locked     = true
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     const size_t count = config.array_size("credential");
     ASSERT_EQ(count, size_t{2});
@@ -630,50 +630,50 @@ TEST_F(TomlConfigurationTest, ArrayOfTablesGetRequiredExceptIteration) {
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfTablesBoolAndStringFields) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [[credential]]
         comp_id               = "ALPHA"
         locked                = false
         force_password_change = true
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::string comp_id;
     bool locked = true;
     bool force_pw = false;
-    auto [ok1, err1] = config.get_required("credential[0].comp_id", comp_id);
-    auto [ok2, err2] = config.get_required("credential[0].locked", locked);
-    auto [ok3, err3] = config.get_required("credential[0].force_password_change", force_pw);
-    EXPECT_TRUE(ok1) << err1;
-    EXPECT_TRUE(ok2) << err2;
-    EXPECT_TRUE(ok3) << err3;
+    auto [ok1, error1] = config.get_required("credential[0].comp_id", comp_id);
+    auto [ok2, error2] = config.get_required("credential[0].locked", locked);
+    auto [ok3, error3] = config.get_required("credential[0].force_password_change", force_pw);
+    EXPECT_TRUE(ok1) << error1;
+    EXPECT_TRUE(ok2) << error2;
+    EXPECT_TRUE(ok3) << error3;
     EXPECT_EQ(comp_id, "ALPHA");
     EXPECT_FALSE(locked);
     EXPECT_TRUE(force_pw);
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfStringsReadsInOrder) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [test_events]
         report_orders_of = ["INJECT-TEST", "CLIENT"]
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::vector<std::string> comp_ids;
-    auto [got, error] = config.get_required("test_events.report_orders_of", comp_ids);
-    EXPECT_TRUE(got) << error;
+    auto [got, read_error] = config.get_required("test_events.report_orders_of", comp_ids);
+    EXPECT_TRUE(got) << read_error;
     ASSERT_EQ(comp_ids.size(), 2u);
     EXPECT_EQ(comp_ids[0], "INJECT-TEST");
     EXPECT_EQ(comp_ids[1], "CLIENT");
 }
 
 TEST_F(TomlConfigurationTest, HasKeySaysWhetherAKeyIsPresentWhateverItsType) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [test_events]
         port = 45123
         report_orders_of = ["INJECT-TEST"]
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
     EXPECT_TRUE(config.has_key("test_events.port"));
     EXPECT_TRUE(config.has_key("test_events.report_orders_of"));
     EXPECT_TRUE(config.has_key("test_events"));
@@ -682,16 +682,16 @@ TEST_F(TomlConfigurationTest, HasKeySaysWhetherAKeyIsPresentWhateverItsType) {
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfStringsRejectsANumber) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [test_events]
         report_orders_of = ["INJECT-TEST", 7]
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::vector<std::string> comp_ids;
-    auto [got, error] = config.get_required("test_events.report_orders_of", comp_ids);
+    auto [got, read_error] = config.get_required("test_events.report_orders_of", comp_ids);
     EXPECT_FALSE(got);
-    EXPECT_NE(error.find("element 1 is not a string"), std::string::npos) << error;
+    EXPECT_NE(read_error.find("element 1 is not a string"), std::string::npos) << read_error;
     EXPECT_THROW(config.get_required_except("test_events.report_orders_of", comp_ids), ConfigurationException);
 }
 
@@ -701,15 +701,15 @@ TEST_F(TomlConfigurationTest, ArrayOfStringsRejectsANumber) {
 TEST_F(TomlConfigurationTest, ArrayOfIntegersReadsAsDoubles) {
     // The spelling a person actually writes bucket bounds in. TOML types these as
     // integers, and rejecting them would mean every entry needed a trailing .0.
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [metrics]
         order_round_trip_buckets = [10000, 25000, 50000]
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::vector<double> buckets;
-    auto [got, error] = config.get_required("metrics.order_round_trip_buckets", buckets);
-    EXPECT_TRUE(got) << error;
+    auto [got, read_error] = config.get_required("metrics.order_round_trip_buckets", buckets);
+    EXPECT_TRUE(got) << read_error;
     ASSERT_EQ(buckets.size(), 3u);
     EXPECT_DOUBLE_EQ(buckets[0], 10000.0);
     EXPECT_DOUBLE_EQ(buckets[1], 25000.0);
@@ -717,73 +717,73 @@ TEST_F(TomlConfigurationTest, ArrayOfIntegersReadsAsDoubles) {
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfNumbersAcceptsMixedIntegerAndFloat) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [metrics]
         bounds = [1, 2.5, 3, 4.75]
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::vector<double> bounds;
-    auto [got, error] = config.get_required("metrics.bounds", bounds);
-    EXPECT_TRUE(got) << error;
+    auto [got, read_error] = config.get_required("metrics.bounds", bounds);
+    EXPECT_TRUE(got) << read_error;
     ASSERT_EQ(bounds.size(), 4u);
     EXPECT_DOUBLE_EQ(bounds[1], 2.5);
     EXPECT_DOUBLE_EQ(bounds[3], 4.75);
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfNumbersRejectsNonNumericElement) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [metrics]
         bounds = [1, "two", 3]
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::vector<double> bounds;
-    auto [got, error] = config.get_required("metrics.bounds", bounds);
+    auto [got, read_error] = config.get_required("metrics.bounds", bounds);
     EXPECT_FALSE(got);
     // The message names the offending position, not just the key -- there are a dozen
     // entries and "not a number" alone would leave the operator hunting.
-    EXPECT_NE(error.find("element 1"), std::string::npos) << error;
+    EXPECT_NE(read_error.find("element 1"), std::string::npos) << read_error;
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfNumbersRejectsAScalar) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [metrics]
         bounds = 10000
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::vector<double> bounds;
-    auto [got, error] = config.get_required("metrics.bounds", bounds);
+    auto [got, read_error] = config.get_required("metrics.bounds", bounds);
     EXPECT_FALSE(got);
-    EXPECT_NE(error.find("array of numbers"), std::string::npos) << error;
+    EXPECT_NE(read_error.find("array of numbers"), std::string::npos) << read_error;
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfNumbersReportsAMissingKey) {
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [metrics]
         enabled = true
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::vector<double> bounds;
-    auto [got, error] = config.get_required("metrics.bounds", bounds);
+    auto [got, read_error] = config.get_required("metrics.bounds", bounds);
     EXPECT_FALSE(got);
-    EXPECT_FALSE(error.empty());
+    EXPECT_FALSE(read_error.empty());
 }
 
 TEST_F(TomlConfigurationTest, ArrayOfNumbersLeavesTheTargetUntouchedOnFailure) {
     // The accessor builds into a scratch vector and only moves it out once every element
     // has converted, so a failure part-way through cannot leave half-filled bounds
     // behind -- which would otherwise register a histogram with buckets nobody chose.
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [metrics]
         bounds = [1, 2, "three"]
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::vector<double> bounds{99.0};
-    auto [got, error] = config.get_required("metrics.bounds", bounds);
+    auto [got, read_error] = config.get_required("metrics.bounds", bounds);
     EXPECT_FALSE(got);
     ASSERT_EQ(bounds.size(), 1u);
     EXPECT_DOUBLE_EQ(bounds[0], 99.0);
@@ -792,15 +792,15 @@ TEST_F(TomlConfigurationTest, ArrayOfNumbersLeavesTheTargetUntouchedOnFailure) {
 TEST_F(TomlConfigurationTest, ArrayOfNumbersReadsAnEmptyArray) {
     // Empty is a legal TOML array and the accessor reports success; whether an empty
     // bounds are acceptable belongs to the caller, which knows what it is for.
-    auto [ok, err] = config.load_string(R"(
+    auto [ok, error] = config.load_string(R"(
         [metrics]
         bounds = []
     )");
-    EXPECT_TRUE(ok) << err;
+    EXPECT_TRUE(ok) << error;
 
     std::vector<double> bounds{99.0};
-    auto [got, error] = config.get_required("metrics.bounds", bounds);
-    EXPECT_TRUE(got) << error;
+    auto [got, read_error] = config.get_required("metrics.bounds", bounds);
+    EXPECT_TRUE(got) << read_error;
     EXPECT_TRUE(bounds.empty());
 }
 

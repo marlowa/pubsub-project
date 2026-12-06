@@ -31,17 +31,17 @@ namespace pubsub_itc_fw {
 // We allow extra space for potential scope IDs.
 constexpr int MaximumIpAddressStringLength = INET6_ADDRSTRLEN + 16;
 
-InetAddress::InetAddress(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_len) : addr_len_(sockaddr_len) {
-    if (sockaddr_ptr != nullptr && sockaddr_len > 0 && sockaddr_len <= sizeof(addr_storage_)) {
+InetAddress::InetAddress(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr_len) : address_length_(sockaddr_len) {
+    if (sockaddr_ptr != nullptr && sockaddr_len > 0 && sockaddr_len <= sizeof(address_storage_)) {
         // Copy the sockaddr structure into the internal storage.
         // Use memset first to clear any potential padding bytes, then memcpy.
-        memset(&addr_storage_, 0, sizeof(addr_storage_));
-        memcpy(&addr_storage_, sockaddr_ptr, sockaddr_len);
+        memset(&address_storage_, 0, sizeof(address_storage_));
+        memcpy(&address_storage_, sockaddr_ptr, sockaddr_len);
     } else {
         // Handle invalid input, though factory methods should prevent this.
         // For robustness, initialize to empty if an invalid pointer or length is passed.
-        memset(&addr_storage_, 0, sizeof(addr_storage_));
-        addr_len_ = 0;
+        memset(&address_storage_, 0, sizeof(address_storage_));
+        address_length_ = 0;
     }
 }
 
@@ -113,18 +113,18 @@ std::string InetAddress::get_ip_address_string() const {
     std::array<char, MaximumIpAddressStringLength> ip_string_buffer{};
     const void* src_address = nullptr;
 
-    if (addr_storage_.ss_family == AF_INET) {
-        const auto* const ipv4_addr = reinterpret_cast<const struct sockaddr_in*>(&addr_storage_);
-        src_address = &(ipv4_addr->sin_addr);
-    } else if (addr_storage_.ss_family == AF_INET6) {
-        const auto* const ipv6_addr = reinterpret_cast<const struct sockaddr_in6*>(&addr_storage_);
-        src_address = &(ipv6_addr->sin6_addr);
+    if (address_storage_.ss_family == AF_INET) {
+        const auto* const ipv4_address = reinterpret_cast<const struct sockaddr_in*>(&address_storage_);
+        src_address = &(ipv4_address->sin_addr);
+    } else if (address_storage_.ss_family == AF_INET6) {
+        const auto* const ipv6_address = reinterpret_cast<const struct sockaddr_in6*>(&address_storage_);
+        src_address = &(ipv6_address->sin6_addr);
     } else {
         // Unknown or invalid address family
         return "";
     }
 
-    if (inet_ntop(addr_storage_.ss_family, src_address, ip_string_buffer.data(), MaximumIpAddressStringLength) == nullptr) {
+    if (inet_ntop(address_storage_.ss_family, src_address, ip_string_buffer.data(), MaximumIpAddressStringLength) == nullptr) {
         // Error converting address to string
         return "";
     }
@@ -133,38 +133,38 @@ std::string InetAddress::get_ip_address_string() const {
 }
 
 uint16_t InetAddress::get_port() const {
-    if (addr_storage_.ss_family == AF_INET) {
-        const auto* const ipv4_addr = reinterpret_cast<const struct sockaddr_in*>(&addr_storage_);
-        return ntohs(ipv4_addr->sin_port); // Convert from network byte order to host byte order
+    if (address_storage_.ss_family == AF_INET) {
+        const auto* const ipv4_address = reinterpret_cast<const struct sockaddr_in*>(&address_storage_);
+        return ntohs(ipv4_address->sin_port); // Convert from network byte order to host byte order
     }
-    if (addr_storage_.ss_family == AF_INET6) {
-        const auto* const ipv6_addr = reinterpret_cast<const struct sockaddr_in6*>(&addr_storage_);
-        return ntohs(ipv6_addr->sin6_port); // Convert from network byte order to host byte order
+    if (address_storage_.ss_family == AF_INET6) {
+        const auto* const ipv6_address = reinterpret_cast<const struct sockaddr_in6*>(&address_storage_);
+        return ntohs(ipv6_address->sin6_port); // Convert from network byte order to host byte order
     }
     return 0; // Unknown or invalid address family
 }
 
 bool InetAddress::is_ipv4() const {
-    return addr_storage_.ss_family == AF_INET && addr_len_ == sizeof(sockaddr_in);
+    return address_storage_.ss_family == AF_INET && address_length_ == sizeof(sockaddr_in);
 }
 
 bool InetAddress::is_ipv6() const {
-    return addr_storage_.ss_family == AF_INET6 && addr_len_ == sizeof(sockaddr_in6);
+    return address_storage_.ss_family == AF_INET6 && address_length_ == sizeof(sockaddr_in6);
 }
 
 const struct sockaddr* InetAddress::get_sockaddr() const {
-    if (addr_len_ == 0) {
+    if (address_length_ == 0) {
         return nullptr; // Indicate invalid address
     }
-    return reinterpret_cast<const struct sockaddr*>(&addr_storage_);
+    return reinterpret_cast<const struct sockaddr*>(&address_storage_);
 }
 
 socklen_t InetAddress::get_sockaddr_size() const {
-    return addr_len_;
+    return address_length_;
 }
 
 int InetAddress::address_family() const {
-    return static_cast<int>(addr_storage_.ss_family);
+    return static_cast<int>(address_storage_.ss_family);
 }
 
 bool InetAddress::is_equal(const IpAddressInterface& rhs) const {
@@ -173,13 +173,13 @@ bool InetAddress::is_equal(const IpAddressInterface& rhs) const {
         return false;
     }
 
-    if (addr_storage_.ss_family != other->addr_storage_.ss_family) {
+    if (address_storage_.ss_family != other->address_storage_.ss_family) {
         return false;
     }
 
-    if (addr_storage_.ss_family == AF_INET) {
-        const auto* lhs4 = reinterpret_cast<const sockaddr_in*>(&addr_storage_);
-        const auto* rhs4 = reinterpret_cast<const sockaddr_in*>(&other->addr_storage_);
+    if (address_storage_.ss_family == AF_INET) {
+        const auto* lhs4 = reinterpret_cast<const sockaddr_in*>(&address_storage_);
+        const auto* rhs4 = reinterpret_cast<const sockaddr_in*>(&other->address_storage_);
 
         if (memcmp(&lhs4->sin_addr, &rhs4->sin_addr, sizeof(in_addr)) != 0) {
             return false;
@@ -188,9 +188,9 @@ bool InetAddress::is_equal(const IpAddressInterface& rhs) const {
         return lhs4->sin_port == rhs4->sin_port;
     }
 
-    if (addr_storage_.ss_family == AF_INET6) {
-        const auto* lhs6 = reinterpret_cast<const sockaddr_in6*>(&addr_storage_);
-        const auto* rhs6 = reinterpret_cast<const sockaddr_in6*>(&other->addr_storage_);
+    if (address_storage_.ss_family == AF_INET6) {
+        const auto* lhs6 = reinterpret_cast<const sockaddr_in6*>(&address_storage_);
+        const auto* rhs6 = reinterpret_cast<const sockaddr_in6*>(&other->address_storage_);
 
         if (memcmp(&lhs6->sin6_addr, &rhs6->sin6_addr, sizeof(in6_addr)) != 0) {
             return false;
@@ -209,17 +209,17 @@ bool InetAddress::is_less_than(const IpAddressInterface& rhs) const {
     }
 
     // 1. Compare by address family
-    if (addr_storage_.ss_family < other->addr_storage_.ss_family) {
+    if (address_storage_.ss_family < other->address_storage_.ss_family) {
         return true;
     }
-    if (addr_storage_.ss_family > other->addr_storage_.ss_family) {
+    if (address_storage_.ss_family > other->address_storage_.ss_family) {
         return false;
     }
 
     // 2. Same family: compare address bytes only
-    if (addr_storage_.ss_family == AF_INET) {
-        const auto* lhs4 = reinterpret_cast<const sockaddr_in*>(&addr_storage_);
-        const auto* rhs4 = reinterpret_cast<const sockaddr_in*>(&other->addr_storage_);
+    if (address_storage_.ss_family == AF_INET) {
+        const auto* lhs4 = reinterpret_cast<const sockaddr_in*>(&address_storage_);
+        const auto* rhs4 = reinterpret_cast<const sockaddr_in*>(&other->address_storage_);
         const int cmp = memcmp(&lhs4->sin_addr, &rhs4->sin_addr, sizeof(in_addr));
         if (cmp < 0) {
             return true;
@@ -227,9 +227,9 @@ bool InetAddress::is_less_than(const IpAddressInterface& rhs) const {
         if (cmp > 0) {
             return false;
         }
-    } else if (addr_storage_.ss_family == AF_INET6) {
-        const auto* lhs6 = reinterpret_cast<const sockaddr_in6*>(&addr_storage_);
-        const auto* rhs6 = reinterpret_cast<const sockaddr_in6*>(&other->addr_storage_);
+    } else if (address_storage_.ss_family == AF_INET6) {
+        const auto* lhs6 = reinterpret_cast<const sockaddr_in6*>(&address_storage_);
+        const auto* rhs6 = reinterpret_cast<const sockaddr_in6*>(&other->address_storage_);
         const int cmp = memcmp(&lhs6->sin6_addr, &rhs6->sin6_addr, sizeof(in6_addr));
         if (cmp < 0) {
             return true;

@@ -69,27 +69,27 @@ namespace topic_probe {
 namespace {
 
 pubsub_itc_fw::QueueConfiguration make_queue_config() {
-    pubsub_itc_fw::QueueConfiguration cfg{};
-    cfg.low_watermark = 1;
-    cfg.high_watermark = 64;
-    return cfg;
+    pubsub_itc_fw::QueueConfiguration configuration{};
+    configuration.low_watermark = 1;
+    configuration.high_watermark = 64;
+    return configuration;
 }
 
 pubsub_itc_fw::AllocatorConfiguration make_allocator_config() {
-    pubsub_itc_fw::AllocatorConfiguration cfg{};
-    cfg.pool_name = "ProbePool";
-    cfg.objects_per_pool = 64;
-    cfg.initial_pools = 1;
-    return cfg;
+    pubsub_itc_fw::AllocatorConfiguration configuration{};
+    configuration.pool_name = "ProbePool";
+    configuration.objects_per_pool = 64;
+    configuration.initial_pools = 1;
+    return configuration;
 }
 
 pubsub_itc_fw::ReactorConfiguration make_reactor_config() {
-    pubsub_itc_fw::ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(500);
-    cfg.init_phase_timeout_ = std::chrono::seconds(5);
-    cfg.shutdown_timeout_ = std::chrono::seconds(2);
-    cfg.connect_timeout = std::chrono::seconds(5);
-    return cfg;
+    pubsub_itc_fw::ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(500);
+    configuration.init_phase_timeout_ = std::chrono::seconds(5);
+    configuration.shutdown_timeout_ = std::chrono::seconds(2);
+    configuration.connect_timeout = std::chrono::seconds(5);
+    return configuration;
 }
 
 namespace app = pubsub_itc_fw_app;
@@ -270,8 +270,8 @@ int main(int argc, char** argv) {
 
     try {
         program.parse_args(argc, argv);
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << "\n" << program;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << "\n" << program;
         return 1;
     }
 

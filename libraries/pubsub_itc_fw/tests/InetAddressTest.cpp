@@ -29,75 +29,75 @@ class InetAddressTest : public ::testing::Test {};
 // create(string, port) -- IPv4 happy path
 
 TEST_F(InetAddressTest, CreateFromIpv4StringSucceeds) {
-    auto [addr, error] = InetAddress::create("127.0.0.1", 8080);
-    ASSERT_NE(addr, nullptr);
+    auto [address, error] = InetAddress::create("127.0.0.1", 8080);
+    ASSERT_NE(address, nullptr);
     EXPECT_TRUE(error.empty());
-    EXPECT_TRUE(addr->is_ipv4());
-    EXPECT_FALSE(addr->is_ipv6());
-    EXPECT_EQ(addr->get_port(), 8080);
-    EXPECT_EQ(addr->get_ip_address_string(), "127.0.0.1");
-    EXPECT_EQ(addr->address_family(), AF_INET);
-    EXPECT_NE(addr->get_sockaddr(), nullptr);
-    EXPECT_GT(addr->get_sockaddr_size(), 0u);
+    EXPECT_TRUE(address->is_ipv4());
+    EXPECT_FALSE(address->is_ipv6());
+    EXPECT_EQ(address->get_port(), 8080);
+    EXPECT_EQ(address->get_ip_address_string(), "127.0.0.1");
+    EXPECT_EQ(address->address_family(), AF_INET);
+    EXPECT_NE(address->get_sockaddr(), nullptr);
+    EXPECT_GT(address->get_sockaddr_size(), 0u);
 }
 
 TEST_F(InetAddressTest, CreateFromIpv4ZeroPortSucceeds) {
-    auto [addr, error] = InetAddress::create("192.168.1.1", 0);
-    ASSERT_NE(addr, nullptr);
+    auto [address, error] = InetAddress::create("192.168.1.1", 0);
+    ASSERT_NE(address, nullptr);
     EXPECT_TRUE(error.empty());
-    EXPECT_EQ(addr->get_port(), 0);
+    EXPECT_EQ(address->get_port(), 0);
 }
 
 TEST_F(InetAddressTest, CreateFromPassiveAddressSucceeds) {
     // Empty string triggers AI_PASSIVE -- binds to all interfaces.
-    auto [addr, error] = InetAddress::create("", 9000);
-    ASSERT_NE(addr, nullptr);
+    auto [address, error] = InetAddress::create("", 9000);
+    ASSERT_NE(address, nullptr);
     EXPECT_TRUE(error.empty());
 }
 
 TEST_F(InetAddressTest, CreateFromAllZerosAddressSucceeds) {
-    auto [addr, error] = InetAddress::create("0.0.0.0", 443);
-    ASSERT_NE(addr, nullptr);
+    auto [address, error] = InetAddress::create("0.0.0.0", 443);
+    ASSERT_NE(address, nullptr);
     EXPECT_TRUE(error.empty());
 }
 
 // create(string, port) -- IPv6 happy path
 
 TEST_F(InetAddressTest, CreateFromIpv6StringSucceeds) {
-    auto [addr, error] = InetAddress::create("::1", 8080);
-    ASSERT_NE(addr, nullptr);
+    auto [address, error] = InetAddress::create("::1", 8080);
+    ASSERT_NE(address, nullptr);
     EXPECT_TRUE(error.empty());
-    EXPECT_TRUE(addr->is_ipv6());
-    EXPECT_FALSE(addr->is_ipv4());
-    EXPECT_EQ(addr->get_port(), 8080);
-    EXPECT_EQ(addr->address_family(), AF_INET6);
-    EXPECT_NE(addr->get_sockaddr(), nullptr);
+    EXPECT_TRUE(address->is_ipv6());
+    EXPECT_FALSE(address->is_ipv4());
+    EXPECT_EQ(address->get_port(), 8080);
+    EXPECT_EQ(address->address_family(), AF_INET6);
+    EXPECT_NE(address->get_sockaddr(), nullptr);
 }
 
 TEST_F(InetAddressTest, CreateFromIpv6AllInterfacesSucceeds) {
-    auto [addr, error] = InetAddress::create("::", 9000);
-    ASSERT_NE(addr, nullptr);
+    auto [address, error] = InetAddress::create("::", 9000);
+    ASSERT_NE(address, nullptr);
     EXPECT_TRUE(error.empty());
 }
 
 TEST_F(InetAddressTest, Ipv6GetIpAddressStringIsNonEmpty) {
-    auto [addr, error] = InetAddress::create("::1", 1234);
-    ASSERT_NE(addr, nullptr);
-    const std::string ip = addr->get_ip_address_string();
+    auto [address, error] = InetAddress::create("::1", 1234);
+    ASSERT_NE(address, nullptr);
+    const std::string ip = address->get_ip_address_string();
     EXPECT_FALSE(ip.empty());
 }
 
 TEST_F(InetAddressTest, Ipv6GetPortReturnsCorrectValue) {
-    auto [addr, error] = InetAddress::create("::1", 5555);
-    ASSERT_NE(addr, nullptr);
-    EXPECT_EQ(addr->get_port(), 5555);
+    auto [address, error] = InetAddress::create("::1", 5555);
+    ASSERT_NE(address, nullptr);
+    EXPECT_EQ(address->get_port(), 5555);
 }
 
 // create(string, port) -- error path
 
 TEST_F(InetAddressTest, CreateFromInvalidHostnameReturnsError) {
-    auto [addr, error] = InetAddress::create("this.hostname.does.not.exist.invalid", 80);
-    EXPECT_EQ(addr, nullptr);
+    auto [address, error] = InetAddress::create("this.hostname.does.not.exist.invalid", 80);
+    EXPECT_EQ(address, nullptr);
     EXPECT_FALSE(error.empty());
 }
 
@@ -109,13 +109,13 @@ TEST_F(InetAddressTest, CreateFromSockaddrIpv4Succeeds) {
     sa.sin_port = htons(7777);
     sa.sin_addr.s_addr = inet_addr("10.0.0.1");
 
-    auto [addr, error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(sizeof(sa)));
+    auto [address, error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(sizeof(sa)));
 
-    ASSERT_NE(addr, nullptr);
+    ASSERT_NE(address, nullptr);
     EXPECT_TRUE(error.empty());
-    EXPECT_TRUE(addr->is_ipv4());
-    EXPECT_EQ(addr->get_port(), 7777);
-    EXPECT_EQ(addr->get_ip_address_string(), "10.0.0.1");
+    EXPECT_TRUE(address->is_ipv4());
+    EXPECT_EQ(address->get_port(), 7777);
+    EXPECT_EQ(address->get_ip_address_string(), "10.0.0.1");
 }
 
 TEST_F(InetAddressTest, CreateFromSockaddrIpv6Succeeds) {
@@ -124,33 +124,33 @@ TEST_F(InetAddressTest, CreateFromSockaddrIpv6Succeeds) {
     sa.sin6_port = htons(4444);
     inet_pton(AF_INET6, "::1", &sa.sin6_addr);
 
-    auto [addr, error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(sizeof(sa)));
+    auto [address, error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(sizeof(sa)));
 
-    ASSERT_NE(addr, nullptr);
+    ASSERT_NE(address, nullptr);
     EXPECT_TRUE(error.empty());
-    EXPECT_TRUE(addr->is_ipv6());
-    EXPECT_EQ(addr->get_port(), 4444);
+    EXPECT_TRUE(address->is_ipv6());
+    EXPECT_EQ(address->get_port(), 4444);
 }
 
 // create(sockaddr*, socklen_t) -- error paths
 
 TEST_F(InetAddressTest, CreateFromNullSockaddrReturnsError) {
-    auto [addr, error] = InetAddress::create(nullptr, sizeof(sockaddr_in));
-    EXPECT_EQ(addr, nullptr);
+    auto [address, error] = InetAddress::create(nullptr, sizeof(sockaddr_in));
+    EXPECT_EQ(address, nullptr);
     EXPECT_FALSE(error.empty());
 }
 
 TEST_F(InetAddressTest, CreateFromZeroLengthSockaddrReturnsError) {
     sockaddr_in sa{};
-    auto [addr, error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&sa), 0);
-    EXPECT_EQ(addr, nullptr);
+    auto [address, error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&sa), 0);
+    EXPECT_EQ(address, nullptr);
     EXPECT_FALSE(error.empty());
 }
 
 TEST_F(InetAddressTest, CreateFromOversizedSockaddrReturnsError) {
     sockaddr_in sa{};
-    auto [addr, error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(sizeof(sockaddr_storage) + 1));
-    EXPECT_EQ(addr, nullptr);
+    auto [address, error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(sizeof(sockaddr_storage) + 1));
+    EXPECT_EQ(address, nullptr);
     EXPECT_FALSE(error.empty());
 }
 

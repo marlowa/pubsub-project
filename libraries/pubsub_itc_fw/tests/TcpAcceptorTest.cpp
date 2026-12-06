@@ -36,14 +36,14 @@ namespace {
 
 // Creates a TcpAcceptor bound to 127.0.0.1:0. Asserts on failure.
 std::unique_ptr<TcpAcceptor> make_acceptor() {
-    auto [addr, addr_err] = InetAddress::create("127.0.0.1", 0);
-    if (!addr) {
-        ADD_FAILURE() << "InetAddress::create failed: " << addr_err;
+    auto [address, address_error] = InetAddress::create("127.0.0.1", 0);
+    if (!address) {
+        ADD_FAILURE() << "InetAddress::create failed: " << address_error;
         return nullptr;
     }
-    auto [acceptor, err] = TcpAcceptor::create(*addr, 4);
+    auto [acceptor, error] = TcpAcceptor::create(*address, 4);
     if (!acceptor) {
-        ADD_FAILURE() << "TcpAcceptor::create failed: " << err;
+        ADD_FAILURE() << "TcpAcceptor::create failed: " << error;
         return nullptr;
     }
     return std::move(acceptor);

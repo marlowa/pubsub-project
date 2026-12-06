@@ -88,11 +88,11 @@ static std::pair<int, uint16_t> make_ipv4_listener() {
         return {-1, 0};
     const int one = 1;
     ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = 0;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = 0;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
         ::close(fd);
         return {-1, 0};
     }
@@ -119,11 +119,11 @@ static std::pair<int, uint16_t> make_ipv6_listener() {
     ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
     // Restrict to IPv6 only so we get a pure IPv6 address back.
     ::setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof(one));
-    sockaddr_in6 addr{};
-    addr.sin6_family = AF_INET6;
-    addr.sin6_port = 0;
-    addr.sin6_addr = in6addr_loopback;
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    sockaddr_in6 address{};
+    address.sin6_family = AF_INET6;
+    address.sin6_port = 0;
+    address.sin6_addr = in6addr_loopback;
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
         ::close(fd);
         return {-1, 0};
     }
@@ -149,15 +149,15 @@ TEST_F(TcpSocketTest, GetPeerAddressIPv4) {
     auto [listen_fd, listen_port] = make_ipv4_listener();
     ASSERT_NE(listen_fd, -1);
 
-    auto [client_socket, create_err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(client_socket, nullptr) << create_err;
+    auto [client_socket, create_error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(client_socket, nullptr) << create_error;
 
-    auto [addr, addr_err] = InetAddress::create("127.0.0.1", listen_port);
-    ASSERT_NE(addr, nullptr) << addr_err;
+    auto [address, address_error] = InetAddress::create("127.0.0.1", listen_port);
+    ASSERT_NE(address, nullptr) << address_error;
 
-    auto [connected, connect_err] = client_socket->connect(*addr);
+    auto [connected, connect_error] = client_socket->connect(*address);
     // EINPROGRESS is normal for non-blocking connect -- not an error.
-    EXPECT_TRUE(connect_err.empty()) << "connect() error: " << connect_err;
+    EXPECT_TRUE(connect_error.empty()) << "connect() error: " << connect_error;
 
     // Accept the connection on the server side.
     sockaddr_in peer{};
@@ -165,11 +165,11 @@ TEST_F(TcpSocketTest, GetPeerAddressIPv4) {
     const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
     ASSERT_NE(accepted_fd, -1);
 
-    auto [peer_addr, peer_err] = client_socket->get_peer_address();
-    EXPECT_NE(peer_addr, nullptr) << "get_peer_address() returned nullptr: " << peer_err;
-    if (peer_addr) {
-        EXPECT_TRUE(peer_addr->is_ipv4());
-        EXPECT_EQ(peer_addr->get_port(), listen_port);
+    auto [peer_address, peer_error] = client_socket->get_peer_address();
+    EXPECT_NE(peer_address, nullptr) << "get_peer_address() returned nullptr: " << peer_error;
+    if (peer_address) {
+        EXPECT_TRUE(peer_address->is_ipv4());
+        EXPECT_EQ(peer_address->get_port(), listen_port);
     }
 
     ::close(accepted_fd);
@@ -181,14 +181,14 @@ TEST_F(TcpSocketTest, GetLocalAddressIPv4) {
     auto [listen_fd, listen_port] = make_ipv4_listener();
     ASSERT_NE(listen_fd, -1);
 
-    auto [socket, err] = TcpSocket::adopt(listen_fd);
-    ASSERT_NE(socket, nullptr) << err;
+    auto [socket, error] = TcpSocket::adopt(listen_fd);
+    ASSERT_NE(socket, nullptr) << error;
 
-    auto [local_addr, local_err] = socket->get_local_address();
-    EXPECT_NE(local_addr, nullptr) << "get_local_address() returned nullptr: " << local_err;
-    if (local_addr) {
-        EXPECT_TRUE(local_addr->is_ipv4());
-        EXPECT_EQ(local_addr->get_port(), listen_port);
+    auto [local_address, local_error] = socket->get_local_address();
+    EXPECT_NE(local_address, nullptr) << "get_local_address() returned nullptr: " << local_error;
+    if (local_address) {
+        EXPECT_TRUE(local_address->is_ipv4());
+        EXPECT_EQ(local_address->get_port(), listen_port);
     }
     // socket owns listen_fd now, no need to close separately
 }
@@ -200,25 +200,25 @@ TEST_F(TcpSocketTest, GetPeerAddressIPv6) {
         GTEST_SKIP() << "IPv6 not available on this host";
     }
 
-    auto [client_socket, create_err] = TcpSocket::create(AF_INET6);
-    ASSERT_NE(client_socket, nullptr) << create_err;
+    auto [client_socket, create_error] = TcpSocket::create(AF_INET6);
+    ASSERT_NE(client_socket, nullptr) << create_error;
 
-    auto [addr, addr_err] = InetAddress::create("::1", listen_port);
-    ASSERT_NE(addr, nullptr) << addr_err;
+    auto [address, address_error] = InetAddress::create("::1", listen_port);
+    ASSERT_NE(address, nullptr) << address_error;
 
-    auto [connected, connect_err] = client_socket->connect(*addr);
-    EXPECT_TRUE(connect_err.empty()) << "connect() error: " << connect_err;
+    auto [connected, connect_error] = client_socket->connect(*address);
+    EXPECT_TRUE(connect_error.empty()) << "connect() error: " << connect_error;
 
     sockaddr_in6 peer{};
     socklen_t len = sizeof(peer);
     const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
     ASSERT_NE(accepted_fd, -1);
 
-    auto [peer_addr, peer_err] = client_socket->get_peer_address();
-    EXPECT_NE(peer_addr, nullptr) << "get_peer_address() returned nullptr: " << peer_err;
-    if (peer_addr) {
-        EXPECT_TRUE(peer_addr->is_ipv6());
-        EXPECT_EQ(peer_addr->get_port(), listen_port);
+    auto [peer_address, peer_error] = client_socket->get_peer_address();
+    EXPECT_NE(peer_address, nullptr) << "get_peer_address() returned nullptr: " << peer_error;
+    if (peer_address) {
+        EXPECT_TRUE(peer_address->is_ipv6());
+        EXPECT_EQ(peer_address->get_port(), listen_port);
     }
 
     ::close(accepted_fd);
@@ -232,14 +232,14 @@ TEST_F(TcpSocketTest, GetLocalAddressIPv6) {
         GTEST_SKIP() << "IPv6 not available on this host";
     }
 
-    auto [socket, err] = TcpSocket::adopt(listen_fd);
-    ASSERT_NE(socket, nullptr) << err;
+    auto [socket, error] = TcpSocket::adopt(listen_fd);
+    ASSERT_NE(socket, nullptr) << error;
 
-    auto [local_addr, local_err] = socket->get_local_address();
-    EXPECT_NE(local_addr, nullptr) << "get_local_address() returned nullptr: " << local_err;
-    if (local_addr) {
-        EXPECT_TRUE(local_addr->is_ipv6());
-        EXPECT_EQ(local_addr->get_port(), listen_port);
+    auto [local_address, local_error] = socket->get_local_address();
+    EXPECT_NE(local_address, nullptr) << "get_local_address() returned nullptr: " << local_error;
+    if (local_address) {
+        EXPECT_TRUE(local_address->is_ipv6());
+        EXPECT_EQ(local_address->get_port(), listen_port);
     }
 }
 
@@ -248,21 +248,21 @@ TEST_F(TcpSocketTest, ShutdownHalfClose) {
     auto [listen_fd, listen_port] = make_ipv4_listener();
     ASSERT_NE(listen_fd, -1);
 
-    auto [client_socket, create_err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(client_socket, nullptr) << create_err;
+    auto [client_socket, create_error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(client_socket, nullptr) << create_error;
 
-    auto [addr, addr_err] = InetAddress::create("127.0.0.1", listen_port);
-    ASSERT_NE(addr, nullptr) << addr_err;
-    auto [connected, connect_err] = client_socket->connect(*addr);
-    EXPECT_TRUE(connect_err.empty()) << "connect() error: " << connect_err;
+    auto [address, address_error] = InetAddress::create("127.0.0.1", listen_port);
+    ASSERT_NE(address, nullptr) << address_error;
+    auto [connected, connect_error] = client_socket->connect(*address);
+    EXPECT_TRUE(connect_error.empty()) << "connect() error: " << connect_error;
 
     sockaddr_in peer{};
     socklen_t len = sizeof(peer);
     const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
     ASSERT_NE(accepted_fd, -1);
 
-    auto [ok, err] = client_socket->shutdown(SHUT_WR);
-    EXPECT_TRUE(ok) << "shutdown(SHUT_WR) failed: " << err;
+    auto [ok, error] = client_socket->shutdown(SHUT_WR);
+    EXPECT_TRUE(ok) << "shutdown(SHUT_WR) failed: " << error;
 
     ::close(accepted_fd);
     ::close(listen_fd);
@@ -273,21 +273,21 @@ TEST_F(TcpSocketTest, ShutdownBothDirections) {
     auto [listen_fd, listen_port] = make_ipv4_listener();
     ASSERT_NE(listen_fd, -1);
 
-    auto [client_socket, create_err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(client_socket, nullptr) << create_err;
+    auto [client_socket, create_error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(client_socket, nullptr) << create_error;
 
-    auto [addr, addr_err] = InetAddress::create("127.0.0.1", listen_port);
-    ASSERT_NE(addr, nullptr) << addr_err;
-    auto [connected, connect_err] = client_socket->connect(*addr);
-    EXPECT_TRUE(connect_err.empty()) << "connect() error: " << connect_err;
+    auto [address, address_error] = InetAddress::create("127.0.0.1", listen_port);
+    ASSERT_NE(address, nullptr) << address_error;
+    auto [connected, connect_error] = client_socket->connect(*address);
+    EXPECT_TRUE(connect_error.empty()) << "connect() error: " << connect_error;
 
     sockaddr_in peer{};
     socklen_t len = sizeof(peer);
     const int accepted_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &len);
     ASSERT_NE(accepted_fd, -1);
 
-    auto [ok, err] = client_socket->shutdown(SHUT_RDWR);
-    EXPECT_TRUE(ok) << "shutdown(SHUT_RDWR) failed: " << err;
+    auto [ok, error] = client_socket->shutdown(SHUT_RDWR);
+    EXPECT_TRUE(ok) << "shutdown(SHUT_RDWR) failed: " << error;
 
     ::close(accepted_fd);
     ::close(listen_fd);
@@ -295,88 +295,88 @@ TEST_F(TcpSocketTest, ShutdownBothDirections) {
 
 // Test: shutdown() on a closed socket returns false with error
 TEST_F(TcpSocketTest, ShutdownOnClosedSocket) {
-    auto [socket, err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(socket, nullptr) << err;
+    auto [socket, error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(socket, nullptr) << error;
     socket->close();
 
-    auto [ok, shutdown_err] = socket->shutdown(SHUT_RDWR);
+    auto [ok, shutdown_error] = socket->shutdown(SHUT_RDWR);
     EXPECT_FALSE(ok);
-    EXPECT_FALSE(shutdown_err.empty());
+    EXPECT_FALSE(shutdown_error.empty());
 }
 
 // Test: send() on a closed socket returns error
 TEST_F(TcpSocketTest, SendOnClosedSocket) {
-    auto [socket, err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(socket, nullptr) << err;
+    auto [socket, error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(socket, nullptr) << error;
     socket->close();
 
     const uint8_t data[] = {1, 2, 3};
-    auto [bytes_sent, send_err] = socket->send(SimpleSpan<const uint8_t>{data});
+    auto [bytes_sent, send_error] = socket->send(SimpleSpan<const uint8_t>{data});
     EXPECT_LT(bytes_sent, 0);
-    EXPECT_FALSE(send_err.empty());
+    EXPECT_FALSE(send_error.empty());
 }
 
 // Test: send() with empty span returns 0 immediately
 TEST_F(TcpSocketTest, SendEmptyData) {
-    auto [socket, err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(socket, nullptr) << err;
+    auto [socket, error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(socket, nullptr) << error;
 
     SimpleSpan<const uint8_t> empty_span{};
-    auto [bytes_sent, send_err] = socket->send(empty_span);
+    auto [bytes_sent, send_error] = socket->send(empty_span);
     EXPECT_EQ(bytes_sent, 0);
-    EXPECT_TRUE(send_err.empty());
+    EXPECT_TRUE(send_error.empty());
 }
 
 // Test: receive() on a closed socket returns error
 TEST_F(TcpSocketTest, ReceiveOnClosedSocket) {
-    auto [socket, err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(socket, nullptr) << err;
+    auto [socket, error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(socket, nullptr) << error;
     socket->close();
 
     uint8_t buf[64];
-    auto [bytes_recv, recv_err] = socket->receive(SimpleSpan<uint8_t>{buf});
+    auto [bytes_recv, recv_error] = socket->receive(SimpleSpan<uint8_t>{buf});
     EXPECT_LT(bytes_recv, 0);
-    EXPECT_FALSE(recv_err.empty());
+    EXPECT_FALSE(recv_error.empty());
 }
 
 // Test: receive() with empty buffer returns 0 immediately
 TEST_F(TcpSocketTest, ReceiveEmptyBuffer) {
-    auto [socket, err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(socket, nullptr) << err;
+    auto [socket, error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(socket, nullptr) << error;
 
     SimpleSpan<uint8_t> empty_span{};
-    auto [bytes_recv, recv_err] = socket->receive(empty_span);
+    auto [bytes_recv, recv_error] = socket->receive(empty_span);
     EXPECT_EQ(bytes_recv, 0);
-    EXPECT_TRUE(recv_err.empty());
+    EXPECT_TRUE(recv_error.empty());
 }
 
 // Test: adopt(-1) returns nullptr with error
 TEST_F(TcpSocketTest, AdoptInvalidFd) {
-    auto [socket, err] = TcpSocket::adopt(-1);
+    auto [socket, error] = TcpSocket::adopt(-1);
     EXPECT_EQ(socket, nullptr);
-    EXPECT_FALSE(err.empty());
+    EXPECT_FALSE(error.empty());
 }
 
 // Test: get_peer_address() on a closed socket returns nullptr
 TEST_F(TcpSocketTest, GetPeerAddressOnClosedSocket) {
-    auto [socket, err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(socket, nullptr) << err;
+    auto [socket, error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(socket, nullptr) << error;
     socket->close();
 
-    auto [peer_addr, peer_err] = socket->get_peer_address();
-    EXPECT_EQ(peer_addr, nullptr);
-    EXPECT_FALSE(peer_err.empty());
+    auto [peer_address, peer_error] = socket->get_peer_address();
+    EXPECT_EQ(peer_address, nullptr);
+    EXPECT_FALSE(peer_error.empty());
 }
 
 // Test: get_local_address() on a closed socket returns nullptr
 TEST_F(TcpSocketTest, GetLocalAddressOnClosedSocket) {
-    auto [socket, err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(socket, nullptr) << err;
+    auto [socket, error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(socket, nullptr) << error;
     socket->close();
 
-    auto [local_addr, local_err] = socket->get_local_address();
-    EXPECT_EQ(local_addr, nullptr);
-    EXPECT_FALSE(local_err.empty());
+    auto [local_address, local_error] = socket->get_local_address();
+    EXPECT_EQ(local_address, nullptr);
+    EXPECT_FALSE(local_error.empty());
 }
 
 // Test: connect to a listening loopback socket completes
@@ -385,20 +385,20 @@ TEST_F(TcpSocketTest, ConnectImmediateLoopback) {
     auto [listen_fd, listen_port] = make_ipv4_listener();
     ASSERT_NE(listen_fd, -1);
 
-    auto [client_socket, create_err] = TcpSocket::create(AF_INET);
-    ASSERT_NE(client_socket, nullptr) << create_err;
+    auto [client_socket, create_error] = TcpSocket::create(AF_INET);
+    ASSERT_NE(client_socket, nullptr) << create_error;
 
-    auto [addr, addr_err] = InetAddress::create("127.0.0.1", listen_port);
-    ASSERT_NE(addr, nullptr) << addr_err;
+    auto [address, address_error] = InetAddress::create("127.0.0.1", listen_port);
+    ASSERT_NE(address, nullptr) << address_error;
 
     // On Linux loopback, connect() may return EINPROGRESS or succeed immediately.
     // Either way is a valid result -- we just verify it does not crash or throw.
-    auto [connected, connect_err] = client_socket->connect(*addr);
+    auto [connected, connect_error] = client_socket->connect(*address);
     // connected may be true (immediate) or false (EINPROGRESS) -- both are valid.
     // If it failed with an error message, that is a test environment issue.
     if (!connected) {
         // EINPROGRESS is expected -- not an error
-        EXPECT_TRUE(connect_err.empty()) << "connect() failed unexpectedly: " << connect_err;
+        EXPECT_TRUE(connect_error.empty()) << "connect() failed unexpectedly: " << connect_error;
     }
 
     sockaddr_in peer{};

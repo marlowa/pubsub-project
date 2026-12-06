@@ -121,18 +121,18 @@ class PduParserTestThread : public ApplicationThread {
 
   private:
     static QueueConfiguration make_queue_config() {
-        QueueConfiguration cfg{};
-        cfg.low_watermark = 1;
-        cfg.high_watermark = 64;
-        return cfg;
+        QueueConfiguration configuration{};
+        configuration.low_watermark = 1;
+        configuration.high_watermark = 64;
+        return configuration;
     }
 
     static AllocatorConfiguration make_allocator_config() {
-        AllocatorConfiguration cfg{};
-        cfg.pool_name = "PduParserTestPool";
-        cfg.objects_per_pool = 64;
-        cfg.initial_pools = 1;
-        return cfg;
+        AllocatorConfiguration configuration{};
+        configuration.pool_name = "PduParserTestPool";
+        configuration.objects_per_pool = 64;
+        configuration.initial_pools = 1;
+        return configuration;
     }
 };
 
@@ -216,9 +216,9 @@ TEST_F(PduParserErrorTest, EagainDuringPayloadResumesOnNextCall) {
     // First call: header present, no payload yet -> EAGAIN during payload read -> {true, ""}
     stream_.feed_header_only(10, 1, sizeof(payload));
 
-    auto [ok1, err1] = parser.receive();
+    auto [ok1, error1] = parser.receive();
     EXPECT_TRUE(ok1);
-    EXPECT_TRUE(err1.empty());
+    EXPECT_TRUE(error1.empty());
     EXPECT_TRUE(thread_->get_queue().empty());
 
     // Second call: payload arrives -> complete frame dispatched -> {true, ""}
@@ -226,9 +226,9 @@ TEST_F(PduParserErrorTest, EagainDuringPayloadResumesOnNextCall) {
         stream_.receive_bytes.push_back(b);
     }
 
-    auto [ok2, err2] = parser.receive();
+    auto [ok2, error2] = parser.receive();
     EXPECT_TRUE(ok2);
-    EXPECT_TRUE(err2.empty());
+    EXPECT_TRUE(error2.empty());
 
     auto message = thread_->get_queue().dequeue();
     ASSERT_TRUE(message.has_value());
@@ -272,14 +272,14 @@ TEST_F(PduParserErrorTest, OneCallDispatchesNoMoreThanTheBoundAndLeavesTheRestTo
         return taken;
     };
 
-    auto [ok1, err1] = parser.receive();
-    EXPECT_TRUE(ok1) << err1;
+    auto [ok1, error1] = parser.receive();
+    EXPECT_TRUE(ok1) << error1;
     EXPECT_EQ(drain(), PduParser::messages_per_receive);
     EXPECT_EQ(stream_.receive_bytes.size(), static_cast<size_t>(fed - PduParser::messages_per_receive) * one_message)
         << "the messages after the bound were read from the stream";
 
-    auto [ok2, err2] = parser.receive();
-    EXPECT_TRUE(ok2) << err2;
+    auto [ok2, error2] = parser.receive();
+    EXPECT_TRUE(ok2) << error2;
     EXPECT_EQ(drain(), fed - PduParser::messages_per_receive);
     EXPECT_TRUE(stream_.receive_bytes.empty());
 }

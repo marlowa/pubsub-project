@@ -403,11 +403,11 @@ TlsClientConnection connect_tls(uint16_t port, const std::string& ca_path, const
     timeval timeout{5, 0};
     ::setsockopt(conn.fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1");
-    if (::connect(conn.fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = inet_addr("127.0.0.1");
+    if (::connect(conn.fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
         return conn;
     }
 
@@ -470,12 +470,12 @@ std::string tls_recv_framed(SSL* ssl) {
 // Reactor configuration helpers
 
 ReactorConfiguration make_tls_reactor_config() {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
-    return cfg;
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
+    return configuration;
 }
 
 } // un-named namespace
@@ -930,11 +930,11 @@ TEST_F(TlsProtocolHandlerIntegrationTest, HandshakeFailure) {
         timeval timeout{5, 0};
         ::setsockopt(sock_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_port = htons(listen_port);
-        addr.sin_addr.s_addr = inet_addr("127.0.0.1");
-        if (::connect(sock_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_port = htons(listen_port);
+        address.sin_addr.s_addr = inet_addr("127.0.0.1");
+        if (::connect(sock_fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
             SSL* ssl = SSL_new(ctx);
             if (ssl) {
                 SSL_set_fd(ssl, sock_fd);

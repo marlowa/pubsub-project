@@ -117,8 +117,8 @@ initial_slabs    = 1
 
 sequencer::SequencerConfiguration load_with_gateways(const std::string& gateway_tables) {
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(std::string(required_sections) + gateway_tables);
-    EXPECT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(std::string(required_sections) + gateway_tables);
+    EXPECT_TRUE(ok) << error;
     return sequencer::SequencerConfigurationLoader::load(toml);
 }
 
@@ -370,8 +370,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsAnOpenOrderCapacityNotBelowTheDail
     const std::string capacity = "open_orders_capacity = 50";
     sections.replace(sections.find(capacity), capacity.size(), "open_orders_capacity = 1000");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -380,8 +380,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsADefaultShareOfNone) {
     const std::string share = "default_firm_new_orders_in_a_day = 100";
     sections.replace(sections.find(share), share.size(), "default_firm_new_orders_in_a_day = 0");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -402,8 +402,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsHoldingOrdersForLessThanOneSecond)
     const std::string limit = "orders_held_at_most_seconds = 4";
     sections.replace(sections.find(limit), limit.size(), "orders_held_at_most_seconds = 0");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -412,8 +412,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsARecoveryLimitBelowOneSecond) {
     const std::string limit = "automatic_recovery_limit_seconds = 12";
     sections.replace(sections.find(limit), limit.size(), "automatic_recovery_limit_seconds = 0");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -427,8 +427,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsAStallLimitShorterThanTwoQueries) 
     const std::string limit = "engine_stall_limit_seconds = 3";
     sections.replace(sections.find(limit), limit.size(), "engine_stall_limit_seconds = 1");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -437,8 +437,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsAStallLimitThatWithItsQueryOutlast
     const std::string limit = "engine_stall_limit_seconds = 3";
     sections.replace(sections.find(limit), limit.size(), "engine_stall_limit_seconds = 4");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -454,8 +454,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsAnEndOfDayWaitBelowOneSecond) {
     const std::string limit = "longest_wait_for_copies_seconds = 45";
     sections.replace(sections.find(limit), limit.size(), "longest_wait_for_copies_seconds = 0");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -464,8 +464,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsANegativeNumberOfPublishers) {
     const std::string publishers = "publishers = 2";
     sections.replace(sections.find(publishers), publishers.size(), "publishers = -1");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -484,8 +484,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsAListenerForOperatorsWithNoCertifi
     const std::string authority = "tls_ca_path          = \"operator_ca.crt\"";
     sections.replace(sections.find(authority), authority.size(), "tls_ca_path          = \"\"");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -500,8 +500,8 @@ TEST(SequencerConfigurationLoaderTest, AcceptsKeepingNoRecordsForThePublishers) 
     const std::string kept = "records_kept_for_publishers = 100";
     sections.replace(sections.find(kept), kept.size(), "records_kept_for_publishers = 0");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_EQ(sequencer::SequencerConfigurationLoader::load(toml).records_kept_for_publishers, 0U);
 }
 
@@ -510,8 +510,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsKeepingANegativeNumberOfBytesForTh
     const std::string kept = "bytes_kept_for_publishers   = 40000";
     sections.replace(sections.find(kept), kept.size(), "bytes_kept_for_publishers   = -1");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -520,8 +520,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsHoldingNoOrders) {
     const std::string held = "orders_held_at_most = 64";
     sections.replace(sections.find(held), held.size(), "orders_held_at_most = 0");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -530,8 +530,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsADailyCapacityOfNoNewOrders) {
     const std::string reserved = "most_new_orders_in_a_day = 1000";
     sections.replace(sections.find(reserved), reserved.size(), "most_new_orders_in_a_day = 0");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
@@ -544,8 +544,8 @@ TEST(SequencerConfigurationLoaderTest, ReadsTheRoleWithHighAvailabilityOff) {
     const std::string role = "role                        = \"primary\"";
     sections.replace(sections.find(role), role.size(), "role                        = \"secondary\"");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     const auto config = sequencer::SequencerConfigurationLoader::load(toml);
     EXPECT_FALSE(config.ha_enabled);
     EXPECT_EQ(config.ha_role, "secondary");
@@ -557,8 +557,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsAMissingOrUnknownRole) {
         const std::string role = "role                        = \"primary\"";
         sections.replace(sections.find(role), role.size(), replacement);
         pubsub_itc_fw::TomlConfiguration toml;
-        const auto [ok, err] = toml.load_string(sections + one_gateway);
-        ASSERT_TRUE(ok) << err;
+        const auto [ok, error] = toml.load_string(sections + one_gateway);
+        ASSERT_TRUE(ok) << error;
         EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException) << "with '" << replacement << "'";
     }
 }
@@ -570,8 +570,8 @@ TEST(SequencerConfigurationLoaderTest, ReadsHowManyCommandIdentifiersToReserveWi
     const std::string enabled = "ha_enabled                  = true";
     sections.replace(sections.find(enabled), enabled.size(), "ha_enabled                  = false");
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(sections + one_gateway);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
     const auto config = sequencer::SequencerConfigurationLoader::load(toml);
     EXPECT_FALSE(config.ha_enabled);
     EXPECT_EQ(config.most_new_orders_in_a_day, 1000);

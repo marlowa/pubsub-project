@@ -208,11 +208,11 @@ int connect_raw_socket(uint16_t port) {
     if (fd == -1) {
         return -1;
     }
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1");
-    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = inet_addr("127.0.0.1");
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
         ::close(fd);
         return -1;
     }
@@ -268,19 +268,19 @@ int decode_all_framed(const uint8_t* data, int available, std::vector<std::strin
 // Application thread helpers
 
 ReactorConfiguration make_reactor_config() {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
-    return cfg;
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
+    return configuration;
 }
 
 ReactorConfiguration make_short_idle_reactor_config() {
-    ReactorConfiguration cfg = make_reactor_config();
-    cfg.socket_maximum_inactivity_interval_ = std::chrono::milliseconds(300);
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(50);
-    return cfg;
+    ReactorConfiguration configuration = make_reactor_config();
+    configuration.socket_maximum_inactivity_interval_ = std::chrono::milliseconds(300);
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(50);
+    return configuration;
 }
 
 } // un-named namespace
@@ -843,9 +843,9 @@ class LargeReplyListenerThread : public ApplicationThread {
 
   private:
     static ApplicationThreadConfiguration make_thread_config() {
-        ApplicationThreadConfiguration cfg{};
-        cfg.outbound_slab_size = 2 * 1024 * 1024;
-        return cfg;
+        ApplicationThreadConfiguration configuration{};
+        configuration.outbound_slab_size = 2 * 1024 * 1024;
+        return configuration;
     }
 
   public:
@@ -894,10 +894,10 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, LargeReplyContinueSend) {
 
     // Small send buffer on the listener's accepted socket forces the 512 KB
     // reply to block, guaranteeing continue_send() is called on EPOLLOUT.
-    ReactorConfiguration listener_cfg = make_reactor_config();
-    listener_cfg.socket_send_buffer_size = tiny_rcvbuf_size;
+    ReactorConfiguration listener_configuration = make_reactor_config();
+    listener_configuration.socket_send_buffer_size = tiny_rcvbuf_size;
 
-    auto listener_reactor = std::make_unique<Reactor>(listener_cfg, listener_registry, logger_->logger);
+    auto listener_reactor = std::make_unique<Reactor>(listener_configuration, listener_registry, logger_->logger);
     set_current_reactor(*listener_reactor);
 
     listener_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2}, ProtocolType{ProtocolType::RawBytes},
@@ -947,10 +947,10 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, LargeReplyContinueSend) {
 TEST_F(RawBytesProtocolHandlerIntegrationTest, TeardownWhilePendingSendFreesChunk) {
     const ServiceRegistry listener_registry;
 
-    ReactorConfiguration listener_cfg = make_reactor_config();
-    listener_cfg.socket_send_buffer_size = tiny_rcvbuf_size;
+    ReactorConfiguration listener_configuration = make_reactor_config();
+    listener_configuration.socket_send_buffer_size = tiny_rcvbuf_size;
 
-    auto listener_reactor = std::make_unique<Reactor>(listener_cfg, listener_registry, logger_->logger);
+    auto listener_reactor = std::make_unique<Reactor>(listener_configuration, listener_registry, logger_->logger);
     set_current_reactor(*listener_reactor);
 
     listener_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2}, ProtocolType{ProtocolType::RawBytes},
@@ -1007,9 +1007,9 @@ class NumberedBurstListenerThread : public ApplicationThread {
 
   private:
     static ApplicationThreadConfiguration make_thread_config() {
-        ApplicationThreadConfiguration cfg{};
-        cfg.outbound_slab_size = 2 * 1024 * 1024;
-        return cfg;
+        ApplicationThreadConfiguration configuration{};
+        configuration.outbound_slab_size = 2 * 1024 * 1024;
+        return configuration;
     }
 
   protected:
@@ -1043,9 +1043,9 @@ class NumberedBurstListenerThread : public ApplicationThread {
 TEST_F(RawBytesProtocolHandlerIntegrationTest, EverySendOfABurstToAFullSocketIsDeliveredInOrder) {
     const ServiceRegistry listener_registry;
     // A small send buffer on the accepted socket, so the burst fills it almost at once.
-    ReactorConfiguration listener_cfg = make_reactor_config();
-    listener_cfg.socket_send_buffer_size = tiny_rcvbuf_size;
-    auto listener_reactor = std::make_unique<Reactor>(listener_cfg, listener_registry, logger_->logger);
+    ReactorConfiguration listener_configuration = make_reactor_config();
+    listener_configuration.socket_send_buffer_size = tiny_rcvbuf_size;
+    auto listener_reactor = std::make_unique<Reactor>(listener_configuration, listener_registry, logger_->logger);
     set_current_reactor(*listener_reactor);
     listener_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2}, ProtocolType{ProtocolType::RawBytes},
                                                 raw_buffer_capacity);

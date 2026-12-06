@@ -46,14 +46,14 @@ void OutboundConnectionManager::process_connect_command(const ReactorControlComm
 
     const NetworkEndpointConfiguration& primary = endpoints.primary;
 
-    auto [addr, addr_error] = InetAddress::create(primary.host, primary.port);
-    if (!addr) {
+    auto [address, address_error] = InetAddress::create(primary.host, primary.port);
+    if (!address) {
         schedule_retry(service_name, command.requesting_thread_id_);
         return;
     }
 
     auto connector = std::make_unique<TcpConnector>();
-    auto [connected_immediately, connect_error] = connector->connect(*addr);
+    auto [connected_immediately, connect_error] = connector->connect(*address);
 
     if (!connect_error.empty()) {
         schedule_retry(service_name, command.requesting_thread_id_);
@@ -112,16 +112,16 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
                            "secondary {}:{}",
                            conn.service_name(), secondary.host, secondary.port);
 
-                auto [addr, addr_error] = InetAddress::create(secondary.host, secondary.port);
-                if (!addr) {
+                auto [address, address_error] = InetAddress::create(secondary.host, secondary.port);
+                if (!address) {
                     PUBSUB_LOG(logger_, FwLogLevel::Error,
                                "OutboundConnectionManager::on_connect_ready: failed to resolve "
                                "secondary {}:{} -- {}",
-                               secondary.host, secondary.port, addr_error);
-                    teardown_connection(conn.id(), addr_error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+                               secondary.host, secondary.port, address_error);
+                    teardown_connection(conn.id(), address_error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
                     auto* thread = thread_lookup_.get_fast_path_thread(conn.requesting_thread_id());
                     if (thread != nullptr) {
-                        thread->enqueue(EventMessage::create_connection_failed_event(addr_error));
+                        thread->enqueue(EventMessage::create_connection_failed_event(address_error));
                     }
                     return;
                 }
@@ -131,7 +131,7 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
                 connections_by_fd_.erase(old_fd);
 
                 auto new_connector = std::make_unique<TcpConnector>();
-                auto [connected_immediately, connect_error] = new_connector->connect(*addr);
+                auto [connected_immediately, connect_error] = new_connector->connect(*address);
 
                 if (!connect_error.empty()) {
                     PUBSUB_LOG(logger_, FwLogLevel::Error,

@@ -123,32 +123,32 @@ namespace {
 
 ReactorConfiguration make_reactor_config(std::chrono::microseconds spin_before_block = std::chrono::microseconds{0},
                                          std::chrono::milliseconds inactivity_check_interval = std::chrono::milliseconds{100}, bool with_metrics = false) {
-    ReactorConfiguration cfg{};
+    ReactorConfiguration configuration{};
 
     // The reactor's own housekeeping timer is an epoll event, and any epoll event takes a
     // polling reactor out of its loop, which empties the command queue on the way past. Left at
     // a tenth of a second it carries sends through by itself, and a test meant to show that the
     // polling loop finds them would pass with that loop removed. The polling tests below push it
     // beyond the length of the test so that the polling loop is the only way a send gets out.
-    cfg.inactivity_check_interval_ = inactivity_check_interval;
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
+    configuration.inactivity_check_interval_ = inactivity_check_interval;
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
 
     // Zero, the default, means the reactor sleeps in epoll_wait whenever it has nothing to do,
     // and an application thread wanting something sent has to wake it. Anything above zero puts
     // the reactor in its polling loop instead, where it finds the request itself and the sending
     // thread writes no wakeup at all. The two are different code paths through every send in this
     // file, so the tests below run the same burst down each of them.
-    cfg.spin_before_block = spin_before_block;
+    configuration.spin_before_block = spin_before_block;
 
     // Off unless a test asks, because it starts a listener per reactor. Port 0 lets the
     // operating system choose one, so parallel test binaries do not collide; the host has to be
     // given as well, since the default is empty and a metrics listener that cannot bind stops
     // the reactor.
-    cfg.metrics_configuration.enabled = with_metrics;
-    cfg.metrics_configuration.listen_endpoint = NetworkEndpointConfiguration{"127.0.0.1", 0};
-    return cfg;
+    configuration.metrics_configuration.enabled = with_metrics;
+    configuration.metrics_configuration.listen_endpoint = NetworkEndpointConfiguration{"127.0.0.1", 0};
+    return configuration;
 }
 
 /** @brief How many observations a histogram family holds, read from a real scrape. */
@@ -574,11 +574,11 @@ int connect_raw_socket(uint16_t port) {
     if (fd == -1) {
         return -1;
     }
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1");
-    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = inet_addr("127.0.0.1");
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
         ::close(fd);
         return -1;
     }

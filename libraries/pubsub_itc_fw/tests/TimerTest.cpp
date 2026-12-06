@@ -86,11 +86,11 @@ class TimerTest : public ::testing::Test {
     // Replaces the reactor with one that allows each thread the given time to report itself ready. A test whose
     // thread does a lot of work before it reports itself ready calls this before creating that thread.
     void make_reactor(std::chrono::milliseconds init_phase_timeout) {
-        ReactorConfiguration cfg;
-        cfg.inactivity_check_interval_ = std::chrono::milliseconds(50);
-        cfg.init_phase_timeout_ = init_phase_timeout;
-        cfg.shutdown_timeout_ = std::chrono::milliseconds(200);
-        reactor_ = std::make_unique<Reactor>(cfg, registry_, logger_->logger);
+        ReactorConfiguration configuration;
+        configuration.inactivity_check_interval_ = std::chrono::milliseconds(50);
+        configuration.init_phase_timeout_ = init_phase_timeout;
+        configuration.shutdown_timeout_ = std::chrono::milliseconds(200);
+        reactor_ = std::make_unique<Reactor>(configuration, registry_, logger_->logger);
     }
 
     void TearDown() override {

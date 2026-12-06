@@ -15,8 +15,8 @@ using namespace pubsub_itc_fw;
 namespace {
 
 void load_toml(TomlConfiguration& config, const char* content) {
-    const auto [ok, err] = config.load_string(content);
-    ASSERT_TRUE(ok) << err;
+    const auto [ok, error] = config.load_string(content);
+    ASSERT_TRUE(ok) << error;
 }
 
 } // namespaces

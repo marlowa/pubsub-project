@@ -164,20 +164,20 @@ class StubApplicationThread : public ApplicationThread {
     void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
     static QueueConfiguration make_queue_config() {
-        QueueConfiguration cfg{};
-        cfg.low_watermark = 1;
-        cfg.high_watermark = 64;
-        return cfg;
+        QueueConfiguration configuration{};
+        configuration.low_watermark = 1;
+        configuration.high_watermark = 64;
+        return configuration;
     }
 
     static AllocatorConfiguration make_allocator_config() {
-        AllocatorConfiguration cfg{};
-        cfg.pool_name = "StubPool";
-        cfg.objects_per_pool = 64;
-        cfg.initial_pools = 1;
-        cfg.expansion_threshold_hint = 0;
-        cfg.use_huge_pages_flag = UseHugePagesFlag(UseHugePagesFlag::DoNotUseHugePages);
-        return cfg;
+        AllocatorConfiguration configuration{};
+        configuration.pool_name = "StubPool";
+        configuration.objects_per_pool = 64;
+        configuration.initial_pools = 1;
+        configuration.expansion_threshold_hint = 0;
+        configuration.use_huge_pages_flag = UseHugePagesFlag(UseHugePagesFlag::DoNotUseHugePages);
+        return configuration;
     }
 };
 

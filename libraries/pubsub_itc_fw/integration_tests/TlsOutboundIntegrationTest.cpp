@@ -396,11 +396,11 @@ class BlockingTlsServer {
         const int reuse = 1;
         ::setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
 
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_port = 0;
-        addr.sin_addr.s_addr = inet_addr("127.0.0.1");
-        if (::bind(listen_fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_port = 0;
+        address.sin_addr.s_addr = inet_addr("127.0.0.1");
+        if (::bind(listen_fd_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
             return;
         }
         if (::listen(listen_fd_, 1) != 0) {
@@ -578,24 +578,24 @@ class BlockingTlsServer {
 namespace {
 
 ReactorConfiguration make_outbound_reactor_config() {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
-    return cfg;
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
+    return configuration;
 }
 
 ReactorConfiguration make_outbound_partial_send_reactor_config() {
-    ReactorConfiguration cfg = make_outbound_reactor_config();
-    cfg.socket_send_buffer_size = outbound_small_send_buffer_bytes;
-    return cfg;
+    ReactorConfiguration configuration = make_outbound_reactor_config();
+    configuration.socket_send_buffer_size = outbound_small_send_buffer_bytes;
+    return configuration;
 }
 
 ApplicationThreadConfiguration make_large_send_thread_config() {
-    ApplicationThreadConfiguration cfg{};
-    cfg.outbound_slab_size = outbound_large_slab_bytes;
-    return cfg;
+    ApplicationThreadConfiguration configuration{};
+    configuration.outbound_slab_size = outbound_large_slab_bytes;
+    return configuration;
 }
 
 // A payload with position-dependent content, so a resumed send that duplicates or

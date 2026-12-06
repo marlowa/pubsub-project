@@ -26,9 +26,9 @@ std::tuple<FixOrderGatewayConfiguration, std::unique_ptr<pubsub_itc_fw::QuillLog
 FixOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& file_path, const std::string& log_file_path) {
     pubsub_itc_fw::TomlConfiguration toml;
 
-    auto [ok, err] = toml.load_file(file_path);
+    auto [ok, error] = toml.load_file(file_path);
     if (!ok) {
-        throw pubsub_itc_fw::ConfigurationException("FixOrderGatewayConfigurationLoader: failed to load '" + file_path + "': " + err);
+        throw pubsub_itc_fw::ConfigurationException("FixOrderGatewayConfigurationLoader: failed to load '" + file_path + "': " + error);
     }
 
     FixOrderGatewayConfiguration config;

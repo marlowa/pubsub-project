@@ -91,18 +91,18 @@ class StubApplicationThread : public ApplicationThread {
 
   private:
     static QueueConfiguration make_queue_config() {
-        QueueConfiguration cfg{};
-        cfg.low_watermark = 1;
-        cfg.high_watermark = 64;
-        return cfg;
+        QueueConfiguration configuration{};
+        configuration.low_watermark = 1;
+        configuration.high_watermark = 64;
+        return configuration;
     }
 
     static AllocatorConfiguration make_allocator_config() {
-        AllocatorConfiguration cfg{};
-        cfg.pool_name = "StubPool";
-        cfg.objects_per_pool = 16;
-        cfg.initial_pools = 1;
-        return cfg;
+        AllocatorConfiguration configuration{};
+        configuration.pool_name = "StubPool";
+        configuration.objects_per_pool = 16;
+        configuration.initial_pools = 1;
+        return configuration;
     }
 };
 

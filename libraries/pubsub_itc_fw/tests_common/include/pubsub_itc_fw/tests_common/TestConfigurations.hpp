@@ -17,10 +17,10 @@ namespace pubsub_itc_fw::tests_common {
  * requirements should construct their own QueueConfiguration directly.
  */
 inline QueueConfiguration make_queue_config() {
-    QueueConfiguration cfg{};
-    cfg.low_watermark = 1;
-    cfg.high_watermark = 64;
-    return cfg;
+    QueueConfiguration configuration{};
+    configuration.low_watermark = 1;
+    configuration.high_watermark = 64;
+    return configuration;
 }
 
 /**
@@ -29,11 +29,11 @@ inline QueueConfiguration make_queue_config() {
  * @param[in] name The pool name, used to distinguish allocators in log output.
  */
 inline AllocatorConfiguration make_allocator_config(const std::string& name) {
-    AllocatorConfiguration cfg{};
-    cfg.pool_name = name;
-    cfg.objects_per_pool = 64;
-    cfg.initial_pools = 1;
-    return cfg;
+    AllocatorConfiguration configuration{};
+    configuration.pool_name = name;
+    configuration.objects_per_pool = 64;
+    configuration.initial_pools = 1;
+    return configuration;
 }
 
 } // namespaces

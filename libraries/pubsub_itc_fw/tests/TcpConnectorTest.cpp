@@ -41,12 +41,12 @@ static std::pair<int, uint16_t> make_listener() {
     const int one = 1;
     ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
 
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = 0;
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = 0;
+    address.sin_addr.s_addr = inet_addr("127.0.0.1");
 
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
         ::close(fd);
         return {-1, 0};
     }
@@ -94,11 +94,11 @@ TEST_F(TcpConnectorTest, CancelOnIdleConnectorIsNoop) {
 
 TEST_F(TcpConnectorTest, ConnectToRefusedPortReturnsError) {
     // Port 1 is privileged and almost certainly not listening.
-    auto [addr, addr_error] = InetAddress::create("127.0.0.1", 1);
-    ASSERT_NE(addr, nullptr) << addr_error;
+    auto [address, address_error] = InetAddress::create("127.0.0.1", 1);
+    ASSERT_NE(address, nullptr) << address_error;
 
     TcpConnector connector;
-    auto [connected, error] = connector.connect(*addr);
+    auto [connected, error] = connector.connect(*address);
 
     // connect() either fails immediately with an error string, or returns
     // false and begins an async attempt. In either case we do not expect
@@ -116,11 +116,11 @@ TEST_F(TcpConnectorTest, ConnectToListeningSocketSucceeds) {
     auto [listen_fd, listen_port] = make_listener();
     ASSERT_NE(listen_fd, -1) << "Failed to create listening socket";
 
-    auto [addr, addr_error] = InetAddress::create("127.0.0.1", listen_port);
-    ASSERT_NE(addr, nullptr) << addr_error;
+    auto [address, address_error] = InetAddress::create("127.0.0.1", listen_port);
+    ASSERT_NE(address, nullptr) << address_error;
 
     TcpConnector connector;
-    auto [connected_immediately, connect_error] = connector.connect(*addr);
+    auto [connected_immediately, connect_error] = connector.connect(*address);
     EXPECT_TRUE(connect_error.empty()) << connect_error;
 
     // The connect may complete immediately or require finish_connect().
@@ -174,11 +174,11 @@ TEST_F(TcpConnectorTest, GetConnectedSocketReturnsNullWhileStillConnecting) {
     auto [listen_fd, listen_port] = make_listener();
     ASSERT_NE(listen_fd, -1);
 
-    auto [addr, addr_error] = InetAddress::create("127.0.0.1", listen_port);
-    ASSERT_NE(addr, nullptr);
+    auto [address, address_error] = InetAddress::create("127.0.0.1", listen_port);
+    ASSERT_NE(address, nullptr);
 
     TcpConnector connector;
-    auto [connected_immediately, connect_error] = connector.connect(*addr);
+    auto [connected_immediately, connect_error] = connector.connect(*address);
     EXPECT_TRUE(connect_error.empty());
 
     if (!connected_immediately) {
@@ -197,11 +197,11 @@ TEST_F(TcpConnectorTest, CancelDuringConnectResetsState) {
     auto [listen_fd, listen_port] = make_listener();
     ASSERT_NE(listen_fd, -1);
 
-    auto [addr, addr_error] = InetAddress::create("127.0.0.1", listen_port);
-    ASSERT_NE(addr, nullptr);
+    auto [address, address_error] = InetAddress::create("127.0.0.1", listen_port);
+    ASSERT_NE(address, nullptr);
 
     TcpConnector connector;
-    auto [connected_immediately, connect_error] = connector.connect(*addr);
+    auto [connected_immediately, connect_error] = connector.connect(*address);
     EXPECT_TRUE(connect_error.empty());
 
     connector.cancel();
@@ -238,17 +238,17 @@ TEST_F(TcpConnectorTest, SecondConnectCallCancelsFirstAndRetries) {
     auto [listen_fd, listen_port] = make_listener();
     ASSERT_NE(listen_fd, -1);
 
-    auto [addr, addr_error] = InetAddress::create("127.0.0.1", listen_port);
-    ASSERT_NE(addr, nullptr);
+    auto [address, address_error] = InetAddress::create("127.0.0.1", listen_port);
+    ASSERT_NE(address, nullptr);
 
     TcpConnector connector;
 
     // First connect.
-    auto [c1, e1] = connector.connect(*addr);
+    auto [c1, e1] = connector.connect(*address);
     EXPECT_TRUE(e1.empty());
 
     // Second connect to the same address -- should cancel first and restart.
-    auto [c2, e2] = connector.connect(*addr);
+    auto [c2, e2] = connector.connect(*address);
     EXPECT_TRUE(e2.empty());
 
     connector.cancel();

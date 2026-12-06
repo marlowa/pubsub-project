@@ -375,9 +375,9 @@ void Reactor::wake_reactor_thread(const char* why) {
     uint64_t one = 1;
     const ssize_t n = write(wake_fd_, &one, sizeof(one));
     if (n != sizeof(one)) {
-        [[maybe_unused]] auto err = errno;
-        PUBSUB_LOG(logger_, FwLogLevel::Error, "Reactor: failed to wake the reactor's thread for {}, errno {} [{}]", why, err,
-                   StringUtils::get_error_string(err));
+        [[maybe_unused]] auto error = errno;
+        PUBSUB_LOG(logger_, FwLogLevel::Error, "Reactor: failed to wake the reactor's thread for {}, errno {} [{}]", why, error,
+                   StringUtils::get_error_string(error));
     }
 }
 
@@ -1690,11 +1690,11 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
                 const uint32_t ev = events[i].events;
 
                 if (ev & EPOLLERR) {
-                    int err = 0;
-                    socklen_t len = sizeof(err);
-                    ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
+                    int error = 0;
+                    socklen_t len = sizeof(error);
+                    ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len);
                     const std::string reason =
-                        fmt::format("socket error on inbound connection from '{}': {}", conn->peer_description(), StringUtils::get_error_string(err));
+                        fmt::format("socket error on inbound connection from '{}': {}", conn->peer_description(), StringUtils::get_error_string(error));
                     inbound_manager_.teardown_connection(conn->id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
                 } else {
                     if ((ev & EPOLLOUT) && conn->has_sends_to_write()) {

@@ -103,16 +103,16 @@ static constexpr size_t listener_outbound_slab_size = 4 * 1024 * 1024;
 namespace {
 
 ApplicationThreadConfiguration make_connector_thread_config() {
-    ApplicationThreadConfiguration cfg{};
-    cfg.outbound_slab_size = outbound_slab_size;
-    cfg.inbound_decode_arena_size = inbound_decode_arena_size;
-    return cfg;
+    ApplicationThreadConfiguration configuration{};
+    configuration.outbound_slab_size = outbound_slab_size;
+    configuration.inbound_decode_arena_size = inbound_decode_arena_size;
+    return configuration;
 }
 
 ApplicationThreadConfiguration make_listener_thread_config() {
-    ApplicationThreadConfiguration cfg{};
-    cfg.inbound_decode_arena_size = inbound_decode_arena_size;
-    return cfg;
+    ApplicationThreadConfiguration configuration{};
+    configuration.inbound_decode_arena_size = inbound_decode_arena_size;
+    return configuration;
 }
 
 } // un-named namespace
@@ -306,10 +306,10 @@ class LargeResponseListenerThread : public ApplicationThread {
 
   private:
     static ApplicationThreadConfiguration make_large_response_listener_thread_config() {
-        ApplicationThreadConfiguration cfg{};
-        cfg.outbound_slab_size = listener_outbound_slab_size;
-        cfg.inbound_decode_arena_size = inbound_decode_arena_size;
-        return cfg;
+        ApplicationThreadConfiguration configuration{};
+        configuration.outbound_slab_size = listener_outbound_slab_size;
+        configuration.inbound_decode_arena_size = inbound_decode_arena_size;
+        return configuration;
     }
 
     std::string large_result_;
@@ -384,9 +384,9 @@ class SmallQueryConnectorThread : public ApplicationThread {
 
   private:
     static ApplicationThreadConfiguration make_small_query_connector_thread_config() {
-        ApplicationThreadConfiguration cfg{};
-        cfg.inbound_decode_arena_size = inbound_decode_arena_size;
-        return cfg;
+        ApplicationThreadConfiguration configuration{};
+        configuration.inbound_decode_arena_size = inbound_decode_arena_size;
+        return configuration;
     }
 };
 
@@ -414,52 +414,52 @@ class PduProtocolHandlerIntegrationTest : public ::testing::Test {
 
     // Connector reactor with default OS send buffer.
     static ReactorConfiguration make_connector_reactor_config() {
-        ReactorConfiguration cfg{};
-        cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-        cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-        cfg.shutdown_timeout_ = std::chrono::milliseconds(2000);
-        cfg.connect_timeout = std::chrono::milliseconds(2000);
+        ReactorConfiguration configuration{};
+        configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+        configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+        configuration.shutdown_timeout_ = std::chrono::milliseconds(2000);
+        configuration.connect_timeout = std::chrono::milliseconds(2000);
         // Must accommodate the 2 MB DataResponse payload received in
         // LargeResponseForcesPartialSend.
-        cfg.inbound_slab_size = outbound_slab_size;
-        return cfg;
+        configuration.inbound_slab_size = outbound_slab_size;
+        return configuration;
     }
 
     // Listener reactor with a large inbound slab to accommodate the 2 MB DataQuery.
     static ReactorConfiguration make_listener_reactor_config() {
-        ReactorConfiguration cfg{};
-        cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-        cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-        cfg.shutdown_timeout_ = std::chrono::milliseconds(2000);
-        cfg.connect_timeout = std::chrono::milliseconds(2000);
-        cfg.inbound_slab_size = outbound_slab_size;
-        return cfg;
+        ReactorConfiguration configuration{};
+        configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+        configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+        configuration.shutdown_timeout_ = std::chrono::milliseconds(2000);
+        configuration.connect_timeout = std::chrono::milliseconds(2000);
+        configuration.inbound_slab_size = outbound_slab_size;
+        return configuration;
     }
 
     // Listener reactor with a small send buffer -- forces PduProtocolHandler::continue_send()
     // when the listener sends a 2 MB DataResponse.
     static ReactorConfiguration make_small_sndbuf_listener_reactor_config() {
-        ReactorConfiguration cfg{};
-        cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-        cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-        cfg.shutdown_timeout_ = std::chrono::milliseconds(2000);
-        cfg.connect_timeout = std::chrono::milliseconds(2000);
-        cfg.inbound_slab_size = outbound_slab_size;
-        cfg.socket_send_buffer_size = small_send_buffer_size;
-        return cfg;
+        ReactorConfiguration configuration{};
+        configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+        configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+        configuration.shutdown_timeout_ = std::chrono::milliseconds(2000);
+        configuration.connect_timeout = std::chrono::milliseconds(2000);
+        configuration.inbound_slab_size = outbound_slab_size;
+        configuration.socket_send_buffer_size = small_send_buffer_size;
+        return configuration;
     }
 
     // Connector reactor with a small send buffer -- forces
     // OutboundConnectionManager::on_write_ready() when the connector sends a 2 MB DataQuery.
     static ReactorConfiguration make_small_sndbuf_connector_reactor_config() {
-        ReactorConfiguration cfg{};
-        cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-        cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-        cfg.shutdown_timeout_ = std::chrono::milliseconds(2000);
-        cfg.connect_timeout = std::chrono::milliseconds(2000);
-        cfg.inbound_slab_size = outbound_slab_size;
-        cfg.socket_send_buffer_size = small_send_buffer_size;
-        return cfg;
+        ReactorConfiguration configuration{};
+        configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+        configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+        configuration.shutdown_timeout_ = std::chrono::milliseconds(2000);
+        configuration.connect_timeout = std::chrono::milliseconds(2000);
+        configuration.inbound_slab_size = outbound_slab_size;
+        configuration.socket_send_buffer_size = small_send_buffer_size;
+        return configuration;
     }
 
     std::unique_ptr<LoggerWithSink> logger_;
@@ -815,14 +815,14 @@ class DoubleSendConnectorThread : public ApplicationThread {
 
   private:
     static ApplicationThreadConfiguration make_double_send_connector_thread_config() {
-        ApplicationThreadConfiguration cfg{};
+        ApplicationThreadConfiguration configuration{};
         // Must fit two 2 MB frames: 2 * outbound_slab_size with margin.
         // Each send_pdu call allocates from the same ExpandableSlabAllocator,
         // which chains a new slab when the first is full, so outbound_slab_size
         // per slab is sufficient -- the allocator expands automatically.
-        cfg.outbound_slab_size = outbound_slab_size;
-        cfg.inbound_decode_arena_size = inbound_decode_arena_size;
-        return cfg;
+        configuration.outbound_slab_size = outbound_slab_size;
+        configuration.inbound_decode_arena_size = inbound_decode_arena_size;
+        return configuration;
     }
 
     std::string first_payload_;

@@ -56,8 +56,8 @@ last_state_file = "/run/venue/witness.last_state"
 
 witness::WitnessConfiguration load_with_pair(const std::string& pair_table) {
     pubsub_itc_fw::TomlConfiguration toml;
-    const auto [ok, err] = toml.load_string(std::string(required_sections) + pair_table);
-    EXPECT_TRUE(ok) << err;
+    const auto [ok, error] = toml.load_string(std::string(required_sections) + pair_table);
+    EXPECT_TRUE(ok) << error;
     return witness::WitnessConfigurationLoader::load(toml);
 }
 

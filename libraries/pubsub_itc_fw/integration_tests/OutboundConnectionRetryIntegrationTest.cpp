@@ -84,19 +84,19 @@ class RetryCountingThread : public ApplicationThread {
 // Test
 
 TEST(OutboundConnectionRetryIntegrationTest, RetryFailedConnectionsReissuesConnectAfterInterval) {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds{10};
-    cfg.init_phase_timeout_ = std::chrono::milliseconds{10'000};
-    cfg.shutdown_timeout_ = std::chrono::milliseconds{500};
-    cfg.connect_retry_interval_ = std::chrono::milliseconds{1};
-    cfg.connect_timeout = std::chrono::milliseconds{50};
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds{10};
+    configuration.init_phase_timeout_ = std::chrono::milliseconds{10'000};
+    configuration.shutdown_timeout_ = std::chrono::milliseconds{500};
+    configuration.connect_retry_interval_ = std::chrono::milliseconds{1};
+    configuration.connect_timeout = std::chrono::milliseconds{50};
 
     ServiceRegistry registry;
     registry.add("retry_svc", NetworkEndpointConfiguration{"192.0.2.1", 9999}, // TEST-NET -- non-routable
                  NetworkEndpointConfiguration{});
 
     LoggerWithSink logger;
-    auto reactor = std::make_unique<Reactor>(cfg, registry, logger.logger);
+    auto reactor = std::make_unique<Reactor>(configuration, registry, logger.logger);
     auto thread = ApplicationThread::create<RetryCountingThread>(logger.logger, *reactor, "retry_svc");
     reactor->register_thread(thread);
 
@@ -137,15 +137,15 @@ uint16_t a_free_port() {
 }
 
 ReactorConfiguration a_minute_between_attempts() {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds{10};
-    cfg.init_phase_timeout_ = std::chrono::milliseconds{10'000};
-    cfg.shutdown_timeout_ = std::chrono::milliseconds{1000};
-    cfg.connect_retry_interval_ = std::chrono::minutes{1};
-    cfg.connect_timeout = std::chrono::milliseconds{2000};
-    cfg.metrics_configuration.enabled = false;
-    cfg.socket_maximum_inactivity_interval_ = std::chrono::minutes{10};
-    return cfg;
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds{10};
+    configuration.init_phase_timeout_ = std::chrono::milliseconds{10'000};
+    configuration.shutdown_timeout_ = std::chrono::milliseconds{1000};
+    configuration.connect_retry_interval_ = std::chrono::minutes{1};
+    configuration.connect_timeout = std::chrono::milliseconds{2000};
+    configuration.metrics_configuration.enabled = false;
+    configuration.socket_maximum_inactivity_interval_ = std::chrono::minutes{10};
+    return configuration;
 }
 
 bool wait_for(const std::function<bool()>& predicate, std::chrono::milliseconds timeout) {
@@ -374,9 +374,9 @@ TEST(OutboundConnectionRetryIntegrationTest, AConnectionAskedForInTheInitialEven
 namespace {
 
 ReactorConfiguration a_tenth_of_a_second_between_attempts() {
-    ReactorConfiguration cfg = a_minute_between_attempts();
-    cfg.connect_retry_interval_ = std::chrono::milliseconds{100};
-    return cfg;
+    ReactorConfiguration configuration = a_minute_between_attempts();
+    configuration.connect_retry_interval_ = std::chrono::milliseconds{100};
+    return configuration;
 }
 
 } // namespaces

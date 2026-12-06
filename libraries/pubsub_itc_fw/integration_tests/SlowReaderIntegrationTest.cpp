@@ -70,17 +70,17 @@ constexpr uint16_t any_os_assigned_port = 0;
 constexpr int small_send_buffer = 64 * 1024;
 
 ReactorConfiguration make_reactor_config() {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
-    cfg.metrics_configuration.enabled = false;
-    cfg.socket_send_buffer_size = small_send_buffer;
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
+    configuration.metrics_configuration.enabled = false;
+    configuration.socket_send_buffer_size = small_send_buffer;
     // The receivers send nothing back, and the sender must not close their connections for that
     // during a long test.
-    cfg.socket_maximum_inactivity_interval_ = std::chrono::minutes{10};
-    return cfg;
+    configuration.socket_maximum_inactivity_interval_ = std::chrono::minutes{10};
+    return configuration;
 }
 
 std::string receiver_service_name(size_t index) {

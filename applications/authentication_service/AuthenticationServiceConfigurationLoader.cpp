@@ -100,10 +100,10 @@ int32_t load_throttle_limit(const pubsub_itc_fw::TomlConfiguration& cred_toml, s
 void load_credentials(const std::string& credentials_file, std::unordered_map<std::string, scram_crypto::ScramCredential>& credentials,
                       std::unordered_map<std::string, AuthenticationServiceConfiguration::SessionPolicy>& session_policies) {
     pubsub_itc_fw::TomlConfiguration cred_toml;
-    auto [ok, err] = cred_toml.load_file(credentials_file);
+    auto [ok, error] = cred_toml.load_file(credentials_file);
     if (!ok) {
         throw pubsub_itc_fw::ConfigurationException("AuthenticationServiceConfigurationLoader: failed to load credentials file '" + credentials_file +
-                                                    "': " + err);
+                                                    "': " + error);
     }
 
     const size_t count = cred_toml.array_size("credential");
@@ -319,9 +319,9 @@ std::tuple<AuthenticationServiceConfiguration, std::unique_ptr<pubsub_itc_fw::Qu
 AuthenticationServiceConfigurationLoader::load_and_init_logging(const std::string& file_path, const std::string& log_file_path) {
     pubsub_itc_fw::TomlConfiguration toml;
 
-    auto [ok, err] = toml.load_file(file_path);
+    auto [ok, error] = toml.load_file(file_path);
     if (!ok) {
-        throw pubsub_itc_fw::ConfigurationException("AuthenticationServiceConfigurationLoader: failed to load '" + file_path + "': " + err);
+        throw pubsub_itc_fw::ConfigurationException("AuthenticationServiceConfigurationLoader: failed to load '" + file_path + "': " + error);
     }
 
     AuthenticationServiceConfiguration config = load(toml, file_path);

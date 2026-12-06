@@ -72,18 +72,18 @@ enum class Opener { ThisThread, ThePeer };
 constexpr int large_burst = 200'000;
 
 ReactorConfiguration make_reactor_config() {
-    ReactorConfiguration cfg{};
+    ReactorConfiguration configuration{};
     // While the receiver is paused, the sending reactor holds the sends its socket cannot take. A whole
     // burst may wait there, because the sender queues all of it at once. The default limit of 65,536
     // waiting sends would close the connection as a peer that has stopped reading, which is what
     // SlowReaderIntegrationTest tests; these tests are about pausing, so the limit is set above the burst.
-    cfg.connection_waiting_sends_maximum = 2 * static_cast<size_t>(large_burst);
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
-    cfg.metrics_configuration.enabled = false;
-    return cfg;
+    configuration.connection_waiting_sends_maximum = 2 * static_cast<size_t>(large_burst);
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
+    configuration.metrics_configuration.enabled = false;
+    return configuration;
 }
 
 // Sends `count` numbered PDUs, 1 to count, once a connection is established, whichever side opened

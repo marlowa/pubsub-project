@@ -63,14 +63,14 @@ constexpr uint16_t any_os_assigned_port = 0;
 constexpr int64_t no_effective_limit = 1'000'000'000;
 
 ReactorConfiguration make_reactor_config() {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
-    cfg.metrics_configuration.enabled = false;
-    cfg.socket_maximum_inactivity_interval_ = std::chrono::minutes{10};
-    return cfg;
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
+    configuration.metrics_configuration.enabled = false;
+    configuration.socket_maximum_inactivity_interval_ = std::chrono::minutes{10};
+    return configuration;
 }
 
 // Spins for about `micros` microseconds: a thread taking each message slowly, without giving up its core.

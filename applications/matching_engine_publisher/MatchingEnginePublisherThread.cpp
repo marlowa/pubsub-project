@@ -44,21 +44,21 @@ namespace {
 constexpr int64_t arbiter_pool_voter_id = 3;
 
 pubsub_itc_fw::QueueConfiguration make_queue_config() {
-    pubsub_itc_fw::QueueConfiguration cfg{};
-    cfg.low_watermark = 1;
-    cfg.high_watermark = 64;
-    return cfg;
+    pubsub_itc_fw::QueueConfiguration configuration{};
+    configuration.low_watermark = 1;
+    configuration.high_watermark = 64;
+    return configuration;
 }
 
 pubsub_itc_fw::AllocatorConfiguration make_allocator_config(const MatchingEnginePublisherConfiguration& config, pubsub_itc_fw::QuillLogger& logger) {
-    pubsub_itc_fw::AllocatorConfiguration cfg{};
-    cfg.pool_name = "MepPool";
-    cfg.objects_per_pool = config.event_queue_pool_objects_per_slab;
-    cfg.initial_pools = config.event_queue_pool_initial_slabs;
-    cfg.handler_for_pool_exhausted = [&logger](void*, int objects_per_pool) {
+    pubsub_itc_fw::AllocatorConfiguration configuration{};
+    configuration.pool_name = "MepPool";
+    configuration.objects_per_pool = config.event_queue_pool_objects_per_slab;
+    configuration.initial_pools = config.event_queue_pool_initial_slabs;
+    configuration.handler_for_pool_exhausted = [&logger](void*, int objects_per_pool) {
         PUBSUB_LOG(logger, pubsub_itc_fw::FwLogLevel::Error, "MepPool exhausted: chaining new pool slab ({} objects)", objects_per_pool);
     };
-    return cfg;
+    return configuration;
 }
 
 } // namespaces

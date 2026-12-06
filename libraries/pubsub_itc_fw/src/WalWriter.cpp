@@ -89,9 +89,9 @@ void WalWriter::open(const std::string& directory, size_t segment_size, WalPosit
     directory_ = directory;
     segment_size_ = segment_size;
 
-    const std::string mkdir_err = FileSystemUtils::make_directories(directory_);
-    if (!mkdir_err.empty()) {
-        throw PubSubItcException("WalWriter: " + mkdir_err);
+    const std::string mkdir_error = FileSystemUtils::make_directories(directory_);
+    if (!mkdir_error.empty()) {
+        throw PubSubItcException("WalWriter: " + mkdir_error);
     }
 
     // Before anything maps a segment: a temporary file is a fill cut short, and a short segment can

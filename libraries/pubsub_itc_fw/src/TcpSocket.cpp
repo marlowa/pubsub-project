@@ -313,14 +313,14 @@ void TcpSocketImpl::close() {
         return {nullptr, "Socket is invalid or closed."};
     }
 
-    sockaddr_storage remote_addr_storage{};
-    socklen_t remote_addr_len = sizeof(remote_addr_storage);
+    sockaddr_storage remote_address_storage{};
+    socklen_t remote_address_length = sizeof(remote_address_storage);
 
-    if (::getpeername(socket_file_descriptor, reinterpret_cast<sockaddr*>(&remote_addr_storage), &remote_addr_len) == -1) {
+    if (::getpeername(socket_file_descriptor, reinterpret_cast<sockaddr*>(&remote_address_storage), &remote_address_length) == -1) {
         return {nullptr, fmt::format("Failed to get peer address for socket {}: {}", socket_file_descriptor, StringUtils::get_errno_string())};
     }
 
-    return InetAddress::create(reinterpret_cast<const sockaddr*>(&remote_addr_storage), remote_addr_len);
+    return InetAddress::create(reinterpret_cast<const sockaddr*>(&remote_address_storage), remote_address_length);
 }
 
 [[nodiscard]] std::tuple<std::unique_ptr<InetAddress>, std::string> TcpSocketImpl::get_local_address() const {
@@ -328,14 +328,14 @@ void TcpSocketImpl::close() {
         return {nullptr, "Socket is invalid or closed."};
     }
 
-    sockaddr_storage local_addr_storage{};
-    socklen_t local_addr_len = sizeof(local_addr_storage);
+    sockaddr_storage local_address_storage{};
+    socklen_t local_address_length = sizeof(local_address_storage);
 
-    if (::getsockname(socket_file_descriptor, reinterpret_cast<sockaddr*>(&local_addr_storage), &local_addr_len) == -1) {
+    if (::getsockname(socket_file_descriptor, reinterpret_cast<sockaddr*>(&local_address_storage), &local_address_length) == -1) {
         return {nullptr, fmt::format("Failed to get local address for socket {}: {}", socket_file_descriptor, StringUtils::get_errno_string())};
     }
 
-    return InetAddress::create(reinterpret_cast<const sockaddr*>(&local_addr_storage), local_addr_len);
+    return InetAddress::create(reinterpret_cast<const sockaddr*>(&local_address_storage), local_address_length);
 }
 
 [[nodiscard]] std::tuple<bool, std::string> TcpSocketImpl::connect(const InetAddress& remote_address) {
@@ -397,10 +397,10 @@ void TcpSocketImpl::close() {
         return {nullptr, nullptr, "Cannot accept on an invalid or closed socket."};
     }
 
-    sockaddr_storage remote_addr_storage{};
-    socklen_t remote_addr_len = sizeof(remote_addr_storage);
+    sockaddr_storage remote_address_storage{};
+    socklen_t remote_address_length = sizeof(remote_address_storage);
 
-    int client_fd = ::accept(socket_file_descriptor, reinterpret_cast<sockaddr*>(&remote_addr_storage), &remote_addr_len);
+    int client_fd = ::accept(socket_file_descriptor, reinterpret_cast<sockaddr*>(&remote_address_storage), &remote_address_length);
 
     if (client_fd == -1) {
         if (errno == EWOULDBLOCK || errno == EAGAIN) {
@@ -410,10 +410,10 @@ void TcpSocketImpl::close() {
     }
 
     // Create InetAddress for the client
-    auto [client_address, addr_error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&remote_addr_storage), remote_addr_len);
+    auto [client_address, address_error] = InetAddress::create(reinterpret_cast<const sockaddr*>(&remote_address_storage), remote_address_length);
     if (!client_address) {
         ::close(client_fd); // Close the accepted FD if address creation fails
-        return {nullptr, nullptr, fmt::format("Failed to create InetAddress for accepted client: {}", addr_error)};
+        return {nullptr, nullptr, fmt::format("Failed to create InetAddress for accepted client: {}", address_error)};
     }
 
     // Create TcpSocket for the client. The TcpSocket::adopt will set non-blocking.

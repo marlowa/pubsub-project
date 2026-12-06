@@ -631,9 +631,9 @@ template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* obj) {
 template <typename T> FixedSizeMemoryPool<T>* ExpandablePoolAllocator<T>::make_pool() {
     // Owned by the chain once linked; until then by the thread making it, which always links it (link_at_end).
     return std::make_unique<FixedSizeMemoryPool<T>>(objects_per_pool_, use_huge_pages_flag_,
-                                                    [this](void* addr, size_t) {
+                                                    [this](void* address, size_t) {
                                                         if (handler_for_huge_pages_error_ != nullptr) {
-                                                            handler_for_huge_pages_error_(addr);
+                                                            handler_for_huge_pages_error_(address);
                                                         }
                                                     })
         .release();

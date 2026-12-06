@@ -144,12 +144,12 @@ static std::pair<int, uint16_t> make_listener() {
     const int one = 1;
     ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
 
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = 0;
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = 0;
+    address.sin_addr.s_addr = inet_addr("127.0.0.1");
 
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
         ::close(fd);
         return {-1, 0};
     }
@@ -248,17 +248,17 @@ class OutboundConnectionTest : public ::testing::Test {
 
 // Test: connect timeout
 TEST_F(OutboundConnectionTest, ConnectTimeout) {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(50);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(300);
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(50);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(300);
 
     ServiceRegistry registry;
     registry.add("slow_service", NetworkEndpointConfiguration{"192.0.2.1", 9999}, // TEST-NET -- non-routable
                  NetworkEndpointConfiguration{});
 
-    auto reactor = std::make_unique<Reactor>(cfg, registry, logger_->logger);
+    auto reactor = std::make_unique<Reactor>(configuration, registry, logger_->logger);
     auto thread = ApplicationThread::create<OutboundTestThread>(logger_->logger, *reactor, "slow_service");
     reactor->register_thread(thread);
 
@@ -284,11 +284,11 @@ TEST_F(OutboundConnectionTest, SecondaryEndpointRetry) {
         ASSERT_NE(tmp_fd, -1);
         const int one = 1;
         ::setsockopt(tmp_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-        sockaddr_in tmp_addr{};
-        tmp_addr.sin_family = AF_INET;
-        tmp_addr.sin_port = 0;
-        tmp_addr.sin_addr.s_addr = inet_addr("127.0.0.1");
-        ::bind(tmp_fd, reinterpret_cast<sockaddr*>(&tmp_addr), sizeof(tmp_addr));
+        sockaddr_in temporary_address{};
+        temporary_address.sin_family = AF_INET;
+        temporary_address.sin_port = 0;
+        temporary_address.sin_addr.s_addr = inet_addr("127.0.0.1");
+        ::bind(tmp_fd, reinterpret_cast<sockaddr*>(&temporary_address), sizeof(temporary_address));
         sockaddr_in bound{};
         socklen_t len = sizeof(bound);
         ::getsockname(tmp_fd, reinterpret_cast<sockaddr*>(&bound), &len);
@@ -297,16 +297,16 @@ TEST_F(OutboundConnectionTest, SecondaryEndpointRetry) {
     }
     ASSERT_NE(refused_port, 0u);
 
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
 
     ServiceRegistry registry;
     registry.add("my_service", NetworkEndpointConfiguration{"127.0.0.1", refused_port}, NetworkEndpointConfiguration{"127.0.0.1", listen_port});
 
-    auto reactor = std::make_unique<Reactor>(cfg, registry, logger_->logger);
+    auto reactor = std::make_unique<Reactor>(configuration, registry, logger_->logger);
     auto thread = ApplicationThread::create<OutboundTestThread>(logger_->logger, *reactor, "my_service");
     reactor->register_thread(thread);
 
@@ -327,15 +327,15 @@ TEST_F(OutboundConnectionTest, SecondaryEndpointRetry) {
 // PreconditionAssertion on the calling thread) rather than deferring an
 // asynchronous ConnectionFailed.
 TEST_F(OutboundConnectionTest, UnknownServiceFailsFast) {
-    ReactorConfiguration cfg{};
-    cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(5000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-    cfg.connect_timeout = std::chrono::milliseconds(2000);
+    ReactorConfiguration configuration{};
+    configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(5000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+    configuration.connect_timeout = std::chrono::milliseconds(2000);
 
     ServiceRegistry registry; // empty -- "no_such_service" is unregistered
 
-    auto reactor = std::make_unique<Reactor>(cfg, registry, logger_->logger);
+    auto reactor = std::make_unique<Reactor>(configuration, registry, logger_->logger);
     auto thread = ApplicationThread::create<OutboundTestThread>(logger_->logger, *reactor, "no_such_service");
     reactor->register_thread(thread);
 
@@ -354,11 +354,11 @@ class OutboundConnectionPreconditionTest : public ::testing::Test {
     void SetUp() override {
         logger_ = std::make_unique<LoggerWithSink>();
 
-        ReactorConfiguration cfg{};
-        cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-        cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
+        ReactorConfiguration configuration{};
+        configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+        configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
 
-        reactor_ = std::make_unique<Reactor>(cfg, registry_, logger_->logger);
+        reactor_ = std::make_unique<Reactor>(configuration, registry_, logger_->logger);
         thread_ = ApplicationThread::create<OutboundTestThread>(logger_->logger, *reactor_, "dummy_service");
         allocator_ = std::make_unique<ExpandableSlabAllocator>(65'536);
     }
@@ -401,14 +401,14 @@ TEST_F(OutboundConnectionPreconditionTest, OnConnectedRejectsWhenNotConnecting) 
 
     auto conn = make_connection();
 
-    auto [socket, err1] = TcpSocket::adopt(fds[0]);
-    ASSERT_NE(socket, nullptr) << "Failed to adopt socket: " << err1;
+    auto [socket, error1] = TcpSocket::adopt(fds[0]);
+    ASSERT_NE(socket, nullptr) << "Failed to adopt socket: " << error1;
     EXPECT_NO_THROW(conn->on_connected(std::move(socket)));
     EXPECT_TRUE(conn->is_established());
     EXPECT_FALSE(conn->is_connecting());
 
-    auto [socket2, err2] = TcpSocket::adopt(fds[1]);
-    ASSERT_NE(socket2, nullptr) << "Failed to adopt socket2: " << err2;
+    auto [socket2, error2] = TcpSocket::adopt(fds[1]);
+    ASSERT_NE(socket2, nullptr) << "Failed to adopt socket2: " << error2;
     EXPECT_THROW(conn->on_connected(std::move(socket2)), PreconditionAssertion);
 }
 
@@ -477,12 +477,12 @@ class OutboundConnectionManagerTest : public ::testing::Test {
     void SetUp() override {
         logger_ = std::make_unique<LoggerWithSink>();
 
-        ReactorConfiguration cfg{};
-        cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-        cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
-        cfg.connect_timeout = std::chrono::milliseconds(2000);
+        ReactorConfiguration configuration{};
+        configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+        configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
+        configuration.connect_timeout = std::chrono::milliseconds(2000);
 
-        reactor_ = std::make_unique<Reactor>(cfg, registry_, logger_->logger);
+        reactor_ = std::make_unique<Reactor>(configuration, registry_, logger_->logger);
 
         // Register stub thread. fast_path_threads_ is not populated since we
         // never call run() -- but deliver_lost_event=false means teardown_connection

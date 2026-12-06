@@ -71,7 +71,7 @@ class InetAddress : public IpAddressInterface {
      *
      * Converts the internal binary IP address representation into a string format
      * (e.g., "192.168.1.1" for IPv4, "::1" for IPv6). It handles both IPv4 and IPv6
-     * addresses stored in `addr_storage_`.
+     * addresses stored in `address_storage_`.
      * @returns A `std::string` containing the IP address, or an empty string on error.
      */
     [[nodiscard]] std::string get_ip_address_string() const override;
@@ -147,12 +147,12 @@ class InetAddress : public IpAddressInterface {
      * `sockaddr_storage` is large enough to hold either `sockaddr_in` (IPv4)
      * or `sockaddr_in6` (IPv6) structures, making the class IP-version-agnostic.
      */
-    struct sockaddr_storage addr_storage_;
+    struct sockaddr_storage address_storage_;
 
     /**
-     * @brief Stores the actual length of the address stored in `addr_storage_`.
+     * @brief Stores the actual length of the address stored in `address_storage_`.
      */
-    socklen_t addr_len_;
+    socklen_t address_length_;
 };
 
 } // namespaces

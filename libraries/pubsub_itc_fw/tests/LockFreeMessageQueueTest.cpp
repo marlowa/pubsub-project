@@ -147,27 +147,27 @@ std::pair<int, int> two_processors_on_different_cores() {
 }
 
 AllocatorConfiguration make_default_allocator_config() {
-    AllocatorConfiguration cfg;
-    cfg.pool_name = "LockFreeMessageQueueTestPool";
-    cfg.objects_per_pool = 1024;
-    cfg.initial_pools = 1;
-    cfg.expansion_threshold_hint = 0;
-    cfg.handler_for_pool_exhausted = nullptr;
-    cfg.handler_for_invalid_free = nullptr;
-    cfg.handler_for_huge_pages_error = nullptr;
-    cfg.use_huge_pages_flag = UseHugePagesFlag(UseHugePagesFlag::DoNotUseHugePages);
-    cfg.context = nullptr;
-    return cfg;
+    AllocatorConfiguration configuration;
+    configuration.pool_name = "LockFreeMessageQueueTestPool";
+    configuration.objects_per_pool = 1024;
+    configuration.initial_pools = 1;
+    configuration.expansion_threshold_hint = 0;
+    configuration.handler_for_pool_exhausted = nullptr;
+    configuration.handler_for_invalid_free = nullptr;
+    configuration.handler_for_huge_pages_error = nullptr;
+    configuration.use_huge_pages_flag = UseHugePagesFlag(UseHugePagesFlag::DoNotUseHugePages);
+    configuration.context = nullptr;
+    return configuration;
 }
 
 QueueConfiguration make_default_queue_config() {
-    QueueConfiguration cfg;
-    cfg.low_watermark = 0;
-    cfg.high_watermark = 0;
-    cfg.for_client_use = nullptr;
-    cfg.gone_below_low_watermark_handler = nullptr;
-    cfg.gone_above_high_watermark_handler = nullptr;
-    return cfg;
+    QueueConfiguration configuration;
+    configuration.low_watermark = 0;
+    configuration.high_watermark = 0;
+    configuration.for_client_use = nullptr;
+    configuration.gone_below_low_watermark_handler = nullptr;
+    configuration.gone_above_high_watermark_handler = nullptr;
+    return configuration;
 }
 
 } // namespaces

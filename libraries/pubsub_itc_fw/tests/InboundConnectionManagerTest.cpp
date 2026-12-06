@@ -90,15 +90,15 @@ class InboundConnectionManagerTest : public ::testing::Test {
     void SetUp() override {
         logger_ = std::make_unique<LoggerWithSink>();
 
-        ReactorConfiguration cfg{};
-        cfg.inactivity_check_interval_ = std::chrono::milliseconds(100);
-        cfg.shutdown_timeout_ = std::chrono::milliseconds(1000);
+        ReactorConfiguration configuration{};
+        configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
+        configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
         // Small enough that a modest send cannot drain into the kernel and the
         // handler is left with data pending. This is the lever the production
         // failure had by other means: a member that had stopped reading.
-        cfg.socket_send_buffer_size = 4096;
+        configuration.socket_send_buffer_size = 4096;
 
-        reactor_ = std::make_unique<Reactor>(cfg, registry_, logger_->logger);
+        reactor_ = std::make_unique<Reactor>(configuration, registry_, logger_->logger);
         stub_thread_ = ApplicationThread::create<InboundTestThread>(logger_->logger, *reactor_);
         reactor_->register_thread(stub_thread_);
 
@@ -153,11 +153,11 @@ class InboundConnectionManagerTest : public ::testing::Test {
         const int tiny = 4096;
         ::setsockopt(client_fd_, SOL_SOCKET, SO_RCVBUF, &tiny, sizeof(tiny));
 
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_port = htons(port);
-        addr.sin_addr.s_addr = ::inet_addr("127.0.0.1");
-        if (::connect(client_fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_port = htons(port);
+        address.sin_addr.s_addr = ::inet_addr("127.0.0.1");
+        if (::connect(client_fd_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
             return false;
         }
 

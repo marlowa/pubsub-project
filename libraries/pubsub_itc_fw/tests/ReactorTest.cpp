@@ -60,27 +60,27 @@ namespace {
 // Helpers: QueueConfiguration, AllocatorConfiguration
 // Note: the parameter values here are different from the helpers in TestConfigurations
 pubsub_itc_fw::QueueConfiguration make_queue_config() {
-    pubsub_itc_fw::QueueConfiguration cfg{};
-    cfg.low_watermark = 1;
-    cfg.high_watermark = 3;
-    cfg.for_client_use = nullptr;
-    cfg.gone_below_low_watermark_handler = nullptr;
-    cfg.gone_above_high_watermark_handler = nullptr;
-    return cfg;
+    pubsub_itc_fw::QueueConfiguration configuration{};
+    configuration.low_watermark = 1;
+    configuration.high_watermark = 3;
+    configuration.for_client_use = nullptr;
+    configuration.gone_below_low_watermark_handler = nullptr;
+    configuration.gone_above_high_watermark_handler = nullptr;
+    return configuration;
 }
 
 pubsub_itc_fw::AllocatorConfiguration make_allocator_config() {
-    pubsub_itc_fw::AllocatorConfiguration cfg{};
-    cfg.pool_name = "ATestPool";
-    cfg.objects_per_pool = 128;
-    cfg.initial_pools = 1;
-    cfg.expansion_threshold_hint = 0;
-    cfg.handler_for_pool_exhausted = nullptr;
-    cfg.handler_for_invalid_free = nullptr;
-    cfg.handler_for_huge_pages_error = nullptr;
-    cfg.use_huge_pages_flag = pubsub_itc_fw::UseHugePagesFlag(pubsub_itc_fw::UseHugePagesFlag::DoNotUseHugePages);
-    cfg.context = nullptr;
-    return cfg;
+    pubsub_itc_fw::AllocatorConfiguration configuration{};
+    configuration.pool_name = "ATestPool";
+    configuration.objects_per_pool = 128;
+    configuration.initial_pools = 1;
+    configuration.expansion_threshold_hint = 0;
+    configuration.handler_for_pool_exhausted = nullptr;
+    configuration.handler_for_invalid_free = nullptr;
+    configuration.handler_for_huge_pages_error = nullptr;
+    configuration.use_huge_pages_flag = pubsub_itc_fw::UseHugePagesFlag(pubsub_itc_fw::UseHugePagesFlag::DoNotUseHugePages);
+    configuration.context = nullptr;
+    return configuration;
 }
 
 class ReactorTestEnv : public ::testing::Environment {
@@ -329,8 +329,8 @@ TEST_F(ReactorTest, TheTimeSpentLookingForWorkCanBeChangedWhileTheReactorRuns) {
 }
 
 TEST_F(ReactorTest, InitializationTimeoutTriggersShutdown) {
-    ReactorConfiguration cfg;
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(50);
+    ReactorConfiguration configuration;
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(50);
 
     // A short shutdown_timeout_ is essential here. finalize_threads_after_shutdown()
     // waits up to shutdown_timeout_ twice -- once for the thread run loop to exit and
@@ -338,9 +338,9 @@ TEST_F(ReactorTest, InitializationTimeoutTriggersShutdown) {
     // exhaust the full timeout. If shutdown_timeout_ is left at its default of 1000ms,
     // finalize_threads_after_shutdown() blocks for ~2000ms, exceeding TearDown's
     // join_reactor_or_die() budget and causing std::terminate().
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(100);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(100);
 
-    reactor_ = std::make_unique<Reactor>(cfg, service_registry_, logger_with_sink_.logger);
+    reactor_ = std::make_unique<Reactor>(configuration, service_registry_, logger_with_sink_.logger);
 
     auto bad_thread = ApplicationThread::create<NeverStartingThread>(logger_with_sink_.logger, *reactor_, "BadThread", ThreadID(99), make_queue_config(),
                                                                      make_allocator_config());
@@ -397,9 +397,9 @@ all threads have completed their Initial processing.
 ===============================================================================
 */
 TEST_F(ReactorTest, AllThreadsReceiveInitThenAppReady) {
-    ReactorConfiguration cfg;
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(2000);
-    reactor_ = std::make_unique<Reactor>(cfg, service_registry_, logger_with_sink_.logger);
+    ReactorConfiguration configuration;
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(2000);
+    reactor_ = std::make_unique<Reactor>(configuration, service_registry_, logger_with_sink_.logger);
 
     // Create two test threads
     auto thread1 = ApplicationThread::create<TestApplicationThread>(logger_with_sink_.logger, *reactor_, "thread1", ThreadID{1}, make_queue_config(),
@@ -779,8 +779,8 @@ TEST_F(ReactorTest, ReactorRequiresAtLeastOneRegisteredThreadTest) {
 }
 
 TEST_F(ReactorTest, RouteMessageBeforeInitializationThrows) {
-    const ReactorConfiguration cfg;
-    Reactor reactor(cfg, service_registry_, logger_with_sink_.logger);
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
     EventMessage message = EventMessage::create_itc_message(ThreadID(1), nullptr, 0);
 
@@ -788,8 +788,8 @@ TEST_F(ReactorTest, RouteMessageBeforeInitializationThrows) {
 }
 
 TEST_F(ReactorTest, RouteMessageFromNonRunningOriginIsIgnored) {
-    const ReactorConfiguration cfg;
-    Reactor reactor(cfg, service_registry_, logger_with_sink_.logger);
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
     auto target_thread = ApplicationThread::create<NeverStartingThread>(logger_with_sink_.logger, reactor, "TargetThread", ThreadID(1), make_queue_config(),
                                                                         make_allocator_config());
@@ -810,8 +810,8 @@ TEST_F(ReactorTest, RouteMessageFromNonRunningOriginIsIgnored) {
 }
 
 TEST_F(ReactorTest, FinalizePromotesShuttingDownToTerminated) {
-    const ReactorConfiguration cfg;
-    Reactor reactor(cfg, service_registry_, logger_with_sink_.logger);
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
     auto t = ApplicationThread::create<NeverStartingThread>(logger_with_sink_.logger, reactor, "T", ThreadID(1), make_queue_config(), make_allocator_config());
     reactor.register_thread(t);
@@ -826,8 +826,8 @@ TEST_F(ReactorTest, FinalizePromotesShuttingDownToTerminated) {
 }
 
 TEST_F(ReactorTest, CancelTimerWrongOwnerThrows) {
-    const ReactorConfiguration cfg;
-    Reactor reactor(cfg, service_registry_, logger_with_sink_.logger);
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
     auto t1 =
         ApplicationThread::create<CooperativeShutdownThread>(logger_with_sink_.logger, reactor, "A", ThreadID(1), make_queue_config(), make_allocator_config());
@@ -844,8 +844,8 @@ TEST_F(ReactorTest, CancelTimerWrongOwnerThrows) {
 }
 
 TEST_F(ReactorTest, DispatchEventsUnknownFdIsIgnored) {
-    const ReactorConfiguration cfg;
-    Reactor reactor(cfg, service_registry_, logger_with_sink_.logger);
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
     epoll_event ev{};
     ev.data.fd = 9999; // bogus FD
@@ -854,8 +854,8 @@ TEST_F(ReactorTest, DispatchEventsUnknownFdIsIgnored) {
 }
 
 TEST_F(ReactorTest, ExitedThreadTriggersShutdown) {
-    const ReactorConfiguration cfg;
-    Reactor reactor(cfg, service_registry_, logger_with_sink_.logger);
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
     auto thread = ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "T", ThreadID(1), make_queue_config(), make_allocator_config());
     reactor.register_thread(thread);
@@ -873,9 +873,9 @@ TEST_F(ReactorTest, ExitedThreadTriggersShutdown) {
 }
 
 TEST_F(ReactorTest, StuckOperationalThreadTriggersShutdown) {
-    ReactorConfiguration cfg;
-    cfg.itc_maximum_inactivity_interval_ = std::chrono::milliseconds(1);
-    Reactor reactor(cfg, service_registry_, logger_with_sink_.logger);
+    ReactorConfiguration configuration;
+    configuration.itc_maximum_inactivity_interval_ = std::chrono::milliseconds(1);
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
     auto thread =
         ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "ThreadA", ThreadID(1), make_queue_config(), make_allocator_config());
@@ -1028,15 +1028,15 @@ bool became_true_within(const std::function<bool()>& predicate, std::chrono::mil
 } // namespaces
 
 TEST_F(ReactorTest, PollingReactorFindsACommandWithoutBeingWoken) {
-    ReactorConfiguration cfg;
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(2000);
+    ReactorConfiguration configuration;
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(2000);
 
     // A spin window far longer than the test is prepared to wait. That combination is the whole
     // point: the reactor cannot leave its polling loop during the test, so the only way the
     // timer can be created is the polling loop noticing the command by itself. A reactor that
     // only looked at the queue on the way out of the loop would be caught here, where a longer
     // deadline than the spin window would have let it pass as merely slow.
-    cfg.spin_before_block = std::chrono::microseconds{5'000'000};
+    configuration.spin_before_block = std::chrono::microseconds{5'000'000};
 
     // The reactor's own housekeeping timer is an epoll event like any other, and any epoll event
     // takes the reactor out of its polling loop, which drains the command queue on the way past.
@@ -1045,8 +1045,8 @@ TEST_F(ReactorTest, PollingReactorFindsACommandWithoutBeingWoken) {
     // this line was added. Pushed well beyond the length of the test, there is nothing else that
     // can wake this reactor: no sockets, no signals, and no wakeup from the sender, because the
     // sender was told the reactor was polling. The polling loop is then the only way through.
-    cfg.inactivity_check_interval_ = std::chrono::seconds{60};
-    reactor_ = std::make_unique<Reactor>(cfg, service_registry_, logger_with_sink_.logger);
+    configuration.inactivity_check_interval_ = std::chrono::seconds{60};
+    reactor_ = std::make_unique<Reactor>(configuration, service_registry_, logger_with_sink_.logger);
 
     auto thread = ApplicationThread::create<TimerSchedulingThread>(logger_with_sink_.logger, *reactor_, "timers", ThreadID{1}, make_queue_config(),
                                                                    make_allocator_config());
@@ -1071,14 +1071,14 @@ TEST_F(ReactorTest, PollingReactorFindsACommandWithoutBeingWoken) {
 }
 
 TEST_F(ReactorTest, SleepingReactorIsStillWokenByACommand) {
-    ReactorConfiguration cfg;
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(2000);
+    ReactorConfiguration configuration;
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(2000);
 
     // Zero is the default and means the reactor sleeps in epoll_wait as soon as it has nothing
     // to do, so every command here takes the route through the wakeup descriptor. This is the
     // behaviour the polling route must not have broken.
-    cfg.spin_before_block = std::chrono::microseconds{0};
-    reactor_ = std::make_unique<Reactor>(cfg, service_registry_, logger_with_sink_.logger);
+    configuration.spin_before_block = std::chrono::microseconds{0};
+    reactor_ = std::make_unique<Reactor>(configuration, service_registry_, logger_with_sink_.logger);
 
     auto thread = ApplicationThread::create<TimerSchedulingThread>(logger_with_sink_.logger, *reactor_, "timers", ThreadID{1}, make_queue_config(),
                                                                    make_allocator_config());
@@ -1092,15 +1092,15 @@ TEST_F(ReactorTest, SleepingReactorIsStillWokenByACommand) {
 }
 
 TEST_F(ReactorTest, NoCommandIsLostWhileTheReactorKeepsEnteringAndLeavingItsPollingLoop) {
-    ReactorConfiguration cfg;
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(2000);
+    ReactorConfiguration configuration;
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(2000);
 
     // A spin window this short makes the reactor fall out of its polling loop almost at once and
     // go straight back in, over and over. That changeover is the only moment at which a command
     // can be lost: the sender reads "polling" and sends no wakeup while the reactor is on its way
     // out of the loop. Running it constantly is how the test gets many chances to catch it.
-    cfg.spin_before_block = std::chrono::microseconds{1};
-    reactor_ = std::make_unique<Reactor>(cfg, service_registry_, logger_with_sink_.logger);
+    configuration.spin_before_block = std::chrono::microseconds{1};
+    reactor_ = std::make_unique<Reactor>(configuration, service_registry_, logger_with_sink_.logger);
 
     auto thread = ApplicationThread::create<TimerSchedulingThread>(logger_with_sink_.logger, *reactor_, "timers", ThreadID{1}, make_queue_config(),
                                                                    make_allocator_config());
@@ -1156,19 +1156,19 @@ double mean_from_exposition(const std::string& exposition, const std::string& fa
 
 /** @brief Runs a polling reactor for a moment and returns its mean lap, in nanoseconds. */
 double mean_lap_with_quiet_spins(LoggerWithSink& logger_with_sink, const ServiceRegistry& registry, int32_t quiet_spins) {
-    ReactorConfiguration cfg;
-    cfg.init_phase_timeout_ = std::chrono::milliseconds(2000);
-    cfg.shutdown_timeout_ = std::chrono::milliseconds(200);
-    cfg.inactivity_check_interval_ = std::chrono::seconds{60};
-    cfg.spin_before_block = std::chrono::microseconds{5'000'000};
-    cfg.quiet_spins_between_polls = quiet_spins;
-    cfg.metrics_configuration.enabled = true;
+    ReactorConfiguration configuration;
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(2000);
+    configuration.shutdown_timeout_ = std::chrono::milliseconds(200);
+    configuration.inactivity_check_interval_ = std::chrono::seconds{60};
+    configuration.spin_before_block = std::chrono::microseconds{5'000'000};
+    configuration.quiet_spins_between_polls = quiet_spins;
+    configuration.metrics_configuration.enabled = true;
     // Port 0 lets the operating system choose, so parallel test binaries do not collide. The
     // host has to be given as well: the default is empty, which CivetWeb refuses to bind, and
     // the reactor treats a metrics listener it cannot start as fatal.
-    cfg.metrics_configuration.listen_endpoint = NetworkEndpointConfiguration{"127.0.0.1", 0};
+    configuration.metrics_configuration.listen_endpoint = NetworkEndpointConfiguration{"127.0.0.1", 0};
 
-    Reactor reactor(cfg, registry, logger_with_sink.logger);
+    Reactor reactor(configuration, registry, logger_with_sink.logger);
     auto thread = ApplicationThread::create<CooperativeShutdownThread>(logger_with_sink.logger, reactor, "idle", ThreadID{1}, make_queue_config(),
                                                                        make_allocator_config());
     reactor.register_thread(thread);

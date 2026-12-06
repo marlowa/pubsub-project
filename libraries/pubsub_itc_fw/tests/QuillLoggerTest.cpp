@@ -322,8 +322,8 @@ TEST(QuillLoggerSignalTest, BlockSignalsBeforeConstructionDoesNotThrow) {
 TEST(QuillLoggerEnsureWritableTest, WritablePathReturnsEmpty) {
     const std::string dir = pubsub_itc_fw::tests_common::make_scratch_directory("quill_writable");
     const std::string path = dir + "/log.txt";
-    const std::string err = QuillLogger::ensure_log_file_writable(path);
-    EXPECT_TRUE(err.empty()) << "Unexpected error: " << err;
+    const std::string error = QuillLogger::ensure_log_file_writable(path);
+    EXPECT_TRUE(error.empty()) << "Unexpected error: " << error;
     pubsub_itc_fw::tests_common::remove_scratch_directory(dir);
 }
 
@@ -331,8 +331,8 @@ TEST(QuillLoggerEnsureWritableTest, CreatesNonExistentParentDirectory) {
     // The parent must not exist: creating it is what is under test.
     const std::string scratch = pubsub_itc_fw::tests_common::make_scratch_directory("quill_ensure");
     const std::string path = scratch + "/not_yet/log.txt";
-    const std::string err = QuillLogger::ensure_log_file_writable(path);
-    EXPECT_TRUE(err.empty()) << "Unexpected error: " << err;
+    const std::string error = QuillLogger::ensure_log_file_writable(path);
+    EXPECT_TRUE(error.empty()) << "Unexpected error: " << error;
     pubsub_itc_fw::tests_common::remove_scratch_directory(scratch);
 }
 
@@ -344,8 +344,8 @@ TEST(QuillLoggerEnsureWritableTest, UnwritablePathReturnsError) {
     const std::string dir = scratch + "/read_only";
     const std::string path = dir + "/log.txt";
     ASSERT_EQ(::mkdir(dir.c_str(), 0555), 0);
-    const std::string err = QuillLogger::ensure_log_file_writable(path);
-    EXPECT_FALSE(err.empty()) << "Expected an error for path inside read-only directory";
+    const std::string error = QuillLogger::ensure_log_file_writable(path);
+    EXPECT_FALSE(error.empty()) << "Expected an error for path inside read-only directory";
     // Restore write permission so the directory can be removed.
     ::chmod(dir.c_str(), 0755);
     pubsub_itc_fw::tests_common::remove_scratch_directory(scratch);
@@ -354,20 +354,20 @@ TEST(QuillLoggerEnsureWritableTest, UnwritablePathReturnsError) {
 // File-based logger constructors (rolling logfile configuration)
 
 TEST(QuillLoggerRollingTest, SizeBasedRollingConstructorDoesNotThrow) {
-    RollingLogfileConfiguration cfg{RollingLogfileConfiguration::Mode::Size};
-    cfg.max_file_size = 1024 * 1024;
-    cfg.max_backup_files = 3;
+    RollingLogfileConfiguration configuration{RollingLogfileConfiguration::Mode::Size};
+    configuration.max_file_size = 1024 * 1024;
+    configuration.max_backup_files = 3;
     const std::string dir = pubsub_itc_fw::tests_common::make_scratch_directory("quill_size_rolling");
     const std::string path = dir + "/log.txt";
-    EXPECT_NO_THROW({ QuillLogger logger(path, FileOpenMode{FileOpenMode::Truncate}, FwLogLevel::Info, FwLogLevel::Critical, cfg); });
+    EXPECT_NO_THROW({ QuillLogger logger(path, FileOpenMode{FileOpenMode::Truncate}, FwLogLevel::Info, FwLogLevel::Critical, configuration); });
     pubsub_itc_fw::tests_common::remove_scratch_directory(dir);
 }
 
 TEST(QuillLoggerRollingTest, DailyRollingConstructorDoesNotThrow) {
-    const RollingLogfileConfiguration cfg = RollingLogfileConfiguration::daily("00:00");
+    const RollingLogfileConfiguration configuration = RollingLogfileConfiguration::daily("00:00");
     const std::string dir = pubsub_itc_fw::tests_common::make_scratch_directory("quill_daily_rolling");
     const std::string path = dir + "/log.txt";
-    EXPECT_NO_THROW({ QuillLogger logger(path, FileOpenMode{FileOpenMode::Truncate}, FwLogLevel::Info, FwLogLevel::Critical, cfg); });
+    EXPECT_NO_THROW({ QuillLogger logger(path, FileOpenMode{FileOpenMode::Truncate}, FwLogLevel::Info, FwLogLevel::Critical, configuration); });
     pubsub_itc_fw::tests_common::remove_scratch_directory(dir);
 }
 

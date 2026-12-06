@@ -67,14 +67,14 @@ void InboundConnectionManager::register_inbound_tls_listener(NetworkEndpointConf
 
 bool InboundConnectionManager::initialize_listeners() {
     for (auto& listener : inbound_listeners_staging_) {
-        auto [addr, addr_error] = InetAddress::create(listener.configuration.address.host, listener.configuration.address.port);
-        if (!addr) {
+        auto [address, address_error] = InetAddress::create(listener.configuration.address.host, listener.configuration.address.port);
+        if (!address) {
             PUBSUB_LOG(logger_, FwLogLevel::Error, "InboundConnectionManager::initialize_listeners: failed to resolve {}:{} -- {}",
-                       listener.configuration.address.host, listener.configuration.address.port, addr_error);
+                       listener.configuration.address.host, listener.configuration.address.port, address_error);
             return false;
         }
 
-        auto [acceptor, accept_error] = TcpAcceptor::create(*addr, /*backlog=*/4);
+        auto [acceptor, accept_error] = TcpAcceptor::create(*address, /*backlog=*/4);
         if (!acceptor) {
             PUBSUB_LOG(logger_, FwLogLevel::Error, "InboundConnectionManager::initialize_listeners: failed to create acceptor on {}:{} -- {}",
                        listener.configuration.address.host, listener.configuration.address.port, accept_error);
@@ -122,7 +122,7 @@ bool InboundConnectionManager::initialize_listeners() {
 }
 
 void InboundConnectionManager::on_accept(InboundListener& listener, ConnectionID id) {
-    auto [socket, peer_addr, error] = listener.acceptor->accept_connection();
+    auto [socket, peer_address, error] = listener.acceptor->accept_connection();
     if (!socket) {
         if (!error.empty()) {
             PUBSUB_LOG(logger_, FwLogLevel::Error, "InboundConnectionManager::on_accept: accept_connection failed on port {} -- {}",
@@ -130,7 +130,7 @@ void InboundConnectionManager::on_accept(InboundListener& listener, ConnectionID
         }
         return;
     }
-    const std::string peer_desc = peer_addr ? fmt::format("{}:{}", peer_addr->get_ip_address_string(), peer_addr->get_port()) : "unknown peer";
+    const std::string peer_desc = peer_address ? fmt::format("{}:{}", peer_address->get_ip_address_string(), peer_address->get_port()) : "unknown peer";
 
     // Build the populated ConnectionID once. Every downstream reference to this
     // connection (handler, InboundConnection, map key, ConnectionEstablished
@@ -600,16 +600,16 @@ uint16_t InboundConnectionManager::get_listener_port(int index) const {
         throw PreconditionAssertion("InboundConnectionManager::get_listener_port: index out of range", __FILE__, __LINE__);
     }
     const int listen_fd = listener_fds_in_registration_order_[static_cast<size_t>(index)];
-    sockaddr_storage addr{};
-    socklen_t len = sizeof(addr);
-    if (::getsockname(listen_fd, reinterpret_cast<sockaddr*>(&addr), &len) == -1) {
+    sockaddr_storage address{};
+    socklen_t len = sizeof(address);
+    if (::getsockname(listen_fd, reinterpret_cast<sockaddr*>(&address), &len) == -1) {
         return 0;
     }
-    if (addr.ss_family == AF_INET) {
-        return ntohs(reinterpret_cast<const sockaddr_in*>(&addr)->sin_port);
+    if (address.ss_family == AF_INET) {
+        return ntohs(reinterpret_cast<const sockaddr_in*>(&address)->sin_port);
     }
-    if (addr.ss_family == AF_INET6) {
-        return ntohs(reinterpret_cast<const sockaddr_in6*>(&addr)->sin6_port);
+    if (address.ss_family == AF_INET6) {
+        return ntohs(reinterpret_cast<const sockaddr_in6*>(&address)->sin6_port);
     }
     return 0;
 }

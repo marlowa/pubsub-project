@@ -58,8 +58,8 @@ std::string StringUtils::get_error_string(int errnum) {
 std::string StringUtils::get_errno_string() {
     // Capture errno immediately -- it is thread-local but can change
     // between calls if any library function runs.
-    const int err = errno;
-    return get_error_string(err);
+    const int error = errno;
+    return get_error_string(error);
 }
 
 std::string StringUtils::leafname(const std::string& filename) {
