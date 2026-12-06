@@ -104,5 +104,5 @@ clean:
 	rm -f $(JOB).glo $(JOB).gls $(JOB).glg $(JOB).acn $(JOB).acr $(JOB).alg $(JOB).ist
 	rm -f $(JOB).epub $(JOB).ncx content.opf *.xhtml
 	rm -rf $(JOB)-epub3
-	rm -f */*.aux */*/*.aux
+	rm -f *.aux */*.aux */*/*.aux
 	rm -f $(JOB)*.svg
