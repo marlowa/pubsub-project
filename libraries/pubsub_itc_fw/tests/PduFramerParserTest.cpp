@@ -161,7 +161,7 @@ class StubApplicationThread : public ApplicationThread {
         : ApplicationThread(token, logger, reactor, "StubThread", ThreadID{1}, make_queue_config(), make_allocator_config(), ApplicationThreadConfiguration{}) {
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
     static QueueConfiguration make_queue_config() {
         QueueConfiguration cfg{};
@@ -478,13 +478,13 @@ TEST_F(PduFramerParserTest, ParseSingleCompletePdu) {
     EXPECT_FALSE(disconnected);
 
     // One FrameworkPdu message should be in the queue.
-    auto msg = thread_->get_queue().dequeue();
-    ASSERT_TRUE(msg.has_value());
-    EXPECT_EQ(msg->type().as_tag(), EventType::FrameworkPdu);
-    EXPECT_EQ(msg->payload_size(), static_cast<int>(sizeof(payload)));
-    EXPECT_EQ(std::memcmp(msg->payload(), payload, sizeof(payload)), 0);
-    EXPECT_NE(msg->slab_id(), invalid_slab_handle);
-    slab_allocator_.deallocate(msg->slab_id(), const_cast<uint8_t*>(msg->payload()));
+    auto message = thread_->get_queue().dequeue();
+    ASSERT_TRUE(message.has_value());
+    EXPECT_EQ(message->type().as_tag(), EventType::FrameworkPdu);
+    EXPECT_EQ(message->payload_size(), static_cast<int>(sizeof(payload)));
+    EXPECT_EQ(std::memcmp(message->payload(), payload, sizeof(payload)), 0);
+    EXPECT_NE(message->slab_id(), invalid_slab_handle);
+    slab_allocator_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
 }
 
 TEST_F(PduFramerParserTest, ParseTwoConsecutivePdus) {
@@ -499,15 +499,15 @@ TEST_F(PduFramerParserTest, ParseTwoConsecutivePdus) {
     auto [ok, error] = parser.receive();
     EXPECT_TRUE(ok);
 
-    auto msg1 = thread_->get_queue().dequeue();
-    auto msg2 = thread_->get_queue().dequeue();
+    auto message1 = thread_->get_queue().dequeue();
+    auto message2 = thread_->get_queue().dequeue();
 
-    ASSERT_TRUE(msg1.has_value());
-    ASSERT_TRUE(msg2.has_value());
-    EXPECT_EQ(msg1->payload_size(), static_cast<int>(sizeof(p1)));
-    EXPECT_EQ(msg2->payload_size(), static_cast<int>(sizeof(p2)));
-    slab_allocator_.deallocate(msg1->slab_id(), const_cast<uint8_t*>(msg1->payload()));
-    slab_allocator_.deallocate(msg2->slab_id(), const_cast<uint8_t*>(msg2->payload()));
+    ASSERT_TRUE(message1.has_value());
+    ASSERT_TRUE(message2.has_value());
+    EXPECT_EQ(message1->payload_size(), static_cast<int>(sizeof(p1)));
+    EXPECT_EQ(message2->payload_size(), static_cast<int>(sizeof(p2)));
+    slab_allocator_.deallocate(message1->slab_id(), const_cast<uint8_t*>(message1->payload()));
+    slab_allocator_.deallocate(message2->slab_id(), const_cast<uint8_t*>(message2->payload()));
 }
 
 TEST_F(PduFramerParserTest, ParseWithPartialHeaderDelivery) {
@@ -605,13 +605,13 @@ TEST_F(PduFramerParserTest, RoundTripFramerToParser) {
 
     ASSERT_TRUE(recv_ok);
 
-    auto msg = thread_->get_queue().dequeue();
-    ASSERT_TRUE(msg.has_value());
-    EXPECT_EQ(msg->type().as_tag(), EventType::FrameworkPdu);
-    EXPECT_EQ(msg->payload_size(), static_cast<int>(sizeof(payload)));
-    EXPECT_EQ(std::memcmp(msg->payload(), payload, sizeof(payload)), 0);
-    EXPECT_NE(msg->slab_id(), invalid_slab_handle);
-    slab_allocator_.deallocate(msg->slab_id(), const_cast<uint8_t*>(msg->payload()));
+    auto message = thread_->get_queue().dequeue();
+    ASSERT_TRUE(message.has_value());
+    EXPECT_EQ(message->type().as_tag(), EventType::FrameworkPdu);
+    EXPECT_EQ(message->payload_size(), static_cast<int>(sizeof(payload)));
+    EXPECT_EQ(std::memcmp(message->payload(), payload, sizeof(payload)), 0);
+    EXPECT_NE(message->slab_id(), invalid_slab_handle);
+    slab_allocator_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
 }
 
 } // namespaces

@@ -29,11 +29,11 @@ namespace fix_order_gateway {
  * Usage:
  *   FixSerialiser ser("GATEWAY", "CLIENT");
  *
- *   FixMessage msg;
- *   msg.set(Tag::MsgType, MsgType::Logon);
- *   msg.set(Tag::EncryptMethod, 0);
- *   msg.set(Tag::HeartBtInt, 30);
- *   std::string wire = ser.serialise(msg, seq_num);
+ *   FixMessage message;
+ *   message.set(Tag::MsgType, MsgType::Logon);
+ *   message.set(Tag::EncryptMethod, 0);
+ *   message.set(Tag::HeartBtInt, 30);
+ *   std::string wire = ser.serialise(message, seq_num);
  */
 class FixSerialiser {
   public:
@@ -53,13 +53,13 @@ class FixSerialiser {
      * SenderCompID (tag 49), TargetCompID (tag 56), MsgSeqNum (tag 34), and
      * SendingTime (tag 52). Appends Checksum (tag 10).
      *
-     * The MsgType field must be set on msg before calling this method.
+     * The MsgType field must be set on message before calling this method.
      *
-     * @param[in] msg     The message containing application-layer fields.
+     * @param[in] message     The message containing application-layer fields.
      * @param[in] seq_num The outbound sequence number for this message.
      * @return A complete FIX message string ready for transmission.
      */
-    [[nodiscard]] std::string serialise(const FixMessage& msg, int seq_num) const;
+    [[nodiscard]] std::string serialise(const FixMessage& message, int seq_num) const;
 
     /**
      * @brief Serialises with an explicit TargetCompID, overriding the one supplied at construction.
@@ -67,7 +67,7 @@ class FixSerialiser {
      * Used when the target is known per-session (e.g. the client's SenderCompID from its Logon)
      * rather than the configured default.
      */
-    [[nodiscard]] std::string serialise(const FixMessage& msg, int seq_num, const std::string& target_comp_id) const;
+    [[nodiscard]] std::string serialise(const FixMessage& message, int seq_num, const std::string& target_comp_id) const;
 
   private:
     /*

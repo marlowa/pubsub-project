@@ -65,9 +65,9 @@ using pubsub_itc_fw_app::StatusResponseView;
 namespace {
 
 void enqueue_disconnect(Reactor& reactor, ConnectionID conn_id) {
-    ReactorControlCommand cmd(ReactorControlCommand::CommandTag::Disconnect);
-    cmd.connection_id_ = conn_id;
-    reactor.enqueue_control_command(cmd);
+    ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
+    command.connection_id_ = conn_id;
+    reactor.enqueue_control_command(command);
 }
 
 } // un-named namespace
@@ -116,9 +116,9 @@ class ConnectorThread : public ApplicationThread {
         shutdown("connection lost");
     }
 
-    void on_framework_pdu_message(const EventMessage& msg) override {
-        const uint8_t* payload = msg.payload();
-        const size_t size = static_cast<size_t>(msg.payload_size());
+    void on_framework_pdu_message(const EventMessage& message) override {
+        const uint8_t* payload = message.payload();
+        const size_t size = static_cast<size_t>(message.payload_size());
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;
@@ -131,7 +131,7 @@ class ConnectorThread : public ApplicationThread {
         enqueue_disconnect(get_reactor(), conn_id);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Listener-side ApplicationThread.
@@ -162,9 +162,9 @@ class ListenerThread : public ApplicationThread {
         shutdown("peer disconnected");
     }
 
-    void on_framework_pdu_message(const EventMessage& msg) override {
-        const uint8_t* payload = msg.payload();
-        const size_t size = static_cast<size_t>(msg.payload_size());
+    void on_framework_pdu_message(const EventMessage& message) override {
+        const uint8_t* payload = message.payload();
+        const size_t size = static_cast<size_t>(message.payload_size());
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;
@@ -183,7 +183,7 @@ class ListenerThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Test fixture

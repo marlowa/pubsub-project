@@ -313,8 +313,8 @@ TEST(LockFreeMessageQueueTest, MultiProducerSingleConsumer) {
     // Consumer
     int count = 0;
     while (count < producers * per_producer) {
-        auto msg = queue.dequeue();
-        if (msg.has_value()) {
+        auto message = queue.dequeue();
+        if (message.has_value()) {
             ++count;
         } else {
             std::this_thread::yield();
@@ -356,8 +356,8 @@ TEST(LockFreeMessageQueueTest, WatermarkHandlersFireOnce) {
 
     // Dequeue down to low watermark
     for (int i = 0; i < 4; ++i) {
-        auto msg = queue.dequeue();
-        ASSERT_TRUE(msg.has_value());
+        auto message = queue.dequeue();
+        ASSERT_TRUE(message.has_value());
     }
 
     EXPECT_EQ(low_calls.load(), 1);
@@ -448,8 +448,8 @@ TEST(LockFreeMessageQueueTest, HeavyMultiProducerStress) {
     // Single consumer
     int local_count = 0;
     while (local_count < total) {
-        auto msg = queue.dequeue();
-        if (msg.has_value()) {
+        auto message = queue.dequeue();
+        if (message.has_value()) {
             ++local_count;
             consumed.fetch_add(1, std::memory_order_relaxed);
         } else {
@@ -505,8 +505,8 @@ TEST(LockFreeMessageQueueTest, ProducerConsumerPinnedToSeparateCores) {
 
         int local_count = 0;
         while (local_count < messages) {
-            auto msg = queue.dequeue();
-            if (msg.has_value()) {
+            auto message = queue.dequeue();
+            if (message.has_value()) {
                 ++local_count;
                 consumed.fetch_add(1, std::memory_order_relaxed);
             } else {
@@ -565,8 +565,8 @@ TEST(LockFreeMessageQueueTest, SoakTestMillionsOfMessages) {
     int local_count = 0;
     BackoffWithYield count_backoff;
     while (local_count < total) {
-        auto msg = queue.dequeue();
-        if (msg.has_value()) {
+        auto message = queue.dequeue();
+        if (message.has_value()) {
             ++local_count;
         } else {
             count_backoff.pause();
@@ -621,8 +621,8 @@ TEST(LockFreeMessageQueueTest, FalseSharingDetection) {
 
         int local_count = 0;
         while (local_count < iterations) {
-            auto msg = queue.dequeue();
-            if (msg.has_value()) {
+            auto message = queue.dequeue();
+            if (message.has_value()) {
                 ++local_count;
                 consumed.fetch_add(1, std::memory_order_relaxed);
             } else {
@@ -681,8 +681,8 @@ TEST(LockFreeMessageQueueTest, AbaResistanceStress) {
     // Consumer: intentionally slower to create backlog and pointer churn
     int local_count = 0;
     while (local_count < total) {
-        auto msg = queue.dequeue();
-        if (msg.has_value()) {
+        auto message = queue.dequeue();
+        if (message.has_value()) {
             ++local_count;
             consumed.fetch_add(1, std::memory_order_relaxed);
         } else {
@@ -732,8 +732,8 @@ TEST(LockFreeMessageQueueTest, WatermarkStormTest) {
 
         // Drain below low watermark
         for (int i = 0; i < 25; ++i) {
-            auto msg = queue.dequeue();
-            if (!msg.has_value()) {
+            auto message = queue.dequeue();
+            if (!message.has_value()) {
                 std::this_thread::yield();
             }
         }
@@ -788,8 +788,8 @@ TEST(LockFreeMessageQueueTest, ShutdownRaceTest) {
 
         int drained = 0;
         while (drained < initial_messages) {
-            auto msg = queue.dequeue();
-            if (msg.has_value()) {
+            auto message = queue.dequeue();
+            if (message.has_value()) {
                 ++drained;
             } else {
                 std::this_thread::yield();
@@ -806,8 +806,8 @@ TEST(LockFreeMessageQueueTest, ShutdownRaceTest) {
 
     // After shutdown, queue must be in a safe state
     while (true) {
-        auto msg = queue.dequeue();
-        if (!msg.has_value()) {
+        auto message = queue.dequeue();
+        if (!message.has_value()) {
             break;
         }
     }
@@ -847,8 +847,8 @@ TEST(LockFreeMessageQueueTest, LowWatermarkStormTest) {
 
         // Drain below low watermark
         for (int i = 0; i < 25; ++i) {
-            auto msg = queue.dequeue();
-            if (!msg.has_value()) {
+            auto message = queue.dequeue();
+            if (!message.has_value()) {
                 std::this_thread::yield();
             }
         }
@@ -900,8 +900,8 @@ TEST(LockFreeMessageQueueTest, ThroughputBenchmark) {
     // Consumer
     int local_count = 0;
     while (local_count < total) {
-        auto msg = queue.dequeue();
-        if (msg.has_value()) {
+        auto message = queue.dequeue();
+        if (message.has_value()) {
             ++local_count;
             consumed.fetch_add(1, std::memory_order_relaxed);
         } else {
@@ -916,7 +916,7 @@ TEST(LockFreeMessageQueueTest, ThroughputBenchmark) {
 
     auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
 
-    double msgs_per_sec = (total * 1000.0) / duration_ms;
+    double messages_per_sec = (total * 1000.0) / duration_ms;
 
     // Assert a reasonable minimum throughput.
     // This threshold is intentionally conservative.
@@ -926,7 +926,7 @@ TEST(LockFreeMessageQueueTest, ThroughputBenchmark) {
     const double minimum_throughput = 500'000.0; // Production floor
 #endif
 
-    EXPECT_GT(msgs_per_sec, minimum_throughput) << "Throughput too low";
+    EXPECT_GT(messages_per_sec, minimum_throughput) << "Throughput too low";
 
     EXPECT_TRUE(queue.empty());
 }
@@ -1013,8 +1013,8 @@ TEST(LockFreeMessageQueueTest, MixedRateJitterSoakTest) {
         const int total = producers * iterations;
 
         while (local_count < total) {
-            auto msg = queue.dequeue();
-            if (msg.has_value()) {
+            auto message = queue.dequeue();
+            if (message.has_value()) {
                 ++local_count;
                 consumed.fetch_add(1, std::memory_order_relaxed);
             } else {
@@ -1102,8 +1102,8 @@ TEST(LockFreeMessageQueueTest, MemoryPressureBurstTest) {
         BackoffWithYield consumer_backoff;
         int local_count = 0;
         while (local_count < total) {
-            auto msg = queue.dequeue();
-            if (msg.has_value()) {
+            auto message = queue.dequeue();
+            if (message.has_value()) {
                 ++local_count;
                 consumed.fetch_add(1, std::memory_order_relaxed);
             } else {
@@ -1203,8 +1203,8 @@ TEST(LockFreeMessageQueueTest, QueueDepthHistogramTest) {
         BackoffWithYield backoff;
         int local_consumed = 0;
         while (local_consumed < total_messages) {
-            auto msg = queue.dequeue();
-            if (msg.has_value()) {
+            auto message = queue.dequeue();
+            if (message.has_value()) {
                 ++local_consumed;
                 consumed.store(local_consumed, std::memory_order_release);
                 const int jitter_ns = consumer_jitter(rng) * 50;
@@ -1369,15 +1369,15 @@ TEST(LockFreeMessageQueueTest, ShouldSufferFromPriorityInversion) {
     producer_a.join();
 
     // Now consumer can see both in order
-    auto msg1 = queue.dequeue();
-    ASSERT_TRUE(msg1.has_value());
+    auto message1 = queue.dequeue();
+    ASSERT_TRUE(message1.has_value());
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    EXPECT_EQ(msg1->value, 42);
+    EXPECT_EQ(message1->value, 42);
 
-    auto msg2 = queue.dequeue();
-    ASSERT_TRUE(msg2.has_value());
+    auto message2 = queue.dequeue();
+    ASSERT_TRUE(message2.has_value());
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    EXPECT_EQ(msg2->value, 84);
+    EXPECT_EQ(message2->value, 84);
 
     EXPECT_FALSE(queue.dequeue().has_value());
 }
@@ -1416,9 +1416,9 @@ class MockReactor {
         bool handled_work = false;
 
         // 1. Process Internal Commands (Simulating Reactor::process_control_commands)
-        auto msg = queue.dequeue();
-        if (msg.has_value()) {
-            processed_orders.push_back(*msg);
+        auto message = queue.dequeue();
+        if (message.has_value()) {
+            processed_orders.push_back(*message);
             handled_work = true;
         }
 
@@ -1515,8 +1515,8 @@ TEST(LockFreeMessageQueueEdgeCaseTest, ExposeStrandedOrdersInReactorLoop) {
 
     // Cleanup: Now that the linkage is restored, drain the items to verify
     // that no data was leaked or corrupted by the race condition.
-    while (auto clean_msg = queue.dequeue()) {
-        processed_orders.push_back(*clean_msg);
+    while (auto clean_message = queue.dequeue()) {
+        processed_orders.push_back(*clean_message);
     }
 
     // Verify all messages survived the race and maintained clean FIFO ordering

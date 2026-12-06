@@ -35,7 +35,7 @@ std::string Wal::segment_path_for_delete(uint64_t seg_num) const {
     return directory_ + fmt::format("/wal_{:06}.log", seg_num);
 }
 
-int64_t Wal::open(const std::string& directory, size_t segment_size, ReplayCallback replay_cb, WalOpenMode open_mode) {
+int64_t Wal::open(const std::string& directory, size_t segment_size, ReplayCallback replay_callback, WalOpenMode open_mode) {
     directory_ = directory;
     segment_size_ = segment_size;
 
@@ -44,9 +44,9 @@ int64_t Wal::open(const std::string& directory, size_t segment_size, ReplayCallb
         load_snapshot(anchor);
     }
 
-    WalReader::EntryCallback fw_cb;
-    if (replay_cb) {
-        fw_cb = [this, &replay_cb](int64_t record_id, const void* payload, size_t size) {
+    WalReader::EntryCallback entry_callback;
+    if (replay_callback) {
+        entry_callback = [this, &replay_callback](int64_t record_id, const void* payload, size_t size) {
             const std::optional<WalEntryContents> contents = read_wal_entry_contents(payload, size);
             if (!contents.has_value()) {
                 return;
@@ -55,16 +55,16 @@ int64_t Wal::open(const std::string& directory, size_t segment_size, ReplayCallb
             ++record_count_;
             last_seq_no_ = record_id;
 
-            replay_cb(record_id, contents->pdu_id, contents->bytes, contents->size, contents->wall_time_ns, contents->leader_epoch);
+            replay_callback(record_id, contents->pdu_id, contents->bytes, contents->size, contents->wall_time_ns, contents->leader_epoch);
         };
     } else {
-        fw_cb = [this](int64_t record_id, const void* /*payload*/, size_t /*size*/) {
+        entry_callback = [this](int64_t record_id, const void* /*payload*/, size_t /*size*/) {
             ++record_count_;
             last_seq_no_ = record_id;
         };
     }
 
-    const WalPosition end = WalReader::replay(directory_, anchor, fw_cb);
+    const WalPosition end = WalReader::replay(directory_, anchor, entry_callback);
 
     writer_.open(directory_, segment_size_, end);
 

@@ -61,18 +61,18 @@ class AuthenticationThread : public pubsub_itc_fw::TopicSubscriberThread {
   protected:
     void on_other_connection_established(pubsub_itc_fw::ConnectionID id) override;
     void on_other_connection_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) override;
-    void on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& msg) override;
+    void on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) override;
     // A record of the technical_events topic: on the end-of-day end of this component's trading day, it stops for the end of
     // day (docs/venue/start_and_end_of_day.md, section 4.4, decision 10c).
     void on_pubsub_message(const pubsub_itc_fw::EventMessage& message) override;
-    void on_raw_socket_message(const pubsub_itc_fw::EventMessage& msg) override;
-    void on_itc_message(const pubsub_itc_fw::EventMessage& msg) override;
+    void on_raw_socket_message(const pubsub_itc_fw::EventMessage& message) override;
+    void on_itc_message(const pubsub_itc_fw::EventMessage& message) override;
 
   private:
     // PDU listener handlers
-    void answer_heartbeat(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& msg);
-    void handle_authentication_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& msg);
-    void handle_authentication_proof(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& msg);
+    void answer_heartbeat(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_authentication_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_authentication_proof(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
 
     // TLS admin channel handlers
     void handle_set_credential_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, uint32_t payload_size);

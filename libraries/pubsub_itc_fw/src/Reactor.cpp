@@ -594,8 +594,8 @@ void Reactor::broadcast_reactor_event(EventType::EventTypeTag tag) {
     const std::lock_guard<std::mutex> lock(thread_registry_mutex_);
     for (auto& [name, thread] : threads_) {
         if (thread != nullptr) {
-            EventMessage msg = EventMessage::create_reactor_event(EventType(tag));
-            route_message(thread->get_thread_id(), std::move(msg));
+            EventMessage message = EventMessage::create_reactor_event(EventType(tag));
+            route_message(thread->get_thread_id(), std::move(message));
         }
     }
 }

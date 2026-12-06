@@ -854,7 +854,7 @@ class ApplicationThread {
      *                     PduHeader. Pass 0 for PDUs not yet stamped by the sequencer
      *                     (e.g. a gateway emitting an inbound order PDU). The sequencer
      *                     itself passes its own monotonic counter.
-     * @param[in] msg      The DSL message struct to encode and send.
+     * @param[in] message      The DSL message struct to encode and send.
      * @param[in] latency_class Whether something waits for this message to arrive: Waited for a
      *                     request on its way to be answered or the answer on its way back,
      *                     Routine for everything else -- replication, subscriber streams,
@@ -863,8 +863,8 @@ class ApplicationThread {
      *                     reactor, so that the routine sends are not averaged in with the waited
      *                     ones. See SendLatencyClass.
      */
-    template <typename MsgT>
-    void send_pdu(const ConnectionID& conn_id, int16_t pdu_id, int64_t seq_no, const MsgT& msg,
+    template <typename MessageType>
+    void send_pdu(const ConnectionID& conn_id, int16_t pdu_id, int64_t seq_no, const MessageType& message,
                   SendLatencyClass latency_class = SendLatencyClass{SendLatencyClass::Routine}) {
         // Pass 1: measure payload size. encode() with out_size=0 sets bytes_needed
         // without writing anything. The call cannot fail on the measuring pass
@@ -872,7 +872,7 @@ class ApplicationThread {
         // variable-length messages), but we check anyway for safety.
         size_t bytes_written = 0;
         size_t bytes_needed = 0;
-        [[maybe_unused]] const bool ok = encode(msg, nullptr, 0, bytes_written, bytes_needed);
+        [[maybe_unused]] const bool ok = encode(message, nullptr, 0, bytes_written, bytes_needed);
 
         const size_t frame_size = sizeof(PduHeader) + bytes_needed;
         auto [slab_id, chunk] = outbound_allocator_.allocate(frame_size);
@@ -890,7 +890,7 @@ class ApplicationThread {
         // Pass 2: encode payload directly into the slab chunk after the header.
         // The buffer is sized exactly to bytes_needed so this must succeed.
         auto* payload = static_cast<uint8_t*>(chunk) + sizeof(PduHeader);
-        if (!encode(msg, payload, bytes_needed, bytes_written, bytes_needed)) {
+        if (!encode(message, payload, bytes_needed, bytes_written, bytes_needed)) {
             outbound_allocator_.deallocate(slab_id, chunk);
             throw PubSubItcException("ApplicationThread::send_pdu: encode failed on second pass - this should not happen");
         }
@@ -959,7 +959,7 @@ class ApplicationThread {
 
     virtual void on_termination_event([[maybe_unused]] const std::string& reason) {}
 
-    virtual void on_itc_message(const EventMessage& msg) = 0;
+    virtual void on_itc_message(const EventMessage& message) = 0;
 
     void on_timer_id_event(TimerID id);
 
@@ -985,9 +985,9 @@ class ApplicationThread {
         return false;
     }
 
-    virtual void on_pubsub_message([[maybe_unused]] const EventMessage& msg) {}
+    virtual void on_pubsub_message([[maybe_unused]] const EventMessage& message) {}
 
-    virtual void on_raw_socket_message([[maybe_unused]] const EventMessage& msg) {}
+    virtual void on_raw_socket_message([[maybe_unused]] const EventMessage& message) {}
 
     /**
      * @brief Handler for fully packetized framework PDUs.
@@ -1001,7 +1001,7 @@ class ApplicationThread {
      * protocols). Threads that only care about foreign protocols (e.g. FIX)
      * may ignore this and rely solely on on_raw_socket_message().
      */
-    virtual void on_framework_pdu_message([[maybe_unused]] const EventMessage& msg) {}
+    virtual void on_framework_pdu_message([[maybe_unused]] const EventMessage& message) {}
 
     /**
      * @brief Called when an outbound TCP connection requested via

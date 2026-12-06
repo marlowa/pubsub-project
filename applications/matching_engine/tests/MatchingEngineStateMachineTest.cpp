@@ -1281,11 +1281,11 @@ TEST_F(MatchingEngineStateMachineTest, TwoStateMachinesGivenTheSameCommandsProdu
 // ---- A command that cancels many orders, carried out in pieces (docs/availability/pacing_the_engines_reports.md, section 7)
 
 // Fills @p machine's book, the fixture's region of four orders, with four orders placed at sequence numbers 2 to 5, two
-// for each member, in an order the map does not keep.
-void place_four_orders(MatchingEngineStateMachine& machine, const fix_common::SessionIdentity& member, const fix_common::SessionIdentity& other) {
-    machine.apply_new_order(new_order("ORD-C"), 2, taken_at, trading_day, member, CommandSource::live);
+// for each of @p first_member and @p other, in an order the map does not keep.
+void place_four_orders(MatchingEngineStateMachine& machine, const fix_common::SessionIdentity& first_member, const fix_common::SessionIdentity& other) {
+    machine.apply_new_order(new_order("ORD-C"), 2, taken_at, trading_day, first_member, CommandSource::live);
     machine.apply_new_order(new_order("ORD-A"), 3, taken_at, trading_day, other, CommandSource::live);
-    machine.apply_new_order(new_order("ORD-B"), 4, taken_at, trading_day, member, CommandSource::live);
+    machine.apply_new_order(new_order("ORD-B"), 4, taken_at, trading_day, first_member, CommandSource::live);
     machine.apply_new_order(new_order("ORD-D"), 5, taken_at, trading_day, other, CommandSource::live);
 }
 

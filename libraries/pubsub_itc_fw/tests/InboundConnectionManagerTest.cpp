@@ -79,7 +79,7 @@ class InboundTestThread : public ApplicationThread {
 
   protected:
     void on_initial_event() override {}
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Drives InboundConnectionManager directly through the Reactor::inbound_manager()

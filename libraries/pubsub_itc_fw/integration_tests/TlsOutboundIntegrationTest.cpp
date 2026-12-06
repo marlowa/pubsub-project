@@ -672,7 +672,7 @@ class TlsOutboundConnectorThread : public ApplicationThread {
         commit_raw_bytes(conn_id, static_cast<int64_t>(bytes_decoded_));
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     int bytes_decoded_{0};
@@ -706,8 +706,8 @@ class TlsOutboundPassiveConnectorThread : public ApplicationThread {
         shutdown("server disconnected");
     }
 
-    void on_raw_socket_message([[maybe_unused]] const EventMessage& msg) override {}
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_raw_socket_message([[maybe_unused]] const EventMessage& message) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Test fixture
@@ -774,7 +774,7 @@ class TlsOutboundLargeSendConnectorThread : public ApplicationThread {
         commit_raw_bytes(conn_id, static_cast<int64_t>(bytes_decoded_));
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     int bytes_decoded_{0};

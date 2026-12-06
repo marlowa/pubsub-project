@@ -79,7 +79,7 @@ class ApplicationThread;
  *     `has_pending_send()` indicates whether a partial send is in flight.
  *     Once the send completes, the reactor deallocates the slab chunk via
  *     the allocator pointer stored in the SendPdu command:
- *     `cmd.allocator_->deallocate(current_slab_id_, current_chunk_ptr_)`.
+ *     `command.allocator_->deallocate(current_slab_id_, current_chunk_ptr_)`.
  *     For partial sends, the allocator pointer is stored in `current_allocator_`
  *     so it is available when `continue_send()` eventually completes.
  *
@@ -90,7 +90,7 @@ class ApplicationThread;
  *     payload bytes directly into it (zero copy). It then enqueues a
  *     `FrameworkPdu` `EventMessage` carrying the slab pointer and slab ID
  *     into the target ApplicationThread's queue. The ApplicationThread must
- *     call `inbound_slab_allocator_.deallocate(msg.slab_id(), msg.payload())`
+ *     call `inbound_slab_allocator_.deallocate(message.slab_id(), message.payload())`
  *     after processing the message.
  *
  *   Teardown:

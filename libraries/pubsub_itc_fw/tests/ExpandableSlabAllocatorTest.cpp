@@ -1099,12 +1099,12 @@ TEST_F(ExpandableSlabAllocatorTest, MultipleAllocationsFromSameSlab) {
 }
 
 TEST_F(ExpandableSlabAllocatorTest, CrossThreadDeallocationsWithExpansion) {
-    constexpr size_t small_slab = 512;
+    constexpr size_t slab_size_for_this_test = 512;
     constexpr size_t chunk_size = 64;
     constexpr int num_threads = 4;
     constexpr int chunks_per_thread = 4;
 
-    ExpandableSlabAllocator allocator(small_slab);
+    ExpandableSlabAllocator allocator(slab_size_for_this_test);
 
     std::vector<std::pair<SlabHandle, void*>> allocations;
     allocations.reserve(num_threads * chunks_per_thread);

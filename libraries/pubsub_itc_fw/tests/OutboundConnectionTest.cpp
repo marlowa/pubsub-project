@@ -208,7 +208,7 @@ class OutboundTestThread : public ApplicationThread {
         shutdown("connection lost");
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     std::string service_name_;
@@ -526,25 +526,25 @@ class OutboundConnectionManagerTest : public ::testing::Test {
     OutboundConnection* establish(uint16_t port, ConnectionID id) {
         registry_.add("test_service", NetworkEndpointConfiguration{"127.0.0.1", port}, NetworkEndpointConfiguration{});
 
-        ReactorControlCommand cmd(ReactorControlCommand::CommandTag::Connect);
-        cmd.requesting_thread_id_ = ThreadID{1};
-        cmd.service_id_ = registry_.resolve("test_service");
+        ReactorControlCommand command(ReactorControlCommand::CommandTag::Connect);
+        command.requesting_thread_id_ = ThreadID{1};
+        command.service_id_ = registry_.resolve("test_service");
 
-        OutboundConnectionManager& mgr = reactor_->outbound_manager();
-        mgr.process_connect_command(cmd, id);
+        OutboundConnectionManager& manager = reactor_->outbound_manager();
+        manager.process_connect_command(command, id);
 
         // Loopback connects complete within microseconds.
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
-        OutboundConnection* conn = mgr.find_by_id(id);
+        OutboundConnection* conn = manager.find_by_id(id);
         if (conn == nullptr || !conn->is_connecting())
             return nullptr;
 
-        mgr.on_connect_ready(*conn);
+        manager.on_connect_ready(*conn);
 
         // After on_connect_ready the connection transitions to established.
         // find_by_id still works since the ConnectionID is unchanged.
-        conn = mgr.find_by_id(id);
+        conn = manager.find_by_id(id);
         return (conn != nullptr && conn->is_established()) ? conn : nullptr;
     }
 
@@ -653,18 +653,18 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
     constexpr size_t large_payload = 256 * 1024;
     auto [slab_id1, chunk1, total1] = make_frame(large_payload);
 
-    OutboundConnectionManager& mgr = reactor_->outbound_manager();
+    OutboundConnectionManager& manager = reactor_->outbound_manager();
 
-    ReactorControlCommand cmd1(ReactorControlCommand::CommandTag::SendPdu);
-    cmd1.connection_id_ = conn_id;
-    cmd1.allocator_ = outbound_allocator_.get();
-    cmd1.slab_id_ = slab_id1;
-    cmd1.pdu_chunk_ptr_ = chunk1;
-    cmd1.pdu_byte_count_ = static_cast<uint32_t>(large_payload);
-    ASSERT_EQ(mgr.process_send_pdu_command(cmd1), SendDisposition::Started) << "process_send_pdu_command did not start cmd1";
+    ReactorControlCommand command1(ReactorControlCommand::CommandTag::SendPdu);
+    command1.connection_id_ = conn_id;
+    command1.allocator_ = outbound_allocator_.get();
+    command1.slab_id_ = slab_id1;
+    command1.pdu_chunk_ptr_ = chunk1;
+    command1.pdu_byte_count_ = static_cast<uint32_t>(large_payload);
+    ASSERT_EQ(manager.process_send_pdu_command(command1), SendDisposition::Started) << "process_send_pdu_command did not start cmd1";
     // Gathered, and written at the end of the reactor's pass of control commands, which a test driving the manager directly
     // does itself (docs/framework/gathering_sends.md).
-    mgr.write_gathered_sends();
+    manager.write_gathered_sends();
 
     if (!conn->has_pending_send()) {
         // Kernel absorbed the full frame -- nothing has to wait, so nothing here can be tested.
@@ -672,20 +672,20 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
             ::close(peer_fd_);
             peer_fd_ = -1;
         }
-        mgr.teardown_connection(conn_id, "cleanup", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+        manager.teardown_connection(conn_id, "cleanup", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
         GTEST_SKIP() << "Kernel send buffer absorbed the full frame -- skipping";
     }
 
     // Send a second PDU while the first is still being written. It waits in the connection's queue.
     auto [slab_id2, chunk2, total2] = make_frame(128);
 
-    ReactorControlCommand cmd2(ReactorControlCommand::CommandTag::SendPdu);
-    cmd2.connection_id_ = conn_id;
-    cmd2.allocator_ = outbound_allocator_.get();
-    cmd2.slab_id_ = slab_id2;
-    cmd2.pdu_chunk_ptr_ = chunk2;
-    cmd2.pdu_byte_count_ = 128;
-    ASSERT_EQ(mgr.process_send_pdu_command(cmd2), SendDisposition::Waiting) << "cmd2 did not wait behind cmd1";
+    ReactorControlCommand command2(ReactorControlCommand::CommandTag::SendPdu);
+    command2.connection_id_ = conn_id;
+    command2.allocator_ = outbound_allocator_.get();
+    command2.slab_id_ = slab_id2;
+    command2.pdu_chunk_ptr_ = chunk2;
+    command2.pdu_byte_count_ = 128;
+    ASSERT_EQ(manager.process_send_pdu_command(command2), SendDisposition::Waiting) << "cmd2 did not wait behind cmd1";
     ASSERT_EQ(conn->waiting_sends().size(), 1U);
 
     // Drain the peer socket and drive on_write_ready until the first send
@@ -704,7 +704,7 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
                 // Any other errno is a genuine failure.
                 ASSERT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK) << "read on peer_fd_ failed unexpectedly: " << strerror(errno);
             }
-            mgr.on_write_ready(*conn);
+            manager.on_write_ready(*conn);
         }
     }
 
@@ -716,7 +716,7 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
         ::close(peer_fd_);
         peer_fd_ = -1;
     }
-    mgr.teardown_connection(conn_id, "test complete", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+    manager.teardown_connection(conn_id, "test complete", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
 }
 
 // OutboundConnectionManager: additional coverage tests
@@ -758,9 +758,9 @@ TEST_F(OutboundConnectionManagerTest, RetryFailedConnectionsNoOpWhenEmpty) {
 }
 
 TEST_F(OutboundConnectionManagerTest, ProcessSendRawCommandReturnsFalse) {
-    ReactorControlCommand cmd(ReactorControlCommand::CommandTag::SendRaw);
-    cmd.connection_id_ = ConnectionID{99};
-    EXPECT_EQ(reactor_->outbound_manager().process_send_raw_command(cmd), SendDisposition::NoSuchConnection);
+    ReactorControlCommand command(ReactorControlCommand::CommandTag::SendRaw);
+    command.connection_id_ = ConnectionID{99};
+    EXPECT_EQ(reactor_->outbound_manager().process_send_raw_command(command), SendDisposition::NoSuchConnection);
 }
 
 TEST_F(OutboundConnectionManagerTest, ProcessCommitRawBytesReturnsFalseForUnknownId) {
@@ -807,10 +807,10 @@ TEST_F(OutboundConnectionManagerTest, ProcessDisconnectCommandTeardownsConnectio
 
     ASSERT_NE(conn, nullptr);
 
-    OutboundConnectionManager& mgr = reactor_->outbound_manager();
-    EXPECT_TRUE(mgr.process_disconnect_command(conn_id));
-    EXPECT_EQ(mgr.find_by_id(conn_id), nullptr);
-    EXPECT_FALSE(mgr.process_disconnect_command(conn_id)); // already gone
+    OutboundConnectionManager& manager = reactor_->outbound_manager();
+    EXPECT_TRUE(manager.process_disconnect_command(conn_id));
+    EXPECT_EQ(manager.find_by_id(conn_id), nullptr);
+    EXPECT_FALSE(manager.process_disconnect_command(conn_id)); // already gone
 }
 
 TEST_F(OutboundConnectionManagerTest, OnDataReadyParseErrorTeardownsConnection) {
@@ -840,11 +840,11 @@ TEST_F(OutboundConnectionManagerTest, OnDataReadyParseErrorTeardownsConnection) 
     // Give the kernel time to deliver the bytes on the loopback interface.
     std::this_thread::sleep_for(std::chrono::milliseconds{1});
 
-    OutboundConnectionManager& mgr = reactor_->outbound_manager();
-    mgr.on_data_ready(*conn);
+    OutboundConnectionManager& manager = reactor_->outbound_manager();
+    manager.on_data_ready(*conn);
 
     // Canary mismatch -> parser returns {false, error} -> teardown_connection called.
-    EXPECT_EQ(mgr.find_by_id(conn_id), nullptr);
+    EXPECT_EQ(manager.find_by_id(conn_id), nullptr);
 }
 
 // Test: on_write_ready tears the connection down and schedules a retry when the framer
@@ -887,7 +887,7 @@ TEST_F(OutboundConnectionManagerTest, OnWriteReadySendErrorTeardownsConnection) 
     // does.
     constexpr size_t large_payload = 1024 * 1024;
     auto [slab_id, chunk, total_bytes] = make_frame(large_payload);
-    OutboundConnectionManager& mgr = reactor_->outbound_manager();
+    OutboundConnectionManager& manager = reactor_->outbound_manager();
 
     ReactorControlCommand send_command(ReactorControlCommand::CommandTag::SendPdu);
     send_command.connection_id_ = conn_id;
@@ -895,10 +895,10 @@ TEST_F(OutboundConnectionManagerTest, OnWriteReadySendErrorTeardownsConnection) 
     send_command.slab_id_ = slab_id;
     send_command.pdu_chunk_ptr_ = chunk;
     send_command.pdu_byte_count_ = static_cast<uint32_t>(large_payload);
-    ASSERT_EQ(mgr.process_send_pdu_command(send_command), SendDisposition::Started) << "the send was not started";
+    ASSERT_EQ(manager.process_send_pdu_command(send_command), SendDisposition::Started) << "the send was not started";
     // Gathered, and written at the end of the reactor's pass of control commands, which a test driving the manager directly
     // does itself (docs/framework/gathering_sends.md).
-    mgr.write_gathered_sends();
+    manager.write_gathered_sends();
 
     // Asserted, not skipped: if the frame went out whole there is nothing left for
     // continue_send() to fail at, and the rest of this test would pass while exercising
@@ -907,9 +907,9 @@ TEST_F(OutboundConnectionManagerTest, OnWriteReadySendErrorTeardownsConnection) 
 
     ASSERT_EQ(::shutdown(conn->get_fd(), SHUT_RDWR), 0);
 
-    mgr.on_write_ready(*conn);
+    manager.on_write_ready(*conn);
 
-    EXPECT_EQ(mgr.find_by_id(conn_id), nullptr) << "a send failure must tear the connection down";
+    EXPECT_EQ(manager.find_by_id(conn_id), nullptr) << "a send failure must tear the connection down";
 
     if (peer_fd_ != -1) {
         ::close(peer_fd_);

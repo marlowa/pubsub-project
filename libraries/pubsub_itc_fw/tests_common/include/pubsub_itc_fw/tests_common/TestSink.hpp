@@ -33,8 +33,12 @@ class TestSink : public quill::Sink {
         std::string thread_id;
         uint64_t timestamp;
 
-        LogRecord(quill::LogLevel lvl, std::string logger, std::string msg, std::string tid, uint64_t ts)
-            : level(lvl), logger_name(std::move(logger)), message(std::move(msg)), thread_id(std::move(tid)), timestamp(ts) {}
+        LogRecord(quill::LogLevel log_level, std::string logger, std::string log_message, std::string log_thread_id, uint64_t log_timestamp)
+            : level(log_level)
+            , logger_name(std::move(logger))
+            , message(std::move(log_message))
+            , thread_id(std::move(log_thread_id))
+            , timestamp(log_timestamp) {}
     };
 
     TestSink() = default;

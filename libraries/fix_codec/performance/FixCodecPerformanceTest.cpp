@@ -203,8 +203,8 @@ class FixCodecPerformanceTest : public ::testing::Test {
 
         frame_nanoseconds_ = measure_batched_ns(
             [this] {
-                fix_codec::FixMessageReader reader(wire_);
-                sink += static_cast<uint64_t>(reader.status());
+                fix_codec::FixMessageReader framing_reader(wire_);
+                sink += static_cast<uint64_t>(framing_reader.status());
             },
             batch_size, batch_count);
         ASSERT_GT(frame_nanoseconds_, 0.0) << "clock resolution too coarse to measure framing";

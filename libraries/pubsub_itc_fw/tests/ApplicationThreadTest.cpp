@@ -149,7 +149,7 @@ class TestThread : public ApplicationThread {
         processed_count.fetch_add(1, std::memory_order_release);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {
         last_processed_type.store(EventType(EventType::InterthreadCommunication), std::memory_order_release);
         if (throw_on_message.load(std::memory_order_acquire)) {
             throw std::runtime_error("Test exception");
@@ -157,7 +157,7 @@ class TestThread : public ApplicationThread {
         processed_count.fetch_add(1, std::memory_order_release);
     }
 
-    void on_raw_socket_message([[maybe_unused]] const EventMessage& msg) override {
+    void on_raw_socket_message([[maybe_unused]] const EventMessage& message) override {
         last_processed_type.store(EventType(EventType::RawSocketCommunication), std::memory_order_release);
     }
 
@@ -186,7 +186,7 @@ class SpinningTestThread : public ApplicationThread {
     void on_initial_event() override {}
     void on_app_ready_event() override {}
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {
         messages_seen.fetch_add(1, std::memory_order_release);
     }
 
@@ -243,7 +243,7 @@ class TestThreadCancelTimer : public TestThread {
         counter->fetch_add(1, std::memory_order_release);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {
         cancel_timer(tick_id_);
     }
 
@@ -269,8 +269,8 @@ class BaseCallbackThread : public TestThread {
         ApplicationThread::on_connection_lost(id, reason);
     }
 
-    void invoke_on_framework_pdu_message(const EventMessage& msg) {
-        ApplicationThread::on_framework_pdu_message(msg);
+    void invoke_on_framework_pdu_message(const EventMessage& message) {
+        ApplicationThread::on_framework_pdu_message(message);
     }
 
     void invoke_register_extra_thread(pthread_t id, const std::string& name) {
@@ -322,7 +322,7 @@ class TestThreadMultiTimer : public TestThread {
         }
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {
         cancel_timer(a_id_);
         cancel_timer(b_id_);
     }
@@ -429,8 +429,8 @@ TEST_F(ApplicationThreadTest, PauseResume) {
     EXPECT_EQ(thread->processed_count.load(), 2); // init, appReady
     thread->pause();
 
-    EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-    thread->post_message(ThreadID(1), std::move(msg));
+    EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+    thread->post_message(ThreadID(1), std::move(message));
 
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
@@ -464,8 +464,8 @@ TEST_F(ApplicationThreadTest, ExceptionTriggersShutdown) {
     }
 
     // Post an ITC message that will cause the thread to throw
-    EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-    thread->post_message(ThreadID(1), std::move(msg));
+    EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+    thread->post_message(ThreadID(1), std::move(message));
 
     // Wait until the message is processed (which will throw)
     for (int i = 0; i < 100 && thread->processed_count.load() == 0; ++i) {
@@ -506,8 +506,8 @@ TEST_F(ApplicationThreadTest, QueueShutdownDropsMessages) {
 
     thread->shutdown("test");
 
-    EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-    thread->post_message(ThreadID(1), std::move(msg));
+    EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+    thread->post_message(ThreadID(1), std::move(message));
 
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
@@ -617,8 +617,8 @@ TEST_F(ApplicationThreadTest, PauseResumeUnderLoad) {
 
     // Enqueue a burst of messages while paused
     for (int i = 0; i < 50; ++i) {
-        EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-        thread->post_message(ThreadID(1), std::move(msg));
+        EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+        thread->post_message(ThreadID(1), std::move(message));
     }
 
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
@@ -702,8 +702,8 @@ TEST_F(ApplicationThreadTest, WatermarkTransitions) {
 
     // Enqueue 4 messages while paused (high watermark is 3)
     for (int i = 0; i < 4; ++i) {
-        EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-        thread->post_message(ThreadID(1), std::move(msg));
+        EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+        thread->post_message(ThreadID(1), std::move(message));
     }
 
     // Give a moment for the enqueue operations to complete
@@ -749,8 +749,8 @@ TEST_F(ApplicationThreadTest, ExceptionLoggingContainsThreadMetadata) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
-    EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-    thread->post_message(ThreadID(1), std::move(msg));
+    EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+    thread->post_message(ThreadID(1), std::move(message));
 
     // 1. Wait until the message is processed (which will then throw)
     for (int i = 0; i < 100 && thread->processed_count.load(std::memory_order_acquire) == 0; ++i) {
@@ -770,8 +770,8 @@ TEST_F(ApplicationThreadTest, ExceptionLoggingContainsThreadMetadata) {
 
     bool found = false;
     for (const auto& rec : records) {
-        const auto& msg_text = rec;
-        if (msg_text.find("TestThread9") != std::string::npos && msg_text.find('1') != std::string::npos) {
+        const auto& message_text = rec;
+        if (message_text.find("TestThread9") != std::string::npos && message_text.find('1') != std::string::npos) {
             found = true;
             break;
         }
@@ -1003,8 +1003,8 @@ TEST_F(ApplicationThreadTest, MultiplePauseResumeCycles) {
 
     // Cycle 1
     thread->pause();
-    EventMessage msg1 = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-    thread->post_message(ThreadID(3), std::move(msg1));
+    EventMessage message1 = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+    thread->post_message(ThreadID(3), std::move(message1));
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     EXPECT_EQ(thread->processed_count.load(), 2); // includes init and appReady
 
@@ -1018,8 +1018,8 @@ TEST_F(ApplicationThreadTest, MultiplePauseResumeCycles) {
 
     // Cycle 2
     thread->pause();
-    EventMessage msg2 = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-    thread->post_message(ThreadID(3), std::move(msg2));
+    EventMessage message2 = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+    thread->post_message(ThreadID(3), std::move(message2));
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     EXPECT_EQ(thread->processed_count.load(), 3); // Still 1 ITC
 
@@ -1047,8 +1047,8 @@ TEST_F(ApplicationThreadTest, ExceptionTriggersReactorShutdown) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
-    EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-    thread->post_message(ThreadID(18), std::move(msg));
+    EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+    thread->post_message(ThreadID(18), std::move(message));
 
     // Wait until the reactor has actually shut down
     for (int i = 0; i < 100 && !reactor_->is_finished(); ++i) {
@@ -1087,8 +1087,8 @@ TEST_F(ApplicationThreadTest, InterThreadRoutingDeliversMessage) {
     }
 
     // Send an ITC message from A -> B
-    EventMessage msg = EventMessage::create_itc_message(thread_a->get_thread_id(), nullptr, 0);
-    thread_a->post_message(ThreadID(2), std::move(msg));
+    EventMessage message = EventMessage::create_itc_message(thread_a->get_thread_id(), nullptr, 0);
+    thread_a->post_message(ThreadID(2), std::move(message));
 
     // Wait for B to process the message
     {
@@ -1172,8 +1172,8 @@ TEST_F(ApplicationThreadTest, CancelTimerStopsEvents) {
     }
 
     // send an ITC message to cancel timer (note we are sending as if from and to are the same)
-    EventMessage msg = EventMessage::create_itc_message(cthread->get_thread_id(), nullptr, 0);
-    cthread->post_message(ThreadID(1), std::move(msg));
+    EventMessage message = EventMessage::create_itc_message(cthread->get_thread_id(), nullptr, 0);
+    cthread->post_message(ThreadID(1), std::move(message));
 
     const int after_cancel = count.load();
 
@@ -1240,8 +1240,8 @@ TEST_F(ApplicationThreadTest, MultipleTimersIndependent) {
     }
 
     // Post ITC message to cancel the timers.
-    EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-    mthread->post_message(ThreadID(1), std::move(msg));
+    EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+    mthread->post_message(ThreadID(1), std::move(message));
 
     mthread->shutdown("done");
     EXPECT_GE(a_count.load(), 2);
@@ -1330,7 +1330,7 @@ class TimerPriorityThread : public ApplicationThread {
         done_.fetch_add(1, std::memory_order_release);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {
         std::lock_guard<std::mutex> lock(mutex_);
         events_.push_back(EventType(EventType::InterthreadCommunication));
         done_.fetch_add(1, std::memory_order_release);
@@ -1483,8 +1483,8 @@ TEST_F(ApplicationThreadTest, SpinningThreadDeliversEveryMessage) {
     // of them that a spin which dropped or double-counted one would show up.
     constexpr int message_count = 200;
     for (int i = 0; i < message_count; ++i) {
-        EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-        thread->post_message(ThreadID(71), std::move(msg));
+        EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+        thread->post_message(ThreadID(71), std::move(message));
         std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
 
@@ -1542,8 +1542,8 @@ TEST_F(ApplicationThreadTest, EveryWaitHasExactlyOneOutcome) {
 
     constexpr int message_count = 200;
     for (int i = 0; i < message_count; ++i) {
-        EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-        thread->post_message(ThreadID(75), std::move(msg));
+        EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+        thread->post_message(ThreadID(75), std::move(message));
         std::this_thread::sleep_for(std::chrono::microseconds(200));
     }
     for (int i = 0; i < 2000 && thread->messages_seen.load(std::memory_order_acquire) < message_count; ++i) {
@@ -1585,8 +1585,8 @@ TEST_F(ApplicationThreadTest, PollingFindsWorkThatWouldOtherwiseHaveBlocked) {
 
     constexpr int message_count = 200;
     for (int i = 0; i < message_count; ++i) {
-        EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-        thread->post_message(ThreadID(76), std::move(msg));
+        EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+        thread->post_message(ThreadID(76), std::move(message));
         // Busy-wait rather than sleep: the scheduler does not honour a request this short, and
         // a longer gap would fall outside the window and prove nothing.
         const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds{300};
@@ -1616,8 +1616,8 @@ TEST_F(ApplicationThreadTest, AThreadWithNoPollingWindowNeverPolls) {
     ASSERT_EQ(thread->get_lifecycle_state().as_tag(), ThreadLifecycleState::Operational);
 
     for (int i = 0; i < 50; ++i) {
-        EventMessage msg = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
-        thread->post_message(ThreadID(77), std::move(msg));
+        EventMessage message = EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0);
+        thread->post_message(ThreadID(77), std::move(message));
         std::this_thread::sleep_for(std::chrono::microseconds(200));
     }
     for (int i = 0; i < 2000 && thread->messages_seen.load(std::memory_order_acquire) < 50; ++i) {

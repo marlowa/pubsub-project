@@ -86,27 +86,27 @@ void AuthenticationThread::on_other_connection_lost(const pubsub_itc_fw::Connect
     }
 }
 
-void AuthenticationThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& msg) {
-    const auto pdu_id = msg.pdu_id();
-    const pubsub_itc_fw::ConnectionID& conn_id = msg.connection_id();
+void AuthenticationThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
+    const auto pdu_id = message.pdu_id();
+    const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
 
     if (pdu_id == pubsub_itc_fw_app::AuthenticationRequest::message_pdu_id) {
-        handle_authentication_request(conn_id, msg);
+        handle_authentication_request(conn_id, message);
     } else if (pdu_id == pubsub_itc_fw_app::AuthenticationProof::message_pdu_id) {
-        handle_authentication_proof(conn_id, msg);
+        handle_authentication_proof(conn_id, message);
     } else if (pdu_id == pubsub_itc_fw_app::AuthenticationHeartbeat::message_pdu_id) {
-        answer_heartbeat(conn_id, msg);
+        answer_heartbeat(conn_id, message);
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "AuthenticationThread: unexpected pdu_id={} conn_id={} -- dropping", pdu_id,
                    conn_id.get_value());
     }
 
-    release_pdu_payload(msg);
+    release_pdu_payload(message);
 }
 
-void AuthenticationThread::on_itc_message([[maybe_unused]] const pubsub_itc_fw::EventMessage& msg) {}
+void AuthenticationThread::on_itc_message([[maybe_unused]] const pubsub_itc_fw::EventMessage& message) {}
 
-void AuthenticationThread::answer_heartbeat(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& msg) {
+void AuthenticationThread::answer_heartbeat(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -114,7 +114,7 @@ void AuthenticationThread::answer_heartbeat(const pubsub_itc_fw::ConnectionID& c
     pubsub_itc_fw_app::AuthenticationHeartbeatView view{};
     size_t bytes_consumed = 0;
     size_t arena_bytes_needed = 0;
-    if (!pubsub_itc_fw_app::decode(view, msg.payload(), static_cast<size_t>(msg.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+    if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to decode AuthenticationHeartbeat conn_id={} -- dropping",
                    conn_id.get_value());
         return;
@@ -127,7 +127,7 @@ void AuthenticationThread::answer_heartbeat(const pubsub_itc_fw::ConnectionID& c
     send_pdu(conn_id, pubsub_itc_fw_app::AuthenticationHeartbeatAnswer::message_pdu_id, 0, answer);
 }
 
-void AuthenticationThread::handle_authentication_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& msg) {
+void AuthenticationThread::handle_authentication_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -136,7 +136,7 @@ void AuthenticationThread::handle_authentication_request(const pubsub_itc_fw::Co
     size_t bytes_consumed = 0;
     size_t arena_bytes_needed = 0;
 
-    if (!pubsub_itc_fw_app::decode(view, msg.payload(), static_cast<size_t>(msg.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+    if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to decode AuthenticationRequest conn_id={} -- dropping",
                    conn_id.get_value());
         return;
@@ -174,7 +174,7 @@ void AuthenticationThread::handle_authentication_request(const pubsub_itc_fw::Co
                comp_id);
 }
 
-void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& msg) {
+void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -183,7 +183,7 @@ void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::Conn
     size_t bytes_consumed = 0;
     size_t arena_bytes_needed = 0;
 
-    if (!pubsub_itc_fw_app::decode(view, msg.payload(), static_cast<size_t>(msg.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+    if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to decode AuthenticationProof conn_id={} -- dropping",
                    conn_id.get_value());
         return;
@@ -210,12 +210,12 @@ void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::Conn
     send_pdu(conn_id, pubsub_itc_fw_app::AuthenticationResult::message_pdu_id, 0, ScramExchanges::result_message(view.request_id, answer));
 }
 
-void AuthenticationThread::on_raw_socket_message(const pubsub_itc_fw::EventMessage& msg) {
-    const pubsub_itc_fw::ConnectionID& conn_id = msg.connection_id();
+void AuthenticationThread::on_raw_socket_message(const pubsub_itc_fw::EventMessage& message) {
+    const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
     admin_connections_.insert(conn_id);
 
-    const auto* data = msg.payload();
-    const auto available = static_cast<int64_t>(msg.payload_size());
+    const auto* data = message.payload();
+    const auto available = static_cast<int64_t>(message.payload_size());
 
     if (available < static_cast<int64_t>(admin_pdu_header_size)) {
         return; // Partial header -- wait for more bytes, do not commit.

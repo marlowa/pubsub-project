@@ -41,14 +41,14 @@ TEST_F(EventMessageTest, ItcMessageWithPayload) {
     const ThreadID origin(42);
     const uint8_t payload[4] = {10, 20, 30, 40};
 
-    const EventMessage msg = EventMessage::create_itc_message(origin, payload, 4);
+    const EventMessage message = EventMessage::create_itc_message(origin, payload, 4);
 
-    EXPECT_EQ(msg.type().as_tag(), EventType::InterthreadCommunication);
-    EXPECT_EQ(msg.originating_thread_id().get_value(), 42);
+    EXPECT_EQ(message.type().as_tag(), EventType::InterthreadCommunication);
+    EXPECT_EQ(message.originating_thread_id().get_value(), 42);
 
-    ASSERT_EQ(msg.payload_size(), 4U);
+    ASSERT_EQ(message.payload_size(), 4U);
 
-    const auto* p = msg.payload();
+    const auto* p = message.payload();
     EXPECT_EQ(p[0], 10);
     EXPECT_EQ(p[1], 20);
     EXPECT_EQ(p[2], 30);
@@ -59,38 +59,38 @@ TEST_F(EventMessageTest, ItcMessageWithPayload) {
 TEST_F(EventMessageTest, ItcMessageZeroLengthPayload) {
     const ThreadID origin(7);
 
-    const EventMessage msg = EventMessage::create_itc_message(origin, nullptr, 0);
+    const EventMessage message = EventMessage::create_itc_message(origin, nullptr, 0);
 
-    EXPECT_EQ(msg.type().as_tag(), EventType::InterthreadCommunication);
-    EXPECT_EQ(msg.originating_thread_id().get_value(), 7);
+    EXPECT_EQ(message.type().as_tag(), EventType::InterthreadCommunication);
+    EXPECT_EQ(message.originating_thread_id().get_value(), 7);
 
-    EXPECT_EQ(msg.payload_size(), 0U);
-    EXPECT_EQ(msg.payload(), nullptr);
+    EXPECT_EQ(message.payload_size(), 0U);
+    EXPECT_EQ(message.payload(), nullptr);
 }
 
 // TEST 4: Timer event creation
 TEST_F(EventMessageTest, TimerEventCreation) {
     const TimerID tid(12'345);
 
-    const EventMessage msg = EventMessage::create_timer_event(tid);
+    const EventMessage message = EventMessage::create_timer_event(tid);
 
-    EXPECT_EQ(msg.type().as_tag(), EventType::Timer);
-    EXPECT_EQ(msg.timer_id().get_value(), 12'345);
+    EXPECT_EQ(message.type().as_tag(), EventType::Timer);
+    EXPECT_EQ(message.timer_id().get_value(), 12'345);
 
-    EXPECT_EQ(msg.payload_size(), 0U);
-    EXPECT_EQ(msg.payload(), nullptr);
+    EXPECT_EQ(message.payload_size(), 0U);
+    EXPECT_EQ(message.payload(), nullptr);
 }
 
 // TEST 5: Termination event creation + reason()
 TEST_F(EventMessageTest, TerminationEventReason) {
-    const EventMessage msg = EventMessage::create_termination_event("catastrophic failure");
+    const EventMessage message = EventMessage::create_termination_event("catastrophic failure");
 
-    EXPECT_EQ(msg.type().as_tag(), EventType::Termination);
-    EXPECT_EQ(msg.reason(), "catastrophic failure");
-    EXPECT_EQ(msg.originating_thread_id().get_value(), system_thread_id_value);
+    EXPECT_EQ(message.type().as_tag(), EventType::Termination);
+    EXPECT_EQ(message.reason(), "catastrophic failure");
+    EXPECT_EQ(message.originating_thread_id().get_value(), system_thread_id_value);
 
-    EXPECT_EQ(msg.payload_size(), 0U);
-    EXPECT_EQ(msg.payload(), nullptr);
+    EXPECT_EQ(message.payload_size(), 0U);
+    EXPECT_EQ(message.payload(), nullptr);
 }
 
 // TEST 6: Move semantics

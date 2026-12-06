@@ -108,9 +108,9 @@ class ConnectorThread : public ApplicationThread {
         shutdown("connection lost");
     }
 
-    void on_framework_pdu_message(const EventMessage& msg) override {
-        const uint8_t* payload = msg.payload();
-        const size_t size = static_cast<size_t>(msg.payload_size());
+    void on_framework_pdu_message(const EventMessage& message) override {
+        const uint8_t* payload = message.payload();
+        const size_t size = static_cast<size_t>(message.payload_size());
 
         // Build the arena from size(), matching how the production application threads
         // (matching engine, sequencer, gateway) use decode_arena_buffer(). This is a
@@ -132,12 +132,12 @@ class ConnectorThread : public ApplicationThread {
         }
 
         // Disconnect now that we have the response.
-        ReactorControlCommand cmd(ReactorControlCommand::CommandTag::Disconnect);
-        cmd.connection_id_ = conn_id;
-        get_reactor().enqueue_control_command(cmd);
+        ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
+        command.connection_id_ = conn_id;
+        get_reactor().enqueue_control_command(command);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Listener-side ApplicationThread.
@@ -171,9 +171,9 @@ class ListenerThread : public ApplicationThread {
         shutdown("peer disconnected");
     }
 
-    void on_framework_pdu_message(const EventMessage& msg) override {
-        const uint8_t* payload = msg.payload();
-        const size_t size = static_cast<size_t>(msg.payload_size());
+    void on_framework_pdu_message(const EventMessage& message) override {
+        const uint8_t* payload = message.payload();
+        const size_t size = static_cast<size_t>(message.payload_size());
 
         // size(), matching the production application threads (see the client's decode
         // above for why size() -- not capacity() -- is the accessor under test).
@@ -205,7 +205,7 @@ class ListenerThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Test fixture

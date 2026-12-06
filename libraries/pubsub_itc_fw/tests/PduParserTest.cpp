@@ -52,7 +52,7 @@ class PduParserTestStream : public ByteStreamInterface {
     std::deque<uint8_t> receive_bytes;
     bool recv_disconnect{false};
     int recv_error_code{0};
-    std::string recv_error_msg;
+    std::string recv_error_message;
 
     void feed_header_only(int16_t pdu_id, int8_t version, uint32_t payload_size) {
         PduHeader hdr{};
@@ -91,9 +91,9 @@ class PduParserTestStream : public ByteStreamInterface {
         }
         if (recv_error_code != 0) {
             const int code = recv_error_code;
-            std::string msg = std::move(recv_error_msg);
+            std::string message = std::move(recv_error_message);
             recv_error_code = 0;
-            return {code, std::move(msg)};
+            return {code, std::move(message)};
         }
         return {-EAGAIN, ""};
     }
@@ -117,7 +117,7 @@ class PduParserTestThread : public ApplicationThread {
         : ApplicationThread(token, logger, reactor, "PduParserTestThread", ThreadID{3}, make_queue_config(), make_allocator_config(),
                             ApplicationThreadConfiguration{}) {}
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     static QueueConfiguration make_queue_config() {
@@ -199,7 +199,7 @@ TEST_F(PduParserErrorTest, ReadErrorDuringPayloadReturnsFalse) {
 
     stream_.feed_header_only(10, 1, 4);
     stream_.recv_error_code = -ECONNRESET;
-    stream_.recv_error_msg = "simulated reset during payload";
+    stream_.recv_error_message = "simulated reset during payload";
 
     auto [ok, error] = parser.receive();
 
@@ -230,12 +230,12 @@ TEST_F(PduParserErrorTest, EagainDuringPayloadResumesOnNextCall) {
     EXPECT_TRUE(ok2);
     EXPECT_TRUE(err2.empty());
 
-    auto msg = thread_->get_queue().dequeue();
-    ASSERT_TRUE(msg.has_value());
-    EXPECT_EQ(msg->type().as_tag(), EventType::FrameworkPdu);
-    EXPECT_EQ(msg->payload_size(), static_cast<int>(sizeof(payload)));
-    EXPECT_EQ(std::memcmp(msg->payload(), payload, sizeof(payload)), 0);
-    slab_.deallocate(msg->slab_id(), const_cast<uint8_t*>(msg->payload()));
+    auto message = thread_->get_queue().dequeue();
+    ASSERT_TRUE(message.has_value());
+    EXPECT_EQ(message->type().as_tag(), EventType::FrameworkPdu);
+    EXPECT_EQ(message->payload_size(), static_cast<int>(sizeof(payload)));
+    EXPECT_EQ(std::memcmp(message->payload(), payload, sizeof(payload)), 0);
+    slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
 }
 
 TEST_F(PduParserErrorTest, ReadErrorDuringHeaderReturnsError) {
@@ -243,7 +243,7 @@ TEST_F(PduParserErrorTest, ReadErrorDuringHeaderReturnsError) {
 
     // No bytes queued -- error fires immediately on first header read.
     stream_.recv_error_code = -ECONNRESET;
-    stream_.recv_error_msg = "simulated reset during header";
+    stream_.recv_error_message = "simulated reset during header";
 
     auto [ok, error] = parser.receive();
 
@@ -265,8 +265,8 @@ TEST_F(PduParserErrorTest, OneCallDispatchesNoMoreThanTheBoundAndLeavesTheRestTo
 
     const auto drain = [this]() {
         int taken = 0;
-        while (auto msg = thread_->get_queue().dequeue()) {
-            slab_.deallocate(msg->slab_id(), const_cast<uint8_t*>(msg->payload()));
+        while (auto message = thread_->get_queue().dequeue()) {
+            slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
             ++taken;
         }
         return taken;

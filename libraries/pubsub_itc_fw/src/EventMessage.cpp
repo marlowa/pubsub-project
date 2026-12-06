@@ -16,77 +16,77 @@ namespace pubsub_itc_fw {
 
 // Factory method implementations
 EventMessage EventMessage::create_reactor_event(EventType type) {
-    EventMessage msg(type, nullptr, 0);
-    return msg;
+    EventMessage message(type, nullptr, 0);
+    return message;
 }
 
 EventMessage EventMessage::create_timer_event(TimerID timer_id) {
-    EventMessage msg(EventType(EventType::Timer), nullptr, 0);
-    msg.header_.timer_id = timer_id;
-    return msg;
+    EventMessage message(EventType(EventType::Timer), nullptr, 0);
+    message.header_.timer_id = timer_id;
+    return message;
 }
 
 EventMessage EventMessage::create_termination_event(const std::string& reason) {
-    EventMessage msg(EventType(EventType::Termination), nullptr, 0);
-    msg.header_.reason = reason;
-    return msg;
+    EventMessage message(EventType(EventType::Termination), nullptr, 0);
+    message.header_.reason = reason;
+    return message;
 }
 
 EventMessage EventMessage::create_pubsub_message(const uint8_t* data, int size, int16_t pdu_id, int64_t seq_no) {
-    EventMessage msg(EventType(EventType::PubSubCommunication), data, size);
-    msg.pdu_id_ = pdu_id;
-    msg.seq_no_ = seq_no;
-    return msg;
+    EventMessage message(EventType(EventType::PubSubCommunication), data, size);
+    message.pdu_id_ = pdu_id;
+    message.seq_no_ = seq_no;
+    return message;
 }
 
 EventMessage EventMessage::create_itc_message(ThreadID originating_thread_id, const uint8_t* data, int size) {
-    EventMessage msg(EventType(EventType::InterthreadCommunication), data, size);
-    msg.header_.originating_thread_id = originating_thread_id;
-    return msg;
+    EventMessage message(EventType(EventType::InterthreadCommunication), data, size);
+    message.header_.originating_thread_id = originating_thread_id;
+    return message;
 }
 
 EventMessage EventMessage::create_raw_socket_message(const ConnectionID& connection_id, const uint8_t* data, int size, int64_t tail_position,
                                                      std::shared_ptr<MirroredBuffer> buffer_owner) {
-    EventMessage msg(EventType(EventType::RawSocketCommunication), data, size);
-    msg.header_.connection_id = connection_id;
-    msg.header_.tail_position = tail_position;
-    msg.raw_buffer_owner_ = std::move(buffer_owner);
-    return msg;
+    EventMessage message(EventType(EventType::RawSocketCommunication), data, size);
+    message.header_.connection_id = connection_id;
+    message.header_.tail_position = tail_position;
+    message.raw_buffer_owner_ = std::move(buffer_owner);
+    return message;
 }
 
 EventMessage EventMessage::create_framework_pdu_message(const uint8_t* data, int size, SlabHandle slab_id, const ConnectionID& connection_id, int16_t pdu_id,
                                                         int64_t seq_no) {
-    EventMessage msg(EventType(EventType::FrameworkPdu), data, size);
-    msg.slab_id_ = slab_id;
-    msg.header_.connection_id = connection_id;
-    msg.pdu_id_ = pdu_id;
-    msg.seq_no_ = seq_no;
-    return msg;
+    EventMessage message(EventType(EventType::FrameworkPdu), data, size);
+    message.slab_id_ = slab_id;
+    message.header_.connection_id = connection_id;
+    message.pdu_id_ = pdu_id;
+    message.seq_no_ = seq_no;
+    return message;
 }
 
 EventMessage EventMessage::create_connection_established_event(const ConnectionID& connection_id) {
-    EventMessage msg(EventType(EventType::ConnectionEstablished), nullptr, 0);
-    msg.header_.connection_id = connection_id;
-    return msg;
+    EventMessage message(EventType(EventType::ConnectionEstablished), nullptr, 0);
+    message.header_.connection_id = connection_id;
+    return message;
 }
 
 EventMessage EventMessage::create_connection_writable_event(const ConnectionID& connection_id) {
-    EventMessage msg(EventType(EventType::ConnectionWritable), nullptr, 0);
-    msg.header_.connection_id = connection_id;
-    return msg;
+    EventMessage message(EventType(EventType::ConnectionWritable), nullptr, 0);
+    message.header_.connection_id = connection_id;
+    return message;
 }
 
 EventMessage EventMessage::create_connection_failed_event(const std::string& reason) {
-    EventMessage msg(EventType(EventType::ConnectionFailed), nullptr, 0);
-    msg.header_.reason = reason;
-    return msg;
+    EventMessage message(EventType(EventType::ConnectionFailed), nullptr, 0);
+    message.header_.reason = reason;
+    return message;
 }
 
 EventMessage EventMessage::create_connection_lost_event(const ConnectionID& connection_id, const std::string& reason) {
-    EventMessage msg(EventType(EventType::ConnectionLost), nullptr, 0);
-    msg.header_.connection_id = connection_id;
-    msg.header_.reason = reason;
-    return msg;
+    EventMessage message(EventType(EventType::ConnectionLost), nullptr, 0);
+    message.header_.connection_id = connection_id;
+    message.header_.reason = reason;
+    return message;
 }
 
 // Getter method implementations

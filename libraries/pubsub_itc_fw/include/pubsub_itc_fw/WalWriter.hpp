@@ -63,7 +63,7 @@ namespace pubsub_itc_fw {
  *
  * Typical lifecycle:
  * @code
- *   WalPosition start = WalReader::replay(dir, {0,0}, cb); // returns end position
+ *   WalPosition start = WalReader::replay(dir, {0,0}, callback); // returns end position
  *   WalWriter writer;
  *   writer.open(dir, segment_size, start);
  *   writer.append(seq_no, payload_ptr, payload_size);

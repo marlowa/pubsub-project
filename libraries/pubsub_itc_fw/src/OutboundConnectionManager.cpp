@@ -671,13 +671,13 @@ bool OutboundConnectionManager::process_close_and_reconnect_command(ConnectionID
 }
 
 void OutboundConnectionManager::schedule_retry(const std::string& service_name, ThreadID requesting_thread_id) {
-    ReactorControlCommand retry_cmd{ReactorControlCommand::CommandTag::Connect};
-    retry_cmd.requesting_thread_id_ = requesting_thread_id;
+    ReactorControlCommand retry_command{ReactorControlCommand::CommandTag::Connect};
+    retry_command.requesting_thread_id_ = requesting_thread_id;
     // service_name is an already-registered service (it came from a resolved
     // connect), so this resolves to a valid ServiceID.
-    retry_cmd.service_id_ = service_registry_.resolve(service_name);
+    retry_command.service_id_ = service_registry_.resolve(service_name);
     const auto now = std::chrono::steady_clock::now();
-    pending_retries_[service_name] = PendingRetry(retry_cmd, now + config_.connect_retry_interval_);
+    pending_retries_[service_name] = PendingRetry(retry_command, now + config_.connect_retry_interval_);
 
     if (retry_contexts_.find(service_name) == retry_contexts_.end()) {
         // First failure for this service -- log once and create context.
@@ -720,7 +720,7 @@ void OutboundConnectionManager::retry_failed_connections(const std::function<Con
         if (it == pending_retries_.end()) {
             continue;
         }
-        const ReactorControlCommand cmd = it->second.command;
+        const ReactorControlCommand command = it->second.command;
         pending_retries_.erase(it);
 
         // Emit periodic "still failing" reminder if the warning interval has elapsed.
@@ -736,7 +736,7 @@ void OutboundConnectionManager::retry_failed_connections(const std::function<Con
             }
         }
 
-        process_connect_command(cmd, next_id_fn());
+        process_connect_command(command, next_id_fn());
     }
 }
 
@@ -749,10 +749,10 @@ bool OutboundConnectionManager::connect_now(ServiceID service_id, const std::fun
     if (it == pending_retries_.end()) {
         return false;
     }
-    const ReactorControlCommand cmd = it->second.command;
+    const ReactorControlCommand command = it->second.command;
     pending_retries_.erase(it);
     PUBSUB_LOG(logger_, FwLogLevel::Info, "OutboundConnectionManager: service '{}' -- trying to connect again now, at the application's request", service_name);
-    process_connect_command(cmd, next_id_fn());
+    process_connect_command(command, next_id_fn());
     return true;
 }
 

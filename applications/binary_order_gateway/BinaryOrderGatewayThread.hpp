@@ -296,15 +296,15 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
      * not orders and are not wrapped in a WalRecord: they carry no payload to sequence, and
      * nothing about them belongs in the WAL.
      */
-    template <typename MsgT> void forward_pdu_to_sequencers(int16_t pdu_id, const MsgT& msg) {
+    template <typename MessageType> void forward_pdu_to_sequencers(int16_t pdu_id, const MessageType& message) {
         if (sequencer_primary_conn_id_.get_value() != 0) {
-            send_pdu(sequencer_primary_conn_id_, pdu_id, 0, msg);
+            send_pdu(sequencer_primary_conn_id_, pdu_id, 0, message);
         } else {
             PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                            "BinaryOrderGatewayThread: primary sequencer not connected -- PDU not forwarded to primary");
         }
         if (config_.ha_enabled && sequencer_secondary_conn_id_.get_value() != 0) {
-            send_pdu(sequencer_secondary_conn_id_, pdu_id, 0, msg);
+            send_pdu(sequencer_secondary_conn_id_, pdu_id, 0, message);
         }
     }
 

@@ -161,8 +161,8 @@ bool TimerHandler::handle_event(uint32_t events) {
                    expirations, timer_.get_timer_id().get_value());
     }
 
-    auto msg = EventMessage::create_timer_event(timer_.get_timer_id());
-    reactor_.route_message(owner, std::move(msg));
+    auto message = EventMessage::create_timer_event(timer_.get_timer_id());
+    reactor_.route_message(owner, std::move(message));
 
     return true;
 }

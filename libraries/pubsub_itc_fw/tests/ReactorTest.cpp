@@ -174,7 +174,7 @@ class CooperativeShutdownThread : public ApplicationThread {
         // Nothing special for this test.
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {
         // Nothing special for this test.
     }
 };
@@ -782,9 +782,9 @@ TEST_F(ReactorTest, RouteMessageBeforeInitializationThrows) {
     const ReactorConfiguration cfg;
     Reactor reactor(cfg, service_registry_, logger_with_sink_.logger);
 
-    EventMessage msg = EventMessage::create_itc_message(ThreadID(1), nullptr, 0);
+    EventMessage message = EventMessage::create_itc_message(ThreadID(1), nullptr, 0);
 
-    EXPECT_THROW(reactor.route_message(ThreadID(1), std::move(msg)), PreconditionAssertion); // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)
+    EXPECT_THROW(reactor.route_message(ThreadID(1), std::move(message)), PreconditionAssertion); // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)
 }
 
 TEST_F(ReactorTest, RouteMessageFromNonRunningOriginIsIgnored) {

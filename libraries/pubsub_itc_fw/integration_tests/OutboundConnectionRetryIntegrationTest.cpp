@@ -75,7 +75,7 @@ class RetryCountingThread : public ApplicationThread {
         // deliberately do NOT shut down so the reactor exercises the retry path
     }
     void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     std::string service_name_;
@@ -196,7 +196,7 @@ class ConnectingThread : public ApplicationThread {
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     bool connect_in_initial_event_;
@@ -240,7 +240,7 @@ class ReconnectingThread : public ApplicationThread {
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     TimerID timer_{};
@@ -264,7 +264,7 @@ class AcceptingThread : public ApplicationThread {
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Runs a reactor on a thread of its own, and stops it and joins the thread when it goes.

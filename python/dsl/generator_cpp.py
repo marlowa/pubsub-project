@@ -1295,21 +1295,24 @@ class CppGenerator:
 
     def _emit_skip_list(self, list_type: ListType, w, indent: str, loop_var: str):  # pylint: disable=too-many-arguments
         next_var = chr(ord(loop_var) + 1) if loop_var < "z" else loop_var + "_"
+        # The count of a list nested inside another is named for its own loop variable, so that an inner list's count does
+        # not hide the outer list's, which -Wshadow reports as an error.
+        count_var = "skip_count" if loop_var == "i" else f"skip_count_{loop_var}"
         inner_indent = indent + "    "
         w(f"{indent}if (bytes_remaining < sizeof(std::uint32_t)) return false;")
         w(f"{indent}{{")
-        w(f"{inner_indent}std::uint32_t skip_count = read_uint32_le(read_cursor);")
+        w(f"{inner_indent}std::uint32_t {count_var} = read_uint32_le(read_cursor);")
         w(f"{inner_indent}read_cursor += sizeof(std::uint32_t);")
         w(f"{inner_indent}bytes_remaining -= sizeof(std::uint32_t);")
         element_type = list_type.element_type
         if isinstance(element_type, PrimitiveType):
             element_cpp = self._cpp_primitive_type(element_type.name)
-            w(f"{inner_indent}std::size_t skip_bytes = sizeof({element_cpp}) * static_cast<std::size_t>(skip_count);")
+            w(f"{inner_indent}std::size_t skip_bytes = sizeof({element_cpp}) * static_cast<std::size_t>({count_var});")
             w(f"{inner_indent}if (bytes_remaining < skip_bytes) return false;")
             w(f"{inner_indent}read_cursor += skip_bytes;")
             w(f"{inner_indent}bytes_remaining -= skip_bytes;")
         elif isinstance(element_type, StringType):
-            w(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < skip_count; ++{loop_var}) {{")
+            w(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < {count_var}; ++{loop_var}) {{")
             w(f"{inner_indent}    if (bytes_remaining < sizeof(std::uint32_t)) return false;")
             w(f"{inner_indent}    std::uint32_t str_len = read_uint32_le(read_cursor);")
             w(f"{inner_indent}    read_cursor += sizeof(std::uint32_t);")
@@ -1319,7 +1322,7 @@ class CppGenerator:
             w(f"{inner_indent}    bytes_remaining -= static_cast<std::size_t>(str_len);")
             w(f"{inner_indent}}}")
         elif isinstance(element_type, BytesType):
-            w(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < skip_count; ++{loop_var}) {{")
+            w(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < {count_var}; ++{loop_var}) {{")
             w(f"{inner_indent}    if (bytes_remaining < sizeof(std::uint32_t)) return false;")
             w(f"{inner_indent}    std::uint32_t bytes_len = read_uint32_le(read_cursor);")
             w(f"{inner_indent}    read_cursor += sizeof(std::uint32_t);")
@@ -1329,11 +1332,11 @@ class CppGenerator:
             w(f"{inner_indent}    bytes_remaining -= static_cast<std::size_t>(bytes_len);")
             w(f"{inner_indent}}}")
         elif isinstance(element_type, ReferenceType):
-            w(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < skip_count; ++{loop_var}) {{")
+            w(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < {count_var}; ++{loop_var}) {{")
             w(f"{inner_indent}    if (!skip_{element_type.name}(read_cursor, bytes_remaining)) return false;")
             w(f"{inner_indent}}}")
         elif isinstance(element_type, ListType):
-            w(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < skip_count; ++{loop_var}) {{")
+            w(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < {count_var}; ++{loop_var}) {{")
             self._emit_skip_list(element_type, w, inner_indent + "    ", next_var)
             w(f"{inner_indent}}}")
         else:

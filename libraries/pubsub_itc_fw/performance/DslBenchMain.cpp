@@ -36,12 +36,12 @@ template <typename F> long long measure_avg_ns(F&& fn, int iterations, long long
 }
 
 // Benchmark runner for a single encode/decode pair
-template <typename OwningMsg, typename ViewMsg> void benchmark_message(const char* name, OwningMsg& msg, int iterations) {
+template <typename OwningMessage, typename ViewMessage> void benchmark_message(const char* name, OwningMessage& message, int iterations) {
     uint8_t buffer[65'536];
     size_t written = 0;
     size_t consumed = 0;
     size_t bytes_needed = 0;
-    ViewMsg decoded{};
+    ViewMessage decoded{};
 
     alignas(64) std::array<uint8_t, 4096> decode_arena_storage{};
     BumpAllocator decode_arena(decode_arena_storage.data(), decode_arena_storage.size());
@@ -49,12 +49,12 @@ template <typename OwningMsg, typename ViewMsg> void benchmark_message(const cha
     long long min_enc, max_enc;
     long long min_dec, max_dec;
 
-    auto avg_enc = measure_avg_ns([&] { static_cast<void>(encode(msg, buffer, sizeof(buffer), written, bytes_needed)); }, iterations, min_enc, max_enc);
+    auto avg_enc = measure_avg_ns([&] { static_cast<void>(encode(message, buffer, sizeof(buffer), written, bytes_needed)); }, iterations, min_enc, max_enc);
 
     auto avg_dec = measure_avg_ns(
         [&] {
             decode_arena.reset();
-            decoded = ViewMsg{};
+            decoded = ViewMessage{};
             size_t arena_bytes_needed = 0;
             static_cast<void>(decode(decoded, buffer, written, consumed, decode_arena, arena_bytes_needed));
         },

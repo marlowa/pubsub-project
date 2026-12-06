@@ -30,12 +30,10 @@ add_compile_options(
     -Wstrict-aliasing=2
     -Werror
     -Wnon-virtual-dtor
+    # A name declared inside a scope that hides one outside it, such as a local that hides a member, a parameter or
+    # another local, is an error: the code then reads one variable where the reader expects the other.
+    -Wshadow
 )
-
-# -Wshadow is not enabled: the DSL code generator emits shared helper functions
-# (write_uint64_le / read_uint64_le) using a loop variable named "i". These are
-# top-level inline functions and do not shadow anything in current code, but
-# enabling -Wshadow here should be re-evaluated after any DSL generator change.
 
 # ------------------------------------------------------------
 # Valgrind / TSAN / ASAN / Coverage

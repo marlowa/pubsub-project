@@ -18,7 +18,7 @@ namespace pubsub_itc_fw {
  * of two histograms records how long the send waited for its reactor and how long the reactor then took over it. Those
  * histograms carry the scope label `waited` or `routine`.
  *
- * A class rather than a bool because `send_pdu(conn, id, seq, msg, true)` tells a reader nothing, and this is a
+ * A class rather than a bool because `send_pdu(conn, id, seq, message, true)` tells a reader nothing, and this is a
  * decision a reader of the call site needs to be able to check.
  */
 class SendLatencyClass {

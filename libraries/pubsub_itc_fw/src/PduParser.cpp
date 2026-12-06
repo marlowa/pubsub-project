@@ -205,16 +205,16 @@ bool PduParser::dispatch_pdu(SlabHandle slab_id, void* payload_chunk) {
         }
     }
 
-    EventMessage msg = EventMessage::create_framework_pdu_message(payload, payload_size, slab_id, connection_id_, current_pdu_id_, current_seq_no_);
+    EventMessage message = EventMessage::create_framework_pdu_message(payload, payload_size, slab_id, connection_id_, current_pdu_id_, current_seq_no_);
 
     // Counted before it is queued: counted after, the thread could take it first and leave the count one short. Marked,
     // so that the thread counts as taken only the messages counted here.
     bool stop_reading = false;
     if (messages_waiting_limit_ != nullptr) {
-        msg.mark_counted_for_messages_waiting();
+        message.mark_counted_for_messages_waiting();
         stop_reading = messages_waiting_limit_->message_queued();
     }
-    target_thread_.enqueue(std::move(msg));
+    target_thread_.enqueue(std::move(message));
     return stop_reading;
 }
 

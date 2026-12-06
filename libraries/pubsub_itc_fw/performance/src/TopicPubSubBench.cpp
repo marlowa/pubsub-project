@@ -168,9 +168,9 @@ class BenchPublisherThread : public ApplicationThread, public TopicPublisherHost
         send_pdu(control_connection_id, pubsub_itc_fw::TopicLagged::message_pdu_id, 0, lagged);
     }
     void topic_disconnect(ConnectionID connection_id) override {
-        ReactorControlCommand cmd(ReactorControlCommand::CommandTag::Disconnect);
-        cmd.connection_id_ = connection_id;
-        get_reactor().enqueue_control_command(cmd);
+        ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
+        command.connection_id_ = connection_id;
+        get_reactor().enqueue_control_command(command);
     }
     void topic_request_writable_notification(ConnectionID connection_id) override {
         request_writable_notification(connection_id);
@@ -344,9 +344,9 @@ class BenchSubscriberThread : public ApplicationThread, public TopicSubscriberCh
         if (count == expected_) {
             last_recv_ns.store(now_ns, std::memory_order_release);
             done.store(true, std::memory_order_release);
-            ReactorControlCommand cmd(ReactorControlCommand::CommandTag::Disconnect);
-            cmd.connection_id_ = connection_id_;
-            get_reactor().enqueue_control_command(cmd);
+            ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
+            command.connection_id_ = connection_id_;
+            get_reactor().enqueue_control_command(command);
         }
     }
 

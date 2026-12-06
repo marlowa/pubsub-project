@@ -542,7 +542,7 @@ class TlsListenerThread : public ApplicationThread {
         reply_sent.store(true, std::memory_order_release);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     int bytes_decoded_{0};
@@ -572,8 +572,8 @@ class TlsPassiveListenerThread : public ApplicationThread {
         shutdown("connection lost");
     }
 
-    void on_raw_socket_message([[maybe_unused]] const EventMessage& msg) override {}
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_raw_socket_message([[maybe_unused]] const EventMessage& message) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Backpressure server thread: receives plaintext but defers committing.
@@ -636,7 +636,7 @@ class TlsBackpressureServerThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     bool timer_armed_{false};

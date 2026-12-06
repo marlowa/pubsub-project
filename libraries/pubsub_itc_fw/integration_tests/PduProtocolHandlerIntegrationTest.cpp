@@ -162,9 +162,9 @@ class PduProtocolHandlerConnectorThread : public ApplicationThread {
         shutdown("connection lost");
     }
 
-    void on_framework_pdu_message(const EventMessage& msg) override {
-        const uint8_t* payload = msg.payload();
-        const auto size = static_cast<size_t>(msg.payload_size());
+    void on_framework_pdu_message(const EventMessage& message) override {
+        const uint8_t* payload = message.payload();
+        const auto size = static_cast<size_t>(message.payload_size());
 
         DataResponseView response{};
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
@@ -174,12 +174,12 @@ class PduProtocolHandlerConnectorThread : public ApplicationThread {
             response_received.store(true, std::memory_order_release);
         }
 
-        ReactorControlCommand cmd(ReactorControlCommand::CommandTag::Disconnect);
-        cmd.connection_id_ = conn_id;
-        get_reactor().enqueue_control_command(cmd);
+        ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
+        command.connection_id_ = conn_id;
+        get_reactor().enqueue_control_command(command);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     std::string large_query_name_;
@@ -215,9 +215,9 @@ class PduProtocolHandlerListenerThread : public ApplicationThread {
         shutdown("peer disconnected");
     }
 
-    void on_framework_pdu_message(const EventMessage& msg) override {
-        const uint8_t* payload = msg.payload();
-        const auto size = static_cast<size_t>(msg.payload_size());
+    void on_framework_pdu_message(const EventMessage& message) override {
+        const uint8_t* payload = message.payload();
+        const auto size = static_cast<size_t>(message.payload_size());
 
         DataQueryView query{};
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
@@ -249,7 +249,7 @@ class PduProtocolHandlerListenerThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Listener thread: sends a 2 MB DataResponse to force continue_send()
@@ -277,9 +277,9 @@ class LargeResponseListenerThread : public ApplicationThread {
         shutdown("peer disconnected");
     }
 
-    void on_framework_pdu_message(const EventMessage& msg) override {
-        const uint8_t* payload = msg.payload();
-        const auto size = static_cast<size_t>(msg.payload_size());
+    void on_framework_pdu_message(const EventMessage& message) override {
+        const uint8_t* payload = message.payload();
+        const auto size = static_cast<size_t>(message.payload_size());
 
         DataQueryView query{};
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
@@ -302,7 +302,7 @@ class LargeResponseListenerThread : public ApplicationThread {
         response_sent.store(true, std::memory_order_release);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     static ApplicationThreadConfiguration make_large_response_listener_thread_config() {
@@ -360,9 +360,9 @@ class SmallQueryConnectorThread : public ApplicationThread {
         shutdown("connection lost");
     }
 
-    void on_framework_pdu_message(const EventMessage& msg) override {
-        const uint8_t* payload = msg.payload();
-        const size_t size = static_cast<size_t>(msg.payload_size());
+    void on_framework_pdu_message(const EventMessage& message) override {
+        const uint8_t* payload = message.payload();
+        const size_t size = static_cast<size_t>(message.payload_size());
 
         DataResponseView response{};
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
@@ -375,12 +375,12 @@ class SmallQueryConnectorThread : public ApplicationThread {
             response_received.store(true, std::memory_order_release);
         }
 
-        ReactorControlCommand cmd(ReactorControlCommand::CommandTag::Disconnect);
-        cmd.connection_id_ = conn_id;
-        get_reactor().enqueue_control_command(cmd);
+        ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
+        command.connection_id_ = conn_id;
+        get_reactor().enqueue_control_command(command);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     static ApplicationThreadConfiguration make_small_query_connector_thread_config() {
@@ -679,16 +679,16 @@ class DisconnectingListenerThread : public ApplicationThread {
         shutdown("disconnected");
     }
 
-    void on_framework_pdu_message([[maybe_unused]] const EventMessage& msg) override {
+    void on_framework_pdu_message([[maybe_unused]] const EventMessage& message) override {
         // Deliberately close the connection without replying, exercising the
         // outbound disconnect handler lambda in OutboundConnectionManager::on_connect_ready
         // and the peer-closed path in OutboundConnectionManager::on_data_ready.
-        ReactorControlCommand cmd(ReactorControlCommand::CommandTag::Disconnect);
-        cmd.connection_id_ = conn_id;
-        get_reactor().enqueue_control_command(cmd);
+        ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
+        command.connection_id_ = conn_id;
+        get_reactor().enqueue_control_command(command);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Test: listener closes the connection after receiving a query,
@@ -809,9 +809,9 @@ class DoubleSendConnectorThread : public ApplicationThread {
         shutdown("connection lost");
     }
 
-    void on_framework_pdu_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_framework_pdu_message([[maybe_unused]] const EventMessage& message) override {}
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     static ApplicationThreadConfiguration make_double_send_connector_thread_config() {

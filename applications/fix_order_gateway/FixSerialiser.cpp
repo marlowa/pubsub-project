@@ -38,11 +38,11 @@ constexpr size_t serialise_max_buffer_size = 64 * 1024;
 FixSerialiser::FixSerialiser(std::string sender_comp_id, std::string target_comp_id, const pubsub_itc_fw::WallClock& wall_clock)
     : sender_comp_id_(std::move(sender_comp_id)), target_comp_id_(std::move(target_comp_id)), wall_clock_(wall_clock) {}
 
-std::string FixSerialiser::serialise(const FixMessage& msg, int seq_num) const {
-    return serialise(msg, seq_num, target_comp_id_);
+std::string FixSerialiser::serialise(const FixMessage& message, int seq_num) const {
+    return serialise(message, seq_num, target_comp_id_);
 }
 
-std::string FixSerialiser::serialise(const FixMessage& msg, int seq_num, const std::string& target_comp_id) const {
+std::string FixSerialiser::serialise(const FixMessage& message, int seq_num, const std::string& target_comp_id) const {
     // FixMessageWriter frames the message (BeginString, BodyLength, Checksum) and
     // draws tag numbers from the generated FIX dictionary, so there is no
     // hand-maintained field list or checksum arithmetic here. It returns an empty view
@@ -53,14 +53,14 @@ std::string FixSerialiser::serialise(const FixMessage& msg, int seq_num, const s
     while (true) {
         fix_codec::FixMessageWriter writer(buffer.data(), buffer.size());
 
-        writer.push_back_field(Tag::MsgType, msg.msg_type());
+        writer.push_back_field(Tag::MsgType, message.msg_type());
         writer.push_back_field(Tag::SenderCompID, sender_comp_id_);
         writer.push_back_field(Tag::TargetCompID, target_comp_id);
         writer.push_back_field(Tag::MsgSeqNum, seq_num);
         writer.push_back_field(Tag::SendingTime, current_utc_timestamp());
 
         // Every application field the caller set, in the order it was set.
-        for (const FixMessage::Field& field : msg.fields()) {
+        for (const FixMessage::Field& field : message.fields()) {
             if (!is_session_managed_tag(field.first)) {
                 writer.push_back_field(field.first, field.second);
             }

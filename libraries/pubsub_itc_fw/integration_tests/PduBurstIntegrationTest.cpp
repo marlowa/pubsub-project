@@ -397,7 +397,7 @@ class ReceiverThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
     void on_timer_event([[maybe_unused]] pubsub_itc_fw::TimerID id) override {}
 
   private:

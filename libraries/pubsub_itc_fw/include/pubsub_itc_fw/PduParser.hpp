@@ -31,7 +31,7 @@
  *   The ApplicationThread owns the slab chunk from the moment it dequeues the
  *   EventMessage. It must call:
  *
- *       reactor.inbound_slab_allocator().deallocate(msg.slab_id(), msg.payload())
+ *       reactor.inbound_slab_allocator().deallocate(message.slab_id(), message.payload())
  *
  *   after it has finished processing the payload. Failure to do so leaks the chunk.
  *   ApplicationThread provides a release_pdu_payload() helper to make this explicit.

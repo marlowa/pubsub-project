@@ -468,13 +468,13 @@ void ApplicationThread::send_raw(const ConnectionID& conn_id, const void* data, 
     auto [slab_id, chunk] = outbound_allocator_.allocate(size);
     std::memcpy(chunk, data, size);
 
-    ReactorControlCommand cmd(ReactorControlCommand::CommandTag::SendRaw);
-    cmd.connection_id_ = conn_id;
-    cmd.allocator_ = &outbound_allocator_;
-    cmd.slab_id_ = slab_id;
-    cmd.raw_chunk_ptr_ = chunk;
-    cmd.raw_byte_count_ = size;
-    reactor_.enqueue_control_command(cmd);
+    ReactorControlCommand command(ReactorControlCommand::CommandTag::SendRaw);
+    command.connection_id_ = conn_id;
+    command.allocator_ = &outbound_allocator_;
+    command.slab_id_ = slab_id;
+    command.raw_chunk_ptr_ = chunk;
+    command.raw_byte_count_ = size;
+    reactor_.enqueue_control_command(command);
 }
 
 // Note: reason is used in the logging macros, but we have to neutralise those macros for clang-tidy
@@ -582,12 +582,12 @@ void ApplicationThread::run_internal() {
         // and processed after all data events in this drain cycle have been handled.
         bool any_processed = false;
         while (keep_running) {
-            auto maybe_msg = message_queue_->dequeue();
-            if (!maybe_msg.has_value()) {
+            auto maybe_message = message_queue_->dequeue();
+            if (!maybe_message.has_value()) {
                 break;
             }
             any_processed = true;
-            EventMessage msg = std::move(*maybe_msg);
+            EventMessage message = std::move(*maybe_message);
 
             // Read here rather than where the latency is recorded, because here is the moment
             // the number describes: this message has just been taken off, so the count is how
@@ -598,13 +598,13 @@ void ApplicationThread::run_internal() {
             // Guarded on the enqueue stamp so this histogram and itc_queue_latency_nanoseconds
             // observe exactly the same messages. Two histograms over two different populations
             // cannot be read against each other, which is the only reason to have this one.
-            if (msg.enqueued_ns() != 0) {
+            if (message.enqueued_ns() != 0) {
                 itc_queue_depth_histogram_.observe(static_cast<double>(message_queue_->size()));
             }
-            if (prioritise && msg.type().as_tag() == EventType::Timer) {
-                deferred_timers.push_back(std::move(msg));
+            if (prioritise && message.type().as_tag() == EventType::Timer) {
+                deferred_timers.push_back(std::move(message));
             } else {
-                process_message(msg);
+                process_message(message);
                 if (get_lifecycle_state().as_tag() == ThreadLifecycleState::Terminated) {
                     keep_running = false;
                 }
@@ -612,11 +612,11 @@ void ApplicationThread::run_internal() {
         }
 
         // Process deferred Timer events now that the data queue is exhausted.
-        for (auto& timer_msg : deferred_timers) {
+        for (auto& timer_message : deferred_timers) {
             if (!keep_running) {
                 break;
             }
-            process_message(timer_msg);
+            process_message(timer_message);
             if (get_lifecycle_state().as_tag() == ThreadLifecycleState::Terminated) {
                 keep_running = false;
             }
@@ -896,14 +896,14 @@ TimerID ApplicationThread::schedule_timer(std::chrono::microseconds interval, Ti
 
 void ApplicationThread::enqueue_send_pdu_command(const ConnectionID& conn_id, SlabHandle slab_id, void* chunk, uint32_t payload_bytes,
                                                  SendLatencyClass latency_class) {
-    ReactorControlCommand cmd(ReactorControlCommand::CommandTag::SendPdu);
-    cmd.latency_class_ = latency_class.value();
-    cmd.connection_id_ = conn_id;
-    cmd.allocator_ = &outbound_allocator_;
-    cmd.slab_id_ = slab_id;
-    cmd.pdu_chunk_ptr_ = chunk;
-    cmd.pdu_byte_count_ = payload_bytes;
-    reactor_.enqueue_control_command(cmd);
+    ReactorControlCommand command(ReactorControlCommand::CommandTag::SendPdu);
+    command.latency_class_ = latency_class.value();
+    command.connection_id_ = conn_id;
+    command.allocator_ = &outbound_allocator_;
+    command.slab_id_ = slab_id;
+    command.pdu_chunk_ptr_ = chunk;
+    command.pdu_byte_count_ = payload_bytes;
+    reactor_.enqueue_control_command(command);
 }
 
 void ApplicationThread::release_pdu_payload(const EventMessage& message) const {

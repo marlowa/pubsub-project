@@ -68,7 +68,7 @@ template <typename S, typename... Args> void validate_at_compile_time(S format_s
     do {                                                                                                                                                       \
     } while (0)
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define PUBSUB_LOG_STR(logger_expr, log_level_expr, msg)                                                                                                       \
+#define PUBSUB_LOG_STR(logger_expr, log_level_expr, message)                                                                                                   \
     do {                                                                                                                                                       \
     } while (0)
 #else
@@ -110,6 +110,6 @@ template <typename S, typename... Args> void validate_at_compile_time(S format_s
 //
 // Usage:
 //   PUBSUB_LOG_STR(logger, FwLogLevel::Warning, some_std_string);
-#define PUBSUB_LOG_STR(logger_expr, log_level_expr, msg) PUBSUB_LOG(logger_expr, log_level_expr, "{}", msg)
+#define PUBSUB_LOG_STR(logger_expr, log_level_expr, message) PUBSUB_LOG(logger_expr, log_level_expr, "{}", message)
 
 #endif // CLANG_TIDY

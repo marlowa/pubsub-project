@@ -726,9 +726,9 @@ void MatchingEnginePublisherThread::topic_send_lagged(pubsub_itc_fw::ConnectionI
 }
 
 void MatchingEnginePublisherThread::topic_disconnect(pubsub_itc_fw::ConnectionID connection_id) {
-    pubsub_itc_fw::ReactorControlCommand cmd(pubsub_itc_fw::ReactorControlCommand::CommandTag::Disconnect);
-    cmd.connection_id_ = connection_id;
-    get_reactor().enqueue_control_command(cmd);
+    pubsub_itc_fw::ReactorControlCommand command(pubsub_itc_fw::ReactorControlCommand::CommandTag::Disconnect);
+    command.connection_id_ = connection_id;
+    get_reactor().enqueue_control_command(command);
 }
 
 void MatchingEnginePublisherThread::topic_request_writable_notification(pubsub_itc_fw::ConnectionID connection_id) {

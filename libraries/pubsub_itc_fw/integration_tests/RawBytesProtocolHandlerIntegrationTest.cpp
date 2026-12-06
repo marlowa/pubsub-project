@@ -352,7 +352,7 @@ class RawListenerThread : public ApplicationThread {
         reply_sent.store(true, std::memory_order_release);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     int bytes_decoded_{0};
@@ -408,7 +408,7 @@ class StopsAfterOneMessageThread : public ApplicationThread {
         second_event_seen.store(true, std::memory_order_release);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     int events_{0};
@@ -478,7 +478,7 @@ class BurstListenerThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     int expected_count_;
@@ -513,8 +513,8 @@ class PassiveListenerThread : public ApplicationThread {
         shutdown("connection lost");
     }
 
-    void on_raw_socket_message([[maybe_unused]] const EventMessage& msg) override {}
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_raw_socket_message([[maybe_unused]] const EventMessage& message) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 // Test fixture
@@ -882,7 +882,7 @@ class LargeReplyListenerThread : public ApplicationThread {
         reply_sent.store(true, std::memory_order_release);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     std::string large_reply_;
@@ -1037,7 +1037,7 @@ class NumberedBurstListenerThread : public ApplicationThread {
         burst_sent.store(true, std::memory_order_release);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 TEST_F(RawBytesProtocolHandlerIntegrationTest, EverySendOfABurstToAFullSocketIsDeliveredInOrder) {

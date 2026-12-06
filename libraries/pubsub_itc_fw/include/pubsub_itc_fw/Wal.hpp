@@ -126,18 +126,18 @@ class Wal {
      *
      * Loads the snapshot (if present), replays post-snapshot WAL entries to
      * recover committed state, then opens the writer at the correct resume
-     * position. For each replayed entry `replay_cb` is invoked (if provided).
+     * position. For each replayed entry `replay_callback` is invoked (if provided).
      *
      * @param[in] directory    Directory for segment files. Created if absent.
      * @param[in] segment_size Pre-allocation size of each segment in bytes.
-     * @param[in] replay_cb    Optional callback invoked per replayed record.
+     * @param[in] replay_callback    Optional callback invoked per replayed record.
      * @param[in] open_mode    WalOpenMode::UseSnapshot (default) uses the snapshot
      *                         anchor for crash-recovery. WalOpenMode::IgnoreSnapshot
      *                         replays every record from segment 0; used by --replay mode.
      * @return Highest seq_no found during replay, or 0 if the WAL was empty.
      *         Raises PubSubItcException on I/O failure.
      */
-    int64_t open(const std::string& directory, size_t segment_size, ReplayCallback replay_cb = nullptr,
+    int64_t open(const std::string& directory, size_t segment_size, ReplayCallback replay_callback = nullptr,
                  WalOpenMode open_mode = WalOpenMode{WalOpenMode::UseSnapshot});
 
     /**

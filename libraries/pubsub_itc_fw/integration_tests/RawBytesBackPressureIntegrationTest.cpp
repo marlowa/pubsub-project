@@ -272,7 +272,7 @@ class BackpressureListenerThread : public ApplicationThread {
         total_bytes_committed.store(absolute_head, std::memory_order_relaxed);
     }
 
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 };
 
 ReactorConfiguration make_backpressure_reactor_config() {

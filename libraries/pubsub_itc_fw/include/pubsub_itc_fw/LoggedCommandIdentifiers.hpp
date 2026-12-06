@@ -96,13 +96,13 @@ class LoggedCommandIdentifiers {
      * @param[in] capacity        How many identities to reserve room for; at least one.
      * @param[in] growth_reporter Told of the table's allocation, so that its size appears with the process's
      *                            other large allocations. May be null.
-     * @param[in] number_of       How an identity becomes a number.
+     * @param[in] number_function How an identity becomes a number.
      * @param[in] lock_record     Where the locking of the table into memory is recorded; null to leave it unlocked.
      *                            Not owned; it must outlive the record.
      */
-    LoggedCommandIdentifiers(size_t capacity, AllocationGrowthReporter* growth_reporter, NumberFunction number_of = &identifier,
+    LoggedCommandIdentifiers(size_t capacity, AllocationGrowthReporter* growth_reporter, NumberFunction number_function = &identifier,
                              MemoryLockRecord* lock_record = nullptr)
-        : capacity_(capacity), number_of_(number_of), map_(make_map(capacity, growth_reporter, lock_record)) {}
+        : capacity_(capacity), number_of_(number_function), map_(make_map(capacity, growth_reporter, lock_record)) {}
 
     /**
      * @brief The bytes of the table a record of @p capacity identities reserves, worked out without reserving it.

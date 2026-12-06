@@ -87,7 +87,7 @@ class StubApplicationThread : public ApplicationThread {
                             ApplicationThreadConfiguration{}) {}
 
   protected:
-    void on_itc_message([[maybe_unused]] const EventMessage& msg) override {}
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
     static QueueConfiguration make_queue_config() {

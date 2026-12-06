@@ -197,10 +197,10 @@ QuillLogger::QuillLogger(FwLogLevel applog_level, LogCallback callback) : applog
     std::vector<std::shared_ptr<quill::Sink>> sinks{applog_sink_};
 
     if (callback != nullptr) {
-        auto cb_sink = PubsubFrontend::create_or_get_sink<CallbackSink>(generate_unique_sink_name("callback"), std::move(callback));
-        cb_sink->set_log_level_filter(LoggerUtils::to_quill_log_level(applog_level));
-        callback_sink_ = cb_sink;
-        sinks.push_back(std::move(cb_sink));
+        auto callback_sink = PubsubFrontend::create_or_get_sink<CallbackSink>(generate_unique_sink_name("callback"), std::move(callback));
+        callback_sink->set_log_level_filter(LoggerUtils::to_quill_log_level(applog_level));
+        callback_sink_ = callback_sink;
+        sinks.push_back(std::move(callback_sink));
     }
 
     quill_logger_ = PubsubFrontend::create_or_get_logger(generate_unique_logger_name("pubsub_test"), sinks, make_pattern_formatter_options());
