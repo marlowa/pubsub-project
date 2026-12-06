@@ -80,9 +80,15 @@ class TimerTest : public ::testing::Test {
   protected:
     void SetUp() override {
         logger_ = std::make_unique<LoggerWithSink>();
+        make_reactor(std::chrono::milliseconds(2000));
+    }
+
+    // Replaces the reactor with one that allows each thread the given time to report itself ready. A test whose
+    // thread does a lot of work before it reports itself ready calls this before creating that thread.
+    void make_reactor(std::chrono::milliseconds init_phase_timeout) {
         ReactorConfiguration cfg;
         cfg.inactivity_check_interval_ = std::chrono::milliseconds(50);
-        cfg.init_phase_timeout_ = std::chrono::milliseconds(2000);
+        cfg.init_phase_timeout_ = init_phase_timeout;
         cfg.shutdown_timeout_ = std::chrono::milliseconds(200);
         reactor_ = std::make_unique<Reactor>(cfg, registry_, logger_->logger);
     }
@@ -321,6 +327,9 @@ class ManyCancelledTimersThread : public ApplicationThread {
 // thread opens, checks and closes /dev/null over and over while the reactor deletes 20,000 timers, and counts each time it
 // found its own descriptor closed by someone else.
 TEST_F(TimerTest, ACancelledTimersDescriptorIsClosedOnceSoNoOtherThreadsFileIsClosed) {
+    // The thread starts and cancels all 20,000 timers before it reports itself ready. That takes under 2 seconds in an
+    // ordinary build and more in a build instrumented for coverage, so the thread is given 30 seconds, not 2.
+    make_reactor(std::chrono::seconds(30));
     auto t = ApplicationThread::create<ManyCancelledTimersThread>(logger_->logger, *reactor_);
     reactor_->register_thread(t);
     start_reactor();
