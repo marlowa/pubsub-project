@@ -920,24 +920,24 @@ TEST_F(TlsProtocolHandlerIntegrationTest, HandshakeFailure) {
         // roots causes SSL_connect to fail when the server presents its certificate.
         SSL_CTX_set_verify(context, SSL_VERIFY_PEER, nullptr);
 
-        const int sock_fd = ::socket(AF_INET, SOCK_STREAM, 0);
-        if (sock_fd == -1) {
+        const int socket_fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (socket_fd == -1) {
             SSL_CTX_free(context);
             client_thread_done.store(true, std::memory_order_release);
             return;
         }
 
         timeval timeout{5, 0};
-        ::setsockopt(sock_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        ::setsockopt(socket_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_port = htons(listen_port);
         address.sin_addr.s_addr = inet_addr("127.0.0.1");
-        if (::connect(sock_fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
+        if (::connect(socket_fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
             SSL* ssl = SSL_new(context);
             if (ssl) {
-                SSL_set_fd(ssl, sock_fd);
+                SSL_set_fd(ssl, socket_fd);
                 if (SSL_connect(ssl) != 1) {
                     ssl_connect_failed.store(true, std::memory_order_release);
                 }
@@ -945,7 +945,7 @@ TEST_F(TlsProtocolHandlerIntegrationTest, HandshakeFailure) {
             }
         }
 
-        ::close(sock_fd);
+        ::close(socket_fd);
         SSL_CTX_free(context);
         client_thread_done.store(true, std::memory_order_release);
     });

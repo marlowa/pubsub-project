@@ -187,8 +187,8 @@ int connect_nonblocking_socket(uint16_t port) {
 // Attempts a single non-blocking send. Returns the number of bytes sent
 // (which may be less than size on short write), or -1 with errno == EAGAIN
 // when the kernel send buffer is full, or -1 on a real send error.
-ssize_t try_send_chunk(int sock_fd, const void* data, size_t size) {
-    return ::send(sock_fd, data, size, MSG_NOSIGNAL);
+ssize_t try_send_chunk(int socket_fd, const void* data, size_t size) {
+    return ::send(socket_fd, data, size, MSG_NOSIGNAL);
 }
 
 // Listener thread: tracks bytes received and commits only when allowed.
@@ -402,8 +402,8 @@ TEST_F(RawBytesBackpressureIntegrationTest, BackpressureEngagesWhenApplicationIs
     ReactorGuard guard(*listener_reactor, listener_reactor_thread);
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_nonblocking_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect non-blocking peer socket";
+    const int socket_fd = connect_nonblocking_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect non-blocking peer socket";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
@@ -417,7 +417,7 @@ TEST_F(RawBytesBackpressureIntegrationTest, BackpressureEngagesWhenApplicationIs
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(eagain_timeout_ms);
     while (std::chrono::steady_clock::now() < deadline && chunks_sent < max_send_chunks) {
-        const ssize_t n = try_send_chunk(sock_fd, chunk.data(), chunk.size());
+        const ssize_t n = try_send_chunk(socket_fd, chunk.data(), chunk.size());
         if (n == static_cast<ssize_t>(chunk.size())) {
             bytes_sent_total += n;
             ++chunks_sent;
@@ -447,7 +447,7 @@ TEST_F(RawBytesBackpressureIntegrationTest, BackpressureEngagesWhenApplicationIs
     // seconds when the queue is deep.
     listener_thread->drain_enabled.store(true, std::memory_order_release);
 
-    ::close(sock_fd);
+    ::close(socket_fd);
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }))
         << "Listener: ConnectionLost not received after peer closed: " << last_wait_failure_description();
 
@@ -475,8 +475,8 @@ TEST_F(RawBytesBackpressureIntegrationTest, BackpressureReleasesAfterCommitsDrai
     ReactorGuard guard(*listener_reactor, listener_reactor_thread);
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_nonblocking_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect non-blocking peer socket";
+    const int socket_fd = connect_nonblocking_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect non-blocking peer socket";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
@@ -499,7 +499,7 @@ TEST_F(RawBytesBackpressureIntegrationTest, BackpressureReleasesAfterCommitsDrai
     // progress (release).
     const auto eagain_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(eagain_timeout_ms);
     while (std::chrono::steady_clock::now() < eagain_deadline) {
-        const ssize_t n = try_send_chunk(sock_fd, chunk.data(), chunk.size());
+        const ssize_t n = try_send_chunk(socket_fd, chunk.data(), chunk.size());
         if (n > 0) {
             continue;
         }
@@ -528,7 +528,7 @@ TEST_F(RawBytesBackpressureIntegrationTest, BackpressureReleasesAfterCommitsDrai
     // in flight once the window reopens.
     EXPECT_TRUE(wait_for(
         [&]() {
-            try_send_chunk(sock_fd, chunk.data(), chunk.size());
+            try_send_chunk(socket_fd, chunk.data(), chunk.size());
             return listener_thread->total_bytes_seen.load(std::memory_order_acquire) > bytes_seen_before_drain;
         },
         resume_timeout_ms))
@@ -539,7 +539,7 @@ TEST_F(RawBytesBackpressureIntegrationTest, BackpressureReleasesAfterCommitsDrai
     bool sent_after_resume = false;
     const auto post_resume_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(resume_timeout_ms);
     while (std::chrono::steady_clock::now() < post_resume_deadline) {
-        const ssize_t n = try_send_chunk(sock_fd, chunk.data(), chunk.size());
+        const ssize_t n = try_send_chunk(socket_fd, chunk.data(), chunk.size());
         if (n > 0) {
             sent_after_resume = true;
             break;
@@ -554,7 +554,7 @@ TEST_F(RawBytesBackpressureIntegrationTest, BackpressureReleasesAfterCommitsDrai
 
     EXPECT_FALSE(listener_thread->connection_lost.load(std::memory_order_acquire)) << "Listener tore the connection down during backpressure cycle.";
 
-    ::close(sock_fd);
+    ::close(socket_fd);
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }))
         << "Listener: ConnectionLost not received after peer closed: " << last_wait_failure_description();
 
@@ -585,8 +585,8 @@ TEST_F(RawBytesBackpressureIntegrationTest, SustainedThroughputThroughManyBackpr
     ReactorGuard guard(*listener_reactor, listener_reactor_thread);
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_nonblocking_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect non-blocking peer socket";
+    const int socket_fd = connect_nonblocking_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect non-blocking peer socket";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
@@ -634,7 +634,7 @@ TEST_F(RawBytesBackpressureIntegrationTest, SustainedThroughputThroughManyBackpr
 
     const auto send_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     while (chunks_sent < total_chunks_to_send && std::chrono::steady_clock::now() < send_deadline) {
-        const ssize_t n = try_send_chunk(sock_fd, chunk.data(), chunk.size());
+        const ssize_t n = try_send_chunk(socket_fd, chunk.data(), chunk.size());
         if (n > 0) {
             bytes_sent_total += n;
             if (n == static_cast<ssize_t>(chunk.size())) {
@@ -663,7 +663,7 @@ TEST_F(RawBytesBackpressureIntegrationTest, SustainedThroughputThroughManyBackpr
 
     EXPECT_FALSE(listener_thread->connection_lost.load(std::memory_order_acquire)) << "Listener tore the connection down during sustained backpressure cycles.";
 
-    ::close(sock_fd);
+    ::close(socket_fd);
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }))
         << "Listener: ConnectionLost not received after peer closed: " << last_wait_failure_description();
 

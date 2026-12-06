@@ -162,11 +162,11 @@ std::string make_framed(const std::string& payload) {
     return frame;
 }
 
-bool send_all(int sock_fd, const void* bytes_to_send, size_t size) {
+bool send_all(int socket_fd, const void* bytes_to_send, size_t size) {
     const auto* ptr = static_cast<const char*>(bytes_to_send);
     size_t remaining = size;
     while (remaining > 0) {
-        const ssize_t sent = ::send(sock_fd, ptr, remaining, 0);
+        const ssize_t sent = ::send(socket_fd, ptr, remaining, 0);
         if (sent <= 0) {
             return false;
         }
@@ -176,11 +176,11 @@ bool send_all(int sock_fd, const void* bytes_to_send, size_t size) {
     return true;
 }
 
-bool recv_all(int sock_fd, void* destination, size_t size) {
+bool recv_all(int socket_fd, void* destination, size_t size) {
     auto* ptr = static_cast<char*>(destination);
     size_t remaining = size;
     while (remaining > 0) {
-        const ssize_t received = ::recv(sock_fd, ptr, remaining, 0);
+        const ssize_t received = ::recv(socket_fd, ptr, remaining, 0);
         if (received <= 0) {
             return false;
         }
@@ -190,14 +190,14 @@ bool recv_all(int sock_fd, void* destination, size_t size) {
     return true;
 }
 
-std::string recv_framed(int sock_fd) {
+std::string recv_framed(int socket_fd) {
     uint32_t length_be = 0;
-    if (!recv_all(sock_fd, &length_be, sizeof(length_be))) {
+    if (!recv_all(socket_fd, &length_be, sizeof(length_be))) {
         return {};
     }
     const uint32_t payload_length = ntohl(length_be);
     std::string payload(payload_length, '\0');
-    if (!recv_all(sock_fd, payload.data(), payload_length)) {
+    if (!recv_all(socket_fd, payload.data(), payload_length)) {
         return {};
     }
     return payload;
@@ -615,23 +615,23 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, RawByteRoundTrip) {
     std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_raw_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect raw socket";
+    const int socket_fd = connect_raw_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect raw socket";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
 
     const std::string frame = make_framed(request_payload);
-    ASSERT_TRUE(send_all(sock_fd, frame.data(), frame.size())) << "Failed to send framed request";
+    ASSERT_TRUE(send_all(socket_fd, frame.data(), frame.size())) << "Failed to send framed request";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->reply_sent.load(std::memory_order_acquire); }))
         << "Listener: reply not sent: " << last_wait_failure_description();
 
-    const std::string reply = recv_framed(sock_fd);
+    const std::string reply = recv_framed(socket_fd);
     EXPECT_EQ(reply, response_payload);
     EXPECT_EQ(listener_thread->received_payload, request_payload);
 
-    ::close(sock_fd);
+    ::close(socket_fd);
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }))
         << "Listener: ConnectionLost not received after socket close: " << last_wait_failure_description();
@@ -654,21 +654,21 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, FragmentedDelivery) {
     std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_raw_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect raw socket";
+    const int socket_fd = connect_raw_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect raw socket";
 
     const int one = 1;
-    ::setsockopt(sock_fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    ::setsockopt(socket_fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
 
     const uint32_t length_be = htonl(static_cast<uint32_t>(request_payload.size()));
-    ASSERT_TRUE(send_all(sock_fd, &length_be, sizeof(length_be))) << "Failed to send length prefix";
+    ASSERT_TRUE(send_all(socket_fd, &length_be, sizeof(length_be))) << "Failed to send length prefix";
 
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
-    ASSERT_TRUE(send_all(sock_fd, request_payload.data(), request_payload.size())) << "Failed to send payload";
+    ASSERT_TRUE(send_all(socket_fd, request_payload.data(), request_payload.size())) << "Failed to send payload";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->message_received.load(std::memory_order_acquire); }))
         << "Listener: complete message not received after fragmented send: " << last_wait_failure_description();
@@ -676,11 +676,11 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, FragmentedDelivery) {
     EXPECT_TRUE(wait_for([&]() { return listener_thread->reply_sent.load(std::memory_order_acquire); }))
         << "Listener: reply not sent: " << last_wait_failure_description();
 
-    const std::string reply = recv_framed(sock_fd);
+    const std::string reply = recv_framed(socket_fd);
     EXPECT_EQ(reply, response_payload);
     EXPECT_EQ(listener_thread->received_payload, request_payload);
 
-    ::close(sock_fd);
+    ::close(socket_fd);
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }))
         << "Listener: ConnectionLost not received: " << last_wait_failure_description();
@@ -706,15 +706,15 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, BurstDelivery) {
     std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_raw_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect raw socket";
+    const int socket_fd = connect_raw_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect raw socket";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
 
     for (const auto& payload : burst_payloads) {
         const std::string frame = make_framed(payload);
-        ASSERT_TRUE(send_all(sock_fd, frame.data(), frame.size())) << "Failed to send burst message: " << payload;
+        ASSERT_TRUE(send_all(socket_fd, frame.data(), frame.size())) << "Failed to send burst message: " << payload;
     }
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->all_received.load(std::memory_order_acquire); }))
@@ -725,7 +725,7 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, BurstDelivery) {
         EXPECT_EQ(listener_thread->received_payloads[i], burst_payloads[i]) << "Mismatch at burst message index " << i;
     }
 
-    ::close(sock_fd);
+    ::close(socket_fd);
     shutdown_and_join(*listener_reactor, listener_reactor_thread);
 }
 
@@ -744,13 +744,13 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, PeerDisconnect) {
     std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_raw_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect raw socket";
+    const int socket_fd = connect_raw_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect raw socket";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
 
-    ::close(sock_fd);
+    ::close(socket_fd);
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }))
         << "Listener: ConnectionLost not received after peer closed socket: " << last_wait_failure_description();
@@ -815,8 +815,8 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, IdleTimeout) {
     std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_raw_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect raw socket";
+    const int socket_fd = connect_raw_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect raw socket";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
@@ -824,7 +824,7 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, IdleTimeout) {
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }, 2000))
         << "Listener: ConnectionLost not received after idle timeout: " << last_wait_failure_description();
 
-    ::close(sock_fd);
+    ::close(socket_fd);
     shutdown_and_join(*listener_reactor, listener_reactor_thread);
 }
 
@@ -909,15 +909,15 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, LargeReplyContinueSend) {
     std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_raw_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect raw socket";
+    const int socket_fd = connect_raw_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect raw socket";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
 
     // Send a small trigger message so the listener fires its large reply.
     const std::string trigger = make_framed(request_payload);
-    ASSERT_TRUE(send_all(sock_fd, trigger.data(), trigger.size())) << "Failed to send trigger message";
+    ASSERT_TRUE(send_all(socket_fd, trigger.data(), trigger.size())) << "Failed to send trigger message";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->reply_sent.load(std::memory_order_acquire); }))
         << "Listener: large reply not sent: " << last_wait_failure_description();
@@ -926,7 +926,7 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, LargeReplyContinueSend) {
     std::vector<uint8_t> drain_buffer(65'536);
     size_t total_received = 0;
     while (total_received < large_reply_payload_size) {
-        const ssize_t n = ::recv(sock_fd, drain_buffer.data(), drain_buffer.size(), 0);
+        const ssize_t n = ::recv(socket_fd, drain_buffer.data(), drain_buffer.size(), 0);
         if (n <= 0) {
             break;
         }
@@ -934,7 +934,7 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, LargeReplyContinueSend) {
     }
     EXPECT_EQ(total_received, large_reply_payload_size) << "Did not receive the full large reply";
 
-    ::close(sock_fd);
+    ::close(socket_fd);
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }))
         << "Listener: ConnectionLost not received: " << last_wait_failure_description();
@@ -962,15 +962,15 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, TeardownWhilePendingSendFreesChun
     std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_raw_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect raw socket";
+    const int socket_fd = connect_raw_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect raw socket";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
 
     // Trigger the large reply.
     const std::string trigger = make_framed(request_payload);
-    ASSERT_TRUE(send_all(sock_fd, trigger.data(), trigger.size())) << "Failed to send trigger message";
+    ASSERT_TRUE(send_all(socket_fd, trigger.data(), trigger.size())) << "Failed to send trigger message";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->reply_sent.load(std::memory_order_acquire); }))
         << "Listener: large reply not sent: " << last_wait_failure_description();
@@ -979,7 +979,7 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, TeardownWhilePendingSendFreesChun
     // in flight. The reactor detects the peer-closed condition, calls
     // teardown_connection, which calls deallocate_pending_send() to free the
     // in-flight slab chunk (the uncovered function).
-    ::close(sock_fd);
+    ::close(socket_fd);
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }))
         << "Listener: ConnectionLost not received after peer closed: " << last_wait_failure_description();
@@ -1054,13 +1054,13 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, EverySendOfABurstToAFullSocketIsD
     std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_raw_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect raw socket";
+    const int socket_fd = connect_raw_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect raw socket";
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
 
     const std::string trigger = make_framed(request_payload);
-    ASSERT_TRUE(send_all(sock_fd, trigger.data(), trigger.size())) << "Failed to send trigger message";
+    ASSERT_TRUE(send_all(socket_fd, trigger.data(), trigger.size())) << "Failed to send trigger message";
     EXPECT_TRUE(wait_for([&]() { return listener_thread->burst_sent.load(std::memory_order_acquire); }))
         << "Listener: burst not sent: " << last_wait_failure_description();
     // Not reading for a while, so the reactor meets many sends while the socket is full.
@@ -1072,17 +1072,17 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, EverySendOfABurstToAFullSocketIsD
     received.reserve(expected_bytes);
     std::vector<uint8_t> chunk(65'536);
     while (received.size() < expected_bytes) {
-        pollfd waiting{sock_fd, POLLIN, 0};
+        pollfd waiting{socket_fd, POLLIN, 0};
         if (::poll(&waiting, 1, 2000) <= 0) {
             break;
         }
-        const ssize_t n = ::recv(sock_fd, chunk.data(), chunk.size(), 0);
+        const ssize_t n = ::recv(socket_fd, chunk.data(), chunk.size(), 0);
         if (n <= 0) {
             break;
         }
         received.insert(received.end(), chunk.begin(), chunk.begin() + n);
     }
-    ::close(sock_fd);
+    ::close(socket_fd);
     shutdown_and_join(*listener_reactor, listener_reactor_thread);
 
     EXPECT_EQ(received.size(), expected_bytes) << "sends were lost: " << (expected_bytes - received.size()) / NumberedBurstListenerThread::message_size
@@ -1111,15 +1111,15 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, BytesNotCommittedAreDeliveredAgai
     std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
     const uint16_t listen_port = start_listener_reactor(*listener_reactor);
 
-    const int sock_fd = connect_raw_socket(listen_port);
-    ASSERT_NE(sock_fd, -1) << "Failed to connect raw socket";
+    const int socket_fd = connect_raw_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect raw socket";
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_established.load(std::memory_order_acquire); }))
         << "Listener: ConnectionEstablished not received: " << last_wait_failure_description();
 
     const std::string first = make_framed(request_payload);
     const std::string second = make_framed(response_payload);
     const std::string both = first + second;
-    ASSERT_TRUE(send_all(sock_fd, both.data(), both.size())) << "Failed to send the two framed messages";
+    ASSERT_TRUE(send_all(socket_fd, both.data(), both.size())) << "Failed to send the two framed messages";
 
     EXPECT_TRUE(wait_for([&]() { return listener_thread->second_event_seen.load(std::memory_order_acquire); }))
         << "Listener: the bytes it did not commit were not delivered again: " << last_wait_failure_description();
@@ -1129,7 +1129,7 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, BytesNotCommittedAreDeliveredAgai
     EXPECT_EQ(listener_thread->second_event_message, response_payload);
     EXPECT_EQ(listener_thread->second_event_size, static_cast<int64_t>(second.size())) << "the event delivered again starts after what was committed";
 
-    ::close(sock_fd);
+    ::close(socket_fd);
     shutdown_and_join(*listener_reactor, listener_reactor_thread);
 }
 

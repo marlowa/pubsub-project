@@ -638,8 +638,8 @@ TEST_F(FrameworkPduBurstIntegrationTest, ExecutionReportBurstUnderConcurrentRawP
     std::atomic<bool> raw_client_failed{false};
 
     std::thread raw_client_thread([&]() {
-        const int sock = connect_raw_socket(raw_port);
-        if (sock == -1) {
+        const int socket = connect_raw_socket(raw_port);
+        if (socket == -1) {
             raw_client_failed.store(true, std::memory_order_release);
             return;
         }
@@ -653,10 +653,10 @@ TEST_F(FrameworkPduBurstIntegrationTest, ExecutionReportBurstUnderConcurrentRawP
         const uint32_t length_big_endian = htonl(static_cast<uint32_t>(payload.size()));
 
         while (!stop_raw_client.load(std::memory_order_acquire)) {
-            if (!send_all(sock, &length_big_endian, sizeof(length_big_endian))) {
+            if (!send_all(socket, &length_big_endian, sizeof(length_big_endian))) {
                 break;
             }
-            if (!send_all(sock, payload.data(), payload.size())) {
+            if (!send_all(socket, payload.data(), payload.size())) {
                 break;
             }
             raw_bytes_sent.fetch_add(static_cast<int>(sizeof(length_big_endian) + payload.size()), std::memory_order_acq_rel);
@@ -664,7 +664,7 @@ TEST_F(FrameworkPduBurstIntegrationTest, ExecutionReportBurstUnderConcurrentRawP
             // concurrent activity, not throughput maximisation.
             std::this_thread::sleep_for(std::chrono::microseconds(50));
         }
-        ::close(sock);
+        ::close(socket);
     });
 
     ASSERT_TRUE(wait_for([&]() { return raw_client_connected.load(std::memory_order_acquire) || raw_client_failed.load(std::memory_order_acquire); }))
@@ -1452,8 +1452,8 @@ TEST_F(FrameworkPduBurstIntegrationTest, PollingReactorServesSeveralClientsEvenl
 
     for (int client = 0; client < fairness_client_count; ++client) {
         clients.emplace_back([&, client]() {
-            const int sock = connect_raw_socket(port);
-            if (sock == -1) {
+            const int socket = connect_raw_socket(port);
+            if (socket == -1) {
                 ADD_FAILURE() << "client " << client << " could not connect";
                 return;
             }
@@ -1462,7 +1462,7 @@ TEST_F(FrameworkPduBurstIntegrationTest, PollingReactorServesSeveralClientsEvenl
             int64_t delivered = 0;
             while (delivered < bytes_each_client_sends) {
                 const uint32_t length_big_endian = htonl(static_cast<uint32_t>(payload.size()));
-                if (!send_all(sock, &length_big_endian, sizeof(length_big_endian)) || !send_all(sock, payload.data(), payload.size())) {
+                if (!send_all(socket, &length_big_endian, sizeof(length_big_endian)) || !send_all(socket, payload.data(), payload.size())) {
                     break;
                 }
                 delivered += frame_bytes;
@@ -1470,7 +1470,7 @@ TEST_F(FrameworkPduBurstIntegrationTest, PollingReactorServesSeveralClientsEvenl
             }
             finished_after_ms[static_cast<size_t>(client)].store(
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started_at).count(), std::memory_order_release);
-            ::close(sock);
+            ::close(socket);
         });
     }
 
