@@ -37,12 +37,12 @@ class LoggerUtils {
      */
     static std::string_view function_name(const char* function_signature) {
         std::string_view result = function_signature;
-        auto pos = result.find('(');
-        if (pos != std::string_view::npos) {
-            result = result.substr(0, pos);
-            pos = result.rfind(' ');
-            if (pos != std::string_view::npos) {
-                result = result.substr(pos + 1);
+        auto position = result.find('(');
+        if (position != std::string_view::npos) {
+            result = result.substr(0, position);
+            position = result.rfind(' ');
+            if (position != std::string_view::npos) {
+                result = result.substr(position + 1);
             }
         }
         return result;

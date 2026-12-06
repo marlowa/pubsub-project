@@ -1395,11 +1395,11 @@ TEST_F(ApplicationThreadTest, PrioritisesDataOverTimers) {
     auto events = thread->recorded_events();
     ASSERT_GE(static_cast<int>(events.size()), 2) << "Expected at least Timer and ITC events";
 
-    auto itc_pos = std::find(events.begin(), events.end(), EventType(EventType::InterthreadCommunication));
-    auto timer_pos = std::find(events.begin(), events.end(), EventType(EventType::Timer));
-    ASSERT_NE(itc_pos, events.end()) << "ITC event was never processed";
-    ASSERT_NE(timer_pos, events.end()) << "Timer event was never processed";
-    EXPECT_LT(itc_pos, timer_pos) << "Expected ITC (data) to be processed before Timer when prioritise_data_over_timers=true";
+    auto itc_position = std::find(events.begin(), events.end(), EventType(EventType::InterthreadCommunication));
+    auto timer_position = std::find(events.begin(), events.end(), EventType(EventType::Timer));
+    ASSERT_NE(itc_position, events.end()) << "ITC event was never processed";
+    ASSERT_NE(timer_position, events.end()) << "Timer event was never processed";
+    EXPECT_LT(itc_position, timer_position) << "Expected ITC (data) to be processed before Timer when prioritise_data_over_timers=true";
 }
 
 // Note: a companion test verifying FIFO ordering without prioritisation was

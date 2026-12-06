@@ -52,10 +52,10 @@ ExpandableSlabAllocator::~ExpandableSlabAllocator() {
 }
 
 SlabAllocator* ExpandableSlabAllocator::load_slab_reactor(int slot) const {
-    const int page_idx = slot >> page_bits;
-    const int slot_idx = slot & (page_size - 1);
-    Page* page = pages_[page_idx].load(std::memory_order_relaxed);
-    return page->slots[slot_idx].load(std::memory_order_relaxed);
+    const int page_index = slot >> page_bits;
+    const int slot_index = slot & (page_size - 1);
+    Page* page = pages_[page_index].load(std::memory_order_relaxed);
+    return page->slots[slot_index].load(std::memory_order_relaxed);
 }
 
 ExpandableSlabAllocator::Page* ExpandableSlabAllocator::page_for_slot(int slot) const {
@@ -71,9 +71,9 @@ void ExpandableSlabAllocator::release_slot(int slot) {
     // A handle outliving its slab is a caller bug either way; this makes deallocate() reject
     // it from the moment the slab dies, instead of only once the slot is handed out again.
     Page* page = page_for_slot(slot);
-    const int slot_idx = slot & (page_size - 1);
-    page->generations[slot_idx].fetch_add(1, std::memory_order_release);
-    page->next_free[slot_idx] = free_slot_head_;
+    const int slot_index = slot & (page_size - 1);
+    page->generations[slot_index].fetch_add(1, std::memory_order_release);
+    page->next_free[slot_index] = free_slot_head_;
     free_slot_head_ = slot;
     ++free_slot_count_;
 }
@@ -134,18 +134,18 @@ void ExpandableSlabAllocator::deallocate(SlabHandle handle, void* ptr) {
         throw PreconditionAssertion("ExpandableSlabAllocator::deallocate: handle slot out of range", __FILE__, __LINE__);
     }
 
-    const int page_idx = slot >> page_bits;
-    const int slot_idx = slot & (page_size - 1);
+    const int page_index = slot >> page_bits;
+    const int slot_index = slot & (page_size - 1);
 
     // Acquire page pointer published by the reactor with release.
-    Page* page = pages_[page_idx].load(std::memory_order_acquire);
+    Page* page = pages_[page_index].load(std::memory_order_acquire);
     if (page == nullptr) {
         throw PreconditionAssertion("ExpandableSlabAllocator::deallocate: handle refers to an unallocated page", __FILE__, __LINE__);
     }
 
     // Acquire slab pointer. The reactor stores with release on slab creation and
     // stores nullptr with release on slab destruction.
-    SlabAllocator* slab = page->slots[slot_idx].load(std::memory_order_acquire);
+    SlabAllocator* slab = page->slots[slot_index].load(std::memory_order_acquire);
     if (slab == nullptr) {
         throw PreconditionAssertion("ExpandableSlabAllocator::deallocate: slab has already been destroyed", __FILE__, __LINE__);
     }
@@ -154,7 +154,7 @@ void ExpandableSlabAllocator::deallocate(SlabHandle handle, void* ptr) {
     // before publishing a new slab into the slot, both with release, so a thread that has
     // seen the new slab pointer must also see the new generation -- and a handle from the
     // slot's previous occupant is rejected here rather than freeing into the new slab.
-    const uint32_t current_generation = page->generations[slot_idx].load(std::memory_order_acquire);
+    const uint32_t current_generation = page->generations[slot_index].load(std::memory_order_acquire);
     if (current_generation != slab_handle_generation(handle)) {
         throw PreconditionAssertion("ExpandableSlabAllocator::deallocate: handle is stale -- its slab has been destroyed "
                                     "and the registry slot reused",
@@ -303,12 +303,12 @@ void ExpandableSlabAllocator::drain_empty_slab_queue() {
                                      "This is a design invariant violation: the current slab must "
                                      "never be enqueued because it is self-reclaimed inline.");
         }
-        const int page_idx = id >> page_bits;
-        const int slot_idx = id & (page_size - 1);
-        Page* page = pages_[page_idx].load(std::memory_order_relaxed);
-        SlabAllocator* slab = page->slots[slot_idx].load(std::memory_order_relaxed);
+        const int page_index = id >> page_bits;
+        const int slot_index = id & (page_size - 1);
+        Page* page = pages_[page_index].load(std::memory_order_relaxed);
+        SlabAllocator* slab = page->slots[slot_index].load(std::memory_order_relaxed);
         // Release-store so workers that load with acquire see nullptr for this slot.
-        page->slots[slot_idx].store(nullptr, std::memory_order_release);
+        page->slots[slot_index].store(nullptr, std::memory_order_release);
         delete slab;
 
         // Returned only now, at the point of destruction, rather than when the slab was
@@ -354,26 +354,26 @@ SlabAllocator* ExpandableSlabAllocator::append_new_slab() {
         new_id = slab_slot_count_++;
     }
 
-    const int page_idx = new_id >> page_bits;
-    const int slot_idx = new_id & (page_size - 1);
+    const int page_index = new_id >> page_bits;
+    const int slot_index = new_id & (page_size - 1);
 
     // Allocate the page if this is the first slot in it.
-    if (pages_[page_idx].load(std::memory_order_relaxed) == nullptr) {
+    if (pages_[page_index].load(std::memory_order_relaxed) == nullptr) {
         Page* new_page = new Page();
         // Release-store so workers can acquire the page pointer before accessing slots.
-        pages_[page_idx].store(new_page, std::memory_order_release);
+        pages_[page_index].store(new_page, std::memory_order_release);
     }
 
     auto* new_slab = new SlabAllocator(slab_size_, new_id, empty_slab_queue_);
     // Release-store so workers that load with acquire see the fully constructed slab.
-    Page* page = pages_[page_idx].load(std::memory_order_relaxed);
-    page->slots[slot_idx].store(new_slab, std::memory_order_release);
+    Page* page = pages_[page_index].load(std::memory_order_relaxed);
+    page->slots[slot_index].store(new_slab, std::memory_order_release);
 
     current_slab_slot_ = new_id;
     // The generation every handle issued against this slab will carry. Read after the slab is
     // published, which is safe because only this thread writes it: release_slot() bumped it
     // when the slot was freed, so a reused slot is already on a value no live handle holds.
-    current_slab_generation_ = page->generations[slot_idx].load(std::memory_order_relaxed);
+    current_slab_generation_ = page->generations[slot_index].load(std::memory_order_relaxed);
     return new_slab;
 }
 

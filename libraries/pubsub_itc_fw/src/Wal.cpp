@@ -71,7 +71,7 @@ int64_t Wal::open(const std::string& directory, size_t segment_size, ReplayCallb
     return last_seq_no_;
 }
 
-bool Wal::load_snapshot(WalPosition& out_pos) {
+bool Wal::load_snapshot(WalPosition& out_position) {
     const std::string path = snapshot_path();
 
     const int fd = ::open(path.c_str(), O_RDONLY);
@@ -101,20 +101,20 @@ bool Wal::load_snapshot(WalPosition& out_pos) {
 
     last_seq_no_ = header.last_seq_no;
     record_count_ = static_cast<size_t>(header.record_count);
-    out_pos = {header.wal_segment, header.wal_offset};
+    out_position = {header.wal_segment, header.wal_offset};
     return true;
 }
 
 void Wal::take_snapshot() {
-    const WalPosition pos = writer_.current_position();
+    const WalPosition position = writer_.current_position();
 
     WalSnapshotHeader header{};
     header.magic = snapshot_magic;
     header.version = snapshot_version;
     header.last_seq_no = last_seq_no_;
     header.record_count = static_cast<uint64_t>(record_count_);
-    header.wal_segment = pos.segment;
-    header.wal_offset = pos.offset;
+    header.wal_segment = position.segment;
+    header.wal_offset = position.offset;
     header.filler = 0;
 
     Crc32 crc;

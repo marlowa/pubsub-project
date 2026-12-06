@@ -198,12 +198,12 @@ inline std::vector<CpuId> parse_cpu_list(const std::string& input) {
             continue;
         }
 
-        const size_t dash_pos = token.find('-');
-        if (dash_pos == std::string::npos) {
+        const size_t dash_position = token.find('-');
+        if (dash_position == std::string::npos) {
             cpus.emplace_back(std::stoi(token));
         } else {
-            const int start = std::stoi(token.substr(0, dash_pos));
-            const int end = std::stoi(token.substr(dash_pos + 1));
+            const int start = std::stoi(token.substr(0, dash_position));
+            const int end = std::stoi(token.substr(dash_position + 1));
             for (int i = start; i <= end; ++i) {
                 cpus.emplace_back(i);
             }

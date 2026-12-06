@@ -163,13 +163,13 @@ void CpuRegistry::release_cpus() const {
     const FileLock lock(lock_file_path_);
 
     // Compact: shift surviving entries left over the ones we own.
-    uint32_t write_idx = 0;
-    for (uint32_t read_idx = 0; read_idx < layout_->active_entry_count; ++read_idx) {
-        if (layout_->entries[read_idx].process_id != my_pid_) {
-            layout_->entries[write_idx++] = layout_->entries[read_idx];
+    uint32_t write_index = 0;
+    for (uint32_t read_index = 0; read_index < layout_->active_entry_count; ++read_index) {
+        if (layout_->entries[read_index].process_id != my_pid_) {
+            layout_->entries[write_index++] = layout_->entries[read_index];
         }
     }
-    layout_->active_entry_count = write_idx;
+    layout_->active_entry_count = write_index;
 }
 
 void CpuRegistry::close_mapping() {

@@ -312,7 +312,7 @@ class Wal {
 
     [[nodiscard]] std::string snapshot_path() const;
     [[nodiscard]] std::string segment_path_for_delete(uint64_t seg_num) const;
-    bool load_snapshot(WalPosition& out_pos);
+    bool load_snapshot(WalPosition& out_position);
     void delete_segments_before(uint64_t seg_num) const;
     void delete_segments_after(uint64_t seg_num) const;
     // Writes zeros over segment file @p fd, named @p segment, from @p from_offset to its end, and syncs it to disk.

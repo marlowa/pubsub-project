@@ -200,11 +200,11 @@ TEST_F(StringUtilsTest, HexDumpAlignment) {
     std::getline(iss, line); // header
 
     while (std::getline(iss, line)) {
-        const auto pos = line.find(" |");
-        ASSERT_NE(pos, std::string::npos);
+        const auto position = line.find(" |");
+        ASSERT_NE(position, std::string::npos);
 
         // ASCII column should be: " |" + 16 chars + "|"
-        EXPECT_EQ(line.size() - pos, 19);
+        EXPECT_EQ(line.size() - position, 19);
     }
 }
 

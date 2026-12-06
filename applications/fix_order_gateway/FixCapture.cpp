@@ -66,23 +66,23 @@ void FixCapture::capture(Direction direction, const uint8_t* data, size_t size, 
         return;
     }
 
-    size_t pos = write % capacity_;
+    size_t position = write % capacity_;
 
     // If the record doesn't fit contiguously before the end of the ring,
     // write a sentinel at the current position and wrap to the start.
-    if (pos + slot_bytes(size) > capacity_) {
-        // Write sentinel header at pos (payload_size = SENTINEL, rest don't matter).
-        uint8_t* p = ring_.data() + pos;
+    if (position + slot_bytes(size) > capacity_) {
+        // Write sentinel header at position (payload_size = SENTINEL, rest don't matter).
+        uint8_t* p = ring_.data() + position;
         const uint32_t s = sentinel_size;
         std::memcpy(p, &s, 4);
         // Advance write_offset to skip the remaining bytes at the end of the ring.
-        const size_t skip = capacity_ - pos;
-        pos = 0;
+        const size_t skip = capacity_ - position;
+        position = 0;
         write_offset_.store(write + skip, std::memory_order_relaxed);
     }
 
     // Pack the record header directly into the ring.
-    uint8_t* slot = ring_.data() + pos;
+    uint8_t* slot = ring_.data() + position;
 
     const auto payload_size = static_cast<uint32_t>(size);
     std::memcpy(slot, &payload_size, 4);
@@ -116,15 +116,15 @@ void FixCapture::writer_loop() {
         const size_t write = write_offset_.load(std::memory_order_acquire);
 
         while (read < write) {
-            const size_t pos = read % capacity_;
-            const uint8_t* slot = ring_.data() + pos;
+            const size_t position = read % capacity_;
+            const uint8_t* slot = ring_.data() + position;
 
             uint32_t payload_size{};
             std::memcpy(&payload_size, slot, 4);
 
             if (payload_size == sentinel_size) {
                 // Sentinel: skip remaining bytes at end of ring, wrap to start.
-                const size_t skip = capacity_ - pos;
+                const size_t skip = capacity_ - position;
                 read += skip;
                 read_offset_.store(read, std::memory_order_release);
                 continue;

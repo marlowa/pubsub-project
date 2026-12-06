@@ -21,7 +21,7 @@ namespace pubsub_itc_fw {
 bool StringUtils::starts_with(const std::string& str, const std::string& prefix) {
     // Check if the string is at least as long as the prefix.
     // Then, use std::string::compare to check the prefix.
-    // compare(pos, length, str) compares a substring of length 'len' starting at 'pos'
+    // compare(pos, len, str) compares a substring of length 'len' starting at 'pos'
     // with 'str'. If they are equal, it returns 0.
     return str.size() >= prefix.size() && str.compare(0, prefix.size(), prefix) == 0;
 }

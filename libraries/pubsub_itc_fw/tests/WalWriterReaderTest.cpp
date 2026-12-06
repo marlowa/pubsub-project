@@ -118,9 +118,9 @@ TEST_F(WalTest, SegmentSizeTooSmallThrows) {
 TEST_F(WalTest, CurrentPositionZeroAfterFreshOpen) {
     WalWriter w;
     w.open(dir_, segment_size, {0, 0});
-    const WalPosition pos = w.current_position();
-    EXPECT_EQ(pos.segment, 0u);
-    EXPECT_EQ(pos.offset, 0u);
+    const WalPosition position = w.current_position();
+    EXPECT_EQ(position.segment, 0u);
+    EXPECT_EQ(position.offset, 0u);
 }
 
 TEST_F(WalTest, AppendAdvancesOffset) {
@@ -244,11 +244,11 @@ TEST_F(WalTest, ReplayReturnsEndPositionMatchingWriter) {
     const uint32_t payload = 1u;
     w.append(1, &payload, sizeof(payload));
     w.append(2, &payload, sizeof(payload));
-    const WalPosition writer_pos = w.current_position();
+    const WalPosition writer_position = w.current_position();
 
     const WalPosition replay_end = WalReader::replay(dir_, {0, 0}, nullptr);
-    EXPECT_EQ(replay_end.segment, writer_pos.segment);
-    EXPECT_EQ(replay_end.offset, writer_pos.offset);
+    EXPECT_EQ(replay_end.segment, writer_position.segment);
+    EXPECT_EQ(replay_end.offset, writer_position.offset);
 }
 
 TEST_F(WalTest, ResumeWritingFromReplayPosition) {
@@ -367,23 +367,23 @@ TEST_F(WalTest, ReplayFromEndPositionYieldsNoEntries) {
 TEST_F(WalTest, CrcCorruptionStopsReplay) {
     // Write records 1 and 2. Corrupt a payload byte in record 2.
     // Replay should return only record 1, with end == position after record 1.
-    WalPosition pos_after_first{};
+    WalPosition position_after_first{};
     {
         WalWriter w;
         w.open(dir_, segment_size, {0, 0});
         const uint32_t v1 = 0xAAAAAAAAu;
         w.append(1, &v1, sizeof(v1));
-        pos_after_first = w.current_position();
+        position_after_first = w.current_position();
         const uint32_t v2 = 0xBBBBBBBBu;
         w.append(2, &v2, sizeof(v2));
     }
 
-    // Record 2 starts at pos_after_first.offset. Its payload begins 24 bytes in
+    // Record 2 starts at position_after_first.offset. Its payload begins 24 bytes in
     // (after the WalEntryHeader). Flip the first payload byte.
     const std::string seg0 = dir_ + "/wal_000000.log";
     const int fd = ::open(seg0.c_str(), O_RDWR);
     ASSERT_GE(fd, 0);
-    const off_t corrupt_at = static_cast<off_t>(pos_after_first.offset) + 24;
+    const off_t corrupt_at = static_cast<off_t>(position_after_first.offset) + 24;
     uint8_t flipped = 0xFFu;
     ASSERT_EQ(::pwrite(fd, &flipped, 1, corrupt_at), 1);
     ::close(fd);
@@ -392,8 +392,8 @@ TEST_F(WalTest, CrcCorruptionStopsReplay) {
     const WalPosition end = WalReader::replay(dir_, {0, 0}, capture(entries));
     ASSERT_EQ(entries.size(), 1u);
     EXPECT_EQ(entries[0].id, 1);
-    EXPECT_EQ(end.segment, pos_after_first.segment);
-    EXPECT_EQ(end.offset, pos_after_first.offset);
+    EXPECT_EQ(end.segment, position_after_first.segment);
+    EXPECT_EQ(end.offset, position_after_first.offset);
 }
 
 // Determinism
