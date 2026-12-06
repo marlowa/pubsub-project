@@ -163,9 +163,9 @@ class StalledEngineRule {
         last_report_received_.reset();
         round_answer_.reset();
         last_answer_.reset();
-        applying_since_ns_.reset();
-        sending_since_ns_.reset();
-        nothing_unread_since_ns_.reset();
+        without_applying_.reset();
+        without_sending_.reset();
+        with_nothing_unread_.reset();
     }
 
     /// The longest either time has run, in nanoseconds, since the rule was made: the longest an engine has been seen
@@ -176,12 +176,12 @@ class StalledEngineRule {
 
     /// How long the time without applying a command has run, or 0 if it is not running.
     [[nodiscard]] int64_t applying_without_progress_ns(int64_t now_ns) const {
-        return applying_since_ns_.has_value() ? now_ns - *applying_since_ns_ : 0;
+        return without_applying_.running ? now_ns - without_applying_.since_ns : 0;
     }
 
     /// How long the time without sending a report has run, or 0 if it is not running.
     [[nodiscard]] int64_t sending_without_progress_ns(int64_t now_ns) const {
-        return sending_since_ns_.has_value() ? now_ns - *sending_since_ns_ : 0;
+        return without_sending_.running ? now_ns - without_sending_.since_ns : 0;
     }
 
     /// How long the engine has gone without progress, by whichever time has run longer, or 0 if neither runs.
@@ -197,30 +197,48 @@ class StalledEngineRule {
     }
 
   private:
+    // A time that may be running: whether it runs, and since when. It is not a std::optional<int64_t>, because gcc 8.5,
+    // the compiler on RHEL 8, reports an optional's value as possibly used uninitialised even where the code reads it
+    // only after checking that it is there, and the build treats every warning as an error.
+    struct RunningTime {
+        bool running{false};
+        int64_t since_ns{0};
+
+        void start(int64_t at_ns) {
+            running = true;
+            since_ns = at_ns;
+        }
+
+        void reset() {
+            running = false;
+            since_ns = 0;
+        }
+    };
+
     void judge_round(int64_t now_ns, bool unread_from_engine, bool reports_arrived) {
         const std::optional<Position> previous = last_answer_;
         if (round_answer_.has_value()) {
             last_answer_ = round_answer_;
         }
         if (unread_from_engine) {
-            stop(applying_since_ns_, now_ns);
-            stop(sending_since_ns_, now_ns);
-            nothing_unread_since_ns_.reset();
+            stop(without_applying_, now_ns);
+            stop(without_sending_, now_ns);
+            with_nothing_unread_.reset();
             return;
         }
         if (now_ns - round_started_ns_ > 2 * query_interval_ns) {
             // The sequencer was not judging: the times start again from now.
-            stop(applying_since_ns_, now_ns);
-            stop(sending_since_ns_, now_ns);
-            nothing_unread_since_ns_ = now_ns;
+            stop(without_applying_, now_ns);
+            stop(without_sending_, now_ns);
+            with_nothing_unread_.start(now_ns);
             return;
         }
-        if (!nothing_unread_since_ns_.has_value()) {
-            nothing_unread_since_ns_ = now_ns;
+        if (!with_nothing_unread_.running) {
+            with_nothing_unread_.start(now_ns);
         }
         if (reports_arrived) {
-            stop(applying_since_ns_, now_ns);
-            stop(sending_since_ns_, now_ns);
+            stop(without_applying_, now_ns);
+            stop(without_sending_, now_ns);
             return;
         }
         judge_applying(now_ns, previous);
@@ -234,17 +252,17 @@ class StalledEngineRule {
             const bool moved = !previous.has_value() || round_answer_->highest_applied != previous->highest_applied || reports_moved(*previous);
             const bool work_outstanding = round_highest_sent_ > round_answer_->highest_applied;
             if (moved || !work_outstanding) {
-                stop(applying_since_ns_, now_ns);
+                stop(without_applying_, now_ns);
                 return;
             }
         } else {
             const int64_t applied_known = previous.has_value() ? previous->highest_applied : 0;
             if (round_highest_sent_ <= applied_known) {
-                stop(applying_since_ns_, now_ns);
+                stop(without_applying_, now_ns);
                 return;
             }
         }
-        run(applying_since_ns_);
+        run(without_applying_);
     }
 
     // Whether the last report sent, the pair of epoch and number, differs in this round's answer from @p previous.
@@ -256,34 +274,34 @@ class StalledEngineRule {
         if (round_answer_.has_value()) {
             const bool moved = !previous.has_value() || reports_moved(*previous);
             if (moved || round_answer_->reports_held == 0) {
-                stop(sending_since_ns_, now_ns);
+                stop(without_sending_, now_ns);
                 return;
             }
         } else if (!previous.has_value() || previous->reports_held == 0) {
-            stop(sending_since_ns_, now_ns);
+            stop(without_sending_, now_ns);
             return;
         }
-        run(sending_since_ns_);
+        run(without_sending_);
     }
 
     // A time that starts runs from the start of the round being judged, or from when the sequencer was first seen with
     // nothing unread from the engine, if that is later.
-    void run(std::optional<int64_t>& since_ns) const {
-        if (!since_ns.has_value()) {
-            const int64_t caught_up_ns = nothing_unread_since_ns_.value_or(0);
-            since_ns = round_started_ns_ > caught_up_ns ? round_started_ns_ : caught_up_ns;
+    void run(RunningTime& time) const {
+        if (!time.running) {
+            const int64_t caught_up_ns = with_nothing_unread_.running ? with_nothing_unread_.since_ns : 0;
+            time.start(round_started_ns_ > caught_up_ns ? round_started_ns_ : caught_up_ns);
         }
     }
 
     // A time that stops is recorded, if it is the longest seen, and starts again from zero.
-    void stop(std::optional<int64_t>& since_ns, int64_t now_ns) {
-        if (since_ns.has_value()) {
-            note_longest(now_ns - *since_ns);
-            if (now_ns - *since_ns > round_stopped_after_ns_) {
-                round_stopped_after_ns_ = now_ns - *since_ns;
+    void stop(RunningTime& time, int64_t now_ns) {
+        if (time.running) {
+            note_longest(now_ns - time.since_ns);
+            if (now_ns - time.since_ns > round_stopped_after_ns_) {
+                round_stopped_after_ns_ = now_ns - time.since_ns;
             }
         }
-        since_ns.reset();
+        time.reset();
     }
 
     void note_longest(int64_t elapsed_ns) {
@@ -293,15 +311,15 @@ class StalledEngineRule {
     }
 
     [[nodiscard]] Verdict verdict(int64_t now_ns) {
-        if (applying_since_ns_.has_value()) {
-            note_longest(now_ns - *applying_since_ns_);
-            if (now_ns - *applying_since_ns_ >= limit_ns_) {
+        if (without_applying_.running) {
+            note_longest(now_ns - without_applying_.since_ns);
+            if (now_ns - without_applying_.since_ns >= limit_ns_) {
                 return Verdict::stopped_applying;
             }
         }
-        if (sending_since_ns_.has_value()) {
-            note_longest(now_ns - *sending_since_ns_);
-            if (now_ns - *sending_since_ns_ >= limit_ns_) {
+        if (without_sending_.running) {
+            note_longest(now_ns - without_sending_.since_ns);
+            if (now_ns - without_sending_.since_ns >= limit_ns_) {
                 return Verdict::stopped_sending;
             }
         }
@@ -320,9 +338,9 @@ class StalledEngineRule {
     RoundJudged last_round_judged_{};
     int64_t round_stopped_after_ns_{0};
     std::optional<Position> last_answer_;
-    std::optional<int64_t> applying_since_ns_;
-    std::optional<int64_t> sending_since_ns_;
-    std::optional<int64_t> nothing_unread_since_ns_;
+    RunningTime without_applying_;
+    RunningTime without_sending_;
+    RunningTime with_nothing_unread_;
     int64_t longest_without_progress_ns_{0};
 };
 
