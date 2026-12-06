@@ -9,11 +9,11 @@
 #                 python3 coverage_baseline.py --update
 # Commit the result alongside the change that moved it.
 
-COMMIT a8289a31
+COMMIT c437efe0
 PLATFORM linuxmint22.2-gcc13.3.0
-GENERATED 2026-11-22T10:46:15Z
+GENERATED 2026-12-06T12:19:32Z
 TRACEFILE build-coverage/coverage.info
-TOTALS lines 11292/12811 functions 2787/3065
+TOTALS lines 11531/13104 functions 2813/3100
 
 FILE libraries/fix_codec/FixChecksum.hpp lines 15/15 functions 2/2
 FILE libraries/fix_codec/FixField.hpp lines 79/80 functions 15/15
@@ -27,7 +27,7 @@ FILE libraries/fix_codec/FixReject.hpp lines 31/31 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/AllocatorBehaviourStatistics.hpp lines 1/1 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/AllocatorConfiguration.hpp lines 1/1 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationAnnouncer.hpp lines 5/6 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp lines 92/100 functions 192/248
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp lines 92/100 functions 196/251
   UNCOVERED pubsub_itc_fw::ApplicationThread::departure_level() const
   UNCOVERED pubsub_itc_fw::ApplicationThread::on_connection_writable(pubsub_itc_fw::ConnectionID)
   UNCOVERED std::shared_ptr<arbiter::ArbiterThread> pubsub_itc_fw::ApplicationThread::create<arbiter::ArbiterThread, pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, arbiter::ArbiterConfiguration&>(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, arbiter::ArbiterConfiguration&)
@@ -74,7 +74,6 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp lines 9
   UNCOVERED void pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw_app::SessionBound>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw_app::SessionBound const&, pubsub_itc_fw::SendLatencyClass)
   UNCOVERED void pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw_app::SessionBoundAck>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw_app::SessionBoundAck const&, pubsub_itc_fw::SendLatencyClass)
   UNCOVERED void pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw_app::SessionReplayComplete>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw_app::SessionReplayComplete const&, pubsub_itc_fw::SendLatencyClass)
-  UNCOVERED void pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw_app::SessionReplayRecord>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw_app::SessionReplayRecord const&, pubsub_itc_fw::SendLatencyClass)
   UNCOVERED void pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw_app::SessionReplayRequest>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw_app::SessionReplayRequest const&, pubsub_itc_fw::SendLatencyClass)
   UNCOVERED void pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw_app::SessionSequenceUpdate>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw_app::SessionSequenceUpdate const&, pubsub_itc_fw::SendLatencyClass)
   UNCOVERED void pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw_app::SessionUnbound>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw_app::SessionUnbound const&, pubsub_itc_fw::SendLatencyClass)
@@ -96,7 +95,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/BackgroundRecorder.hpp lines 
   UNCOVERED pubsub_itc_fw::BackgroundRecorder<arbiter::ArbiterThread::StatementsRecord>::~BackgroundRecorder()
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/BackoffWithYield.hpp lines 15/15 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/BackoffWithoutYield.hpp lines 6/6 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/BumpAllocator.hpp lines 24/24 functions 13/23
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/BumpAllocator.hpp lines 24/24 functions 12/23
   UNCOVERED pubsub_itc_fw::ListView<std::basic_string_view<char, std::char_traits<char> > >* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw::ListView<std::basic_string_view<char, std::char_traits<char> > > >(unsigned long)
   UNCOVERED pubsub_itc_fw::MediumMessageView* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw::MediumMessageView>(unsigned long)
   UNCOVERED pubsub_itc_fw_app::PartyIDs* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw_app::PartyIDs>(unsigned long)
@@ -104,6 +103,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/BumpAllocator.hpp lines 24/24
   UNCOVERED pubsub_itc_fw_app::PartySubIDs* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw_app::PartySubIDs>(unsigned long)
   UNCOVERED pubsub_itc_fw_app::PartySubIDsView* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw_app::PartySubIDsView>(unsigned long)
   UNCOVERED pubsub_itc_fw_app::SeqNumRangeView* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw_app::SeqNumRangeView>(unsigned long)
+  UNCOVERED pubsub_itc_fw_app::TradingScheduleEntryView* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw_app::TradingScheduleEntryView>(unsigned long)
   UNCOVERED pubsub_itc_fw_app::Underlyings* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw_app::Underlyings>(unsigned long)
   UNCOVERED pubsub_itc_fw_app::UnderlyingsView* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw_app::UnderlyingsView>(unsigned long)
   UNCOVERED pubsub_itc_fw_app::VoidedCommandView* pubsub_itc_fw::BumpAllocator::allocate<pubsub_itc_fw_app::VoidedCommandView>(unsigned long)
@@ -131,7 +131,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/EpochStore.hpp lines 55/68 fu
   UNCOVERED pubsub_itc_fw::EpochStore::abandon_temp(int) const
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/EventHandler.hpp lines 2/2 functions 2/2
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/EventMessage.hpp lines 17/17 functions 8/8
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/EventType.hpp lines 30/39 functions 6/6
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/EventType.hpp lines 23/39 functions 6/6
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ExpandablePoolAllocator.hpp lines 153/166 functions 61/78
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::CoverageDummy>::ExpandablePoolAllocator(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, int, int, int, std::function<void (void*, int)>, std::function<void (void*, void*)>, std::function<void (void*)>, pubsub_itc_fw::UseHugePagesFlag)
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::CoverageDummy>::allocate()
@@ -236,7 +236,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/InstancesBarredFromLeading.hp
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/IpAddressInterface.hpp lines 1/1 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaderEpoch.hpp lines 9/9 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaderStatement.hpp lines 8/8 functions 3/3
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaseHolder.hpp lines 55/55 functions 10/10
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaseHolder.hpp lines 86/86 functions 13/13
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaseLinksInterface.hpp lines 1/1 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaseParticipant.hpp lines 124/124 functions 29/29
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeasePromiseRecorderInterface.hpp lines 1/1 functions 1/1
@@ -246,8 +246,8 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaseTiming.hpp lines 19/23 f
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaseVoter.hpp lines 65/66 functions 18/18
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LockFreeMessageQueue.hpp lines 92/92 functions 43/43
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LogEpochTable.hpp lines 54/60 functions 10/10
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LoggedCommandIdentifiers.hpp lines 53/54 functions 15/15
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LoggedCommandIdentifiersBuilder.hpp lines 73/74 functions 19/19
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LoggedCommandIdentifiers.hpp lines 68/69 functions 16/16
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LoggedCommandIdentifiersBuilder.hpp lines 80/81 functions 19/19
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LoggerUtils.hpp lines 12/18 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LoggingConfigurationLoader.hpp lines 16/16 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/MappedSlotStore.hpp lines 3/3 functions 2/2
@@ -270,7 +270,8 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/PduProtocolHandler.hpp lines 
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/PeerStatementsFlag.hpp lines 5/5 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/PreconditionAssertion.hpp lines 18/19 functions 5/5
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/PrometheusEndpoint.hpp lines 2/2 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ProtocolHandlerInterface.hpp lines 13/17 functions 7/9
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ProtocolHandlerInterface.hpp lines 13/18 functions 7/10
+  UNCOVERED pubsub_itc_fw::ProtocolHandlerInterface::deliver_uncommitted_bytes_again()
   UNCOVERED pubsub_itc_fw::ProtocolHandlerInterface::limit_messages_waiting(std::shared_ptr<pubsub_itc_fw::MessagesWaitingLimit>)
   UNCOVERED pubsub_itc_fw::ProtocolHandlerInterface::send_gathered(pubsub_itc_fw::WaitingSend const*, unsigned long)
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ProtocolType.hpp lines 5/5 functions 3/3
@@ -281,15 +282,14 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/QuillLogger.hpp lines 4/4 fun
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/RawBytesProtocolHandler.hpp lines 3/3 functions 2/2
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/Reactor.hpp lines 29/29 functions 13/13
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ReactorConfiguration.hpp lines 17/17 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ReactorControlCommand.hpp lines 33/34 functions 3/3
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ReactorControlCommand.hpp lines 31/36 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/RecentAnswers.hpp lines 25/26 functions 4/4
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/RecordEpochBeforeAskingInterface.hpp lines 1/1 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ReplicatedWal.hpp lines 36/51 functions 22/28
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ReplicatedWal.hpp lines 36/48 functions 22/27
   UNCOVERED pubsub_itc_fw::ReplicatedWal::alone() const
   UNCOVERED pubsub_itc_fw::ReplicatedWal::follower_acknowledged_through() const
   UNCOVERED pubsub_itc_fw::ReplicatedWal::note_the_day_has_ended()
   UNCOVERED pubsub_itc_fw::ReplicatedWal::publish_positions_to(pubsub_itc_fw::WalFollowingPositions&)
-  UNCOVERED pubsub_itc_fw::ReplicatedWal::take_snapshot()
   UNCOVERED pubsub_itc_fw::ReplicatedWal::waits_for_confirmation() const
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/RollingLogfileConfiguration.hpp lines 10/13 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/SendLatencyClass.hpp lines 3/3 functions 2/2
@@ -308,7 +308,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/SingleWriterHistogramRegistry
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/SlabHandle.hpp lines 6/8 functions 3/4
   UNCOVERED pubsub_itc_fw::format_as(pubsub_itc_fw::SlabHandle)
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/StoreCapacityDiffersException.hpp lines 6/6 functions 3/3
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventChannel.hpp lines 11/13 functions 7/69
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventChannel.hpp lines 11/13 functions 7/75
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send<pubsub_itc_fw::CommandReadingChanged>(short, pubsub_itc_fw::CommandReadingChanged const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send<pubsub_itc_fw::StatementRecorded>(short, pubsub_itc_fw::StatementRecorded const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw::CommandReadingChanged>(short, pubsub_itc_fw::CommandReadingChanged const&)
@@ -316,6 +316,8 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventChannel.hpp lines 11
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::BookCancelled>(short, pubsub_itc_fw_app::BookCancelled const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::CatchUp>(short, pubsub_itc_fw_app::CatchUp const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::CheckingLogForRepeats>(short, pubsub_itc_fw_app::CheckingLogForRepeats const&)
+  UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::CommandRecordHaltWritten>(short, pubsub_itc_fw_app::CommandRecordHaltWritten const&)
+  UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::CommandRecordReported>(short, pubsub_itc_fw_app::CommandRecordReported const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::DiedApplying>(short, pubsub_itc_fw_app::DiedApplying const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::EngineHandedOver>(short, pubsub_itc_fw_app::EngineHandedOver const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::EngineJudgedStopped>(short, pubsub_itc_fw_app::EngineJudgedStopped const&)
@@ -324,6 +326,8 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventChannel.hpp lines 11
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::EngineRoundWithoutProgress>(short, pubsub_itc_fw_app::EngineRoundWithoutProgress const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::EngineServedFromWal>(short, pubsub_itc_fw_app::EngineServedFromWal const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::EngineTakesOrdersAgain>(short, pubsub_itc_fw_app::EngineTakesOrdersAgain const&)
+  UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::FirmShareRefused>(short, pubsub_itc_fw_app::FirmShareRefused const&)
+  UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::FirmShareReported>(short, pubsub_itc_fw_app::FirmShareReported const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::FollowerCannotLead>(short, pubsub_itc_fw_app::FollowerCannotLead const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::FollowingEngineStopped>(short, pubsub_itc_fw_app::FollowingEngineStopped const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::FollowingEngineWorking>(short, pubsub_itc_fw_app::FollowingEngineWorking const&)
@@ -355,6 +359,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventChannel.hpp lines 11
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::ResendCompleted>(short, pubsub_itc_fw_app::ResendCompleted const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::ResendRequested>(short, pubsub_itc_fw_app::ResendRequested const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::ResumedAsLeader>(short, pubsub_itc_fw_app::ResumedAsLeader const&)
+  UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::SecondCancelRefused>(short, pubsub_itc_fw_app::SecondCancelRefused const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::SessionAnnounced>(short, pubsub_itc_fw_app::SessionAnnounced const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::SessionAnnouncedAgain>(short, pubsub_itc_fw_app::SessionAnnouncedAgain const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::SessionCancelWritten>(short, pubsub_itc_fw_app::SessionCancelWritten const&)
@@ -366,17 +371,18 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventChannel.hpp lines 11
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::SessionResumed>(short, pubsub_itc_fw_app::SessionResumed const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::SessionUnboundRecorded>(short, pubsub_itc_fw_app::SessionUnboundRecorded const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::SettingsDifferFromPeer>(short, pubsub_itc_fw_app::SettingsDifferFromPeer const&)
+  UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::StoppingBecauseBarred>(short, pubsub_itc_fw_app::StoppingBecauseBarred const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::ThrottleApplied>(short, pubsub_itc_fw_app::ThrottleApplied const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::ThrottleStarted>(short, pubsub_itc_fw_app::ThrottleStarted const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::ThrottleStopped>(short, pubsub_itc_fw_app::ThrottleStopped const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::TradingSessionChanged>(short, pubsub_itc_fw_app::TradingSessionChanged const&)
   UNCOVERED void pubsub_itc_fw::TestEventChannel::send_event<pubsub_itc_fw_app::UndeliveredReportsSent>(short, pubsub_itc_fw_app::UndeliveredReportsSent const&)
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventsConfiguration.hpp lines 49/60 functions 3/3
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventsConfiguration.hpp lines 51/62 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadConfinementCheck.hpp lines 23/23 functions 6/6
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadLifecycleState.hpp lines 20/23 functions 3/4
   UNCOVERED pubsub_itc_fw::ThreadLifecycleState::as_string[abi:cxx11]() const
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadLookupInterface.hpp lines 1/1 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadWithJoinTimeout.hpp lines 60/64 functions 221/222
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadWithJoinTimeout.hpp lines 60/64 functions 225/226
   UNCOVERED void pubsub_itc_fw::ThreadWithJoinTimeout::start<pubsub_itc_fw::BackgroundRecorder<arbiter::ArbiterThread::StatementsRecord>::BackgroundRecorder(std::function<bool (arbiter::ArbiterThread::StatementsRecord const&)>, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1}>(pubsub_itc_fw::BackgroundRecorder<arbiter::ArbiterThread::StatementsRecord>::BackgroundRecorder(std::function<bool (arbiter::ArbiterThread::StatementsRecord const&)>, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1}&&)
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/Timer.hpp lines 10/10 functions 5/5
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TimerHandler.hpp lines 2/2 functions 1/1
@@ -397,7 +403,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TopicSubscriberThread.hpp lin
   UNCOVERED pubsub_itc_fw::TopicSubscriberThread::topic_name[abi:cxx11]() const
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TradingDayOfFile.hpp lines 42/44 functions 5/5
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/UnansweredCommandStore.hpp lines 110/113 functions 16/16
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/UnansweredCommands.hpp lines 9/9 functions 5/5
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/UnansweredCommands.hpp lines 11/11 functions 6/6
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/UseHugePagesFlag.hpp lines 5/5 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/VoterPeerContact.hpp lines 27/27 functions 9/9
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/VotingPair.hpp lines 19/19 functions 2/2
@@ -410,7 +416,8 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalCursor.hpp lines 3/3 funct
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalEntryChecks.hpp lines 25/26 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalEntryContents.hpp lines 16/16 functions 2/2
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalFollowerClient.hpp lines 7/7 functions 4/4
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalFollowerService.hpp lines 4/4 functions 3/3
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalFollowerService.hpp lines 4/5 functions 3/4
+  UNCOVERED pubsub_itc_fw::WalFollowerEventsInterface::request_answered(pubsub_itc_fw::ConnectionID const&, unsigned long, long, long)
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalFollowing.hpp lines 39/42 functions 12/12
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalHandedOverFollowers.hpp lines 7/7 functions 4/4
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalWriter.hpp lines 17/20 functions 7/8
@@ -419,7 +426,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WallClock.hpp lines 9/9 funct
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WrappedInteger.hpp lines 17/19 functions 20/22
   UNCOVERED std::ostream& pubsub_itc_fw::operator<< <pubsub_itc_fw::ServiceIDTag, int>(std::ostream&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ServiceIDTag, int> const&)
   UNCOVERED std::ostream& pubsub_itc_fw::operator<< <pubsub_itc_fw::TimerIDTag, int>(std::ostream&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::TimerIDTag, int> const&)
-FILE libraries/pubsub_itc_fw/src/ApplicationThread.cpp lines 390/487 functions 41/46
+FILE libraries/pubsub_itc_fw/src/ApplicationThread.cpp lines 394/494 functions 42/47
   UNCOVERED auto pubsub_itc_fw::ApplicationThread::process_message(pubsub_itc_fw::EventMessage const&)::{lambda(auto:1 const&)#1}::operator()<std::pair<pubsub_itc_fw::ConnectionID, std::shared_ptr<pubsub_itc_fw::MessagesWaitingLimit> > >(std::pair<pubsub_itc_fw::ConnectionID, std::shared_ptr<pubsub_itc_fw::MessagesWaitingLimit> > const&) const
   UNCOVERED pubsub_itc_fw::ApplicationThread::cancel_timer(pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::TimerIDTag, int>)::{lambda(pubsub_itc_fw::ApplicationThread::TimerCheckedBetweenMessages const&)#1}::operator()(pubsub_itc_fw::ApplicationThread::TimerCheckedBetweenMessages const&) const
   UNCOVERED pubsub_itc_fw::ApplicationThread::note_the_day_has_ended()
@@ -435,7 +442,7 @@ FILE libraries/pubsub_itc_fw/src/ExpandableSlabAllocator.cpp lines 139/145 funct
 FILE libraries/pubsub_itc_fw/src/FileSystemUtils.cpp lines 50/56 functions 2/2
 FILE libraries/pubsub_itc_fw/src/HighResolutionClock.cpp lines 4/4 functions 1/1
 FILE libraries/pubsub_itc_fw/src/InboundConnection.cpp lines 20/23 functions 4/4
-FILE libraries/pubsub_itc_fw/src/InboundConnectionManager.cpp lines 300/383 functions 32/33
+FILE libraries/pubsub_itc_fw/src/InboundConnectionManager.cpp lines 306/390 functions 33/34
   UNCOVERED pubsub_itc_fw::InboundConnectionManager::has_sends_to_write() const
 FILE libraries/pubsub_itc_fw/src/InetAddress.cpp lines 96/116 functions 12/12
 FILE libraries/pubsub_itc_fw/src/LastStateFile.cpp lines 54/66 functions 6/6
@@ -445,17 +452,18 @@ FILE libraries/pubsub_itc_fw/src/MetricKey.cpp lines 51/52 functions 5/5
 FILE libraries/pubsub_itc_fw/src/MillisecondClock.cpp lines 5/5 functions 1/1
 FILE libraries/pubsub_itc_fw/src/MirroredBuffer.cpp lines 53/59 functions 10/10
 FILE libraries/pubsub_itc_fw/src/OutboundConnection.cpp lines 73/76 functions 7/7
-FILE libraries/pubsub_itc_fw/src/OutboundConnectionManager.cpp lines 428/567 functions 33/34
+FILE libraries/pubsub_itc_fw/src/OutboundConnectionManager.cpp lines 428/574 functions 33/35
+  UNCOVERED pubsub_itc_fw::OutboundConnectionManager::deliver_raw_bytes_again(pubsub_itc_fw::ConnectionID)
   UNCOVERED pubsub_itc_fw::OutboundConnectionManager::has_sends_to_write() const
 FILE libraries/pubsub_itc_fw/src/PduFramer.cpp lines 83/85 functions 6/6
 FILE libraries/pubsub_itc_fw/src/PduParser.cpp lines 98/109 functions 5/5
 FILE libraries/pubsub_itc_fw/src/PduProtocolHandler.cpp lines 65/73 functions 11/11
 FILE libraries/pubsub_itc_fw/src/PrometheusEndpoint.cpp lines 97/101 functions 13/13
 FILE libraries/pubsub_itc_fw/src/QuillLogger.cpp lines 115/117 functions 18/18
-FILE libraries/pubsub_itc_fw/src/RawBytesProtocolHandler.cpp lines 86/99 functions 9/9
-FILE libraries/pubsub_itc_fw/src/Reactor.cpp lines 675/905 functions 59/60
+FILE libraries/pubsub_itc_fw/src/RawBytesProtocolHandler.cpp lines 88/104 functions 10/10
+FILE libraries/pubsub_itc_fw/src/Reactor.cpp lines 679/910 functions 59/60
   UNCOVERED pubsub_itc_fw::Reactor::verify_hot_path_thread_count[abi:cxx11](unsigned long) const
-FILE libraries/pubsub_itc_fw/src/ReplicatedWal.cpp lines 589/681 functions 48/51
+FILE libraries/pubsub_itc_fw/src/ReplicatedWal.cpp lines 613/708 functions 51/54
   UNCOVERED pubsub_itc_fw::ReplicatedWal::dispatch_message(pubsub_itc_fw::ConnectionID const&, short, unsigned char const*, unsigned long, std::chrono::time_point<std::chrono::_V2::steady_clock, std::chrono::duration<long, std::ratio<1l, 1000000000l> > >)::{lambda(char const*)#1}::operator()(char const*) const
   UNCOVERED pubsub_itc_fw::ReplicatedWal::open(std::chrono::time_point<std::chrono::_V2::steady_clock, std::chrono::duration<long, std::ratio<1l, 1000000000l> > >)::{lambda(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)#1}::operator()(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) const
   UNCOVERED pubsub_itc_fw::to_string(pubsub_itc_fw::ReplicaRole)
@@ -471,21 +479,22 @@ FILE libraries/pubsub_itc_fw/src/TechnicalEventsSubscription.cpp lines 43/51 fun
   UNCOVERED pubsub_itc_fw::TechnicalEventsSubscription::record_the_end(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int)
 FILE libraries/pubsub_itc_fw/src/TestEventChannel.cpp lines 89/92 functions 8/8
 FILE libraries/pubsub_itc_fw/src/TimerHandler.cpp lines 45/62 functions 3/3
-FILE libraries/pubsub_itc_fw/src/TlsContext.cpp lines 59/65 functions 6/6
-FILE libraries/pubsub_itc_fw/src/TlsRawBytesProtocolHandler.cpp lines 126/165 functions 12/12
+FILE libraries/pubsub_itc_fw/src/TlsContext.cpp lines 60/68 functions 6/6
+FILE libraries/pubsub_itc_fw/src/TlsRawBytesProtocolHandler.cpp lines 126/170 functions 12/13
+  UNCOVERED pubsub_itc_fw::TlsRawBytesProtocolHandler::deliver_uncommitted_bytes_again()
 FILE libraries/pubsub_itc_fw/src/TlsState.cpp lines 44/44 functions 3/3
 FILE libraries/pubsub_itc_fw/src/TomlConfiguration.cpp lines 361/388 functions 57/57
-FILE libraries/pubsub_itc_fw/src/UnansweredCommands.cpp lines 94/106 functions 13/13
+FILE libraries/pubsub_itc_fw/src/UnansweredCommands.cpp lines 115/127 functions 17/17
 FILE libraries/pubsub_itc_fw/src/Wal.cpp lines 210/266 functions 17/19
   UNCOVERED pubsub_itc_fw::Wal::first_entry() const
   UNCOVERED pubsub_itc_fw::Wal::first_wall_time_ns() const
-FILE libraries/pubsub_itc_fw/src/WalCursor.cpp lines 103/117 functions 10/10
+FILE libraries/pubsub_itc_fw/src/WalCursor.cpp lines 104/118 functions 10/10
 FILE libraries/pubsub_itc_fw/src/WalFollowerClient.cpp lines 53/57 functions 9/10
   UNCOVERED pubsub_itc_fw::WalFollowerClient::on_disconnected(pubsub_itc_fw::ConnectionID const&)
-FILE libraries/pubsub_itc_fw/src/WalFollowerService.cpp lines 130/144 functions 11/12
+FILE libraries/pubsub_itc_fw/src/WalFollowerService.cpp lines 131/147 functions 11/12
   UNCOVERED pubsub_itc_fw::WalFollowerService::handed_over_followers() const
 FILE libraries/pubsub_itc_fw/src/WalHandedOverFollowers.cpp lines 193/204 functions 18/18
-FILE libraries/pubsub_itc_fw/src/WalReader.cpp lines 88/98 functions 7/7
-FILE libraries/pubsub_itc_fw/src/WalReadingThread.cpp lines 160/193 functions 11/11
+FILE libraries/pubsub_itc_fw/src/WalReader.cpp lines 89/100 functions 7/7
+FILE libraries/pubsub_itc_fw/src/WalReadingThread.cpp lines 286/335 functions 15/15
 FILE libraries/pubsub_itc_fw/src/WalWriter.cpp lines 275/308 functions 26/26
 FILE libraries/scram_crypto/ScramCrypto.cpp lines 38/42 functions 7/7

@@ -1876,6 +1876,16 @@ do. Every count is of lines no test runs, including log lines as above.
 - `PairLeaseAgent::set_instances_said_may_not_lead`, added for [BUG-0194](#bug_0194), was run by no test of the
   library; it has one now.
 
+**The report of release 0.7.0, 6 December 2026.** 88.0% of lines (11,531 of 13,104) and 90.7% of functions (2,813 of
+3,100) are run. Two functions that matter are run by no test of the library:
+`OutboundConnectionManager::deliver_raw_bytes_again` and `TlsRawBytesProtocolHandler::deliver_uncommitted_bytes_again`.
+When the FIX gateway stops taking orders because a member has too many unanswered ([BUG-0279](#bug_0279)), it keeps the
+bytes it has already read; once it carries on, these pass those bytes to it again, whether or not the member has sent
+anything since. `ha_test.py` runs them, and the report does not count that. Two more are listed as not run, and need no
+test: the default `ProtocolHandlerInterface::deliver_uncommitted_bytes_again` and
+`WalFollowerEventsInterface::request_answered` do nothing. The six `TestEventChannel::send_event` instantiations listed
+as not run are test events only the sequencer and the matching engine send, which only `ha_test.py` causes.
+
 **What is wanted.**
 
 1. Tests for groups 1, 2 and 3 first (done, as above, except group 1's reading of `/sys`): each is code the venue relies on every day or in a failure it must survive, and
