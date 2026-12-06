@@ -32,16 +32,16 @@ constexpr int16_t fix = gateway_ids::fix_order_gateway;
 struct RecordingLinks : public ReportForwardingLinksInterface {
     struct Sent {
         int connection{0};
-        int64_t er_seq_no{0};
+        int64_t execution_report_seq_no{0};
         std::string payload;
         bool encoded{false};
     };
-    void send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t er_seq_no, const pubsub_itc_fw_app::WalRecord& envelope) override {
-        sent.push_back(
-            Sent{connection.get_value(), er_seq_no, std::string(reinterpret_cast<const char*>(envelope.payload.data), envelope.payload.size), false});
+    void send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no, const pubsub_itc_fw_app::WalRecord& envelope) override {
+        sent.push_back(Sent{connection.get_value(), execution_report_seq_no,
+                            std::string(reinterpret_cast<const char*>(envelope.payload.data), envelope.payload.size), false});
     }
-    void send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t er_seq_no, const uint8_t*, size_t) override {
-        sent.push_back(Sent{connection.get_value(), er_seq_no, "", true});
+    void send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no, const uint8_t*, size_t) override {
+        sent.push_back(Sent{connection.get_value(), execution_report_seq_no, "", true});
     }
     void acknowledgement_sent(const pubsub_itc_fw_app::WalRecord&) override {
         ++acknowledgements;
@@ -62,8 +62,8 @@ struct RecordingLinks : public ReportForwardingLinksInterface {
     void report_forwarded(const fix_common::SessionIdentity&) override {
         ++forwarded;
     }
-    void report_dropped_unbound(const fix_common::SessionIdentity&, int64_t er_seq_no) override {
-        dropped_unbound.push_back(er_seq_no);
+    void report_dropped_unbound(const fix_common::SessionIdentity&, int64_t execution_report_seq_no) override {
+        dropped_unbound.push_back(execution_report_seq_no);
     }
     void reports_held(const fix_common::SessionIdentity&, int32_t) override {
         ++held_events;
@@ -71,8 +71,8 @@ struct RecordingLinks : public ReportForwardingLinksInterface {
     void held_reports_released(std::string_view, int16_t, int64_t sent_count, int64_t dropped) override {
         released.emplace_back(sent_count, dropped);
     }
-    void report_dropped_gateway_not_connected(int16_t, int16_t, int64_t er_seq_no) override {
-        dropped_no_gateway.push_back(er_seq_no);
+    void report_dropped_gateway_not_connected(int16_t, int16_t, int64_t execution_report_seq_no) override {
+        dropped_no_gateway.push_back(execution_report_seq_no);
     }
     void reports_held_for_gateway(int16_t, int16_t, int64_t) override {
         ++held_for_gateway_events;
@@ -158,7 +158,7 @@ TEST_F(ReportForwardingTest, AReportForAGatewayWithNoConnectionIsHeldAndSentWhen
     forwarding_->gateway_connected(fix, 1, pubsub_itc_fw::ConnectionID{31});
     ASSERT_EQ(links_.sent.size(), 2U);
     EXPECT_TRUE(links_.sent[0].encoded);
-    EXPECT_EQ(links_.sent[0].er_seq_no, 5);
+    EXPECT_EQ(links_.sent[0].execution_report_seq_no, 5);
     EXPECT_EQ(links_.sent_to_gateway, (std::vector<std::pair<int64_t, int64_t>>{{2, 0}}));
 }
 

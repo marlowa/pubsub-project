@@ -205,8 +205,8 @@ environment, primary first:
 | Section and key | Purpose |
 |---|---|
 | `[network] listen_port` | Where the sequencers connect to send commands: 11020 and 11023 |
-| `[sequencer_er] host`, `port` | The primary sequencer's report listener, 11021 |
-| `[sequencer_er_secondary] host`, `port` | The secondary sequencer's report listener, 11022 |
+| `[sequencer_execution_report] host`, `port` | The primary sequencer's report listener, 11021 |
+| `[sequencer_execution_report_secondary] host`, `port` | The secondary sequencer's report listener, 11022 |
 | `[ha] enabled`, `role` | The venue-wide high availability switch, and which instance this is |
 | `[peer] listen_port`, `port` | The link between the two instances: each listens on one and connects to the other's (11025 and 11026) |
 | `[ha_instance] instance_id`, `epoch_state_file` | This instance's number, and the file holding the highest leadership epoch it has seen |

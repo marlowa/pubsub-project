@@ -176,7 +176,7 @@ SequencerThread::SequencerThread(pubsub_itc_fw::ApplicationThread::ConstructorTo
                         make_thread_config())
     , config_(config)
     , order_inbound_service_("inbound:" + std::to_string(config.listen_port))
-    , er_inbound_service_("inbound:" + std::to_string(config.er_listen_port))
+    , execution_report_inbound_service_("inbound:" + std::to_string(config.execution_report_listen_port))
     , wal_subscriber_inbound_service_("inbound:" + std::to_string(config.wal_subscriber_listen_port))
     , peer_connection_id_{}
     , peer_inbound_connection_id_{}
@@ -373,11 +373,11 @@ void SequencerThread::on_initial_event() {
         order_out_elapsed_histogram_ =
             get_reactor().metrics().register_histogram(order_path_metrics::order_out_scope, order_path_metrics::order_path_elapsed_metric_name,
                                                        order_path_metrics::order_path_elapsed_help, config_.order_path_elapsed_buckets);
-        er_in_elapsed_histogram_ =
-            get_reactor().metrics().register_histogram(order_path_metrics::er_in_scope, order_path_metrics::order_path_elapsed_metric_name,
+        execution_report_in_elapsed_histogram_ =
+            get_reactor().metrics().register_histogram(order_path_metrics::execution_report_in_scope, order_path_metrics::order_path_elapsed_metric_name,
                                                        order_path_metrics::order_path_elapsed_help, config_.order_path_elapsed_buckets);
-        er_out_elapsed_histogram_ =
-            get_reactor().metrics().register_histogram(order_path_metrics::er_out_scope, order_path_metrics::order_path_elapsed_metric_name,
+        execution_report_out_elapsed_histogram_ =
+            get_reactor().metrics().register_histogram(order_path_metrics::execution_report_out_scope, order_path_metrics::order_path_elapsed_metric_name,
                                                        order_path_metrics::order_path_elapsed_help, config_.order_path_elapsed_buckets);
     }
 
@@ -542,7 +542,7 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
         publisher_connections_.push_back(id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: publisher connection {} established -- awaiting WalFollowRequest",
                    id.get_value());
-    } else if (service == "inbound:" + std::to_string(config_.er_listen_port)) {
+    } else if (service == "inbound:" + std::to_string(config_.execution_report_listen_port)) {
         report_connections_.push_back(id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: connection {} from a matching engine for reports established",
                    id.get_value());
@@ -790,7 +790,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     }
 
     const bool is_order_pdu = (service == order_inbound_service_);
-    const bool is_er_pdu = (service == er_inbound_service_);
+    const bool is_er_pdu = (service == execution_report_inbound_service_);
 
     if (is_order_pdu) {
         // Order arrives from the gateway wrapped in a WalRecord envelope: the routing
@@ -1026,7 +1026,8 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     }
 }
 
-bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t size, int64_t er_seq_no, ReportSource source, std::optional<ReportChunk> chunk) {
+bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t size, int64_t execution_report_seq_no, ReportSource source,
+                                                 std::optional<ReportChunk> chunk) {
 
     // Which gateway this ER belongs to is not known until the envelope has been
     // decoded and the routing map consulted, so the "is that gateway connected?"
@@ -1084,7 +1085,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // what this component costs the report, which includes sequencing it into the log and
     // any wait for the follower to acknowledge it.
     if (is_new_order_ack) {
-        order_path_metrics::observe_checkpoint(er_in_elapsed_histogram_, inbound.has_gateway_ingress_ns, inbound.gateway_ingress_ns,
+        order_path_metrics::observe_checkpoint(execution_report_in_elapsed_histogram_, inbound.has_gateway_ingress_ns, inbound.gateway_ingress_ns,
                                                config_.wall_clock->now_ns());
     }
 
@@ -1108,7 +1109,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
                                                                  inbound.has_origin_gateway_id ? inbound.origin_gateway_id : gateway_ids::default_when_absent);
         } else {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                       "SequencerThread: ER seq_no={} carries no comp id on its envelope -- forwarding unaddressed", er_seq_no);
+                       "SequencerThread: ER seq_no={} carries no comp id on its envelope -- forwarding unaddressed", execution_report_seq_no);
         }
 
         // Now the address, resolved from the identity rather than remembered with it.
@@ -1139,14 +1140,14 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // missing from the new leader's WAL (an execution_reports-topic gap at the seam).
     // Full two-tier commit of ordinary ERs is still a follow-up; ERs with no
     // originating order sequence already gate on their own record, see below.
-    const int64_t er_wal_seq = replicated_wal_->next_seq_no();
-    const int64_t er_wall_time_ns = config_.wall_clock->now_ns();
+    const int64_t execution_report_wal_seq = replicated_wal_->next_seq_no();
+    const int64_t execution_report_wall_time_ns = config_.wall_clock->now_ns();
 
     pubsub_itc_fw_app::WalRecord envelope{};
-    envelope.seq_no = er_wal_seq;
+    envelope.seq_no = execution_report_wal_seq;
     envelope.pdu_id = inbound.pdu_id;
     envelope.payload = inbound.payload;
-    envelope.wall_time_ns = er_wall_time_ns;
+    envelope.wall_time_ns = execution_report_wall_time_ns;
     envelope.has_leader_epoch = true;
     envelope.leader_epoch = current_epoch();
     envelope.has_gateway_session_connection_id = has_routing_connection;
@@ -1179,8 +1180,8 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     envelope.report_number = position.has_value() ? position->number : 0;
     // The command the report answers, which its transport header carried; zero for a report that answers no member's
     // command.
-    envelope.has_answers_seq_no = er_seq_no > 0;
-    envelope.answers_seq_no = er_seq_no;
+    envelope.has_answers_seq_no = execution_report_seq_no > 0;
+    envelope.answers_seq_no = execution_report_seq_no;
     // The command the engine was applying when it produced the report, which every report has. A matching engine
     // following the WAL compares its reports with these under it (docs/bug_list.md, BUG-0263).
     envelope.produced_by_seq_no = inbound.produced_by_seq_no;
@@ -1205,15 +1206,15 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     //
     // Both kinds wait instead for the report's own record in the WAL, which belongs to that report alone. The member
     // is therefore told of the report only once the follower holds the record of the report itself.
-    const bool gate_on_own_record = (er_seq_no == 0) || possible_repeat;
-    const int64_t gate_seq_no = gate_on_own_record ? er_wal_seq : er_seq_no;
+    const bool gate_on_own_record = (execution_report_seq_no == 0) || possible_repeat;
+    const int64_t gate_seq_no = gate_on_own_record ? execution_report_wal_seq : execution_report_seq_no;
 
     // The report as it would wait, for the follower or for its session to be announced. Kept in the chunk it arrived in
     // when @p keep_chunk and the caller named the chunk; a copy otherwise.
     auto as_pending = [&](bool keep_chunk) {
         ReportForwarding::Pending pending{};
         pending.pdu_id = inbound.pdu_id;
-        pending.seq_no = er_seq_no;
+        pending.seq_no = execution_report_seq_no;
         if (keep_chunk && chunk.has_value()) {
             pending.keep_in_chunk(chunk->slab, chunk->base, inbound.payload.data, inbound.payload.size);
         } else {
@@ -1228,7 +1229,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
         pending.poss_resend = possible_repeat;
         pending.is_new_order_ack = is_new_order_ack;
         pending.position = position;
-        pending.log_seq_no = er_wal_seq;
+        pending.log_seq_no = execution_report_wal_seq;
         return pending;
     };
     // Sent now, unless its session is connected nowhere: then it is held until the session is announced, or else sent to
@@ -1242,7 +1243,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
             if (reports_.hold_for_unannounced_session(as_pending(false))) {
                 return;
             }
-            sessions_.report_dropped_unbound(routing_identity, er_seq_no);
+            sessions_.report_dropped_unbound(routing_identity, execution_report_seq_no);
             return;
         }
         // Held while the session is being sent its undelivered reports, so that none of those is overtaken by a newer one.
@@ -1250,7 +1251,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
         if (reports_.sending_undelivered_reports(routing_identity) && reports_.hold_while_answered(as_pending(false))) {
             return;
         }
-        reports_.send_to_gateway(routing_gateway_id, routing_gateway_instance, er_seq_no, envelope, is_new_order_ack, position);
+        reports_.send_to_gateway(routing_gateway_id, routing_gateway_instance, execution_report_seq_no, envelope, is_new_order_ack, position);
         sessions_.report_forwarded(routing_identity);
     };
 
@@ -1266,8 +1267,8 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
         send_now();
     } else {
         // WalAck not yet received; buffer the inner (unwrapped) ER until it arrives.
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "SequencerThread: ER seq={} buffered -- awaiting WalAck seq={} from follower", er_seq_no,
-                   gate_seq_no);
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "SequencerThread: ER seq={} buffered -- awaiting WalAck seq={} from follower",
+                   execution_report_seq_no, gate_seq_no);
         reports_.wait_for_commit(gate_seq_no, as_pending(true));
         reports_.report_seen(position);
         update_report_reading();
@@ -1315,9 +1316,9 @@ void SequencerThread::keep_report_from_engine(const pubsub_itc_fw::EventMessage&
     kept_reports_.keep(message.seq_no(), message.payload(), static_cast<size_t>(message.payload_size()), position, std::chrono::steady_clock::now());
 }
 
-void SequencerThread::KeptReportLinks::forward_kept_report(int64_t er_seq_no, const uint8_t* bytes, size_t size) {
+void SequencerThread::KeptReportLinks::forward_kept_report(int64_t execution_report_seq_no, const uint8_t* bytes, size_t size) {
     // Kept in the kept-report store, not in a slab chunk, so a report that must wait is copied.
-    static_cast<void>(owner_.forward_report_from_engine(bytes, size, er_seq_no, ReportSource::kept_while_not_leading));
+    static_cast<void>(owner_.forward_report_from_engine(bytes, size, execution_report_seq_no, ReportSource::kept_while_not_leading));
 }
 
 void SequencerThread::KeptReportLinks::kept_reports_lost(int64_t total) {
@@ -3526,8 +3527,8 @@ void SequencerThread::SessionLinks::reports_dropped_unbound(int64_t total) {
     owner_.reports_dropped_unbound_gauge_.set(static_cast<double>(total));
 }
 
-void SequencerThread::SessionLinks::report_dropped(const fix_common::SessionIdentity& identity, int64_t er_seq_no) {
-    owner_.report(pubsub_itc_fw_app::ReportDroppedSessionNotConnected{identity.comp_id_view(), identity.protocol, er_seq_no});
+void SequencerThread::SessionLinks::report_dropped(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) {
+    owner_.report(pubsub_itc_fw_app::ReportDroppedSessionNotConnected{identity.comp_id_view(), identity.protocol, execution_report_seq_no});
 }
 
 void SequencerThread::SessionLinks::session_announced_again(const fix_common::SessionIdentity& identity, const fix_common::SessionDestination& destination) {
@@ -3637,17 +3638,19 @@ void SequencerThread::handle_undelivered_reports_request(const pubsub_itc_fw::Ev
     ask_reading_thread_to_answer(*connection, request, 0, 0, std::move(answerer));
 }
 
-void SequencerThread::ReportLinks::send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t er_seq_no, const pubsub_itc_fw_app::WalRecord& envelope) {
-    owner_.send_pdu(connection, pubsub_itc_fw_app::WalRecord::message_pdu_id, er_seq_no, envelope,
+void SequencerThread::ReportLinks::send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no,
+                                               const pubsub_itc_fw_app::WalRecord& envelope) {
+    owner_.send_pdu(connection, pubsub_itc_fw_app::WalRecord::message_pdu_id, execution_report_seq_no, envelope,
                     pubsub_itc_fw::SendLatencyClass{pubsub_itc_fw::SendLatencyClass::Waited});
 }
 
-void SequencerThread::ReportLinks::send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t er_seq_no, const uint8_t* bytes, size_t size) {
-    owner_.send_pdu_payload(connection, pubsub_itc_fw_app::WalRecord::message_pdu_id, er_seq_no, bytes, size);
+void SequencerThread::ReportLinks::send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no, const uint8_t* bytes,
+                                                       size_t size) {
+    owner_.send_pdu_payload(connection, pubsub_itc_fw_app::WalRecord::message_pdu_id, execution_report_seq_no, bytes, size);
 }
 
 void SequencerThread::ReportLinks::acknowledgement_sent(const pubsub_itc_fw_app::WalRecord& envelope) {
-    order_path_metrics::observe_checkpoint(owner_.er_out_elapsed_histogram_, envelope.has_gateway_ingress_ns, envelope.gateway_ingress_ns,
+    order_path_metrics::observe_checkpoint(owner_.execution_report_out_elapsed_histogram_, envelope.has_gateway_ingress_ns, envelope.gateway_ingress_ns,
                                            owner_.config_.wall_clock->now_ns());
 }
 
@@ -3671,8 +3674,8 @@ void SequencerThread::ReportLinks::report_forwarded(const fix_common::SessionIde
     owner_.sessions_.report_forwarded(identity);
 }
 
-void SequencerThread::ReportLinks::report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t er_seq_no) {
-    owner_.sessions_.report_dropped_unbound(identity, er_seq_no);
+void SequencerThread::ReportLinks::report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) {
+    owner_.sessions_.report_dropped_unbound(identity, execution_report_seq_no);
 }
 
 void SequencerThread::ReportLinks::reports_held(const fix_common::SessionIdentity& identity, int32_t gateways_not_announced) {
@@ -3683,12 +3686,12 @@ void SequencerThread::ReportLinks::held_reports_released(std::string_view comp_i
     owner_.report(pubsub_itc_fw_app::HeldReportsReleased{comp_id, protocol, sent, dropped});
 }
 
-void SequencerThread::ReportLinks::report_dropped_gateway_not_connected(int16_t protocol, int16_t instance, int64_t er_seq_no) {
-    owner_.report(pubsub_itc_fw_app::ReportDroppedGatewayNotConnected{protocol, instance, er_seq_no});
+void SequencerThread::ReportLinks::report_dropped_gateway_not_connected(int16_t protocol, int16_t instance, int64_t execution_report_seq_no) {
+    owner_.report(pubsub_itc_fw_app::ReportDroppedGatewayNotConnected{protocol, instance, execution_report_seq_no});
 }
 
-void SequencerThread::ReportLinks::reports_held_for_gateway(int16_t protocol, int16_t instance, int64_t er_seq_no) {
-    owner_.report(pubsub_itc_fw_app::ReportsHeldForGateway{protocol, instance, er_seq_no});
+void SequencerThread::ReportLinks::reports_held_for_gateway(int16_t protocol, int16_t instance, int64_t execution_report_seq_no) {
+    owner_.report(pubsub_itc_fw_app::ReportsHeldForGateway{protocol, instance, execution_report_seq_no});
 }
 
 void SequencerThread::ReportLinks::reports_sent_to_gateway(int16_t protocol, int16_t instance, int64_t sent, int64_t dropped) {

@@ -73,8 +73,8 @@ BinaryOrderGateway::BinaryOrderGateway(const BinaryOrderGatewayConfiguration& co
 
     // Inbound ExecutionReport listener; the sequencer dials this endpoint.
     // BypassIdleTimeout: a long-lived quiet infrastructure link, not a client session.
-    reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{config_.er_listen_host, config_.er_listen_port}, pubsub_itc_fw::ThreadID{1},
-                                        pubsub_itc_fw::ProtocolType{pubsub_itc_fw::ProtocolType::FrameworkPdu}, 0,
+    reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{config_.execution_report_listen_host, config_.execution_report_listen_port},
+                                        pubsub_itc_fw::ThreadID{1}, pubsub_itc_fw::ProtocolType{pubsub_itc_fw::ProtocolType::FrameworkPdu}, 0,
                                         pubsub_itc_fw::IdleTimeoutFlag{pubsub_itc_fw::IdleTimeoutFlag::BypassIdleTimeout});
 
     gateway_thread_ = pubsub_itc_fw::ApplicationThread::create<BinaryOrderGatewayThread>(*logger_, *reactor_, config_);
@@ -106,7 +106,8 @@ BinaryOrderGateway::BinaryOrderGateway(const BinaryOrderGatewayConfiguration& co
     }
 
     PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGateway: client listener on {}:{}", config_.listen_host, config_.listen_port);
-    PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGateway: ER listener on {}:{}", config_.er_listen_host, config_.er_listen_port);
+    PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGateway: ER listener on {}:{}", config_.execution_report_listen_host,
+               config_.execution_report_listen_port);
     PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGateway: authentication service {}:{} (SCRAM-SHA-256)",
                config_.authentication_service_host, config_.authentication_service_port);
     if (config_.ha_enabled) {

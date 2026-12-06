@@ -381,7 +381,7 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // Service name the reactor gives connections accepted on the client listener, and
     // on the ER listener. Built once at construction; compared per connection.
     const std::string client_inbound_service_;
-    const std::string er_inbound_service_;
+    const std::string execution_report_inbound_service_;
 
     // Reusable buffer for encoding the WalRecord envelope. Grown to the largest order
     // seen (measure then fit) and reused, so no per-order allocation after warmup and
@@ -427,7 +427,7 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // difference from order_round_trip_nanoseconds is what encoding and sending the report
     // costs, which is the half of the protocol comparison that was never measured. Placed
     // identically to the FIX gateway's. See OrderPathMetrics.hpp.
-    pubsub_itc_fw::HistogramHandle er_in_elapsed_histogram_;
+    pubsub_itc_fw::HistogramHandle execution_report_in_elapsed_histogram_;
 
     /// How many member commands of each kind the sessions' throttles have refused.
     fix_common::ThrottleRefusalMetrics throttle_refusal_metrics_;

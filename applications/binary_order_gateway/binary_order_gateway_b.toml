@@ -1,8 +1,8 @@
 [network]
 listen_host    = "${binary_order_gateway_b_network_listen_host}"
 listen_port    = ${binary_order_gateway_b_network_listen_port}
-er_listen_host = "${binary_order_gateway_b_network_er_listen_host}"
-er_listen_port = ${binary_order_gateway_b_network_er_listen_port}
+execution_report_listen_host = "${binary_order_gateway_b_network_execution_report_listen_host}"
+execution_report_listen_port = ${binary_order_gateway_b_network_execution_report_listen_port}
 
 [gateway]
 # Which instance of this gateway protocol this process is, numbered from 1. Stamped onto

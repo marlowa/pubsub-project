@@ -242,38 +242,38 @@ class SenderThread : public ApplicationThread {
             cl_ord_id_storage_.push_back("ord" + std::to_string(i));
             const std::string& cl_ord_id = cl_ord_id_storage_.back();
 
-            pubsub_itc_fw_app::ExecutionReport er{};
-            er.order_id = order_id_storage_;
-            er.exec_id = exec_id_storage_;
-            er.exec_type = pubsub_itc_fw_app::ExecType::Trade;
-            er.ord_status = pubsub_itc_fw_app::OrdStatus::Filled;
-            er.symbol = symbol_storage_;
-            er.side = pubsub_itc_fw_app::Side::Buy;
-            er.leaves_qty = zero_storage_;
-            er.cum_qty = qty_storage_;
-            er.avg_px = price_storage_;
-            er.transact_time = 0;
-            er.has_cl_ord_id = true;
-            er.cl_ord_id = cl_ord_id;
-            er.has_order_qty = true;
-            er.order_qty = qty_storage_;
-            er.has_last_qty = true;
-            er.last_qty = qty_storage_;
-            er.has_last_px = true;
-            er.last_px = price_storage_;
+            pubsub_itc_fw_app::ExecutionReport execution_report{};
+            execution_report.order_id = order_id_storage_;
+            execution_report.exec_id = exec_id_storage_;
+            execution_report.exec_type = pubsub_itc_fw_app::ExecType::Trade;
+            execution_report.ord_status = pubsub_itc_fw_app::OrdStatus::Filled;
+            execution_report.symbol = symbol_storage_;
+            execution_report.side = pubsub_itc_fw_app::Side::Buy;
+            execution_report.leaves_qty = zero_storage_;
+            execution_report.cum_qty = qty_storage_;
+            execution_report.avg_px = price_storage_;
+            execution_report.transact_time = 0;
+            execution_report.has_cl_ord_id = true;
+            execution_report.cl_ord_id = cl_ord_id;
+            execution_report.has_order_qty = true;
+            execution_report.order_qty = qty_storage_;
+            execution_report.has_last_qty = true;
+            execution_report.last_qty = qty_storage_;
+            execution_report.has_last_px = true;
+            execution_report.last_px = price_storage_;
 
             // Capture the encoded payload bytes (without the PduHeader) into
             // sent_payloads_ before send_pdu() runs. This is what the receiver
             // will be compared against.
             size_t bytes_written = 0;
             size_t bytes_needed = 0;
-            const bool measure_ok = pubsub_itc_fw_app::encode(er, nullptr, 0, bytes_written, bytes_needed);
+            const bool measure_ok = pubsub_itc_fw_app::encode(execution_report, nullptr, 0, bytes_written, bytes_needed);
             if (bytes_needed == 0) {
                 ADD_FAILURE() << "encode measuring pass gave zero bytes_needed for ER " << i << " (encode returned " << measure_ok << ")";
                 return;
             }
             std::vector<uint8_t> encoded(bytes_needed);
-            if (!pubsub_itc_fw_app::encode(er, encoded.data(), encoded.size(), bytes_written, bytes_needed)) {
+            if (!pubsub_itc_fw_app::encode(execution_report, encoded.data(), encoded.size(), bytes_written, bytes_needed)) {
                 ADD_FAILURE() << "encode writing pass failed for ER " << i;
                 return;
             }
@@ -282,7 +282,7 @@ class SenderThread : public ApplicationThread {
 
             constexpr auto pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
             const auto seq_no = static_cast<int64_t>(i);
-            send_pdu(connection_id_, pdu_id, seq_no, er);
+            send_pdu(connection_id_, pdu_id, seq_no, execution_report);
         }
         burst_sent.store(true, std::memory_order_release);
     }
@@ -836,22 +836,22 @@ class SoakSenderThread : public ApplicationThread {
             ++next_seq_no_;
             cl_ord_id_ = "ord" + std::to_string(next_seq_no_);
 
-            pubsub_itc_fw_app::ExecutionReport er{};
-            er.order_id = order_id_storage_;
-            er.exec_id = exec_id_storage_;
-            er.exec_type = pubsub_itc_fw_app::ExecType::Trade;
-            er.ord_status = pubsub_itc_fw_app::OrdStatus::Filled;
-            er.symbol = symbol_storage_;
-            er.side = pubsub_itc_fw_app::Side::Buy;
-            er.leaves_qty = zero_storage_;
-            er.cum_qty = qty_storage_;
-            er.avg_px = price_storage_;
-            er.transact_time = 0;
-            er.has_cl_ord_id = true;
-            er.cl_ord_id = cl_ord_id_;
+            pubsub_itc_fw_app::ExecutionReport execution_report{};
+            execution_report.order_id = order_id_storage_;
+            execution_report.exec_id = exec_id_storage_;
+            execution_report.exec_type = pubsub_itc_fw_app::ExecType::Trade;
+            execution_report.ord_status = pubsub_itc_fw_app::OrdStatus::Filled;
+            execution_report.symbol = symbol_storage_;
+            execution_report.side = pubsub_itc_fw_app::Side::Buy;
+            execution_report.leaves_qty = zero_storage_;
+            execution_report.cum_qty = qty_storage_;
+            execution_report.avg_px = price_storage_;
+            execution_report.transact_time = 0;
+            execution_report.has_cl_ord_id = true;
+            execution_report.cl_ord_id = cl_ord_id_;
 
             constexpr auto pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
-            send_pdu(connection_id_, pdu_id, next_seq_no_, er);
+            send_pdu(connection_id_, pdu_id, next_seq_no_, execution_report);
             sent_count.fetch_add(1, std::memory_order_release);
         }
     }

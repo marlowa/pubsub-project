@@ -43,13 +43,13 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
         config.sequencer_wal_secondary_port = static_cast<uint16_t>(sequencer_wal_secondary_port);
 
         int32_t orders_listen_port = 0;
-        int32_t er_listen_port = 0;
+        int32_t execution_report_listen_port = 0;
         toml.get_required_except("topics.orders.listen_port", orders_listen_port);
-        toml.get_required_except("topics.execution_reports.listen_port", er_listen_port);
+        toml.get_required_except("topics.execution_reports.listen_port", execution_report_listen_port);
         validate_port(orders_listen_port, "topics.orders.listen_port");
-        validate_port(er_listen_port, "topics.execution_reports.listen_port");
+        validate_port(execution_report_listen_port, "topics.execution_reports.listen_port");
         config.orders_listen_port = static_cast<uint16_t>(orders_listen_port);
-        config.er_listen_port = static_cast<uint16_t>(er_listen_port);
+        config.execution_report_listen_port = static_cast<uint16_t>(execution_report_listen_port);
         int32_t technical_events_listen_port = 0;
         toml.get_required_except("topics.technical_events.listen_port", technical_events_listen_port);
         validate_port(technical_events_listen_port, "topics.technical_events.listen_port");

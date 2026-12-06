@@ -70,23 +70,23 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
                                                     "(instances are numbered from 1)");
     }
     config.instance_id = static_cast<int16_t>(instance_id);
-    toml.get_required_except("network.er_listen_host", config.er_listen_host);
+    toml.get_required_except("network.execution_report_listen_host", config.execution_report_listen_host);
     toml.get_required_except("sequencer.ha_enabled", config.ha_enabled);
     toml.get_required_except("sequencer.primary_host", config.sequencer_primary_host);
 
     int32_t listen_port = 0;
-    int32_t er_listen_port = 0;
+    int32_t execution_report_listen_port = 0;
     int32_t primary_port = 0;
     toml.get_required_except("network.listen_port", listen_port);
-    toml.get_required_except("network.er_listen_port", er_listen_port);
+    toml.get_required_except("network.execution_report_listen_port", execution_report_listen_port);
     toml.get_required_except("sequencer.primary_port", primary_port);
 
     validate_port(listen_port, "network.listen_port");
-    validate_port(er_listen_port, "network.er_listen_port");
+    validate_port(execution_report_listen_port, "network.execution_report_listen_port");
     validate_port(primary_port, "sequencer.primary_port");
 
     config.listen_port = static_cast<uint16_t>(listen_port);
-    config.er_listen_port = static_cast<uint16_t>(er_listen_port);
+    config.execution_report_listen_port = static_cast<uint16_t>(execution_report_listen_port);
     config.sequencer_primary_port = static_cast<uint16_t>(primary_port);
 
     if (config.ha_enabled) {

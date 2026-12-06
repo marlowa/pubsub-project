@@ -21,8 +21,8 @@ namespace binary_order_gateway {
  * [network]
  * listen_host    = "127.0.0.1"
  * listen_port    = 9890
- * er_listen_host = "127.0.0.1"
- * er_listen_port = 7110
+ * execution_report_listen_host = "127.0.0.1"
+ * execution_report_listen_port = 7110
  *
  * [sequencer]
  * ha_enabled     = true

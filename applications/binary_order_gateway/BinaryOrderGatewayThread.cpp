@@ -83,7 +83,7 @@ BinaryOrderGatewayThread::BinaryOrderGatewayThread(pubsub_itc_fw::ApplicationThr
     , sequencer_primary_connection_id_{}
     , sequencer_secondary_connection_id_{}
     , client_inbound_service_("inbound:" + std::to_string(config.listen_port))
-    , er_inbound_service_("inbound:" + std::to_string(config.er_listen_port)) {
+    , execution_report_inbound_service_("inbound:" + std::to_string(config.execution_report_listen_port)) {
     // Registered here rather than in the initialiser list because the handle is a value and
     // default-constructs unbound, so unconfigured bounds simply leave it recording
     // nowhere. Deliberately identical to the FIX gateway's registration -- same metric name,
@@ -95,8 +95,8 @@ BinaryOrderGatewayThread::BinaryOrderGatewayThread(pubsub_itc_fw::ApplicationThr
         order_ingress_to_forward_histogram_ =
             get_reactor().metrics().register_histogram("gateway_thread", gateway_metrics::order_ingress_to_forward_metric_name,
                                                        gateway_metrics::order_ingress_to_forward_help, config_.order_ingress_to_forward_buckets);
-        er_in_elapsed_histogram_ =
-            get_reactor().metrics().register_histogram(order_path_metrics::er_in_scope, order_path_metrics::order_path_elapsed_metric_name,
+        execution_report_in_elapsed_histogram_ =
+            get_reactor().metrics().register_histogram(order_path_metrics::execution_report_in_scope, order_path_metrics::order_path_elapsed_metric_name,
                                                        order_path_metrics::order_path_elapsed_help, config_.order_path_elapsed_buckets);
     }
     // Registered unconditionally, as in the FIX gateway: one gateway thread per process, and the
@@ -201,7 +201,7 @@ void BinaryOrderGatewayThread::on_connection_established(pubsub_itc_fw::Connecti
         }
         return;
     }
-    if (service == er_inbound_service_) {
+    if (service == execution_report_inbound_service_) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: sequencer ER connection {} established", id.get_value());
         // A sequencer's connection for reports. If it is the leader's, made again, reports dropped while it was down are
         // answered from the WAL once their commands are sent again; that is done when the leader says it leads on it
@@ -272,7 +272,7 @@ void BinaryOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::Connectio
         PUBSUB_LOG(get_logger(), departure_level(), "BinaryOrderGatewayThread: secondary sequencer connection {} lost: {}", id.get_value(), reason);
         return;
     }
-    if (id.service_name() == er_inbound_service_) {
+    if (id.service_name() == execution_report_inbound_service_) {
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_answer_connection_lost(id);
         }
@@ -312,7 +312,7 @@ void BinaryOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::Eve
     // ERs arrive on the connection the sequencer dialled; everything else on this thread
     // is a client. Telling them apart by service name rather than by PDU id means a
     // client cannot reach the ER path by sending a PDU it has no business sending.
-    if (message.connection_id().service_name() == er_inbound_service_) {
+    if (message.connection_id().service_name() == execution_report_inbound_service_) {
         handle_execution_report(message);
         return;
     }
@@ -1473,7 +1473,7 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
         // the way out, and a checkpoint taken at a different point on each would measure the
         // instrumentation rather than the encoders. See OrderPathMetrics.hpp.
         if (report.ord_status == pubsub_itc_fw_app::OrdStatus::New) {
-            order_path_metrics::observe_checkpoint(er_in_elapsed_histogram_, envelope.has_gateway_ingress_ns, envelope.gateway_ingress_ns,
+            order_path_metrics::observe_checkpoint(execution_report_in_elapsed_histogram_, envelope.has_gateway_ingress_ns, envelope.gateway_ingress_ns,
                                                    config_.wall_clock->now_ns());
         }
     } else {

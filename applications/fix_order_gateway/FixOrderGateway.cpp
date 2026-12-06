@@ -83,8 +83,8 @@ FixOrderGateway::FixOrderGateway(const FixOrderGatewayConfiguration& config, std
     // the framework's fanout routing is implemented.
     // BypassIdleTimeout: this is a long-lived quiet infrastructure connection;
     // the idle timeout is for stale FIX client connections, not framework-internal links.
-    reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{config_.er_listen_host, config_.er_listen_port}, pubsub_itc_fw::ThreadID{1},
-                                        pubsub_itc_fw::ProtocolType{pubsub_itc_fw::ProtocolType::FrameworkPdu}, 0,
+    reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{config_.execution_report_listen_host, config_.execution_report_listen_port},
+                                        pubsub_itc_fw::ThreadID{1}, pubsub_itc_fw::ProtocolType{pubsub_itc_fw::ProtocolType::FrameworkPdu}, 0,
                                         pubsub_itc_fw::IdleTimeoutFlag{pubsub_itc_fw::IdleTimeoutFlag::BypassIdleTimeout});
 
     gateway_thread_ = pubsub_itc_fw::ApplicationThread::create<FixOrderGatewayThread>(*logger_, *reactor_, config_);
@@ -121,7 +121,8 @@ FixOrderGateway::FixOrderGateway(const FixOrderGatewayConfiguration& config, std
     if (config_.fix_tls_enabled) {
         PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "FixOrderGateway: FIX TLS listener on {}:{}", config_.listen_host, config_.tls_listen_port);
     }
-    PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "FixOrderGateway: ER listener on {}:{}", config_.er_listen_host, config_.er_listen_port);
+    PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "FixOrderGateway: ER listener on {}:{}", config_.execution_report_listen_host,
+               config_.execution_report_listen_port);
     if (config_.ha_enabled) {
         PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "FixOrderGateway: authentication service primary={}:{} secondary={}:{} (HA enabled)",
                    config_.authentication_service_host, config_.authentication_service_port, config_.authentication_service_secondary_host,

@@ -554,7 +554,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // to execution_report_initial_buffer_size at construction and grown (grow-and-retry
     // in the ER send path) to the largest ER seen -- no fixed cap that could silently
     // drop an ER with many echoed group instances, no per-ER allocation after warmup.
-    std::vector<char> er_wire_buffer_;
+    std::vector<char> execution_report_wire_buffer_;
 
     // Reusable arena backing the extracted NOS repeating-group element arrays. Sized to
     // need (grow-and-retry in handle_new_order_single), not a fixed cap that could
@@ -564,7 +564,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     std::vector<uint8_t> group_arena_buffer_;
 
     // Precomputed inbound service name for the sequencer ER listener port.
-    const std::string er_inbound_service_;
+    const std::string execution_report_inbound_service_;
 
     // Active FIX client sessions keyed by ConnectionID.
     std::unordered_map<pubsub_itc_fw::ConnectionID, FixSession> sessions_;
@@ -835,7 +835,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // thread. Its difference from order_round_trip_nanoseconds is what encoding and sending
     // the report costs -- the outbound half, which no metric could express before, because
     // the report path carries no time origin of its own. See OrderPathMetrics.hpp.
-    pubsub_itc_fw::HistogramHandle er_in_elapsed_histogram_;
+    pubsub_itc_fw::HistogramHandle execution_report_in_elapsed_histogram_;
 
     // The members whose order flow has stopped because their numbering has a gap the gateway has asked them to fill:
     // how many sessions are waiting on a resend, and when the oldest of their gaps began, as seconds since the epoch, 0

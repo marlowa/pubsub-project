@@ -203,7 +203,7 @@ FixOrderGatewayThread::FixOrderGatewayThread(pubsub_itc_fw::ApplicationThread::C
     : ApplicationThread(token, logger, reactor, "FixOrderGatewayThread", pubsub_itc_fw::ThreadID{1}, make_queue_config(), make_allocator_config(config, logger),
                         make_thread_config())
     , config_(config)
-    , er_inbound_service_("inbound:" + std::to_string(config.er_listen_port))
+    , execution_report_inbound_service_("inbound:" + std::to_string(config.execution_report_listen_port))
     , serialiser_(config.sender_comp_id, config.default_target_comp_id, *config.wall_clock)
     , sequencer_primary_connection_id_{}
     , sequencer_secondary_connection_id_{}
@@ -222,8 +222,8 @@ FixOrderGatewayThread::FixOrderGatewayThread(pubsub_itc_fw::ApplicationThread::C
         order_ingress_to_forward_histogram_ =
             get_reactor().metrics().register_histogram("gateway_thread", gateway_metrics::order_ingress_to_forward_metric_name,
                                                        gateway_metrics::order_ingress_to_forward_help, config_.order_ingress_to_forward_buckets);
-        er_in_elapsed_histogram_ =
-            get_reactor().metrics().register_histogram(order_path_metrics::er_in_scope, order_path_metrics::order_path_elapsed_metric_name,
+        execution_report_in_elapsed_histogram_ =
+            get_reactor().metrics().register_histogram(order_path_metrics::execution_report_in_scope, order_path_metrics::order_path_elapsed_metric_name,
                                                        order_path_metrics::order_path_elapsed_help, config_.order_path_elapsed_buckets);
     }
 
@@ -240,7 +240,7 @@ FixOrderGatewayThread::FixOrderGatewayThread(pubsub_itc_fw::ApplicationThread::C
 
     // Start the reusable ER wire buffer at the common-case size; the ER send path grows
     // it if a large ExecutionReport (many echoed group instances) needs more.
-    er_wire_buffer_.resize(execution_report_initial_buffer_size);
+    execution_report_wire_buffer_.resize(execution_report_initial_buffer_size);
     group_arena_buffer_.resize(initial_group_arena_size);
 }
 
@@ -304,7 +304,7 @@ void FixOrderGatewayThread::on_connection_established(pubsub_itc_fw::ConnectionI
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_connection_established(secondary_sequencer_destination, id);
         }
-    } else if (id.service_name() == er_inbound_service_) {
+    } else if (id.service_name() == execution_report_inbound_service_) {
         // Inbound FrameworkPdu connection from a sequencer on the ER listener.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: sequencer ER inbound connection {} established", id.get_value());
         // If it is the leader's, made again, reports dropped while it was down are answered from the WAL once their
@@ -374,7 +374,7 @@ void FixOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::ConnectionID
             unanswered_commands_->on_connection_lost(secondary_sequencer_destination);
         }
         PUBSUB_LOG(get_logger(), departure_level(), "FixOrderGatewayThread: secondary sequencer connection {} lost: {}", id.get_value(), reason);
-    } else if (id.service_name() == er_inbound_service_) {
+    } else if (id.service_name() == execution_report_inbound_service_) {
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_answer_connection_lost(id);
         }
@@ -813,7 +813,7 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     // below is and for the same reason: every report for an order carries the same ingress
     // stamp, so a Canceled report would record the whole time the order rested on the book.
     if (view.ord_status == pubsub_itc_fw_app::OrdStatus::New) {
-        order_path_metrics::observe_checkpoint(er_in_elapsed_histogram_, envelope.has_gateway_ingress_ns, envelope.gateway_ingress_ns,
+        order_path_metrics::observe_checkpoint(execution_report_in_elapsed_histogram_, envelope.has_gateway_ingress_ns, envelope.gateway_ingress_ns,
                                                config_.wall_clock->now_ns());
     }
 
@@ -933,21 +933,22 @@ bool FixOrderGatewayThread::send_execution_report_to_session(FixSession& session
     // reports meet, so a refused cancel is resent exactly as it was first sent.
     const bool cancel_rejection = fix_common::is_cancel_rejection(view);
     const auto encode = [&]() {
-        return cancel_rejection
-                   ? encode_order_cancel_reject(view, config_.sender_comp_id, session.client_comp_id, session.outbound_seq_num, *config_.wall_clock,
-                                                er_wire_buffer_.data(), er_wire_buffer_.size(), poss_dup, orig_sending_time_ns, poss_resend)
-                   : encode_execution_report(view, config_.sender_comp_id, session.client_comp_id, session.outbound_seq_num, *config_.wall_clock,
-                                             er_wire_buffer_.data(), er_wire_buffer_.size(), poss_dup, orig_sending_time_ns, poss_resend);
+        return cancel_rejection ? encode_order_cancel_reject(view, config_.sender_comp_id, session.client_comp_id, session.outbound_seq_num,
+                                                             *config_.wall_clock, execution_report_wire_buffer_.data(), execution_report_wire_buffer_.size(),
+                                                             poss_dup, orig_sending_time_ns, poss_resend)
+                                : encode_execution_report(view, config_.sender_comp_id, session.client_comp_id, session.outbound_seq_num, *config_.wall_clock,
+                                                          execution_report_wire_buffer_.data(), execution_report_wire_buffer_.size(), poss_dup,
+                                                          orig_sending_time_ns, poss_resend);
     };
     std::string_view wire = encode();
-    while (wire.empty() && er_wire_buffer_.size() < max_execution_report_buffer_size) {
-        er_wire_buffer_.resize(er_wire_buffer_.size() * 2);
+    while (wire.empty() && execution_report_wire_buffer_.size() < max_execution_report_buffer_size) {
+        execution_report_wire_buffer_.resize(execution_report_wire_buffer_.size() * 2);
         wire = encode();
     }
     if (wire.empty()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "FixOrderGatewayThread: connection {} ExecutionReport too large to encode (>{} bytes) -- not sent", session.connection_id.get_value(),
-                   er_wire_buffer_.size());
+                   execution_report_wire_buffer_.size());
         return false;
     }
     // The number this report went out on, so a later resend can put it back on the same one.
@@ -965,13 +966,13 @@ bool FixOrderGatewayThread::send_execution_report_to_session(FixSession& session
     if (capture_ != nullptr) {
         capture_->capture(FixCapture::Direction::Outbound, reinterpret_cast<const uint8_t*>(wire.data()), wire.size(), config_.wall_clock->now_ns());
     }
-    std::string readable_er(wire);
-    for (char& c : readable_er) {
+    std::string readable_execution_report(wire);
+    for (char& c : readable_execution_report) {
         if (c == '\x01')
             c = '|';
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "FixOrderGatewayThread: connection {} FIX OUT{} ({} bytes): {}",
-               session.connection_id.get_value(), poss_dup ? " (resend)" : "", wire.size(), readable_er);
+               session.connection_id.get_value(), poss_dup ? " (resend)" : "", wire.size(), readable_execution_report);
 
     send_raw(session.connection_id, wire.data(), static_cast<uint32_t>(wire.size()));
     return true;
@@ -2668,7 +2669,7 @@ void FixOrderGatewayThread::send_reject_execution_report(FixSession& session, st
     const std::string order_id = "GW-ORD-" + std::to_string(session.order_id_counter++);
     const std::string exec_id = "GW-EXEC-" + std::to_string(session.exec_id_counter++);
 
-    const FixMessage er = make_reject_execution_report(order_id, exec_id, cl_ord_id, symbol, side_str, order_qty, reason, ord_rej_reason);
+    const FixMessage execution_report = make_reject_execution_report(order_id, exec_id, cl_ord_id, symbol, side_str, order_qty, reason, ord_rej_reason);
 
     // Debug, because every caller has already logged why, at the level its reason deserves. A
     // line here at Info would log every order refused to a member over its limit, which is the
@@ -2678,7 +2679,7 @@ void FixOrderGatewayThread::send_reject_execution_report(FixSession& session, st
                "OrderID={} ExecID={} ClOrdID={} reason='{}'",
                session.connection_id.get_value(), order_id, exec_id, cl_ord_id, reason);
 
-    send_fix_to_session(session, er);
+    send_fix_to_session(session, execution_report);
 }
 
 void FixOrderGatewayThread::refuse_cancel(FixSession& session, const ParsedFixMessage& inbound, fix_common::RefusalReason reason, std::string_view text,

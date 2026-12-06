@@ -91,10 +91,10 @@ struct FixOrderGatewayConfiguration {
     // pub/sub fanout path.
 
     /** @brief Host address on which the gateway listens for ER PDUs from the ME. */
-    std::string er_listen_host{"127.0.0.1"};
+    std::string execution_report_listen_host{"127.0.0.1"};
 
     /** @brief TCP port on which the gateway listens for ER PDUs from the ME. */
-    uint16_t er_listen_port{7010};
+    uint16_t execution_report_listen_port{7010};
 
     // Authentication service outbound connection
     //

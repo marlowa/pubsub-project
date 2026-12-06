@@ -151,26 +151,26 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // Used in on_framework_pdu_message to classify inbound PDUs without
     // constructing strings on every call.
     const std::string order_inbound_service_;
-    const std::string er_inbound_service_;
+    const std::string execution_report_inbound_service_;
     const std::string wal_subscriber_inbound_service_;
 
     // How ReportForwarding sends reports, reaches the member sessions, and tells the test.
     class ReportLinks : public ReportForwardingLinksInterface {
       public:
         explicit ReportLinks(SequencerThread& owner) : owner_(owner) {}
-        void send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t er_seq_no, const pubsub_itc_fw_app::WalRecord& envelope) override;
-        void send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t er_seq_no, const uint8_t* bytes, size_t size) override;
+        void send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no, const pubsub_itc_fw_app::WalRecord& envelope) override;
+        void send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no, const uint8_t* bytes, size_t size) override;
         void acknowledgement_sent(const pubsub_itc_fw_app::WalRecord& envelope) override;
         [[nodiscard]] bool leading() const override;
         [[nodiscard]] bool expects_no_session_for(std::string_view comp_id) const override;
         [[nodiscard]] bool session_has_ended(const fix_common::SessionIdentity& identity) const override;
         [[nodiscard]] const fix_common::SessionDestination* destination(const fix_common::SessionIdentity& identity) const override;
         void report_forwarded(const fix_common::SessionIdentity& identity) override;
-        void report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t er_seq_no) override;
+        void report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) override;
         void reports_held(const fix_common::SessionIdentity& identity, int32_t gateways_not_announced) override;
         void held_reports_released(std::string_view comp_id, int16_t protocol, int64_t sent, int64_t dropped) override;
-        void report_dropped_gateway_not_connected(int16_t protocol, int16_t instance, int64_t er_seq_no) override;
-        void reports_held_for_gateway(int16_t protocol, int16_t instance, int64_t er_seq_no) override;
+        void report_dropped_gateway_not_connected(int16_t protocol, int16_t instance, int64_t execution_report_seq_no) override;
+        void reports_held_for_gateway(int16_t protocol, int16_t instance, int64_t execution_report_seq_no) override;
         void reports_sent_to_gateway(int16_t protocol, int16_t instance, int64_t sent, int64_t dropped) override;
         void held_reports_dropped(int64_t total) override;
         void release_report_chunk(pubsub_itc_fw::SlabHandle slab, const uint8_t* chunk) override;
@@ -224,8 +224,8 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // See OrderPathMetrics.hpp for why they share one metric name and differ only by scope.
     pubsub_itc_fw::HistogramHandle order_in_elapsed_histogram_;
     pubsub_itc_fw::HistogramHandle order_out_elapsed_histogram_;
-    pubsub_itc_fw::HistogramHandle er_in_elapsed_histogram_;
-    pubsub_itc_fw::HistogramHandle er_out_elapsed_histogram_;
+    pubsub_itc_fw::HistogramHandle execution_report_in_elapsed_histogram_;
+    pubsub_itc_fw::HistogramHandle execution_report_out_elapsed_histogram_;
 
     // How a record is sent to a matching engine publisher, or to a matching engine that follows the WAL, once it has been
     // caught up and handed over (ServingWalFollowers).
@@ -494,7 +494,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     class KeptReportLinks : public KeptReportsLinksInterface {
       public:
         explicit KeptReportLinks(SequencerThread& owner) : owner_(owner) {}
-        void forward_kept_report(int64_t er_seq_no, const uint8_t* bytes, size_t size) override;
+        void forward_kept_report(int64_t execution_report_seq_no, const uint8_t* bytes, size_t size) override;
         void kept_reports_lost(int64_t total) override;
         void kept_reports_forwarded(int64_t discarded_as_forwarded, int64_t count, int64_t bytes) override;
 
@@ -796,7 +796,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     };
     // Gives a report from the matching engine its own record in the log, replicates and streams it,
     // and forwards it to its member's gateway once the record it depends on is acknowledged.
-    // @p bytes is the report's WalRecord envelope as the engine sent it, and @p er_seq_no the
+    // @p bytes is the report's WalRecord envelope as the engine sent it, and @p execution_report_seq_no the
     // sequence number sent with it. The caller keeps @p bytes valid until this returns.
     //
     // A report that must wait for a record to be committed is kept in the slab chunk it arrived in, rather than copied,
@@ -806,7 +806,8 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         pubsub_itc_fw::SlabHandle slab;
         const uint8_t* base{nullptr};
     };
-    bool forward_report_from_engine(const uint8_t* bytes, size_t size, int64_t er_seq_no, ReportSource source, std::optional<ReportChunk> chunk = std::nullopt);
+    bool forward_report_from_engine(const uint8_t* bytes, size_t size, int64_t execution_report_seq_no, ReportSource source,
+                                    std::optional<ReportChunk> chunk = std::nullopt);
 
     // A matching engine publisher asking to follow the WAL (WalFollowRequest): declined unless this instance
     // leads, otherwise caught up from the position it gives, up to the last record committed, and then sent
@@ -847,7 +848,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         explicit SessionLinks(SequencerThread& owner) : owner_(owner) {}
         [[nodiscard]] bool expects_no_session_for(std::string_view comp_id) const override;
         void reports_dropped_unbound(int64_t total) override;
-        void report_dropped(const fix_common::SessionIdentity& identity, int64_t er_seq_no) override;
+        void report_dropped(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) override;
         void session_announced_again(const fix_common::SessionIdentity& identity, const fix_common::SessionDestination& destination) override;
         void session_unbound(const fix_common::SessionIdentity& identity, int16_t instance, int32_t connection) override;
 

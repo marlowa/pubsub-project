@@ -27,8 +27,8 @@ struct RecordingLinks : public MemberSessionsLinksInterface {
     void reports_dropped_unbound(int64_t total) override {
         gauge = total;
     }
-    void report_dropped(const fix_common::SessionIdentity&, int64_t er_seq_no) override {
-        dropped_events.push_back(er_seq_no);
+    void report_dropped(const fix_common::SessionIdentity&, int64_t execution_report_seq_no) override {
+        dropped_events.push_back(execution_report_seq_no);
     }
     void session_announced_again(const fix_common::SessionIdentity&, const fix_common::SessionDestination&) override {
         ++announced_again;
@@ -211,7 +211,7 @@ TEST_F(MemberSessionsTest, AfterAGatewayDiedTheOutboundNumberIsRaisedAndTheInbou
     EXPECT_EQ(resumed->outbound_seq_num, 40 + 2 + MemberSessions::unclean_resume_admin_allowance);
     EXPECT_EQ(resumed->inbound_seq_num, 25);
     EXPECT_TRUE(sessions_->sequence_state(member_)->delivered_figure_may_be_behind);
-    EXPECT_EQ(sessions_->sequence_state(member_)->ers_since_report, 0) << "spent by the resume";
+    EXPECT_EQ(sessions_->sequence_state(member_)->execution_reports_since_position_reported, 0) << "spent by the resume";
 }
 
 TEST_F(MemberSessionsTest, AStaleUnbindDoesNotUnbindANewerBinding) {

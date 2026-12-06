@@ -594,9 +594,9 @@ class MatchingEngineStateMachine {
 
     // Reusable arena backing the echoed group element arrays of an order's acknowledgement (apply_new_order). Sized to
     // need, grown and retried, rather than a fixed size that could silently drop echoed groups.
-    static constexpr size_t initial_er_group_arena_size = 4096;
-    static constexpr size_t max_er_group_arena_size = 1u << 20; // 1 MiB sanity ceiling
-    std::vector<uint8_t> er_group_arena_buffer_ = std::vector<uint8_t>(initial_er_group_arena_size);
+    static constexpr size_t initial_execution_report_group_arena_size = 4096;
+    static constexpr size_t max_execution_report_group_arena_size = 1u << 20; // 1 MiB sanity ceiling
+    std::vector<uint8_t> execution_report_group_arena_buffer_ = std::vector<uint8_t>(initial_execution_report_group_arena_size);
 };
 
 } // namespaces

@@ -133,7 +133,7 @@ std::optional<MemberSessions::Resume> MemberSessions::resume(const fix_common::S
     resumed.known = known;
     resumed.outbound_seq_num = state.outbound_seq_num;
     if (known && previous_session_died) {
-        resumed.outbound_seq_num += state.ers_since_report + unclean_resume_admin_allowance;
+        resumed.outbound_seq_num += state.execution_reports_since_position_reported + unclean_resume_admin_allowance;
     }
     // The inbound number gets no such allowance: erring high means the venue expects a number the member has not reached
     // and will treat its next message as having gone backwards. The stored figure is already a lower bound.
@@ -144,7 +144,7 @@ std::optional<MemberSessions::Resume> MemberSessions::resume(const fix_common::S
     if (known) {
         SequenceState& stored = sequence_states_[identity];
         stored.outbound_seq_num = resumed.outbound_seq_num;
-        stored.ers_since_report = 0;
+        stored.execution_reports_since_position_reported = 0;
         // Reports logged from here on are forwarded live to the new binding; those logged before, after the last one the
         // member was delivered, are what its gateway asks for once the session is established.
         stored.bound_at_log_seq_no = wal_last_seq_no;
@@ -155,8 +155,8 @@ std::optional<MemberSessions::Resume> MemberSessions::resume(const fix_common::S
                    "MemberSessions: session comp_id='{}' protocol={} previous gateway died without reporting -- resuming at outbound={} (reported {} + {} "
                    "report(s) forwarded since + {} allowance), deliberately ahead so the member sees a gap rather than a fatal low sequence; inbound={} as "
                    "reported, deliberately NOT ahead so the member is not treated as having gone backwards",
-                   identity.comp_id_view(), identity.protocol, resumed.outbound_seq_num, state.outbound_seq_num, state.ers_since_report,
-                   unclean_resume_admin_allowance, resumed.inbound_seq_num);
+                   identity.comp_id_view(), identity.protocol, resumed.outbound_seq_num, state.outbound_seq_num,
+                   state.execution_reports_since_position_reported, unclean_resume_admin_allowance, resumed.inbound_seq_num);
     } else {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "MemberSessions: session comp_id='{}' protocol={} sequence state {} -- outbound={} inbound={}",
                    identity.comp_id_view(), identity.protocol, known ? "restored" : "is new", resumed.outbound_seq_num, resumed.inbound_seq_num);
@@ -210,7 +210,7 @@ void MemberSessions::sequence_update(const fix_common::SessionIdentity& identity
     if (reported.outbound_seq_num > state.outbound_seq_num) {
         state.outbound_seq_num = reported.outbound_seq_num;
         // The reported figure now accounts for everything sent so far, so the running count starts again.
-        state.ers_since_report = 0;
+        state.execution_reports_since_position_reported = 0;
     }
     if (reported.has_last_report_delivered && reported.last_report_delivered > state.last_report_delivered) {
         state.last_report_delivered = reported.last_report_delivered;
@@ -247,16 +247,16 @@ void MemberSessions::report_forwarded(const fix_common::SessionIdentity& identit
     }
     // Deliberately counts what was sent, not what was acknowledged. A report handed to a gateway that then dies still
     // consumed a sequence number there, and counting it makes the resume position too high rather than too low.
-    ++sequence_states_[identity].ers_since_report;
+    ++sequence_states_[identity].execution_reports_since_position_reported;
 }
 
-void MemberSessions::report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t er_seq_no) {
+void MemberSessions::report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) {
     ++reports_dropped_unbound_;
     links_.reports_dropped_unbound(reports_dropped_unbound_);
     // A test sends commands under such a comp id straight to this instance, with no gateway holding a session for it.
     if (links_.expects_no_session_for(identity.comp_id_view())) {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Debug,
-                   "MemberSessions: ER seq_no={} for comp_id='{}' protocol={} dropped -- the test expects no session for it", er_seq_no,
+                   "MemberSessions: ER seq_no={} for comp_id='{}' protocol={} dropped -- the test expects no session for it", execution_report_seq_no,
                    identity.comp_id_view(), identity.protocol);
         return;
     }
@@ -267,11 +267,11 @@ void MemberSessions::report_dropped_unbound(const fix_common::SessionIdentity& i
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Warning,
                    "MemberSessions: ER seq_no={} for session comp_id='{}' protocol={} dropped -- the session is connected to no gateway that has told this "
                    "instance so. Its later reports are dropped too, logged at Debug, until it is connected again; {} report(s) dropped for this reason in all",
-                   er_seq_no, identity.comp_id_view(), identity.protocol, reports_dropped_unbound_);
-        links_.report_dropped(identity, er_seq_no);
+                   execution_report_seq_no, identity.comp_id_view(), identity.protocol, reports_dropped_unbound_);
+        links_.report_dropped(identity, execution_report_seq_no);
     } else {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Debug,
-                   "MemberSessions: ER seq_no={} for session comp_id='{}' protocol={} -- session not bound to any instance, dropping", er_seq_no,
+                   "MemberSessions: ER seq_no={} for session comp_id='{}' protocol={} -- session not bound to any instance, dropping", execution_report_seq_no,
                    identity.comp_id_view(), identity.protocol);
     }
 }

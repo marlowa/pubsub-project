@@ -64,7 +64,7 @@ namespace matching_engine {
  *
  * Receives sequenced order PDUs from the sequencer on the inbound listener,
  * maintains a primitive order book keyed by ClOrdID, and sends ExecutionReport
- * PDUs back to the sequencer over the outbound `sequencer_er` connections.
+ * PDUs back to the sequencer over the outbound `sequencer_execution_report` connections.
  * The sequencer routes ERs to the originating gateway.
  *
  * Order lifecycle:
@@ -106,7 +106,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // Reusable scratch buffer for encoding an ExecutionReport before wrapping it in a
     // WalRecord envelope (send_er_to_sequencer). Grown to the largest ER seen and
     // reused -- no fixed cap that could silently drop an ER, no per-ER allocation.
-    std::vector<uint8_t> er_encode_buffer_;
+    std::vector<uint8_t> execution_report_encode_buffer_;
 
     // Wraps the ER in a WalRecord envelope and sends it to both sequencers. The identity of
     // the session whose order the report is about rides on the envelope, so the ER PDU itself
@@ -123,8 +123,8 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // died. The sequencer holds the live bindings and resolves the identity when it sends.
     // @p produced_by is the command being applied when the report was produced, and @p answers the command it answers, or
     // 0 for a report that answers no member's command; the second travels in the transport header.
-    void send_er_to_sequencer(const pubsub_itc_fw_app::ExecutionReport& er, int64_t produced_by, int64_t answers, const fix_common::SessionIdentity& session,
-                              ReportIsRepeat repeat = ReportIsRepeat::no);
+    void send_er_to_sequencer(const pubsub_itc_fw_app::ExecutionReport& execution_report, int64_t produced_by, int64_t answers,
+                              const fix_common::SessionIdentity& session, ReportIsRepeat repeat = ReportIsRepeat::no);
 
     const MatchingEngineConfiguration& config_;
 
@@ -175,7 +175,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // when its acknowledgement was sent back. The difference between the two is what the
     // matching engine costs an order. See OrderPathMetrics.hpp for how the measurement works.
     pubsub_itc_fw::HistogramHandle order_in_elapsed_histogram_;
-    pubsub_itc_fw::HistogramHandle er_out_elapsed_histogram_;
+    pubsub_itc_fw::HistogramHandle execution_report_out_elapsed_histogram_;
 
     // The time the gateway first read the order that is being handled right now, and whether
     // there is one. Both are cleared at the start of every inbound message and set again only

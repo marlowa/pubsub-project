@@ -2,13 +2,13 @@
 listen_host = "${matching_engine_network_listen_host}"
 listen_port = ${matching_engine_network_listen_port}
 
-[sequencer_er]
-host = "${matching_engine_sequencer_er_host}"
-port = ${matching_engine_sequencer_er_port}
+[sequencer_execution_report]
+host = "${matching_engine_sequencer_execution_report_host}"
+port = ${matching_engine_sequencer_execution_report_port}
 
-[sequencer_er_secondary]
-host = "${matching_engine_sequencer_er_secondary_host}"
-port = ${matching_engine_sequencer_er_secondary_port}
+[sequencer_execution_report_secondary]
+host = "${matching_engine_sequencer_execution_report_secondary_host}"
+port = ${matching_engine_sequencer_execution_report_secondary_port}
 
 [ha]
 enabled = ${ha_enabled}

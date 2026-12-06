@@ -70,13 +70,13 @@ MatchingEnginePublisherThread::MatchingEnginePublisherThread(pubsub_itc_fw::Appl
     , config_(config)
     , follower_name_("mep_" + std::to_string(config.instance_id))
     , orders_inbound_service_("inbound:" + std::to_string(config.orders_listen_port))
-    , er_inbound_service_("inbound:" + std::to_string(config.er_listen_port))
+    , execution_report_inbound_service_("inbound:" + std::to_string(config.execution_report_listen_port))
     , technical_events_inbound_service_("inbound:" + std::to_string(config.technical_events_listen_port))
     , peer_inbound_service_("inbound:" + std::to_string(config.peer_listen_port))
     , orders_publisher_(
           *this, std::string(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::Topic::orders)),
           [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::orders); }, config.wal_directory)
-    , er_publisher_(
+    , execution_report_publisher_(
           *this, std::string(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::Topic::execution_reports)),
           [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::execution_reports); }, config.wal_directory)
     , technical_events_publisher_(
@@ -197,7 +197,7 @@ void MatchingEnginePublisherThread::on_connection_established(pubsub_itc_fw::Con
     } else if (service == peer_inbound_service_) {
         peer_inbound_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: inbound peer connection {} established", id.get_value());
-    } else if (service == orders_inbound_service_ || service == er_inbound_service_ || service == technical_events_inbound_service_) {
+    } else if (service == orders_inbound_service_ || service == execution_report_inbound_service_ || service == technical_events_inbound_service_) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "MepThread: topic subscriber connection {} established on {} -- awaiting TopicSubscribeRequest", id.get_value(), service);
     }
@@ -228,7 +228,7 @@ void MatchingEnginePublisherThread::on_connection_lost(const pubsub_itc_fw::Conn
         // Topic subscriber connection (or already gone): the owning publisher tears down
         // its data+control pair; the others no-op on a connection they do not own.
         orders_publisher_.on_connection_lost(id);
-        er_publisher_.on_connection_lost(id);
+        execution_report_publisher_.on_connection_lost(id);
         technical_events_publisher_.on_connection_lost(id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: connection {} lost: {}", id.get_value(), reason);
     }
@@ -237,7 +237,7 @@ void MatchingEnginePublisherThread::on_connection_lost(const pubsub_itc_fw::Conn
 void MatchingEnginePublisherThread::on_connection_writable(pubsub_itc_fw::ConnectionID id) {
     // The socket can accept another frame: let the owning publisher stream the next page.
     orders_publisher_.on_connection_writable(id);
-    er_publisher_.on_connection_writable(id);
+    execution_report_publisher_.on_connection_writable(id);
     technical_events_publisher_.on_connection_writable(id);
 }
 
@@ -290,7 +290,7 @@ void MatchingEnginePublisherThread::on_framework_pdu_message(const pubsub_itc_fw
     }
 
     // Topic subscriber PDUs.
-    if (service == orders_inbound_service_ || service == er_inbound_service_ || service == technical_events_inbound_service_) {
+    if (service == orders_inbound_service_ || service == execution_report_inbound_service_ || service == technical_events_inbound_service_) {
         if (message.pdu_id() == pubsub_itc_fw::TopicSubscribeRequest::message_pdu_id) {
             handle_topic_subscribe_request(connection_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::TopicAck::message_pdu_id) {
@@ -350,7 +350,7 @@ void MatchingEnginePublisherThread::adopt_role(pubsub_itc_fw_app::Role new_role)
     if (new_role == pubsub_itc_fw_app::Role::follower) {
         // Stop publishing and drop all topic subscribers so they rediscover the new leader.
         orders_publisher_.drop_all_subscribers();
-        er_publisher_.drop_all_subscribers();
+        execution_report_publisher_.drop_all_subscribers();
         technical_events_publisher_.drop_all_subscribers();
     }
 }
@@ -601,7 +601,7 @@ void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsu
         note_technical_event(view.seq_no, view.payload.data, view.payload.size);
     }
     orders_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
-    er_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
+    execution_report_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
     technical_events_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
 }
 
@@ -676,7 +676,7 @@ void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_
             orders_publisher_.on_subscribe_request(connection_id, view);
             return;
         case pubsub_itc_fw_app::Topic::execution_reports:
-            er_publisher_.on_subscribe_request(connection_id, view);
+            execution_report_publisher_.on_subscribe_request(connection_id, view);
             return;
         case pubsub_itc_fw_app::Topic::technical_events:
             technical_events_publisher_.on_subscribe_request(connection_id, view);
@@ -700,7 +700,7 @@ void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::Connec
     // F2 truncation cursor + drives the lag policy). The MEP's WAL truncation itself is a
     // no-op (see topic_truncate_wal).
     orders_publisher_.on_ack(connection_id, view);
-    er_publisher_.on_ack(connection_id, view);
+    execution_report_publisher_.on_ack(connection_id, view);
     technical_events_publisher_.on_ack(connection_id, view);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "MepThread: TopicAck conn={} last_seq_no={}", connection_id.get_value(), view.last_seq_no);
 }
@@ -708,7 +708,7 @@ void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::Connec
 void MatchingEnginePublisherThread::set_publisher_role(pubsub_itc_fw_app::Role role) {
     const bool is_leader = (role == pubsub_itc_fw_app::Role::leader);
     orders_publisher_.set_leader(is_leader);
-    er_publisher_.set_leader(is_leader);
+    execution_report_publisher_.set_leader(is_leader);
     technical_events_publisher_.set_leader(is_leader);
 }
 

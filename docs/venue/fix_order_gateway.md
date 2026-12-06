@@ -40,7 +40,7 @@ the reactor stops reading the socket until the gateway has taken enough out, so 
 faster than the gateway can process is slowed by TCP rather than disconnected.
 
 **Startup order does not matter.** Each sequencer connects to the gateway's execution report
-listener (`er_listen_port`, 11010 for instance `a`) and retries every two seconds until it answers,
+listener (`execution_report_listen_port`, 11010 for instance `a`) and retries every two seconds until it answers,
 without limit. Starting the sequencers first costs at most one retry interval before reports can
 flow, and loses nothing, because there are no orders yet to report on.
 
@@ -271,7 +271,7 @@ file.
 | Section and key | Purpose |
 |---|---|
 | `[network] listen_port`, `tls_listen_port` | The member listeners, plain and TLS (9879 and 9880 for instance `a`) |
-| `[network] er_listen_port` | Where the sequencers connect to send execution reports (11010 for instance `a`) |
+| `[network] execution_report_listen_port` | Where the sequencers connect to send execution reports (11010 for instance `a`) |
 | `[network] raw_buffer_capacity` | Receive buffer per session, 16 MiB |
 | `[sequencer] primary_host/port`, `secondary_host/port`, `ha_enabled` | The two sequencers' order listeners (11001 and 11002); with `ha_enabled = false` only the primary is used |
 | `[authentication_service] host/port`, `secondary_host/port` | The two authentication service instances (11070 and 11071) |

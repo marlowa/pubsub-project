@@ -39,9 +39,9 @@ class ReportForwardingLinksInterface {
     virtual ~ReportForwardingLinksInterface() = default;
 
     /// Sends @p envelope, a report, on @p connection to a gateway; a member is waiting for it.
-    virtual void send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t er_seq_no, const pubsub_itc_fw_app::WalRecord& envelope) = 0;
+    virtual void send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no, const pubsub_itc_fw_app::WalRecord& envelope) = 0;
     /// Sends a report already encoded as its envelope, @p size bytes at @p bytes, on @p connection.
-    virtual void send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t er_seq_no, const uint8_t* bytes, size_t size) = 0;
+    virtual void send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no, const uint8_t* bytes, size_t size) = 0;
     /// The acknowledgement of a new order has been sent, as @p envelope: the order path's checkpoint for it.
     virtual void acknowledgement_sent(const pubsub_itc_fw_app::WalRecord& envelope) = 0;
 
@@ -58,16 +58,16 @@ class ReportForwardingLinksInterface {
     /// One report was sent to the session (MemberSessions).
     virtual void report_forwarded(const fix_common::SessionIdentity& identity) = 0;
     /// A report was dropped because its session is connected nowhere (MemberSessions).
-    virtual void report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t er_seq_no) = 0;
+    virtual void report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) = 0;
 
     /// The test event ReportsHeld.
     virtual void reports_held(const fix_common::SessionIdentity& identity, int32_t gateways_not_announced) = 0;
     /// The test event HeldReportsReleased: @p sent reports sent to the session, and @p dropped dropped.
     virtual void held_reports_released(std::string_view comp_id, int16_t protocol, int64_t sent, int64_t dropped) = 0;
     /// The test event ReportDroppedGatewayNotConnected.
-    virtual void report_dropped_gateway_not_connected(int16_t protocol, int16_t instance, int64_t er_seq_no) = 0;
+    virtual void report_dropped_gateway_not_connected(int16_t protocol, int16_t instance, int64_t execution_report_seq_no) = 0;
     /// The test event ReportsHeldForGateway.
-    virtual void reports_held_for_gateway(int16_t protocol, int16_t instance, int64_t er_seq_no) = 0;
+    virtual void reports_held_for_gateway(int16_t protocol, int16_t instance, int64_t execution_report_seq_no) = 0;
     /// The test event ReportsSentToGateway.
     virtual void reports_sent_to_gateway(int16_t protocol, int16_t instance, int64_t sent, int64_t dropped) = 0;
     /// The gauge of reports held for unannounced sessions that were dropped to make room, now @p total.
@@ -208,7 +208,7 @@ class ReportForwarding {
     // ---- Sending -------------------------------------------------------------------------------------------------
 
     /**
-     * @brief Sends @p envelope, a report numbered @p er_seq_no, to gateway @p protocol, @p instance; holds it if this
+     * @brief Sends @p envelope, a report numbered @p execution_report_seq_no, to gateway @p protocol, @p instance; holds it if this
      *        instance leads, the gateway is configured, and there is no connection for reports to it; otherwise drops it,
      *        saying so.
      *
@@ -217,8 +217,8 @@ class ReportForwarding {
      * a follower keeps its own copy of the report until the leader says it was forwarded, so that a new leader can send
      * it if this one dies first.
      */
-    void send_to_gateway(int16_t protocol, int16_t instance, int64_t er_seq_no, const pubsub_itc_fw_app::WalRecord& envelope, bool is_new_order_ack,
-                         const std::optional<EngineReportPosition>& position);
+    void send_to_gateway(int16_t protocol, int16_t instance, int64_t execution_report_seq_no, const pubsub_itc_fw_app::WalRecord& envelope,
+                         bool is_new_order_ack, const std::optional<EngineReportPosition>& position);
 
     /// Holds @p pending if this instance leads, some configured gateway has not announced its sessions, and its session
     /// is not one a test expects to have none. @return Whether it was held.
@@ -308,7 +308,7 @@ class ReportForwarding {
     void drop_held_reports_for_sessions_connected_nowhere();
     // Works out the oldest held position afresh, and says how many were dropped while the room was full, if any were.
     void held_reports_left_the_room();
-    bool hold_for_gateway(int16_t protocol, int16_t instance, int64_t er_seq_no, const pubsub_itc_fw_app::WalRecord& envelope,
+    bool hold_for_gateway(int16_t protocol, int16_t instance, int64_t execution_report_seq_no, const pubsub_itc_fw_app::WalRecord& envelope,
                           const std::optional<EngineReportPosition>& position);
     // Works out afresh the oldest position of any report held for a gateway.
     void gateway_held_reports_changed();

@@ -33,7 +33,7 @@ class MemberSessionsLinksInterface {
     virtual void reports_dropped_unbound(int64_t total) = 0;
 
     /// The test event ReportDroppedSessionNotConnected.
-    virtual void report_dropped(const fix_common::SessionIdentity& identity, int64_t er_seq_no) = 0;
+    virtual void report_dropped(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) = 0;
 
     /// The test event SessionAnnouncedAgain.
     virtual void session_announced_again(const fix_common::SessionIdentity& identity, const fix_common::SessionDestination& destination) = 0;
@@ -77,7 +77,7 @@ class MemberSessions {
         int32_t outbound_seq_num{1};
         /// Execution reports forwarded to this session since that position was reported: how far the reported figure
         /// is known to be behind.
-        int32_t ers_since_report{0};
+        int32_t execution_reports_since_position_reported{0};
         /// Highest inbound position the gateway has reported, handed back exactly as reported: resuming it too high
         /// would treat a member that has done nothing wrong as having gone backwards.
         int32_t inbound_seq_num{1};
@@ -222,7 +222,7 @@ class MemberSessions {
 
     /// A report for @p identity was dropped, because the session is connected nowhere: counted, and said at Warning for
     /// the first since the session was last connected and at Debug for the rest.
-    void report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t er_seq_no);
+    void report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no);
 
     /// The sequence state of @p identity, if any is remembered, for tests and the Quill log.
     [[nodiscard]] const SequenceState* sequence_state(const fix_common::SessionIdentity& identity) const;

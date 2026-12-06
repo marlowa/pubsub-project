@@ -22,8 +22,8 @@ namespace fix_order_gateway {
  * listen_host         = "127.0.0.1"
  * listen_port         = 9879
  * raw_buffer_capacity = 65536
- * er_listen_host      = "127.0.0.1"
- * er_listen_port      = 7010
+ * execution_report_listen_host      = "127.0.0.1"
+ * execution_report_listen_port      = 7010
  *
  * [sequencer]
  * primary_host   = "127.0.0.1"

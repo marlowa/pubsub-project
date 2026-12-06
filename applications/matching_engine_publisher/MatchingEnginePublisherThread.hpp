@@ -93,7 +93,7 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // Precomputed strings.
     const std::string follower_name_;
     const std::string orders_inbound_service_;
-    const std::string er_inbound_service_;
+    const std::string execution_report_inbound_service_;
     const std::string technical_events_inbound_service_;
     const std::string peer_inbound_service_;
 
@@ -165,7 +165,7 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
 
     // Reusable publisher per topic, all streaming from this MEP's shared WAL.
     pubsub_itc_fw::TopicPublisher orders_publisher_;
-    pubsub_itc_fw::TopicPublisher er_publisher_;
+    pubsub_itc_fw::TopicPublisher execution_report_publisher_;
     pubsub_itc_fw::TopicPublisher technical_events_publisher_;
 
     // HA helpers (same state machine as the sequencer)

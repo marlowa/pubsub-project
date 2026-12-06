@@ -24,8 +24,8 @@ constexpr const char* required_sections = R"(
 [network]
 listen_host    = "127.0.0.1"
 listen_port    = 11001
-er_listen_host = "127.0.0.1"
-er_listen_port = 11021
+execution_report_listen_host = "127.0.0.1"
+execution_report_listen_port = 11021
 
 [matching_engine]
 host = "127.0.0.1"

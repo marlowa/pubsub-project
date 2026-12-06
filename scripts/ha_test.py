@@ -8452,14 +8452,14 @@ def broken_engine_link_environment(prefix: Path, flag: Path) -> dict[str, str]:
 def blocked_engine_reports_environment(prefix: Path, flag: Path, engine: str) -> dict[str, str]:
     """The environment that makes libblock_sends_to_ports.so discard a matching engine's reports to the sequencers.
 
-    The engine connects to each sequencer's port for reports, named in [sequencer_er] and [sequencer_er_secondary] of
+    The engine connects to each sequencer's port for reports, named in [sequencer_execution_report] and [sequencer_execution_report_secondary] of
     its configuration, so blocking those two ports discards every report it sends once the flag exists.
     """
     library = prefix / "lib" / "libblock_sends_to_ports.so"
     if not library.is_file():
         die(f"{library} is not installed; it is built with the sequencer and installed by devsetup.sh")
     config = prefix / "etc" / "matching_engine" / f"{engine}.toml"
-    ports = [installed_toml_section_value(config, section, "port") for section in ("sequencer_er", "sequencer_er_secondary")]
+    ports = [installed_toml_section_value(config, section, "port") for section in ("sequencer_execution_report", "sequencer_execution_report_secondary")]
     return {"LD_PRELOAD": str(library), "PUBSUB_TEST_BLOCK_PORTS": ",".join(ports), "PUBSUB_TEST_BLOCK_FLAG": str(flag),
             "PUBSUB_TEST_BLOCK_CONFIRMATION": str(block_confirmation(flag))}
 

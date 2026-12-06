@@ -39,21 +39,21 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
 
         // Network/sequencer sections are required for both roles.
         // The secondary needs them for pre-warmed connections (Slice C): it must
-        // register the same order listener and sequencer_er outbound services as
+        // register the same order listener and sequencer_execution_report outbound services as
         // the primary so that on promotion it can begin processing without a
         // cold-connect delay.
         {
             toml.get_required_except("network.listen_host", config.listen_host);
-            toml.get_required_except("sequencer_er.host", config.sequencer_er_host);
-            toml.get_required_except("sequencer_er_secondary.host", config.sequencer_er_secondary_host);
+            toml.get_required_except("sequencer_execution_report.host", config.sequencer_execution_report_host);
+            toml.get_required_except("sequencer_execution_report_secondary.host", config.sequencer_execution_report_secondary_host);
 
             int32_t listen_port = 0;
-            int32_t sequencer_er_port = 0;
-            int32_t sequencer_er_secondary_port = 0;
+            int32_t sequencer_execution_report_port = 0;
+            int32_t sequencer_execution_report_secondary_port = 0;
 
             toml.get_required_except("network.listen_port", listen_port);
-            toml.get_required_except("sequencer_er.port", sequencer_er_port);
-            toml.get_required_except("sequencer_er_secondary.port", sequencer_er_secondary_port);
+            toml.get_required_except("sequencer_execution_report.port", sequencer_execution_report_port);
+            toml.get_required_except("sequencer_execution_report_secondary.port", sequencer_execution_report_secondary_port);
 
             auto validate_port = [&](int32_t port, const std::string& name) {
                 if (port < 1 || port > 65'535) {
@@ -63,12 +63,12 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
             };
 
             validate_port(listen_port, "network.listen_port");
-            validate_port(sequencer_er_port, "sequencer_er.port");
-            validate_port(sequencer_er_secondary_port, "sequencer_er_secondary.port");
+            validate_port(sequencer_execution_report_port, "sequencer_execution_report.port");
+            validate_port(sequencer_execution_report_secondary_port, "sequencer_execution_report_secondary.port");
 
             config.listen_port = static_cast<uint16_t>(listen_port);
-            config.sequencer_er_port = static_cast<uint16_t>(sequencer_er_port);
-            config.sequencer_er_secondary_port = static_cast<uint16_t>(sequencer_er_secondary_port);
+            config.sequencer_execution_report_port = static_cast<uint16_t>(sequencer_execution_report_port);
+            config.sequencer_execution_report_secondary_port = static_cast<uint16_t>(sequencer_execution_report_secondary_port);
         }
 
         // The link to the peer engine, [peer] (required when ha_enabled).

@@ -27,8 +27,8 @@ constexpr Clock::duration drift_allowance = milliseconds{250};
 
 // What KeptReports asks the thread to do.
 struct RecordingLinks : public KeptReportsLinksInterface {
-    void forward_kept_report(int64_t er_seq_no, const uint8_t*, size_t) override {
-        forwarded.push_back(er_seq_no);
+    void forward_kept_report(int64_t execution_report_seq_no, const uint8_t*, size_t) override {
+        forwarded.push_back(execution_report_seq_no);
     }
     void kept_reports_lost(int64_t total) override {
         lost = total;
@@ -49,9 +49,9 @@ class KeptReportsTest : public ::testing::Test {
         kept_ = std::make_unique<KeptReports>(lease_period, drift_allowance, links_, logger_);
     }
 
-    void keep(int64_t er_seq_no, Clock::time_point at, std::optional<EngineReportPosition> position = std::nullopt) {
-        const std::string bytes = "report-" + std::to_string(er_seq_no);
-        kept_->keep(er_seq_no, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), position, at);
+    void keep(int64_t execution_report_seq_no, Clock::time_point at, std::optional<EngineReportPosition> position = std::nullopt) {
+        const std::string bytes = "report-" + std::to_string(execution_report_seq_no);
+        kept_->keep(execution_report_seq_no, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), position, at);
     }
 
     static int64_t ns(milliseconds value) {

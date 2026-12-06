@@ -70,7 +70,7 @@ In the development environment. The preprod, prod and test-1 environment files u
 
 | Section and key | Purpose |
 |---|---|
-| `[network] listen_port`, `er_listen_port` | This sequencer's order listener and report listener |
+| `[network] listen_port`, `execution_report_listen_port` | This sequencer's order listener and report listener |
 | `[[gateway]] protocol`, `instance`, `enabled`, `host`, `port` | One entry for each gateway instance: its protocol (1 for FIX, 2 for binary), its instance number, and its report listener. An entry with `enabled = false` is skipped, and a sequencer with no enabled entry refuses to start |
 | `[matching_engine]`, `[matching_engine_secondary]` | The two matching engines' order listeners |
 | `[ha] ha_enabled`, `instance_id` | The venue-wide high availability switch, and this instance's number |

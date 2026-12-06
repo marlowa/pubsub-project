@@ -99,11 +99,13 @@ MatchingEngine::MatchingEngine(MatchingEngineConfiguration config, std::unique_p
 
     // Both roles connect outbound to the sequencers' listeners for reports. The leader sends its reports on them; the
     // follower holds them so that the reports it kept go at once when it takes the lead.
-    service_registry_.add("sequencer_er", pubsub_itc_fw::NetworkEndpointConfiguration{config_.sequencer_er_host, config_.sequencer_er_port},
+    service_registry_.add("sequencer_execution_report",
+                          pubsub_itc_fw::NetworkEndpointConfiguration{config_.sequencer_execution_report_host, config_.sequencer_execution_report_port},
                           pubsub_itc_fw::NetworkEndpointConfiguration{});
-    service_registry_.add("sequencer_er_secondary",
-                          pubsub_itc_fw::NetworkEndpointConfiguration{config_.sequencer_er_secondary_host, config_.sequencer_er_secondary_port},
-                          pubsub_itc_fw::NetworkEndpointConfiguration{});
+    service_registry_.add(
+        "sequencer_execution_report_secondary",
+        pubsub_itc_fw::NetworkEndpointConfiguration{config_.sequencer_execution_report_secondary_host, config_.sequencer_execution_report_secondary_port},
+        pubsub_itc_fw::NetworkEndpointConfiguration{});
 
     if (config_.ha_enabled) {
         // Both roles dial their peer's listener, and both listen on their own, so a role change needs no connection
@@ -127,10 +129,10 @@ MatchingEngine::MatchingEngine(MatchingEngineConfiguration config, std::unique_p
     }
 
     PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "MatchingEngine: listening for sequenced PDUs on {}:{}", config_.listen_host, config_.listen_port);
-    PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "MatchingEngine: primary ER connection to sequencer at {}:{}", config_.sequencer_er_host,
-               config_.sequencer_er_port);
-    PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "MatchingEngine: secondary ER connection to sequencer at {}:{}", config_.sequencer_er_secondary_host,
-               config_.sequencer_er_secondary_port);
+    PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "MatchingEngine: primary ER connection to sequencer at {}:{}",
+               config_.sequencer_execution_report_host, config_.sequencer_execution_report_port);
+    PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "MatchingEngine: secondary ER connection to sequencer at {}:{}",
+               config_.sequencer_execution_report_secondary_host, config_.sequencer_execution_report_secondary_port);
     if (config_.ha_enabled) {
         PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info,
                    "MatchingEngine: HA link to the peer engine -- listening on {}:{} and dialling the peer at {}:{} (both held)", config_.peer_listen_host,

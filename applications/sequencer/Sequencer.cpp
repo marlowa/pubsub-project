@@ -83,8 +83,8 @@ Sequencer::Sequencer(SequencerConfiguration config, std::unique_ptr<pubsub_itc_f
 
     // Inbound PDU listener for ExecutionReport PDUs from the matching engine.
     // Exempt from idle timeout: the ME connection is long-lived and quiet between bursts.
-    reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{config_.er_listen_host, config_.er_listen_port}, pubsub_itc_fw::ThreadID{1},
-                                        pubsub_itc_fw::ProtocolType{pubsub_itc_fw::ProtocolType::FrameworkPdu}, 0,
+    reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{config_.execution_report_listen_host, config_.execution_report_listen_port},
+                                        pubsub_itc_fw::ThreadID{1}, pubsub_itc_fw::ProtocolType{pubsub_itc_fw::ProtocolType::FrameworkPdu}, 0,
                                         pubsub_itc_fw::IdleTimeoutFlag{pubsub_itc_fw::IdleTimeoutFlag::BypassIdleTimeout});
 
     // Inbound PDU listener for peer-to-peer leader-follower protocol PDUs.
@@ -228,8 +228,8 @@ Sequencer::Sequencer(SequencerConfiguration config, std::unique_ptr<pubsub_itc_f
     }
 
     PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "Sequencer: order={}:{} er={}:{} wal_subscriber={}:{} instance_id={}", config_.listen_host,
-               config_.listen_port, config_.er_listen_host, config_.er_listen_port, config_.wal_subscriber_listen_host, config_.wal_subscriber_listen_port,
-               config_.instance_id);
+               config_.listen_port, config_.execution_report_listen_host, config_.execution_report_listen_port, config_.wal_subscriber_listen_host,
+               config_.wal_subscriber_listen_port, config_.instance_id);
     PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info,
                "Sequencer: matching_engine={}:{} arbiter_primary={}:{} arbiter_secondary={}:{} peer_listen={}:{} peer={}:{}", config_.matching_engine_host,
                config_.matching_engine_port, config_.arbiter_primary_host, config_.arbiter_primary_port, config_.arbiter_secondary_host,

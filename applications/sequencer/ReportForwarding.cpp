@@ -112,7 +112,7 @@ int32_t ReportForwarding::gateways_not_announced() const {
 
 // ---- Sending ------------------------------------------------------------------------------------------------------
 
-void ReportForwarding::send_to_gateway(int16_t protocol, int16_t instance, int64_t er_seq_no, const pubsub_itc_fw_app::WalRecord& envelope,
+void ReportForwarding::send_to_gateway(int16_t protocol, int16_t instance, int64_t execution_report_seq_no, const pubsub_itc_fw_app::WalRecord& envelope,
                                        bool is_new_order_ack, const std::optional<EngineReportPosition>& position) {
     const auto connection = gateway_connections_.find(gateway_key(protocol, instance));
     if (connection == gateway_connections_.end() || !connection->second.is_valid()) {
@@ -123,15 +123,15 @@ void ReportForwarding::send_to_gateway(int16_t protocol, int16_t instance, int64
                        "its execution reports cannot be delivered anywhere. Check the gateway's instance_id against the sequencer's endpoints.",
                        protocol, instance);
         }
-        if (configured && hold_for_gateway(protocol, instance, er_seq_no, envelope, position)) {
+        if (configured && hold_for_gateway(protocol, instance, execution_report_seq_no, envelope, position)) {
             return;
         }
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Warning, "ReportForwarding: gateway protocol={} instance={} not connected -- dropping ER seq={}",
-                   protocol, instance, er_seq_no);
-        links_.report_dropped_gateway_not_connected(protocol, instance, er_seq_no);
+                   protocol, instance, execution_report_seq_no);
+        links_.report_dropped_gateway_not_connected(protocol, instance, execution_report_seq_no);
         return;
     }
-    links_.send_report(connection->second, er_seq_no, envelope);
+    links_.send_report(connection->second, execution_report_seq_no, envelope);
     if (is_new_order_ack) {
         links_.acknowledgement_sent(envelope);
     }
@@ -464,7 +464,7 @@ namespace {
 // What is written before each envelope held for a gateway: its report number, and where the report stands in the
 // matching engine's reports, if it has a position.
 struct HeldForGatewayHeader {
-    int64_t er_seq_no{0};
+    int64_t execution_report_seq_no{0};
     int64_t position_number{0};
     int32_t position_epoch{0};
     int32_t has_position{0};
@@ -481,7 +481,7 @@ HeldForGatewayHeader read_held_for_gateway_header(const uint8_t* bytes, size_t s
 
 } // un-named namespace
 
-bool ReportForwarding::hold_for_gateway(int16_t protocol, int16_t instance, int64_t er_seq_no, const pubsub_itc_fw_app::WalRecord& envelope,
+bool ReportForwarding::hold_for_gateway(int16_t protocol, int16_t instance, int64_t execution_report_seq_no, const pubsub_itc_fw_app::WalRecord& envelope,
                                         const std::optional<EngineReportPosition>& position) {
     if (!links_.leading()) {
         return false;
@@ -492,7 +492,7 @@ bool ReportForwarding::hold_for_gateway(int16_t protocol, int16_t instance, int6
         return false;
     }
     HeldForGatewayHeader header{};
-    header.er_seq_no = er_seq_no;
+    header.execution_report_seq_no = execution_report_seq_no;
     header.has_position = position.has_value() ? 1 : 0;
     header.position_epoch = position.has_value() ? position->epoch : 0;
     header.position_number = position.has_value() ? position->number : 0;
@@ -506,8 +506,8 @@ bool ReportForwarding::hold_for_gateway(int16_t protocol, int16_t instance, int6
     if (!pubsub_itc_fw_app::encode(envelope, held_envelope_encoding_.data() + sizeof(header), held_envelope_encoding_.size() - sizeof(header), bytes_written,
                                    bytes_needed)) {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
-                   "ReportForwarding: failed to encode ER seq={} for gateway protocol={} instance={} to hold it ({} bytes needed) -- dropping it", er_seq_no,
-                   protocol, instance, bytes_needed);
+                   "ReportForwarding: failed to encode ER seq={} for gateway protocol={} instance={} to hold it ({} bytes needed) -- dropping it",
+                   execution_report_seq_no, protocol, instance, bytes_needed);
         return false;
     }
     const fix_common::SessionIdentity identity =
@@ -524,11 +524,11 @@ bool ReportForwarding::hold_for_gateway(int16_t protocol, int16_t instance, int6
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Warning,
                    "ReportForwarding: gateway protocol={} instance={} has no connection for reports from this instance -- ER seq={} held, and every report "
                    "for it after this, until the connection is made",
-                   protocol, instance, er_seq_no);
-        links_.reports_held_for_gateway(protocol, instance, er_seq_no);
+                   protocol, instance, execution_report_seq_no);
+        links_.reports_held_for_gateway(protocol, instance, execution_report_seq_no);
     } else {
-        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Debug, "ReportForwarding: ER seq={} for gateway protocol={} instance={} held", er_seq_no, protocol,
-                   instance);
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Debug, "ReportForwarding: ER seq={} for gateway protocol={} instance={} held", execution_report_seq_no,
+                   protocol, instance);
     }
     return true;
 }
@@ -542,7 +542,7 @@ void ReportForwarding::send_held_for_gateway(int16_t protocol, int16_t instance,
     }
     const size_t sent = store->second.take_all([this, &connection](const fix_common::SessionIdentity&, const uint8_t* bytes, size_t size) {
         const HeldForGatewayHeader header = read_held_for_gateway_header(bytes, size);
-        links_.send_encoded_report(connection, header.er_seq_no, bytes + sizeof(header), size - sizeof(header));
+        links_.send_encoded_report(connection, header.execution_report_seq_no, bytes + sizeof(header), size - sizeof(header));
     });
     gateway_held_reports_changed();
     int64_t& dropped_reported = gateway_held_reports_dropped_reported_[gateway];

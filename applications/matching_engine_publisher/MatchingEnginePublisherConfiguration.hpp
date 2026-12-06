@@ -49,7 +49,7 @@ struct MatchingEnginePublisherConfiguration {
     // Topic inbound listeners
 
     uint16_t orders_listen_port{7040};
-    uint16_t er_listen_port{7041};
+    uint16_t execution_report_listen_port{7041};
     /// The listener for the "technical_events" topic. `[topics.technical_events] listen_port`.
     uint16_t technical_events_listen_port{7046};
 

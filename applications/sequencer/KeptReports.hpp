@@ -24,8 +24,8 @@ class KeptReportsLinksInterface {
     virtual ~KeptReportsLinksInterface() = default;
 
     /// Forwards a kept report, @p size bytes at @p bytes, the report's envelope as the engine sent it, with the number
-    /// @p er_seq_no sent with it, as a report kept while this instance did not lead.
-    virtual void forward_kept_report(int64_t er_seq_no, const uint8_t* bytes, size_t size) = 0;
+    /// @p execution_report_seq_no sent with it, as a report kept while this instance did not lead.
+    virtual void forward_kept_report(int64_t execution_report_seq_no, const uint8_t* bytes, size_t size) = 0;
 
     /// The gauge of kept reports lost because the store was full, now @p total.
     virtual void kept_reports_lost(int64_t total) = 0;
@@ -100,8 +100,8 @@ class KeptReports {
     }
 
     /// Keeps a report from the engine, received at @p now while this instance does not lead: @p size bytes at @p bytes,
-    /// with the number @p er_seq_no sent with it, at @p position in the engine's reports if it says.
-    void keep(int64_t er_seq_no, const uint8_t* bytes, size_t size, const std::optional<EngineReportPosition>& position, Clock::time_point now);
+    /// with the number @p execution_report_seq_no sent with it, at @p position in the engine's reports if it says.
+    void keep(int64_t execution_report_seq_no, const uint8_t* bytes, size_t size, const std::optional<EngineReportPosition>& position, Clock::time_point now);
 
     /// A record the leader wrote at @p written_ns, by its clock, says it had forwarded every report through @p through,
     /// if it says.

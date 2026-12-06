@@ -231,8 +231,8 @@ void MatchingEngineThread::on_app_ready_event() {
         order_in_elapsed_histogram_ =
             get_reactor().metrics().register_histogram(order_path_metrics::order_in_scope, order_path_metrics::order_path_elapsed_metric_name,
                                                        order_path_metrics::order_path_elapsed_help, config_.order_path_elapsed_buckets);
-        er_out_elapsed_histogram_ =
-            get_reactor().metrics().register_histogram(order_path_metrics::er_out_scope, order_path_metrics::order_path_elapsed_metric_name,
+        execution_report_out_elapsed_histogram_ =
+            get_reactor().metrics().register_histogram(order_path_metrics::execution_report_out_scope, order_path_metrics::order_path_elapsed_metric_name,
                                                        order_path_metrics::order_path_elapsed_help, config_.order_path_elapsed_buckets);
     }
     book_metrics_timer_id_ = start_recurring_timer(book_metrics_sample_interval);
@@ -273,8 +273,8 @@ void MatchingEngineThread::on_app_ready_event() {
     // Both roles connect outbound to the sequencer ER listeners (pre-warmed so
     // ERs, including the cancel-on-failover burst, flow immediately on promotion).
     report_pacing_.set_pausing(config_.test_events.pace_reports);
-    connect_to_service("sequencer_er");
-    connect_to_service("sequencer_er_secondary");
+    connect_to_service("sequencer_execution_report");
+    connect_to_service("sequencer_execution_report_secondary");
 
     if (ha_enabled_) {
         // Both roles dial, and both listen: holding both connections to the peer permanently means a role change costs
@@ -326,12 +326,12 @@ void MatchingEngineThread::on_connection_established(pubsub_itc_fw::ConnectionID
     const std::string order_inbound_service = "inbound:" + std::to_string(config_.listen_port);
     const std::string peer_inbound_service = "inbound:" + std::to_string(config_.peer_listen_port);
 
-    if (service == "sequencer_er") {
+    if (service == "sequencer_execution_report") {
         report_sending_.connection_established(EngineReportSending::Sequencer::primary, id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: primary sequencer ER connection {} established", id.get_value());
         announce_role();
         report_sending_.release_for_connection(epoch_, holding_reports_until_entitled());
-    } else if (service == "sequencer_er_secondary") {
+    } else if (service == "sequencer_execution_report_secondary") {
         report_sending_.connection_established(EngineReportSending::Sequencer::secondary, id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: secondary sequencer ER connection {} established", id.get_value());
         announce_role();
@@ -989,7 +989,7 @@ bool MatchingEngineThread::holding_reports_until_entitled() const {
     return role_.holding_reports_until_entitled() || stopped_sending_reports_by_test_;
 }
 
-void MatchingEngineThread::send_er_to_sequencer(const pubsub_itc_fw_app::ExecutionReport& er, int64_t produced_by, int64_t answers,
+void MatchingEngineThread::send_er_to_sequencer(const pubsub_itc_fw_app::ExecutionReport& execution_report, int64_t produced_by, int64_t answers,
                                                 const fix_common::SessionIdentity& session, ReportIsRepeat repeat) {
     // Encode the ER, then wrap it in a WalRecord envelope. The echoed seq_no travels in
     // the transport header, which is how the leading sequencer usually routes an ER: it looks
@@ -1004,11 +1004,12 @@ void MatchingEngineThread::send_er_to_sequencer(const pubsub_itc_fw_app::Executi
     // mark.
     size_t bytes_written = 0;
     size_t bytes_needed = 0;
-    [[maybe_unused]] const bool measured = pubsub_itc_fw_app::encode(er, nullptr, 0, bytes_written, bytes_needed);
-    if (er_encode_buffer_.size() < bytes_needed) {
-        er_encode_buffer_.resize(bytes_needed);
+    [[maybe_unused]] const bool measured = pubsub_itc_fw_app::encode(execution_report, nullptr, 0, bytes_written, bytes_needed);
+    if (execution_report_encode_buffer_.size() < bytes_needed) {
+        execution_report_encode_buffer_.resize(bytes_needed);
     }
-    if (!pubsub_itc_fw_app::encode(er, er_encode_buffer_.data(), er_encode_buffer_.size(), bytes_written, bytes_needed)) {
+    if (!pubsub_itc_fw_app::encode(execution_report, execution_report_encode_buffer_.data(), execution_report_encode_buffer_.size(), bytes_written,
+                                   bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to encode ExecutionReport ({} bytes needed) -- not sent",
                    bytes_needed);
         return;
@@ -1016,14 +1017,19 @@ void MatchingEngineThread::send_er_to_sequencer(const pubsub_itc_fw_app::Executi
 
     // Sent to both sequencers, or held: while this instance is becoming current without having been told it may serve,
     // or while there is no connection for reports. Only a report sent now is timed.
-    const EngineReportSending::Report report{
-        er_encode_buffer_.data(), bytes_written, answers, produced_by, &session, repeat == ReportIsRepeat::yes, has_current_order_ingress_ns_,
-        current_order_ingress_ns_};
+    const EngineReportSending::Report report{execution_report_encode_buffer_.data(),
+                                             bytes_written,
+                                             answers,
+                                             produced_by,
+                                             &session,
+                                             repeat == ReportIsRepeat::yes,
+                                             has_current_order_ingress_ns_,
+                                             current_order_ingress_ns_};
     if (!report_sending_.send(report, epoch_, holding_reports_until_entitled())) {
         return;
     }
-    if (er.ord_status == pubsub_itc_fw_app::OrdStatus::New) {
-        order_path_metrics::observe_checkpoint(er_out_elapsed_histogram_, has_current_order_ingress_ns_, current_order_ingress_ns_,
+    if (execution_report.ord_status == pubsub_itc_fw_app::OrdStatus::New) {
+        order_path_metrics::observe_checkpoint(execution_report_out_elapsed_histogram_, has_current_order_ingress_ns_, current_order_ingress_ns_,
                                                config_.wall_clock->now_ns());
     }
 }

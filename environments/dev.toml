@@ -791,10 +791,10 @@ metrics_listen_host = "127.0.0.1"
 metrics_listen_port = 9205
 network_listen_host           = "127.0.0.1"
 network_listen_port           = 11020
-sequencer_er_host             = "127.0.0.1"
-sequencer_er_port             = 11021
-sequencer_er_secondary_host   = "127.0.0.1"
-sequencer_er_secondary_port   = 11022
+sequencer_execution_report_host             = "127.0.0.1"
+sequencer_execution_report_port             = 11021
+sequencer_execution_report_secondary_host   = "127.0.0.1"
+sequencer_execution_report_secondary_port   = 11022
 # The link between the two engines is symmetric: each instance listens, and each dials the other.
 # Both connections stand at all times, and whichever is up carries three kinds of message between
 # the two engines. The first is the requests for a lease and the grants that answer them, by which
@@ -860,10 +860,10 @@ peer_port         = 11025
 network_listen_host           = "127.0.0.1"
 network_listen_port           = 11023
 # ER outbound connections to the sequencer pair (same targets as the primary).
-sequencer_er_host             = "127.0.0.1"
-sequencer_er_port             = 11021
-sequencer_er_secondary_host   = "127.0.0.1"
-sequencer_er_secondary_port   = 11022
+sequencer_execution_report_host             = "127.0.0.1"
+sequencer_execution_report_port             = 11021
+sequencer_execution_report_secondary_host   = "127.0.0.1"
+sequencer_execution_report_secondary_port   = 11022
 # HA arbiter-mediated promotion (Slice C+D).
 instance_id                   = 2
 arbiter_primary_host          = "127.0.0.1"
@@ -886,8 +886,8 @@ cancel_on_disconnect_grace_period      = "30s"
 network_listen_host                   = "127.0.0.1"
 network_listen_port                   = 9879
 network_tls_listen_port               = 9880
-network_er_listen_host                = "127.0.0.1"
-network_er_listen_port                = 11010
+network_execution_report_listen_host                = "127.0.0.1"
+network_execution_report_listen_port                = 11010
 authentication_service_host           = "127.0.0.1"
 authentication_service_port           = 11070
 authentication_service_secondary_host = "127.0.0.1"
@@ -929,8 +929,8 @@ cancel_on_disconnect_grace_period      = "30s"
 network_listen_host                   = "127.0.0.1"
 network_listen_port                   = 9881
 network_tls_listen_port               = 9882
-network_er_listen_host                = "127.0.0.1"
-network_er_listen_port                = 11011
+network_execution_report_listen_host                = "127.0.0.1"
+network_execution_report_listen_port                = 11011
 authentication_service_host           = "127.0.0.1"
 authentication_service_port           = 11070
 authentication_service_secondary_host = "127.0.0.1"
@@ -976,8 +976,8 @@ authentication_service_secondary_host = "127.0.0.1"
 authentication_service_secondary_port = 11071
 network_listen_host      = "127.0.0.1"
 network_listen_port      = 9890
-network_er_listen_host   = "127.0.0.1"
-network_er_listen_port   = 11110
+network_execution_report_listen_host   = "127.0.0.1"
+network_execution_report_listen_port   = 11110
 sequencer_primary_host   = "127.0.0.1"
 sequencer_primary_port   = 11001
 sequencer_secondary_host = "127.0.0.1"
@@ -1015,8 +1015,8 @@ authentication_service_secondary_host = "127.0.0.1"
 authentication_service_secondary_port = 11071
 network_listen_host      = "127.0.0.1"
 network_listen_port      = 9891
-network_er_listen_host   = "127.0.0.1"
-network_er_listen_port   = 11111
+network_execution_report_listen_host   = "127.0.0.1"
+network_execution_report_listen_port   = 11111
 sequencer_primary_host   = "127.0.0.1"
 sequencer_primary_port   = 11001
 sequencer_secondary_host = "127.0.0.1"
@@ -1046,8 +1046,8 @@ metrics_listen_host = "127.0.0.1"
 metrics_listen_port = 9207
 network_listen_host        = "127.0.0.1"
 network_listen_port        = 11001
-network_er_listen_host     = "127.0.0.1"
-network_er_listen_port     = 11021
+network_execution_report_listen_host     = "127.0.0.1"
+network_execution_report_listen_port     = 11021
 # One entry per gateway process the sequencer delivers execution reports to.  The
 # host/port is that instance's ER listener, not its client listener.
 fix_order_gateway_a_enabled      = true
@@ -1122,8 +1122,8 @@ metrics_listen_host = "127.0.0.1"
 metrics_listen_port = 9208
 network_listen_host        = "127.0.0.1"
 network_listen_port        = 11002
-network_er_listen_host     = "127.0.0.1"
-network_er_listen_port     = 11022
+network_execution_report_listen_host     = "127.0.0.1"
+network_execution_report_listen_port     = 11022
 # Same four gateway endpoints as the primary: either sequencer may be the leader,
 # so both must be able to reach every gateway instance.
 fix_order_gateway_a_enabled      = true

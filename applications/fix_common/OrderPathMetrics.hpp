@@ -86,10 +86,10 @@ inline constexpr const char* order_in_scope = "order_in";
 inline constexpr const char* order_out_scope = "order_out";
 
 /** @brief Label for the moment a report arrives back at a component, on its way to the member. */
-inline constexpr const char* er_in_scope = "er_in";
+inline constexpr const char* execution_report_in_scope = "er_in";
 
 /** @brief Label for the moment a component sends a report onwards, back towards the member. */
-inline constexpr const char* er_out_scope = "er_out";
+inline constexpr const char* execution_report_out_scope = "er_out";
 
 /** @brief Where the bucket boundaries are written in every component's configuration file. */
 inline constexpr const char* order_path_elapsed_buckets_key = "metrics.order_path_elapsed_buckets";

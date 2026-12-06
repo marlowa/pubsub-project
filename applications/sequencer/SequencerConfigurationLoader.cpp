@@ -53,16 +53,16 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
 
     try {
         toml.get_required_except("network.listen_host", config.listen_host);
-        toml.get_required_except("network.er_listen_host", config.er_listen_host);
+        toml.get_required_except("network.execution_report_listen_host", config.execution_report_listen_host);
         toml.get_required_except("matching_engine.host", config.matching_engine_host);
         toml.get_required_except("ha.ha_enabled", config.ha_enabled);
 
         int32_t listen_port = 0;
-        int32_t er_listen_port = 0;
+        int32_t execution_report_listen_port = 0;
         int32_t matching_engine_port = 0;
 
         toml.get_required_except("network.listen_port", listen_port);
-        toml.get_required_except("network.er_listen_port", er_listen_port);
+        toml.get_required_except("network.execution_report_listen_port", execution_report_listen_port);
         toml.get_required_except("matching_engine.port", matching_engine_port);
         toml.get_required_except("ha.instance_id", config.instance_id);
         toml.get_required_except("ha.role", config.ha_role);
@@ -78,11 +78,11 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
         };
 
         validate_port(listen_port, "network.listen_port");
-        validate_port(er_listen_port, "network.er_listen_port");
+        validate_port(execution_report_listen_port, "network.execution_report_listen_port");
         validate_port(matching_engine_port, "matching_engine.port");
 
         config.listen_port = static_cast<uint16_t>(listen_port);
-        config.er_listen_port = static_cast<uint16_t>(er_listen_port);
+        config.execution_report_listen_port = static_cast<uint16_t>(execution_report_listen_port);
         config.matching_engine_port = static_cast<uint16_t>(matching_engine_port);
 
         // Gateways are an array of tables, one per process:
