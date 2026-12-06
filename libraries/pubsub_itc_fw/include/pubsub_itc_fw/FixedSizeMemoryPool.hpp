@@ -231,7 +231,7 @@ template <typename T> class FixedSizeMemoryPool {
      *       the allocator was destroyed -- in other words, caller-leaked objects.
      *
      *       This is intentional cleanup, not a double-destruction hazard.
-     *       ExpandablePoolAllocator::deallocate() always calls obj->~T() and
+     *       ExpandablePoolAllocator::deallocate() always calls object_to_free->~T() and
      *       clears is_constructed to 0 before returning the slot to this pool.
      *       Therefore, any slot still marked as is_constructed at destruction time
      *       has definitely not had its destructor called yet.
@@ -610,7 +610,7 @@ template <typename T> class FixedSizeMemoryPool {
      *       the allocator was destroyed -- in other words, caller-leaked objects.
      *
      *       This is intentional cleanup, not a double-destruction hazard.
-     *       ExpandablePoolAllocator::deallocate() always calls obj->~T() and
+     *       ExpandablePoolAllocator::deallocate() always calls object_to_free->~T() and
      *       clears is_constructed to 0 before returning the slot to this pool.
      *       Therefore, any slot still marked as is_constructed at destruction time
      *       has definitely not had its destructor called yet.
@@ -789,11 +789,11 @@ template <typename T> class FixedSizeMemoryPool {
     /**
      * @brief Converts an object pointer to the corresponding slot pointer.
      *
-     * @param[in] obj Pointer to an object within this pool.
+     * @param[in] allocated Pointer to an object within this pool.
      * @return SlotType* Pointer to the owning slot.
      */
-    static SlotType* slot_from_object(T* obj) {
-        auto* byte_ptr = reinterpret_cast<char*>(obj);
+    static SlotType* slot_from_object(T* allocated) {
+        auto* byte_ptr = reinterpret_cast<char*>(allocated);
         return reinterpret_cast<SlotType*>(byte_ptr - offsetof(SlotType, storage));
     }
 
@@ -991,8 +991,8 @@ template <typename T> FixedSizeMemoryPool<T>::~FixedSizeMemoryPool() {
         for (int i = 0; i < objects_per_pool_; ++i) {
             SlotType* slot = &slots_[i];
             if (slot->is_constructed.load(std::memory_order_relaxed) == 1U) {
-                T* obj = slot->storage.object_ptr();
-                obj->~T();
+                T* never_freed = slot->storage.object_ptr();
+                never_freed->~T();
                 slot->is_constructed.store(0U, std::memory_order_relaxed);
             }
         }

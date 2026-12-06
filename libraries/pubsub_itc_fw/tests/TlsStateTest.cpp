@@ -29,7 +29,7 @@ namespace pubsub_itc_fw::tests {
 
 namespace {
 
-SSL_CTX* make_client_ctx() {
+SSL_CTX* make_client_context() {
     return SSL_CTX_new(TLS_client_method());
 }
 
@@ -38,7 +38,7 @@ SSL_CTX* make_client_ctx() {
 class TlsStateTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        context_ = make_client_ctx();
+        context_ = make_client_context();
         ASSERT_NE(context_, nullptr);
     }
 

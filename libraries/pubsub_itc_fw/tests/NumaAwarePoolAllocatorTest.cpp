@@ -259,12 +259,12 @@ TEST_F(NumaAwarePoolAllocatorTest, NumaPinnedContentionStress) {
 
             // Allocate many objects
             for (int j = 0; j < allocations_per_thread; ++j) {
-                TestObject* obj = allocator.allocate();
-                if (obj == nullptr) {
+                TestObject* allocated_object = allocator.allocate();
+                if (allocated_object == nullptr) {
                     allocation_failures++;
                 } else {
-                    obj->id_ = j;
-                    my_objects.push_back(obj);
+                    allocated_object->id_ = j;
+                    my_objects.push_back(allocated_object);
                 }
             }
 

@@ -132,15 +132,15 @@ TEST_F(ExpandablePoolAllocatorTest, BasicAllocationAndDeallocation) {
 
     std::vector<TestObject*> allocated_objects;
     for (int i = 0; i < objects_per_pool; ++i) {
-        TestObject* obj = allocator.allocate();
-        ASSERT_NE(obj, nullptr);
-        allocated_objects.push_back(obj);
+        TestObject* allocated_object = allocator.allocate();
+        ASSERT_NE(allocated_object, nullptr);
+        allocated_objects.push_back(allocated_object);
     }
 
     EXPECT_EQ(TestObject::constructor_count_.load(), objects_per_pool);
 
-    for (TestObject* obj : allocated_objects) {
-        allocator.deallocate(obj);
+    for (TestObject* allocated_object : allocated_objects) {
+        allocator.deallocate(allocated_object);
     }
 
     EXPECT_EQ(TestObject::destructor_count_.load(), objects_per_pool);
@@ -155,16 +155,16 @@ TEST_F(ExpandablePoolAllocatorTest, PoolExpansionOnExhaustion) {
 
     std::vector<TestObject*> allocated_objects;
     for (int i = 0; i < objects_per_pool + 1; ++i) {
-        TestObject* obj = allocator.allocate();
-        ASSERT_NE(obj, nullptr);
-        allocated_objects.push_back(obj);
+        TestObject* allocated_object = allocator.allocate();
+        ASSERT_NE(allocated_object, nullptr);
+        allocated_objects.push_back(allocated_object);
     }
 
     EXPECT_EQ(pool_exhausted_callback_count_.load(), 1);
     EXPECT_EQ(TestObject::constructor_count_.load(), objects_per_pool + 1);
 
-    for (TestObject* obj : allocated_objects) {
-        allocator.deallocate(obj);
+    for (TestObject* allocated_object : allocated_objects) {
+        allocator.deallocate(allocated_object);
     }
 
     EXPECT_EQ(TestObject::destructor_count_.load(), objects_per_pool + 1);
@@ -240,11 +240,11 @@ TEST_F(ExpandablePoolAllocatorTest, ConcurrentAllocationAndDeallocation) {
     for (int i = 0; i < total_threads; ++i) {
         threads.emplace_back([&]() {
             for (int j = 0; j < allocations_per_thread; ++j) {
-                TestObject* obj = allocator.allocate();
-                if (obj != nullptr) {
-                    obj->id_ = j + 1;
+                TestObject* allocated_object = allocator.allocate();
+                if (allocated_object != nullptr) {
+                    allocated_object->id_ = j + 1;
                     const int index = thread_safe_counter.fetch_add(1, std::memory_order_relaxed);
-                    thread_safe_allocated_objects_ptr_list[index] = obj;
+                    thread_safe_allocated_objects_ptr_list[index] = allocated_object;
                 }
             }
         });
@@ -264,9 +264,9 @@ TEST_F(ExpandablePoolAllocatorTest, ConcurrentAllocationAndDeallocation) {
     std::shuffle(thread_safe_allocated_objects_ptr_list.begin(), thread_safe_allocated_objects_ptr_list.end(),
                  std::default_random_engine(std::random_device()()));
 
-    for (auto* obj : thread_safe_allocated_objects_ptr_list) {
-        if (obj != nullptr) {
-            allocator.deallocate(obj);
+    for (auto* allocated_object : thread_safe_allocated_objects_ptr_list) {
+        if (allocated_object != nullptr) {
+            allocator.deallocate(allocated_object);
         }
     }
 
@@ -444,13 +444,13 @@ TEST_F(ExpandablePoolAllocatorTest, ProducerConsumerStressTest) {
     for (int i = 0; i < num_producers; ++i) {
         producers.emplace_back([&]() {
             for (int j = 0; j < items_per_producer; ++j) {
-                TestObject* obj = nullptr;
-                while ((obj = allocator.allocate()) == nullptr) {
+                TestObject* allocated_object = nullptr;
+                while ((allocated_object = allocator.allocate()) == nullptr) {
                     std::this_thread::yield();
                 }
-                obj->id_ = j;
+                allocated_object->id_ = j;
                 const std::lock_guard<std::mutex> lock(queue_mutex);
-                queue.push_back(obj);
+                queue.push_back(allocated_object);
             }
         });
     }
@@ -461,18 +461,18 @@ TEST_F(ExpandablePoolAllocatorTest, ProducerConsumerStressTest) {
         consumers.emplace_back([&]() {
             bool should_exit = false;
             while (!should_exit) {
-                TestObject* obj = nullptr;
+                TestObject* allocated_object = nullptr;
                 {
                     const std::lock_guard<std::mutex> lock(queue_mutex);
                     if (!queue.empty()) {
-                        obj = queue.back();
+                        allocated_object = queue.back();
                         queue.pop_back();
                     } else if (production_finished.load(std::memory_order_acquire)) {
                         should_exit = true;
                     }
                 }
-                if (obj != nullptr) {
-                    allocator.deallocate(obj);
+                if (allocated_object != nullptr) {
+                    allocator.deallocate(allocated_object);
                     total_consumed++;
                 } else if (!should_exit) {
                     std::this_thread::yield();
@@ -505,10 +505,10 @@ TEST_F(ExpandablePoolAllocatorTest, CacheLineContentionStress) {
     for (int i = 0; i < num_threads; ++i) {
         threads.emplace_back([&]() {
             for (int j = 0; j < iterations; ++j) {
-                TestObject* obj = allocator.allocate();
-                if (obj != nullptr) {
-                    obj->id_ = j;
-                    allocator.deallocate(obj);
+                TestObject* allocated_object = allocator.allocate();
+                if (allocated_object != nullptr) {
+                    allocated_object->id_ = j;
+                    allocator.deallocate(allocated_object);
                 }
             }
         });
@@ -532,25 +532,25 @@ TEST_F(ExpandablePoolAllocatorTest, PoolCorrectnessAndReuse) {
     ptrs.reserve(objects_per_pool);
 
     for (int i = 0; i < objects_per_pool; ++i) {
-        TestObject* obj = allocator.allocate();
-        ASSERT_NE(obj, nullptr);
-        ptrs.push_back(obj);
+        TestObject* allocated_object = allocator.allocate();
+        ASSERT_NE(allocated_object, nullptr);
+        ptrs.push_back(allocated_object);
     }
 
     std::vector<TestObject*> shuffled = ptrs;
     std::shuffle(shuffled.begin(), shuffled.end(), std::default_random_engine(std::random_device()()));
 
-    for (auto* obj : shuffled) {
-        allocator.deallocate(obj);
+    for (auto* allocated_object : shuffled) {
+        allocator.deallocate(allocated_object);
     }
 
     std::vector<TestObject*> ptrs2;
     ptrs2.reserve(objects_per_pool);
 
     for (int i = 0; i < objects_per_pool; ++i) {
-        TestObject* obj = allocator.allocate();
-        ASSERT_NE(obj, nullptr);
-        ptrs2.push_back(obj);
+        TestObject* allocated_object = allocator.allocate();
+        ASSERT_NE(allocated_object, nullptr);
+        ptrs2.push_back(allocated_object);
     }
 
     // Sort both vectors before comparison
@@ -558,8 +558,8 @@ TEST_F(ExpandablePoolAllocatorTest, PoolCorrectnessAndReuse) {
     std::sort(ptrs2.begin(), ptrs2.end());
     EXPECT_EQ(ptrs, ptrs2);
 
-    for (auto* obj : ptrs2) {
-        allocator.deallocate(obj);
+    for (auto* allocated_object : ptrs2) {
+        allocator.deallocate(allocated_object);
     }
 }
 
@@ -572,8 +572,8 @@ TEST_F(ExpandablePoolAllocatorTest, DestructorReleasesAllObjects) {
         auto allocator = make_allocator("AllocatorDestruction", objects_per_pool, initial_pools, expansion_threshold);
 
         for (int i = 0; i < objects_per_pool; ++i) {
-            TestObject* obj = allocator.allocate();
-            ASSERT_NE(obj, nullptr);
+            TestObject* allocated_object = allocator.allocate();
+            ASSERT_NE(allocated_object, nullptr);
         }
 
         EXPECT_EQ(TestObject::constructor_count_.load(), objects_per_pool);
@@ -663,12 +663,12 @@ TEST_F(ExpandablePoolAllocatorTest, LatencyStressTest) {
 
     for (int i = 0; i < 900; ++i) {
         auto start = std::chrono::high_resolution_clock::now();
-        TestObject* obj = allocator.allocate();
+        TestObject* allocated_object = allocator.allocate();
         auto end = std::chrono::high_resolution_clock::now();
 
-        if (obj != nullptr) {
+        if (allocated_object != nullptr) {
             alloc_recorder.record(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
-            sentinel_objects.push_back(obj);
+            sentinel_objects.push_back(allocated_object);
         }
     }
 
@@ -681,17 +681,17 @@ TEST_F(ExpandablePoolAllocatorTest, LatencyStressTest) {
             for (int j = 0; j < iterations; ++j) {
                 // Measure Allocation
                 auto start = std::chrono::high_resolution_clock::now();
-                TestObject* obj = allocator.allocate();
+                TestObject* allocated_object = allocator.allocate();
                 auto end = std::chrono::high_resolution_clock::now();
 
-                if (obj != nullptr) {
+                if (allocated_object != nullptr) {
                     alloc_recorder.record(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
 
                     // Measure Deallocation
                     // Since deallocate() is O(N) searching from head_pool_,
                     // this will reveal the 'Search Tax' for chained pools.
                     start = std::chrono::high_resolution_clock::now();
-                    allocator.deallocate(obj);
+                    allocator.deallocate(allocated_object);
                     end = std::chrono::high_resolution_clock::now();
                     dealloc_recorder.record(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
                 }
@@ -704,8 +704,8 @@ TEST_F(ExpandablePoolAllocatorTest, LatencyStressTest) {
     }
 
     // 4. CLEANUP: Return the pre-fill sentinels to the pool
-    for (auto* obj : sentinel_objects) {
-        allocator.deallocate(obj);
+    for (auto* allocated_object : sentinel_objects) {
+        allocator.deallocate(allocated_object);
     }
 
     // 5. OUTPUT: Space-delimited for Python/Gnuplot/Unix scanning.
@@ -850,13 +850,13 @@ TEST_F(ExpandablePoolAllocatorTest, AbaStressTest) {
 TEST_F(ExpandablePoolAllocatorTest, DoubleFreeDetection) {
     auto allocator = make_allocator("DoubleFreeTest", 4);
 
-    TestObject* obj = allocator.allocate();
-    ASSERT_NE(obj, nullptr);
+    TestObject* allocated_object = allocator.allocate();
+    ASSERT_NE(allocated_object, nullptr);
 
-    allocator.deallocate(obj); // valid free
+    allocator.deallocate(allocated_object); // valid free
     EXPECT_EQ(invalid_free_callback_count_.load(), 0);
 
-    allocator.deallocate(obj); // double free -- is_constructed should catch it
+    allocator.deallocate(allocated_object); // double free -- is_constructed should catch it
     EXPECT_EQ(invalid_free_callback_count_.load(), 1);
 
     // Pool must remain fully usable after a double-free attempt.
@@ -996,10 +996,10 @@ TEST_F(ExpandablePoolAllocatorTest, StatisticsConsistency) {
     for (int i = 0; i < num_threads; ++i) {
         threads.emplace_back([&]() {
             for (int j = 0; j < iterations; ++j) {
-                TestObject* obj = allocator.allocate();
+                TestObject* allocated_object = allocator.allocate();
                 std::this_thread::yield();
-                if (obj != nullptr) {
-                    allocator.deallocate(obj);
+                if (allocated_object != nullptr) {
+                    allocator.deallocate(allocated_object);
                 }
             }
         });
@@ -1054,7 +1054,7 @@ TEST_F(ExpandablePoolAllocatorTest, BehaviouralStatisticsStressTest) {
             const int jitter_us = 1 + static_cast<int>(tid_hash % 10);
 #endif
             for (int j = 0; j < iterations; ++j) {
-                TestObject* obj = allocator.allocate();
+                TestObject* allocated_object = allocator.allocate();
 
                 // Increase contention without forcing expansion
 #ifdef USING_VALGRIND
@@ -1062,8 +1062,8 @@ TEST_F(ExpandablePoolAllocatorTest, BehaviouralStatisticsStressTest) {
 #else
                 std::this_thread::sleep_for(std::chrono::microseconds(jitter_us));
 #endif
-                if (obj != nullptr) {
-                    allocator.deallocate(obj);
+                if (allocated_object != nullptr) {
+                    allocator.deallocate(allocated_object);
                 }
             }
         });
@@ -1314,27 +1314,28 @@ TEST_F(ExpandablePoolAllocatorTest, AbaStressWithMidDrain) {
         drained.reserve(max_drain);
 
         for (int i = 0; i < max_drain; ++i) {
-            TestObject* obj = allocator.allocate();
-            if (obj == nullptr) {
+            TestObject* allocated_object = allocator.allocate();
+            if (allocated_object == nullptr) {
                 // Some slots are in use by workers; stop this mid-drain.
                 break;
             }
-            drained.push_back(obj);
+            drained.push_back(allocated_object);
         }
 
         if (!drained.empty()) {
             // Structural check: no duplicates in the mid-drain slice.
             std::unordered_set<TestObject*> seen;
-            for (auto* obj : drained) {
-                EXPECT_TRUE(seen.insert(obj).second) << "allocator free-list corruption: duplicate pointer " << obj << " in mid-drain round " << drain_round;
+            for (auto* allocated_object : drained) {
+                EXPECT_TRUE(seen.insert(allocated_object).second)
+                    << "allocator free-list corruption: duplicate pointer " << allocated_object << " in mid-drain round " << drain_round;
                 // NOTE: we deliberately do NOT require membership in valid_addresses
                 // here, because mid-drain may be the first user of a slot from a
                 // newly expanded pool under coverage/timing variations.
             }
         }
 
-        for (auto* obj : drained) {
-            allocator.deallocate(obj);
+        for (auto* allocated_object : drained) {
+            allocator.deallocate(allocated_object);
         }
     }
 
@@ -1410,12 +1411,12 @@ TEST_F(ExpandablePoolAllocatorTest, CrossPoolAbaInterleaving) {
             }
 
             for (int i = 0; i < iterations; ++i) {
-                TestObject* obj = allocator.allocate();
-                if (obj == nullptr) {
+                TestObject* allocated_object = allocator.allocate();
+                if (allocated_object == nullptr) {
                     continue;
                 }
 
-                allocator.deallocate(obj);
+                allocator.deallocate(allocated_object);
 
                 if ((static_cast<unsigned>(i) & 0xFFU) == 0) {
                     std::this_thread::yield();
@@ -1441,21 +1442,22 @@ TEST_F(ExpandablePoolAllocatorTest, CrossPoolAbaInterleaving) {
         drained.reserve(max_drain);
 
         for (int i = 0; i < max_drain; ++i) {
-            TestObject* obj = allocator.allocate();
-            if (obj == nullptr) {
+            TestObject* allocated_object = allocator.allocate();
+            if (allocated_object == nullptr) {
                 break;
             }
-            drained.push_back(obj);
+            drained.push_back(allocated_object);
         }
 
         // Structural checks on drained slice: no duplicates.
         std::unordered_set<TestObject*> seen;
-        for (auto* obj : drained) {
-            EXPECT_TRUE(seen.insert(obj).second) << "allocator free-list corruption: duplicate pointer " << obj << " in mid-drain round " << round;
+        for (auto* allocated_object : drained) {
+            EXPECT_TRUE(seen.insert(allocated_object).second)
+                << "allocator free-list corruption: duplicate pointer " << allocated_object << " in mid-drain round " << round;
         }
 
-        for (auto* obj : drained) {
-            allocator.deallocate(obj);
+        for (auto* allocated_object : drained) {
+            allocator.deallocate(allocated_object);
         }
     }
 
@@ -1472,9 +1474,9 @@ TEST_F(ExpandablePoolAllocatorTest, CrossPoolAbaInterleaving) {
     drained.reserve(total_capacity);
 
     for (int i = 0; i < total_capacity; ++i) {
-        TestObject* obj = allocator.allocate();
-        ASSERT_NE(obj, nullptr) << "allocator free-list corruption: nullptr during final drain at index " << i << " of " << total_capacity;
-        drained.push_back(obj);
+        TestObject* allocated_object = allocator.allocate();
+        ASSERT_NE(allocated_object, nullptr) << "allocator free-list corruption: nullptr during final drain at index " << i << " of " << total_capacity;
+        drained.push_back(allocated_object);
     }
 
     // Do NOT call allocator.allocate() again here: that would legitimately
@@ -1491,12 +1493,12 @@ TEST_F(ExpandablePoolAllocatorTest, CrossPoolAbaInterleaving) {
     // guarded against by the canary and contains() checks in
     // ExpandablePoolAllocator::deallocate().
     std::unordered_set<TestObject*> final_seen;
-    for (auto* obj : drained) {
-        EXPECT_TRUE(final_seen.insert(obj).second) << "allocator free-list corruption: duplicate pointer in final drain";
+    for (auto* allocated_object : drained) {
+        EXPECT_TRUE(final_seen.insert(allocated_object).second) << "allocator free-list corruption: duplicate pointer in final drain";
     }
 
-    for (auto* obj : drained) {
-        allocator.deallocate(obj);
+    for (auto* allocated_object : drained) {
+        allocator.deallocate(allocated_object);
     }
 }
 
@@ -1543,9 +1545,9 @@ TEST_F(ExpandablePoolAllocatorTest, ConcurrentInvalidFreeDuringExpansion) {
             }
 
             for (int i = 0; i < iterations; ++i) {
-                TestObject* obj = allocator.allocate();
-                if (obj != nullptr) {
-                    allocator.deallocate(obj);
+                TestObject* allocated_object = allocator.allocate();
+                if (allocated_object != nullptr) {
+                    allocator.deallocate(allocated_object);
                 }
 
                 // Occasionally attempt an invalid free with a stack object.
@@ -1578,9 +1580,9 @@ TEST_F(ExpandablePoolAllocatorTest, ConcurrentInvalidFreeDuringExpansion) {
     drained.reserve(total_capacity);
 
     for (int i = 0; i < total_capacity; ++i) {
-        TestObject* obj = allocator.allocate();
-        ASSERT_NE(obj, nullptr) << "allocator corruption after invalid-free stress";
-        drained.push_back(obj);
+        TestObject* allocated_object = allocator.allocate();
+        ASSERT_NE(allocated_object, nullptr) << "allocator corruption after invalid-free stress";
+        drained.push_back(allocated_object);
     }
 
     // Must have detected at least some invalid frees.
@@ -1588,12 +1590,12 @@ TEST_F(ExpandablePoolAllocatorTest, ConcurrentInvalidFreeDuringExpansion) {
 
     // All drained pointers must be unique.
     std::unordered_set<TestObject*> seen;
-    for (auto* obj : drained) {
-        EXPECT_TRUE(seen.insert(obj).second) << "duplicate pointer detected after invalid-free stress";
+    for (auto* allocated_object : drained) {
+        EXPECT_TRUE(seen.insert(allocated_object).second) << "duplicate pointer detected after invalid-free stress";
     }
 
-    for (auto* obj : drained) {
-        allocator.deallocate(obj);
+    for (auto* allocated_object : drained) {
+        allocator.deallocate(allocated_object);
     }
 }
 
@@ -1644,18 +1646,18 @@ TEST_F(ExpandablePoolAllocatorTest, StalePointerInvalidFree) {
     drained.reserve(total_capacity);
 
     for (int i = 0; i < total_capacity; ++i) {
-        TestObject* obj = allocator.allocate();
-        ASSERT_NE(obj, nullptr) << "allocator corruption after stale-pointer invalid-free test";
-        drained.push_back(obj);
+        TestObject* allocated_object = allocator.allocate();
+        ASSERT_NE(allocated_object, nullptr) << "allocator corruption after stale-pointer invalid-free test";
+        drained.push_back(allocated_object);
     }
 
     std::unordered_set<TestObject*> seen;
-    for (auto* obj : drained) {
-        EXPECT_TRUE(seen.insert(obj).second) << "duplicate pointer detected after stale-pointer invalid-free test";
+    for (auto* allocated_object : drained) {
+        EXPECT_TRUE(seen.insert(allocated_object).second) << "duplicate pointer detected after stale-pointer invalid-free test";
     }
 
-    for (auto* obj : drained) {
-        allocator.deallocate(obj);
+    for (auto* allocated_object : drained) {
+        allocator.deallocate(allocated_object);
     }
 }
 
@@ -1704,9 +1706,9 @@ TEST_F(ExpandablePoolAllocatorTest, InvalidFreeDuringMidDrain) {
             }
 
             for (int i = 0; i < iterations; ++i) {
-                TestObject* obj = allocator.allocate();
-                if (obj != nullptr) {
-                    allocator.deallocate(obj);
+                TestObject* allocated_object = allocator.allocate();
+                if (allocated_object != nullptr) {
+                    allocator.deallocate(allocated_object);
                 }
 
                 // Occasionally attempt an invalid free with a stack object.
@@ -1739,22 +1741,23 @@ TEST_F(ExpandablePoolAllocatorTest, InvalidFreeDuringMidDrain) {
         drained.reserve(max_drain);
 
         for (int i = 0; i < max_drain; ++i) {
-            TestObject* obj = allocator.allocate();
-            if (obj == nullptr) {
+            TestObject* allocated_object = allocator.allocate();
+            if (allocated_object == nullptr) {
                 break;
             }
-            drained.push_back(obj);
+            drained.push_back(allocated_object);
         }
 
         // Structural check: no duplicates in the mid-drain slice.
         std::unordered_set<TestObject*> seen;
-        for (auto* obj : drained) {
-            EXPECT_TRUE(seen.insert(obj).second) << "allocator free-list corruption: duplicate pointer " << obj << " in mid-drain round " << round;
+        for (auto* allocated_object : drained) {
+            EXPECT_TRUE(seen.insert(allocated_object).second)
+                << "allocator free-list corruption: duplicate pointer " << allocated_object << " in mid-drain round " << round;
         }
 
         // Return drained objects.
-        for (auto* obj : drained) {
-            allocator.deallocate(obj);
+        for (auto* allocated_object : drained) {
+            allocator.deallocate(allocated_object);
         }
     }
 
@@ -1770,9 +1773,9 @@ TEST_F(ExpandablePoolAllocatorTest, InvalidFreeDuringMidDrain) {
     drained.reserve(total_capacity);
 
     for (int i = 0; i < total_capacity; ++i) {
-        TestObject* obj = allocator.allocate();
-        ASSERT_NE(obj, nullptr) << "allocator corruption after invalid-free mid-drain stress";
-        drained.push_back(obj);
+        TestObject* allocated_object = allocator.allocate();
+        ASSERT_NE(allocated_object, nullptr) << "allocator corruption after invalid-free mid-drain stress";
+        drained.push_back(allocated_object);
     }
 
     // Must have detected at least some invalid frees.
@@ -1780,12 +1783,12 @@ TEST_F(ExpandablePoolAllocatorTest, InvalidFreeDuringMidDrain) {
 
     // All drained pointers must be unique.
     std::unordered_set<TestObject*> seen;
-    for (auto* obj : drained) {
-        EXPECT_TRUE(seen.insert(obj).second) << "duplicate pointer detected after invalid-free mid-drain stress";
+    for (auto* allocated_object : drained) {
+        EXPECT_TRUE(seen.insert(allocated_object).second) << "duplicate pointer detected after invalid-free mid-drain stress";
     }
 
-    for (auto* obj : drained) {
-        allocator.deallocate(obj);
+    for (auto* allocated_object : drained) {
+        allocator.deallocate(allocated_object);
     }
 }
 
@@ -1833,18 +1836,18 @@ TEST_F(ExpandablePoolAllocatorTest, CrossAllocatorInvalidFree) {
         drained_a.reserve(total_capacity_a);
 
         for (int i = 0; i < total_capacity_a; ++i) {
-            TestObject* obj = allocator_a.allocate();
-            ASSERT_NE(obj, nullptr) << "allocator A corruption after cross-allocator invalid-free test";
-            drained_a.push_back(obj);
+            TestObject* allocated_object = allocator_a.allocate();
+            ASSERT_NE(allocated_object, nullptr) << "allocator A corruption after cross-allocator invalid-free test";
+            drained_a.push_back(allocated_object);
         }
 
         std::unordered_set<TestObject*> seen_a;
-        for (auto* obj : drained_a) {
-            EXPECT_TRUE(seen_a.insert(obj).second) << "allocator A duplicate pointer after cross-allocator invalid-free test";
+        for (auto* allocated_object : drained_a) {
+            EXPECT_TRUE(seen_a.insert(allocated_object).second) << "allocator A duplicate pointer after cross-allocator invalid-free test";
         }
 
-        for (auto* obj : drained_a) {
-            allocator_a.deallocate(obj);
+        for (auto* allocated_object : drained_a) {
+            allocator_a.deallocate(allocated_object);
         }
     }
 
@@ -1857,18 +1860,18 @@ TEST_F(ExpandablePoolAllocatorTest, CrossAllocatorInvalidFree) {
         drained_b.reserve(total_capacity_b);
 
         for (int i = 0; i < total_capacity_b; ++i) {
-            TestObject* obj = allocator_b.allocate();
-            ASSERT_NE(obj, nullptr) << "allocator B corruption after cross-allocator invalid-free test";
-            drained_b.push_back(obj);
+            TestObject* allocated_object = allocator_b.allocate();
+            ASSERT_NE(allocated_object, nullptr) << "allocator B corruption after cross-allocator invalid-free test";
+            drained_b.push_back(allocated_object);
         }
 
         std::unordered_set<TestObject*> seen_b;
-        for (auto* obj : drained_b) {
-            EXPECT_TRUE(seen_b.insert(obj).second) << "allocator B duplicate pointer after cross-allocator invalid-free test";
+        for (auto* allocated_object : drained_b) {
+            EXPECT_TRUE(seen_b.insert(allocated_object).second) << "allocator B duplicate pointer after cross-allocator invalid-free test";
         }
 
-        for (auto* obj : drained_b) {
-            allocator_b.deallocate(obj);
+        for (auto* allocated_object : drained_b) {
+            allocator_b.deallocate(allocated_object);
         }
     }
 }
@@ -1905,9 +1908,9 @@ TEST_F(ExpandablePoolAllocatorTest, ConcurrentExpansionFreeListIntegrity) {
             local.reserve(allocations_per_thread);
 
             for (int i = 0; i < allocations_per_thread; ++i) {
-                TestObject* obj = allocator.allocate();
-                ASSERT_NE(obj, nullptr) << "allocator returned nullptr in thread " << t << " at allocation " << i;
-                local.push_back(obj);
+                TestObject* allocated_object = allocator.allocate();
+                ASSERT_NE(allocated_object, nullptr) << "allocator returned nullptr in thread " << t << " at allocation " << i;
+                local.push_back(allocated_object);
             }
 
             // Intentionally do NOT deallocate here; we want all slots held
@@ -1989,28 +1992,28 @@ TEST_F(ExpandablePoolAllocatorTest, MixedChaosInvalidFreeStress) {
                 const int op = op_dist(rng);
                 if (op == 0) {
                     // allocate from A
-                    TestObject* obj = allocator_a.allocate();
-                    if (obj != nullptr) {
-                        owned_a.push_back(obj);
+                    TestObject* allocated_object = allocator_a.allocate();
+                    if (allocated_object != nullptr) {
+                        owned_a.push_back(allocated_object);
                     }
 
                 } else if (op == 1) {
                     // allocate from B
-                    TestObject* obj = allocator_b.allocate();
-                    if (obj != nullptr) {
-                        owned_b.push_back(obj);
+                    TestObject* allocated_object = allocator_b.allocate();
+                    if (allocated_object != nullptr) {
+                        owned_b.push_back(allocated_object);
                     }
 
                 } else if (op == 2) {
                     // valid deallocate from A or B if available
                     if (!owned_a.empty()) {
-                        TestObject* obj = owned_a.back();
+                        TestObject* allocated_object = owned_a.back();
                         owned_a.pop_back();
-                        allocator_a.deallocate(obj);
+                        allocator_a.deallocate(allocated_object);
                     } else if (!owned_b.empty()) {
-                        TestObject* obj = owned_b.back();
+                        TestObject* allocated_object = owned_b.back();
                         owned_b.pop_back();
-                        allocator_b.deallocate(obj);
+                        allocator_b.deallocate(allocated_object);
                     }
 
                 } else if (op == 3) {
@@ -2022,9 +2025,9 @@ TEST_F(ExpandablePoolAllocatorTest, MixedChaosInvalidFreeStress) {
 
                     // Cross-allocator free: take from A, free into B
                     if (!owned_a.empty()) {
-                        TestObject* obj = owned_a.back();
+                        TestObject* allocated_object = owned_a.back();
                         owned_a.pop_back();
-                        allocator_b.deallocate(obj); // must be detected as invalid
+                        allocator_b.deallocate(allocated_object); // must be detected as invalid
                     }
                 }
 
@@ -2033,11 +2036,11 @@ TEST_F(ExpandablePoolAllocatorTest, MixedChaosInvalidFreeStress) {
                 }
             }
             // Clean up any remaining valid ownership.
-            for (auto* obj : owned_a) {
-                allocator_a.deallocate(obj);
+            for (auto* allocated_object : owned_a) {
+                allocator_a.deallocate(allocated_object);
             }
-            for (auto* obj : owned_b) {
-                allocator_b.deallocate(obj);
+            for (auto* allocated_object : owned_b) {
+                allocator_b.deallocate(allocated_object);
             }
         });
     }
@@ -2062,13 +2065,13 @@ TEST_F(ExpandablePoolAllocatorTest, MixedChaosInvalidFreeStress) {
         std::vector<TestObject*> drained;
         drained.reserve(total_capacity);
         for (int i = 0; i < total_capacity; ++i) {
-            TestObject* obj = allocator_a.allocate();
-            ASSERT_NE(obj, nullptr) << "allocator A corruption after mixed chaos stress at index " << i << " of " << total_capacity;
-            drained.push_back(obj);
+            TestObject* allocated_object = allocator_a.allocate();
+            ASSERT_NE(allocated_object, nullptr) << "allocator A corruption after mixed chaos stress at index " << i << " of " << total_capacity;
+            drained.push_back(allocated_object);
         }
         expect_unique_non_null(drained, "allocator A mixed chaos drain");
-        for (auto* obj : drained) {
-            allocator_a.deallocate(obj);
+        for (auto* allocated_object : drained) {
+            allocator_a.deallocate(allocated_object);
         }
     }
 
@@ -2080,13 +2083,13 @@ TEST_F(ExpandablePoolAllocatorTest, MixedChaosInvalidFreeStress) {
         std::vector<TestObject*> drained;
         drained.reserve(total_capacity);
         for (int i = 0; i < total_capacity; ++i) {
-            TestObject* obj = allocator_b.allocate();
-            ASSERT_NE(obj, nullptr) << "allocator B corruption after mixed chaos stress at index " << i << " of " << total_capacity;
-            drained.push_back(obj);
+            TestObject* allocated_object = allocator_b.allocate();
+            ASSERT_NE(allocated_object, nullptr) << "allocator B corruption after mixed chaos stress at index " << i << " of " << total_capacity;
+            drained.push_back(allocated_object);
         }
         expect_unique_non_null(drained, "allocator B mixed chaos drain");
-        for (auto* obj : drained) {
-            allocator_b.deallocate(obj);
+        for (auto* allocated_object : drained) {
+            allocator_b.deallocate(allocated_object);
         }
     }
 }
@@ -2109,13 +2112,13 @@ TEST_F(ExpandablePoolAllocatorTest, OobScribbleBeforeObjectFragilityProbe) {
     auto allocator = make_allocator("OobScribbleBeforeObjectFragilityProbe", objects_per_pool, initial_pools, expansion_threshold);
 
     // Step 1: allocate a single object.
-    TestObject* obj = allocator.allocate();
-    ASSERT_NE(obj, nullptr) << "allocator failed initial allocation";
+    TestObject* allocated_object = allocator.allocate();
+    ASSERT_NE(allocated_object, nullptr) << "allocator failed initial allocation";
 
     // Step 2: scribble a few bytes *before* the returned pointer.
     // This simulates the production bug pattern: user writes slightly before
     // the object, into whatever header/metadata the allocator might keep there.
-    auto* raw = reinterpret_cast<std::byte*>(obj);
+    auto* raw = reinterpret_cast<std::byte*>(allocated_object);
     constexpr int bytes_before = 8;
     for (int i = 1; i <= bytes_before; ++i) {
         raw[-i] = std::byte{0x5A}; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic) UB by design: fragility probe
@@ -2124,7 +2127,7 @@ TEST_F(ExpandablePoolAllocatorTest, OobScribbleBeforeObjectFragilityProbe) {
     // Step 3: try to keep using the allocator.
     // If the allocator stores critical metadata immediately before the object,
     // this is where things will blow up (either now or on subsequent allocs).
-    allocator.deallocate(obj);
+    allocator.deallocate(allocated_object);
 
     // Allocate a full pool and then drain it to check structural integrity.
     std::vector<TestObject*> ptrs;
@@ -2164,17 +2167,17 @@ TEST_F(ExpandablePoolAllocatorTest, CanaryCorruptionDeallocateCallsHandler) {
 
     auto allocator = make_allocator("CanaryCorruptionDeallocateCallsHandler", 16);
 
-    TestObject* obj = allocator.allocate();
-    ASSERT_NE(obj, nullptr);
+    TestObject* allocated_object = allocator.allocate();
+    ASSERT_NE(allocated_object, nullptr);
 
     // Corrupt the canary by writing one byte immediately before the object.
     // The canary occupies the 8 bytes before the object in the Slot layout:
     //   [ is_constructed | canary | storage ]
     // A one-byte underrun lands in the canary, not in is_constructed.
-    *reinterpret_cast<std::byte*>(obj) = std::byte{0xAB};    // NOLINT -- intentional OOB
-    reinterpret_cast<std::byte*>(obj)[-1] = std::byte{0xAB}; // NOLINT -- intentional OOB
+    *reinterpret_cast<std::byte*>(allocated_object) = std::byte{0xAB};    // NOLINT -- intentional OOB
+    reinterpret_cast<std::byte*>(allocated_object)[-1] = std::byte{0xAB}; // NOLINT -- intentional OOB
 
-    allocator.deallocate(obj);
+    allocator.deallocate(allocated_object);
 
     EXPECT_EQ(invalid_free_callback_count_.load(), 1);
 }
@@ -2191,13 +2194,13 @@ TEST_F(ExpandablePoolAllocatorTest, CanaryCorruptionDeallocateDoesNotDestruct) {
 
     auto allocator = make_allocator("CanaryCorruptionDeallocateDoesNotDestruct", 16);
 
-    TestObject* obj = allocator.allocate();
-    ASSERT_NE(obj, nullptr);
+    TestObject* allocated_object = allocator.allocate();
+    ASSERT_NE(allocated_object, nullptr);
     EXPECT_EQ(TestObject::constructor_count_.load(), 1);
 
-    reinterpret_cast<std::byte*>(obj)[-1] = std::byte{0xAB}; // NOLINT -- intentional OOB
+    reinterpret_cast<std::byte*>(allocated_object)[-1] = std::byte{0xAB}; // NOLINT -- intentional OOB
 
-    allocator.deallocate(obj);
+    allocator.deallocate(allocated_object);
 
     // ~TestObject must not have been called -- doing so on a potentially
     // corrupt object risks a secondary crash that would obscure the real failure.
@@ -2217,15 +2220,15 @@ TEST_F(ExpandablePoolAllocatorTest, CanaryCorruptionDestructorCallsHandlerAndSki
     {
         auto allocator = make_allocator("CanaryCorruptionDestructorCallsHandlerAndSkipsDestructor", 16);
 
-        TestObject* obj_clean = allocator.allocate();
-        TestObject* obj_corrupt = allocator.allocate();
-        ASSERT_NE(obj_clean, nullptr);
-        ASSERT_NE(obj_corrupt, nullptr);
+        TestObject* intact_object = allocator.allocate();
+        TestObject* corrupted_object = allocator.allocate();
+        ASSERT_NE(intact_object, nullptr);
+        ASSERT_NE(corrupted_object, nullptr);
         EXPECT_EQ(TestObject::constructor_count_.load(), 2);
 
         // Corrupt the canary on one object and leave both unreturned --
         // they become caller-leaked objects discovered by the allocator destructor.
-        reinterpret_cast<std::byte*>(obj_corrupt)[-1] = std::byte{0xAB}; // NOLINT -- intentional OOB
+        reinterpret_cast<std::byte*>(corrupted_object)[-1] = std::byte{0xAB}; // NOLINT -- intentional OOB
 
         // allocator goes out of scope here, triggering ~ExpandablePoolAllocator()
     }

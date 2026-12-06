@@ -375,10 +375,10 @@ template <typename T> class ExpandablePoolAllocator {
      *      exactly one thread calls ~T() per allocation. If is_constructed is
      *      already 0, handler_for_invalid_free_ is called.
      *
-     * @param[in] obj Pointer to object to deallocate (nullptr is safe -- throws
+     * @param[in] object_to_free Pointer to object to deallocate (nullptr is safe -- throws
      *            PreconditionAssertion).
      */
-    void deallocate(T* obj);
+    void deallocate(T* object_to_free);
 
     /**
      * @brief Collects a snapshot of the current allocation state.
@@ -414,10 +414,10 @@ template <typename T> class ExpandablePoolAllocator {
      * offsetof(SlotType, storage) accounts for both is_constructed and canary,
      * so this calculation remains correct regardless of the canary's presence.
      *
-     * @param[in] obj Pointer to a live object previously returned by allocate().
+     * @param[in] allocated Pointer to a live object previously returned by allocate().
      * @return Pointer to the is_constructed atomic for that object's slot.
      */
-    static std::atomic<std::uintptr_t>* get_is_constructed_for_object(T* obj);
+    static std::atomic<std::uintptr_t>* get_is_constructed_for_object(T* allocated);
 
     /**
      * @brief Returns a pointer to the canary field for a given object.
@@ -425,10 +425,10 @@ template <typename T> class ExpandablePoolAllocator {
      * Performs reverse pointer arithmetic from the object pointer to locate the
      * Slot<T> that owns it, then returns a pointer to its canary field.
      *
-     * @param[in] obj Pointer to a live object previously returned by allocate().
+     * @param[in] allocated Pointer to a live object previously returned by allocate().
      * @return Pointer to the canary for that object's slot.
      */
-    static const std::uint64_t* get_canary_for_object(T* obj);
+    static const std::uint64_t* get_canary_for_object(T* allocated);
 
     std::string pool_name_;
     int objects_per_pool_;
@@ -507,10 +507,10 @@ template <typename T> T* ExpandablePoolAllocator<T>::allocate() {
         if (raw_mem != nullptr) {
             total_allocations_.value.fetch_add(1, std::memory_order_relaxed);
             fast_path_allocations_.value.fetch_add(1, std::memory_order_relaxed);
-            T* obj = ::new (static_cast<void*>(raw_mem)) T();
-            std::atomic<std::uintptr_t>* is_constructed = get_is_constructed_for_object(obj);
+            T* constructed = ::new (static_cast<void*>(raw_mem)) T();
+            std::atomic<std::uintptr_t>* is_constructed = get_is_constructed_for_object(constructed);
             is_constructed->store(1U, std::memory_order_release);
-            return obj;
+            return constructed;
         }
     }
 
@@ -526,10 +526,10 @@ template <typename T> T* ExpandablePoolAllocator<T>::allocate() {
         if (raw_mem != nullptr) {
             total_allocations_.value.fetch_add(1, std::memory_order_relaxed);
             __atomic_store_n(&current_pool_ptr_.value, traverse, __ATOMIC_SEQ_CST);
-            T* obj = ::new (static_cast<void*>(raw_mem)) T();
-            std::atomic<std::uintptr_t>* is_constructed = get_is_constructed_for_object(obj);
+            T* constructed = ::new (static_cast<void*>(raw_mem)) T();
+            std::atomic<std::uintptr_t>* is_constructed = get_is_constructed_for_object(constructed);
             is_constructed->store(1U, std::memory_order_release);
-            return obj;
+            return constructed;
         }
         // Or move on along the chain.
         FixedSizeMemoryPool<T>* next = traverse->get_next_pool();
@@ -559,8 +559,8 @@ template <typename T> T* ExpandablePoolAllocator<T>::allocate() {
     }
 }
 
-template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* obj) {
-    if (obj == nullptr) {
+template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* object_to_free) {
+    if (object_to_free == nullptr) {
         throw PreconditionAssertion("deallocate called with nullptr", __FILE__, __LINE__);
     }
 
@@ -568,7 +568,7 @@ template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* obj) {
     FixedSizeMemoryPool<T>* owner_pool = nullptr;
 
     while (traverse != nullptr) {
-        if (traverse->contains(obj)) {
+        if (traverse->contains(object_to_free)) {
             owner_pool = traverse;
             break;
         }
@@ -578,7 +578,7 @@ template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* obj) {
     if (owner_pool == nullptr) {
         if (handler_for_invalid_free_ != nullptr) {
             std::lock_guard<std::mutex> lock(callback_mutex_);
-            handler_for_invalid_free_(nullptr, obj);
+            handler_for_invalid_free_(nullptr, object_to_free);
         }
         return;
     }
@@ -590,7 +590,7 @@ template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* obj) {
     // so risks a secondary crash that would obscure the real failure. The slot
     // is deliberately not returned to the pool so the object pointer remains
     // valid for post-mortem examination in a core dump.
-    const std::uint64_t* canary_ptr = get_canary_for_object(obj);
+    const std::uint64_t* canary_ptr = get_canary_for_object(object_to_free);
     if (*canary_ptr != slot_canary_value) {
         // fmt::print rather than fmt::format: print formats into a stack buffer and writes,
         // where format would return a std::string and so allocate. A corrupt canary means
@@ -603,29 +603,29 @@ template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* obj) {
                    "The T object wrote before its own start address. "
                    "Slot is not returned to pool. "
                    "Calling handler_for_invalid_free_.\n",
-                   pool_name_, static_cast<void*>(obj), slot_canary_value, *canary_ptr);
+                   pool_name_, static_cast<void*>(object_to_free), slot_canary_value, *canary_ptr);
         if (handler_for_invalid_free_ != nullptr) {
             std::lock_guard<std::mutex> lock(callback_mutex_);
-            handler_for_invalid_free_(nullptr, obj);
+            handler_for_invalid_free_(nullptr, object_to_free);
         }
         return;
     }
 
     // --- Double-free detection ---
-    std::atomic<std::uintptr_t>* is_constructed = get_is_constructed_for_object(obj);
+    std::atomic<std::uintptr_t>* is_constructed = get_is_constructed_for_object(object_to_free);
     std::uintptr_t expected = 1U;
     if (!is_constructed->compare_exchange_strong(expected, 0U, std::memory_order_acq_rel, std::memory_order_acquire)) {
         // is_constructed was already 0 -- double free
         if (handler_for_invalid_free_ != nullptr) {
             std::lock_guard<std::mutex> lock(callback_mutex_);
-            handler_for_invalid_free_(nullptr, obj);
+            handler_for_invalid_free_(nullptr, object_to_free);
         }
         return;
     }
 
     // Exactly one thread reaches here -- safe to destruct and return to pool.
-    obj->~T();
-    owner_pool->deallocate(obj);
+    object_to_free->~T();
+    owner_pool->deallocate(object_to_free);
 }
 
 template <typename T> FixedSizeMemoryPool<T>* ExpandablePoolAllocator<T>::make_pool() {
@@ -688,14 +688,14 @@ template <typename T> ExpandablePoolAllocator<T>::~ExpandablePoolAllocator() {
     // The pool destructor (run as each pool is deleted below) will then find
     // is_constructed already cleared and skip those slots cleanly.
     for (FixedSizeMemoryPool<T>* pool = head_pool_; pool != nullptr; pool = pool->get_next_pool()) {
-        pool->sweep_constructed_slots([this](T* obj, bool canary_ok) {
+        pool->sweep_constructed_slots([this](T* never_freed, bool canary_ok) {
             if (!canary_ok) {
                 if (handler_for_invalid_free_ != nullptr) {
                     std::lock_guard<std::mutex> lock(callback_mutex_);
-                    handler_for_invalid_free_(nullptr, obj);
+                    handler_for_invalid_free_(nullptr, never_freed);
                 }
             } else {
-                obj->~T();
+                never_freed->~T();
             }
         });
     }
@@ -708,16 +708,16 @@ template <typename T> ExpandablePoolAllocator<T>::~ExpandablePoolAllocator() {
     }
 }
 
-template <typename T> std::atomic<std::uintptr_t>* ExpandablePoolAllocator<T>::get_is_constructed_for_object(T* obj) {
+template <typename T> std::atomic<std::uintptr_t>* ExpandablePoolAllocator<T>::get_is_constructed_for_object(T* allocated) {
     using SlotType = Slot<T>;
-    auto* byte_ptr = reinterpret_cast<char*>(obj);
+    auto* byte_ptr = reinterpret_cast<char*>(allocated);
     auto* slot = reinterpret_cast<SlotType*>(byte_ptr - offsetof(SlotType, storage));
     return &slot->is_constructed;
 }
 
-template <typename T> const std::uint64_t* ExpandablePoolAllocator<T>::get_canary_for_object(T* obj) {
+template <typename T> const std::uint64_t* ExpandablePoolAllocator<T>::get_canary_for_object(T* allocated) {
     using SlotType = Slot<T>;
-    auto* byte_ptr = reinterpret_cast<char*>(obj);
+    auto* byte_ptr = reinterpret_cast<char*>(allocated);
     auto* slot = reinterpret_cast<SlotType*>(byte_ptr - offsetof(SlotType, storage));
     return &slot->canary;
 }

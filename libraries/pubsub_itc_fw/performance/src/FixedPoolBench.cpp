@@ -175,15 +175,15 @@ void RunProducer(int cpu, size_t iterations, std::atomic<bool>& start_flag, std:
     }
 
     for (size_t i = 0; i < iterations; ++i) {
-        TestObject* obj = nullptr;
-        while ((obj = pool.allocate()) == nullptr) {
+        TestObject* allocated_object = nullptr;
+        while ((allocated_object = pool.allocate()) == nullptr) {
             std::this_thread::yield();
         }
 
-        obj = new (obj) TestObject();
-        obj->id_ = static_cast<int>(i);
+        allocated_object = new (allocated_object) TestObject();
+        allocated_object->id_ = static_cast<int>(i);
 
-        while (!ring.Push(obj)) {
+        while (!ring.Push(allocated_object)) {
             std::this_thread::yield();
         }
 
@@ -205,19 +205,19 @@ void RunConsumer(int cpu, bool simulate_slow_consumer, int busy_work_iters, std:
     }
 
     for (;;) {
-        TestObject* obj = ring.Pop();
-        if (obj != nullptr) {
+        TestObject* received_object = ring.Pop();
+        if (received_object != nullptr) {
             if (simulate_slow_consumer) {
                 for (int k = 0; k < busy_work_iters; ++k) {
                     std::atomic_signal_fence(std::memory_order_seq_cst);
                 }
             }
 
-            const int id = obj->id_;
+            const int id = received_object->id_;
             (void)id;
 
-            obj->~TestObject();
-            pool.deallocate(obj);
+            received_object->~TestObject();
+            pool.deallocate(received_object);
 
             consumed.fetch_add(1, std::memory_order_relaxed);
         } else {

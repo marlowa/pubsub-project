@@ -151,8 +151,8 @@ TEST_F(FixedSizeMemoryPoolTest, ContainsCorrectness) {
     }
 
     // Some obviously invalid pointers
-    const TestObject stack_obj;
-    EXPECT_FALSE(pool.contains(&stack_obj));
+    const TestObject object_on_stack;
+    EXPECT_FALSE(pool.contains(&object_on_stack));
 
     // Pointer just outside the pool region: we approximate by taking min/max
     auto* min_ptr = *std::min_element(ptrs.begin(), ptrs.end());
@@ -273,11 +273,11 @@ TEST_F(FixedSizeMemoryPoolTest, DirectAbaStress) {
     for (int t = 0; t < num_threads; ++t) {
         threads.emplace_back([&]() {
             for (int i = 0; i < iterations; ++i) {
-                TestObject* obj = pool.allocate();
-                if (obj == nullptr) {
+                TestObject* allocated_object = pool.allocate();
+                if (allocated_object == nullptr) {
                     continue;
                 }
-                pool.deallocate(obj);
+                pool.deallocate(allocated_object);
             }
         });
     }
@@ -291,9 +291,9 @@ TEST_F(FixedSizeMemoryPoolTest, DirectAbaStress) {
     drained.reserve(capacity);
 
     for (int i = 0; i < capacity; ++i) {
-        TestObject* obj = pool.allocate();
-        ASSERT_NE(obj, nullptr) << "free-list corruption: nullptr during drain at index " << i;
-        drained.push_back(obj);
+        TestObject* allocated_object = pool.allocate();
+        ASSERT_NE(allocated_object, nullptr) << "free-list corruption: nullptr during drain at index " << i;
+        drained.push_back(allocated_object);
     }
 
     // No more slots must be available.
@@ -304,8 +304,8 @@ TEST_F(FixedSizeMemoryPoolTest, DirectAbaStress) {
     EXPECT_EQ(drained_set.size(), drained.size()) << "free-list corruption: duplicate pointer detected during drain";
 
     // Return drained objects to the pool.
-    for (auto* obj : drained) {
-        pool.deallocate(obj);
+    for (auto* allocated_object : drained) {
+        pool.deallocate(allocated_object);
     }
 }
 
@@ -361,13 +361,13 @@ TEST_F(FixedSizeMemoryPoolTest, DirectAbaStressWithMidDrain) {
             }
 
             for (int i = 0; i < iterations && !stop.load(std::memory_order_relaxed); ++i) {
-                TestObject* obj = pool.allocate();
-                if (obj == nullptr) {
+                TestObject* allocated_object = pool.allocate();
+                if (allocated_object == nullptr) {
                     // Pool temporarily empty; this is fine, just try again.
                     continue;
                 }
-                obj->id_ = i;
-                pool.deallocate(obj);
+                allocated_object->id_ = i;
+                pool.deallocate(allocated_object);
 
                 if ((static_cast<unsigned>(i) & 0xFFU) == 0) {
                     std::this_thread::yield();
@@ -392,13 +392,13 @@ TEST_F(FixedSizeMemoryPoolTest, DirectAbaStressWithMidDrain) {
         drained.reserve(max_drain);
 
         for (int i = 0; i < max_drain; ++i) {
-            TestObject* obj = pool.allocate();
-            if (obj == nullptr) {
+            TestObject* allocated_object = pool.allocate();
+            if (allocated_object == nullptr) {
                 // Pool is temporarily empty because workers are holding slots.
                 // This is expected under contention; just stop this mid-drain.
                 break;
             }
-            drained.push_back(obj);
+            drained.push_back(allocated_object);
         }
 
         // If we drained anything at all, it must be structurally sound:
@@ -409,8 +409,8 @@ TEST_F(FixedSizeMemoryPoolTest, DirectAbaStressWithMidDrain) {
         }
 
         // Return drained objects to the pool so workers can continue.
-        for (auto* obj : drained) {
-            pool.deallocate(obj);
+        for (auto* allocated_object : drained) {
+            pool.deallocate(allocated_object);
         }
     }
 
@@ -426,9 +426,9 @@ TEST_F(FixedSizeMemoryPoolTest, DirectAbaStressWithMidDrain) {
     final_drained.reserve(capacity);
 
     for (int i = 0; i < capacity; ++i) {
-        TestObject* obj = pool.allocate();
-        ASSERT_NE(obj, nullptr) << "final drain corruption: nullptr at index " << i << " (expected " << capacity << " slots)";
-        final_drained.push_back(obj);
+        TestObject* allocated_object = pool.allocate();
+        ASSERT_NE(allocated_object, nullptr) << "final drain corruption: nullptr at index " << i << " (expected " << capacity << " slots)";
+        final_drained.push_back(allocated_object);
     }
 
     EXPECT_EQ(pool.allocate(), nullptr) << "final drain corruption: allocator returned more than capacity slots";
@@ -436,8 +436,8 @@ TEST_F(FixedSizeMemoryPoolTest, DirectAbaStressWithMidDrain) {
     const std::set<TestObject*> final_set(final_drained.begin(), final_drained.end());
     EXPECT_EQ(final_set.size(), final_drained.size()) << "final drain corruption: duplicate pointer detected";
 
-    for (auto* obj : final_drained) {
-        pool.deallocate(obj);
+    for (auto* allocated_object : final_drained) {
+        pool.deallocate(allocated_object);
     }
 }
 
