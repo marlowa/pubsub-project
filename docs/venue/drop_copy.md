@@ -136,8 +136,11 @@ A drop copy session receives:
 
 - **every execution report** for an order placed by a comp id in its scope: acceptance, refusal, fill, cancel, and
   the cancels the venue makes itself, such as at the end of the day; and
-- **every OrderCancelReject** for such a comp id: the matching engine's answer when it refuses a cancel, for example
-  because the order has already been filled or cancelled.
+- **every refusal of a cancel** for such a comp id: the matching engine's answer when it refuses a cancel, for example
+  because the order has already been filled or cancelled. The engine records it as a rejected execution report that
+  carries the `OrigClOrdID` of the order the cancel named, so it is on the `execution_reports` topic with the other
+  reports. Both gateways send such a report to the member as an `OrderCancelReject (9)`, recognising it with
+  `fix_common/CancelRejection.hpp` (`is_cancel_rejection`), and the drop copy service does the same.
 
 The reason for including refusals is that a firm should see every answer the venue gives its sessions. A drop copy of
 reports alone shows only what happened to orders; it cannot show that a session's cancels are being refused, which
@@ -286,10 +289,9 @@ reaches the limit. Prometheus is optional, so the Quill records are what can be 
    (`libraries/pubsub_itc_fw/include/pubsub_itc_fw/topics.dsl`) carries the envelope's `sender_comp_id`, its
    `origin_gateway_id`, which names the gateway protocol, and its `poss_resend` mark. A subscriber built on
    `TopicSubscriberThread` receives them by overriding `on_topic_record`.
-2. **The `execution_reports` topic must carry OrderCancelReject.** It lists only `ExecutionReport`
-   (`applications/pubsub.dsl`). The engine's refusals of a cancel are already in the WAL; adding them to the topic is
-   one line, and every subscriber of the topic then receives them, so the order activity recorder's design
-   ([oar_external_stream.md](../pubsub/oar_external_stream.md)) must say what it does with them.
+2. **Nothing changes for the refusals of a cancel.** The engine records each as a rejected execution report, which
+   the `execution_reports` topic already carries (section 4.4); the drop copy service sends it as an
+   `OrderCancelReject`, as the gateways do.
 3. **The FIX session code moves into a library** that the FIX gateway and the drop copy service both link (section
    4.1).
 4. **The FIX dictionary gains `CopyMsgIndicator (797)` and `OnBehalfOfCompID (115)`** for the header of a drop copy
@@ -324,7 +326,7 @@ reaches the limit. Prometheus is optional, so the Quill records are what can be 
 
 1. The publisher keeps each report's identity, and `TopicRecord` carries it (section 10, item 1), with a test that a
    subscriber receives the comp id of each report.
-2. OrderCancelReject on the `execution_reports` topic (item 2).
+2. Nothing (item 2): the refusals of a cancel are already on the `execution_reports` topic.
 3. The FIX session code moved into a library, with the FIX gateway's tests unchanged and passing (item 3).
 4. The drop copy service: one session, configured by comp ids, from the file of numbers to the resend; then firms
    as scope, from the exported file.
