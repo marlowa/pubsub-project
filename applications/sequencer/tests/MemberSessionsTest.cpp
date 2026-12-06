@@ -51,7 +51,7 @@ class MemberSessionsTest : public ::testing::Test {
     static fix_common::SessionDestination at(int16_t instance, int32_t connection) {
         fix_common::SessionDestination destination{};
         destination.instance = instance;
-        destination.conn_id = connection;
+        destination.connection_id = connection;
         return destination;
     }
 
@@ -179,7 +179,7 @@ TEST_F(MemberSessionsTest, ANewSessionIsBoundAndStartsItsNumberingAtOne) {
     EXPECT_FALSE(resumed->known);
     EXPECT_EQ(resumed->outbound_seq_num, 1);
     ASSERT_NE(sessions_->destination(member_), nullptr);
-    EXPECT_EQ(sessions_->destination(member_)->conn_id, 11);
+    EXPECT_EQ(sessions_->destination(member_)->connection_id, 11);
 }
 
 TEST_F(MemberSessionsTest, OnlyTheLeaderResumesASession) {
@@ -219,7 +219,7 @@ TEST_F(MemberSessionsTest, AStaleUnbindDoesNotUnbindANewerBinding) {
     static_cast<void>(log_on(at(2, 22)));
     sessions_->unbind(member_, 1, 11, reported(40, 25));
     ASSERT_NE(sessions_->destination(member_), nullptr);
-    EXPECT_EQ(sessions_->destination(member_)->conn_id, 22);
+    EXPECT_EQ(sessions_->destination(member_)->connection_id, 22);
     EXPECT_EQ(links_.unbound_events, 0);
 }
 
@@ -259,7 +259,7 @@ TEST_F(MemberSessionsTest, TheReportsMissedWhileAwayAreAskedForOncePerBinding) {
     EXPECT_EQ(undelivered->after, 500);
     EXPECT_EQ(undelivered->through, 900);
     EXPECT_FALSE(undelivered->possible_repeat);
-    EXPECT_EQ(undelivered->destination.conn_id, 22);
+    EXPECT_EQ(undelivered->destination.connection_id, 22);
     EXPECT_FALSE(sessions_->take_undelivered(member_).has_value()) << "once for each binding";
 }
 

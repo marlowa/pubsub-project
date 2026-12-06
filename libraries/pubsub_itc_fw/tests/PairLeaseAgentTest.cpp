@@ -71,10 +71,10 @@ struct Outbox : public pubsub_itc_fw::LeaseLinksInterface {
             to_third_voter.push_back(request);
         }
     }
-    void send_grant(const pubsub_itc_fw::ConnectionID& /*conn_id*/, const pubsub_itc_fw::LeaseGrant& grant) override {
+    void send_grant(const pubsub_itc_fw::ConnectionID& /*connection_id*/, const pubsub_itc_fw::LeaseGrant& grant) override {
         grants.push_back(grant);
     }
-    void send_refusal(const pubsub_itc_fw::ConnectionID& /*conn_id*/, const pubsub_itc_fw::LeaseRefusal& refusal) override {
+    void send_refusal(const pubsub_itc_fw::ConnectionID& /*connection_id*/, const pubsub_itc_fw::LeaseRefusal& refusal) override {
         refusals.push_back(refusal);
     }
 };

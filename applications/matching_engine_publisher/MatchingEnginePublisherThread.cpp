@@ -178,24 +178,24 @@ void MatchingEnginePublisherThread::on_connection_established(pubsub_itc_fw::Con
 
     if (service == "sequencer" || service == "sequencer_secondary") {
         if (service == "sequencer") {
-            sequencer_conn_id_ = id;
+            sequencer_connection_id_ = id;
         } else {
-            sequencer_secondary_conn_id_ = id;
+            sequencer_secondary_connection_id_ = id;
         }
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: {} connection {} established -- asking to be sent the records after {}", service,
                    id.get_value(), follower_client_->last_seq_no());
         follower_client_->on_connected(id);
     } else if (service == "arbiter_primary") {
-        arbiter_primary_conn_id_ = id;
+        arbiter_primary_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: arbiter-primary connection {} established", id.get_value());
     } else if (service == "arbiter_secondary") {
-        arbiter_secondary_conn_id_ = id;
+        arbiter_secondary_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: arbiter-secondary connection {} established", id.get_value());
     } else if (service == "peer") {
-        peer_conn_id_ = id;
+        peer_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: outbound peer connection {} established", id.get_value());
     } else if (service == peer_inbound_service_) {
-        peer_inbound_conn_id_ = id;
+        peer_inbound_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: inbound peer connection {} established", id.get_value());
     } else if (service == orders_inbound_service_ || service == er_inbound_service_ || service == technical_events_inbound_service_) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
@@ -204,25 +204,25 @@ void MatchingEnginePublisherThread::on_connection_established(pubsub_itc_fw::Con
 }
 
 void MatchingEnginePublisherThread::on_connection_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) {
-    if (id == sequencer_conn_id_) {
-        sequencer_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    if (id == sequencer_connection_id_) {
+        sequencer_connection_id_ = pubsub_itc_fw::ConnectionID{};
         follower_client_->on_disconnected(id);
         PUBSUB_LOG(get_logger(), departure_level(), "MepThread: sequencer (primary) connection {} lost: {}", id.get_value(), reason);
-    } else if (id == sequencer_secondary_conn_id_) {
-        sequencer_secondary_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == sequencer_secondary_connection_id_) {
+        sequencer_secondary_connection_id_ = pubsub_itc_fw::ConnectionID{};
         follower_client_->on_disconnected(id);
         PUBSUB_LOG(get_logger(), departure_level(), "MepThread: sequencer (secondary) connection {} lost: {}", id.get_value(), reason);
-    } else if (id == peer_conn_id_) {
-        peer_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == peer_connection_id_) {
+        peer_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "MepThread: outbound peer connection {} lost: {}", id.get_value(), reason);
-    } else if (id == peer_inbound_conn_id_) {
-        peer_inbound_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == peer_inbound_connection_id_) {
+        peer_inbound_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "MepThread: inbound peer connection {} lost: {}", id.get_value(), reason);
-    } else if (id == arbiter_primary_conn_id_) {
-        arbiter_primary_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == arbiter_primary_connection_id_) {
+        arbiter_primary_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "MepThread: arbiter-primary connection {} lost: {}", id.get_value(), reason);
-    } else if (id == arbiter_secondary_conn_id_) {
-        arbiter_secondary_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == arbiter_secondary_connection_id_) {
+        arbiter_secondary_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "MepThread: arbiter-secondary connection {} lost: {}", id.get_value(), reason);
     } else {
         // Topic subscriber connection (or already gone): the owning publisher tears down
@@ -242,18 +242,18 @@ void MatchingEnginePublisherThread::on_connection_writable(pubsub_itc_fw::Connec
 }
 
 void MatchingEnginePublisherThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
-    const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
-    const std::string_view service = conn_id.service_name();
+    const pubsub_itc_fw::ConnectionID& connection_id = message.connection_id();
+    const std::string_view service = connection_id.service_name();
 
     // Peer PDUs.
-    if (conn_id == peer_conn_id_ || conn_id == peer_inbound_conn_id_) {
-        handle_peer_pdu(conn_id, message);
+    if (connection_id == peer_connection_id_ || connection_id == peer_inbound_connection_id_) {
+        handle_peer_pdu(connection_id, message);
         release_pdu_payload(message);
         return;
     }
 
     // Arbiter PDUs: the active arbiter's answers to this publisher's lease requests.
-    if (conn_id == arbiter_primary_conn_id_ || conn_id == arbiter_secondary_conn_id_) {
+    if (connection_id == arbiter_primary_connection_id_ || connection_id == arbiter_secondary_connection_id_) {
         if (message.pdu_id() == pubsub_itc_fw::LeaseGrant::message_pdu_id) {
             handle_lease_grant(message);
         } else if (message.pdu_id() == pubsub_itc_fw::LeaseRefusal::message_pdu_id) {
@@ -266,24 +266,24 @@ void MatchingEnginePublisherThread::on_framework_pdu_message(const pubsub_itc_fw
     }
 
     // What the sequencers send this publisher as it follows their WAL.
-    if (conn_id == sequencer_conn_id_ || conn_id == sequencer_secondary_conn_id_) {
+    if (connection_id == sequencer_connection_id_ || connection_id == sequencer_secondary_connection_id_) {
         if (message.pdu_id() == pubsub_itc_fw_app::WalRecord::message_pdu_id) {
-            handle_wal_record_from_sequencer(conn_id, message);
+            handle_wal_record_from_sequencer(connection_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::WalFollowStarted::message_pdu_id) {
-            handle_follow_started(conn_id, message);
+            handle_follow_started(connection_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::WalFollowCaughtUp::message_pdu_id) {
-            handle_follow_caught_up(conn_id, message);
+            handle_follow_caught_up(connection_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::WalFollowDeclined::message_pdu_id) {
-            follower_client_->on_declined(conn_id);
+            follower_client_->on_declined(connection_id);
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: the sequencer on connection {} does not lead, and declined",
-                       conn_id.get_value());
+                       connection_id.get_value());
         } else if (message.pdu_id() == pubsub_itc_fw::WalLeaderChanged::message_pdu_id) {
-            handle_leader_changed(conn_id, message);
+            handle_leader_changed(connection_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::WalHeldRequest::message_pdu_id) {
-            handle_held_request(conn_id, message);
+            handle_held_request(connection_id, message);
         } else {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: unexpected PDU {} from sequencer connection {} -- dropping",
-                       message.pdu_id(), conn_id.get_value());
+                       message.pdu_id(), connection_id.get_value());
         }
         release_pdu_payload(message);
         return;
@@ -292,18 +292,19 @@ void MatchingEnginePublisherThread::on_framework_pdu_message(const pubsub_itc_fw
     // Topic subscriber PDUs.
     if (service == orders_inbound_service_ || service == er_inbound_service_ || service == technical_events_inbound_service_) {
         if (message.pdu_id() == pubsub_itc_fw::TopicSubscribeRequest::message_pdu_id) {
-            handle_topic_subscribe_request(conn_id, message);
+            handle_topic_subscribe_request(connection_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::TopicAck::message_pdu_id) {
-            handle_topic_ack(conn_id, message);
+            handle_topic_ack(connection_id, message);
         } else {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: unexpected PDU {} from topic subscriber {} -- dropping", message.pdu_id(),
-                       conn_id.get_value());
+                       connection_id.get_value());
         }
         release_pdu_payload(message);
         return;
     }
 
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: PDU on unrecognised connection {} ({}) -- dropping", conn_id.get_value(), service);
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: PDU on unrecognised connection {} ({}) -- dropping", connection_id.get_value(),
+               service);
     release_pdu_payload(message);
 }
 
@@ -333,8 +334,8 @@ void MatchingEnginePublisherThread::on_timer_event(pubsub_itc_fw::TimerID id) {
 
 void MatchingEnginePublisherThread::on_itc_message([[maybe_unused]] const pubsub_itc_fw::EventMessage& message) {}
 
-pubsub_itc_fw::ConnectionID MatchingEnginePublisherThread::peer_active_conn() const {
-    return peer_conn_id_.is_valid() ? peer_conn_id_ : peer_inbound_conn_id_;
+pubsub_itc_fw::ConnectionID MatchingEnginePublisherThread::peer_active_connection() const {
+    return peer_connection_id_.is_valid() ? peer_connection_id_ : peer_inbound_connection_id_;
 }
 
 void MatchingEnginePublisherThread::adopt_role(pubsub_itc_fw_app::Role new_role) {
@@ -370,7 +371,7 @@ void MatchingEnginePublisherThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change
 }
 
 void MatchingEnginePublisherThread::PublisherLeaseLinks::send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) {
-    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_conn();
+    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_connection();
     if (peer.is_valid()) {
         owner_.send_pdu(peer, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
     }
@@ -378,22 +379,23 @@ void MatchingEnginePublisherThread::PublisherLeaseLinks::send_request_to_peer(co
 
 void MatchingEnginePublisherThread::PublisherLeaseLinks::send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) {
     // Both arbiters: only the active one answers, and which one that is may have changed.
-    for (const pubsub_itc_fw::ConnectionID& conn : {owner_.arbiter_primary_conn_id_, owner_.arbiter_secondary_conn_id_}) {
-        if (conn.is_valid()) {
-            owner_.send_pdu(conn, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
+    for (const pubsub_itc_fw::ConnectionID& connection_id : {owner_.arbiter_primary_connection_id_, owner_.arbiter_secondary_connection_id_}) {
+        if (connection_id.is_valid()) {
+            owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
         }
     }
 }
 
-void MatchingEnginePublisherThread::PublisherLeaseLinks::send_grant(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseGrant& grant) {
-    owner_.send_pdu(conn_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
+void MatchingEnginePublisherThread::PublisherLeaseLinks::send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
 }
 
-void MatchingEnginePublisherThread::PublisherLeaseLinks::send_refusal(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRefusal& refusal) {
-    owner_.send_pdu(conn_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
+void MatchingEnginePublisherThread::PublisherLeaseLinks::send_refusal(const pubsub_itc_fw::ConnectionID& connection_id,
+                                                                      const pubsub_itc_fw::LeaseRefusal& refusal) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
 }
 
-void MatchingEnginePublisherThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEnginePublisherThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -410,7 +412,7 @@ void MatchingEnginePublisherThread::handle_lease_request(const pubsub_itc_fw::Co
         return;
     }
     act_on(lease_agent_->on_request(
-        conn_id, request.candidate_instance_id, request.epoch, request.request_id,
+        connection_id, request.candidate_instance_id, request.epoch, request.request_id,
         pubsub_itc_fw::LeaderStatement{request.statement_leader_id, request.statement_epoch, request.statement_number, request.peer_may_lead},
         std::chrono::steady_clock::now()));
 }
@@ -449,10 +451,10 @@ void MatchingEnginePublisherThread::handle_lease_refusal(const pubsub_itc_fw::Ev
     act_on(lease_agent_->on_refusal(refusal.voter_instance_id, refusal.highest_epoch, refusal.request_id, refusal.reason, std::chrono::steady_clock::now()));
 }
 
-void MatchingEnginePublisherThread::handle_peer_pdu(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEnginePublisherThread::handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     const auto pdu_id = static_cast<int16_t>(message.pdu_id());
     if (pdu_id == pubsub_itc_fw::LeaseRequest::message_pdu_id) {
-        handle_lease_request(conn_id, message);
+        handle_lease_request(connection_id, message);
     } else if (pdu_id == pubsub_itc_fw::LeaseGrant::message_pdu_id) {
         handle_lease_grant(message);
     } else if (pdu_id == pubsub_itc_fw::LeaseRefusal::message_pdu_id) {
@@ -467,7 +469,7 @@ void MatchingEnginePublisherThread::PublisherFollowLinks::send_follow_request(co
     owner_.send_pdu(to, pubsub_itc_fw::WalFollowRequest::message_pdu_id, 0, request);
 }
 
-void MatchingEnginePublisherThread::handle_follow_started(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEnginePublisherThread::handle_follow_started(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -478,13 +480,13 @@ void MatchingEnginePublisherThread::handle_follow_started(const pubsub_itc_fw::C
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode WalFollowStarted -- dropping");
         return;
     }
-    follower_client_->on_started(conn_id, started);
+    follower_client_->on_started(connection_id, started);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-               "MepThread: the sequencer on connection {} has started to answer request {}, with the records after {}", conn_id.get_value(),
+               "MepThread: the sequencer on connection {} has started to answer request {}, with the records after {}", connection_id.get_value(),
                started.request_number, started.after_seq_no);
 }
 
-void MatchingEnginePublisherThread::handle_follow_caught_up(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEnginePublisherThread::handle_follow_caught_up(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -495,25 +497,25 @@ void MatchingEnginePublisherThread::handle_follow_caught_up(const pubsub_itc_fw:
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode WalFollowCaughtUp -- dropping");
         return;
     }
-    const pubsub_itc_fw::WalFollowerClient::CaughtUpVerdict verdict = follower_client_->on_caught_up(conn_id, caught_up);
+    const pubsub_itc_fw::WalFollowerClient::CaughtUpVerdict verdict = follower_client_->on_caught_up(connection_id, caught_up);
     if (verdict == pubsub_itc_fw::WalFollowerClient::CaughtUpVerdict::ForAnEarlierRequest) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "MepThread: the sequencer on connection {} says it has finished answering request {}, which is not the latest asked -- ignored",
-                   conn_id.get_value(), caught_up.request_number);
+                   connection_id.get_value(), caught_up.request_number);
         return;
     }
     if (verdict == pubsub_itc_fw::WalFollowerClient::CaughtUpVerdict::CountMismatch) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "MepThread: the sequencer on connection {} says it sent {} record(s), which is not how many arrived -- asked again from record {}",
-                   conn_id.get_value(), caught_up.records_sent, follower_client_->last_seq_no());
+                   connection_id.get_value(), caught_up.records_sent, follower_client_->last_seq_no());
         return;
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "MepThread: caught up from the sequencer on connection {} through record {} ({} sent) -- each record from here arrives as it is committed",
-               conn_id.get_value(), follower_client_->last_seq_no(), caught_up.records_sent);
+               connection_id.get_value(), follower_client_->last_seq_no(), caught_up.records_sent);
 }
 
-void MatchingEnginePublisherThread::handle_leader_changed(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEnginePublisherThread::handle_leader_changed(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -525,12 +527,12 @@ void MatchingEnginePublisherThread::handle_leader_changed(const pubsub_itc_fw::C
         return;
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-               "MepThread: the sequencer on connection {} now leads (epoch={}) -- asking it for the records after {}", conn_id.get_value(), changed.epoch,
+               "MepThread: the sequencer on connection {} now leads (epoch={}) -- asking it for the records after {}", connection_id.get_value(), changed.epoch,
                follower_client_->last_seq_no());
-    follower_client_->on_leader_changed(conn_id);
+    follower_client_->on_leader_changed(connection_id);
 }
 
-void MatchingEnginePublisherThread::handle_held_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEnginePublisherThread::handle_held_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -547,13 +549,14 @@ void MatchingEnginePublisherThread::handle_held_request(const pubsub_itc_fw::Con
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
                "MepThread: the sequencer on connection {} asks how far this publisher's copy of the WAL goes, waiting for record {} -- it holds every "
                "record up to {}",
-               conn_id.get_value(), request.wanted_through, held_through);
+               connection_id.get_value(), request.wanted_through, held_through);
     pubsub_itc_fw::WalHeldReply reply{};
     reply.last_seq_no = held_through;
-    send_pdu(conn_id, pubsub_itc_fw::WalHeldReply::message_pdu_id, 0, reply);
+    send_pdu(connection_id, pubsub_itc_fw::WalHeldReply::message_pdu_id, 0, reply);
 }
 
-void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsub_itc_fw::ConnectionID& connection_id,
+                                                                     const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -567,21 +570,22 @@ void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsu
 
     // Only the record after the last one held is written. One already held arrives when a request is made
     // again; one further on means records were lost on the way, and the client has asked again.
-    switch (follower_client_->on_record(conn_id, view.seq_no)) {
+    switch (follower_client_->on_record(connection_id, view.seq_no)) {
         case pubsub_itc_fw::WalFollowerClient::RecordVerdict::Accept:
             break;
         case pubsub_itc_fw::WalFollowerClient::RecordVerdict::AlreadyHeld:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "MepThread: record {} from connection {} is held already -- dropped", view.seq_no,
-                       conn_id.get_value());
+                       connection_id.get_value());
             return;
         case pubsub_itc_fw::WalFollowerClient::RecordVerdict::ForAnEarlierRequest:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
-                       "MepThread: record {} from connection {} answers an earlier request, still on its way -- dropped", view.seq_no, conn_id.get_value());
+                       "MepThread: record {} from connection {} answers an earlier request, still on its way -- dropped", view.seq_no,
+                       connection_id.get_value());
             return;
         case pubsub_itc_fw::WalFollowerClient::RecordVerdict::Gap:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                        "MepThread: record {} from connection {} does not follow the last held -- dropped, and asked again from record {}", view.seq_no,
-                       conn_id.get_value(), follower_client_->last_seq_no());
+                       connection_id.get_value(), follower_client_->last_seq_no());
             return;
     }
 
@@ -637,7 +641,8 @@ void MatchingEnginePublisherThread::note_technical_event(int64_t seq_no, const u
     end_of_day_timer_id_ = start_one_off_timer(std::chrono::seconds(config_.stay_up_after_the_end_seconds));
 }
 
-void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_itc_fw::ConnectionID& connection_id,
+                                                                   const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -653,7 +658,7 @@ void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_
     const std::string topic_name(view.topic_name);
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: TopicSubscribeRequest subscriber_id={} topic={} from_seq_no={} conn={}",
-               subscriber_id, topic_name, view.from_seq_no, conn_id.get_value());
+               subscriber_id, topic_name, view.from_seq_no, connection_id.get_value());
 
     // Route by topic to the owning publisher. The publisher handles the not-leader reply,
     // orphan pre-emption, the subscribe ack, and socket-paced streaming from the shared WAL;
@@ -663,23 +668,23 @@ void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_
     if (!pubsub_itc_fw_app::topic_from_name(topic_name, topic)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: unknown topic '{}' from subscriber {} -- disconnecting", topic_name,
                    subscriber_id);
-        topic_disconnect(conn_id);
+        topic_disconnect(connection_id);
         return;
     }
     switch (topic) {
         case pubsub_itc_fw_app::Topic::orders:
-            orders_publisher_.on_subscribe_request(conn_id, view);
+            orders_publisher_.on_subscribe_request(connection_id, view);
             return;
         case pubsub_itc_fw_app::Topic::execution_reports:
-            er_publisher_.on_subscribe_request(conn_id, view);
+            er_publisher_.on_subscribe_request(connection_id, view);
             return;
         case pubsub_itc_fw_app::Topic::technical_events:
-            technical_events_publisher_.on_subscribe_request(conn_id, view);
+            technical_events_publisher_.on_subscribe_request(connection_id, view);
             return;
     }
 }
 
-void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -694,10 +699,10 @@ void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::Connec
     // Fan to every publisher; only the one that owns this connection acts (the ack is the
     // F2 truncation cursor + drives the lag policy). The MEP's WAL truncation itself is a
     // no-op (see topic_truncate_wal).
-    orders_publisher_.on_ack(conn_id, view);
-    er_publisher_.on_ack(conn_id, view);
-    technical_events_publisher_.on_ack(conn_id, view);
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "MepThread: TopicAck conn={} last_seq_no={}", conn_id.get_value(), view.last_seq_no);
+    orders_publisher_.on_ack(connection_id, view);
+    er_publisher_.on_ack(connection_id, view);
+    technical_events_publisher_.on_ack(connection_id, view);
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "MepThread: TopicAck conn={} last_seq_no={}", connection_id.get_value(), view.last_seq_no);
 }
 
 void MatchingEnginePublisherThread::set_publisher_role(pubsub_itc_fw_app::Role role) {

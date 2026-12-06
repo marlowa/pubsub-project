@@ -116,7 +116,7 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void refuse_logon(BinarySession& session, pubsub_itc_fw_app::LogonOutcome outcome, std::string_view text);
 
     /** @brief Returns the session with the given connection id value, or nullptr. */
-    BinarySession* find_session_by_conn_id(int32_t conn_id_value);
+    BinarySession* find_session_by_conn_id(int32_t connection_id_value);
     void handle_new_order_single(BinarySession& session, const pubsub_itc_fw::EventMessage& message);
     void handle_order_cancel_request(BinarySession& session, const pubsub_itc_fw::EventMessage& message);
     void handle_execution_report(const pubsub_itc_fw::EventMessage& message);
@@ -203,7 +203,7 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void send_engine_cancel_rejection(const BinarySession& session, const pubsub_itc_fw_app::ExecutionReportView& report, int64_t seq_no);
 
     /** @brief Sends a LogonAck; on anything but Accepted the connection is then closed. */
-    void send_logon_ack(const pubsub_itc_fw::ConnectionID& conn_id, pubsub_itc_fw_app::LogonOutcome outcome, std::string_view text);
+    void send_logon_ack(const pubsub_itc_fw::ConnectionID& connection_id, pubsub_itc_fw_app::LogonOutcome outcome, std::string_view text);
 
     /** @brief Returns the session for a client connection, or nullptr if there is none. */
     BinarySession* find_session(const pubsub_itc_fw::ConnectionID& id);
@@ -297,14 +297,14 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
      * nothing about them belongs in the WAL.
      */
     template <typename MessageType> void forward_pdu_to_sequencers(int16_t pdu_id, const MessageType& message) {
-        if (sequencer_primary_conn_id_.get_value() != 0) {
-            send_pdu(sequencer_primary_conn_id_, pdu_id, 0, message);
+        if (sequencer_primary_connection_id_.get_value() != 0) {
+            send_pdu(sequencer_primary_connection_id_, pdu_id, 0, message);
         } else {
             PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                            "BinaryOrderGatewayThread: primary sequencer not connected -- PDU not forwarded to primary");
         }
-        if (config_.ha_enabled && sequencer_secondary_conn_id_.get_value() != 0) {
-            send_pdu(sequencer_secondary_conn_id_, pdu_id, 0, message);
+        if (config_.ha_enabled && sequencer_secondary_connection_id_.get_value() != 0) {
+            send_pdu(sequencer_secondary_connection_id_, pdu_id, 0, message);
         }
     }
 
@@ -320,10 +320,10 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // connected (SessionBound.still_connected). The sequencer keeps where each session is connected
     // only in memory, so one that has restarted knows of none, and drops every report for a session
     // it does not know of. Sent down the one link named only. See docs/bug_list.md, BUG-0182.
-    void announce_sessions_on_new_link(const pubsub_itc_fw::ConnectionID& sequencer_conn_id);
+    void announce_sessions_on_new_link(const pubsub_itc_fw::ConnectionID& sequencer_connection_id);
     // Announces the sessions down a sequencer link that has just come up: now, or, when a test asks for a delay
     // ([test_events] delay_session_announcements_ms), when @p delay_timer_id fires.
-    void announce_sessions_when_due(const pubsub_itc_fw::ConnectionID& sequencer_conn_id, pubsub_itc_fw::TimerID& delay_timer_id);
+    void announce_sessions_when_due(const pubsub_itc_fw::ConnectionID& sequencer_connection_id, pubsub_itc_fw::TimerID& delay_timer_id);
     // The timers for announcements a test asked to be delayed, one for each sequencer link.
     pubsub_itc_fw::TimerID announce_to_primary_timer_id_{};
     pubsub_itc_fw::TimerID announce_to_secondary_timer_id_{};
@@ -375,8 +375,8 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     pubsub_itc_fw::TimerID authentication_heartbeat_timer_id_{};
     // How many AuthenticationHeartbeats this gateway has sent; the number of the last one.
     int64_t authentication_heartbeats_sent_{0};
-    pubsub_itc_fw::ConnectionID sequencer_primary_conn_id_{};
-    pubsub_itc_fw::ConnectionID sequencer_secondary_conn_id_{};
+    pubsub_itc_fw::ConnectionID sequencer_primary_connection_id_{};
+    pubsub_itc_fw::ConnectionID sequencer_secondary_connection_id_{};
 
     // Service name the reactor gives connections accepted on the client listener, and
     // on the ER listener. Built once at construction; compared per connection.
@@ -465,9 +465,9 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void note_phase_for_the_end_of_day(const fix_common::TradingSessionState& told);
     pubsub_itc_fw::LastStateFile last_state_{config_.last_state_file, config_.trading_day};
     std::optional<pubsub_itc_fw_app::TradingPhase> last_phase_recorded_;
-    // Sends the member on @p conn_id a TradingSessionStatus: unsolicited when @p request_id is empty, otherwise in answer
+    // Sends the member on @p connection_id a TradingSessionStatus: unsolicited when @p request_id is empty, otherwise in answer
     // to the TradingSessionStatusRequest that carried it.
-    void send_trading_session_status(const pubsub_itc_fw::ConnectionID& conn_id, std::string_view request_id);
+    void send_trading_session_status(const pubsub_itc_fw::ConnectionID& connection_id, std::string_view request_id);
     // A member asks what the venue is doing: answered at once from what the gateway holds.
     void handle_trading_session_status_request(BinarySession& session, const pubsub_itc_fw::EventMessage& message);
 

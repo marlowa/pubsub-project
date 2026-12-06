@@ -101,8 +101,8 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     pubsub_itc_fw::Wal wal_;
 
     // The connections to the two sequencers, whose WAL this publisher follows.
-    pubsub_itc_fw::ConnectionID sequencer_conn_id_;
-    pubsub_itc_fw::ConnectionID sequencer_secondary_conn_id_;
+    pubsub_itc_fw::ConnectionID sequencer_connection_id_;
+    pubsub_itc_fw::ConnectionID sequencer_secondary_connection_id_;
 
     // How the follower client's requests reach the sequencers.
     class PublisherFollowLinks : public pubsub_itc_fw::WalFollowerClientLinksInterface {
@@ -145,8 +145,8 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
         explicit PublisherLeaseLinks(MatchingEnginePublisherThread& owner) : owner_(owner) {}
         void send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) override;
         void send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) override;
-        void send_grant(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseGrant& grant) override;
-        void send_refusal(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRefusal& refusal) override;
+        void send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) override;
+        void send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) override;
 
       private:
         MatchingEnginePublisherThread& owner_;
@@ -158,10 +158,10 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // initial event when high availability is on. See pubsub_itc_fw/PairLeaseAgent.hpp.
     std::optional<pubsub_itc_fw::PairLeaseAgent> lease_agent_;
 
-    pubsub_itc_fw::ConnectionID peer_conn_id_;
-    pubsub_itc_fw::ConnectionID peer_inbound_conn_id_;
-    pubsub_itc_fw::ConnectionID arbiter_primary_conn_id_;
-    pubsub_itc_fw::ConnectionID arbiter_secondary_conn_id_;
+    pubsub_itc_fw::ConnectionID peer_connection_id_;
+    pubsub_itc_fw::ConnectionID peer_inbound_connection_id_;
+    pubsub_itc_fw::ConnectionID arbiter_primary_connection_id_;
+    pubsub_itc_fw::ConnectionID arbiter_secondary_connection_id_;
 
     // Reusable publisher per topic, all streaming from this MEP's shared WAL.
     pubsub_itc_fw::TopicPublisher orders_publisher_;
@@ -169,26 +169,26 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     pubsub_itc_fw::TopicPublisher technical_events_publisher_;
 
     // HA helpers (same state machine as the sequencer)
-    pubsub_itc_fw::ConnectionID peer_active_conn() const;
+    pubsub_itc_fw::ConnectionID peer_active_connection() const;
     void adopt_role(pubsub_itc_fw_app::Role new_role);
     /// Changes this publisher's role to follow what the lease rules have just decided.
     void act_on(pubsub_itc_fw::PairLeaseAgent::Change change);
-    void handle_peer_pdu(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
-    void handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     void handle_lease_grant(const pubsub_itc_fw::EventMessage& message);
     void handle_lease_refusal(const pubsub_itc_fw::EventMessage& message);
 
-    void handle_follow_started(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
-    void handle_follow_caught_up(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
-    void handle_leader_changed(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_follow_started(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_follow_caught_up(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_leader_changed(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     // The leading sequencer asks how far this publisher's copy of the WAL goes (WalHeldRequest), so that it writes the
     // end-of-day end only once the copy is complete; answered on the same connection with the last record held.
-    void handle_held_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
-    void handle_wal_record_from_sequencer(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_held_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_wal_record_from_sequencer(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 
     // Topic publisher helpers -- decode + route to the owning publisher
-    void handle_topic_subscribe_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
-    void handle_topic_ack(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_topic_subscribe_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_topic_ack(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     void set_publisher_role(pubsub_itc_fw_app::Role role);
 };
 

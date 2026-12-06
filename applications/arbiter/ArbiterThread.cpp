@@ -194,7 +194,7 @@ void ArbiterThread::on_other_connection_established(pubsub_itc_fw::ConnectionID 
     const std::string peer_inbound_service = "inbound:" + std::to_string(config_.peer_listen_port);
 
     if (service == "peer" || service == peer_inbound_service) {
-        (service == "peer" ? peer_conn_id_ : peer_inbound_conn_id_) = id;
+        (service == "peer" ? peer_connection_id_ : peer_inbound_connection_id_) = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: {} peer connection {} established",
                    service == "peer" ? "outbound" : "inbound", id.get_value());
         // A peer that has just restarted knows no epochs at all. Telling it the highest granted in
@@ -202,7 +202,7 @@ void ArbiterThread::on_other_connection_established(pubsub_itc_fw::ConnectionID 
         // statement means it will not grant a lease to an instance a leader has said may not lead.
         send_whole_state_to_peer(id);
     } else if (service == "witness") {
-        witness_conn_id_ = id;
+        witness_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: witness connection {} established", id.get_value());
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: component connection {} established ({})", id.get_value(), service);
@@ -215,14 +215,14 @@ void ArbiterThread::on_other_connection_lost(const pubsub_itc_fw::ConnectionID& 
                    reason);
         return;
     }
-    if (id == peer_conn_id_) {
-        peer_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    if (id == peer_connection_id_) {
+        peer_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "ArbiterThread: outbound peer connection {} lost: {}", id.get_value(), reason);
-    } else if (id == peer_inbound_conn_id_) {
-        peer_inbound_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == peer_inbound_connection_id_) {
+        peer_inbound_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "ArbiterThread: inbound peer connection {} lost: {}", id.get_value(), reason);
-    } else if (id == witness_conn_id_) {
-        witness_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == witness_connection_id_) {
+        witness_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "ArbiterThread: witness connection {} lost: {}", id.get_value(), reason);
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: component connection {} lost: {}", id.get_value(), reason);
@@ -234,12 +234,12 @@ void ArbiterThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMes
         release_pdu_payload(message);
         return;
     }
-    const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
+    const pubsub_itc_fw::ConnectionID& connection_id = message.connection_id();
     const auto pdu_id = message.pdu_id();
 
-    if (conn_id == peer_conn_id_ || conn_id == peer_inbound_conn_id_) {
-        handle_peer_pdu(conn_id, message);
-    } else if (conn_id == witness_conn_id_) {
+    if (connection_id == peer_connection_id_ || connection_id == peer_inbound_connection_id_) {
+        handle_peer_pdu(connection_id, message);
+    } else if (connection_id == witness_connection_id_) {
         if (pdu_id == pubsub_itc_fw::LeaseGrant::message_pdu_id) {
             handle_lease_grant(message);
         } else if (pdu_id == pubsub_itc_fw::LeaseRefusal::message_pdu_id) {
@@ -248,12 +248,12 @@ void ArbiterThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMes
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: unexpected PDU pdu_id={} from witness -- dropping", pdu_id);
         }
     } else if (pdu_id == pubsub_itc_fw::LeaseRequest::message_pdu_id) {
-        handle_component_lease_request(conn_id, message);
+        handle_component_lease_request(connection_id, message);
     } else if (pdu_id == pubsub_itc_fw::StatementFromAnotherPair::message_pdu_id) {
         handle_statement_from_another_pair(message);
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: unexpected PDU pdu_id={} from component on connection {} -- dropping",
-                   pdu_id, conn_id.get_value());
+                   pdu_id, connection_id.get_value());
     }
     release_pdu_payload(message);
 }
@@ -339,11 +339,11 @@ std::string ArbiterThread::pair_name(int32_t pair_id) const {
     return pair_id == config_.own_pair.pair_id ? config_.own_pair.name : std::string{"unknown"};
 }
 
-pubsub_itc_fw::ConnectionID ArbiterThread::peer_active_conn() const {
-    if (peer_conn_id_.is_valid()) {
-        return peer_conn_id_;
+pubsub_itc_fw::ConnectionID ArbiterThread::peer_active_connection() const {
+    if (peer_connection_id_.is_valid()) {
+        return peer_connection_id_;
     }
-    return peer_inbound_conn_id_;
+    return peer_inbound_connection_id_;
 }
 
 void ArbiterThread::adopt_role(ArbiterRole new_role) {
@@ -398,27 +398,27 @@ void ArbiterThread::ArbiterTestEventLinks::send_test_event(const pubsub_itc_fw::
 }
 
 void ArbiterThread::PoolLinks::send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) {
-    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_conn();
+    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_connection();
     if (peer.is_valid()) {
         owner_.send_pdu(peer, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
     }
 }
 
 void ArbiterThread::PoolLinks::send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) {
-    if (owner_.witness_conn_id_.is_valid()) {
-        owner_.send_pdu(owner_.witness_conn_id_, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
+    if (owner_.witness_connection_id_.is_valid()) {
+        owner_.send_pdu(owner_.witness_connection_id_, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
     }
 }
 
-void ArbiterThread::PoolLinks::send_grant(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseGrant& grant) {
-    owner_.send_pdu(conn_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
+void ArbiterThread::PoolLinks::send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
 }
 
-void ArbiterThread::PoolLinks::send_refusal(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRefusal& refusal) {
-    owner_.send_pdu(conn_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
+void ArbiterThread::PoolLinks::send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
 }
 
-void ArbiterThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void ArbiterThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -434,7 +434,7 @@ void ArbiterThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn
         return;
     }
     act_on(pool_lease_->on_request(
-        conn_id, request.candidate_instance_id, request.epoch, request.request_id,
+        connection_id, request.candidate_instance_id, request.epoch, request.request_id,
         pubsub_itc_fw::LeaderStatement{request.statement_leader_id, request.statement_epoch, request.statement_number, request.peer_may_lead},
         std::chrono::steady_clock::now()));
 }
@@ -467,7 +467,7 @@ void ArbiterThread::handle_lease_refusal(const pubsub_itc_fw::EventMessage& mess
     act_on(pool_lease_->on_refusal(refusal.voter_instance_id, refusal.highest_epoch, refusal.request_id, refusal.reason, std::chrono::steady_clock::now()));
 }
 
-void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -487,7 +487,7 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
     // Both arbiters, active and passive, record a leader's statement from its request, write it to disk,
     // and tell the leader they hold it. The leader acts on a command its peer lacks only once its peer or
     // both arbiters hold the statement, so that a change of active arbiter cannot lose it.
-    const bool statement_changed = record_component_statement(conn_id, request);
+    const bool statement_changed = record_component_statement(connection_id, request);
 
     // A passive arbiter grants and refuses nothing. The component sent the same request to the active
     // arbiter, with the same id, and a refusal from here would cancel it.
@@ -525,7 +525,7 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
         grant.epoch = request.epoch;
         grant.request_id = request.request_id;
         grant.echoed_statement_number = 0;
-        send_pdu(conn_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
+        send_pdu(connection_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
 
         int64_t& last = last_granted_to_[request.pair_id];
         if (last != request.candidate_instance_id) {
@@ -537,7 +537,7 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
             last = request.candidate_instance_id;
         }
         if (answer.highest_epoch > highest_before || statement_changed) {
-            const pubsub_itc_fw::ConnectionID peer = peer_active_conn();
+            const pubsub_itc_fw::ConnectionID peer = peer_active_connection();
             if (peer.is_valid()) {
                 send_group_state_to_peer(peer, request.pair_id);
             }
@@ -551,12 +551,12 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
     refusal.highest_epoch = answer.highest_epoch;
     refusal.request_id = request.request_id;
     refusal.reason = refusal_reason_for(answer.verdict);
-    send_pdu(conn_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
+    send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "ArbiterThread: group={} refused instance {} at epoch {} ({})", pair_name(request.pair_id),
                request.candidate_instance_id, request.epoch, pubsub_itc_fw::to_string(refusal.reason));
 }
 
-bool ArbiterThread::record_component_statement(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRequestView& request) {
+bool ArbiterThread::record_component_statement(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRequestView& request) {
     const pubsub_itc_fw::LeaderStatement statement{request.statement_leader_id, request.statement_epoch, request.statement_number, request.peer_may_lead};
     if (statement.leader_id == 0) {
         return false;
@@ -576,16 +576,16 @@ bool ArbiterThread::record_component_statement(const pubsub_itc_fw::ConnectionID
         return changed;
     }
     if (statement_written(request.pair_id, statement)) {
-        confirm_statement(conn_id, request.pair_id, statement);
+        confirm_statement(connection_id, request.pair_id, statement);
         confirmation_owed_.erase(request.pair_id);
     } else {
         // Held in memory only, so not yet confirmed: it is confirmed on this connection once a write puts it on disk.
-        confirmation_owed_[request.pair_id] = conn_id;
+        confirmation_owed_[request.pair_id] = connection_id;
     }
     return changed;
 }
 
-void ArbiterThread::confirm_statement(const pubsub_itc_fw::ConnectionID& conn_id, int32_t pair_id, const pubsub_itc_fw::LeaderStatement& statement) {
+void ArbiterThread::confirm_statement(const pubsub_itc_fw::ConnectionID& connection_id, int32_t pair_id, const pubsub_itc_fw::LeaderStatement& statement) {
     // The active arbiter confirms alone once it has heard nothing from the other arbiter for long enough that the other, if it
     // becomes active, knows it may lack this statement. It then owes the other its whole state before its next echo.
     const bool alone = component_voters_.active() && peer_contact_->may_confirm_alone(std::chrono::steady_clock::now());
@@ -600,7 +600,7 @@ void ArbiterThread::confirm_statement(const pubsub_itc_fw::ConnectionID& conn_id
     confirmation.statement_leader_id = statement.leader_id;
     confirmation.statement_epoch = statement.epoch;
     confirmation.statement_number = statement.number;
-    send_pdu(conn_id, pubsub_itc_fw::StatementHeld::message_pdu_id, 0, confirmation);
+    send_pdu(connection_id, pubsub_itc_fw::StatementHeld::message_pdu_id, 0, confirmation);
 }
 
 bool ArbiterThread::statement_written(int32_t pair_id, const pubsub_itc_fw::LeaderStatement& statement) const {
@@ -663,7 +663,7 @@ void ArbiterThread::check_statement_writing() {
     }
 }
 
-void ArbiterThread::send_whole_state_to_peer(const pubsub_itc_fw::ConnectionID& conn_id) {
+void ArbiterThread::send_whole_state_to_peer(const pubsub_itc_fw::ConnectionID& connection_id) {
     std::map<int32_t, bool> groups;
     for (const auto& entry : component_voters_.highest_epochs()) {
         groups[entry.first] = true;
@@ -672,24 +672,24 @@ void ArbiterThread::send_whole_state_to_peer(const pubsub_itc_fw::ConnectionID& 
         groups[entry.first] = true;
     }
     for (const auto& entry : groups) {
-        send_group_state_to_peer(conn_id, entry.first);
+        send_group_state_to_peer(connection_id, entry.first);
     }
-    (conn_id == peer_conn_id_ ? owe_whole_state_on_outbound_ : owe_whole_state_on_inbound_) = false;
+    (connection_id == peer_connection_id_ ? owe_whole_state_on_outbound_ : owe_whole_state_on_inbound_) = false;
 }
 
 void ArbiterThread::send_heartbeats_to_peer(std::chrono::steady_clock::time_point now) {
     pubsub_itc_fw::ArbiterHeartbeat heartbeat{};
     heartbeat.sent_at_nanoseconds = pubsub_itc_fw::VoterPeerContact::sent_at(now);
     heartbeat.echoed_nanoseconds = peer_contact_->echo();
-    for (const pubsub_itc_fw::ConnectionID& conn : {peer_conn_id_, peer_inbound_conn_id_}) {
-        if (!conn.is_valid()) {
+    for (const pubsub_itc_fw::ConnectionID& connection_id : {peer_connection_id_, peer_inbound_connection_id_}) {
+        if (!connection_id.is_valid()) {
             continue;
         }
         // Every statement this arbiter confirmed alone goes ahead of the echo on the same connection, which delivers in order.
-        if (conn == peer_conn_id_ ? owe_whole_state_on_outbound_ : owe_whole_state_on_inbound_) {
-            send_whole_state_to_peer(conn);
+        if (connection_id == peer_connection_id_ ? owe_whole_state_on_outbound_ : owe_whole_state_on_inbound_) {
+            send_whole_state_to_peer(connection_id);
         }
-        send_pdu(conn, pubsub_itc_fw::ArbiterHeartbeat::message_pdu_id, 0, heartbeat);
+        send_pdu(connection_id, pubsub_itc_fw::ArbiterHeartbeat::message_pdu_id, 0, heartbeat);
     }
 }
 
@@ -707,7 +707,7 @@ void ArbiterThread::handle_arbiter_heartbeat(const pubsub_itc_fw::EventMessage& 
     peer_contact_->on_heartbeat(heartbeat.sent_at_nanoseconds, heartbeat.echoed_nanoseconds, std::chrono::steady_clock::now());
 }
 
-void ArbiterThread::send_group_state_to_peer(const pubsub_itc_fw::ConnectionID& conn_id, int32_t pair_id) {
+void ArbiterThread::send_group_state_to_peer(const pubsub_itc_fw::ConnectionID& connection_id, int32_t pair_id) {
     pubsub_itc_fw::ArbiterStateRecord record{};
     record.pair_id = pair_id;
     record.epoch = component_voters_.highest_epoch(pair_id);
@@ -719,16 +719,16 @@ void ArbiterThread::send_group_state_to_peer(const pubsub_itc_fw::ConnectionID& 
     record.statement_epoch = statement.epoch;
     record.statement_number = statement.number;
     record.peer_may_lead = statement.peer_may_lead;
-    send_pdu(conn_id, pubsub_itc_fw::ArbiterStateRecord::message_pdu_id, 0, record);
+    send_pdu(connection_id, pubsub_itc_fw::ArbiterStateRecord::message_pdu_id, 0, record);
 }
 
-void ArbiterThread::handle_peer_pdu(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void ArbiterThread::handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     const auto pdu_id = message.pdu_id();
     peer_contact_->heard(std::chrono::steady_clock::now());
     if (pdu_id == pubsub_itc_fw::ArbiterHeartbeat::message_pdu_id) {
         handle_arbiter_heartbeat(message);
     } else if (pdu_id == pubsub_itc_fw::LeaseRequest::message_pdu_id) {
-        handle_lease_request(conn_id, message);
+        handle_lease_request(connection_id, message);
     } else if (pdu_id == pubsub_itc_fw::LeaseGrant::message_pdu_id) {
         handle_lease_grant(message);
     } else if (pdu_id == pubsub_itc_fw::LeaseRefusal::message_pdu_id) {

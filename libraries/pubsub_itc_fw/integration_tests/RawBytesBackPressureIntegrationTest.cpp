@@ -216,11 +216,11 @@ class BackpressureListenerThread : public ApplicationThread {
     std::atomic<int64_t> total_bytes_committed{0};
     std::atomic<int> callback_count{0};
 
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -268,7 +268,7 @@ class BackpressureListenerThread : public ApplicationThread {
         if (new_bytes <= 0) {
             return;
         }
-        commit_raw_bytes(conn_id, new_bytes);
+        commit_raw_bytes(connection_id, new_bytes);
         total_bytes_committed.store(absolute_head, std::memory_order_relaxed);
     }
 

@@ -33,13 +33,13 @@ MemberSessions::Bound MemberSessions::bind(const fix_common::SessionIdentity& id
         if (existing == destinations_.end()) {
             PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                        "MemberSessions: session comp_id='{}' protocol={} announced again, still connected to instance={} connection={} -- recorded",
-                       identity.comp_id_view(), identity.protocol, destination.instance, destination.conn_id);
-        } else if (existing->second.instance != destination.instance || existing->second.conn_id != destination.conn_id) {
+                       identity.comp_id_view(), identity.protocol, destination.instance, destination.connection_id);
+        } else if (existing->second.instance != destination.instance || existing->second.connection_id != destination.connection_id) {
             PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                        "MemberSessions: session comp_id='{}' protocol={} announced again, still connected to instance={} connection={} -- it was bound to "
                        "instance={} connection={}, now replaced",
-                       identity.comp_id_view(), identity.protocol, destination.instance, destination.conn_id, existing->second.instance,
-                       existing->second.conn_id);
+                       identity.comp_id_view(), identity.protocol, destination.instance, destination.connection_id, existing->second.instance,
+                       existing->second.connection_id);
         }
         destinations_[identity] = destination;
         links_.session_announced_again(identity, destination);
@@ -56,10 +56,11 @@ MemberSessions::Bound MemberSessions::bind(const fix_common::SessionIdentity& id
         // which nothing yet enforces. The sequencer is the only component that can see it happen, so it says so.
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                    "MemberSessions: session comp_id='{}' protocol={} re-bound from instance={} connection={} to instance={} connection={}",
-                   identity.comp_id_view(), identity.protocol, existing->second.instance, existing->second.conn_id, destination.instance, destination.conn_id);
+                   identity.comp_id_view(), identity.protocol, existing->second.instance, existing->second.connection_id, destination.instance,
+                   destination.connection_id);
     } else {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "MemberSessions: session comp_id='{}' protocol={} bound to instance={} connection={}",
-                   identity.comp_id_view(), identity.protocol, destination.instance, destination.conn_id);
+                   identity.comp_id_view(), identity.protocol, destination.instance, destination.connection_id);
     }
     destinations_[identity] = destination;
     return bound;
@@ -171,11 +172,11 @@ bool MemberSessions::unbind(const fix_common::SessionIdentity& identity, int16_t
     // Only the connection that is actually bound may unbind the session. A member that reconnects quickly enough for its
     // new SessionBound to arrive before the old connection's SessionUnbound -- two gateways racing, which is precisely
     // what a failover produces -- would otherwise be unbound a moment after binding.
-    if (existing->second.instance != instance || existing->second.conn_id != connection) {
+    if (existing->second.instance != instance || existing->second.connection_id != connection) {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                    "MemberSessions: stale SessionUnbound for comp_id='{}' protocol={} naming instance={} connection={} -- it is bound to instance={} "
                    "connection={}, keeping the newer binding",
-                   identity.comp_id_view(), identity.protocol, instance, connection, existing->second.instance, existing->second.conn_id);
+                   identity.comp_id_view(), identity.protocol, instance, connection, existing->second.instance, existing->second.connection_id);
         return false;
     }
     destinations_.erase(existing);

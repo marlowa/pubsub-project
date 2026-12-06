@@ -28,10 +28,10 @@ class LeaseLinksInterface {
     virtual void send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) = 0;
 
     /// Answer a request on the connection it arrived on.
-    virtual void send_grant(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseGrant& grant) = 0;
+    virtual void send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) = 0;
 
     /// Answer a request on the connection it arrived on.
-    virtual void send_refusal(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRefusal& refusal) = 0;
+    virtual void send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) = 0;
 };
 
 } // namespaces

@@ -191,26 +191,26 @@ class InboundConnectionManagerTest : public ::testing::Test {
 };
 
 TEST_F(InboundConnectionManagerTest, TeardownFreesAStashedRawSendRatherThanANullPduPointer) {
-    const ConnectionID conn_id{8};
-    ASSERT_TRUE(accept_one_connection(conn_id)) << "Failed to accept a loopback connection";
+    const ConnectionID connection_id{8};
+    ASSERT_TRUE(accept_one_connection(connection_id)) << "Failed to accept a loopback connection";
 
     InboundConnectionManager& manager = reactor_->inbound_manager();
-    InboundConnection* conn = manager.find_by_id(conn_id);
-    ASSERT_NE(conn, nullptr);
+    InboundConnection* connection = manager.find_by_id(connection_id);
+    ASSERT_NE(connection, nullptr);
 
     // Fill the socket until a send cannot complete, then send once more. The
     // second send waits in the connection's queue rather than being written.
     constexpr uint32_t chunk_bytes = 256 * 1024;
-    for (int attempt = 0; attempt < 8 && conn->waiting_sends().empty(); ++attempt) {
-        const ReactorControlCommand command = make_raw_send(conn_id, chunk_bytes);
+    for (int attempt = 0; attempt < 8 && connection->waiting_sends().empty(); ++attempt) {
+        const ReactorControlCommand command = make_raw_send(connection_id, chunk_bytes);
         ASSERT_NE(manager.process_send_raw_command(command), SendDisposition::NoSuchConnection)
-            << "process_send_raw_command did not find connection " << conn_id.get_value();
+            << "process_send_raw_command did not find connection " << connection_id.get_value();
     }
 
-    if (conn->waiting_sends().empty()) {
+    if (connection->waiting_sends().empty()) {
         // The kernel took everything offered. Nothing waits, so the
         // condition this test is about does not exist on this machine.
-        manager.teardown_connection(conn_id, "cleanup", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+        manager.teardown_connection(connection_id, "cleanup", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
         GTEST_SKIP() << "Socket buffers absorbed every send -- no send had to wait";
     }
 
@@ -218,7 +218,7 @@ TEST_F(InboundConnectionManagerTest, TeardownFreesAStashedRawSendRatherThanANull
 
     // The peer resets the connection while the send is waiting. Teardown must
     // free the chunk the waiting send actually carries.
-    EXPECT_NO_THROW(manager.teardown_connection(conn_id, "socket error on inbound connection: Connection reset by peer",
+    EXPECT_NO_THROW(manager.teardown_connection(connection_id, "socket error on inbound connection: Connection reset by peer",
                                                 DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent}));
 
     // And the chunk really was returned: allocating the same size again must
@@ -232,13 +232,13 @@ TEST_F(InboundConnectionManagerTest, TeardownFreesAStashedRawSendRatherThanANull
 TEST_F(InboundConnectionManagerTest, PausingAndResumingReadingSetTheConnectionsFlag) {
     const ConnectionID id{7};
     ASSERT_TRUE(accept_one_connection(id));
-    InboundConnection* conn = reactor_->inbound_manager().find_by_id(id);
-    ASSERT_NE(conn, nullptr);
-    EXPECT_FALSE(conn->reading_paused_by_application());
+    InboundConnection* connection = reactor_->inbound_manager().find_by_id(id);
+    ASSERT_NE(connection, nullptr);
+    EXPECT_FALSE(connection->reading_paused_by_application());
     EXPECT_TRUE(reactor_->inbound_manager().pause_reading(id));
-    EXPECT_TRUE(conn->reading_paused_by_application());
+    EXPECT_TRUE(connection->reading_paused_by_application());
     EXPECT_TRUE(reactor_->inbound_manager().resume_reading(id));
-    EXPECT_FALSE(conn->reading_paused_by_application());
+    EXPECT_FALSE(connection->reading_paused_by_application());
 }
 
 TEST_F(InboundConnectionManagerTest, PausingOrResumingAConnectionThisManagerDoesNotHoldReportsFalse) {
@@ -253,9 +253,9 @@ TEST_F(InboundConnectionManagerTest, ACommitOfBytesDoesNotUndoAnApplicationsPaus
     ASSERT_TRUE(accept_one_connection(id));
     ASSERT_TRUE(reactor_->inbound_manager().pause_reading(id));
     EXPECT_TRUE(reactor_->inbound_manager().process_commit_raw_bytes(id, 0));
-    InboundConnection* conn = reactor_->inbound_manager().find_by_id(id);
-    ASSERT_NE(conn, nullptr);
-    EXPECT_TRUE(conn->reading_paused_by_application());
+    InboundConnection* connection = reactor_->inbound_manager().find_by_id(id);
+    ASSERT_NE(connection, nullptr);
+    EXPECT_TRUE(connection->reading_paused_by_application());
 }
 
 TEST(ReactorControlCommandTest, TheNewCommandsNameThemselves) {

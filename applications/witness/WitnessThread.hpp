@@ -64,7 +64,7 @@ class WitnessThread : public pubsub_itc_fw::TopicSubscriberThread {
     // The arbiter the witness last granted to, so that a change of holder is logged and a renewal is not.
     int64_t last_granted_to_{0};
 
-    void handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 };
 
 } // namespaces

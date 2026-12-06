@@ -80,8 +80,8 @@ BinaryOrderGatewayThread::BinaryOrderGatewayThread(pubsub_itc_fw::ApplicationThr
     : ApplicationThread(token, logger, reactor, "BinaryOrderGatewayThread", pubsub_itc_fw::ThreadID{1}, make_queue_config(),
                         make_allocator_config(config, logger), make_thread_config())
     , config_(config)
-    , sequencer_primary_conn_id_{}
-    , sequencer_secondary_conn_id_{}
+    , sequencer_primary_connection_id_{}
+    , sequencer_secondary_connection_id_{}
     , client_inbound_service_("inbound:" + std::to_string(config.listen_port))
     , er_inbound_service_("inbound:" + std::to_string(config.er_listen_port)) {
     // Registered here rather than in the initialiser list because the handle is a value and
@@ -135,7 +135,8 @@ void BinaryOrderGatewayThread::on_app_ready_event() {
 void BinaryOrderGatewayThread::on_timer_event(pubsub_itc_fw::TimerID timer_id) {
     // The delayed announcements a test asked for, sent if the link is still up.
     if (timer_id == announce_to_primary_timer_id_ || timer_id == announce_to_secondary_timer_id_) {
-        const pubsub_itc_fw::ConnectionID link = timer_id == announce_to_primary_timer_id_ ? sequencer_primary_conn_id_ : sequencer_secondary_conn_id_;
+        const pubsub_itc_fw::ConnectionID link =
+            timer_id == announce_to_primary_timer_id_ ? sequencer_primary_connection_id_ : sequencer_secondary_connection_id_;
         if (link.is_valid()) {
             announce_sessions_on_new_link(link);
         }
@@ -153,10 +154,10 @@ void BinaryOrderGatewayThread::on_timer_event(pubsub_itc_fw::TimerID timer_id) {
     // A logon left pending because the authentication service never answered. Refusing it
     // matters: a session stuck in auth_pending would otherwise hold a connection open for
     // ever without ever being able to trade.
-    for (auto& [conn_id_value, session] : sessions_) {
+    for (auto& [connection_id_value, session] : sessions_) {
         if (session.auth_pending && timer_id == session.scram_auth_timeout_timer_id) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: connection {} authentication timed out -- refusing logon",
-                       session.conn_id.get_value());
+                       session.connection_id.get_value());
             refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::AuthenticationTimeout, "authentication service did not respond");
             return;
         }
@@ -183,7 +184,7 @@ void BinaryOrderGatewayThread::on_connection_established(pubsub_itc_fw::Connecti
         return;
     }
     if (service == "sequencer_primary") {
-        sequencer_primary_conn_id_ = id;
+        sequencer_primary_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: primary sequencer connection {} established", id.get_value());
         announce_sessions_when_due(id, announce_to_primary_timer_id_);
         if (unanswered_commands_.has_value()) {
@@ -192,7 +193,7 @@ void BinaryOrderGatewayThread::on_connection_established(pubsub_itc_fw::Connecti
         return;
     }
     if (service == "sequencer_secondary") {
-        sequencer_secondary_conn_id_ = id;
+        sequencer_secondary_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: secondary sequencer connection {} established", id.get_value());
         announce_sessions_when_due(id, announce_to_secondary_timer_id_);
         if (unanswered_commands_.has_value()) {
@@ -212,7 +213,7 @@ void BinaryOrderGatewayThread::on_connection_established(pubsub_itc_fw::Connecti
     }
     if (service == client_inbound_service_) {
         BinarySession session{};
-        session.conn_id = id;
+        session.connection_id = id;
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
         sessions_owner_.check();
 #endif
@@ -255,16 +256,16 @@ void BinaryOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::Connectio
             return;
         }
     }
-    if (id == sequencer_primary_conn_id_) {
-        sequencer_primary_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    if (id == sequencer_primary_connection_id_) {
+        sequencer_primary_connection_id_ = pubsub_itc_fw::ConnectionID{};
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_connection_lost(primary_sequencer_destination);
         }
         PUBSUB_LOG(get_logger(), departure_level(), "BinaryOrderGatewayThread: primary sequencer connection {} lost: {}", id.get_value(), reason);
         return;
     }
-    if (id == sequencer_secondary_conn_id_) {
-        sequencer_secondary_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    if (id == sequencer_secondary_connection_id_) {
+        sequencer_secondary_connection_id_ = pubsub_itc_fw::ConnectionID{};
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_connection_lost(secondary_sequencer_destination);
         }
@@ -353,7 +354,7 @@ void BinaryOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::Eve
     // The FIX gateway uses those answers to settle a session's sequence numbers; the binary
     // protocol has none, so they are read past. A refusal of a command comes back on the
     // connection the command went out on, which is one of these.
-    const bool from_sequencer = message.connection_id() == sequencer_primary_conn_id_ || message.connection_id() == sequencer_secondary_conn_id_;
+    const bool from_sequencer = message.connection_id() == sequencer_primary_connection_id_ || message.connection_id() == sequencer_secondary_connection_id_;
     if (from_sequencer && message.pdu_id() == pubsub_itc_fw_app::CommandRefused::message_pdu_id) {
         handle_command_refused(message);
         release_pdu_payload(message);
@@ -412,7 +413,7 @@ void BinaryOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::Eve
 
 size_t BinaryOrderGatewayThread::members_admitted() const {
     size_t admitted = 0;
-    for (const auto& [conn, session] : sessions_) {
+    for (const auto& [connection, session] : sessions_) {
         if (session.logged_on || session.auth_pending) {
             ++admitted;
         }
@@ -434,21 +435,21 @@ void BinaryOrderGatewayThread::handle_logon(BinarySession& session, const pubsub
 
     if (!decoded) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: failed to decode Logon on connection {} -- disconnecting",
-                   session.conn_id.get_value());
+                   session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::MissingCompId, "Logon could not be decoded");
         return;
     }
 
     if (session.logged_on || session.auth_pending) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: second Logon on connection {} -- disconnecting",
-                   session.conn_id.get_value());
+                   session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::AlreadyLoggedOn, "a logon is already in progress or complete");
         return;
     }
 
     if (view.comp_id.empty()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: Logon with empty comp id on connection {} -- disconnecting",
-                   session.conn_id.get_value());
+                   session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::MissingCompId, "comp_id must not be empty");
         return;
     }
@@ -456,7 +457,7 @@ void BinaryOrderGatewayThread::handle_logon(BinarySession& session, const pubsub
     if (comp_id_in_use(view.comp_id)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "BinaryOrderGatewayThread: Logon for comp id '{}' already logged on -- disconnecting connection {}", view.comp_id,
-                   session.conn_id.get_value());
+                   session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::DuplicateCompId, "comp_id is already logged on");
         return;
     }
@@ -466,8 +467,8 @@ void BinaryOrderGatewayThread::handle_logon(BinarySession& session, const pubsub
     // which is a misconfiguration worth failing loudly rather than trading through.
     if (!view.target_comp_id.empty() && view.target_comp_id != config_.sender_comp_id) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "BinaryOrderGatewayThread: connection {} Logon names TargetCompID '{}' but this gateway is '{}' -- refusing", session.conn_id.get_value(),
-                   view.target_comp_id, config_.sender_comp_id);
+                   "BinaryOrderGatewayThread: connection {} Logon names TargetCompID '{}' but this gateway is '{}' -- refusing",
+                   session.connection_id.get_value(), view.target_comp_id, config_.sender_comp_id);
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::WrongTargetCompId, "this gateway is " + config_.sender_comp_id);
         return;
     }
@@ -477,7 +478,7 @@ void BinaryOrderGatewayThread::handle_logon(BinarySession& session, const pubsub
     if (members_admitted() >= config_.members_most_connected) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "BinaryOrderGatewayThread: connection {} Logon for comp id '{}' refused -- this gateway instance already serves {} members, its most",
-                   session.conn_id.get_value(), view.comp_id, config_.members_most_connected);
+                   session.connection_id.get_value(), view.comp_id, config_.members_most_connected);
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::NoRoomForMoreMembers,
                      "this gateway instance serves at most " + std::to_string(config_.members_most_connected) + " members; log on to another instance");
         return;
@@ -537,11 +538,11 @@ void BinaryOrderGatewayThread::on_authentication_heartbeat_timer() {
 }
 
 void BinaryOrderGatewayThread::begin_scram_authentication(BinarySession& session) {
-    const pubsub_itc_fw::ConnectionID auth_conn_id = authentication_connection_for_logon();
-    if (!auth_conn_id.is_valid()) {
+    const pubsub_itc_fw::ConnectionID auth_connection_id = authentication_connection_for_logon();
+    if (!auth_connection_id.is_valid()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "BinaryOrderGatewayThread: connection {} Logon refused -- no authentication service is connected and answering",
-                   session.conn_id.get_value());
+                   session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::AuthenticationUnavailable, "authentication service unavailable");
         return;
     }
@@ -549,7 +550,7 @@ void BinaryOrderGatewayThread::begin_scram_authentication(BinarySession& session
     uint8_t nonce_bytes[scram_client_nonce_size];
     if (RAND_bytes(nonce_bytes, static_cast<int>(sizeof(nonce_bytes))) != 1) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: connection {} RAND_bytes failed -- disconnecting",
-                   session.conn_id.get_value());
+                   session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::AuthenticationFailed, "failed to generate a client nonce");
         return;
     }
@@ -559,26 +560,27 @@ void BinaryOrderGatewayThread::begin_scram_authentication(BinarySession& session
     pubsub_itc_fw_app::AuthenticationRequest auth_request{};
     // The connection id correlates the reply back to this session, as it does on the FIX
     // gateway: it is unique per connection and the service echoes it untouched.
-    auth_request.request_id = static_cast<int64_t>(session.conn_id.get_value());
+    auth_request.request_id = static_cast<int64_t>(session.connection_id.get_value());
     auth_request.comp_id = session.comp_id;
     auth_request.client_nonce = pubsub_itc_fw_app::BytesView{session.scram_client_nonce.data(), session.scram_client_nonce.size()};
-    send_pdu(auth_conn_id, pubsub_itc_fw_app::AuthenticationRequest::message_pdu_id, 0, auth_request);
+    send_pdu(auth_connection_id, pubsub_itc_fw_app::AuthenticationRequest::message_pdu_id, 0, auth_request);
 
     session.scram_auth_timeout_timer_id = start_one_off_timer(config_.scram_auth_timeout);
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-               "BinaryOrderGatewayThread: connection {} AuthenticationRequest sent request_id={} comp_id='{}' timeout={}s", session.conn_id.get_value(),
+               "BinaryOrderGatewayThread: connection {} AuthenticationRequest sent request_id={} comp_id='{}' timeout={}s", session.connection_id.get_value(),
                auth_request.request_id, session.comp_id, config_.scram_auth_timeout.count());
 }
 
-void BinaryOrderGatewayThread::send_logon_ack(const pubsub_itc_fw::ConnectionID& conn_id, pubsub_itc_fw_app::LogonOutcome outcome, std::string_view text) {
+void BinaryOrderGatewayThread::send_logon_ack(const pubsub_itc_fw::ConnectionID& connection_id, pubsub_itc_fw_app::LogonOutcome outcome,
+                                              std::string_view text) {
     pubsub_itc_fw_app::LogonAck ack{};
     ack.outcome = outcome;
     if (!text.empty()) {
         ack.has_text = true;
         ack.text = text;
     }
-    send_pdu(conn_id, pubsub_itc_fw_app::LogonAck::message_pdu_id, 0, ack);
+    send_pdu(connection_id, pubsub_itc_fw_app::LogonAck::message_pdu_id, 0, ack);
 }
 
 void BinaryOrderGatewayThread::refuse_logon(BinarySession& session, pubsub_itc_fw_app::LogonOutcome outcome, std::string_view text) {
@@ -591,10 +593,10 @@ void BinaryOrderGatewayThread::refuse_logon(BinarySession& session, pubsub_itc_f
 
     // The ack is queued before the disconnect so the client learns why, rather than seeing
     // an unexplained close.
-    send_logon_ack(session.conn_id, outcome, text);
+    send_logon_ack(session.connection_id, outcome, text);
 
     pubsub_itc_fw::ReactorControlCommand command(pubsub_itc_fw::ReactorControlCommand::CommandTag::Disconnect);
-    command.connection_id_ = session.conn_id;
+    command.connection_id_ = session.connection_id;
     get_reactor().enqueue_control_command(command);
 }
 
@@ -611,7 +613,7 @@ void BinaryOrderGatewayThread::handle_authentication_challenge(const pubsub_itc_
         release_pdu_payload(message);
         return;
     }
-    const pubsub_itc_fw::ConnectionID auth_conn_id = message.connection_id();
+    const pubsub_itc_fw::ConnectionID auth_connection_id = message.connection_id();
 
     BinarySession* session_ptr = find_session_by_conn_id(static_cast<int32_t>(view.request_id));
     if (session_ptr == nullptr || !session_ptr->auth_pending) {
@@ -661,10 +663,10 @@ void BinaryOrderGatewayThread::handle_authentication_challenge(const pubsub_itc_
     proof.client_proof = pubsub_itc_fw_app::BytesView{client_proof.data(), client_proof.size()};
     // Reply on the connection the challenge arrived on, so a primary and a secondary
     // service each see their own exchange through.
-    send_pdu(auth_conn_id, pubsub_itc_fw_app::AuthenticationProof::message_pdu_id, 0, proof);
+    send_pdu(auth_connection_id, pubsub_itc_fw_app::AuthenticationProof::message_pdu_id, 0, proof);
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} AuthenticationProof sent request_id={}",
-               session.conn_id.get_value(), request_id);
+               session.connection_id.get_value(), request_id);
 }
 
 void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::EventMessage& message) {
@@ -698,7 +700,7 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
 
     if (outcome != pubsub_itc_fw_app::AuthenticationOutcome::Granted) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "BinaryOrderGatewayThread: connection {} authentication failed outcome={} -- refusing logon", session.conn_id.get_value(),
+                   "BinaryOrderGatewayThread: connection {} authentication failed outcome={} -- refusing logon", session.connection_id.get_value(),
                    static_cast<int32_t>(outcome));
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::AuthenticationFailed, "authentication failed");
         return;
@@ -709,7 +711,7 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
     // refused even though the outcome says granted.
     if (server_signature != session.scram_expected_server_signature) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: connection {} ServerSignature mismatch -- refusing logon",
-                   session.conn_id.get_value());
+                   session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::AuthenticationFailed, "server signature mismatch");
         return;
     }
@@ -733,7 +735,7 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                        "BinaryOrderGatewayThread: connection {} comp_id='{}' logon refused -- this is gateway instance {}, "
                        "and the session is provisioned for primary={} backup={}",
-                       session.conn_id.get_value(), session.comp_id, config_.instance_id, view.primary_gateway_instance, backup_text);
+                       session.connection_id.get_value(), session.comp_id, config_.instance_id, view.primary_gateway_instance, backup_text);
             // Its own outcome, not AuthenticationFailed: the credential was good, and a
             // member told otherwise would go and rotate a password that was never wrong.
             // The member is authenticated, so naming its own provisioning gives away
@@ -775,7 +777,7 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "BinaryOrderGatewayThread: connection {} comp_id='{}' logon refused -- throttle limits out of range: new orders={} amends={} cancels={} "
                    "(each must be from 0 to {})",
-                   session.conn_id.get_value(), session.comp_id, throttle_limits.max_place_per_second, throttle_limits.max_amend_per_second,
+                   session.connection_id.get_value(), session.comp_id, throttle_limits.max_place_per_second, throttle_limits.max_amend_per_second,
                    throttle_limits.max_cancel_per_second, fix_common::ThrottleLimits::max_permitted_per_second);
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::AuthenticationFailed, "session limits could not be applied");
         return;
@@ -789,7 +791,7 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
     session.logged_on = true;
     progress_metrics_.count_session_established();
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} authenticated and logged on as '{}'",
-               session.conn_id.get_value(), session.comp_id);
+               session.connection_id.get_value(), session.comp_id);
 
     // Tell the sequencer where this session now lives, so reports for orders it placed
     // reach it here -- including orders placed through a connection, or an instance, that
@@ -801,22 +803,22 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: comp_id='{}' reconnected within the grace period -- the venue leaves its orders resting", session.comp_id);
     }
-    send_logon_ack(session.conn_id, pubsub_itc_fw_app::LogonOutcome::Accepted, {});
+    send_logon_ack(session.connection_id, pubsub_itc_fw_app::LogonOutcome::Accepted, {});
     // Told at once what the venue is doing, as the FIX gateway tells a member that logs on (trading_day_plan.md, 4.2).
     if (trading_session_.has_value()) {
-        send_trading_session_status(session.conn_id, {});
+        send_trading_session_status(session.connection_id, {});
     }
 }
 
-BinarySession* BinaryOrderGatewayThread::find_session_by_conn_id(int32_t conn_id_value) {
-    auto it = sessions_.find(conn_id_value);
+BinarySession* BinaryOrderGatewayThread::find_session_by_conn_id(int32_t connection_id_value) {
+    auto it = sessions_.find(connection_id_value);
     return it == sessions_.end() ? nullptr : &it->second;
 }
 
 void BinaryOrderGatewayThread::handle_new_order_single(BinarySession& session, const pubsub_itc_fw::EventMessage& message) {
     ++orders_received_;
     progress_metrics_.count_order_received();
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "GW-NOS-RECV connection={} bytes={} comp_id={}", session.conn_id.get_value(),
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "GW-NOS-RECV connection={} bytes={} comp_id={}", session.connection_id.get_value(),
                message.payload_size(), session.comp_id);
 
     // The order is decoded to be checked, as the FIX gateway parses and checks every order. The
@@ -828,7 +830,7 @@ void BinaryOrderGatewayThread::handle_new_order_single(BinarySession& session, c
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: connection {} comp_id='{}' NewOrderSingle could not be decoded, or has no ClOrdID, so it cannot be "
                    "answered -- dropping",
-                   session.conn_id.get_value(), session.comp_id);
+                   session.connection_id.get_value(), session.comp_id);
         release_pdu_payload(message);
         return;
     }
@@ -837,7 +839,7 @@ void BinaryOrderGatewayThread::handle_new_order_single(BinarySession& session, c
     const std::string_view invalid = check_new_order(order, limits, command_refusal_text_, sizeof(command_refusal_text_));
     if (!invalid.empty()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} NewOrderSingle ClOrdID={} refused: {}",
-                   session.conn_id.get_value(), order.cl_ord_id, invalid);
+                   session.connection_id.get_value(), order.cl_ord_id, invalid);
         refuse_new_order(session, order, invalid);
         release_pdu_payload(message);
         return;
@@ -849,7 +851,7 @@ void BinaryOrderGatewayThread::handle_new_order_single(BinarySession& session, c
         progress_metrics_.count_order_refused();
         const fix_common::SequencerRefusalAnswer answer = fix_common::answer_to_sequencer_refusal(*phase_refusal);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "BinaryOrderGatewayThread: connection {} NewOrderSingle ClOrdID={} refused by the phase: {}",
-                   session.conn_id.get_value(), order.cl_ord_id, answer.text);
+                   session.connection_id.get_value(), order.cl_ord_id, answer.text);
         refuse_new_order(session, order, answer.text, answer.order_reason);
         release_pdu_payload(message);
         return;
@@ -862,7 +864,7 @@ void BinaryOrderGatewayThread::handle_new_order_single(BinarySession& session, c
         // Debug: the condition is logged once, when it changes, in handle_order_acceptance, and a
         // line per refused order would flood the log for the whole outage.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "BinaryOrderGatewayThread: connection {} NewOrderSingle ClOrdID={} refused: {}",
-                   session.conn_id.get_value(), order.cl_ord_id, unavailable);
+                   session.connection_id.get_value(), order.cl_ord_id, unavailable);
         // Refused because trading is halted: ExchangeClosed, as the matching engine says when it refuses an order for that.
         refuse_new_order(session, order, unavailable,
                          venue_halted() ? pubsub_itc_fw_app::OrdRejReason::ExchangeClosed : pubsub_itc_fw_app::OrdRejReason::Other);
@@ -891,7 +893,7 @@ void BinaryOrderGatewayThread::handle_new_order_single(BinarySession& session, c
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: connection {} comp_id='{}' NewOrderSingle ClOrdID={} refused: a command with this ClOrdID is already "
                    "waiting for its answer",
-                   session.conn_id.get_value(), session.comp_id, order.cl_ord_id);
+                   session.connection_id.get_value(), session.comp_id, order.cl_ord_id);
         refuse_new_order(session, order, fix_common::identifier_already_used_text, pubsub_itc_fw_app::OrdRejReason::DuplicateOrder);
     }
     release_pdu_payload(message);
@@ -903,7 +905,7 @@ void BinaryOrderGatewayThread::handle_order_cancel_request(BinarySession& sessio
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: connection {} comp_id='{}' OrderCancelRequest could not be decoded, or has no ClOrdID, so it cannot be "
                    "answered -- dropping",
-                   session.conn_id.get_value(), session.comp_id);
+                   session.connection_id.get_value(), session.comp_id);
         release_pdu_payload(message);
         return;
     }
@@ -912,7 +914,7 @@ void BinaryOrderGatewayThread::handle_order_cancel_request(BinarySession& sessio
     const CancelRefusal invalid = check_cancel(request, limits, command_refusal_text_, sizeof(command_refusal_text_));
     if (invalid.refused()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "BinaryOrderGatewayThread: connection {} OrderCancelRequest ClOrdID={} OrigClOrdID={} refused: {}", session.conn_id.get_value(),
+                   "BinaryOrderGatewayThread: connection {} OrderCancelRequest ClOrdID={} OrigClOrdID={} refused: {}", session.connection_id.get_value(),
                    request.cl_ord_id, request.orig_cl_ord_id, invalid.reason);
         refuse_cancel(session, request, invalid.kind, invalid.reason, invalid.field);
         release_pdu_payload(message);
@@ -924,8 +926,8 @@ void BinaryOrderGatewayThread::handle_order_cancel_request(BinarySession& sessio
         ++cancels_refused_;
         const fix_common::SequencerRefusalAnswer answer = fix_common::answer_to_sequencer_refusal(*phase_refusal);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
-                   "BinaryOrderGatewayThread: connection {} OrderCancelRequest ClOrdID={} OrigClOrdID={} refused by the phase: {}", session.conn_id.get_value(),
-                   request.cl_ord_id, request.orig_cl_ord_id, answer.text);
+                   "BinaryOrderGatewayThread: connection {} OrderCancelRequest ClOrdID={} OrigClOrdID={} refused by the phase: {}",
+                   session.connection_id.get_value(), request.cl_ord_id, request.orig_cl_ord_id, answer.text);
         refuse_cancel(session, request, answer.cancel_reason, answer.text);
         release_pdu_payload(message);
         return;
@@ -935,7 +937,7 @@ void BinaryOrderGatewayThread::handle_order_cancel_request(BinarySession& sessio
     if (!unavailable.empty()) {
         ++cancels_refused_;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
-                   "BinaryOrderGatewayThread: connection {} OrderCancelRequest ClOrdID={} OrigClOrdID={} refused: {}", session.conn_id.get_value(),
+                   "BinaryOrderGatewayThread: connection {} OrderCancelRequest ClOrdID={} OrigClOrdID={} refused: {}", session.connection_id.get_value(),
                    request.cl_ord_id, request.orig_cl_ord_id, unavailable);
         refuse_cancel(session, request, fix_common::RefusalReason::VenueUnavailable, unavailable);
         release_pdu_payload(message);
@@ -957,7 +959,7 @@ void BinaryOrderGatewayThread::handle_order_cancel_request(BinarySession& sessio
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: connection {} comp_id='{}' OrderCancelRequest ClOrdID={} OrigClOrdID={} refused: a command with this "
                    "ClOrdID is already waiting for its answer",
-                   session.conn_id.get_value(), session.comp_id, request.cl_ord_id, request.orig_cl_ord_id);
+                   session.connection_id.get_value(), session.comp_id, request.cl_ord_id, request.orig_cl_ord_id);
         refuse_cancel(session, request, fix_common::RefusalReason::Other, fix_common::identifier_already_used_text);
     }
     release_pdu_payload(message);
@@ -980,7 +982,7 @@ template <typename ViewType> bool BinaryOrderGatewayThread::decode_command(ViewT
 }
 
 bool BinaryOrderGatewayThread::sequencer_connected() const {
-    return sequencer_primary_conn_id_.get_value() != 0 || (config_.ha_enabled && sequencer_secondary_conn_id_.get_value() != 0);
+    return sequencer_primary_connection_id_.get_value() != 0 || (config_.ha_enabled && sequencer_secondary_connection_id_.get_value() != 0);
 }
 
 bool BinaryOrderGatewayThread::venue_halted() const {
@@ -1082,9 +1084,9 @@ void BinaryOrderGatewayThread::note_trading_session(const fix_common::TradingSes
     }
     trading_session_ = told;
     int32_t members_told = 0;
-    for (const auto& [conn_id_value, session] : sessions_) {
+    for (const auto& [connection_id_value, session] : sessions_) {
         if (session.logged_on) {
-            send_trading_session_status(session.conn_id, {});
+            send_trading_session_status(session.connection_id, {});
             ++members_told;
         }
     }
@@ -1110,9 +1112,9 @@ void BinaryOrderGatewayThread::note_phase_for_the_end_of_day(const fix_common::T
     const std::string text = fmt::format("The trading day {} has ended", told.trading_day);
     logout.text = text;
     int32_t members_logged_out = 0;
-    for (const auto& [conn_id_value, session] : sessions_) {
+    for (const auto& [connection_id_value, session] : sessions_) {
         if (session.logged_on) {
-            send_pdu(session.conn_id, pubsub_itc_fw_app::Logout::message_pdu_id, 0, logout);
+            send_pdu(session.connection_id, pubsub_itc_fw_app::Logout::message_pdu_id, 0, logout);
             ++members_logged_out;
         }
     }
@@ -1123,7 +1125,7 @@ void BinaryOrderGatewayThread::note_phase_for_the_end_of_day(const fix_common::T
     stop_for_end_of_day(fmt::format("the end-of-day end of trading day {}, every member logged out", told.trading_day));
 }
 
-void BinaryOrderGatewayThread::send_trading_session_status(const pubsub_itc_fw::ConnectionID& conn_id, std::string_view request_id) {
+void BinaryOrderGatewayThread::send_trading_session_status(const pubsub_itc_fw::ConnectionID& connection_id, std::string_view request_id) {
     pubsub_itc_fw_app::TradingSessionStatus status{};
     status.unsolicited = request_id.empty();
     if (!request_id.empty()) {
@@ -1144,7 +1146,7 @@ void BinaryOrderGatewayThread::send_trading_session_status(const pubsub_itc_fw::
         text = fix_common::session_status_text(*trading_session_);
     }
     status.text = text;
-    send_pdu(conn_id, pubsub_itc_fw_app::TradingSessionStatus::message_pdu_id, 0, status);
+    send_pdu(connection_id, pubsub_itc_fw_app::TradingSessionStatus::message_pdu_id, 0, status);
 }
 
 void BinaryOrderGatewayThread::handle_trading_session_status_request(BinarySession& session, const pubsub_itc_fw::EventMessage& message) {
@@ -1156,16 +1158,16 @@ void BinaryOrderGatewayThread::handle_trading_session_status_request(BinarySessi
     if (!pubsub_itc_fw_app::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: connection {} comp_id='{}' TradingSessionStatusRequest could not be decoded -- dropping",
-                   session.conn_id.get_value(), session.comp_id);
+                   session.connection_id.get_value(), session.comp_id);
         release_pdu_payload(message);
         return;
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} comp_id='{}' TradingSessionStatusRequest request_id={}",
-               session.conn_id.get_value(), session.comp_id, request.request_id);
+               session.connection_id.get_value(), session.comp_id, request.request_id);
     // An empty request_id would make the answer look unsolicited, so it is answered as "-".
     const std::string request_id(request.request_id.empty() ? std::string_view("-") : request.request_id);
     release_pdu_payload(message);
-    send_trading_session_status(session.conn_id, request_id);
+    send_trading_session_status(session.connection_id, request_id);
 }
 
 fix_common::GatewayRefusal BinaryOrderGatewayThread::forward_order_in_envelope(int16_t inner_pdu_id, const uint8_t* payload, size_t size,
@@ -1177,7 +1179,7 @@ fix_common::GatewayRefusal BinaryOrderGatewayThread::forward_order_in_envelope(i
     envelope.payload.size = size;
     // The sequencer stamps seq_no and wall_time_ns; both are left zero here.
     envelope.has_gateway_session_conn_id = true;
-    envelope.gateway_session_conn_id = session.conn_id.get_value();
+    envelope.gateway_session_conn_id = session.connection_id.get_value();
     envelope.has_origin_gateway_id = true;
     envelope.origin_gateway_id = gateway_ids::binary_order_gateway;
     envelope.has_gateway_instance_id = true;
@@ -1233,7 +1235,7 @@ void BinaryOrderGatewayThread::announce_session_bound(const BinarySession& sessi
     bound.comp_id = session.comp_id;
     bound.gateway_protocol_id = gateway_ids::binary_order_gateway;
     bound.gateway_instance_id = config_.instance_id;
-    bound.gateway_session_conn_id = session.conn_id.get_value();
+    bound.gateway_session_conn_id = session.connection_id.get_value();
     // The member's instruction for its resting orders when its connection ends, as far as this gateway was told it,
     // so that the sequencer keeps it with the session.
     bound.has_cancel_on_disconnect_enabled = session.cancel_on_disconnect_enabled.has_value();
@@ -1246,15 +1248,15 @@ void BinaryOrderGatewayThread::announce_session_bound(const BinarySession& sessi
     bound.default_cancel_on_disconnect_grace_period_seconds = static_cast<int32_t>(config_.cancel_on_disconnect_grace_period.count());
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionBound::message_pdu_id, bound);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: announced session comp_id='{}' bound to instance {} connection {}",
-               session.comp_id, config_.instance_id, session.conn_id.get_value());
+               session.comp_id, config_.instance_id, session.connection_id.get_value());
 }
 
-void BinaryOrderGatewayThread::announce_sessions_on_new_link(const pubsub_itc_fw::ConnectionID& sequencer_conn_id) {
+void BinaryOrderGatewayThread::announce_sessions_on_new_link(const pubsub_itc_fw::ConnectionID& sequencer_connection_id) {
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
     sessions_owner_.check();
 #endif
     int32_t announced = 0;
-    for (const auto& [conn_id, session] : sessions_) {
+    for (const auto& [connection_id, session] : sessions_) {
         if (!session.logged_on || session.comp_id.empty()) {
             continue;
         }
@@ -1262,7 +1264,7 @@ void BinaryOrderGatewayThread::announce_sessions_on_new_link(const pubsub_itc_fw
         bound.comp_id = session.comp_id;
         bound.gateway_protocol_id = gateway_ids::binary_order_gateway;
         bound.gateway_instance_id = config_.instance_id;
-        bound.gateway_session_conn_id = session.conn_id.get_value();
+        bound.gateway_session_conn_id = session.connection_id.get_value();
         // The member's instruction for its resting orders when its connection ends, as far as this gateway was told it,
         // so that the sequencer keeps it with the session.
         bound.has_cancel_on_disconnect_enabled = session.cancel_on_disconnect_enabled.has_value();
@@ -1274,10 +1276,10 @@ void BinaryOrderGatewayThread::announce_sessions_on_new_link(const pubsub_itc_fw
         bound.default_cancel_on_disconnect_enabled = config_.cancel_on_disconnect_enabled;
         bound.default_cancel_on_disconnect_grace_period_seconds = static_cast<int32_t>(config_.cancel_on_disconnect_grace_period.count());
         bound.still_connected = true;
-        send_pdu(sequencer_conn_id, pubsub_itc_fw_app::SessionBound::message_pdu_id, 0, bound);
+        send_pdu(sequencer_connection_id, pubsub_itc_fw_app::SessionBound::message_pdu_id, 0, bound);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: sequencer connection {} came up -- announced again that comp_id='{}' is still connected here, connection {}",
-                   sequencer_conn_id.get_value(), session.comp_id, session.conn_id.get_value());
+                   sequencer_connection_id.get_value(), session.comp_id, session.connection_id.get_value());
         ++announced;
     }
     // The end of the announcements, sent even when there were none, so that the sequencer knows it has been told of
@@ -1286,19 +1288,19 @@ void BinaryOrderGatewayThread::announce_sessions_on_new_link(const pubsub_itc_fw
     done.gateway_protocol_id = gateway_ids::binary_order_gateway;
     done.gateway_instance_id = config_.instance_id;
     done.sessions_announced = announced;
-    send_pdu(sequencer_conn_id, pubsub_itc_fw_app::SessionsAnnounced::message_pdu_id, 0, done);
+    send_pdu(sequencer_connection_id, pubsub_itc_fw_app::SessionsAnnounced::message_pdu_id, 0, done);
 }
 
-void BinaryOrderGatewayThread::announce_sessions_when_due(const pubsub_itc_fw::ConnectionID& sequencer_conn_id, pubsub_itc_fw::TimerID& delay_timer_id) {
+void BinaryOrderGatewayThread::announce_sessions_when_due(const pubsub_itc_fw::ConnectionID& sequencer_connection_id, pubsub_itc_fw::TimerID& delay_timer_id) {
     // A test can delay the announcements, to make a sequencer lead before it has been told of the sessions.
     if (config_.test_events.delay_session_announcements_ms > 0) {
         delay_timer_id = start_one_off_timer(std::chrono::milliseconds{config_.test_events.delay_session_announcements_ms});
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: sequencer connection {} came up -- announcing the sessions in {} ms, as the test asked",
-                   sequencer_conn_id.get_value(), config_.test_events.delay_session_announcements_ms);
+                   sequencer_connection_id.get_value(), config_.test_events.delay_session_announcements_ms);
         return;
     }
-    announce_sessions_on_new_link(sequencer_conn_id);
+    announce_sessions_on_new_link(sequencer_connection_id);
 }
 
 void BinaryOrderGatewayThread::announce_session_unbound(const BinarySession& session) {
@@ -1311,26 +1313,26 @@ void BinaryOrderGatewayThread::announce_session_unbound(const BinarySession& ses
     unbound.comp_id = session.comp_id;
     unbound.gateway_protocol_id = gateway_ids::binary_order_gateway;
     unbound.gateway_instance_id = config_.instance_id;
-    unbound.gateway_session_conn_id = session.conn_id.get_value();
+    unbound.gateway_session_conn_id = session.connection_id.get_value();
     // The binary protocol has no Logout, so a session always ends as a dropped connection does.
     unbound.logged_out = false;
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionUnbound::message_pdu_id, unbound);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: announced session comp_id='{}' unbound from instance {} connection {}",
-               session.comp_id, config_.instance_id, session.conn_id.get_value());
+               session.comp_id, config_.instance_id, session.connection_id.get_value());
 }
 
 void BinaryOrderGatewayThread::forward_envelope_to_sequencers(const pubsub_itc_fw_app::WalRecord& envelope) {
-    if (sequencer_primary_conn_id_.get_value() != 0) {
+    if (sequencer_primary_connection_id_.get_value() != 0) {
         // A member is waiting for this: it is the order on its way to be matched.
-        send_pdu(sequencer_primary_conn_id_, pubsub_itc_fw_app::WalRecord::message_pdu_id, 0, envelope,
+        send_pdu(sequencer_primary_connection_id_, pubsub_itc_fw_app::WalRecord::message_pdu_id, 0, envelope,
                  pubsub_itc_fw::SendLatencyClass{pubsub_itc_fw::SendLatencyClass::Waited});
     } else {
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                        "BinaryOrderGatewayThread: primary sequencer not connected -- order not forwarded to primary");
     }
     if (config_.ha_enabled) {
-        if (sequencer_secondary_conn_id_.get_value() != 0) {
-            send_pdu(sequencer_secondary_conn_id_, pubsub_itc_fw_app::WalRecord::message_pdu_id, 0, envelope,
+        if (sequencer_secondary_connection_id_.get_value() != 0) {
+            send_pdu(sequencer_secondary_connection_id_, pubsub_itc_fw_app::WalRecord::message_pdu_id, 0, envelope,
                      pubsub_itc_fw::SendLatencyClass{pubsub_itc_fw::SendLatencyClass::Waited});
         } else {
             PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
@@ -1380,7 +1382,7 @@ void BinaryOrderGatewayThread::handle_command_refused(const pubsub_itc_fw::Event
         progress_metrics_.count_order_refused();
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: connection {} comp_id='{}' NewOrderSingle ClOrdID={} refused by the sequencer ({}): {} (record {})",
-                   session->conn_id.get_value(), session->comp_id, command->order.cl_ord_id, pubsub_itc_fw_app::to_string(view.reason), refusal.text,
+                   session->connection_id.get_value(), session->comp_id, command->order.cl_ord_id, pubsub_itc_fw_app::to_string(view.reason), refusal.text,
                    view.first_seq_no);
         refuse_new_order(*session, command->order, refusal.text, refusal.order_reason);
         return;
@@ -1389,7 +1391,7 @@ void BinaryOrderGatewayThread::handle_command_refused(const pubsub_itc_fw::Event
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "BinaryOrderGatewayThread: connection {} comp_id='{}' OrderCancelRequest ClOrdID={} OrigClOrdID={} refused by the sequencer ({}): {} "
                "(record {})",
-               session->conn_id.get_value(), session->comp_id, command->cancel.cl_ord_id, command->cancel.orig_cl_ord_id,
+               session->connection_id.get_value(), session->comp_id, command->cancel.cl_ord_id, command->cancel.orig_cl_ord_id,
                pubsub_itc_fw_app::to_string(view.reason), refusal.text, view.first_seq_no);
     refuse_cancel(*session, command->cancel, refusal.cancel_reason, refusal.text);
 }
@@ -1505,7 +1507,7 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
     if (report_decoded && fix_common::is_cancel_rejection(report)) {
         send_engine_cancel_rejection(it->second, report, envelope.seq_no);
     } else {
-        send_pdu_payload(it->second.conn_id, envelope.pdu_id, envelope.seq_no, envelope.payload.data, envelope.payload.size);
+        send_pdu_payload(it->second.connection_id, envelope.pdu_id, envelope.seq_no, envelope.payload.data, envelope.payload.size);
     }
     ++execution_reports_sent_;
     progress_metrics_.count_report_sent();
@@ -1529,7 +1531,7 @@ bool BinaryOrderGatewayThread::admit_throttled_command(BinarySession& session, f
         case fix_common::ThrottleOutcome::AcceptedAfterRefusals:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                        "BinaryOrderGatewayThread: connection {} comp_id='{}' stopped being throttled for kind '{}': accepted again after {} refused",
-                       session.conn_id.get_value(), session.comp_id, fix_common::throttled_command_name(command),
+                       session.connection_id.get_value(), session.comp_id, fix_common::throttled_command_name(command),
                        session.throttles.refusals_in_last_run(command));
             return true;
         case fix_common::ThrottleOutcome::FirstRefusal:
@@ -1537,7 +1539,7 @@ bool BinaryOrderGatewayThread::admit_throttled_command(BinarySession& session, f
                 get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                 "BinaryOrderGatewayThread: connection {} comp_id='{}' started being throttled for kind '{}': the limit of {} per second for this session "
                 "was reached, and further refusals are not logged until one is accepted",
-                session.conn_id.get_value(), session.comp_id, fix_common::throttled_command_name(command), session.throttles.max_per_second(command));
+                session.connection_id.get_value(), session.comp_id, fix_common::throttled_command_name(command), session.throttles.max_per_second(command));
             throttle_refusal_metrics_.count_refusal(command);
             return false;
         case fix_common::ThrottleOutcome::FurtherRefusal:
@@ -1554,7 +1556,7 @@ void BinaryOrderGatewayThread::log_throttling_ended_by_disconnection(const Binar
         if (refused > 0) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                        "BinaryOrderGatewayThread: connection {} comp_id='{}' stopped being throttled for kind '{}': the session ended after {} refused",
-                       session.conn_id.get_value(), session.comp_id, fix_common::throttled_command_name(command), refused);
+                       session.connection_id.get_value(), session.comp_id, fix_common::throttled_command_name(command), refused);
         }
     }
 }
@@ -1570,13 +1572,13 @@ void BinaryOrderGatewayThread::refuse_new_order(BinarySession& session, const pu
     const pubsub_itc_fw_app::ExecutionReport report = make_reject_report(std::string_view(order_id_buffer, static_cast<size_t>(order_id_written.size)),
                                                                          std::string_view(exec_id_buffer, static_cast<size_t>(exec_id_written.size)), order,
                                                                          reason, ord_rej_reason, config_.wall_clock->now_ns());
-    send_pdu(session.conn_id, pubsub_itc_fw_app::ExecutionReport::message_pdu_id, 0, report);
+    send_pdu(session.connection_id, pubsub_itc_fw_app::ExecutionReport::message_pdu_id, 0, report);
 }
 
 void BinaryOrderGatewayThread::refuse_cancel(const BinarySession& session, const pubsub_itc_fw_app::OrderCancelRequestView& request,
                                              fix_common::RefusalReason reason, std::string_view text, std::string_view field) {
     const pubsub_itc_fw_app::RequestRefused refused = make_cancel_refused(request, reason, text, field);
-    send_pdu(session.conn_id, pubsub_itc_fw_app::RequestRefused::message_pdu_id, 0, refused);
+    send_pdu(session.connection_id, pubsub_itc_fw_app::RequestRefused::message_pdu_id, 0, refused);
 }
 
 void BinaryOrderGatewayThread::send_engine_cancel_rejection(const BinarySession& session, const pubsub_itc_fw_app::ExecutionReportView& report,
@@ -1597,7 +1599,7 @@ void BinaryOrderGatewayThread::send_engine_cancel_rejection(const BinarySession&
         reject.has_text = true;
         reject.text = report.text;
     }
-    send_pdu(session.conn_id, pubsub_itc_fw_app::OrderCancelReject::message_pdu_id, seq_no, reject);
+    send_pdu(session.connection_id, pubsub_itc_fw_app::OrderCancelReject::message_pdu_id, seq_no, reject);
 }
 
 void BinaryOrderGatewayThread::report_order_progress() {
@@ -1625,7 +1627,7 @@ void BinaryOrderGatewayThread::note_session_ended(BinarySession& session) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: connection {} (comp_id='{}') disconnected -- cancel-on-disconnect is disabled, so the venue leaves its orders "
                    "resting",
-                   session.conn_id.get_value(), session.comp_id);
+                   session.connection_id.get_value(), session.comp_id);
         return;
     }
 
@@ -1633,7 +1635,7 @@ void BinaryOrderGatewayThread::note_session_ended(BinarySession& session) {
     // orders are left resting either way, by the venue.
     if (grace_period.count() == 0) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "BinaryOrderGatewayThread: connection {} (comp_id='{}') disconnected -- the venue cancels its orders now", session.conn_id.get_value(),
+                   "BinaryOrderGatewayThread: connection {} (comp_id='{}') disconnected -- the venue cancels its orders now", session.connection_id.get_value(),
                    session.comp_id);
         return;
     }
@@ -1644,7 +1646,7 @@ void BinaryOrderGatewayThread::note_session_ended(BinarySession& session) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "BinaryOrderGatewayThread: connection {} (comp_id='{}') disconnected -- the venue cancels its orders in {}s unless the member logs on again "
                "first",
-               session.conn_id.get_value(), dead.comp_id, grace_period.count());
+               session.connection_id.get_value(), dead.comp_id, grace_period.count());
     // In deadline order: members may have different grace periods, so a later disconnection can be due sooner.
     const auto place = std::upper_bound(grace_sessions_.begin(), grace_sessions_.end(), dead.cancel_due,
                                         [](const std::chrono::steady_clock::time_point& due, const DeadSession& entry) { return due < entry.cancel_due; });
@@ -1730,11 +1732,11 @@ void BinaryOrderGatewayThread::ResendLinks::read_commands_again() {
 void BinaryOrderGatewayThread::set_member_reading(MemberReading reading) {
     const bool paused = reading == MemberReading::stopped;
     members_paused_ = paused;
-    for (const auto& [conn_id_value, session] : sessions_) {
+    for (const auto& [connection_id_value, session] : sessions_) {
         if (paused) {
-            pause_reading(session.conn_id);
+            pause_reading(session.connection_id);
         } else {
-            resume_reading(session.conn_id);
+            resume_reading(session.connection_id);
         }
     }
     if (test_events_.has_value()) {
@@ -1796,7 +1798,7 @@ BinarySession* BinaryOrderGatewayThread::find_session(const pubsub_itc_fw::Conne
 }
 
 bool BinaryOrderGatewayThread::comp_id_in_use(std::string_view comp_id) const {
-    for (const auto& [conn_id, session] : sessions_) {
+    for (const auto& [connection_id, session] : sessions_) {
         if (session.logged_on && session.comp_id == comp_id) {
             return true;
         }

@@ -100,9 +100,9 @@ class OutboundConnectionManager {
      * delivers ConnectionEstablished. On failure retries the secondary endpoint
      * or delivers ConnectionFailed.
      *
-     * @param[in] conn The outbound connection whose connect completed.
+     * @param[in] connection The outbound connection whose connect completed.
      */
-    void on_connect_ready(OutboundConnection& conn);
+    void on_connect_ready(OutboundConnection& connection);
 
     /**
      * @brief Called when epoll signals EPOLLIN on an established outbound connection.
@@ -110,9 +110,9 @@ class OutboundConnectionManager {
      * Delegates to PduParser::receive(). On error or peer disconnect tears down
      * the connection and delivers ConnectionLost.
      *
-     * @param[in] conn The outbound connection to service.
+     * @param[in] connection The outbound connection to service.
      */
-    void on_data_ready(OutboundConnection& conn);
+    void on_data_ready(OutboundConnection& connection);
 
     /**
      * @brief Called when epoll signals EPOLLOUT on an established outbound
@@ -121,9 +121,9 @@ class OutboundConnectionManager {
      * Calls PduFramer::continue_send(). On completion deallocates the slab
      * chunk, clears pending send state, and deregisters EPOLLOUT.
      *
-     * @param[in] conn The outbound connection to service.
+     * @param[in] connection The outbound connection to service.
      */
-    void on_write_ready(OutboundConnection& conn);
+    void on_write_ready(OutboundConnection& connection);
 
     /**
      * @brief Sends a framed message on an outbound connection, or queues it behind the sends the
@@ -339,9 +339,9 @@ class OutboundConnectionManager {
      * EPOLLERR and was not. No application asked for that distinction. See docs/bug_list.md,
      * BUG-0078.
      *
-     * @param[in] conn The established connection whose socket reported an error.
+     * @param[in] connection The established connection whose socket reported an error.
      */
-    void handle_socket_error(OutboundConnection& conn);
+    void handle_socket_error(OutboundConnection& connection);
 
     /**
      * @brief Makes the thread that calls this the owner of the connection table, in builds with thread
@@ -357,9 +357,9 @@ class OutboundConnectionManager {
 
   private:
     // Whether a connection should be watched for incoming data: neither its handler nor the application has paused it.
-    [[nodiscard]] static bool wants_reads(const OutboundConnection& conn);
+    [[nodiscard]] static bool wants_reads(const OutboundConnection& connection);
     // Re-register a connection with epoll for what it now wants: incoming data, a send in flight, errors.
-    void rearm(OutboundConnection& conn);
+    void rearm(OutboundConnection& connection);
 
     /**
      * @brief Schedules an automatic reconnect attempt for a configured outbound
@@ -424,21 +424,21 @@ class OutboundConnectionManager {
 
     // Starts the send at once if the connection is established and writing nothing else, and otherwise
     // adds it to the connection's queue, closing the connection if the queue is full.
-    SendDisposition send_or_wait(OutboundConnection& conn, const WaitingSend& send);
+    SendDisposition send_or_wait(OutboundConnection& connection, const WaitingSend& send);
     // Hands a send to the connection's framer or TLS handler. Returns false if that failed and the
-    // connection was closed, in which case conn no longer exists.
-    [[nodiscard]] bool start_send(OutboundConnection& conn, const WaitingSend& send);
+    // connection was closed, in which case connection no longer exists.
+    [[nodiscard]] bool start_send(OutboundConnection& connection, const WaitingSend& send);
     // Starts the waiting sends, oldest first, until one cannot be written at once or none is left.
-    // Returns false if the connection was closed, in which case conn no longer exists.
-    [[nodiscard]] bool start_waiting_sends(OutboundConnection& conn);
-    // Gathers @p send on @p conn, which has nothing in progress or waiting, to be written at the end of the pass, or at
+    // Returns false if the connection was closed, in which case connection no longer exists.
+    [[nodiscard]] bool start_waiting_sends(OutboundConnection& connection);
+    // Gathers @p send on @p connection, which has nothing in progress or waiting, to be written at the end of the pass, or at
     // once if the gathered sends are full.
-    void gather(OutboundConnection& conn, const WaitingSend& send);
-    // Writes the sends gathered on @p conn, closing it on a failure.
-    void write_gathered_now(OutboundConnection& conn);
+    void gather(OutboundConnection& connection, const WaitingSend& send);
+    // Writes the sends gathered on @p connection, closing it on a failure.
+    void write_gathered_now(OutboundConnection& connection);
     // Acts on what a gathered write did: watches for room if something is left, warns once if the stream was short of
     // memory, and closes the connection on a failure. Returns false when it closed the connection.
-    [[nodiscard]] bool after_gathered_write(OutboundConnection& conn, const gathered_writing::Step& step);
+    [[nodiscard]] bool after_gathered_write(OutboundConnection& connection, const gathered_writing::Step& step);
     // The ids of the connections with sends gathered in this pass, in the order their first was gathered. Reserved when
     // the manager is made, so that it does not allocate on the order path.
     std::vector<int> gathered_connections_;
@@ -446,7 +446,7 @@ class OutboundConnectionManager {
     static constexpr size_t gathered_connections_reserved = 64;
     // Tells the application the connection can take another send, if it asked to be told and the
     // connection is established and now has nothing left to write.
-    void deliver_owed_writable_notification(OutboundConnection& conn);
+    void deliver_owed_writable_notification(OutboundConnection& connection);
 
     // The reactor's record of whether the trading day has ended (watch_whether_the_day_has_ended()); none in a manager
     // built without a reactor.

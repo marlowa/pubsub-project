@@ -128,10 +128,10 @@ struct LeaseOutbox : public LeaseLinksInterface {
     void send_request_to_third_voter(const LeaseRequest& request) override {
         to_third_voter.push_back(request);
     }
-    void send_grant(const ConnectionID& /*conn_id*/, const LeaseGrant& grant) override {
+    void send_grant(const ConnectionID& /*connection_id*/, const LeaseGrant& grant) override {
         grants.push_back(grant);
     }
-    void send_refusal(const ConnectionID& /*conn_id*/, const LeaseRefusal& refusal) override {
+    void send_refusal(const ConnectionID& /*connection_id*/, const LeaseRefusal& refusal) override {
         refusals.push_back(refusal);
     }
 };

@@ -308,7 +308,7 @@ void ReportForwarding::deliver(const Pending& pending) {
     envelope.payload.data = pending.bytes();
     envelope.payload.size = pending.size();
     envelope.has_gateway_session_conn_id = destination != nullptr;
-    envelope.gateway_session_conn_id = destination != nullptr ? destination->conn_id : 0;
+    envelope.gateway_session_conn_id = destination != nullptr ? destination->connection_id : 0;
     envelope.has_origin_gateway_id = destination != nullptr;
     envelope.origin_gateway_id = pending.identity.protocol;
     envelope.has_gateway_instance_id = destination != nullptr;

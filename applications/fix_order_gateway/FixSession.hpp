@@ -54,7 +54,7 @@ struct FixSession {
      * @param[in] on_reject  Called for a well-framed message that fails validation.
      */
     FixSession(pubsub_itc_fw::ConnectionID id, pubsub_itc_fw::QuillLogger& logger, FixParser::MessageCallback on_message, FixParser::RejectCallback on_reject)
-        : conn_id(id), parser(logger, std::move(on_message), std::move(on_reject)) {}
+        : connection_id(id), parser(logger, std::move(on_message), std::move(on_reject)) {}
 
     // Not copyable -- FixParser holds a std::function (non-copyable).
     FixSession(const FixSession&) = delete;
@@ -66,7 +66,7 @@ struct FixSession {
 
     // Identity
 
-    pubsub_itc_fw::ConnectionID conn_id;
+    pubsub_itc_fw::ConnectionID connection_id;
 
     // Parser -- one per connection.
     //

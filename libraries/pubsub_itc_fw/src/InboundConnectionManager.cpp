@@ -166,14 +166,14 @@ void InboundConnectionManager::on_accept(InboundListener& listener, ConnectionID
     } else {
         handler = std::make_unique<PduProtocolHandler>(*socket, *target_thread, inbound_allocator_, logger_, populated_id);
     }
-    auto conn = std::make_unique<InboundConnection>(populated_id, std::move(socket), listener.configuration.target_thread_id, std::move(handler), peer_desc,
-                                                    listener.configuration.idle_timeout);
-    InboundConnection* conn_ptr = conn.get();
+    auto connection = std::make_unique<InboundConnection>(populated_id, std::move(socket), listener.configuration.target_thread_id, std::move(handler),
+                                                          peer_desc, listener.configuration.idle_timeout);
+    InboundConnection* connection_pointer = connection.get();
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
     connections_owner_.check();
 #endif
-    connections_[populated_id] = std::move(conn);
-    connections_by_fd_[fd] = conn_ptr;
+    connections_[populated_id] = std::move(connection);
+    connections_by_fd_[fd] = connection_pointer;
 
     epoll_event event{};
     event.events = EPOLLIN | EPOLLERR;
@@ -193,11 +193,11 @@ void InboundConnectionManager::on_accept(InboundListener& listener, ConnectionID
     target_thread->enqueue(EventMessage::create_connection_established_event(populated_id));
 }
 
-void InboundConnectionManager::on_data_ready(InboundConnection& conn) {
-    const ConnectionID id = conn.id();
-    const std::string peer_desc = conn.peer_description();
+void InboundConnectionManager::on_data_ready(InboundConnection& connection) {
+    const ConnectionID id = connection.id();
+    const std::string peer_desc = connection.peer_description();
 
-    auto [ok, error, pause_reads] = conn.handle_read();
+    auto [ok, error, pause_reads] = connection.handle_read();
     if (!ok) {
         const std::string reason =
             error.empty() ? fmt::format("peer '{}' closed connection", peer_desc) : fmt::format("protocol error on connection from '{}': {}", peer_desc, error);
@@ -218,10 +218,10 @@ void InboundConnectionManager::on_data_ready(InboundConnection& conn) {
         // fills, propagating backpressure to the peer. We preserve EPOLLOUT
         // if a send is currently in flight so writability events still come
         // through, and always keep EPOLLERR for error detection.
-        const int fd = conn.get_fd();
+        const int fd = connection.get_fd();
         epoll_event event{};
         event.events = EPOLLERR;
-        if (conn.has_sends_to_write()) {
+        if (connection.has_sends_to_write()) {
             event.events |= EPOLLOUT;
         }
         event.data.fd = fd;
@@ -233,20 +233,20 @@ void InboundConnectionManager::on_data_ready(InboundConnection& conn) {
         } else {
             // A limit on the messages waiting stops and starts reading routinely while a thread catches up with its peer,
             // so it is said at Debug; a raw-bytes buffer filling is said at Warning.
-            PUBSUB_LOG(logger_, conn.handler()->counts_messages_waiting() ? FwLogLevel::Debug : FwLogLevel::Warning,
+            PUBSUB_LOG(logger_, connection.handler()->counts_messages_waiting() ? FwLogLevel::Debug : FwLogLevel::Warning,
                        "InboundConnectionManager::on_data_ready: read backpressure engaged on "
                        "connection {} from '{}' -- EPOLLIN deregistered",
                        id.get_value(), peer_desc);
         }
-    } else if (conn.handler()->has_pending_send()) {
+    } else if (connection.handler()->has_pending_send()) {
         // flush_wbio() left unsent ciphertext (e.g. EAGAIN during TLS handshake).
         // Arm EPOLLOUT so continue_send() is triggered when the socket drains.
         // Without this, any later send waits in the connection's queue and is never
         // started, because EPOLLOUT never fires.
-        const int fd = conn.get_fd();
+        const int fd = connection.get_fd();
         epoll_event event{};
         event.events = EPOLLOUT | EPOLLERR;
-        if (wants_reads(conn)) {
+        if (wants_reads(connection)) {
             event.events |= EPOLLIN;
         }
         event.data.fd = fd;
@@ -259,31 +259,31 @@ void InboundConnectionManager::on_data_ready(InboundConnection& conn) {
     }
 }
 
-void InboundConnectionManager::on_write_ready(InboundConnection& conn) {
-    const ConnectionID id = conn.id();
+void InboundConnectionManager::on_write_ready(InboundConnection& connection) {
+    const ConnectionID id = connection.id();
 
-    auto [ok, error] = conn.handler()->continue_send();
+    auto [ok, error] = connection.handler()->continue_send();
     if (!ok) {
-        const std::string reason = error.empty() ? fmt::format("peer '{}' closed connection", conn.peer_description())
-                                                 : fmt::format("send error on connection from '{}': {}", conn.peer_description(), error);
+        const std::string reason = error.empty() ? fmt::format("peer '{}' closed connection", connection.peer_description())
+                                                 : fmt::format("send error on connection from '{}': {}", connection.peer_description(), error);
         const FwLogLevel log_level = error.empty() ? FwLogLevel::Info : FwLogLevel::Error;
         PUBSUB_LOG(logger_, log_level, "InboundConnectionManager::on_write_ready: {}", reason);
         teardown_connection(id, reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
         return;
     }
 
-    if (conn.handler()->has_pending_send()) {
+    if (connection.handler()->has_pending_send()) {
         return;
     }
     // The send in progress is written. The sends that waited behind it are started next, in order.
-    if (!start_waiting_sends(conn)) {
+    if (!start_waiting_sends(connection)) {
         return;
     }
-    if (!conn.handler()->has_pending_send()) {
+    if (!connection.handler()->has_pending_send()) {
         // Nothing left to write: stop watching for room to write. Incoming data is watched for only
         // if reads are not paused, by the handler for a full buffer or by the application.
-        rearm(conn);
-        deliver_owed_writable_notification(conn);
+        rearm(connection);
+        deliver_owed_writable_notification(connection);
     }
 }
 
@@ -293,23 +293,23 @@ void InboundConnectionManager::teardown_connection(ConnectionID id, const std::s
         return;
     }
 
-    InboundConnection& conn = *it->second;
-    const ThreadID target_thread_id = conn.target_thread_id();
+    InboundConnection& connection = *it->second;
+    const ThreadID target_thread_id = connection.target_thread_id();
 
-    PUBSUB_LOG(logger_, FwLogLevel::Info, "InboundConnectionManager::teardown_connection: connection {} from '{}': {}", id.get_value(), conn.peer_description(),
-               reason);
+    PUBSUB_LOG(logger_, FwLogLevel::Info, "InboundConnectionManager::teardown_connection: connection {} from '{}': {}", id.get_value(),
+               connection.peer_description(), reason);
 
     // Free any in-flight outbound slab chunk via the handler.
-    if (conn.handler()->has_pending_send()) {
-        conn.handler()->deallocate_pending_send();
+    if (connection.handler()->has_pending_send()) {
+        connection.handler()->deallocate_pending_send();
     }
 
     // Return the chunks of the sends still waiting for this connection; they will never be written.
-    conn.waiting_sends().release_all();
-    conn.gathered_sends().release_all();
+    connection.waiting_sends().release_all();
+    connection.gathered_sends().release_all();
 
     // Deregister from epoll and fd map.
-    const int fd = conn.get_fd();
+    const int fd = connection.get_fd();
     if (fd != -1) {
         ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, nullptr);
         connections_by_fd_.erase(fd);
@@ -336,11 +336,11 @@ void InboundConnectionManager::check_for_inactive_connections() {
     // Collect into a vector first to avoid iterator invalidation when
     // teardown_connection() modifies connections_.
     std::vector<ConnectionID> idle_connections;
-    for (const auto& [id, conn] : connections_) {
-        if (conn->idle_timeout_exempt()) {
+    for (const auto& [id, connection] : connections_) {
+        if (connection->idle_timeout_exempt()) {
             continue;
         }
-        const auto elapsed = now - conn->last_activity_time();
+        const auto elapsed = now - connection->last_activity_time();
         if (elapsed > config_.socket_maximum_inactivity_interval_) {
             idle_connections.push_back(id);
         }
@@ -369,24 +369,25 @@ bool InboundConnectionManager::process_writable_notification_command(const React
         return false;
     }
 
-    InboundConnection& conn = *it->second;
+    InboundConnection& connection = *it->second;
     // A request that names no thread comes from the connection's owner, which is then the thread told.
     // One that names a thread comes from a thread pacing its sends on a connection another thread owns.
-    const ThreadID thread_to_tell = command.requesting_thread_id_.get_value() == 0 ? conn.target_thread_id() : command.requesting_thread_id_;
-    conn.want_writable_notification(thread_to_tell);
-    deliver_owed_writable_notification(conn);
+    const ThreadID thread_to_tell = command.requesting_thread_id_.get_value() == 0 ? connection.target_thread_id() : command.requesting_thread_id_;
+    connection.want_writable_notification(thread_to_tell);
+    deliver_owed_writable_notification(connection);
     return true;
 }
 
-void InboundConnectionManager::deliver_owed_writable_notification(InboundConnection& conn) {
+void InboundConnectionManager::deliver_owed_writable_notification(InboundConnection& connection) {
     // Not while anything is left to write: the application asked so as to be paced by its peer, and
     // telling it now would let it build a queue the peer is not reading.
-    if (conn.handler()->has_pending_send() || !conn.waiting_sends().empty() || !conn.gathered_sends().empty() || !conn.take_writable_notification_wanted()) {
+    if (connection.handler()->has_pending_send() || !connection.waiting_sends().empty() || !connection.gathered_sends().empty() ||
+        !connection.take_writable_notification_wanted()) {
         return;
     }
-    auto* thread = thread_lookup_.get_fast_path_thread(conn.writable_notification_thread_id());
+    auto* thread = thread_lookup_.get_fast_path_thread(connection.writable_notification_thread_id());
     if (thread != nullptr) {
-        thread->enqueue(EventMessage::create_connection_writable_event(conn.id()));
+        thread->enqueue(EventMessage::create_connection_writable_event(connection.id()));
     }
 }
 
@@ -396,30 +397,30 @@ SendDisposition InboundConnectionManager::process_send_pdu_command(const Reactor
         return SendDisposition::NoSuchConnection;
     }
     const WaitingSend send{command.allocator_, command.slab_id_, command.pdu_chunk_ptr_, static_cast<uint32_t>(sizeof(PduHeader)) + command.pdu_byte_count_};
-    InboundConnection& conn = *it->second;
+    InboundConnection& connection = *it->second;
     // Gathered, to be written with the others asked for on this connection in this pass, when nothing is in progress or
     // waiting; otherwise it waits behind them, as before (docs/framework/gathering_sends.md).
-    if (conn.handler()->writes_gathered() && !conn.handler()->has_pending_send() && conn.waiting_sends().empty()) {
-        gather(conn, send);
+    if (connection.handler()->writes_gathered() && !connection.handler()->has_pending_send() && connection.waiting_sends().empty()) {
+        gather(connection, send);
         return SendDisposition::Started;
     }
-    return send_or_wait(conn, send);
+    return send_or_wait(connection, send);
 }
 
-void InboundConnectionManager::gather(InboundConnection& conn, const WaitingSend& send) {
-    GatheredSends& gathered = conn.gathered_sends();
+void InboundConnectionManager::gather(InboundConnection& connection, const WaitingSend& send) {
+    GatheredSends& gathered = connection.gathered_sends();
     if (gathered.empty()) {
-        gathered_connections_.push_back(conn.id().get_value());
+        gathered_connections_.push_back(connection.id().get_value());
     }
     gathered.add(send);
     if (gathered.full()) {
-        write_gathered_now(conn);
+        write_gathered_now(connection);
     }
 }
 
 bool InboundConnectionManager::has_sends_to_write() const {
-    for (const auto& [id, conn] : connections_) {
-        if (conn->has_sends_to_write() || !conn->gathered_sends().empty()) {
+    for (const auto& [id, connection] : connections_) {
+        if (connection->has_sends_to_write() || !connection->gathered_sends().empty()) {
             return true;
         }
     }
@@ -437,32 +438,32 @@ void InboundConnectionManager::write_gathered_sends() {
     gathered_connections_.clear();
 }
 
-void InboundConnectionManager::write_gathered_now(InboundConnection& conn) {
+void InboundConnectionManager::write_gathered_now(InboundConnection& connection) {
     const gathered_writing::Step step =
-        gathered_writing::write_gathered(conn, config_.connection_waiting_sends_maximum, config_.connection_waiting_bytes_maximum);
-    static_cast<void>(after_gathered_write(conn, step));
+        gathered_writing::write_gathered(connection, config_.connection_waiting_sends_maximum, config_.connection_waiting_bytes_maximum);
+    static_cast<void>(after_gathered_write(connection, step));
 }
 
-bool InboundConnectionManager::after_gathered_write(InboundConnection& conn, const gathered_writing::Step& step) {
-    if (step.short_of_memory && conn.gathered_sends().first_shortage_of_memory()) {
+bool InboundConnectionManager::after_gathered_write(InboundConnection& connection, const gathered_writing::Step& step) {
+    if (step.short_of_memory && connection.gathered_sends().first_shortage_of_memory()) {
         PUBSUB_LOG(logger_, FwLogLevel::Warning,
                    "InboundConnectionManager: the kernel is short of memory for sends on connection {} from '{}' (ENOBUFS or ENOMEM) -- nothing was "
                    "written, and the sends wait until the socket has room; said once for the connection",
-                   conn.id().get_value(), conn.peer_description());
+                   connection.id().get_value(), connection.peer_description());
     }
     if (step.result == gathered_writing::Result::failed) {
-        const std::string reason = step.error.empty() ? fmt::format("peer '{}' closed connection", conn.peer_description())
-                                                      : fmt::format("send error on connection from '{}': {}", conn.peer_description(), step.error);
+        const std::string reason = step.error.empty() ? fmt::format("peer '{}' closed connection", connection.peer_description())
+                                                      : fmt::format("send error on connection from '{}': {}", connection.peer_description(), step.error);
         const FwLogLevel log_level = step.error.empty() ? FwLogLevel::Info : FwLogLevel::Error;
         PUBSUB_LOG(logger_, log_level, "InboundConnectionManager: {}", reason);
-        teardown_connection(conn.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
+        teardown_connection(connection.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
         return false;
     }
     if (step.result == gathered_writing::Result::must_wait) {
-        rearm(conn);
+        rearm(connection);
     } else {
         // Everything is written: an application waiting to be told it may send more is told now.
-        deliver_owed_writable_notification(conn);
+        deliver_owed_writable_notification(connection);
     }
     return true;
 }
@@ -476,14 +477,14 @@ SendDisposition InboundConnectionManager::process_send_raw_command(const Reactor
     return send_or_wait(*it->second, send);
 }
 
-SendDisposition InboundConnectionManager::send_or_wait(InboundConnection& conn, const WaitingSend& send) {
+SendDisposition InboundConnectionManager::send_or_wait(InboundConnection& connection, const WaitingSend& send) {
     // A send asked for while the connection is still writing an earlier one waits behind it, and so
     // does one asked for while others are already waiting, so that they are written in the order asked.
-    if (!conn.handler()->has_pending_send() && conn.waiting_sends().empty()) {
-        static_cast<void>(start_send(conn, send));
+    if (!connection.handler()->has_pending_send() && connection.waiting_sends().empty()) {
+        static_cast<void>(start_send(connection, send));
         return SendDisposition::Started;
     }
-    if (conn.waiting_sends().add(send, config_.connection_waiting_sends_maximum, config_.connection_waiting_bytes_maximum)) {
+    if (connection.waiting_sends().add(send, config_.connection_waiting_sends_maximum, config_.connection_waiting_bytes_maximum)) {
         return SendDisposition::Waiting;
     }
 
@@ -492,41 +493,41 @@ SendDisposition InboundConnectionManager::send_or_wait(InboundConnection& conn, 
     send.allocator->deallocate(send.slab_id, send.chunk);
     const std::string reason = fmt::format("connection from '{}' closed: it is not reading what is sent to it -- {} sends of {} bytes in all are "
                                            "waiting to be written, the most allowed",
-                                           conn.peer_description(), conn.waiting_sends().size(), conn.waiting_sends().bytes());
+                                           connection.peer_description(), connection.waiting_sends().size(), connection.waiting_sends().bytes());
     PUBSUB_LOG(logger_, FwLogLevel::Warning, "InboundConnectionManager::send_or_wait: {}", reason);
-    teardown_connection(conn.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
+    teardown_connection(connection.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
     return SendDisposition::Waiting;
 }
 
-bool InboundConnectionManager::start_send(InboundConnection& conn, const WaitingSend& send) {
+bool InboundConnectionManager::start_send(InboundConnection& connection, const WaitingSend& send) {
     // The handler takes the chunk from here, and returns it to its allocator once the bytes are
     // written or the connection is closed.
-    auto [ok, error] = conn.handler()->send_prebuilt(send.allocator, send.slab_id, send.chunk, send.byte_count);
+    auto [ok, error] = connection.handler()->send_prebuilt(send.allocator, send.slab_id, send.chunk, send.byte_count);
     if (!ok) {
-        const std::string reason = error.empty() ? fmt::format("peer '{}' closed connection", conn.peer_description())
-                                                 : fmt::format("send error on connection from '{}': {}", conn.peer_description(), error);
+        const std::string reason = error.empty() ? fmt::format("peer '{}' closed connection", connection.peer_description())
+                                                 : fmt::format("send error on connection from '{}': {}", connection.peer_description(), error);
         const FwLogLevel log_level = error.empty() ? FwLogLevel::Info : FwLogLevel::Error;
         PUBSUB_LOG(logger_, log_level, "InboundConnectionManager::start_send: {}", reason);
-        teardown_connection(conn.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
+        teardown_connection(connection.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
         return false;
     }
-    if (conn.handler()->has_pending_send()) {
+    if (connection.handler()->has_pending_send()) {
         // Not all of it could be written: watch for room to write the rest.
-        rearm(conn);
+        rearm(connection);
     }
     return true;
 }
 
-bool InboundConnectionManager::start_waiting_sends(InboundConnection& conn) {
-    if (conn.handler()->writes_gathered()) {
+bool InboundConnectionManager::start_waiting_sends(InboundConnection& connection) {
+    if (connection.handler()->writes_gathered()) {
         // Several at a time, with one system call each (docs/framework/gathering_sends.md, section 3.4).
-        return after_gathered_write(conn, gathered_writing::write_waiting(conn));
+        return after_gathered_write(connection, gathered_writing::write_waiting(connection));
     }
-    WaitingSendQueue& waiting = conn.waiting_sends();
-    while (!waiting.empty() && !conn.handler()->has_pending_send()) {
+    WaitingSendQueue& waiting = connection.waiting_sends();
+    while (!waiting.empty() && !connection.handler()->has_pending_send()) {
         const WaitingSend next = waiting.front();
         waiting.pop_front();
-        if (!start_send(conn, next)) {
+        if (!start_send(connection, next)) {
             return false;
         }
     }
@@ -538,16 +539,16 @@ bool InboundConnectionManager::process_commit_raw_bytes(ConnectionID id, int64_t
     if (it == connections_.end()) {
         return false;
     }
-    InboundConnection& conn = *it->second;
-    const bool resume_reads = conn.handler()->commit_bytes(bytes_consumed);
+    InboundConnection& connection = *it->second;
+    const bool resume_reads = connection.handler()->commit_bytes(bytes_consumed);
 
-    if (resume_reads && !conn.reading_paused_by_application()) {
+    if (resume_reads && !connection.reading_paused_by_application()) {
         // Read-side backpressure released: re-register EPOLLIN, unless the application has paused
         // reading too. Preserve EPOLLOUT if a send is currently in flight, and always keep EPOLLERR.
-        const int fd = conn.get_fd();
+        const int fd = connection.get_fd();
         epoll_event event{};
         event.events = EPOLLIN | EPOLLERR;
-        if (conn.has_sends_to_write()) {
+        if (connection.has_sends_to_write()) {
             event.events |= EPOLLOUT;
         }
         event.data.fd = fd;
@@ -555,18 +556,18 @@ bool InboundConnectionManager::process_commit_raw_bytes(ConnectionID id, int64_t
             PUBSUB_LOG(logger_, FwLogLevel::Error,
                        "InboundConnectionManager::process_commit_raw_bytes: epoll_ctl MOD "
                        "(resume) failed for connection {} from '{}': {}",
-                       id.get_value(), conn.peer_description(), StringUtils::get_errno_string());
+                       id.get_value(), connection.peer_description(), StringUtils::get_errno_string());
         } else {
             PUBSUB_LOG(logger_, FwLogLevel::Info,
                        "InboundConnectionManager::process_commit_raw_bytes: read backpressure "
                        "released on connection {} from '{}' -- EPOLLIN re-registered",
-                       id.get_value(), conn.peer_description());
+                       id.get_value(), connection.peer_description());
             // Bytes may have accumulated in the kernel TCP receive buffer while
             // EPOLLIN was deregistered. Level-triggered epoll only fires when NEW
             // data arrives after re-registration, so pre-existing bytes would
             // never be delivered without this eager read. If the buffer is empty,
             // recv returns EAGAIN and on_data_ready is a cheap no-op.
-            on_data_ready(conn);
+            on_data_ready(connection);
         }
     }
     return true;
@@ -614,25 +615,25 @@ uint16_t InboundConnectionManager::get_listener_port(int index) const {
     return 0;
 }
 
-bool InboundConnectionManager::wants_reads(const InboundConnection& conn) {
-    return !conn.handler()->is_reads_paused() && !conn.reading_paused_by_application();
+bool InboundConnectionManager::wants_reads(const InboundConnection& connection) {
+    return !connection.handler()->is_reads_paused() && !connection.reading_paused_by_application();
 }
 
-void InboundConnectionManager::rearm(InboundConnection& conn) {
+void InboundConnectionManager::rearm(InboundConnection& connection) {
     epoll_event event{};
     event.events = EPOLLERR;
-    if (wants_reads(conn)) {
+    if (wants_reads(connection)) {
         event.events |= EPOLLIN;
     }
     // Watched for room while a message is part written, or while sends wait with none part written, which happens when
     // the socket had no room for any of a gathered write.
-    if (conn.handler()->has_pending_send() || !conn.waiting_sends().empty()) {
+    if (connection.handler()->has_pending_send() || !connection.waiting_sends().empty()) {
         event.events |= EPOLLOUT;
     }
-    event.data.fd = conn.get_fd();
-    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn.get_fd(), &event) == -1) {
-        PUBSUB_LOG(logger_, FwLogLevel::Error, "InboundConnectionManager::rearm: epoll_ctl MOD failed for connection {} from '{}': {}", conn.id().get_value(),
-                   conn.peer_description(), StringUtils::get_errno_string());
+    event.data.fd = connection.get_fd();
+    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, connection.get_fd(), &event) == -1) {
+        PUBSUB_LOG(logger_, FwLogLevel::Error, "InboundConnectionManager::rearm: epoll_ctl MOD failed for connection {} from '{}': {}",
+                   connection.id().get_value(), connection.peer_description(), StringUtils::get_errno_string());
     }
 }
 

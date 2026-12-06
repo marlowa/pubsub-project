@@ -478,13 +478,13 @@ class ApplicationThread {
      * eventually trigger the buffer-full backpressure policy, which closes
      * the connection.
      *
-     * @param[in] conn_id        The ConnectionID of the raw-bytes connection.
+     * @param[in] connection_id        The ConnectionID of the raw-bytes connection.
      * @param[in] bytes_consumed The number of bytes the application has finished
      *                           processing. Must be > 0 and <= the bytes_available
      *                           count delivered in the most recent RawSocketCommunication
      *                           event for this connection.
      */
-    void commit_raw_bytes(const ConnectionID& conn_id, int64_t bytes_consumed);
+    void commit_raw_bytes(const ConnectionID& connection_id, int64_t bytes_consumed);
 
     /**
      * @brief Asks for a raw-bytes connection's bytes not yet committed to be delivered again, as one
@@ -495,9 +495,9 @@ class ApplicationThread {
      * anything since. The event starts at the buffer's tail, so the thread must tell bytes it has seen
      * before from new ones as it does for any event. Nothing is delivered if every byte was committed.
      *
-     * @param[in] conn_id A raw-bytes connection belonging to this thread.
+     * @param[in] connection_id A raw-bytes connection belonging to this thread.
      */
-    void deliver_raw_bytes_again(const ConnectionID& conn_id);
+    void deliver_raw_bytes_again(const ConnectionID& connection_id);
 
     /**
      * @brief Stops the reactor reading from a connection until resume_reading() is called.
@@ -513,18 +513,18 @@ class ApplicationThread {
      * apart from a raw-bytes handler's own pause for a full buffer: reading resumes only when
      * neither has paused it.
      *
-     * @param[in] conn_id A connection belonging to this thread.
+     * @param[in] connection_id A connection belonging to this thread.
      */
-    void pause_reading(const ConnectionID& conn_id);
+    void pause_reading(const ConnectionID& connection_id);
 
     /**
      * @brief Lets the reactor read from a connection again after pause_reading().
      *
      * Data that arrived while reading was paused is read at once.
      *
-     * @param[in] conn_id A connection belonging to this thread.
+     * @param[in] connection_id A connection belonging to this thread.
      */
-    void resume_reading(const ConnectionID& conn_id);
+    void resume_reading(const ConnectionID& connection_id);
 
     /**
      * @brief Limits how many of a connection's messages may wait in this thread's queue
@@ -538,16 +538,16 @@ class ApplicationThread {
      * Limit only a connection whose peer copes with being slowed: a peer whose sends to it back up may reach its own
      * limit on waiting sends and close the connection.
      *
-     * @param[in] conn_id A connection belonging to this thread.
+     * @param[in] connection_id A connection belonging to this thread.
      * @param[in] limit   The most messages that may wait; at least MessagesWaitingLimit::smallest_limit.
      */
-    void limit_messages_waiting(const ConnectionID& conn_id, int64_t limit);
+    void limit_messages_waiting(const ConnectionID& connection_id, int64_t limit);
 
     /**
      * @brief How many of a limited connection's messages are waiting in this thread's queue now, counting the one being
      *        handled as taken; -1 for a connection with no limit. Called on this thread.
      */
-    [[nodiscard]] int64_t messages_waiting(const ConnectionID& conn_id) const;
+    [[nodiscard]] int64_t messages_waiting(const ConnectionID& connection_id) const;
 
     /**
      * @brief Sends raw bytes on a RawBytesProtocolHandler connection.
@@ -560,11 +560,11 @@ class ApplicationThread {
      * Must be called from within the owning ApplicationThread's callback context
      * and never from another thread.
      *
-     * @param[in] conn_id The ConnectionID of the raw-bytes connection.
+     * @param[in] connection_id The ConnectionID of the raw-bytes connection.
      * @param[in] data    Pointer to the bytes to send. Must not be nullptr.
      * @param[in] size    Number of bytes to send. Must be > 0.
      */
-    void send_raw(const ConnectionID& conn_id, const void* data, uint32_t size);
+    void send_raw(const ConnectionID& connection_id, const void* data, uint32_t size);
 
     /**
      * @brief Requests a one-shot on_connection_writable() callback for a connection.
@@ -579,9 +579,9 @@ class ApplicationThread {
      *
      * Must be called from within the owning ApplicationThread's callback context.
      *
-     * @param[in] conn_id The ConnectionID to be notified about. Must belong to this thread.
+     * @param[in] connection_id The ConnectionID to be notified about. Must belong to this thread.
      */
-    void request_writable_notification(const ConnectionID& conn_id);
+    void request_writable_notification(const ConnectionID& connection_id);
 
     /**
      * @brief Requests a one-shot on_connection_writable() callback, on this thread, for a connection
@@ -599,9 +599,9 @@ class ApplicationThread {
      *
      * Must be called from within this thread's callback context.
      *
-     * @param[in] conn_id The ConnectionID to be notified about. Owned by some other thread.
+     * @param[in] connection_id The ConnectionID to be notified about. Owned by some other thread.
      */
-    void request_writable_notification_for_connection_owned_elsewhere(const ConnectionID& conn_id);
+    void request_writable_notification_for_connection_owned_elsewhere(const ConnectionID& connection_id);
 
     /**
      * @brief Schedules a high-resolution timer.
@@ -848,7 +848,7 @@ class ApplicationThread {
      *
      * The reactor deallocates the slab chunk once the send is complete.
      *
-     * @param[in] conn_id  The ConnectionID of the established connection to send on.
+     * @param[in] connection_id  The ConnectionID of the established connection to send on.
      * @param[in] pdu_id   The DSL message ID as defined in the .dsl file.
      * @param[in] seq_no   The sequencer-assigned sequence number to stamp into the
      *                     PduHeader. Pass 0 for PDUs not yet stamped by the sequencer
@@ -864,7 +864,7 @@ class ApplicationThread {
      *                     ones. See SendLatencyClass.
      */
     template <typename MessageType>
-    void send_pdu(const ConnectionID& conn_id, int16_t pdu_id, int64_t seq_no, const MessageType& message,
+    void send_pdu(const ConnectionID& connection_id, int16_t pdu_id, int64_t seq_no, const MessageType& message,
                   SendLatencyClass latency_class = SendLatencyClass{SendLatencyClass::Routine}) {
         // Pass 1: measure payload size. encode() with out_size=0 sets bytes_needed
         // without writing anything. The call cannot fail on the measuring pass
@@ -899,13 +899,13 @@ class ApplicationThread {
         // where Reactor is fully defined. This avoids an incomplete-type error when
         // send_pdu is instantiated in translation units that only have a forward
         // declaration of Reactor.
-        enqueue_send_pdu_command(conn_id, slab_id, chunk, static_cast<uint32_t>(bytes_written), latency_class);
+        enqueue_send_pdu_command(connection_id, slab_id, chunk, static_cast<uint32_t>(bytes_written), latency_class);
     }
 
     /**
      * @brief Sends an already-encoded PDU payload, framing it without decoding it.
      *
-     * @param[in] conn_id The connection to send on.
+     * @param[in] connection_id The connection to send on.
      * @param[in] pdu_id  The DSL message ID to stamp in the header.
      * @param[in] seq_no  The sequence number to stamp; 0 when not yet sequenced.
      * @param[in] payload Pointer to the encoded payload. Must not be nullptr.
@@ -923,7 +923,7 @@ class ApplicationThread {
      * that. The caller owns @p payload only until this returns, as the bytes are
      * copied into the slab.
      */
-    void send_pdu_payload(const ConnectionID& conn_id, int16_t pdu_id, int64_t seq_no, const void* payload, size_t size) {
+    void send_pdu_payload(const ConnectionID& connection_id, int16_t pdu_id, int64_t seq_no, const void* payload, size_t size) {
         if (payload == nullptr) {
             throw PreconditionAssertion("send_pdu_payload: payload must not be nullptr", __FILE__, __LINE__);
         }
@@ -945,7 +945,7 @@ class ApplicationThread {
 
         std::memcpy(static_cast<uint8_t*>(chunk) + sizeof(PduHeader), payload, size);
 
-        enqueue_send_pdu_command(conn_id, slab_id, chunk, static_cast<uint32_t>(size));
+        enqueue_send_pdu_command(connection_id, slab_id, chunk, static_cast<uint32_t>(size));
     }
 
   protected:
@@ -1096,7 +1096,7 @@ class ApplicationThread {
     // Non-template helper for send_pdu. Defined in ApplicationThread.cpp where
     // Reactor is fully defined, avoiding incomplete-type errors in translation
     // units that include ApplicationThread.hpp with only a forward-declared Reactor.
-    void enqueue_send_pdu_command(const ConnectionID& conn_id, SlabHandle slab_id, void* chunk, uint32_t payload_bytes,
+    void enqueue_send_pdu_command(const ConnectionID& connection_id, SlabHandle slab_id, void* chunk, uint32_t payload_bytes,
                                   SendLatencyClass latency_class = SendLatencyClass{SendLatencyClass::Routine});
 
     std::string thread_name_;
@@ -1183,9 +1183,9 @@ class ApplicationThread {
      */
     std::vector<std::pair<ConnectionID, std::shared_ptr<MessagesWaitingLimit>>> messages_waiting_limits_;
 
-    /// A message from @p conn_id has been taken off the queue: count it, and have the reactor read the connection
+    /// A message from @p connection_id has been taken off the queue: count it, and have the reactor read the connection
     /// again if the count says so.
-    void message_taken_from(const ConnectionID& conn_id);
+    void message_taken_from(const ConnectionID& connection_id);
 
   private:
     // A stop for the end of day asked for while a message was being handled, passed to the reactor once it has been.

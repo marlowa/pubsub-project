@@ -121,7 +121,7 @@ class ReportForwardingTest : public ::testing::Test {
     void member_connected() {
         fix_common::SessionDestination destination{};
         destination.instance = 1;
-        destination.conn_id = 7;
+        destination.connection_id = 7;
         links_.destinations["MEMBER"] = destination;
         forwarding_->gateway_connected(fix, 1, pubsub_itc_fw::ConnectionID{31});
     }

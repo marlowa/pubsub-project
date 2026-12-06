@@ -105,7 +105,7 @@ struct SessionIdentityHash {
  */
 struct SessionDestination {
     int16_t instance{gateway_ids::first_instance};
-    int32_t conn_id{};
+    int32_t connection_id{};
 };
 
 } // namespaces

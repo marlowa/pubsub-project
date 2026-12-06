@@ -78,7 +78,7 @@ class ConnectorThread : public ApplicationThread {
 
     DataResponseView received_response{};
     std::vector<std::string> received_results;
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_initial_event() override {
@@ -86,7 +86,7 @@ class ConnectorThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
 
         DataQuery query{};
@@ -133,7 +133,7 @@ class ConnectorThread : public ApplicationThread {
 
         // Disconnect now that we have the response.
         ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
-        command.connection_id_ = conn_id;
+        command.connection_id_ = connection_id;
         get_reactor().enqueue_control_command(command);
     }
 
@@ -158,11 +158,11 @@ class ListenerThread : public ApplicationThread {
     std::string received_query_name;
     bool received_has_limit{false};
     int32_t received_limit{0};
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -200,7 +200,7 @@ class ListenerThread : public ApplicationThread {
             response.results.data = results_data.data();
             response.results.size = results_data.size();
 
-            send_pdu(conn_id, pdu_id_data_response, 0, response);
+            send_pdu(connection_id, pdu_id_data_response, 0, response);
             response_sent.store(true, std::memory_order_release);
         }
     }

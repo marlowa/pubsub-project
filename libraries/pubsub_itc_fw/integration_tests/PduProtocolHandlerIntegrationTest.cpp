@@ -36,7 +36,7 @@
  *     on_connection_established with a small send buffer, guaranteeing the
  *     second waits in the connection's queue while the first is still being
  *     written. The listener closes immediately, triggering teardown_connection
- *     while conn.has_pending_send() is true and the second send is waiting.
+ *     while connection.has_pending_send() is true and the second send is waiting.
  *     This covers teardown_connection's cleanup of both.
  */
 
@@ -130,7 +130,7 @@ class PduProtocolHandlerConnectorThread : public ApplicationThread {
     std::atomic<bool> response_received{false};
     std::atomic<bool> connection_lost{false};
 
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_initial_event() override {
@@ -138,7 +138,7 @@ class PduProtocolHandlerConnectorThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
 
         large_query_name_.assign(large_string_bytes, 'x');
@@ -175,7 +175,7 @@ class PduProtocolHandlerConnectorThread : public ApplicationThread {
         }
 
         ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
-        command.connection_id_ = conn_id;
+        command.connection_id_ = connection_id;
         get_reactor().enqueue_control_command(command);
     }
 
@@ -202,11 +202,11 @@ class PduProtocolHandlerListenerThread : public ApplicationThread {
     bool received_query_name_all_x{false};
     int64_t received_request_id{0};
 
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -244,7 +244,7 @@ class PduProtocolHandlerListenerThread : public ApplicationThread {
             response.results.data = results_data.data();
             response.results.size = results_data.size();
 
-            send_pdu(conn_id, pdu_id_data_response, 0, response);
+            send_pdu(connection_id, pdu_id_data_response, 0, response);
             response_sent.store(true, std::memory_order_release);
         }
     }
@@ -264,11 +264,11 @@ class LargeResponseListenerThread : public ApplicationThread {
     std::atomic<bool> response_sent{false};
     std::atomic<bool> connection_lost{false};
 
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -298,7 +298,7 @@ class LargeResponseListenerThread : public ApplicationThread {
         response.results.data = results_data.data();
         response.results.size = results_data.size();
 
-        send_pdu(conn_id, pdu_id_data_response, 0, response);
+        send_pdu(connection_id, pdu_id_data_response, 0, response);
         response_sent.store(true, std::memory_order_release);
     }
 
@@ -330,7 +330,7 @@ class SmallQueryConnectorThread : public ApplicationThread {
 
     size_t received_result_length{0};
 
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_initial_event() override {
@@ -338,7 +338,7 @@ class SmallQueryConnectorThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
 
         DataQuery query{};
@@ -376,7 +376,7 @@ class SmallQueryConnectorThread : public ApplicationThread {
         }
 
         ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
-        command.connection_id_ = conn_id;
+        command.connection_id_ = connection_id;
         get_reactor().enqueue_control_command(command);
     }
 
@@ -666,11 +666,11 @@ class DisconnectingListenerThread : public ApplicationThread {
     std::atomic<bool> connection_established{false};
     std::atomic<bool> connection_lost{false};
 
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -684,7 +684,7 @@ class DisconnectingListenerThread : public ApplicationThread {
         // outbound disconnect handler lambda in OutboundConnectionManager::on_connect_ready
         // and the peer-closed path in OutboundConnectionManager::on_data_ready.
         ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
-        command.connection_id_ = conn_id;
+        command.connection_id_ = connection_id;
         get_reactor().enqueue_control_command(command);
     }
 
@@ -753,7 +753,7 @@ TEST_F(PduProtocolHandlerIntegrationTest, ListenerClosesConnection) {
 // on_connection_established, before the reactor has processed either.
 // This guarantees:
 //   1. The reactor processes the first SendPdu, finds has_pending_data()
-//      true, and calls set_pending_send -- conn.has_pending_send() is true.
+//      true, and calls set_pending_send -- connection.has_pending_send() is true.
 //   2. The reactor processes the second SendPdu while the first is still
 //      being written, and the second waits in the connection's queue.
 // Used by DoubleSendThenTeardown.
@@ -767,7 +767,7 @@ class DoubleSendConnectorThread : public ApplicationThread {
     std::atomic<bool> both_sent{false};
     std::atomic<bool> connection_lost{false};
 
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_initial_event() override {
@@ -775,7 +775,7 @@ class DoubleSendConnectorThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
 
         // Both PDUs are enqueued before the reactor processes either.
@@ -832,7 +832,7 @@ class DoubleSendConnectorThread : public ApplicationThread {
 // Test: connector sends two large PDUs back-to-back with a small send
 // buffer, then the listener closes immediately on receiving the first.
 // This covers:
-//   - OutboundConnectionManager: the conn.has_pending_send() branch in
+//   - OutboundConnectionManager: the connection.has_pending_send() branch in
 //     teardown_connection
 //   - OutboundConnectionManager: teardown_connection returning the chunk of
 //     a send still waiting in the connection's queue
@@ -876,7 +876,7 @@ TEST_F(PduProtocolHandlerIntegrationTest, DoubleSendThenTeardown) {
 
     // The listener closes after receiving the first PDU (or any fragment of it).
     // The connector's teardown_connection fires while:
-    //   conn.has_pending_send() is true (first PDU still being written), and
+    //   connection.has_pending_send() is true (first PDU still being written), and
     //   the second PDU is waiting in the connection's queue.
     EXPECT_TRUE(wait_for([&]() { return connector_thread->connection_lost.load(std::memory_order_acquire); }, 15'000))
         << "Connector: ConnectionLost not received after listener teardown";

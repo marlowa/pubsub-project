@@ -622,7 +622,7 @@ class TlsOutboundConnectorThread : public ApplicationThread {
     std::atomic<bool> message_received{false};
     std::atomic<bool> connection_lost{false};
     std::string received_payload;
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_initial_event() override {
@@ -630,10 +630,10 @@ class TlsOutboundConnectorThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
         const std::string frame = make_outbound_framed(outbound_request_payload);
-        send_raw(conn_id, frame.data(), static_cast<uint32_t>(frame.size()));
+        send_raw(connection_id, frame.data(), static_cast<uint32_t>(frame.size()));
     }
 
     void on_connection_lost(const ConnectionID&, const std::string&) override {
@@ -669,7 +669,7 @@ class TlsOutboundConnectorThread : public ApplicationThread {
         message_received.store(true, std::memory_order_release);
 
         bytes_decoded_ += static_cast<int>(bytes_consumed);
-        commit_raw_bytes(conn_id, static_cast<int64_t>(bytes_decoded_));
+        commit_raw_bytes(connection_id, static_cast<int64_t>(bytes_decoded_));
     }
 
     void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
@@ -689,7 +689,7 @@ class TlsOutboundPassiveConnectorThread : public ApplicationThread {
 
     std::atomic<bool> connection_established{false};
     std::atomic<bool> connection_lost{false};
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_initial_event() override {
@@ -697,7 +697,7 @@ class TlsOutboundPassiveConnectorThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -726,7 +726,7 @@ class TlsOutboundLargeSendConnectorThread : public ApplicationThread {
     std::atomic<bool> connection_lost{false};
     std::string received_payload;
     std::string sent_payload;
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_initial_event() override {
@@ -734,11 +734,11 @@ class TlsOutboundLargeSendConnectorThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
         sent_payload = make_large_outbound_payload();
         const std::string frame = make_outbound_framed(sent_payload);
-        send_raw(conn_id, frame.data(), static_cast<uint32_t>(frame.size()));
+        send_raw(connection_id, frame.data(), static_cast<uint32_t>(frame.size()));
     }
 
     void on_connection_lost(const ConnectionID&, const std::string&) override {
@@ -771,7 +771,7 @@ class TlsOutboundLargeSendConnectorThread : public ApplicationThread {
         received_payload = payload;
         message_received.store(true, std::memory_order_release);
         bytes_decoded_ += static_cast<int>(bytes_consumed);
-        commit_raw_bytes(conn_id, static_cast<int64_t>(bytes_decoded_));
+        commit_raw_bytes(connection_id, static_cast<int64_t>(bytes_decoded_));
     }
 
     void on_itc_message([[maybe_unused]] const EventMessage& message) override {}

@@ -150,8 +150,8 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // The connection this instance made to its peer's listener ([peer]), and the one its peer made to this instance's.
     // Whichever is up carries the lease requests and grants between the pair, the role announcements and the settings
     // check (EngineSettings).
-    pubsub_itc_fw::ConnectionID outbound_peer_conn_id_;
-    pubsub_itc_fw::ConnectionID inbound_peer_conn_id_;
+    pubsub_itc_fw::ConnectionID outbound_peer_connection_id_;
+    pubsub_itc_fw::ConnectionID inbound_peer_connection_id_;
 
     // Order book keyed by (session identity, cl_ord_id).
     // Built by applying the WAL's commands, whether this instance leads or follows.
@@ -378,8 +378,8 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
         explicit EngineLeaseLinks(MatchingEngineThread& owner) : owner_(owner) {}
         void send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) override;
         void send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) override;
-        void send_grant(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseGrant& grant) override;
-        void send_refusal(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRefusal& refusal) override;
+        void send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) override;
+        void send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) override;
 
       private:
         MatchingEngineThread& owner_;
@@ -472,8 +472,8 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     }
 
     // Outbound connections to the arbiter pool (both roles when HA is enabled).
-    pubsub_itc_fw::ConnectionID arbiter_primary_conn_id_;
-    pubsub_itc_fw::ConnectionID arbiter_secondary_conn_id_;
+    pubsub_itc_fw::ConnectionID arbiter_primary_connection_id_;
+    pubsub_itc_fw::ConnectionID arbiter_secondary_connection_id_;
 
     // Inbound order connections from the sequencers. Both the leader and follower
     // sequencer open a (pre-warmed) order connection to this ME, so there may be
@@ -482,7 +482,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // leader serve WAL catch-up while followers re-point without streaming (see
     // SequencerThread::handle_me_position_request). This guarantees the leader --
     // whichever it is -- reconciles this ME and re-routes live orders here.
-    std::unordered_set<pubsub_itc_fw::ConnectionID> sequencer_order_conn_ids_;
+    std::unordered_set<pubsub_itc_fw::ConnectionID> sequencer_order_connection_ids_;
     // Order connections from the sequencers that are held, unread and not yet treated as made, until this instance knows
     // whether it leads or follows. Empty unless a test sets hold_sequencer_connections_until_role_decided.
     std::vector<pubsub_itc_fw::ConnectionID> held_sequencer_connections_;
@@ -514,7 +514,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     CatchUpLinks catch_up_links_{*this};
     // Asking to be caught up and checking the answer, the engine's position, and an unusable region (section 6.4 of
     // docs/venue/dividing_the_sequencer_and_matching_engine.md). Declared after the connections it sends on.
-    EngineCatchUp catch_up_{static_cast<int64_t>(config_.instance_id), config_.ha_enabled, sequencer_order_conn_ids_, catch_up_links_, get_logger()};
+    EngineCatchUp catch_up_{static_cast<int64_t>(config_.instance_id), config_.ha_enabled, sequencer_order_connection_ids_, catch_up_links_, get_logger()};
     // What a catch-up request says that EngineCatchUp does not know: whether one may be asked for, whether to lead, and
     // the last command applied.
     [[nodiscard]] EngineCatchUp::RequestContext catch_up_context() const;
@@ -524,7 +524,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     void adopt_leader_role();
     /// Changes what this instance does to follow what the lease rules have just decided.
     void act_on(pubsub_itc_fw::PairLeaseAgent::Change change);
-    void handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     void handle_lease_grant(const pubsub_itc_fw::EventMessage& message);
     void handle_lease_refusal(const pubsub_itc_fw::EventMessage& message);
     /// Either arbiter says it holds this instance's statement about its peer.

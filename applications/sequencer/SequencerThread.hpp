@@ -199,10 +199,10 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     static constexpr std::chrono::seconds engine_absence_check_interval{1};
 
     // ConnectionIDs of the outbound peer and arbiter connections.
-    pubsub_itc_fw::ConnectionID peer_conn_id_;
-    pubsub_itc_fw::ConnectionID peer_inbound_conn_id_; // inbound: peer connected to us
-    pubsub_itc_fw::ConnectionID arbiter_primary_conn_id_;
-    pubsub_itc_fw::ConnectionID arbiter_secondary_conn_id_;
+    pubsub_itc_fw::ConnectionID peer_connection_id_;
+    pubsub_itc_fw::ConnectionID peer_inbound_connection_id_; // inbound: peer connected to us
+    pubsub_itc_fw::ConnectionID arbiter_primary_connection_id_;
+    pubsub_itc_fw::ConnectionID arbiter_secondary_connection_id_;
 
     // How long committing one record to the log takes. On the order path, which is why it is
     // worth measuring: a commit that blocks is a sequencer that has stopped sequencing, and until
@@ -287,8 +287,8 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         explicit SequencerLeaseLinks(SequencerThread& owner) : owner_(owner) {}
         void send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) override;
         void send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) override;
-        void send_grant(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseGrant& grant) override;
-        void send_refusal(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRefusal& refusal) override;
+        void send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) override;
+        void send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) override;
 
       private:
         SequencerThread& owner_;
@@ -398,7 +398,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
 
     // A gateway instance has announced its sessions on its present link to this instance (SessionsAnnounced): given to
     // ReportForwarding.
-    void handle_sessions_announced(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_sessions_announced(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 
     // Warn when the log has grown past this without anything having been reclaimed. Not a
     // limit: nothing is deleted on reaching it. It exists because the venue currently cannot
@@ -412,10 +412,10 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     std::vector<uint8_t> wal_encode_buffer_;
 
     // Leader-follower helpers.
-    pubsub_itc_fw::ConnectionID peer_active_conn() const;
+    pubsub_itc_fw::ConnectionID peer_active_connection() const;
     /// Does what this sequencer must on a change of role, after the replicated WAL has done its part.
     void on_role_changed(pubsub_itc_fw_app::Role new_role, int32_t epoch);
-    void handle_peer_pdu(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 
     // WalRecord doubles as the pipeline envelope (Option B): the WAL, the follower's copy of it and the
     // external-subscriber stream all carry the stamped WalRecord, so leader and follower WALs stay
@@ -513,7 +513,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
 
     // The leading matching engine's answer to a new leader's question of the highest order it has acted on
     // (EnginePosition): given to OrderRelease.
-    void handle_engine_position(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_engine_position(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     // The orders held while no engine took them, or while the engine's position was awaited, go now if their records are
     // committed.
     void release_orders_that_waited_for_the_engine();
@@ -627,34 +627,34 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     void carry_out_due_phase_change();
     // A matching engine about to lead that cannot account for the orders the venue holds, asking for trading to be halted:
     // decoded, and handed to HaltAndVoidRequests.
-    void handle_halt_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_halt_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 
     // An operator asking, over the listener for operators, for trading to be halted or the halt lifted
     // (docs/availability/voided_commands.md, section 6.2): decoded, and handed to HaltAndVoidRequests.
-    void handle_operator_halt_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size);
+    void handle_operator_halt_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size);
     // An operator, or the procedure that starts the trading day, asking over the listener for operators for the venue to
     // enter a phase (docs/venue/trading_day_plan.md): decoded, and handed to TradingPhaseRequests.
-    void handle_trading_phase_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size);
+    void handle_trading_phase_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size);
     // An operator asking over the listener for operators for the times that remain in the day's schedule to be replaced
     // (docs/venue/trading_day_plan.md, section 3.2): decoded, and handed to TradingPhaseRequests.
-    void handle_trading_schedule_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size);
+    void handle_trading_schedule_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size);
     // An operator, or the procedure that ends the trading day, asking over the listener for operators for the trading
     // state (docs/venue/start_and_end_of_day.md, section 4): decoded, and handed to TradingPhaseRequests, which writes nothing.
-    void handle_trading_state_query(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size);
+    void handle_trading_state_query(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size);
     // An operator's change of one firm's share for the day (docs/availability/the_record_of_commands_never_stops_trading.md,
     // section 5.1).
-    void handle_firm_share_change_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size);
-    void answer_firm_share_change(const pubsub_itc_fw::ConnectionID& conn_id, pubsub_itc_fw_app::FirmShareChangeOutcome outcome, int64_t seq_no,
+    void handle_firm_share_change_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size);
+    void answer_firm_share_change(const pubsub_itc_fw::ConnectionID& connection_id, pubsub_itc_fw_app::FirmShareChangeOutcome outcome, int64_t seq_no,
                                   const std::string& explanation);
     // The most the firms' shares may add up to: 90% of the daily capacity for new orders less the room kept for a cancel
     // of each order that can be resting.
     [[nodiscard]] int64_t room_for_firm_shares() const;
-    // Sends @p answer, named @p name for the Quill log, to the operator on @p conn_id, framed as the listener for operators
+    // Sends @p answer, named @p name for the Quill log, to the operator on @p connection_id, framed as the listener for operators
     // expects.
-    template <typename Answer> void send_operator_answer(const pubsub_itc_fw::ConnectionID& conn_id, const Answer& answer, const char* name);
+    template <typename Answer> void send_operator_answer(const pubsub_itc_fw::ConnectionID& connection_id, const Answer& answer, const char* name);
     // A matching engine that died applying a command, and whose peer has not applied it, asking for it to be voided
     // (docs/availability/voided_commands.md, section 4.3): decoded, and handed to HaltAndVoidRequests.
-    void handle_void_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_void_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     // What the WAL holds at @p seq_no: a member's command, something else, or nothing (@p found false). Reads the WAL on
     // this thread, from the start of the segment holding the record; done only for a VoidRequest, which comes after an
     // engine has died.
@@ -811,9 +811,9 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // A matching engine publisher asking to follow the WAL (WalFollowRequest): declined unless this instance
     // leads, otherwise caught up from the position it gives, up to the last record committed, and then sent
     // each record as it is committed.
-    void handle_publisher_follow_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_publisher_follow_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     // A matching engine publisher's answer to WalHeldRequest: the last record its copy of the WAL holds.
-    void handle_publisher_held_reply(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_publisher_held_reply(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     // Whether @p connection is a matching engine publisher's.
     [[nodiscard]] bool is_publisher_connection(const pubsub_itc_fw::ConnectionID& connection) const {
         return connection.service_name() == wal_subscriber_inbound_service_;
@@ -829,16 +829,16 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     static constexpr int64_t me_secondary_instance_id = 2;
 
     /// Handles a matching engine stating which role it holds and under which epoch.
-    void handle_role_announcement(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_role_announcement(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     // A matching engine asking to be caught up (WalFollowRequest): declined unless this instance leads,
     // otherwise served from the position it gives, up to the last order released.
-    void handle_wal_follow_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_wal_follow_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     /// Streams one catch-up record to a matching engine, and says whether it sent anything.
     ///
     /// It withholds execution report envelopes, which are outputs rather than inputs, so a record
     /// walked past is not a record sent. The engine is told how many were sent and checks it got
     /// them all (R-0101), so the two counts have to mean the same thing.
-    [[nodiscard]] bool stream_wal_record_to_me(const pubsub_itc_fw::ConnectionID& conn_id, int64_t record_id, int16_t pdu_id, const uint8_t* pdu_payload,
+    [[nodiscard]] bool stream_wal_record_to_me(const pubsub_itc_fw::ConnectionID& connection_id, int64_t record_id, int16_t pdu_id, const uint8_t* pdu_payload,
                                                size_t pdu_size, int64_t wall_time_ns);
 
     // How MemberSessions counts and tells the test.
@@ -974,14 +974,14 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     [[nodiscard]] bool an_engine_takes_orders_unjudged() const;
 
     /// Sends the current acceptance state to one gateway connection.
-    void send_order_acceptance(const pubsub_itc_fw::ConnectionID& conn_id);
+    void send_order_acceptance(const pubsub_itc_fw::ConnectionID& connection_id);
 
     /// Sends the current acceptance state to every connected gateway.
     void broadcast_order_acceptance();
 
-    void handle_session_bound(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_session_bound(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     void handle_session_unbound(const pubsub_itc_fw::EventMessage& message);
-    void handle_session_replay_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_session_replay_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     // Sends a member, from the log, the execution reports produced for it while its session had no
     // connection (R-0005, docs/bug_list.md BUG-0088).
     void handle_undelivered_reports_request(const pubsub_itc_fw::EventMessage& message);

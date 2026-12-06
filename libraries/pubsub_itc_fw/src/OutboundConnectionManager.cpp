@@ -68,18 +68,18 @@ void OutboundConnectionManager::process_connect_command(const ReactorControlComm
         return;
     }
 
-    auto conn = std::make_unique<OutboundConnection>(id, command.requesting_thread_id_, service_name, endpoints, std::move(connector), inbound_allocator_,
-                                                     *target_thread, logger_);
+    auto connection = std::make_unique<OutboundConnection>(id, command.requesting_thread_id_, service_name, endpoints, std::move(connector), inbound_allocator_,
+                                                           *target_thread, logger_);
 
-    OutboundConnection* conn_ptr = conn.get();
+    OutboundConnection* connection_pointer = connection.get();
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
     connections_owner_.check();
 #endif
-    connections_[id] = std::move(conn);
-    connections_by_fd_[fd] = conn_ptr;
+    connections_[id] = std::move(connection);
+    connections_by_fd_[fd] = connection_pointer;
 
     if (connected_immediately) {
-        on_connect_ready(*conn_ptr);
+        on_connect_ready(*connection_pointer);
     } else {
         epoll_event event{};
         event.events = EPOLLOUT | EPOLLERR;
@@ -92,25 +92,25 @@ void OutboundConnectionManager::process_connect_command(const ReactorControlComm
     }
 }
 
-void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
-    auto [connected, error] = conn.connector()->finish_connect();
+void OutboundConnectionManager::on_connect_ready(OutboundConnection& connection) {
+    auto [connected, error] = connection.connector()->finish_connect();
 
     if (!connected) {
         if (!error.empty()) {
-            if (retry_contexts_.find(conn.service_name()) == retry_contexts_.end()) {
-                const bool runtime_failure = ever_established_services_.count(conn.service_name()) > 0;
+            if (retry_contexts_.find(connection.service_name()) == retry_contexts_.end()) {
+                const bool runtime_failure = ever_established_services_.count(connection.service_name()) > 0;
                 PUBSUB_LOG(logger_, runtime_failure ? FwLogLevel::Warning : FwLogLevel::Info,
                            "OutboundConnectionManager::on_connect_ready: finish_connect failed for "
                            "service '{}': {}",
-                           conn.service_name(), error);
+                           connection.service_name(), error);
             }
 
-            const NetworkEndpointConfiguration& secondary = conn.endpoints().secondary;
-            if (!conn.is_trying_secondary() && secondary.port != 0) {
+            const NetworkEndpointConfiguration& secondary = connection.endpoints().secondary;
+            if (!connection.is_trying_secondary() && secondary.port != 0) {
                 PUBSUB_LOG(logger_, FwLogLevel::Info,
                            "OutboundConnectionManager::on_connect_ready: retrying service '{}' on "
                            "secondary {}:{}",
-                           conn.service_name(), secondary.host, secondary.port);
+                           connection.service_name(), secondary.host, secondary.port);
 
                 auto [address, address_error] = InetAddress::create(secondary.host, secondary.port);
                 if (!address) {
@@ -118,15 +118,15 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
                                "OutboundConnectionManager::on_connect_ready: failed to resolve "
                                "secondary {}:{} -- {}",
                                secondary.host, secondary.port, address_error);
-                    teardown_connection(conn.id(), address_error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
-                    auto* thread = thread_lookup_.get_fast_path_thread(conn.requesting_thread_id());
+                    teardown_connection(connection.id(), address_error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+                    auto* thread = thread_lookup_.get_fast_path_thread(connection.requesting_thread_id());
                     if (thread != nullptr) {
                         thread->enqueue(EventMessage::create_connection_failed_event(address_error));
                     }
                     return;
                 }
 
-                const int old_fd = conn.get_fd();
+                const int old_fd = connection.get_fd();
                 ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, old_fd, nullptr);
                 connections_by_fd_.erase(old_fd);
 
@@ -137,9 +137,9 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
                     PUBSUB_LOG(logger_, FwLogLevel::Error,
                                "OutboundConnectionManager::on_connect_ready: secondary connect() "
                                "failed for service '{}': {}",
-                               conn.service_name(), connect_error);
-                    teardown_connection(conn.id(), connect_error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
-                    auto* thread = thread_lookup_.get_fast_path_thread(conn.requesting_thread_id());
+                               connection.service_name(), connect_error);
+                    teardown_connection(connection.id(), connect_error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+                    auto* thread = thread_lookup_.get_fast_path_thread(connection.requesting_thread_id());
                     if (thread != nullptr) {
                         thread->enqueue(EventMessage::create_connection_failed_event(connect_error));
                     }
@@ -147,11 +147,11 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
                 }
 
                 const int new_fd = new_connector->get_fd();
-                conn.retry_with_secondary(std::move(new_connector));
-                connections_by_fd_[new_fd] = &conn;
+                connection.retry_with_secondary(std::move(new_connector));
+                connections_by_fd_[new_fd] = &connection;
 
                 if (connected_immediately) {
-                    on_connect_ready(conn);
+                    on_connect_ready(connection);
                 } else {
                     epoll_event event{};
                     event.events = EPOLLOUT | EPOLLERR;
@@ -162,22 +162,22 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
             }
 
             // Save the service name and requesting thread before teardown
-            // destroys conn -- accessing conn after teardown_connection is
-            // use-after-free since teardown erases conn from the connections_ map.
-            const std::string service_name = conn.service_name();
-            const ThreadID requesting_thread_id = conn.requesting_thread_id();
+            // destroys connection -- accessing connection after teardown_connection is
+            // use-after-free since teardown erases connection from the connections_ map.
+            const std::string service_name = connection.service_name();
+            const ThreadID requesting_thread_id = connection.requesting_thread_id();
 
-            teardown_connection(conn.id(), error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+            teardown_connection(connection.id(), error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
             schedule_retry(service_name, requesting_thread_id);
         }
         // else still in progress -- wait for next EPOLLOUT
         return;
     }
 
-    const int fd = conn.get_fd();
+    const int fd = connection.get_fd();
 
-    auto socket = conn.connector()->get_connected_socket();
-    conn.on_connected(std::move(socket));
+    auto socket = connection.connector()->get_connected_socket();
+    connection.on_connected(std::move(socket));
 
     if (config_.socket_send_buffer_size > 0) {
         ::setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &config_.socket_send_buffer_size, sizeof(config_.socket_send_buffer_size));
@@ -186,21 +186,21 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
         ::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &config_.socket_receive_buffer_size, sizeof(config_.socket_receive_buffer_size));
     }
 
-    if (conn.is_tls()) {
-        auto [ok, handshake_error] = conn.protocol_handler()->start_outbound_handshake();
+    if (connection.is_tls()) {
+        auto [ok, handshake_error] = connection.protocol_handler()->start_outbound_handshake();
         if (!ok) {
-            const std::string service_name = conn.service_name();
-            const ThreadID requesting_thread_id = conn.requesting_thread_id();
-            const ConnectionID conn_id = conn.id();
+            const std::string service_name = connection.service_name();
+            const ThreadID requesting_thread_id = connection.requesting_thread_id();
+            const ConnectionID connection_id = connection.id();
             PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::on_connect_ready: TLS handshake initiation failed for service '{}': {}",
                        service_name, handshake_error);
-            teardown_connection(conn_id, handshake_error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+            teardown_connection(connection_id, handshake_error, DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
             schedule_retry(service_name, requesting_thread_id);
             return;
         }
 
         uint32_t epoll_events = EPOLLIN | EPOLLERR;
-        if (conn.protocol_handler()->has_pending_send()) {
+        if (connection.protocol_handler()->has_pending_send()) {
             epoll_events |= EPOLLOUT;
         }
         epoll_event event{};
@@ -208,7 +208,8 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
         event.data.fd = fd;
         ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event);
 
-        PUBSUB_LOG(logger_, FwLogLevel::Info, "OutboundConnectionManager::on_connect_ready: TLS handshake initiated for service '{}'", conn.service_name());
+        PUBSUB_LOG(logger_, FwLogLevel::Info, "OutboundConnectionManager::on_connect_ready: TLS handshake initiated for service '{}'",
+                   connection.service_name());
         // ConnectionEstablished is delivered from on_data_ready() once the handshake completes.
     } else {
         epoll_event event{};
@@ -217,42 +218,42 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& conn) {
         ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event);
 
         {
-            auto context_iterator = retry_contexts_.find(conn.service_name());
+            auto context_iterator = retry_contexts_.find(connection.service_name());
             if (context_iterator != retry_contexts_.end()) {
                 const auto elapsed_s =
                     std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - context_iterator->second.first_fail_time).count();
-                const bool runtime_reconnect = ever_established_services_.count(conn.service_name()) > 0;
+                const bool runtime_reconnect = ever_established_services_.count(connection.service_name()) > 0;
                 PUBSUB_LOG(logger_, runtime_reconnect ? departure_level() : FwLogLevel::Info, "OutboundConnectionManager: service '{}' reconnected after {}s",
-                           conn.service_name(), elapsed_s);
+                           connection.service_name(), elapsed_s);
                 retry_contexts_.erase(context_iterator);
             } else {
                 PUBSUB_LOG(logger_, FwLogLevel::Info, "OutboundConnectionManager::on_connect_ready: connection {} to service '{}' established",
-                           conn.id().get_value(), conn.service_name());
+                           connection.id().get_value(), connection.service_name());
             }
-            ever_established_services_.insert(conn.service_name());
+            ever_established_services_.insert(connection.service_name());
         }
 
-        auto* thread = thread_lookup_.get_fast_path_thread(conn.requesting_thread_id());
+        auto* thread = thread_lookup_.get_fast_path_thread(connection.requesting_thread_id());
         if (thread != nullptr) {
-            thread->enqueue(EventMessage::create_connection_established_event(ConnectionID{conn.id().get_value(), conn.service_name()}));
+            thread->enqueue(EventMessage::create_connection_established_event(ConnectionID{connection.id().get_value(), connection.service_name()}));
         }
 
         // Sends asked for before the connection was established waited for it, and go now, in order.
-        if (start_waiting_sends(conn)) {
-            deliver_owed_writable_notification(conn);
+        if (start_waiting_sends(connection)) {
+            deliver_owed_writable_notification(connection);
         }
     }
 }
 
-void OutboundConnectionManager::on_data_ready(OutboundConnection& conn) {
-    const ConnectionID id = conn.id();
-    const std::string service_name = conn.service_name();
-    const ThreadID requesting_thread_id = conn.requesting_thread_id();
+void OutboundConnectionManager::on_data_ready(OutboundConnection& connection) {
+    const ConnectionID id = connection.id();
+    const std::string service_name = connection.service_name();
+    const ThreadID requesting_thread_id = connection.requesting_thread_id();
 
-    if (conn.is_tls()) {
-        const bool was_established = conn.is_established();
+    if (connection.is_tls()) {
+        const bool was_established = connection.is_established();
 
-        auto [ok, error, pause_reads] = conn.protocol_handler()->on_data_ready();
+        auto [ok, error, pause_reads] = connection.protocol_handler()->on_data_ready();
         if (!ok) {
             const std::string reason = error.empty() ? fmt::format("peer closed TLS connection on service '{}'", service_name)
                                                      : fmt::format("TLS error on service '{}': {}", service_name, error);
@@ -264,8 +265,8 @@ void OutboundConnectionManager::on_data_ready(OutboundConnection& conn) {
             return;
         }
 
-        if (!was_established && conn.protocol_handler()->is_handshake_complete()) {
-            conn.mark_as_established();
+        if (!was_established && connection.protocol_handler()->is_handshake_complete()) {
+            connection.mark_as_established();
             {
                 auto context_iterator = retry_contexts_.find(service_name);
                 if (context_iterator != retry_contexts_.end()) {
@@ -282,41 +283,41 @@ void OutboundConnectionManager::on_data_ready(OutboundConnection& conn) {
                 }
                 ever_established_services_.insert(service_name);
             }
-            auto* thread = thread_lookup_.get_fast_path_thread(conn.requesting_thread_id());
+            auto* thread = thread_lookup_.get_fast_path_thread(connection.requesting_thread_id());
             if (thread != nullptr) {
                 thread->enqueue(EventMessage::create_connection_established_event(ConnectionID{id.get_value(), service_name}));
             }
 
             // Sends asked for during the handshake waited for it, and go now, in order.
-            if (!start_waiting_sends(conn)) {
+            if (!start_waiting_sends(connection)) {
                 return;
             }
-            deliver_owed_writable_notification(conn);
+            deliver_owed_writable_notification(connection);
         }
 
-        const bool needs_epoll_mod = pause_reads || conn.protocol_handler()->has_pending_send();
+        const bool needs_epoll_mod = pause_reads || connection.protocol_handler()->has_pending_send();
         if (needs_epoll_mod) {
-            const int conn_fd = conn.get_fd();
+            const int connection_fd = connection.get_fd();
             epoll_event event{};
             event.events = EPOLLERR;
-            if (!pause_reads && !conn.reading_paused_by_application()) {
+            if (!pause_reads && !connection.reading_paused_by_application()) {
                 event.events |= EPOLLIN;
             }
-            if (conn.protocol_handler()->has_pending_send()) {
+            if (connection.protocol_handler()->has_pending_send()) {
                 event.events |= EPOLLOUT;
             }
-            event.data.fd = conn_fd;
-            ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn_fd, &event);
+            event.data.fd = connection_fd;
+            ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, connection_fd, &event);
         }
         return;
     }
 
     // PDU path
-    auto [ok, error] = conn.parser()->receive();
-    if (ok && conn.parser()->stopped_for_messages_waiting()) {
+    auto [ok, error] = connection.parser()->receive();
+    if (ok && connection.parser()->stopped_for_messages_waiting()) {
         // The limit's worth of this connection's messages are waiting in the thread's queue: stop watching the socket for
         // incoming data until the thread asks for reading again.
-        rearm(conn);
+        rearm(connection);
         return;
     }
     if (!ok) {
@@ -330,16 +331,16 @@ void OutboundConnectionManager::on_data_ready(OutboundConnection& conn) {
     }
 }
 
-void OutboundConnectionManager::handle_socket_error(OutboundConnection& conn) {
+void OutboundConnectionManager::handle_socket_error(OutboundConnection& connection) {
     // Snapshot before the teardown, which erases the OutboundConnection from connections_ and so
     // takes the service name and the thread the retry has to be issued for with it.
-    const std::string service_name = conn.service_name();
-    const ThreadID requesting_thread_id = conn.requesting_thread_id();
-    const ConnectionID id = conn.id();
+    const std::string service_name = connection.service_name();
+    const ThreadID requesting_thread_id = connection.requesting_thread_id();
+    const ConnectionID id = connection.id();
 
     int error = 0;
     socklen_t error_length = sizeof(error);
-    ::getsockopt(conn.get_fd(), SOL_SOCKET, SO_ERROR, &error, &error_length);
+    ::getsockopt(connection.get_fd(), SOL_SOCKET, SO_ERROR, &error, &error_length);
     const std::string reason =
         fmt::format("socket error on connection {} to service '{}': {}", id.get_value(), service_name, StringUtils::get_error_string(error));
 
@@ -348,14 +349,14 @@ void OutboundConnectionManager::handle_socket_error(OutboundConnection& conn) {
     schedule_retry(service_name, requesting_thread_id);
 }
 
-void OutboundConnectionManager::on_write_ready(OutboundConnection& conn) {
-    if (conn.is_tls()) {
-        auto [ok, error] = conn.protocol_handler()->continue_send();
+void OutboundConnectionManager::on_write_ready(OutboundConnection& connection) {
+    if (connection.is_tls()) {
+        auto [ok, error] = connection.protocol_handler()->continue_send();
         if (!ok) {
-            const std::string service_name = conn.service_name();
-            const ThreadID requesting_thread_id = conn.requesting_thread_id();
-            const ConnectionID id = conn.id();
-            const bool was_established = conn.is_established();
+            const std::string service_name = connection.service_name();
+            const ThreadID requesting_thread_id = connection.requesting_thread_id();
+            const ConnectionID id = connection.id();
+            const bool was_established = connection.is_established();
             const std::string reason = fmt::format("TLS send error on service '{}': {}", service_name, error);
             PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::on_write_ready: {}", reason);
             teardown_connection(id, reason,
@@ -365,39 +366,39 @@ void OutboundConnectionManager::on_write_ready(OutboundConnection& conn) {
             return;
         }
 
-        if (conn.protocol_handler()->has_pending_send()) {
+        if (connection.protocol_handler()->has_pending_send()) {
             return;
         }
         // The send in progress is written; the sends that waited behind it are started next, in order.
         // Before the handshake completes there is nothing of the application's to start.
-        if (conn.is_established() && !start_waiting_sends(conn)) {
+        if (connection.is_established() && !start_waiting_sends(connection)) {
             return;
         }
-        if (!conn.protocol_handler()->has_pending_send()) {
+        if (!connection.protocol_handler()->has_pending_send()) {
             // Stop watching for room to write. Set here rather than through rearm(), which leaves a
             // connection still in its handshake alone: a connection left watched for room to write
             // with nothing to write would wake the reactor continuously.
-            const int fd = conn.get_fd();
+            const int fd = connection.get_fd();
             epoll_event event{};
             event.events = EPOLLERR;
-            if (wants_reads(conn)) {
+            if (wants_reads(connection)) {
                 event.events |= EPOLLIN;
             }
             event.data.fd = fd;
             ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event);
-            deliver_owed_writable_notification(conn);
+            deliver_owed_writable_notification(connection);
         }
         return;
     }
 
     // PDU path. A message may be part written; or, since sends are gathered, nothing may be in progress while sends wait,
     // because the socket had no room for any of them.
-    if (conn.has_pending_send()) {
-        auto [ok, error] = conn.framer()->continue_send();
+    if (connection.has_pending_send()) {
+        auto [ok, error] = connection.framer()->continue_send();
         if (!ok) {
-            const std::string service_name = conn.service_name();
-            const ThreadID requesting_thread_id = conn.requesting_thread_id();
-            const ConnectionID id = conn.id();
+            const std::string service_name = connection.service_name();
+            const ThreadID requesting_thread_id = connection.requesting_thread_id();
+            const ConnectionID id = connection.id();
             const std::string reason = fmt::format("send error on service '{}': {}", service_name, error);
             PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::on_write_ready: {}", reason);
             teardown_connection(id, reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
@@ -405,20 +406,20 @@ void OutboundConnectionManager::on_write_ready(OutboundConnection& conn) {
             return;
         }
 
-        if (conn.framer()->has_pending_data()) {
+        if (connection.framer()->has_pending_data()) {
             return;
         }
-        conn.current_allocator()->deallocate(conn.current_slab_id(), conn.current_chunk_ptr());
-        conn.clear_pending_send();
+        connection.current_allocator()->deallocate(connection.current_slab_id(), connection.current_chunk_ptr());
+        connection.clear_pending_send();
     }
 
     // The send in progress is written; the sends that waited behind it are started next, in order.
-    if (!start_waiting_sends(conn)) {
+    if (!start_waiting_sends(connection)) {
         return;
     }
-    if (!conn.has_pending_send()) {
-        rearm(conn);
-        deliver_owed_writable_notification(conn);
+    if (!connection.has_pending_send()) {
+        rearm(connection);
+        deliver_owed_writable_notification(connection);
     }
 }
 
@@ -430,26 +431,26 @@ bool OutboundConnectionManager::process_writable_notification_command(const Reac
         return false;
     }
 
-    OutboundConnection& conn = *it->second;
+    OutboundConnection& connection = *it->second;
     // A request that names no thread comes from the connection's owner, which is then the thread told.
     // One that names a thread comes from a thread pacing its sends on a connection another thread owns.
-    const ThreadID thread_to_tell = command.requesting_thread_id_.get_value() == 0 ? conn.requesting_thread_id() : command.requesting_thread_id_;
-    conn.want_writable_notification(thread_to_tell);
-    deliver_owed_writable_notification(conn);
+    const ThreadID thread_to_tell = command.requesting_thread_id_.get_value() == 0 ? connection.requesting_thread_id() : command.requesting_thread_id_;
+    connection.want_writable_notification(thread_to_tell);
+    deliver_owed_writable_notification(connection);
     return true;
 }
 
-void OutboundConnectionManager::deliver_owed_writable_notification(OutboundConnection& conn) {
+void OutboundConnectionManager::deliver_owed_writable_notification(OutboundConnection& connection) {
     // Not before the connection is established, nor while anything is left to write: the application
     // asked so as to be paced by its peer, and telling it now would let it build a queue the peer is
     // not reading.
-    if (!conn.is_established() || conn.has_pending_send() || !conn.waiting_sends().empty() || !conn.gathered_sends().empty() ||
-        !conn.take_writable_notification_wanted()) {
+    if (!connection.is_established() || connection.has_pending_send() || !connection.waiting_sends().empty() || !connection.gathered_sends().empty() ||
+        !connection.take_writable_notification_wanted()) {
         return;
     }
-    auto* thread = thread_lookup_.get_fast_path_thread(conn.writable_notification_thread_id());
+    auto* thread = thread_lookup_.get_fast_path_thread(connection.writable_notification_thread_id());
     if (thread != nullptr) {
-        thread->enqueue(EventMessage::create_connection_writable_event(ConnectionID{conn.id().get_value(), conn.service_name()}));
+        thread->enqueue(EventMessage::create_connection_writable_event(ConnectionID{connection.id().get_value(), connection.service_name()}));
     }
 }
 
@@ -459,31 +460,31 @@ SendDisposition OutboundConnectionManager::process_send_pdu_command(const Reacto
         return SendDisposition::NoSuchConnection;
     }
     const WaitingSend send{command.allocator_, command.slab_id_, command.pdu_chunk_ptr_, static_cast<uint32_t>(sizeof(PduHeader)) + command.pdu_byte_count_};
-    OutboundConnection& conn = *it->second;
+    OutboundConnection& connection = *it->second;
     // Gathered, to be written with the others asked for on this connection in this pass, when nothing is in progress or
     // waiting; otherwise it waits behind them, as before. A TLS connection writes each message on its own
     // (docs/framework/gathering_sends.md, section 3.5).
-    if (!conn.is_tls() && conn.is_established() && !conn.has_pending_send() && conn.waiting_sends().empty()) {
-        gather(conn, send);
+    if (!connection.is_tls() && connection.is_established() && !connection.has_pending_send() && connection.waiting_sends().empty()) {
+        gather(connection, send);
         return SendDisposition::Started;
     }
-    return send_or_wait(conn, send);
+    return send_or_wait(connection, send);
 }
 
-void OutboundConnectionManager::gather(OutboundConnection& conn, const WaitingSend& send) {
-    GatheredSends& gathered = conn.gathered_sends();
+void OutboundConnectionManager::gather(OutboundConnection& connection, const WaitingSend& send) {
+    GatheredSends& gathered = connection.gathered_sends();
     if (gathered.empty()) {
-        gathered_connections_.push_back(conn.id().get_value());
+        gathered_connections_.push_back(connection.id().get_value());
     }
     gathered.add(send);
     if (gathered.full()) {
-        write_gathered_now(conn);
+        write_gathered_now(connection);
     }
 }
 
 bool OutboundConnectionManager::has_sends_to_write() const {
-    for (const auto& [id, conn] : connections_) {
-        if (conn->has_sends_to_write() || !conn->gathered_sends().empty()) {
+    for (const auto& [id, connection] : connections_) {
+        if (connection->has_sends_to_write() || !connection->gathered_sends().empty()) {
             return true;
         }
     }
@@ -501,33 +502,33 @@ void OutboundConnectionManager::write_gathered_sends() {
     gathered_connections_.clear();
 }
 
-void OutboundConnectionManager::write_gathered_now(OutboundConnection& conn) {
+void OutboundConnectionManager::write_gathered_now(OutboundConnection& connection) {
     const gathered_writing::Step step =
-        gathered_writing::write_gathered(conn, config_.connection_waiting_sends_maximum, config_.connection_waiting_bytes_maximum);
-    static_cast<void>(after_gathered_write(conn, step));
+        gathered_writing::write_gathered(connection, config_.connection_waiting_sends_maximum, config_.connection_waiting_bytes_maximum);
+    static_cast<void>(after_gathered_write(connection, step));
 }
 
-bool OutboundConnectionManager::after_gathered_write(OutboundConnection& conn, const gathered_writing::Step& step) {
-    if (step.short_of_memory && conn.gathered_sends().first_shortage_of_memory()) {
+bool OutboundConnectionManager::after_gathered_write(OutboundConnection& connection, const gathered_writing::Step& step) {
+    if (step.short_of_memory && connection.gathered_sends().first_shortage_of_memory()) {
         PUBSUB_LOG(logger_, FwLogLevel::Warning,
                    "OutboundConnectionManager: the kernel is short of memory for sends on connection {} to '{}' (ENOBUFS or ENOMEM) -- nothing was "
                    "written, and the sends wait until the socket has room; said once for the connection",
-                   conn.id().get_value(), conn.service_name());
+                   connection.id().get_value(), connection.service_name());
     }
     if (step.result == gathered_writing::Result::failed) {
-        const std::string service_name = conn.service_name();
-        const ThreadID requesting_thread_id = conn.requesting_thread_id();
+        const std::string service_name = connection.service_name();
+        const ThreadID requesting_thread_id = connection.requesting_thread_id();
         const std::string reason = fmt::format("send error to '{}': {}", service_name, step.error.empty() ? "the peer closed its end" : step.error);
         PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager: {}", reason);
-        teardown_connection(conn.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
+        teardown_connection(connection.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
         schedule_retry(service_name, requesting_thread_id);
         return false;
     }
     if (step.result == gathered_writing::Result::must_wait) {
-        rearm(conn);
+        rearm(connection);
     } else {
         // Everything is written: an application waiting to be told it may send more is told now.
-        deliver_owed_writable_notification(conn);
+        deliver_owed_writable_notification(connection);
     }
     return true;
 }
@@ -542,14 +543,14 @@ SendDisposition OutboundConnectionManager::process_send_raw_command(const Reacto
     return send_or_wait(*it->second, send);
 }
 
-SendDisposition OutboundConnectionManager::send_or_wait(OutboundConnection& conn, const WaitingSend& send) {
+SendDisposition OutboundConnectionManager::send_or_wait(OutboundConnection& connection, const WaitingSend& send) {
     // A send waits if the connection is not yet established, if it is still writing an earlier send,
     // or if others are already waiting, so that they are written in the order asked.
-    if (conn.is_established() && !conn.has_pending_send() && conn.waiting_sends().empty()) {
-        static_cast<void>(start_send(conn, send));
+    if (connection.is_established() && !connection.has_pending_send() && connection.waiting_sends().empty()) {
+        static_cast<void>(start_send(connection, send));
         return SendDisposition::Started;
     }
-    if (conn.waiting_sends().add(send, config_.connection_waiting_sends_maximum, config_.connection_waiting_bytes_maximum)) {
+    if (connection.waiting_sends().add(send, config_.connection_waiting_sends_maximum, config_.connection_waiting_bytes_maximum)) {
         return SendDisposition::Waiting;
     }
 
@@ -557,66 +558,66 @@ SendDisposition OutboundConnectionManager::send_or_wait(OutboundConnection& conn
     // the time these sends took to be asked for. It is closed rather than allowed to hold memory
     // without limit, the application is told it was lost, and a reconnection is scheduled.
     send.allocator->deallocate(send.slab_id, send.chunk);
-    const std::string service_name = conn.service_name();
-    const ThreadID requesting_thread_id = conn.requesting_thread_id();
+    const std::string service_name = connection.service_name();
+    const ThreadID requesting_thread_id = connection.requesting_thread_id();
     const std::string reason = fmt::format("connection {} to service '{}' closed: it is not reading what is sent to it -- {} sends of {} bytes in all "
                                            "are waiting to be written, the most allowed",
-                                           conn.id().get_value(), service_name, conn.waiting_sends().size(), conn.waiting_sends().bytes());
+                                           connection.id().get_value(), service_name, connection.waiting_sends().size(), connection.waiting_sends().bytes());
     PUBSUB_LOG(logger_, FwLogLevel::Warning, "OutboundConnectionManager::send_or_wait: {}", reason);
-    teardown_connection(conn.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
+    teardown_connection(connection.id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
     schedule_retry(service_name, requesting_thread_id);
     return SendDisposition::Waiting;
 }
 
-bool OutboundConnectionManager::start_send(OutboundConnection& conn, const WaitingSend& send) {
-    const std::string service_name = conn.service_name();
-    const ThreadID requesting_thread_id = conn.requesting_thread_id();
-    const ConnectionID conn_id = conn.id();
+bool OutboundConnectionManager::start_send(OutboundConnection& connection, const WaitingSend& send) {
+    const std::string service_name = connection.service_name();
+    const ThreadID requesting_thread_id = connection.requesting_thread_id();
+    const ConnectionID connection_id = connection.id();
 
-    if (conn.is_tls()) {
+    if (connection.is_tls()) {
         // The TLS handler encrypts the bytes into its own buffer and returns the chunk at once.
-        auto [ok, send_error] = conn.protocol_handler()->send_prebuilt(send.allocator, send.slab_id, send.chunk, send.byte_count);
+        auto [ok, send_error] = connection.protocol_handler()->send_prebuilt(send.allocator, send.slab_id, send.chunk, send.byte_count);
         if (!ok) {
             PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::start_send: TLS send error on service '{}': {}", service_name, send_error);
-            teardown_connection(conn_id, send_error, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
+            teardown_connection(connection_id, send_error, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
             schedule_retry(service_name, requesting_thread_id);
             return false;
         }
-        if (conn.protocol_handler()->has_pending_send()) {
-            rearm(conn);
+        if (connection.protocol_handler()->has_pending_send()) {
+            rearm(connection);
         }
         return true;
     }
 
-    auto [ok, send_error] = conn.framer()->send_prebuilt(static_cast<const uint8_t*>(send.chunk), send.byte_count);
+    auto [ok, send_error] = connection.framer()->send_prebuilt(static_cast<const uint8_t*>(send.chunk), send.byte_count);
     if (!ok) {
         PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::start_send: send error to '{}': {}", service_name, send_error);
         send.allocator->deallocate(send.slab_id, send.chunk);
-        teardown_connection(conn_id, send_error, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
+        teardown_connection(connection_id, send_error, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
         schedule_retry(service_name, requesting_thread_id);
         return false;
     }
-    if (conn.framer()->has_pending_data()) {
+    if (connection.framer()->has_pending_data()) {
         // Not all of it could be written. The connection keeps the chunk until the rest is, and is
         // watched for room to write it.
-        conn.set_pending_send(send.allocator, send.slab_id, send.chunk, send.byte_count);
-        rearm(conn);
+        connection.set_pending_send(send.allocator, send.slab_id, send.chunk, send.byte_count);
+        rearm(connection);
     } else {
         send.allocator->deallocate(send.slab_id, send.chunk);
     }
     return true;
 }
 
-bool OutboundConnectionManager::start_waiting_sends(OutboundConnection& conn) {
-    if (!conn.is_tls()) {
+bool OutboundConnectionManager::start_waiting_sends(OutboundConnection& connection) {
+    if (!connection.is_tls()) {
         // Several at a time, with one system call each (docs/framework/gathering_sends.md, section 3.4).
-        return after_gathered_write(conn, gathered_writing::write_waiting(conn));
+        return after_gathered_write(connection, gathered_writing::write_waiting(connection));
     }
-    WaitingSendQueue& waiting = conn.waiting_sends();
-    while (!waiting.empty() && !conn.has_pending_send()) {
+    WaitingSendQueue& waiting = connection.waiting_sends();
+    while (!waiting.empty() && !connection.has_pending_send()) {
         const WaitingSend next = waiting.front();
         waiting.pop_front();
-        if (!start_send(conn, next)) {
+        if (!start_send(connection, next)) {
             return false;
         }
     }
@@ -629,22 +630,22 @@ bool OutboundConnectionManager::process_commit_raw_bytes(ConnectionID id, int64_
         return false;
     }
 
-    const OutboundConnection& conn = *it->second;
-    if (!conn.is_tls() || conn.protocol_handler() == nullptr) {
+    const OutboundConnection& connection = *it->second;
+    if (!connection.is_tls() || connection.protocol_handler() == nullptr) {
         // PDU connections have no MirroredBuffer; this is a no-op but we own the ID.
         return true;
     }
 
-    const bool resume_reads = conn.protocol_handler()->commit_bytes(bytes_consumed);
-    if (resume_reads && !conn.reading_paused_by_application()) {
-        const int conn_fd = conn.get_fd();
+    const bool resume_reads = connection.protocol_handler()->commit_bytes(bytes_consumed);
+    if (resume_reads && !connection.reading_paused_by_application()) {
+        const int connection_fd = connection.get_fd();
         epoll_event event{};
         event.events = EPOLLIN | EPOLLERR;
-        if (conn.protocol_handler()->has_pending_send()) {
+        if (connection.protocol_handler()->has_pending_send()) {
             event.events |= EPOLLOUT;
         }
-        event.data.fd = conn_fd;
-        ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn_fd, &event);
+        event.data.fd = connection_fd;
+        ::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, connection_fd, &event);
     }
     return true;
 }
@@ -761,9 +762,9 @@ void OutboundConnectionManager::check_for_timed_out_connections() {
 
     // Phase 1: identify timed-out connecting connections.
     std::vector<ConnectionID> timed_out;
-    for (const auto& [id, conn] : connections_) {
-        if (conn->is_connecting()) {
-            const auto elapsed = now - conn->connect_started_at();
+    for (const auto& [id, connection] : connections_) {
+        if (connection->is_connecting()) {
+            const auto elapsed = now - connection->connect_started_at();
             if (elapsed > config_.connect_timeout) {
                 timed_out.push_back(id);
             }
@@ -810,31 +811,31 @@ void OutboundConnectionManager::teardown_connection(ConnectionID id, const std::
         return;
     }
 
-    OutboundConnection& conn = *it->second;
+    OutboundConnection& connection = *it->second;
 
-    if (retry_contexts_.find(conn.service_name()) == retry_contexts_.end()) {
+    if (retry_contexts_.find(connection.service_name()) == retry_contexts_.end()) {
         PUBSUB_LOG(logger_, FwLogLevel::Info, "OutboundConnectionManager::teardown_connection: connection {} service '{}': {}", id.get_value(),
-                   conn.service_name(), reason);
+                   connection.service_name(), reason);
     }
 
     // Free any in-flight outbound data.
-    if (conn.has_pending_send()) {
-        if (conn.is_tls()) {
+    if (connection.has_pending_send()) {
+        if (connection.is_tls()) {
             // TLS: the slab was freed in send_prebuilt(); only the ciphertext buffer needs clearing.
-            conn.protocol_handler()->deallocate_pending_send();
+            connection.protocol_handler()->deallocate_pending_send();
         } else {
-            conn.current_allocator()->deallocate(conn.current_slab_id(), conn.current_chunk_ptr());
-            conn.clear_pending_send();
+            connection.current_allocator()->deallocate(connection.current_slab_id(), connection.current_chunk_ptr());
+            connection.clear_pending_send();
         }
     }
 
     // Return the chunks of the sends still waiting for this connection; they will never be written.
     // None of them has been handed to the framer or the TLS handler yet.
-    conn.waiting_sends().release_all();
-    conn.gathered_sends().release_all();
+    connection.waiting_sends().release_all();
+    connection.gathered_sends().release_all();
 
     // Deregister from epoll and remove from fd map.
-    const int fd = conn.get_fd();
+    const int fd = connection.get_fd();
     if (fd != -1) {
         ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, nullptr);
         connections_by_fd_.erase(fd);
@@ -844,7 +845,7 @@ void OutboundConnectionManager::teardown_connection(ConnectionID id, const std::
         // connections_by_fd_ entry still points to this (about-to-be-freed)
         // connection. Scan to remove it before the memory is freed.
         for (auto it2 = connections_by_fd_.begin(); it2 != connections_by_fd_.end(); ++it2) {
-            if (it2->second == &conn) {
+            if (it2->second == &connection) {
                 connections_by_fd_.erase(it2);
                 break;
             }
@@ -852,8 +853,8 @@ void OutboundConnectionManager::teardown_connection(ConnectionID id, const std::
     }
 
     // Deliver ConnectionLost if requested and the connection was established.
-    if (deliver_lost_event == DeliverLostEventFlag::DeliverLostEvent && conn.is_established()) {
-        auto* thread = thread_lookup_.get_fast_path_thread(conn.requesting_thread_id());
+    if (deliver_lost_event == DeliverLostEventFlag::DeliverLostEvent && connection.is_established()) {
+        auto* thread = thread_lookup_.get_fast_path_thread(connection.requesting_thread_id());
         if (thread != nullptr) {
             thread->enqueue(EventMessage::create_connection_lost_event(id, reason));
         }
@@ -865,34 +866,34 @@ void OutboundConnectionManager::teardown_connection(ConnectionID id, const std::
     connections_.erase(it);
 }
 
-bool OutboundConnectionManager::wants_reads(const OutboundConnection& conn) {
-    const bool paused_by_handler = conn.protocol_handler() != nullptr && conn.protocol_handler()->is_reads_paused();
+bool OutboundConnectionManager::wants_reads(const OutboundConnection& connection) {
+    const bool paused_by_handler = connection.protocol_handler() != nullptr && connection.protocol_handler()->is_reads_paused();
     // A connection carrying PDUs without TLS reads with its own parser, which stops when its limit on the messages
     // waiting in the thread's queue is reached.
-    const bool paused_by_parser = conn.parser() != nullptr && conn.parser()->stopped_for_messages_waiting();
-    return !paused_by_handler && !paused_by_parser && !conn.reading_paused_by_application();
+    const bool paused_by_parser = connection.parser() != nullptr && connection.parser()->stopped_for_messages_waiting();
+    return !paused_by_handler && !paused_by_parser && !connection.reading_paused_by_application();
 }
 
-void OutboundConnectionManager::rearm(OutboundConnection& conn) {
-    if (!conn.is_established()) {
+void OutboundConnectionManager::rearm(OutboundConnection& connection) {
+    if (!connection.is_established()) {
         // Before it is established a connection is watched for the connect completing, not for
         // data; the application's pause takes effect when it is.
         return;
     }
     epoll_event event{};
     event.events = EPOLLERR;
-    if (wants_reads(conn)) {
+    if (wants_reads(connection)) {
         event.events |= EPOLLIN;
     }
     // Watched for room while a message is part written, or while sends wait with none part written, which happens when
     // the socket had no room for any of a gathered write.
-    if (conn.has_pending_send() || !conn.waiting_sends().empty()) {
+    if (connection.has_pending_send() || !connection.waiting_sends().empty()) {
         event.events |= EPOLLOUT;
     }
-    event.data.fd = conn.get_fd();
-    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, conn.get_fd(), &event) == -1) {
-        PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::rearm: epoll_ctl MOD failed for connection {} to '{}': {}", conn.id().get_value(),
-                   conn.service_name(), StringUtils::get_errno_string());
+    event.data.fd = connection.get_fd();
+    if (::epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, connection.get_fd(), &event) == -1) {
+        PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::rearm: epoll_ctl MOD failed for connection {} to '{}': {}",
+                   connection.id().get_value(), connection.service_name(), StringUtils::get_errno_string());
     }
 }
 
@@ -932,13 +933,13 @@ bool OutboundConnectionManager::limit_messages_waiting(ConnectionID id, std::sha
     if (it == connections_.end()) {
         return false;
     }
-    OutboundConnection& conn = *it->second;
-    if (conn.parser() != nullptr) {
-        conn.parser()->set_messages_waiting_limit(std::move(limit));
-    } else if (conn.protocol_handler() == nullptr || !conn.protocol_handler()->limit_messages_waiting(std::move(limit))) {
+    OutboundConnection& connection = *it->second;
+    if (connection.parser() != nullptr) {
+        connection.parser()->set_messages_waiting_limit(std::move(limit));
+    } else if (connection.protocol_handler() == nullptr || !connection.protocol_handler()->limit_messages_waiting(std::move(limit))) {
         PUBSUB_LOG(logger_, FwLogLevel::Error,
                    "OutboundConnectionManager::limit_messages_waiting: connection {} to '{}' carries no messages to count -- no limit is set", id.get_value(),
-                   conn.service_name());
+                   connection.service_name());
     }
     return true;
 }

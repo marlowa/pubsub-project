@@ -300,11 +300,11 @@ class RawListenerThread : public ApplicationThread {
     std::atomic<int> callback_count{0};
 
     std::string received_payload;
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -345,10 +345,10 @@ class RawListenerThread : public ApplicationThread {
         message_received.store(true, std::memory_order_release);
 
         bytes_decoded_ += static_cast<int>(bytes_consumed);
-        commit_raw_bytes(conn_id, static_cast<int64_t>(bytes_decoded_));
+        commit_raw_bytes(connection_id, static_cast<int64_t>(bytes_decoded_));
 
         const std::string reply = make_framed(response_payload);
-        send_raw(conn_id, reply.data(), static_cast<uint32_t>(reply.size()));
+        send_raw(connection_id, reply.data(), static_cast<uint32_t>(reply.size()));
         reply_sent.store(true, std::memory_order_release);
     }
 
@@ -373,11 +373,11 @@ class StopsAfterOneMessageThread : public ApplicationThread {
     std::string first_message;
     std::string second_event_message;
     int64_t second_event_size{0};
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -397,14 +397,14 @@ class StopsAfterOneMessageThread : public ApplicationThread {
             int64_t second_size = 0;
             static_cast<void>(try_decode_framed(data + first_size, available - static_cast<int>(first_size), second_size));
             first_event_held_both.store(second_size > 0, std::memory_order_release);
-            commit_raw_bytes(conn_id, first_size);
-            deliver_raw_bytes_again(conn_id);
+            commit_raw_bytes(connection_id, first_size);
+            deliver_raw_bytes_again(connection_id);
             return;
         }
         int64_t consumed = 0;
         second_event_message = try_decode_framed(data, available, consumed);
         second_event_size = available;
-        commit_raw_bytes(conn_id, consumed);
+        commit_raw_bytes(connection_id, consumed);
         second_event_seen.store(true, std::memory_order_release);
     }
 
@@ -428,11 +428,11 @@ class BurstListenerThread : public ApplicationThread {
     std::atomic<bool> connection_lost{false};
 
     std::vector<std::string> received_payloads;
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -469,7 +469,7 @@ class BurstListenerThread : public ApplicationThread {
         // the buffer -- the next delivery brings them with new bytes. A rogue client sending a partial
         // message and going silent will eventually fill the buffer and be disconnected by the framework.
         if (decoded_through_ == window_end && decoded_through_ > committed_through_) {
-            commit_raw_bytes(conn_id, decoded_through_ - committed_through_);
+            commit_raw_bytes(connection_id, decoded_through_ - committed_through_);
             committed_through_ = decoded_through_;
         }
 
@@ -499,11 +499,11 @@ class PassiveListenerThread : public ApplicationThread {
     std::atomic<bool> connection_lost{false};
     std::atomic<int> connection_established_count{0};
 
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established_count.fetch_add(1, std::memory_order_relaxed);
         connection_established.store(true, std::memory_order_release);
     }
@@ -853,11 +853,11 @@ class LargeReplyListenerThread : public ApplicationThread {
     std::atomic<bool> reply_sent{false};
     std::atomic<bool> connection_lost{false};
 
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -868,7 +868,7 @@ class LargeReplyListenerThread : public ApplicationThread {
 
     void on_raw_socket_message(const EventMessage& message) override {
         // Commit the incoming bytes immediately so the buffer stays clear.
-        commit_raw_bytes(conn_id, message.payload_size());
+        commit_raw_bytes(connection_id, message.payload_size());
 
         if (reply_sent.load(std::memory_order_acquire)) {
             return;
@@ -878,7 +878,7 @@ class LargeReplyListenerThread : public ApplicationThread {
         // and force framer_->has_pending_data() to be true, exercising
         // continue_send() on EPOLLOUT and deallocate_pending_send() on teardown.
         large_reply_.assign(large_reply_payload_size, 'Z');
-        send_raw(conn_id, large_reply_.data(), static_cast<uint32_t>(large_reply_.size()));
+        send_raw(connection_id, large_reply_.data(), static_cast<uint32_t>(large_reply_.size()));
         reply_sent.store(true, std::memory_order_release);
     }
 
@@ -1003,7 +1003,7 @@ class NumberedBurstListenerThread : public ApplicationThread {
 
     std::atomic<bool> connection_established{false};
     std::atomic<bool> burst_sent{false};
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   private:
     static ApplicationThreadConfiguration make_thread_config() {
@@ -1014,7 +1014,7 @@ class NumberedBurstListenerThread : public ApplicationThread {
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -1023,7 +1023,7 @@ class NumberedBurstListenerThread : public ApplicationThread {
     }
 
     void on_raw_socket_message(const EventMessage& message) override {
-        commit_raw_bytes(conn_id, message.payload_size());
+        commit_raw_bytes(connection_id, message.payload_size());
         if (burst_sent.load(std::memory_order_acquire)) {
             return;
         }
@@ -1032,7 +1032,7 @@ class NumberedBurstListenerThread : public ApplicationThread {
         for (int64_t number = 0; number < message_count; ++number) {
             buffer.fill(static_cast<uint8_t>(number));
             std::memcpy(buffer.data(), &number, sizeof(number));
-            send_raw(conn_id, buffer.data(), static_cast<uint32_t>(buffer.size()));
+            send_raw(connection_id, buffer.data(), static_cast<uint32_t>(buffer.size()));
         }
         burst_sent.store(true, std::memory_order_release);
     }

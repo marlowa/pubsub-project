@@ -64,9 +64,9 @@ using pubsub_itc_fw_app::StatusResponseView;
 
 namespace {
 
-void enqueue_disconnect(Reactor& reactor, ConnectionID conn_id) {
+void enqueue_disconnect(Reactor& reactor, ConnectionID connection_id) {
     ReactorControlCommand command(ReactorControlCommand::CommandTag::Disconnect);
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     reactor.enqueue_control_command(command);
 }
 
@@ -88,7 +88,7 @@ class ConnectorThread : public ApplicationThread {
     std::atomic<bool> connection_lost{false};
 
     StatusResponseView received_response{};
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_initial_event() override {
@@ -96,7 +96,7 @@ class ConnectorThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
 
         StatusQuery query{};
@@ -128,7 +128,7 @@ class ConnectorThread : public ApplicationThread {
         }
 
         // Disconnect now that we have the response.
-        enqueue_disconnect(get_reactor(), conn_id);
+        enqueue_disconnect(get_reactor(), connection_id);
     }
 
     void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
@@ -149,11 +149,11 @@ class ListenerThread : public ApplicationThread {
     std::atomic<bool> connection_lost{false};
 
     StatusQueryView received_query{};
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -178,7 +178,7 @@ class ListenerThread : public ApplicationThread {
             response.epoch = received_query.epoch;
             response.next_sequence_number = 1001;
 
-            send_pdu(conn_id, pubsub_itc_fw_app::StatusResponse::message_pdu_id, 0, response);
+            send_pdu(connection_id, pubsub_itc_fw_app::StatusResponse::message_pdu_id, 0, response);
             response_sent.store(true, std::memory_order_release);
         }
     }

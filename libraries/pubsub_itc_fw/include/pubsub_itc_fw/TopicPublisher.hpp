@@ -170,12 +170,12 @@ class TopicPublisher {
     /// publishers (e.g. the MEP, one publisher per topic over a shared WAL) may fan an ack
     /// to all of them and let the owning one act.
     void on_ack(ConnectionID connection_id, const pubsub_itc_fw::TopicAckView& view) {
-        auto conn_it = connection_to_subscriber_id_.find(connection_id);
-        if (conn_it == connection_to_subscriber_id_.end()) {
+        auto connection_iterator = connection_to_subscriber_id_.find(connection_id);
+        if (connection_iterator == connection_to_subscriber_id_.end()) {
             return;
         }
         registry_.update_cursor(connection_id, view.last_seq_no);
-        auto sub_it = subscribers_.find(conn_it->second);
+        auto sub_it = subscribers_.find(connection_iterator->second);
         if (sub_it != subscribers_.end()) {
             sub_it->second.acked_cursor = view.last_seq_no;
         }
@@ -193,14 +193,14 @@ class TopicPublisher {
     /// Connection lost: tear down the whole logical subscriber (disconnect the pair).
     void on_connection_lost(ConnectionID connection_id) {
         forget_waiting(connection_id);
-        auto conn_it = connection_to_subscriber_id_.find(connection_id);
-        if (conn_it == connection_to_subscriber_id_.end()) {
+        auto connection_iterator = connection_to_subscriber_id_.find(connection_id);
+        if (connection_iterator == connection_to_subscriber_id_.end()) {
             return;
         }
-        const std::string subscriber_id = conn_it->second;
+        const std::string subscriber_id = connection_iterator->second;
         auto sub_it = subscribers_.find(subscriber_id);
         if (sub_it == subscribers_.end()) {
-            connection_to_subscriber_id_.erase(conn_it);
+            connection_to_subscriber_id_.erase(connection_iterator);
             return;
         }
 
@@ -225,13 +225,13 @@ class TopicPublisher {
 
     /// The socket can accept another frame: stream the subscriber's next record.
     void on_connection_writable(ConnectionID connection_id) {
-        auto conn_it = connection_to_subscriber_id_.find(connection_id);
-        if (conn_it == connection_to_subscriber_id_.end()) {
+        auto connection_iterator = connection_to_subscriber_id_.find(connection_id);
+        if (connection_iterator == connection_to_subscriber_id_.end()) {
             return;
         }
-        auto sub_it = subscribers_.find(conn_it->second);
+        auto sub_it = subscribers_.find(connection_iterator->second);
         if (sub_it != subscribers_.end() && connection_id == sub_it->second.data_connection_id) {
-            pump_data(conn_it->second);
+            pump_data(connection_iterator->second);
         }
     }
 

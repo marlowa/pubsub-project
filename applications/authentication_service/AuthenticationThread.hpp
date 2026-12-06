@@ -70,15 +70,15 @@ class AuthenticationThread : public pubsub_itc_fw::TopicSubscriberThread {
 
   private:
     // PDU listener handlers
-    void answer_heartbeat(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
-    void handle_authentication_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
-    void handle_authentication_proof(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void answer_heartbeat(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_authentication_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_authentication_proof(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 
     // TLS admin channel handlers
-    void handle_set_credential_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, uint32_t payload_size);
-    void handle_remove_credential_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, uint32_t payload_size);
-    void handle_restore_credential_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, uint32_t payload_size);
-    void send_admin_pdu(const pubsub_itc_fw::ConnectionID& conn_id, uint16_t pdu_id, const uint8_t* payload, uint32_t payload_size);
+    void handle_set_credential_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, uint32_t payload_size);
+    void handle_remove_credential_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, uint32_t payload_size);
+    void handle_restore_credential_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, uint32_t payload_size);
+    void send_admin_pdu(const pubsub_itc_fw::ConnectionID& connection_id, uint16_t pdu_id, const uint8_t* payload, uint32_t payload_size);
     void persist_credentials();
 
     const AuthenticationServiceConfiguration& config_;

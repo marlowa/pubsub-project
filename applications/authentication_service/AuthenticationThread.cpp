@@ -88,17 +88,17 @@ void AuthenticationThread::on_other_connection_lost(const pubsub_itc_fw::Connect
 
 void AuthenticationThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
     const auto pdu_id = message.pdu_id();
-    const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
+    const pubsub_itc_fw::ConnectionID& connection_id = message.connection_id();
 
     if (pdu_id == pubsub_itc_fw_app::AuthenticationRequest::message_pdu_id) {
-        handle_authentication_request(conn_id, message);
+        handle_authentication_request(connection_id, message);
     } else if (pdu_id == pubsub_itc_fw_app::AuthenticationProof::message_pdu_id) {
-        handle_authentication_proof(conn_id, message);
+        handle_authentication_proof(connection_id, message);
     } else if (pdu_id == pubsub_itc_fw_app::AuthenticationHeartbeat::message_pdu_id) {
-        answer_heartbeat(conn_id, message);
+        answer_heartbeat(connection_id, message);
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "AuthenticationThread: unexpected pdu_id={} conn_id={} -- dropping", pdu_id,
-                   conn_id.get_value());
+                   connection_id.get_value());
     }
 
     release_pdu_payload(message);
@@ -106,7 +106,7 @@ void AuthenticationThread::on_other_framework_pdu_message(const pubsub_itc_fw::E
 
 void AuthenticationThread::on_itc_message([[maybe_unused]] const pubsub_itc_fw::EventMessage& message) {}
 
-void AuthenticationThread::answer_heartbeat(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void AuthenticationThread::answer_heartbeat(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -116,18 +116,18 @@ void AuthenticationThread::answer_heartbeat(const pubsub_itc_fw::ConnectionID& c
     size_t arena_bytes_needed = 0;
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to decode AuthenticationHeartbeat conn_id={} -- dropping",
-                   conn_id.get_value());
+                   connection_id.get_value());
         return;
     }
     // At Debug: one arrives from each gateway every heartbeat interval.
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "AuthenticationThread: heartbeat {} on conn_id={} -- answering", view.heartbeat_number,
-               conn_id.get_value());
+               connection_id.get_value());
     pubsub_itc_fw_app::AuthenticationHeartbeatAnswer answer{};
     answer.heartbeat_number = view.heartbeat_number;
-    send_pdu(conn_id, pubsub_itc_fw_app::AuthenticationHeartbeatAnswer::message_pdu_id, 0, answer);
+    send_pdu(connection_id, pubsub_itc_fw_app::AuthenticationHeartbeatAnswer::message_pdu_id, 0, answer);
 }
 
-void AuthenticationThread::handle_authentication_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void AuthenticationThread::handle_authentication_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -138,28 +138,28 @@ void AuthenticationThread::handle_authentication_request(const pubsub_itc_fw::Co
 
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to decode AuthenticationRequest conn_id={} -- dropping",
-                   conn_id.get_value());
+                   connection_id.get_value());
         return;
     }
 
     const std::string comp_id(view.comp_id.data(), view.comp_id.size());
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: AuthenticationRequest request_id={} comp_id={} conn_id={}",
-               view.request_id, comp_id, conn_id.get_value());
+               view.request_id, comp_id, connection_id.get_value());
 
     std::vector<uint8_t> server_nonce_suffix(server_nonce_random_bytes);
     if (RAND_bytes(server_nonce_suffix.data(), static_cast<int>(server_nonce_suffix.size())) != 1) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: RAND_bytes failed conn_id={} -- dropping", conn_id.get_value());
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: RAND_bytes failed conn_id={} -- dropping", connection_id.get_value());
         return;
     }
 
     const std::vector<uint8_t> client_nonce(view.client_nonce.data, view.client_nonce.data + view.client_nonce.size);
-    const ScramExchanges::RequestAnswer answer = scram_exchanges_.on_request(conn_id, view.request_id, comp_id, client_nonce, server_nonce_suffix);
+    const ScramExchanges::RequestAnswer answer = scram_exchanges_.on_request(connection_id, view.request_id, comp_id, client_nonce, server_nonce_suffix);
 
     if (!answer.challenge) {
         // At Info: a member naming a comp id the venue does not know is the member's doing, and is handled.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: unknown comp_id={} conn_id={} request_id={} -- UnknownUser", comp_id,
-                   conn_id.get_value(), view.request_id);
-        send_pdu(conn_id, pubsub_itc_fw_app::AuthenticationResult::message_pdu_id, 0, ScramExchanges::unknown_user_message(view.request_id));
+                   connection_id.get_value(), view.request_id);
+        send_pdu(connection_id, pubsub_itc_fw_app::AuthenticationResult::message_pdu_id, 0, ScramExchanges::unknown_user_message(view.request_id));
         return;
     }
 
@@ -168,13 +168,13 @@ void AuthenticationThread::handle_authentication_request(const pubsub_itc_fw::Co
     challenge.server_nonce = pubsub_itc_fw_app::BytesView{answer.server_nonce.data(), answer.server_nonce.size()};
     challenge.salt = pubsub_itc_fw_app::BytesView{answer.salt.data(), answer.salt.size()};
     challenge.iterations = answer.iterations;
-    send_pdu(conn_id, pubsub_itc_fw_app::AuthenticationChallenge::message_pdu_id, 0, challenge);
+    send_pdu(connection_id, pubsub_itc_fw_app::AuthenticationChallenge::message_pdu_id, 0, challenge);
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: AuthenticationChallenge sent request_id={} comp_id={}", view.request_id,
                comp_id);
 }
 
-void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -185,7 +185,7 @@ void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::Conn
 
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to decode AuthenticationProof conn_id={} -- dropping",
-                   conn_id.get_value());
+                   connection_id.get_value());
         return;
     }
 
@@ -193,26 +193,26 @@ void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::Conn
     if (!answer.exchange_found) {
         // A gateway sent a proof this service never challenged for: the venue's own software is at fault.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "AuthenticationThread: AuthenticationProof with no pending exchange conn_id={} request_id={} -- dropping", conn_id.get_value(),
+                   "AuthenticationThread: AuthenticationProof with no pending exchange conn_id={} request_id={} -- dropping", connection_id.get_value(),
                    view.request_id);
         return;
     }
 
     if (answer.outcome == pubsub_itc_fw_app::AuthenticationOutcome::Granted) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: AuthenticationResult Granted request_id={} comp_id={} conn_id={}",
-                   view.request_id, answer.comp_id, conn_id.get_value());
+                   view.request_id, answer.comp_id, connection_id.get_value());
     } else {
         // At Info: a wrong password is the member's doing, and is handled.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "AuthenticationThread: ClientProof verification failed (proof of {} bytes) request_id={} comp_id={} conn_id={} -- BadPassword",
-                   view.client_proof.size, view.request_id, answer.comp_id, conn_id.get_value());
+                   view.client_proof.size, view.request_id, answer.comp_id, connection_id.get_value());
     }
-    send_pdu(conn_id, pubsub_itc_fw_app::AuthenticationResult::message_pdu_id, 0, ScramExchanges::result_message(view.request_id, answer));
+    send_pdu(connection_id, pubsub_itc_fw_app::AuthenticationResult::message_pdu_id, 0, ScramExchanges::result_message(view.request_id, answer));
 }
 
 void AuthenticationThread::on_raw_socket_message(const pubsub_itc_fw::EventMessage& message) {
-    const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
-    admin_connections_.insert(conn_id);
+    const pubsub_itc_fw::ConnectionID& connection_id = message.connection_id();
+    admin_connections_.insert(connection_id);
 
     const auto* data = message.payload();
     const auto available = static_cast<int64_t>(message.payload_size());
@@ -233,28 +233,28 @@ void AuthenticationThread::on_raw_socket_message(const pubsub_itc_fw::EventMessa
 
     if (canary != admin_pdu_canary) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "AuthenticationThread: admin conn_id={} bad canary 0x{:08x} -- closing",
-                   conn_id.get_value(), canary);
-        commit_raw_bytes(conn_id, total_size);
+                   connection_id.get_value(), canary);
+        commit_raw_bytes(connection_id, total_size);
         return;
     }
 
     const uint8_t* payload = data + admin_pdu_header_size;
 
     if (pdu_id == pdu_id_set_credential_request) {
-        handle_set_credential_request(conn_id, payload, static_cast<uint32_t>(byte_count));
+        handle_set_credential_request(connection_id, payload, static_cast<uint32_t>(byte_count));
     } else if (pdu_id == pdu_id_remove_credential_request) {
-        handle_remove_credential_request(conn_id, payload, static_cast<uint32_t>(byte_count));
+        handle_remove_credential_request(connection_id, payload, static_cast<uint32_t>(byte_count));
     } else if (pdu_id == pdu_id_restore_credential_request) {
-        handle_restore_credential_request(conn_id, payload, static_cast<uint32_t>(byte_count));
+        handle_restore_credential_request(connection_id, payload, static_cast<uint32_t>(byte_count));
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "AuthenticationThread: admin conn_id={} unknown pdu_id={} -- dropping",
-                   conn_id.get_value(), pdu_id);
+                   connection_id.get_value(), pdu_id);
     }
 
-    commit_raw_bytes(conn_id, total_size);
+    commit_raw_bytes(connection_id, total_size);
 }
 
-void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, uint32_t payload_size) {
+void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, uint32_t payload_size) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -265,7 +265,7 @@ void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::Co
 
     if (!pubsub_itc_fw_app::decode(view, payload, payload_size, bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to decode SetCredentialRequest conn_id={} -- dropping",
-                   conn_id.get_value());
+                   connection_id.get_value());
         return;
     }
 
@@ -277,7 +277,7 @@ void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::Co
     }
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: SetCredentialRequest request_id={} comp_id={} iterations={} conn_id={}",
-               view.request_id, comp_id, iterations, conn_id.get_value());
+               view.request_id, comp_id, iterations, connection_id.get_value());
 
     auto send_result = [&](pubsub_itc_fw_app::SetCredentialOutcome outcome) {
         pubsub_itc_fw_app::SetCredentialResult result{};
@@ -295,10 +295,10 @@ void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::Co
         }
         if (!pubsub_itc_fw_app::encode(result, admin_encode_buffer_.data(), admin_encode_buffer_.size(), bytes_written, bytes_needed)) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to encode SetCredentialResult conn_id={}",
-                       conn_id.get_value());
+                       connection_id.get_value());
             return;
         }
-        send_admin_pdu(conn_id, pdu_id_set_credential_result, admin_encode_buffer_.data(), static_cast<uint32_t>(bytes_written));
+        send_admin_pdu(connection_id, pdu_id_set_credential_result, admin_encode_buffer_.data(), static_cast<uint32_t>(bytes_written));
     };
 
     if (comp_id.empty()) {
@@ -343,7 +343,7 @@ void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::Co
     }
 }
 
-void AuthenticationThread::handle_remove_credential_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, uint32_t payload_size) {
+void AuthenticationThread::handle_remove_credential_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, uint32_t payload_size) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -354,14 +354,14 @@ void AuthenticationThread::handle_remove_credential_request(const pubsub_itc_fw:
 
     if (!pubsub_itc_fw_app::decode(view, payload, payload_size, bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to decode RemoveCredentialRequest conn_id={} -- dropping",
-                   conn_id.get_value());
+                   connection_id.get_value());
         return;
     }
 
     const std::string comp_id(view.comp_id.data(), view.comp_id.size());
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: RemoveCredentialRequest request_id={} comp_id={} conn_id={}",
-               view.request_id, comp_id, conn_id.get_value());
+               view.request_id, comp_id, connection_id.get_value());
 
     auto send_result = [&](pubsub_itc_fw_app::RemoveCredentialOutcome outcome) {
         pubsub_itc_fw_app::RemoveCredentialResult result{};
@@ -379,10 +379,10 @@ void AuthenticationThread::handle_remove_credential_request(const pubsub_itc_fw:
         }
         if (!pubsub_itc_fw_app::encode(result, admin_encode_buffer_.data(), admin_encode_buffer_.size(), bytes_written, bytes_needed)) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to encode RemoveCredentialResult conn_id={}",
-                       conn_id.get_value());
+                       connection_id.get_value());
             return;
         }
-        send_admin_pdu(conn_id, pdu_id_remove_credential_result, admin_encode_buffer_.data(), static_cast<uint32_t>(bytes_written));
+        send_admin_pdu(connection_id, pdu_id_remove_credential_result, admin_encode_buffer_.data(), static_cast<uint32_t>(bytes_written));
     };
 
     if (comp_id.empty()) {
@@ -409,7 +409,7 @@ void AuthenticationThread::handle_remove_credential_request(const pubsub_itc_fw:
     }
 }
 
-void AuthenticationThread::handle_restore_credential_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, uint32_t payload_size) {
+void AuthenticationThread::handle_restore_credential_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, uint32_t payload_size) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -420,14 +420,14 @@ void AuthenticationThread::handle_restore_credential_request(const pubsub_itc_fw
 
     if (!pubsub_itc_fw_app::decode(view, payload, payload_size, bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to decode RestoreCredentialRequest conn_id={} -- dropping",
-                   conn_id.get_value());
+                   connection_id.get_value());
         return;
     }
 
     const std::string comp_id(view.comp_id.data(), view.comp_id.size());
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: RestoreCredentialRequest request_id={} comp_id={} conn_id={}",
-               view.request_id, comp_id, conn_id.get_value());
+               view.request_id, comp_id, connection_id.get_value());
 
     auto send_result = [&](pubsub_itc_fw_app::RestoreCredentialOutcome outcome) {
         pubsub_itc_fw_app::RestoreCredentialResult result{};
@@ -445,10 +445,10 @@ void AuthenticationThread::handle_restore_credential_request(const pubsub_itc_fw
         }
         if (!pubsub_itc_fw_app::encode(result, admin_encode_buffer_.data(), admin_encode_buffer_.size(), bytes_written, bytes_needed)) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: failed to encode RestoreCredentialResult conn_id={}",
-                       conn_id.get_value());
+                       connection_id.get_value());
             return;
         }
-        send_admin_pdu(conn_id, pdu_id_restore_credential_result, admin_encode_buffer_.data(), static_cast<uint32_t>(bytes_written));
+        send_admin_pdu(connection_id, pdu_id_restore_credential_result, admin_encode_buffer_.data(), static_cast<uint32_t>(bytes_written));
     };
 
     if (comp_id.empty()) {
@@ -503,7 +503,7 @@ void AuthenticationThread::handle_restore_credential_request(const pubsub_itc_fw
     }
 }
 
-void AuthenticationThread::send_admin_pdu(const pubsub_itc_fw::ConnectionID& conn_id, uint16_t pdu_id, const uint8_t* payload, uint32_t payload_size) {
+void AuthenticationThread::send_admin_pdu(const pubsub_itc_fw::ConnectionID& connection_id, uint16_t pdu_id, const uint8_t* payload, uint32_t payload_size) {
     const size_t total_size = admin_pdu_header_size + payload_size;
     std::vector<uint8_t> buffer(total_size);
     uint8_t* h = buffer.data();
@@ -528,7 +528,7 @@ void AuthenticationThread::send_admin_pdu(const pubsub_itc_fw::ConnectionID& con
         std::memcpy(h + admin_pdu_header_size, payload, payload_size);
     }
 
-    send_raw(conn_id, buffer.data(), static_cast<uint32_t>(total_size));
+    send_raw(connection_id, buffer.data(), static_cast<uint32_t>(total_size));
 }
 
 void AuthenticationThread::persist_credentials() {

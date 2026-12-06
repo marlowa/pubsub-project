@@ -26,7 +26,7 @@ namespace binary_order_gateway {
  */
 struct BinarySession {
     /** @brief The client's connection, and the key the sequencer routes ERs back by. */
-    pubsub_itc_fw::ConnectionID conn_id;
+    pubsub_itc_fw::ConnectionID connection_id;
 
     /** @brief Identity from the Logon PDU; travels on the envelope for audit. */
     std::string comp_id;

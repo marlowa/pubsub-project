@@ -159,9 +159,9 @@ class InboundConnectionManager {
      * Delegates to InboundConnection::handle_read(). The connection may be
      * destroyed synchronously if the disconnect handler fires during the call.
      *
-     * @param[in] conn The inbound connection to service.
+     * @param[in] connection The inbound connection to service.
      */
-    void on_data_ready(InboundConnection& conn);
+    void on_data_ready(InboundConnection& connection);
 
     /**
      * @brief Called when epoll signals EPOLLOUT on an inbound connection with
@@ -170,9 +170,9 @@ class InboundConnectionManager {
      * Delegates to the connection's handler. Clears EPOLLOUT when the send
      * completes. The connection may be destroyed synchronously on send error.
      *
-     * @param[in] conn The inbound connection to service.
+     * @param[in] connection The inbound connection to service.
      */
-    void on_write_ready(InboundConnection& conn);
+    void on_write_ready(InboundConnection& connection);
 
     /**
      * @brief Tears down an inbound connection.
@@ -347,27 +347,27 @@ class InboundConnectionManager {
 
   private:
     // Whether a connection should be watched for incoming data: neither its handler nor the application has paused it.
-    [[nodiscard]] static bool wants_reads(const InboundConnection& conn);
+    [[nodiscard]] static bool wants_reads(const InboundConnection& connection);
     // Re-register a connection with epoll for what it now wants: incoming data, a send in flight, errors.
-    void rearm(InboundConnection& conn);
+    void rearm(InboundConnection& connection);
 
     // Starts the send at once if the connection is writing nothing else, and otherwise adds it to the
     // connection's queue, closing the connection if the queue is full.
-    SendDisposition send_or_wait(InboundConnection& conn, const WaitingSend& send);
+    SendDisposition send_or_wait(InboundConnection& connection, const WaitingSend& send);
     // Hands a send to the connection's protocol handler. Returns false if that failed and the
-    // connection was closed, in which case conn no longer exists.
-    [[nodiscard]] bool start_send(InboundConnection& conn, const WaitingSend& send);
+    // connection was closed, in which case connection no longer exists.
+    [[nodiscard]] bool start_send(InboundConnection& connection, const WaitingSend& send);
     // Starts the waiting sends, oldest first, until one cannot be written at once or none is left.
-    // Returns false if the connection was closed, in which case conn no longer exists.
-    [[nodiscard]] bool start_waiting_sends(InboundConnection& conn);
-    // Gathers @p send on @p conn, which has nothing in progress or waiting, to be written at the end of the pass, or at
+    // Returns false if the connection was closed, in which case connection no longer exists.
+    [[nodiscard]] bool start_waiting_sends(InboundConnection& connection);
+    // Gathers @p send on @p connection, which has nothing in progress or waiting, to be written at the end of the pass, or at
     // once if the gathered sends are full.
-    void gather(InboundConnection& conn, const WaitingSend& send);
-    // Writes the sends gathered on @p conn, closing it on a failure.
-    void write_gathered_now(InboundConnection& conn);
+    void gather(InboundConnection& connection, const WaitingSend& send);
+    // Writes the sends gathered on @p connection, closing it on a failure.
+    void write_gathered_now(InboundConnection& connection);
     // Acts on what a gathered write did: watches for room if something is left, warns once if the stream was short of
     // memory, and closes the connection on a failure. Returns false when it closed the connection.
-    [[nodiscard]] bool after_gathered_write(InboundConnection& conn, const gathered_writing::Step& step);
+    [[nodiscard]] bool after_gathered_write(InboundConnection& connection, const gathered_writing::Step& step);
     // The ids of the connections with sends gathered in this pass, in the order their first was gathered. Reserved when
     // the manager is made, so that it does not allocate on the order path.
     std::vector<int> gathered_connections_;
@@ -375,7 +375,7 @@ class InboundConnectionManager {
     static constexpr size_t gathered_connections_reserved = 64;
     // Tells the application the connection can take another send, if it asked to be told and the
     // connection now has nothing left to write.
-    void deliver_owed_writable_notification(InboundConnection& conn);
+    void deliver_owed_writable_notification(InboundConnection& connection);
 
     int epoll_fd_;
     const ReactorConfiguration& config_;

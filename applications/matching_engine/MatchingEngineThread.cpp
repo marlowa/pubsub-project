@@ -338,20 +338,20 @@ void MatchingEngineThread::on_connection_established(pubsub_itc_fw::ConnectionID
         report_sending_.release_for_connection(epoch_, holding_reports_until_entitled());
     } else if (service == "me_peer") {
         // Our dial to the peer's listener, for the lease requests between the pair and the settings check.
-        outbound_peer_conn_id_ = id;
+        outbound_peer_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: connection {} to the peer engine established", id.get_value());
         send_engine_settings(id);
         died_applying_check_.peer_connected();
     } else if (service == "arbiter_primary") {
-        arbiter_primary_conn_id_ = id;
+        arbiter_primary_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: arbiter-primary connection {} established", id.get_value());
     } else if (service == "arbiter_secondary") {
-        arbiter_secondary_conn_id_ = id;
+        arbiter_secondary_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: arbiter-secondary connection {} established", id.get_value());
     } else if (ha_enabled_ && service == peer_inbound_service) {
         // The peer's dial to us, which carries the same as ours. The settings go on it too: lease messages use whichever
         // connection to the peer is up, so the peer must learn this instance's settings on either (BUG-0231).
-        inbound_peer_conn_id_ = id;
+        inbound_peer_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: connection {} from the peer engine established", id.get_value());
         send_engine_settings(id);
         died_applying_check_.peer_connected();
@@ -411,7 +411,7 @@ void MatchingEngineThread::release_held_sequencer_connections() {
 }
 
 void MatchingEngineThread::sequencer_order_connection_established(const pubsub_itc_fw::ConnectionID& id) {
-    sequencer_order_conn_ids_.insert(id);
+    sequencer_order_connection_ids_.insert(id);
     // So that pausing the commands for the reports' sake takes effect within this many commands, rather than after every
     // command the reactor has already read into this thread's queue (docs/framework/bounding_messages_waiting.md).
     limit_messages_waiting(id, EngineReportPacing::commands_waiting_at_most);
@@ -467,27 +467,27 @@ void MatchingEngineThread::on_connection_lost(const pubsub_itc_fw::ConnectionID&
         report_sending_.connection_lost(EngineReportSending::Sequencer::secondary);
         pace_on_leading_sequencer();
         PUBSUB_LOG(get_logger(), departure_level(), "MatchingEngineThread: secondary sequencer ER connection {} lost: {}", id.get_value(), reason);
-    } else if (id == outbound_peer_conn_id_) {
-        outbound_peer_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == outbound_peer_connection_id_) {
+        outbound_peer_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "MatchingEngineThread: connection {} to the peer engine lost: {}", id.get_value(), reason);
-    } else if (id == inbound_peer_conn_id_) {
-        inbound_peer_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == inbound_peer_connection_id_) {
+        inbound_peer_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "MatchingEngineThread: connection {} from the peer engine lost: {}", id.get_value(), reason);
         // Nothing is armed here. Losing the link is not how a follower decides its leader has gone:
         // the lease rules decide, when the promise this instance made to the leader runs out.
-    } else if (id == arbiter_primary_conn_id_) {
-        arbiter_primary_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == arbiter_primary_connection_id_) {
+        arbiter_primary_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "MatchingEngineThread: arbiter-primary connection {} lost: {}", id.get_value(), reason);
-    } else if (id == arbiter_secondary_conn_id_) {
-        arbiter_secondary_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == arbiter_secondary_connection_id_) {
+        arbiter_secondary_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "MatchingEngineThread: arbiter-secondary connection {} lost: {}", id.get_value(), reason);
     } else if (const auto held = std::find(held_sequencer_connections_.begin(), held_sequencer_connections_.end(), id);
                held != held_sequencer_connections_.end()) {
         held_sequencer_connections_.erase(held);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: held inbound sequencer order connection {} lost: {}", id.get_value(),
                    reason);
-    } else if (sequencer_order_conn_ids_.count(id) > 0) {
-        sequencer_order_conn_ids_.erase(id);
+    } else if (sequencer_order_connection_ids_.count(id) > 0) {
+        sequencer_order_connection_ids_.erase(id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: inbound sequencer order connection {} lost: {}", id.get_value(),
                    reason);
     } else {
@@ -549,7 +549,7 @@ void MatchingEngineThread::on_framework_pdu_message(const pubsub_itc_fw::EventMe
     // While a cancel has pieces left, nothing from a sequencer's order connection is acted on: a command would change the
     // book between the pieces, and anything else, such as the end of a catch-up, could overtake the commands held before
     // it. Each is held, with its payload, and acted on in order once the cancel is finished.
-    if (cancel_pieces_.holds() && sequencer_order_conn_ids_.count(message.connection_id()) != 0) {
+    if (cancel_pieces_.holds() && sequencer_order_connection_ids_.count(message.connection_id()) != 0) {
         // The same message, owning the same payload in the reactor's inbound slab, which is released once it is acted on.
         cancel_pieces_.hold(pubsub_itc_fw::EventMessage::create_framework_pdu_message(message.payload(), message.payload_size(), message.slab_id(),
                                                                                       message.connection_id(), pdu_id, message.seq_no()));
@@ -832,7 +832,7 @@ void MatchingEngineThread::after_applying_a_command() {
 }
 
 void MatchingEngineThread::CancelPiecesLinks::set_commands_paused(bool paused) {
-    for (const pubsub_itc_fw::ConnectionID& connection : owner_.sequencer_order_conn_ids_) {
+    for (const pubsub_itc_fw::ConnectionID& connection : owner_.sequencer_order_connection_ids_) {
         if (paused) {
             owner_.pause_reading(connection);
         } else {
@@ -1348,7 +1348,8 @@ void MatchingEngineThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) 
 }
 
 void MatchingEngineThread::EngineLeaseLinks::send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) {
-    const pubsub_itc_fw::ConnectionID peer = owner_.outbound_peer_conn_id_.is_valid() ? owner_.outbound_peer_conn_id_ : owner_.inbound_peer_conn_id_;
+    const pubsub_itc_fw::ConnectionID peer =
+        owner_.outbound_peer_connection_id_.is_valid() ? owner_.outbound_peer_connection_id_ : owner_.inbound_peer_connection_id_;
     if (peer.is_valid()) {
         owner_.send_pdu(peer, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
     }
@@ -1356,15 +1357,15 @@ void MatchingEngineThread::EngineLeaseLinks::send_request_to_peer(const pubsub_i
 
 void MatchingEngineThread::EngineLeaseLinks::send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) {
     // Both arbiters: only the active one answers, and which one that is may have changed.
-    for (const pubsub_itc_fw::ConnectionID& conn : {owner_.arbiter_primary_conn_id_, owner_.arbiter_secondary_conn_id_}) {
-        if (conn.is_valid()) {
-            owner_.send_pdu(conn, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
+    for (const pubsub_itc_fw::ConnectionID& connection_id : {owner_.arbiter_primary_connection_id_, owner_.arbiter_secondary_connection_id_}) {
+        if (connection_id.is_valid()) {
+            owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
         }
     }
 }
 
-void MatchingEngineThread::EngineLeaseLinks::send_grant(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseGrant& grant) {
-    owner_.send_pdu(conn_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
+void MatchingEngineThread::EngineLeaseLinks::send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
 }
 
 void MatchingEngineThread::EngineTestEventLinks::send_test_event(const pubsub_itc_fw::ConnectionID& connection, int16_t pdu_id, const uint8_t* bytes,
@@ -1466,11 +1467,11 @@ void MatchingEngineThread::report_order_outcome(const fix_common::SessionIdentit
     test_events_->send_event(pubsub_itc_fw_app::OrderOutcome::message_pdu_id, event);
 }
 
-void MatchingEngineThread::EngineLeaseLinks::send_refusal(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRefusal& refusal) {
-    owner_.send_pdu(conn_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
+void MatchingEngineThread::EngineLeaseLinks::send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
 }
 
-void MatchingEngineThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void MatchingEngineThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -1487,7 +1488,7 @@ void MatchingEngineThread::handle_lease_request(const pubsub_itc_fw::ConnectionI
         return;
     }
     act_on(lease_agent_->on_request(
-        conn_id, request.candidate_instance_id, request.epoch, request.request_id,
+        connection_id, request.candidate_instance_id, request.epoch, request.request_id,
         pubsub_itc_fw::LeaderStatement{request.statement_leader_id, request.statement_epoch, request.statement_number, request.peer_may_lead},
         std::chrono::steady_clock::now()));
 }
@@ -1709,10 +1710,10 @@ void MatchingEngineThread::announce_role() {
     announcement.epoch = epoch_;
 
     // For the sequencers, which route orders by it. The peer is not sent it: which instance leads is decided by leases.
-    for (const pubsub_itc_fw::ConnectionID& conn :
+    for (const pubsub_itc_fw::ConnectionID& connection_id :
          {report_sending_.connection(EngineReportSending::Sequencer::primary), report_sending_.connection(EngineReportSending::Sequencer::secondary)}) {
-        if (conn.is_valid()) {
-            send_pdu(conn, pubsub_itc_fw_app::RoleAnnouncement::message_pdu_id, 0, announcement);
+        if (connection_id.is_valid()) {
+            send_pdu(connection_id, pubsub_itc_fw_app::RoleAnnouncement::message_pdu_id, 0, announcement);
         }
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: announced role {} at epoch {} to the sequencers",
@@ -2177,8 +2178,8 @@ void MatchingEngineThread::request_halt() {
     request.epoch = epoch_;
     request.reason = pubsub_itc_fw_app::TechnicalEventReason::CannotAccountForBook;
     // To every sequencer order connection, as a catch-up request is: only the leading sequencer writes the event.
-    for (const auto& conn_id : sequencer_order_conn_ids_) {
-        send_pdu(conn_id, pubsub_itc_fw_app::HaltRequest::message_pdu_id, 0, request);
+    for (const auto& connection_id : sequencer_order_connection_ids_) {
+        send_pdu(connection_id, pubsub_itc_fw_app::HaltRequest::message_pdu_id, 0, request);
     }
 }
 
@@ -2362,7 +2363,8 @@ void MatchingEngineThread::handle_void_declined(const pubsub_itc_fw::EventMessag
 }
 
 pubsub_itc_fw::ConnectionID MatchingEngineThread::DiedApplyingLinks::ask_peer_which_commands_it_applied() {
-    const pubsub_itc_fw::ConnectionID peer = owner_.outbound_peer_conn_id_.is_valid() ? owner_.outbound_peer_conn_id_ : owner_.inbound_peer_conn_id_;
+    const pubsub_itc_fw::ConnectionID peer =
+        owner_.outbound_peer_connection_id_.is_valid() ? owner_.outbound_peer_connection_id_ : owner_.inbound_peer_connection_id_;
     if (peer.is_valid()) {
         owner_.send_pdu(peer, pubsub_itc_fw_app::AppliedThroughQuery::message_pdu_id, 0,
                         pubsub_itc_fw_app::AppliedThroughQuery{static_cast<int64_t>(owner_.config_.instance_id)});
@@ -2387,8 +2389,8 @@ void MatchingEngineThread::DiedApplyingLinks::send_void_request(int64_t command)
     request.epoch = owner_.epoch_;
     request.seq_no = command;
     // To every sequencer order connection, as a halt request is: only the leading sequencer acts on it.
-    for (const auto& conn_id : owner_.sequencer_order_conn_ids_) {
-        owner_.send_pdu(conn_id, pubsub_itc_fw_app::VoidRequest::message_pdu_id, 0, request);
+    for (const auto& connection_id : owner_.sequencer_order_connection_ids_) {
+        owner_.send_pdu(connection_id, pubsub_itc_fw_app::VoidRequest::message_pdu_id, 0, request);
     }
 }
 
@@ -2408,7 +2410,7 @@ void MatchingEngineThread::DiedApplyingLinks::settled(int64_t command, pubsub_it
         owner_.test_events_->send_event(pubsub_itc_fw_app::DiedApplying::message_pdu_id, pubsub_itc_fw_app::DiedApplying{command, outcome});
     }
     // A catch-up begun while the question was open asked for nothing; it is asked for now.
-    if (owner_.role_.role() == MeRole::Reconciling && !owner_.catch_up_.request_sent() && !owner_.sequencer_order_conn_ids_.empty()) {
+    if (owner_.role_.role() == MeRole::Reconciling && !owner_.catch_up_.request_sent() && !owner_.sequencer_order_connection_ids_.empty()) {
         owner_.send_follow_request();
     }
 }

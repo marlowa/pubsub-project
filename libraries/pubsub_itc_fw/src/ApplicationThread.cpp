@@ -346,83 +346,85 @@ void ApplicationThread::close_and_reconnect(const ConnectionID& connection_id) c
     reactor_.enqueue_control_command(command);
 }
 
-void ApplicationThread::commit_raw_bytes(const ConnectionID& conn_id, int64_t bytes_consumed) {
-    if (active_connection_ids_.find(conn_id) == active_connection_ids_.end()) {
+void ApplicationThread::commit_raw_bytes(const ConnectionID& connection_id, int64_t bytes_consumed) {
+    if (active_connection_ids_.find(connection_id) == active_connection_ids_.end()) {
         throw PreconditionAssertion(fmt::format("ApplicationThread::commit_raw_bytes: ConnectionID {} "
                                                 "does not belong to this thread",
-                                                conn_id.get_value()),
+                                                connection_id.get_value()),
                                     __FILE__, __LINE__);
     }
     ReactorControlCommand command(ReactorControlCommand::CommandTag::CommitRawBytes);
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     command.bytes_consumed_ = bytes_consumed;
     reactor_.enqueue_control_command(command);
 }
 
-void ApplicationThread::deliver_raw_bytes_again(const ConnectionID& conn_id) {
-    if (active_connection_ids_.find(conn_id) == active_connection_ids_.end()) {
+void ApplicationThread::deliver_raw_bytes_again(const ConnectionID& connection_id) {
+    if (active_connection_ids_.find(connection_id) == active_connection_ids_.end()) {
         throw PreconditionAssertion(
-            fmt::format("ApplicationThread::deliver_raw_bytes_again: ConnectionID {} does not belong to this thread", conn_id.get_value()), __FILE__, __LINE__);
+            fmt::format("ApplicationThread::deliver_raw_bytes_again: ConnectionID {} does not belong to this thread", connection_id.get_value()), __FILE__,
+            __LINE__);
     }
     ReactorControlCommand command(ReactorControlCommand::CommandTag::DeliverRawBytesAgain);
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     reactor_.enqueue_control_command(command);
 }
 
-void ApplicationThread::pause_reading(const ConnectionID& conn_id) {
-    if (active_connection_ids_.find(conn_id) == active_connection_ids_.end()) {
-        throw PreconditionAssertion(fmt::format("ApplicationThread::pause_reading: ConnectionID {} does not belong to this thread", conn_id.get_value()),
+void ApplicationThread::pause_reading(const ConnectionID& connection_id) {
+    if (active_connection_ids_.find(connection_id) == active_connection_ids_.end()) {
+        throw PreconditionAssertion(fmt::format("ApplicationThread::pause_reading: ConnectionID {} does not belong to this thread", connection_id.get_value()),
                                     __FILE__, __LINE__);
     }
     ReactorControlCommand command(ReactorControlCommand::CommandTag::PauseReading);
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     reactor_.enqueue_control_command(command);
 }
 
-void ApplicationThread::resume_reading(const ConnectionID& conn_id) {
-    if (active_connection_ids_.find(conn_id) == active_connection_ids_.end()) {
-        throw PreconditionAssertion(fmt::format("ApplicationThread::resume_reading: ConnectionID {} does not belong to this thread", conn_id.get_value()),
+void ApplicationThread::resume_reading(const ConnectionID& connection_id) {
+    if (active_connection_ids_.find(connection_id) == active_connection_ids_.end()) {
+        throw PreconditionAssertion(fmt::format("ApplicationThread::resume_reading: ConnectionID {} does not belong to this thread", connection_id.get_value()),
                                     __FILE__, __LINE__);
     }
     ReactorControlCommand command(ReactorControlCommand::CommandTag::ResumeReading);
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     reactor_.enqueue_control_command(command);
 }
 
-void ApplicationThread::limit_messages_waiting(const ConnectionID& conn_id, int64_t limit) {
-    if (active_connection_ids_.find(conn_id) == active_connection_ids_.end()) {
+void ApplicationThread::limit_messages_waiting(const ConnectionID& connection_id, int64_t limit) {
+    if (active_connection_ids_.find(connection_id) == active_connection_ids_.end()) {
         throw PreconditionAssertion(
-            fmt::format("ApplicationThread::limit_messages_waiting: ConnectionID {} does not belong to this thread", conn_id.get_value()), __FILE__, __LINE__);
+            fmt::format("ApplicationThread::limit_messages_waiting: ConnectionID {} does not belong to this thread", connection_id.get_value()), __FILE__,
+            __LINE__);
     }
     for (const auto& entry : messages_waiting_limits_) {
-        if (entry.first == conn_id) {
-            throw PreconditionAssertion(fmt::format("ApplicationThread::limit_messages_waiting: ConnectionID {} is already limited", conn_id.get_value()),
+        if (entry.first == connection_id) {
+            throw PreconditionAssertion(fmt::format("ApplicationThread::limit_messages_waiting: ConnectionID {} is already limited", connection_id.get_value()),
                                         __FILE__, __LINE__);
         }
     }
     auto shared = std::make_shared<MessagesWaitingLimit>(limit);
-    messages_waiting_limits_.emplace_back(conn_id, shared);
+    messages_waiting_limits_.emplace_back(connection_id, shared);
     ReactorControlCommand command(ReactorControlCommand::CommandTag::LimitMessagesWaiting);
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     command.messages_waiting_limit_ = std::move(shared);
     reactor_.enqueue_control_command(command);
 }
 
-int64_t ApplicationThread::messages_waiting(const ConnectionID& conn_id) const {
+int64_t ApplicationThread::messages_waiting(const ConnectionID& connection_id) const {
     for (const auto& entry : messages_waiting_limits_) {
-        if (entry.first == conn_id) {
+        if (entry.first == connection_id) {
             return entry.second->waiting();
         }
     }
     return -1;
 }
 
-void ApplicationThread::message_taken_from(const ConnectionID& conn_id) {
+void ApplicationThread::message_taken_from(const ConnectionID& connection_id) {
     for (auto& entry : messages_waiting_limits_) {
-        if (entry.first == conn_id) {
+        if (entry.first == connection_id) {
             if (entry.second->message_taken()) {
                 ReactorControlCommand command(ReactorControlCommand::CommandTag::ReadAgainAfterMessagesTaken);
-                command.connection_id_ = conn_id;
+                command.connection_id_ = connection_id;
                 reactor_.enqueue_control_command(command);
             }
             return;
@@ -430,31 +432,31 @@ void ApplicationThread::message_taken_from(const ConnectionID& conn_id) {
     }
 }
 
-void ApplicationThread::request_writable_notification(const ConnectionID& conn_id) {
-    if (active_connection_ids_.find(conn_id) == active_connection_ids_.end()) {
+void ApplicationThread::request_writable_notification(const ConnectionID& connection_id) {
+    if (active_connection_ids_.find(connection_id) == active_connection_ids_.end()) {
         throw PreconditionAssertion(fmt::format("ApplicationThread::request_writable_notification: ConnectionID {} "
                                                 "does not belong to this thread",
-                                                conn_id.get_value()),
+                                                connection_id.get_value()),
                                     __FILE__, __LINE__);
     }
     ReactorControlCommand command(ReactorControlCommand::CommandTag::RequestWritableNotification);
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     reactor_.enqueue_control_command(command);
 }
 
-void ApplicationThread::request_writable_notification_for_connection_owned_elsewhere(const ConnectionID& conn_id) {
+void ApplicationThread::request_writable_notification_for_connection_owned_elsewhere(const ConnectionID& connection_id) {
     ReactorControlCommand command(ReactorControlCommand::CommandTag::RequestWritableNotification);
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     // Names this thread, so that the notification comes here rather than to the connection's owner.
     command.requesting_thread_id_ = thread_id_;
     reactor_.enqueue_control_command(command);
 }
 
-void ApplicationThread::send_raw(const ConnectionID& conn_id, const void* data, uint32_t size) {
-    if (active_connection_ids_.find(conn_id) == active_connection_ids_.end()) {
+void ApplicationThread::send_raw(const ConnectionID& connection_id, const void* data, uint32_t size) {
+    if (active_connection_ids_.find(connection_id) == active_connection_ids_.end()) {
         throw PreconditionAssertion(fmt::format("ApplicationThread::send_raw: ConnectionID {} "
                                                 "does not belong to this thread",
-                                                conn_id.get_value()),
+                                                connection_id.get_value()),
                                     __FILE__, __LINE__);
     }
 
@@ -469,7 +471,7 @@ void ApplicationThread::send_raw(const ConnectionID& conn_id, const void* data, 
     std::memcpy(chunk, data, size);
 
     ReactorControlCommand command(ReactorControlCommand::CommandTag::SendRaw);
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     command.allocator_ = &outbound_allocator_;
     command.slab_id_ = slab_id;
     command.raw_chunk_ptr_ = chunk;
@@ -894,11 +896,11 @@ TimerID ApplicationThread::schedule_timer(std::chrono::microseconds interval, Ti
     return id;
 }
 
-void ApplicationThread::enqueue_send_pdu_command(const ConnectionID& conn_id, SlabHandle slab_id, void* chunk, uint32_t payload_bytes,
+void ApplicationThread::enqueue_send_pdu_command(const ConnectionID& connection_id, SlabHandle slab_id, void* chunk, uint32_t payload_bytes,
                                                  SendLatencyClass latency_class) {
     ReactorControlCommand command(ReactorControlCommand::CommandTag::SendPdu);
     command.latency_class_ = latency_class.value();
-    command.connection_id_ = conn_id;
+    command.connection_id_ = connection_id;
     command.allocator_ = &outbound_allocator_;
     command.slab_id_ = slab_id;
     command.pdu_chunk_ptr_ = chunk;

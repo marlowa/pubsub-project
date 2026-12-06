@@ -93,8 +93,8 @@ class ArbiterThread : public pubsub_itc_fw::TopicSubscriberThread {
         explicit PoolLinks(ArbiterThread& owner) : owner_(owner) {}
         void send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) override;
         void send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) override;
-        void send_grant(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseGrant& grant) override;
-        void send_refusal(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRefusal& refusal) override;
+        void send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) override;
+        void send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) override;
 
       private:
         ArbiterThread& owner_;
@@ -120,14 +120,14 @@ class ArbiterThread : public pubsub_itc_fw::TopicSubscriberThread {
     pubsub_itc_fw::TimerID lease_tick_timer_id_{};
 
     // Peer arbiter connections (outbound + inbound).
-    pubsub_itc_fw::ConnectionID peer_conn_id_;
-    pubsub_itc_fw::ConnectionID peer_inbound_conn_id_;
+    pubsub_itc_fw::ConnectionID peer_connection_id_;
+    pubsub_itc_fw::ConnectionID peer_inbound_connection_id_;
 
     // The peer's instance_id, from configuration.
     int64_t peer_instance_id_{0};
 
     // Witness connection (outbound).
-    pubsub_itc_fw::ConnectionID witness_conn_id_;
+    pubsub_itc_fw::ConnectionID witness_connection_id_;
 
     PoolLinks pool_links_{*this};
 
@@ -194,7 +194,7 @@ class ArbiterThread : public pubsub_itc_fw::TopicSubscriberThread {
     // renewal is not.
     std::map<int32_t, int64_t> last_granted_to_;
 
-    pubsub_itc_fw::ConnectionID peer_active_conn() const;
+    pubsub_itc_fw::ConnectionID peer_active_connection() const;
     void adopt_role(ArbiterRole new_role);
 
     /// Whether @p pair_id is one of the pairs this arbiter votes in, from configuration.
@@ -206,12 +206,12 @@ class ArbiterThread : public pubsub_itc_fw::TopicSubscriberThread {
     /// Changes this arbiter's role to follow what the lease rules have just decided.
     void act_on(pubsub_itc_fw::PairLeaseAgent::Change change);
 
-    void handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     void handle_lease_grant(const pubsub_itc_fw::EventMessage& message);
     void handle_lease_refusal(const pubsub_itc_fw::EventMessage& message);
 
     /// A component instance asks the arbiter pool for a lease.
-    void handle_component_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_component_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 
     // The leader of another pair says an instance of a pair this arbiter votes in may not lead, or may again: in the venue,
     // the leading sequencer about a matching engine it has judged to have stopped working. The arbiter judges nothing; it
@@ -231,7 +231,7 @@ class ArbiterThread : public pubsub_itc_fw::TopicSubscriberThread {
 
     /// Tells the peer arbiter the highest epoch granted in @p pair_id, and the newest statement held from its leader, so that
     /// neither is forgotten if the peer becomes active.
-    void send_group_state_to_peer(const pubsub_itc_fw::ConnectionID& conn_id, int32_t pair_id);
+    void send_group_state_to_peer(const pubsub_itc_fw::ConnectionID& connection_id, int32_t pair_id);
 
     /// The statements held have changed: write them, now or once the write in progress has finished.
     void statements_changed();
@@ -242,11 +242,11 @@ class ArbiterThread : public pubsub_itc_fw::TopicSubscriberThread {
     void check_statement_writing();
     /// Whether @p statement, held for @p pair_id, is on disk.
     [[nodiscard]] bool statement_written(int32_t pair_id, const pubsub_itc_fw::LeaderStatement& statement) const;
-    /// Tells the leader on @p conn_id that this arbiter holds @p statement for @p pair_id, which is on disk.
-    void confirm_statement(const pubsub_itc_fw::ConnectionID& conn_id, int32_t pair_id, const pubsub_itc_fw::LeaderStatement& statement);
+    /// Tells the leader on @p connection_id that this arbiter holds @p statement for @p pair_id, which is on disk.
+    void confirm_statement(const pubsub_itc_fw::ConnectionID& connection_id, int32_t pair_id, const pubsub_itc_fw::LeaderStatement& statement);
 
-    /// Sends the other arbiter, on @p conn_id, the highest epoch granted and the newest statement held for every pair.
-    void send_whole_state_to_peer(const pubsub_itc_fw::ConnectionID& conn_id);
+    /// Sends the other arbiter, on @p connection_id, the highest epoch granted and the newest statement held for every pair.
+    void send_whole_state_to_peer(const pubsub_itc_fw::ConnectionID& connection_id);
 
     /// Sends a heartbeat on each connection to the other arbiter, preceded by the whole state on any connection that is owed it.
     void send_heartbeats_to_peer(std::chrono::steady_clock::time_point now);
@@ -264,9 +264,9 @@ class ArbiterThread : public pubsub_itc_fw::TopicSubscriberThread {
      *
      * @return Whether the statement this arbiter holds for the pair changed.
      */
-    bool record_component_statement(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRequestView& request);
+    bool record_component_statement(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRequestView& request);
 
-    void handle_peer_pdu(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message);
+    void handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     void handle_arbiter_state_record(const pubsub_itc_fw::EventMessage& message);
 };
 

@@ -83,15 +83,15 @@ void WitnessThread::on_other_connection_lost(const pubsub_itc_fw::ConnectionID& 
 }
 
 void WitnessThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
-    const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
+    const pubsub_itc_fw::ConnectionID& connection_id = message.connection_id();
     const auto pdu_id = message.pdu_id();
 
     if (pdu_id == pubsub_itc_fw::LeaseRequest::message_pdu_id) {
-        handle_lease_request(conn_id, message);
+        handle_lease_request(connection_id, message);
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "WitnessThread: unexpected PDU pdu_id={} on connection {} -- dropping (the witness answers only lease requests from arbiters)", pdu_id,
-                   conn_id.get_value());
+                   connection_id.get_value());
     }
 
     release_pdu_payload(message);
@@ -101,7 +101,7 @@ void WitnessThread::on_timer_event([[maybe_unused]] pubsub_itc_fw::TimerID id) {
 
 void WitnessThread::on_itc_message([[maybe_unused]] const pubsub_itc_fw::EventMessage& message) {}
 
-void WitnessThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void WitnessThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -128,7 +128,7 @@ void WitnessThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn
         grant.pair_id = config_.voting_pair.pair_id;
         grant.epoch = request.epoch;
         grant.request_id = request.request_id;
-        send_pdu(conn_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
+        send_pdu(connection_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
         // Logged when the arbiter holding the vote changes, not at every renewal.
         if (request.candidate_instance_id != last_granted_to_) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "WitnessThread: vote granted to arbiter {} at epoch {}", request.candidate_instance_id,
@@ -144,7 +144,7 @@ void WitnessThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn
     refusal.highest_epoch = answer.highest_epoch;
     refusal.request_id = request.request_id;
     refusal.reason = refusal_reason_for(answer.verdict);
-    send_pdu(conn_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
+    send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "WitnessThread: refused arbiter {} at epoch {} ({})", request.candidate_instance_id,
                request.epoch, pubsub_itc_fw::to_string(refusal.reason));
 }

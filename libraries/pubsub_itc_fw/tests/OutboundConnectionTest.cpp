@@ -59,7 +59,7 @@
  *     Establishes a real outbound connection via loopback, injects pending-send
  *     state directly via set_pending_send(), then calls teardown_connection()
  *     via the Reactor::outbound_manager() test seam. Verifies the chunk is
- *     freed, covering the conn.has_pending_send() branch in
+ *     freed, covering the connection.has_pending_send() branch in
  *     OutboundConnectionManager::teardown_connection (lines 451-452).
  *
  *   ASendThatWaitsIsStartedWhenTheOneBeforeItIsWritten
@@ -178,7 +178,7 @@ class OutboundTestThread : public ApplicationThread {
     std::atomic<bool> connect_threw{false}; // set if connect_to_service fail-fasts (unknown service)
 
     std::string failure_reason;
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_initial_event() override {
@@ -193,7 +193,7 @@ class OutboundTestThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -391,30 +391,30 @@ TEST_F(OutboundConnectionPreconditionTest, ConstructorRejectsNullConnector) {
 }
 
 TEST_F(OutboundConnectionPreconditionTest, OnConnectedRejectsNullSocket) {
-    auto conn = make_connection();
-    EXPECT_THROW(conn->on_connected(nullptr), PreconditionAssertion);
+    auto connection = make_connection();
+    EXPECT_THROW(connection->on_connected(nullptr), PreconditionAssertion);
 }
 
 TEST_F(OutboundConnectionPreconditionTest, OnConnectedRejectsWhenNotConnecting) {
     int fds[2];
     ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
 
-    auto conn = make_connection();
+    auto connection = make_connection();
 
     auto [socket, error1] = TcpSocket::adopt(fds[0]);
     ASSERT_NE(socket, nullptr) << "Failed to adopt socket: " << error1;
-    EXPECT_NO_THROW(conn->on_connected(std::move(socket)));
-    EXPECT_TRUE(conn->is_established());
-    EXPECT_FALSE(conn->is_connecting());
+    EXPECT_NO_THROW(connection->on_connected(std::move(socket)));
+    EXPECT_TRUE(connection->is_established());
+    EXPECT_FALSE(connection->is_connecting());
 
     auto [socket2, error2] = TcpSocket::adopt(fds[1]);
     ASSERT_NE(socket2, nullptr) << "Failed to adopt socket2: " << error2;
-    EXPECT_THROW(conn->on_connected(std::move(socket2)), PreconditionAssertion);
+    EXPECT_THROW(connection->on_connected(std::move(socket2)), PreconditionAssertion);
 }
 
 TEST_F(OutboundConnectionPreconditionTest, RetryWithSecondaryRejectsNullConnector) {
-    auto conn = make_connection();
-    EXPECT_THROW(conn->retry_with_secondary(nullptr), PreconditionAssertion);
+    auto connection = make_connection();
+    EXPECT_THROW(connection->retry_with_secondary(nullptr), PreconditionAssertion);
 }
 
 TEST_F(OutboundConnectionPreconditionTest, ConstructorThrowsPubSubItcExceptionOnTlsSetupFailure) {
@@ -431,37 +431,37 @@ TEST_F(OutboundConnectionPreconditionTest, ConstructorThrowsPubSubItcExceptionOn
 }
 
 TEST_F(OutboundConnectionPreconditionTest, SetAndClearPendingSend) {
-    auto conn = make_connection();
+    auto connection = make_connection();
 
-    EXPECT_FALSE(conn->has_pending_send());
+    EXPECT_FALSE(connection->has_pending_send());
 
     char dummy_chunk[64]{};
-    conn->set_pending_send(allocator_.get(), make_slab_handle(0, 0), dummy_chunk, sizeof(dummy_chunk));
+    connection->set_pending_send(allocator_.get(), make_slab_handle(0, 0), dummy_chunk, sizeof(dummy_chunk));
 
-    EXPECT_TRUE(conn->has_pending_send());
-    EXPECT_EQ(conn->current_allocator(), allocator_.get());
-    EXPECT_EQ(conn->current_slab_id(), make_slab_handle(0, 0));
-    EXPECT_EQ(conn->current_chunk_ptr(), static_cast<void*>(dummy_chunk));
-    EXPECT_EQ(conn->current_total_bytes(), static_cast<uint32_t>(sizeof(dummy_chunk)));
+    EXPECT_TRUE(connection->has_pending_send());
+    EXPECT_EQ(connection->current_allocator(), allocator_.get());
+    EXPECT_EQ(connection->current_slab_id(), make_slab_handle(0, 0));
+    EXPECT_EQ(connection->current_chunk_ptr(), static_cast<void*>(dummy_chunk));
+    EXPECT_EQ(connection->current_total_bytes(), static_cast<uint32_t>(sizeof(dummy_chunk)));
 
-    conn->clear_pending_send();
+    connection->clear_pending_send();
 
-    EXPECT_FALSE(conn->has_pending_send());
-    EXPECT_EQ(conn->current_allocator(), nullptr);
-    EXPECT_EQ(conn->current_slab_id(), invalid_slab_handle);
-    EXPECT_EQ(conn->current_chunk_ptr(), nullptr);
-    EXPECT_EQ(conn->current_total_bytes(), 0u);
+    EXPECT_FALSE(connection->has_pending_send());
+    EXPECT_EQ(connection->current_allocator(), nullptr);
+    EXPECT_EQ(connection->current_slab_id(), invalid_slab_handle);
+    EXPECT_EQ(connection->current_chunk_ptr(), nullptr);
+    EXPECT_EQ(connection->current_total_bytes(), 0u);
 }
 
 TEST_F(OutboundConnectionPreconditionTest, SetPendingSendRejectsNullAllocator) {
-    auto conn = make_connection();
+    auto connection = make_connection();
     char dummy_chunk[64]{};
-    EXPECT_THROW(conn->set_pending_send(nullptr, make_slab_handle(0, 0), dummy_chunk, sizeof(dummy_chunk)), PreconditionAssertion);
+    EXPECT_THROW(connection->set_pending_send(nullptr, make_slab_handle(0, 0), dummy_chunk, sizeof(dummy_chunk)), PreconditionAssertion);
 }
 
 TEST_F(OutboundConnectionPreconditionTest, SetPendingSendRejectsNullChunkPtr) {
-    auto conn = make_connection();
-    EXPECT_THROW(conn->set_pending_send(allocator_.get(), make_slab_handle(0, 0), nullptr, 64), PreconditionAssertion);
+    auto connection = make_connection();
+    EXPECT_THROW(connection->set_pending_send(allocator_.get(), make_slab_handle(0, 0), nullptr, 64), PreconditionAssertion);
 }
 
 // Fixture for OutboundConnectionManager pending-send path tests.
@@ -536,16 +536,16 @@ class OutboundConnectionManagerTest : public ::testing::Test {
         // Loopback connects complete within microseconds.
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
-        OutboundConnection* conn = manager.find_by_id(id);
-        if (conn == nullptr || !conn->is_connecting())
+        OutboundConnection* connection = manager.find_by_id(id);
+        if (connection == nullptr || !connection->is_connecting())
             return nullptr;
 
-        manager.on_connect_ready(*conn);
+        manager.on_connect_ready(*connection);
 
         // After on_connect_ready the connection transitions to established.
         // find_by_id still works since the ConnectionID is unchanged.
-        conn = manager.find_by_id(id);
-        return (conn != nullptr && conn->is_established()) ? conn : nullptr;
+        connection = manager.find_by_id(id);
+        return (connection != nullptr && connection->is_established()) ? connection : nullptr;
     }
 
     // Build a pre-assembled PDU frame in the outbound allocator.
@@ -580,14 +580,14 @@ class OutboundConnectionManagerTest : public ::testing::Test {
 };
 
 // Test: teardown_connection frees the in-flight slab chunk when
-// conn.has_pending_send() is true (covers lines 451-452 in
+// connection.has_pending_send() is true (covers lines 451-452 in
 // OutboundConnectionManager::teardown_connection).
 TEST_F(OutboundConnectionManagerTest, TeardownWithPendingSendFreesChunk) {
     const uint16_t port = start_listener_and_accept();
     ASSERT_NE(port, 0u) << "Failed to start listener";
 
-    const ConnectionID conn_id{42};
-    OutboundConnection* conn = establish(port, conn_id);
+    const ConnectionID connection_id{42};
+    OutboundConnection* connection = establish(port, connection_id);
 
     if (accept_thread_.joinable())
         accept_thread_.join();
@@ -596,23 +596,23 @@ TEST_F(OutboundConnectionManagerTest, TeardownWithPendingSendFreesChunk) {
         peer_fd_ = -1;
     }
 
-    ASSERT_NE(conn, nullptr) << "Failed to establish outbound connection";
-    ASSERT_TRUE(conn->is_established());
+    ASSERT_NE(connection, nullptr) << "Failed to establish outbound connection";
+    ASSERT_TRUE(connection->is_established());
 
     // Allocate a real slab chunk to act as the in-flight frame.
     auto [slab_id, chunk, total_bytes] = make_frame(128);
     ASSERT_NE(chunk, nullptr);
 
     // Inject pending-send state directly -- no real partial write needed.
-    conn->set_pending_send(outbound_allocator_.get(), slab_id, chunk, total_bytes);
-    ASSERT_TRUE(conn->has_pending_send());
+    connection->set_pending_send(outbound_allocator_.get(), slab_id, chunk, total_bytes);
+    ASSERT_TRUE(connection->has_pending_send());
 
     const size_t slabs_before = outbound_allocator_->slab_count();
 
     // Call teardown_connection. It must free the chunk via
-    // conn.current_allocator()->deallocate() (the uncovered lines 451-452).
+    // connection.current_allocator()->deallocate() (the uncovered lines 451-452).
     // deliver_lost_event=false so fast_path_threads_ is not accessed.
-    reactor_->outbound_manager().teardown_connection(conn_id, "test teardown", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+    reactor_->outbound_manager().teardown_connection(connection_id, "test teardown", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
 
     // Verify the chunk was freed: allocate the same size again -- the slab
     // count must not have grown beyond what it was before teardown.
@@ -636,18 +636,18 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
     const uint16_t port = start_listener_and_accept();
     ASSERT_NE(port, 0u) << "Failed to start listener";
 
-    const ConnectionID conn_id{43};
-    OutboundConnection* conn = establish(port, conn_id);
+    const ConnectionID connection_id{43};
+    OutboundConnection* connection = establish(port, connection_id);
 
     if (accept_thread_.joinable())
         accept_thread_.join();
 
-    ASSERT_NE(conn, nullptr) << "Failed to establish outbound connection";
-    ASSERT_TRUE(conn->is_established());
+    ASSERT_NE(connection, nullptr) << "Failed to establish outbound connection";
+    ASSERT_TRUE(connection->is_established());
 
     // Set a tiny send buffer to force the large send to block.
     const int tiny_sndbuf = 4096;
-    ::setsockopt(conn->get_fd(), SOL_SOCKET, SO_SNDBUF, &tiny_sndbuf, sizeof(tiny_sndbuf));
+    ::setsockopt(connection->get_fd(), SOL_SOCKET, SO_SNDBUF, &tiny_sndbuf, sizeof(tiny_sndbuf));
 
     // Send a large PDU. With a tiny buffer it should block immediately.
     constexpr size_t large_payload = 256 * 1024;
@@ -656,7 +656,7 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
     OutboundConnectionManager& manager = reactor_->outbound_manager();
 
     ReactorControlCommand command1(ReactorControlCommand::CommandTag::SendPdu);
-    command1.connection_id_ = conn_id;
+    command1.connection_id_ = connection_id;
     command1.allocator_ = outbound_allocator_.get();
     command1.slab_id_ = slab_id1;
     command1.pdu_chunk_ptr_ = chunk1;
@@ -666,13 +666,13 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
     // does itself (docs/framework/gathering_sends.md).
     manager.write_gathered_sends();
 
-    if (!conn->has_pending_send()) {
+    if (!connection->has_pending_send()) {
         // Kernel absorbed the full frame -- nothing has to wait, so nothing here can be tested.
         if (peer_fd_ != -1) {
             ::close(peer_fd_);
             peer_fd_ = -1;
         }
-        manager.teardown_connection(conn_id, "cleanup", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+        manager.teardown_connection(connection_id, "cleanup", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
         GTEST_SKIP() << "Kernel send buffer absorbed the full frame -- skipping";
     }
 
@@ -680,13 +680,13 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
     auto [slab_id2, chunk2, total2] = make_frame(128);
 
     ReactorControlCommand command2(ReactorControlCommand::CommandTag::SendPdu);
-    command2.connection_id_ = conn_id;
+    command2.connection_id_ = connection_id;
     command2.allocator_ = outbound_allocator_.get();
     command2.slab_id_ = slab_id2;
     command2.pdu_chunk_ptr_ = chunk2;
     command2.pdu_byte_count_ = 128;
     ASSERT_EQ(manager.process_send_pdu_command(command2), SendDisposition::Waiting) << "command2 did not wait behind command1";
-    ASSERT_EQ(conn->waiting_sends().size(), 1U);
+    ASSERT_EQ(connection->waiting_sends().size(), 1U);
 
     // Drain the peer socket and drive on_write_ready until the first send
     // completes.
@@ -695,7 +695,7 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
         ::fcntl(peer_fd_, F_SETFL, flags | O_NONBLOCK);
 
         std::vector<uint8_t> read_buffer(65'536);
-        for (int i = 0; i < 100'000 && (conn->has_pending_send() || !conn->waiting_sends().empty()); ++i) {
+        for (int i = 0; i < 100'000 && (connection->has_pending_send() || !connection->waiting_sends().empty()); ++i) {
             const ssize_t n = ::read(peer_fd_, read_buffer.data(), read_buffer.size());
             if (n == -1) {
                 // EAGAIN/EWOULDBLOCK is normal in non-blocking mode: the kernel
@@ -704,19 +704,19 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
                 // Any other errno is a genuine failure.
                 ASSERT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK) << "read on peer_fd_ failed unexpectedly: " << strerror(errno);
             }
-            manager.on_write_ready(*conn);
+            manager.on_write_ready(*connection);
         }
     }
 
-    EXPECT_FALSE(conn->has_pending_send()) << "the sends were not written after draining the peer";
-    EXPECT_TRUE(conn->waiting_sends().empty()) << "the waiting send was not started when the one before it was written";
+    EXPECT_FALSE(connection->has_pending_send()) << "the sends were not written after draining the peer";
+    EXPECT_TRUE(connection->waiting_sends().empty()) << "the waiting send was not started when the one before it was written";
 
     // Clean up.
     if (peer_fd_ != -1) {
         ::close(peer_fd_);
         peer_fd_ = -1;
     }
-    manager.teardown_connection(conn_id, "test complete", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+    manager.teardown_connection(connection_id, "test complete", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
 }
 
 // OutboundConnectionManager: additional coverage tests
@@ -771,8 +771,8 @@ TEST_F(OutboundConnectionManagerTest, ProcessCommitRawBytesReturnsTrueForKnownId
     const uint16_t port = start_listener_and_accept();
     ASSERT_NE(port, 0u);
 
-    const ConnectionID conn_id{55};
-    OutboundConnection* conn = establish(port, conn_id);
+    const ConnectionID connection_id{55};
+    OutboundConnection* connection = establish(port, connection_id);
 
     if (accept_thread_.joinable())
         accept_thread_.join();
@@ -781,10 +781,10 @@ TEST_F(OutboundConnectionManagerTest, ProcessCommitRawBytesReturnsTrueForKnownId
         peer_fd_ = -1;
     }
 
-    ASSERT_NE(conn, nullptr);
-    EXPECT_TRUE(reactor_->outbound_manager().process_commit_raw_bytes(conn_id, 0));
+    ASSERT_NE(connection, nullptr);
+    EXPECT_TRUE(reactor_->outbound_manager().process_commit_raw_bytes(connection_id, 0));
 
-    reactor_->outbound_manager().teardown_connection(conn_id, "cleanup", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
+    reactor_->outbound_manager().teardown_connection(connection_id, "cleanup", DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
 }
 
 TEST_F(OutboundConnectionManagerTest, FindByIdReturnsNullForUnknownId) {
@@ -795,8 +795,8 @@ TEST_F(OutboundConnectionManagerTest, ProcessDisconnectCommandTeardownsConnectio
     const uint16_t port = start_listener_and_accept();
     ASSERT_NE(port, 0u);
 
-    const ConnectionID conn_id{60};
-    OutboundConnection* conn = establish(port, conn_id);
+    const ConnectionID connection_id{60};
+    OutboundConnection* connection = establish(port, connection_id);
 
     if (accept_thread_.joinable())
         accept_thread_.join();
@@ -805,24 +805,24 @@ TEST_F(OutboundConnectionManagerTest, ProcessDisconnectCommandTeardownsConnectio
         peer_fd_ = -1;
     }
 
-    ASSERT_NE(conn, nullptr);
+    ASSERT_NE(connection, nullptr);
 
     OutboundConnectionManager& manager = reactor_->outbound_manager();
-    EXPECT_TRUE(manager.process_disconnect_command(conn_id));
-    EXPECT_EQ(manager.find_by_id(conn_id), nullptr);
-    EXPECT_FALSE(manager.process_disconnect_command(conn_id)); // already gone
+    EXPECT_TRUE(manager.process_disconnect_command(connection_id));
+    EXPECT_EQ(manager.find_by_id(connection_id), nullptr);
+    EXPECT_FALSE(manager.process_disconnect_command(connection_id)); // already gone
 }
 
 TEST_F(OutboundConnectionManagerTest, OnDataReadyParseErrorTeardownsConnection) {
     const uint16_t port = start_listener_and_accept();
     ASSERT_NE(port, 0u);
 
-    const ConnectionID conn_id{65};
-    OutboundConnection* conn = establish(port, conn_id);
+    const ConnectionID connection_id{65};
+    OutboundConnection* connection = establish(port, connection_id);
 
     if (accept_thread_.joinable())
         accept_thread_.join();
-    ASSERT_NE(conn, nullptr);
+    ASSERT_NE(connection, nullptr);
     ASSERT_NE(peer_fd_, -1);
 
     // Write a frame header with a bad canary from the server side.
@@ -841,10 +841,10 @@ TEST_F(OutboundConnectionManagerTest, OnDataReadyParseErrorTeardownsConnection) 
     std::this_thread::sleep_for(std::chrono::milliseconds{1});
 
     OutboundConnectionManager& manager = reactor_->outbound_manager();
-    manager.on_data_ready(*conn);
+    manager.on_data_ready(*connection);
 
     // Canary mismatch -> parser returns {false, error} -> teardown_connection called.
-    EXPECT_EQ(manager.find_by_id(conn_id), nullptr);
+    EXPECT_EQ(manager.find_by_id(connection_id), nullptr);
 }
 
 // Test: on_write_ready tears the connection down and schedules a retry when the framer
@@ -865,12 +865,12 @@ TEST_F(OutboundConnectionManagerTest, OnWriteReadySendErrorTeardownsConnection) 
     const uint16_t port = start_listener_and_accept();
     ASSERT_NE(port, 0u);
 
-    const ConnectionID conn_id{66};
-    OutboundConnection* conn = establish(port, conn_id);
+    const ConnectionID connection_id{66};
+    OutboundConnection* connection = establish(port, connection_id);
 
     if (accept_thread_.joinable())
         accept_thread_.join();
-    ASSERT_NE(conn, nullptr);
+    ASSERT_NE(connection, nullptr);
     ASSERT_NE(peer_fd_, -1);
 
     // Squeeze BOTH ends so the frame cannot possibly go out in one write: our send buffer
@@ -879,7 +879,7 @@ TEST_F(OutboundConnectionManagerTest, OnWriteReadySendErrorTeardownsConnection) 
     // would put this test's coverage back at the mercy of the machine, which is the exact
     // problem it was written to remove.
     const int small_buffer = 4096;
-    ASSERT_EQ(::setsockopt(conn->get_fd(), SOL_SOCKET, SO_SNDBUF, &small_buffer, sizeof(small_buffer)), 0);
+    ASSERT_EQ(::setsockopt(connection->get_fd(), SOL_SOCKET, SO_SNDBUF, &small_buffer, sizeof(small_buffer)), 0);
     ASSERT_EQ(::setsockopt(peer_fd_, SOL_SOCKET, SO_RCVBUF, &small_buffer, sizeof(small_buffer)), 0);
 
     // Sent through the real command path rather than by poking the framer, so the
@@ -890,7 +890,7 @@ TEST_F(OutboundConnectionManagerTest, OnWriteReadySendErrorTeardownsConnection) 
     OutboundConnectionManager& manager = reactor_->outbound_manager();
 
     ReactorControlCommand send_command(ReactorControlCommand::CommandTag::SendPdu);
-    send_command.connection_id_ = conn_id;
+    send_command.connection_id_ = connection_id;
     send_command.allocator_ = outbound_allocator_.get();
     send_command.slab_id_ = slab_id;
     send_command.pdu_chunk_ptr_ = chunk;
@@ -903,13 +903,13 @@ TEST_F(OutboundConnectionManagerTest, OnWriteReadySendErrorTeardownsConnection) 
     // Asserted, not skipped: if the frame went out whole there is nothing left for
     // continue_send() to fail at, and the rest of this test would pass while exercising
     // none of the code it names.
-    ASSERT_TRUE(conn->framer()->has_pending_data()) << "frame was sent whole despite both buffers being shrunk";
+    ASSERT_TRUE(connection->framer()->has_pending_data()) << "frame was sent whole despite both buffers being shrunk";
 
-    ASSERT_EQ(::shutdown(conn->get_fd(), SHUT_RDWR), 0);
+    ASSERT_EQ(::shutdown(connection->get_fd(), SHUT_RDWR), 0);
 
-    manager.on_write_ready(*conn);
+    manager.on_write_ready(*connection);
 
-    EXPECT_EQ(manager.find_by_id(conn_id), nullptr) << "a send failure must tear the connection down";
+    EXPECT_EQ(manager.find_by_id(connection_id), nullptr) << "a send failure must tear the connection down";
 
     if (peer_fd_ != -1) {
         ::close(peer_fd_);

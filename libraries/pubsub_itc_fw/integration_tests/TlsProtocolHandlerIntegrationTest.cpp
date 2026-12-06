@@ -376,54 +376,54 @@ struct TlsClientConnection {
 namespace {
 
 TlsClientConnection connect_tls(uint16_t port, const std::string& ca_path, const std::string& client_cert_path = {}, const std::string& client_key_path = {}) {
-    TlsClientConnection conn;
+    TlsClientConnection connection;
 
-    conn.context = SSL_CTX_new(TLS_client_method());
-    if (!conn.context) {
-        return conn;
+    connection.context = SSL_CTX_new(TLS_client_method());
+    if (!connection.context) {
+        return connection;
     }
 
-    SSL_CTX_set_min_proto_version(conn.context, TLS1_2_VERSION);
+    SSL_CTX_set_min_proto_version(connection.context, TLS1_2_VERSION);
 
     if (!ca_path.empty()) {
-        SSL_CTX_load_verify_locations(conn.context, ca_path.c_str(), nullptr);
-        SSL_CTX_set_verify(conn.context, SSL_VERIFY_PEER, nullptr);
+        SSL_CTX_load_verify_locations(connection.context, ca_path.c_str(), nullptr);
+        SSL_CTX_set_verify(connection.context, SSL_VERIFY_PEER, nullptr);
     }
 
     if (!client_cert_path.empty()) {
-        SSL_CTX_use_certificate_chain_file(conn.context, client_cert_path.c_str());
-        SSL_CTX_use_PrivateKey_file(conn.context, client_key_path.c_str(), SSL_FILETYPE_PEM);
+        SSL_CTX_use_certificate_chain_file(connection.context, client_cert_path.c_str());
+        SSL_CTX_use_PrivateKey_file(connection.context, client_key_path.c_str(), SSL_FILETYPE_PEM);
     }
 
-    conn.fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (conn.fd == -1) {
-        return conn;
+    connection.fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (connection.fd == -1) {
+        return connection;
     }
 
     timeval timeout{5, 0};
-    ::setsockopt(conn.fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    ::setsockopt(connection.fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     address.sin_addr.s_addr = inet_addr("127.0.0.1");
-    if (::connect(conn.fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
-        return conn;
+    if (::connect(connection.fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
+        return connection;
     }
 
-    conn.ssl = SSL_new(conn.context);
-    if (!conn.ssl) {
-        return conn;
+    connection.ssl = SSL_new(connection.context);
+    if (!connection.ssl) {
+        return connection;
     }
 
-    SSL_set_fd(conn.ssl, conn.fd);
+    SSL_set_fd(connection.ssl, connection.fd);
 
-    if (SSL_connect(conn.ssl) != 1) {
-        SSL_free(conn.ssl);
-        conn.ssl = nullptr;
+    if (SSL_connect(connection.ssl) != 1) {
+        SSL_free(connection.ssl);
+        connection.ssl = nullptr;
     }
 
-    return conn;
+    return connection;
 }
 
 bool tls_send_all(SSL* ssl, const void* bytes_to_send, size_t size) {
@@ -494,11 +494,11 @@ class TlsListenerThread : public ApplicationThread {
     std::atomic<bool> connection_lost{false};
 
     std::string received_payload;
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -535,10 +535,10 @@ class TlsListenerThread : public ApplicationThread {
         message_received.store(true, std::memory_order_release);
 
         bytes_decoded_ += static_cast<int>(bytes_consumed);
-        commit_raw_bytes(conn_id, static_cast<int64_t>(bytes_decoded_));
+        commit_raw_bytes(connection_id, static_cast<int64_t>(bytes_decoded_));
 
         const std::string reply = make_tls_framed(tls_response_payload);
-        send_raw(conn_id, reply.data(), static_cast<uint32_t>(reply.size()));
+        send_raw(connection_id, reply.data(), static_cast<uint32_t>(reply.size()));
         reply_sent.store(true, std::memory_order_release);
     }
 
@@ -559,11 +559,11 @@ class TlsPassiveListenerThread : public ApplicationThread {
 
     std::atomic<bool> connection_established{false};
     std::atomic<bool> connection_lost{false};
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -601,11 +601,11 @@ class TlsBackpressureServerThread : public ApplicationThread {
     std::atomic<bool> connection_lost{false};
     std::atomic<int64_t> bytes_received_head{0};
     std::atomic<int64_t> bytes_committed{0};
-    ConnectionID conn_id{};
+    ConnectionID connection_id{};
 
   protected:
     void on_connection_established(ConnectionID id) override {
-        conn_id = id;
+        connection_id = id;
         connection_established.store(true, std::memory_order_release);
     }
 
@@ -630,7 +630,7 @@ class TlsBackpressureServerThread : public ApplicationThread {
             const int64_t already = bytes_committed.load(std::memory_order_relaxed);
             const int64_t to_commit = head - already;
             if (to_commit > 0) {
-                commit_raw_bytes(conn_id, to_commit);
+                commit_raw_bytes(connection_id, to_commit);
                 bytes_committed.store(head, std::memory_order_relaxed);
             }
         }
@@ -999,12 +999,12 @@ TEST_F(TlsProtocolHandlerIntegrationTest, TlsBackpressureHighAndLowWatermark) {
     // The kernel send buffer is large relative to payload_bytes, so SSL_write
     // returns immediately without blocking even though the server may pause reads.
     std::thread client_thread([&]() {
-        TlsClientConnection conn = connect_tls(listen_port, certs_->ca_cert_path);
-        if (!conn.connected()) {
+        TlsClientConnection connection = connect_tls(listen_port, certs_->ca_cert_path);
+        if (!connection.connected()) {
             return;
         }
         const std::vector<uint8_t> payload(static_cast<size_t>(payload_bytes), 0xAB);
-        tls_send_all(conn.ssl, payload.data(), payload.size());
+        tls_send_all(connection.ssl, payload.data(), payload.size());
         // Hold the connection open while the server processes and commits.
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
     });

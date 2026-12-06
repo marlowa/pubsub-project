@@ -178,10 +178,10 @@ SequencerThread::SequencerThread(pubsub_itc_fw::ApplicationThread::ConstructorTo
     , order_inbound_service_("inbound:" + std::to_string(config.listen_port))
     , er_inbound_service_("inbound:" + std::to_string(config.er_listen_port))
     , wal_subscriber_inbound_service_("inbound:" + std::to_string(config.wal_subscriber_listen_port))
-    , peer_conn_id_{}
-    , peer_inbound_conn_id_{}
-    , arbiter_primary_conn_id_{}
-    , arbiter_secondary_conn_id_{}
+    , peer_connection_id_{}
+    , peer_inbound_connection_id_{}
+    , arbiter_primary_connection_id_{}
+    , arbiter_secondary_connection_id_{}
     , wal_positions_(wal_positions) {
     // The record of command identifiers is locked into memory as it is reserved, on a helper thread after this instance is
     // ready (docs/venue/the_sequencer_holds_its_memory_from_the_start.md). The limit on locked memory, the usual reason
@@ -515,19 +515,19 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: ME-secondary standby connection {} established (pre-warmed for failover)",
                    id.get_value());
     } else if (service == "arbiter_primary") {
-        arbiter_primary_conn_id_ = id;
+        arbiter_primary_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: arbiter-primary connection {} established", id.get_value());
     } else if (service == "arbiter_secondary") {
-        arbiter_secondary_conn_id_ = id;
+        arbiter_secondary_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: arbiter-secondary connection {} established", id.get_value());
     } else if (service == "peer") {
-        peer_conn_id_ = id;
+        peer_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: outbound peer connection {} established", id.get_value());
         if (replicated_wal_.has_value()) {
             replicated_wal_->on_peer_connection_established(std::chrono::steady_clock::now());
         }
     } else if (service == peer_inbound_service) {
-        peer_inbound_conn_id_ = id;
+        peer_inbound_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: inbound peer connection {} established", id.get_value());
         if (replicated_wal_.has_value()) {
             replicated_wal_->on_peer_connection_established(std::chrono::steady_clock::now());
@@ -637,20 +637,20 @@ void SequencerThread::on_connection_lost(const pubsub_itc_fw::ConnectionID& id, 
         } else {
             PUBSUB_LOG(get_logger(), departure_level(), "SequencerThread: standby matching engine connection {} lost: {}", id.get_value(), reason);
         }
-    } else if (id == arbiter_primary_conn_id_) {
-        arbiter_primary_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == arbiter_primary_connection_id_) {
+        arbiter_primary_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "SequencerThread: arbiter-primary connection {} lost: {}", id.get_value(), reason);
-    } else if (id == arbiter_secondary_conn_id_) {
-        arbiter_secondary_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == arbiter_secondary_connection_id_) {
+        arbiter_secondary_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "SequencerThread: arbiter-secondary connection {} lost: {}", id.get_value(), reason);
-    } else if (id == peer_conn_id_) {
-        peer_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == peer_connection_id_) {
+        peer_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "SequencerThread: outbound peer connection {} lost: {}", id.get_value(), reason);
         if (replicated_wal_.has_value()) {
             replicated_wal_->on_peer_connection_lost(std::chrono::steady_clock::now());
         }
-    } else if (id == peer_inbound_conn_id_) {
-        peer_inbound_conn_id_ = pubsub_itc_fw::ConnectionID{};
+    } else if (id == peer_inbound_connection_id_) {
+        peer_inbound_connection_id_ = pubsub_itc_fw::ConnectionID{};
         PUBSUB_LOG(get_logger(), departure_level(), "SequencerThread: inbound peer connection {} lost: {}", id.get_value(), reason);
         if (replicated_wal_.has_value()) {
             replicated_wal_->on_peer_connection_lost(std::chrono::steady_clock::now());
@@ -668,11 +668,11 @@ void SequencerThread::on_connection_lost(const pubsub_itc_fw::ConnectionID& id, 
 }
 
 void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
-    const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
-    const std::string_view service = conn_id.service_name();
+    const pubsub_itc_fw::ConnectionID& connection_id = message.connection_id();
+    const std::string_view service = connection_id.service_name();
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "TRACE on_framework_pdu_message: message.connection_id value={} service_name=[{}]",
-               conn_id.get_value(), service);
+               connection_id.get_value(), service);
 
     if (test_events_.has_value() && test_events_->on_framework_pdu_message(message)) {
         release_pdu_payload(message);
@@ -681,20 +681,20 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
 
     // Peer PDUs arrive on the outbound peer connection or from the inbound peer listener.
 
-    if (conn_id == peer_conn_id_ || conn_id == peer_inbound_conn_id_) {
-        handle_peer_pdu(conn_id, message);
+    if (connection_id == peer_connection_id_ || connection_id == peer_inbound_connection_id_) {
+        handle_peer_pdu(connection_id, message);
         release_pdu_payload(message);
         return;
     }
 
     // Arbiter PDUs: the active arbiter's answers to this sequencer's lease requests, and either arbiter's confirmation that it
     // holds this sequencer's statement about its peer.
-    if (conn_id == arbiter_primary_conn_id_ || conn_id == arbiter_secondary_conn_id_) {
+    if (connection_id == arbiter_primary_connection_id_ || connection_id == arbiter_secondary_connection_id_) {
         const auto pdu_id = static_cast<int16_t>(message.pdu_id());
         const bool lease_answer = pdu_id == pubsub_itc_fw::LeaseGrant::message_pdu_id || pdu_id == pubsub_itc_fw::LeaseRefusal::message_pdu_id ||
                                   pdu_id == pubsub_itc_fw::StatementHeld::message_pdu_id;
         if (lease_answer && replicated_wal_.has_value()) {
-            static_cast<void>(replicated_wal_->handle_message(conn_id, pdu_id, message.payload(), static_cast<size_t>(message.payload_size()),
+            static_cast<void>(replicated_wal_->handle_message(connection_id, pdu_id, message.payload(), static_cast<size_t>(message.payload_size()),
                                                               std::chrono::steady_clock::now()));
         } else {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: unexpected PDU {} from an arbiter -- dropping", message.pdu_id());
@@ -707,27 +707,27 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     // sequencer's order connection to either engine, whichever carries orders at the moment: an
     // engine that is about to lead may be on either, and a request dropped because routing pointed
     // elsewhere left the venue with no engine while one was leading and asking (BUG-0108).
-    if (message.pdu_id() == pubsub_itc_fw::WalFollowRequest::message_pdu_id && engine_routing_.is_engine_connection(conn_id)) {
-        handle_wal_follow_request(conn_id, message);
+    if (message.pdu_id() == pubsub_itc_fw::WalFollowRequest::message_pdu_id && engine_routing_.is_engine_connection(connection_id)) {
+        handle_wal_follow_request(connection_id, message);
         release_pdu_payload(message);
         return;
     }
 
     // The leading matching engine's answer to the question a new leader asks on taking the lead.
-    if (message.pdu_id() == pubsub_itc_fw_app::EnginePosition::message_pdu_id && engine_routing_.is_engine_connection(conn_id)) {
-        handle_engine_position(conn_id, message);
+    if (message.pdu_id() == pubsub_itc_fw_app::EnginePosition::message_pdu_id && engine_routing_.is_engine_connection(connection_id)) {
+        handle_engine_position(connection_id, message);
         release_pdu_payload(message);
         return;
     }
 
-    if (message.pdu_id() == pubsub_itc_fw_app::HaltRequest::message_pdu_id && engine_routing_.is_engine_connection(conn_id)) {
-        handle_halt_request(conn_id, message);
+    if (message.pdu_id() == pubsub_itc_fw_app::HaltRequest::message_pdu_id && engine_routing_.is_engine_connection(connection_id)) {
+        handle_halt_request(connection_id, message);
         release_pdu_payload(message);
         return;
     }
 
-    if (message.pdu_id() == pubsub_itc_fw_app::VoidRequest::message_pdu_id && engine_routing_.is_engine_connection(conn_id)) {
-        handle_void_request(conn_id, message);
+    if (message.pdu_id() == pubsub_itc_fw_app::VoidRequest::message_pdu_id && engine_routing_.is_engine_connection(connection_id)) {
+        handle_void_request(connection_id, message);
         release_pdu_payload(message);
         return;
     }
@@ -735,7 +735,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     // A matching engine stating which role it holds. Accepted on either ME connection,
     // because which of them the leader is sitting on is exactly what this establishes.
     if (message.pdu_id() == pubsub_itc_fw_app::RoleAnnouncement::message_pdu_id) {
-        handle_role_announcement(conn_id, message);
+        handle_role_announcement(connection_id, message);
         release_pdu_payload(message);
         return;
     }
@@ -743,12 +743,12 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     // The matching engine publishers' requests to follow the WAL.
     if (service == wal_subscriber_inbound_service_) {
         if (message.pdu_id() == pubsub_itc_fw::WalFollowRequest::message_pdu_id) {
-            handle_publisher_follow_request(conn_id, message);
+            handle_publisher_follow_request(connection_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::WalHeldReply::message_pdu_id) {
-            handle_publisher_held_reply(conn_id, message);
+            handle_publisher_held_reply(connection_id, message);
         } else {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: unexpected PDU {} on publisher connection {} -- dropping",
-                       message.pdu_id(), conn_id.get_value());
+                       message.pdu_id(), connection_id.get_value());
         }
         release_pdu_payload(message);
         return;
@@ -759,12 +759,12 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     // one a gateway already holds, and they are handled before the order/ER split because
     // they are neither.
     if (message.pdu_id() == pubsub_itc_fw_app::SessionBound::message_pdu_id) {
-        handle_session_bound(conn_id, message);
+        handle_session_bound(connection_id, message);
         release_pdu_payload(message);
         return;
     }
     if (message.pdu_id() == pubsub_itc_fw_app::SessionsAnnounced::message_pdu_id) {
-        handle_sessions_announced(conn_id, message);
+        handle_sessions_announced(connection_id, message);
         release_pdu_payload(message);
         return;
     }
@@ -784,7 +784,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         return;
     }
     if (message.pdu_id() == pubsub_itc_fw_app::SessionReplayRequest::message_pdu_id) {
-        handle_session_replay_request(conn_id, message);
+        handle_session_replay_request(connection_id, message);
         release_pdu_payload(message);
         return;
     }
@@ -1096,8 +1096,8 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // that may repeat one already sent carries no read time on to the gateway: it may be sent long after the command
     // was read, after a change of leader, and its round trip would measure that rather than the venue.
     fix_common::SessionIdentity routing_identity{};
-    bool has_routing_conn = false;
-    int32_t routing_conn_id = 0;
+    bool has_routing_connection = false;
+    int32_t routing_connection_id = 0;
     int16_t routing_gateway_id = gateway_ids::default_when_absent;
     int16_t routing_gateway_instance = gateway_ids::first_instance;
     const bool has_routing_ingress_ns = inbound.has_gateway_ingress_ns && !possible_repeat;
@@ -1115,8 +1115,8 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
         if (!routing_identity.empty()) {
             const fix_common::SessionDestination* destination = sessions_.destination(routing_identity);
             if (destination != nullptr) {
-                has_routing_conn = true;
-                routing_conn_id = destination->conn_id;
+                has_routing_connection = true;
+                routing_connection_id = destination->connection_id;
                 routing_gateway_id = routing_identity.protocol;
                 routing_gateway_instance = destination->instance;
             } else {
@@ -1132,7 +1132,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // the MEP -- an external WAL subscriber -- publishes it on the execution_reports
     // topic. Each ER gets its OWN seq_no (an order can emit several ERs -- New, Fill,
     // Canceled -- so they cannot share the order's seq). The stored/replicated/streamed
-    // record is the WalRecord-wrapped ER; the routing conn id rides on the envelope
+    // record is the WalRecord-wrapped ER; the routing connection_id id rides on the envelope
     // (the MEP unwraps and publishes only the inner DD-derived ER). NOTE: an ER driven by a
     // sequenced order is forwarded to the gateway gated on the *order's* WalAck, not on
     // this ER record's own -- so at a failover instant a just-forwarded ER may be
@@ -1149,11 +1149,11 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     envelope.wall_time_ns = er_wall_time_ns;
     envelope.has_leader_epoch = true;
     envelope.leader_epoch = current_epoch();
-    envelope.has_gateway_session_conn_id = has_routing_conn;
-    envelope.gateway_session_conn_id = routing_conn_id;
-    envelope.has_origin_gateway_id = has_routing_conn;
+    envelope.has_gateway_session_conn_id = has_routing_connection;
+    envelope.gateway_session_conn_id = routing_connection_id;
+    envelope.has_origin_gateway_id = has_routing_connection;
     envelope.origin_gateway_id = routing_gateway_id;
-    envelope.has_gateway_instance_id = has_routing_conn;
+    envelope.has_gateway_instance_id = has_routing_connection;
     envelope.gateway_instance_id = routing_gateway_instance;
     envelope.has_gateway_ingress_ns = has_routing_ingress_ns;
     envelope.gateway_ingress_ns = routing_ingress_ns;
@@ -1238,7 +1238,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // waited for its record to be committed (ReportForwarding::deliver), so both paths, and both gateways, are alike
     // (docs/bug_list.md, BUG-0288).
     auto send_now = [&]() {
-        if (!has_routing_conn && !routing_identity.empty()) {
+        if (!has_routing_connection && !routing_identity.empty()) {
             if (reports_.hold_for_unannounced_session(as_pending(false))) {
                 return;
             }
@@ -1424,7 +1424,7 @@ void SequencerThread::ServingLinks::send_leader_changed(const pubsub_itc_fw::Con
 }
 
 pubsub_itc_fw::ConnectionID SequencerThread::ServingLinks::peer_connection() const {
-    return owner_.peer_active_conn();
+    return owner_.peer_active_connection();
 }
 
 bool SequencerThread::ServingLinks::is_publisher_connection(const pubsub_itc_fw::ConnectionID& connection) const {
@@ -1484,11 +1484,11 @@ void SequencerThread::ServingLinks::set_damaged_record_gauge(int64_t seq_no) {
 
 // Leader-follower state machine helpers
 
-pubsub_itc_fw::ConnectionID SequencerThread::peer_active_conn() const {
-    if (peer_conn_id_.is_valid()) {
-        return peer_conn_id_;
+pubsub_itc_fw::ConnectionID SequencerThread::peer_active_connection() const {
+    if (peer_connection_id_.is_valid()) {
+        return peer_connection_id_;
     }
-    return peer_inbound_conn_id_;
+    return peer_inbound_connection_id_;
 }
 
 void SequencerThread::on_role_changed(pubsub_itc_fw_app::Role new_role, int32_t epoch) {
@@ -1579,7 +1579,7 @@ void SequencerThread::on_role_changed(pubsub_itc_fw_app::Role new_role, int32_t 
 }
 
 void SequencerThread::SequencerLeaseLinks::send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) {
-    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_conn();
+    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_connection();
     if (peer.is_valid()) {
         owner_.send_pdu(peer, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
     }
@@ -1587,27 +1587,27 @@ void SequencerThread::SequencerLeaseLinks::send_request_to_peer(const pubsub_itc
 
 void SequencerThread::SequencerLeaseLinks::send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) {
     // Both arbiters: only the active one answers, and which one that is may have changed.
-    for (const pubsub_itc_fw::ConnectionID& conn : {owner_.arbiter_primary_conn_id_, owner_.arbiter_secondary_conn_id_}) {
-        if (conn.is_valid()) {
-            owner_.send_pdu(conn, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
+    for (const pubsub_itc_fw::ConnectionID& connection_id : {owner_.arbiter_primary_connection_id_, owner_.arbiter_secondary_connection_id_}) {
+        if (connection_id.is_valid()) {
+            owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
         }
     }
 }
 
-void SequencerThread::SequencerLeaseLinks::send_grant(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseGrant& grant) {
-    owner_.send_pdu(conn_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
+void SequencerThread::SequencerLeaseLinks::send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
 }
 
-void SequencerThread::SequencerLeaseLinks::send_refusal(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::LeaseRefusal& refusal) {
-    owner_.send_pdu(conn_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
+void SequencerThread::SequencerLeaseLinks::send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
 }
 
 bool SequencerThread::SequencerReplicationLinks::peer_connected() const {
-    return owner_.peer_active_conn().is_valid();
+    return owner_.peer_active_connection().is_valid();
 }
 
 void SequencerThread::SequencerReplicationLinks::send_record_to_peer(const pubsub_itc_fw::ReplicatedRecord& record) {
-    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_conn();
+    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_connection();
     if (peer.is_valid()) {
         owner_.send_pdu(peer, pubsub_itc_fw::ReplicatedRecord::message_pdu_id, record.seq_no, record);
     }
@@ -1620,14 +1620,14 @@ void SequencerThread::SequencerReplicationLinks::send_ack_to_peer(const pubsub_i
 }
 
 void SequencerThread::SequencerReplicationLinks::send_position_request_to_peer(const pubsub_itc_fw::LogPositionRequest& request) {
-    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_conn();
+    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_connection();
     if (peer.is_valid()) {
         owner_.send_pdu(peer, pubsub_itc_fw::LogPositionRequest::message_pdu_id, 0, request);
     }
 }
 
 void SequencerThread::SequencerReplicationLinks::send_position_reply_to_peer(const pubsub_itc_fw::LogPositionReply& reply) {
-    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_conn();
+    const pubsub_itc_fw::ConnectionID peer = owner_.peer_active_connection();
     if (peer.is_valid()) {
         owner_.send_pdu(peer, pubsub_itc_fw::LogPositionReply::message_pdu_id, 0, reply);
     }
@@ -1849,11 +1849,11 @@ void SequencerThread::SequencerReplicatedWalEvents::granted_lease_to_peer(std::c
     owner_.kept_reports_.granted_lease_to_leader(at);
 }
 
-void SequencerThread::handle_peer_pdu(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     const auto pdu_id = static_cast<int16_t>(message.pdu_id());
 
-    if (replicated_wal_.has_value() &&
-        replicated_wal_->handle_message(conn_id, pdu_id, message.payload(), static_cast<size_t>(message.payload_size()), std::chrono::steady_clock::now())) {
+    if (replicated_wal_.has_value() && replicated_wal_->handle_message(connection_id, pdu_id, message.payload(), static_cast<size_t>(message.payload_size()),
+                                                                       std::chrono::steady_clock::now())) {
         // The lease rules and the replicated WAL: handled there.
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: unknown peer PDU id {} -- dropping", pdu_id);
@@ -2524,7 +2524,7 @@ void SequencerThread::write_recovery_halt() {
     presence_.refresh_order_acceptance(std::chrono::steady_clock::now());
 }
 
-void SequencerThread::handle_halt_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_halt_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
@@ -2534,13 +2534,13 @@ void SequencerThread::handle_halt_request(const pubsub_itc_fw::ConnectionID& con
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode HaltRequest -- dropping");
         return;
     }
-    halts_.engine_halt_request(conn_id, request.instance_id, request.epoch, request.reason);
+    halts_.engine_halt_request(connection_id, request.instance_id, request.epoch, request.reason);
 }
 
 void SequencerThread::on_raw_socket_message(const pubsub_itc_fw::EventMessage& message) {
     // Only the listener for operators delivers raw bytes to this thread. Every whole request is dealt with, and the bytes
     // of a request not yet whole are left for the next delivery.
-    const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
+    const pubsub_itc_fw::ConnectionID& connection_id = message.connection_id();
     const uint8_t* data = message.payload();
     const auto available = static_cast<int64_t>(message.payload_size());
     constexpr int64_t header_size = sizeof(pubsub_itc_fw::PduHeader);
@@ -2557,8 +2557,8 @@ void SequencerThread::on_raw_socket_message(const pubsub_itc_fw::EventMessage& m
             // Not a stream of requests: everything received is discarded.
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                        "SequencerThread: operator connection {} sent bytes that are not a request (canary 0x{:08x}, length {}) -- discarding {} byte(s)",
-                       conn_id.get_value(), canary, byte_count, available);
-            commit_raw_bytes(conn_id, available);
+                       connection_id.get_value(), canary, byte_count, available);
+            commit_raw_bytes(connection_id, available);
             return;
         }
         if (available - consumed < header_size + static_cast<int64_t>(byte_count)) {
@@ -2566,27 +2566,27 @@ void SequencerThread::on_raw_socket_message(const pubsub_itc_fw::EventMessage& m
         }
         const uint8_t* payload = header + header_size;
         if (pdu_id == pubsub_itc_fw_app::OperatorHaltRequest::message_pdu_id) {
-            handle_operator_halt_request(conn_id, payload, byte_count);
+            handle_operator_halt_request(connection_id, payload, byte_count);
         } else if (pdu_id == pubsub_itc_fw_app::TradingPhaseRequest::message_pdu_id) {
-            handle_trading_phase_request(conn_id, payload, byte_count);
+            handle_trading_phase_request(connection_id, payload, byte_count);
         } else if (pdu_id == pubsub_itc_fw_app::TradingScheduleRequest::message_pdu_id) {
-            handle_trading_schedule_request(conn_id, payload, byte_count);
+            handle_trading_schedule_request(connection_id, payload, byte_count);
         } else if (pdu_id == pubsub_itc_fw_app::TradingStateQuery::message_pdu_id) {
-            handle_trading_state_query(conn_id, payload, byte_count);
+            handle_trading_state_query(connection_id, payload, byte_count);
         } else if (pdu_id == pubsub_itc_fw_app::FirmShareChangeRequest::message_pdu_id) {
-            handle_firm_share_change_request(conn_id, payload, byte_count);
+            handle_firm_share_change_request(connection_id, payload, byte_count);
         } else {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                       "SequencerThread: operator connection {} sent message pdu_id={}, which is not a request -- ignored", conn_id.get_value(), pdu_id);
+                       "SequencerThread: operator connection {} sent message pdu_id={}, which is not a request -- ignored", connection_id.get_value(), pdu_id);
         }
         consumed += header_size + static_cast<int64_t>(byte_count);
     }
     if (consumed > 0) {
-        commit_raw_bytes(conn_id, consumed);
+        commit_raw_bytes(connection_id, consumed);
     }
 }
 
-void SequencerThread::handle_operator_halt_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
+void SequencerThread::handle_operator_halt_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
@@ -2594,15 +2594,15 @@ void SequencerThread::handle_operator_halt_request(const pubsub_itc_fw::Connecti
     pubsub_itc_fw_app::OperatorHaltRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "SequencerThread: operator connection {} sent an OperatorHaltRequest that did not decode -- ignored", conn_id.get_value());
+                   "SequencerThread: operator connection {} sent an OperatorHaltRequest that did not decode -- ignored", connection_id.get_value());
         return;
     }
     // Copied, so that nothing logged or answered points into the request's bytes, which are committed once it is dealt with.
     const std::string operator_name(request.operator_name);
-    halts_.operator_request(conn_id, operator_name, request.halt);
+    halts_.operator_request(connection_id, operator_name, request.halt);
 }
 
-void SequencerThread::handle_firm_share_change_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
+void SequencerThread::handle_firm_share_change_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size) {
     using Outcome = pubsub_itc_fw_app::FirmShareChangeOutcome;
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
@@ -2611,7 +2611,7 @@ void SequencerThread::handle_firm_share_change_request(const pubsub_itc_fw::Conn
     pubsub_itc_fw_app::FirmShareChangeRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "SequencerThread: operator connection {} sent a FirmShareChangeRequest that did not decode -- ignored", conn_id.get_value());
+                   "SequencerThread: operator connection {} sent a FirmShareChangeRequest that did not decode -- ignored", connection_id.get_value());
         return;
     }
     // Copied, so that nothing logged or answered points into the request's bytes, which are committed once it is dealt with.
@@ -2620,43 +2620,45 @@ void SequencerThread::handle_firm_share_change_request(const pubsub_itc_fw::Conn
     const std::string reason(request.reason);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                "SequencerThread: operator {} asks for firm {}'s share of new orders on trading day {} to become {}, on connection {}, because: {}",
-               operator_name, firm_id, request.trading_day, request.new_share, conn_id.get_value(), reason);
+               operator_name, firm_id, request.trading_day, request.new_share, connection_id.get_value(), reason);
     if (role_ != pubsub_itc_fw_app::Role::leader || !replicated_wal_.has_value()) {
-        answer_firm_share_change(conn_id, Outcome::NotLeader, 0,
+        answer_firm_share_change(connection_id, Outcome::NotLeader, 0,
                                  "this sequencer does not lead, so it wrote nothing; the sequencer that leads acts on the request");
         return;
     }
     if (!venue_state_.trading_day_started()) {
-        answer_firm_share_change(conn_id, Outcome::TradingDayNotStarted, 0, "the WAL holds no start of day, so there is no day's share to change");
+        answer_firm_share_change(connection_id, Outcome::TradingDayNotStarted, 0, "the WAL holds no start of day, so there is no day's share to change");
         return;
     }
     if (request.trading_day != venue_state_.trading_phase().trading_day()) {
-        answer_firm_share_change(conn_id, Outcome::WrongTradingDay, 0,
+        answer_firm_share_change(connection_id, Outcome::WrongTradingDay, 0,
                                  fmt::format("the WAL holds trading day {}, not {}; a change for a later day is made in the database",
                                              venue_state_.trading_phase().trading_day(), request.trading_day));
         return;
     }
     if (!firm_shares_.has_value()) {
-        answer_firm_share_change(conn_id, Outcome::NoShares, 0, "this sequencer was started without a file of firms' shares, so there is no share to change");
+        answer_firm_share_change(connection_id, Outcome::NoShares, 0,
+                                 "this sequencer was started without a file of firms' shares, so there is no share to change");
         return;
     }
     if (reason.find_first_not_of(" \t") == std::string::npos) {
-        answer_firm_share_change(conn_id, Outcome::NoReasonGiven, 0,
+        answer_firm_share_change(connection_id, Outcome::NoReasonGiven, 0,
                                  "no reason was given, and a change of share is recorded with its reason; nothing was written");
         return;
     }
     if (request.new_share <= 0) {
-        answer_firm_share_change(conn_id, Outcome::NotPositive, 0, fmt::format("a share of {} is not above zero; nothing was written", request.new_share));
+        answer_firm_share_change(connection_id, Outcome::NotPositive, 0,
+                                 fmt::format("a share of {} is not above zero; nothing was written", request.new_share));
         return;
     }
     const std::optional<int64_t> old_share = firm_shares_->share_of(firm_id);
     if (!old_share.has_value()) {
-        answer_firm_share_change(conn_id, Outcome::UnknownFirm, 0, fmt::format("the day's shares name no firm {}; nothing was written", firm_id));
+        answer_firm_share_change(connection_id, Outcome::UnknownFirm, 0, fmt::format("the day's shares name no firm {}; nothing was written", firm_id));
         return;
     }
     const int64_t total_after = firm_shares_->total_of_shares() - *old_share + request.new_share;
     if (total_after > room_for_firm_shares()) {
-        answer_firm_share_change(conn_id, Outcome::SharesWouldNotFit, 0,
+        answer_firm_share_change(connection_id, Outcome::SharesWouldNotFit, 0,
                                  fmt::format("with firm {} at {}, the firms' shares would add up to {} new orders a day, more than the {} the record of "
                                              "command identifiers allows; nothing was written",
                                              firm_id, request.new_share, total_after, room_for_firm_shares()));
@@ -2672,26 +2674,26 @@ void SequencerThread::handle_firm_share_change_request(const pubsub_itc_fw::Conn
     const int64_t seq_no = replicated_wal_->next_seq_no();
     // Applied as the record is noted, as every other sequencer applies it, so that the share changes from the record on.
     if (!write_own_encoded_record(record, "FirmShareChanged")) {
-        answer_firm_share_change(conn_id, Outcome::NotWritten, 0, "the FirmShareChanged could not be written, so the share is as it was");
+        answer_firm_share_change(connection_id, Outcome::NotWritten, 0, "the FirmShareChanged could not be written, so the share is as it was");
         return;
     }
-    answer_firm_share_change(conn_id, Outcome::Changed, seq_no,
+    answer_firm_share_change(connection_id, Outcome::Changed, seq_no,
                              fmt::format("firm {}'s share of new orders for trading day {} is {}, was {}, from the FirmShareChanged at seq={}", firm_id,
                                          request.trading_day, request.new_share, *old_share, seq_no));
 }
 
-void SequencerThread::answer_firm_share_change(const pubsub_itc_fw::ConnectionID& conn_id, pubsub_itc_fw_app::FirmShareChangeOutcome outcome, int64_t seq_no,
-                                               const std::string& explanation) {
+void SequencerThread::answer_firm_share_change(const pubsub_itc_fw::ConnectionID& connection_id, pubsub_itc_fw_app::FirmShareChangeOutcome outcome,
+                                               int64_t seq_no, const std::string& explanation) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: firm share change: {} -- {}", pubsub_itc_fw_app::to_string(outcome),
                explanation);
     pubsub_itc_fw_app::FirmShareChangeAnswer answer{};
     answer.outcome = outcome;
     answer.record_seq_no = seq_no;
     answer.explanation = explanation;
-    send_operator_answer(conn_id, answer, "FirmShareChangeAnswer");
+    send_operator_answer(connection_id, answer, "FirmShareChangeAnswer");
 }
 
-void SequencerThread::handle_trading_phase_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
+void SequencerThread::handle_trading_phase_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
@@ -2699,15 +2701,15 @@ void SequencerThread::handle_trading_phase_request(const pubsub_itc_fw::Connecti
     pubsub_itc_fw_app::TradingPhaseRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "SequencerThread: operator connection {} sent a TradingPhaseRequest that did not decode -- ignored", conn_id.get_value());
+                   "SequencerThread: operator connection {} sent a TradingPhaseRequest that did not decode -- ignored", connection_id.get_value());
         return;
     }
     // Copied, so that nothing logged or answered points into the request's bytes, which are committed once it is dealt with.
     const std::string operator_name(request.operator_name);
-    phase_requests_.request(conn_id, operator_name, request.trading_day, request.requested_phase, scheduled_phases(request.schedule));
+    phase_requests_.request(connection_id, operator_name, request.trading_day, request.requested_phase, scheduled_phases(request.schedule));
 }
 
-void SequencerThread::handle_trading_schedule_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
+void SequencerThread::handle_trading_schedule_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
@@ -2715,14 +2717,14 @@ void SequencerThread::handle_trading_schedule_request(const pubsub_itc_fw::Conne
     pubsub_itc_fw_app::TradingScheduleRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "SequencerThread: operator connection {} sent a TradingScheduleRequest that did not decode -- ignored", conn_id.get_value());
+                   "SequencerThread: operator connection {} sent a TradingScheduleRequest that did not decode -- ignored", connection_id.get_value());
         return;
     }
     const std::string operator_name(request.operator_name);
-    phase_requests_.schedule_request(conn_id, operator_name, request.trading_day, scheduled_phases(request.entries));
+    phase_requests_.schedule_request(connection_id, operator_name, request.trading_day, scheduled_phases(request.entries));
 }
 
-void SequencerThread::handle_trading_state_query(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
+void SequencerThread::handle_trading_state_query(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
@@ -2730,11 +2732,11 @@ void SequencerThread::handle_trading_state_query(const pubsub_itc_fw::Connection
     pubsub_itc_fw_app::TradingStateQueryView query{};
     if (!pubsub_itc_fw_app::decode(query, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "SequencerThread: operator connection {} sent a TradingStateQuery that did not decode -- ignored", conn_id.get_value());
+                   "SequencerThread: operator connection {} sent a TradingStateQuery that did not decode -- ignored", connection_id.get_value());
         return;
     }
     const std::string operator_name(query.operator_name);
-    phase_requests_.state_query(conn_id, operator_name);
+    phase_requests_.state_query(connection_id, operator_name);
 }
 
 void SequencerThread::PhaseLinks::answer(const pubsub_itc_fw::ConnectionID& connection, const pubsub_itc_fw_app::TradingScheduleAnswer& answer) {
@@ -2745,17 +2747,18 @@ void SequencerThread::PhaseLinks::answer(const pubsub_itc_fw::ConnectionID& conn
     owner_.send_operator_answer(connection, answer, "TradingPhaseAnswer");
 }
 
-void SequencerThread::HaltLinks::answer_operator(const pubsub_itc_fw::ConnectionID& conn_id, pubsub_itc_fw_app::OperatorHaltOutcome outcome,
+void SequencerThread::HaltLinks::answer_operator(const pubsub_itc_fw::ConnectionID& connection_id, pubsub_itc_fw_app::OperatorHaltOutcome outcome,
                                                  int64_t technical_event_seq_no, const std::string& explanation) {
     pubsub_itc_fw_app::OperatorHaltAnswer answer{};
     answer.outcome = outcome;
     answer.halted = owner_.venue_state_.trading_halt().halted();
     answer.technical_event_seq_no = technical_event_seq_no;
     answer.explanation = explanation;
-    owner_.send_operator_answer(conn_id, answer, "OperatorHaltAnswer");
+    owner_.send_operator_answer(connection_id, answer, "OperatorHaltAnswer");
 }
 
-template <typename Answer> void SequencerThread::send_operator_answer(const pubsub_itc_fw::ConnectionID& conn_id, const Answer& answer, const char* name) {
+template <typename Answer>
+void SequencerThread::send_operator_answer(const pubsub_itc_fw::ConnectionID& connection_id, const Answer& answer, const char* name) {
     // Encoded after a header of the size the framework puts in front of every message.
     constexpr size_t header_size = sizeof(pubsub_itc_fw::PduHeader);
     std::vector<uint8_t> bytes(header_size + pubsub_itc_fw_app::encoded_size(answer));
@@ -2779,10 +2782,10 @@ template <typename Answer> void SequencerThread::send_operator_answer(const pubs
     bytes[17] = static_cast<uint8_t>(pubsub_itc_fw::pdu_canary_value >> 16);
     bytes[18] = static_cast<uint8_t>(pubsub_itc_fw::pdu_canary_value >> 8);
     bytes[19] = static_cast<uint8_t>(pubsub_itc_fw::pdu_canary_value);
-    send_raw(conn_id, bytes.data(), static_cast<uint32_t>(header_size + bytes_written));
+    send_raw(connection_id, bytes.data(), static_cast<uint32_t>(header_size + bytes_written));
 }
 
-void SequencerThread::handle_void_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_void_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
@@ -2792,7 +2795,7 @@ void SequencerThread::handle_void_request(const pubsub_itc_fw::ConnectionID& con
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode VoidRequest -- dropping");
         return;
     }
-    halts_.void_request(conn_id, request.instance_id, request.seq_no);
+    halts_.void_request(connection_id, request.instance_id, request.seq_no);
 }
 
 void SequencerThread::HaltLinks::decline_void(const pubsub_itc_fw::ConnectionID& connection, int64_t seq_no, pubsub_itc_fw_app::VoidDeclinedReason reason) {
@@ -3006,7 +3009,7 @@ bool SequencerThread::answer_from_wal(const pubsub_itc_fw_app::WalRecordView& in
     envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
     envelope.payload = pubsub_itc_fw_app::BytesView{found->payload.data(), found->payload.size()};
     envelope.has_gateway_session_conn_id = true;
-    envelope.gateway_session_conn_id = destination->conn_id;
+    envelope.gateway_session_conn_id = destination->connection_id;
     envelope.has_origin_gateway_id = true;
     envelope.origin_gateway_id = protocol;
     envelope.has_gateway_instance_id = true;
@@ -3038,7 +3041,7 @@ void SequencerThread::stamp_reports_forwarded_through(pubsub_itc_fw_app::WalReco
     envelope.reports_forwarded_through_number = through.has_value() ? through->number : 0;
 }
 
-void SequencerThread::handle_engine_position(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_engine_position(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -3050,12 +3053,12 @@ void SequencerThread::handle_engine_position(const pubsub_itc_fw::ConnectionID& 
         return;
     }
     for (int64_t instance = 1; instance <= 2; ++instance) {
-        if (conn_id == engine_routing_.connection_of(instance) && view.process_started_ns != 0) {
+        if (connection_id == engine_routing_.connection_of(instance) && view.process_started_ns != 0) {
             engine_process_started_ns_[static_cast<size_t>(instance - 1)] = view.process_started_ns;
         }
     }
     if (view.request_id >= follower_request_ids_from) {
-        if (conn_id == judged_follower_) {
+        if (connection_id == judged_follower_) {
             const int64_t arrived_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
             stalled_follower_.answer(view.request_id - follower_request_ids_from, StalledEngineRule::Position{view.highest_applied, 0, 0, 0}, arrived_ns);
         }
@@ -3067,7 +3070,7 @@ void SequencerThread::handle_engine_position(const pubsub_itc_fw::ConnectionID& 
     }
     if (view.request_id >= stall_request_ids_from) {
         // Asked to judge whether the engine works: only an answer from the engine being judged counts.
-        if (conn_id == judged_engine_) {
+        if (connection_id == judged_engine_) {
             leading_engine_applied_ = view.highest_applied;
             const int64_t arrived_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
             stalled_engine_.answer(
@@ -3079,7 +3082,7 @@ void SequencerThread::handle_engine_position(const pubsub_itc_fw::ConnectionID& 
     }
     if (view.request_id >= phase_request_ids_from) {
         // Asked for a phase request: only the engine orders are routed to answers for the venue.
-        if (conn_id == engine_routing_.active()) {
+        if (connection_id == engine_routing_.active()) {
             phase_requests_.engine_position(
                 view.highest_applied,
                 TradingPhaseRequests::EngineReports{EngineReportPosition{view.reports_sent_epoch, view.reports_sent_through}, view.reports_held});
@@ -3210,7 +3213,7 @@ void SequencerThread::send_statement_about_engine() {
     statement.first_may_not_lead = engines_said_may_not_lead_.first;
     statement.second_may_not_lead = engines_said_may_not_lead_.second;
     for (const pubsub_itc_fw::ConnectionID& connection :
-         {arbiter_primary_conn_id_, arbiter_secondary_conn_id_, engine_routing_.active(), engine_routing_.standby()}) {
+         {arbiter_primary_connection_id_, arbiter_secondary_connection_id_, engine_routing_.active(), engine_routing_.standby()}) {
         if (connection.is_valid()) {
             send_pdu(connection, pubsub_itc_fw::StatementFromAnotherPair::message_pdu_id, 0, statement);
         }
@@ -3390,7 +3393,7 @@ void SequencerThread::note_whether_an_engine_takes_orders() {
     presence_.note_whether_an_engine_takes_orders(std::chrono::steady_clock::now());
 }
 
-void SequencerThread::send_order_acceptance(const pubsub_itc_fw::ConnectionID& conn_id) {
+void SequencerThread::send_order_acceptance(const pubsub_itc_fw::ConnectionID& connection_id) {
     // Only the leader has an opinion worth sending. A follower forwards nothing to a matching
     // engine, so it holds nothing for one and its state is permanently "accepting" -- and the gateway
     // holds a connection to BOTH sequencers and cannot tell which of them leads.
@@ -3415,14 +3418,14 @@ void SequencerThread::send_order_acceptance(const pubsub_itc_fw::ConnectionID& c
     state.trading_day = venue_state_told_.trading_day;
     state.phase = venue_state_told_.phase;
     state.halted = venue_state_told_.halted;
-    send_pdu(conn_id, pubsub_itc_fw_app::OrderAcceptance::message_pdu_id, 0, state);
+    send_pdu(connection_id, pubsub_itc_fw_app::OrderAcceptance::message_pdu_id, 0, state);
 }
 
 void SequencerThread::broadcast_order_acceptance() {
-    reports_.for_each_gateway_connection([this](const pubsub_itc_fw::ConnectionID& conn_id) { send_order_acceptance(conn_id); });
+    reports_.for_each_gateway_connection([this](const pubsub_itc_fw::ConnectionID& connection_id) { send_order_acceptance(connection_id); });
 }
 
-void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -3444,7 +3447,7 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
     const fix_common::SessionIdentity identity = fix_common::SessionIdentity::make(view.comp_id, view.gateway_protocol_id);
     fix_common::SessionDestination destination{};
     destination.instance = view.gateway_instance_id;
-    destination.conn_id = view.gateway_session_conn_id;
+    destination.connection_id = view.gateway_session_conn_id;
 
     // The member's instruction for its resting orders when its connection ends, kept with the session by every instance,
     // leading or not, as the binding is (docs/availability/cancel_on_disconnect_where_the_orders_are.md, section 3.4).
@@ -3498,7 +3501,7 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
     ack.cancel_on_disconnect_enabled = held.enabled.value_or(false);
     ack.has_cancel_on_disconnect_grace_period_seconds = held.grace_period_seconds.has_value();
     ack.cancel_on_disconnect_grace_period_seconds = held.grace_period_seconds.value_or(0);
-    send_pdu(conn_id, pubsub_itc_fw_app::SessionBoundAck::message_pdu_id, 0, ack);
+    send_pdu(connection_id, pubsub_itc_fw_app::SessionBoundAck::message_pdu_id, 0, ack);
 }
 
 namespace {
@@ -3528,7 +3531,7 @@ void SequencerThread::SessionLinks::report_dropped(const fix_common::SessionIden
 }
 
 void SequencerThread::SessionLinks::session_announced_again(const fix_common::SessionIdentity& identity, const fix_common::SessionDestination& destination) {
-    owner_.report(pubsub_itc_fw_app::SessionAnnouncedAgain{identity.comp_id_view(), identity.protocol, destination.instance, destination.conn_id,
+    owner_.report(pubsub_itc_fw_app::SessionAnnouncedAgain{identity.comp_id_view(), identity.protocol, destination.instance, destination.connection_id,
                                                            owner_.role_ == pubsub_itc_fw_app::Role::leader});
 }
 
@@ -3615,7 +3618,7 @@ void SequencerThread::handle_undelivered_reports_request(const pubsub_itc_fw::Ev
         // The first byte kept says whether the report was already marked as a possible repeat; the payload follows.
         envelope.payload = pubsub_itc_fw_app::BytesView{record.kept.data() + 1, record.kept.size() - 1};
         envelope.has_gateway_session_conn_id = true;
-        envelope.gateway_session_conn_id = destination.conn_id;
+        envelope.gateway_session_conn_id = destination.connection_id;
         envelope.has_origin_gateway_id = true;
         envelope.origin_gateway_id = identity.protocol;
         envelope.has_gateway_instance_id = true;
@@ -3709,7 +3712,7 @@ std::vector<std::pair<int16_t, int16_t>> SequencerThread::configured_gateways(co
     return gateways;
 }
 
-void SequencerThread::handle_sessions_announced(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_sessions_announced(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -3720,7 +3723,7 @@ void SequencerThread::handle_sessions_announced(const pubsub_itc_fw::ConnectionI
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode SessionsAnnounced -- dropping");
         return;
     }
-    reports_.sessions_announced(view.gateway_protocol_id, view.gateway_instance_id, conn_id, view.sessions_announced);
+    reports_.sessions_announced(view.gateway_protocol_id, view.gateway_instance_id, connection_id, view.sessions_announced);
 }
 
 void SequencerThread::handle_session_sequence_update(const pubsub_itc_fw::EventMessage& message) {
@@ -3749,7 +3752,7 @@ void SequencerThread::handle_session_sequence_update(const pubsub_itc_fw::EventM
     sessions_.sequence_update(identity, reported);
 }
 
-void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -3790,7 +3793,7 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
         declined.last_seq_no = from_seq_no;
         declined.truncated = false;
         declined.declined = true;
-        send_pdu(conn_id, pubsub_itc_fw_app::SessionReplayComplete::message_pdu_id, 0, declined);
+        send_pdu(connection_id, pubsub_itc_fw_app::SessionReplayComplete::message_pdu_id, 0, declined);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "SequencerThread: SessionReplayRequest id={} comp_id='{}' declined -- this instance is {}, and only the leader answers", view.request_id,
                    identity.comp_id_view(), pubsub_itc_fw_app::to_string(role_));
@@ -3865,7 +3868,7 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
         encode_for_answer(complete, out);
         return static_cast<int16_t>(pubsub_itc_fw_app::SessionReplayComplete::message_pdu_id);
     };
-    ask_reading_thread_to_answer(conn_id, request, static_cast<int64_t>(max_records) + skip_most_recent, skip_most_recent, std::move(answerer));
+    ask_reading_thread_to_answer(connection_id, request, static_cast<int64_t>(max_records) + skip_most_recent, skip_most_recent, std::move(answerer));
 }
 
 void SequencerThread::ask_reading_thread_to_answer(const pubsub_itc_fw::ConnectionID& connection, const RequestBeingAnswered& request, int64_t keep_newest,
@@ -3932,7 +3935,7 @@ void SequencerThread::SequencerPublisherLinks::send_record(const pubsub_itc_fw::
     owner_.send_pdu_payload(follower, pdu_id, seq_no, bytes, size);
 }
 
-void SequencerThread::handle_publisher_follow_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_publisher_follow_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -3947,10 +3950,10 @@ void SequencerThread::handle_publisher_follow_request(const pubsub_itc_fw::Conne
     // did, it would be sent every record twice (BUG-0153). One that does not lead declines, and tells the
     // publisher if it takes the lead, when the publisher asks it again.
     const pubsub_itc_fw::Leading leading = role_ == pubsub_itc_fw_app::Role::leader ? pubsub_itc_fw::Leading::Leads : pubsub_itc_fw::Leading::DoesNotLead;
-    serving_.publisher_asks(conn_id, view, leading);
+    serving_.publisher_asks(connection_id, view, leading);
 }
 
-void SequencerThread::handle_publisher_held_reply(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_publisher_held_reply(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -3962,13 +3965,13 @@ void SequencerThread::handle_publisher_held_reply(const pubsub_itc_fw::Connectio
         return;
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "SequencerThread: the publisher on connection {} holds every record up to {}",
-               conn_id.get_value(), view.last_seq_no);
-    phase_requests_.publisher_holds(conn_id, view.last_seq_no);
+               connection_id.get_value(), view.last_seq_no);
+    phase_requests_.publisher_holds(connection_id, view.last_seq_no);
 }
 
 // ME failover reconciliation (Slice D)
 
-void SequencerThread::handle_role_announcement(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_role_announcement(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -3995,13 +3998,13 @@ void SequencerThread::handle_role_announcement(const pubsub_itc_fw::ConnectionID
     const int32_t accepted_epoch = engine_routing_.announced_epoch();
     const EngineOrderRouting::AnnouncementOutcome outcome = engine_routing_.announced(announcement.instance_id, announcement.current_role, announcement.epoch);
     if (outcome != EngineOrderRouting::AnnouncementOutcome::RefusedAsBehind) {
-        presence_.engine_announced(announcement.instance_id, announcement.current_role == pubsub_itc_fw_app::Role::leader, conn_id);
+        presence_.engine_announced(announcement.instance_id, announcement.current_role == pubsub_itc_fw_app::Role::leader, connection_id);
     }
     switch (outcome) {
         case EngineOrderRouting::AnnouncementOutcome::RefusedAsBehind:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                        "SequencerThread: RoleAnnouncement from instance {} on connection {} quotes epoch {}, behind the {} already accepted -- refusing",
-                       announcement.instance_id, conn_id.get_value(), announcement.epoch, accepted_epoch);
+                       announcement.instance_id, connection_id.get_value(), announcement.epoch, accepted_epoch);
             break;
         case EngineOrderRouting::AnnouncementOutcome::NoOrderConnection:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
@@ -4023,20 +4026,20 @@ void SequencerThread::handle_role_announcement(const pubsub_itc_fw::ConnectionID
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                        "SequencerThread: matching engine instance {} on connection {} is a follower at epoch {} -- order routing handed to instance {} on "
                        "connection {}, which is the leader this sequencer knows of",
-                       announcement.instance_id, conn_id.get_value(), announcement.epoch, engine_routing_.announced_leader(),
+                       announcement.instance_id, connection_id.get_value(), announcement.epoch, engine_routing_.announced_leader(),
                        engine_routing_.active().get_value());
             break;
         case EngineOrderRouting::AnnouncementOutcome::FollowerWithdrawnNoLeader:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                        "SequencerThread: matching engine instance {} on connection {} is a follower at epoch {} -- withdrawn from order routing, and this "
                        "sequencer knows of no leader to hand it to. Orders are held until an engine leads",
-                       announcement.instance_id, conn_id.get_value(), announcement.epoch);
+                       announcement.instance_id, connection_id.get_value(), announcement.epoch);
             break;
     }
     engine_routing_changed();
 }
 
-void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
+void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     auto& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
@@ -4051,7 +4054,7 @@ void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionI
     const bool asking_to_lead = view.to_lead;
     // Whatever this connection was sent as a follower of the WAL stops: the engine has asked afresh, from the last command
     // it applied, to follow or to lead.
-    serving_.engine_asks_afresh(conn_id);
+    serving_.engine_asks_afresh(connection_id);
 
     // Only the leader may serve a catch-up. The promoted engine asks every sequencer it holds an order
     // connection to, since it cannot tell which leads; if a follower also served, the engine would be
@@ -4060,12 +4063,12 @@ void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionI
     // orders to the promoted engine -- and declines, remembering the engine, so that it tells it to ask
     // again the moment it takes the lead (WalLeaderChanged).
     if (role_ != pubsub_itc_fw_app::Role::leader) {
-        engine_routing_.asked_to_catch_up_while_following(conn_id);
+        engine_routing_.asked_to_catch_up_while_following(connection_id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "SequencerThread: WalFollowRequest on connection {} but I am follower -- re-pointed ME order connection, declined, and will say when "
                    "this instance leads",
-                   conn_id.get_value());
-        serving_.engine_asks_while_not_leading(conn_id, view);
+                   connection_id.get_value());
+        serving_.engine_asks_while_not_leading(connection_id, view);
         return;
     }
 
@@ -4073,19 +4076,19 @@ void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionI
     // are held until one does. This happens when an engine's lease ran out while it was being brought up to date in
     // order to lead, and the hand-over of that catch-up was acted on after the engine said it follows.
     if (!asking_to_lead) {
-        switch (engine_routing_.asked_to_follow(conn_id)) {
+        switch (engine_routing_.asked_to_follow(connection_id)) {
             case EngineOrderRouting::AnnouncementOutcome::FollowerHandedToLeader:
                 PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                            "SequencerThread: the matching engine on connection {} carried orders and asks to follow the WAL, so it does not lead -- "
                            "order routing handed to instance {} on connection {}, which is the leader this sequencer knows of",
-                           conn_id.get_value(), engine_routing_.announced_leader(), engine_routing_.active().get_value());
+                           connection_id.get_value(), engine_routing_.announced_leader(), engine_routing_.active().get_value());
                 engine_routing_changed();
                 break;
             case EngineOrderRouting::AnnouncementOutcome::FollowerWithdrawnNoLeader:
                 PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                            "SequencerThread: the matching engine on connection {} carried orders and asks to follow the WAL, so it does not lead -- "
                            "withdrawn from order routing, and this sequencer knows of no leader to hand it to. Orders are held until an engine leads",
-                           conn_id.get_value());
+                           connection_id.get_value());
                 engine_routing_changed();
                 break;
             case EngineOrderRouting::AnnouncementOutcome::FollowerNotCarryingOrders:
@@ -4100,7 +4103,7 @@ void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionI
     // Every void, before the reading thread is asked to start: this thread and the reading thread send through the
     // reactor's one queue of commands, so the engine is sent the list before WalFollowStarted and before any record the
     // list names (docs/availability/voided_commands.md, section 3.3).
-    send_voided_commands(conn_id);
+    send_voided_commands(connection_id);
 
     // Only orders already released to the engine: one still waiting for the follower's
     // acknowledgement, or for a voter's confirmation, is sent live when it is released, and sending it
@@ -4136,13 +4139,13 @@ void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionI
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "SequencerThread: WalFollowRequest from connection {} carries no position -- the engine holds nothing and is placed at head={} without "
                    "catch-up. Any order taken and not yet applied is not recovered by this instance",
-                   conn_id.get_value(), wal_head);
+                   connection_id.get_value(), wal_head);
         // Through the reading thread, so that the start of the answer reaches the engine after anything it was still
         // sending this connection: it sends the engine only the orders released after the head. An engine that asked to
         // lead, which it does only holding a lease, or always with high availability off, is then sent orders, and the
         // orders held while no engine led go to it (docs/availability/voided_commands.md, section 5.1); one that is
         // starting leaves order routing where it is.
-        serving_.serve_engine(conn_id, wal_head, serving);
+        serving_.serve_engine(connection_id, wal_head, serving);
         return;
     }
 
@@ -4151,11 +4154,11 @@ void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionI
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "SequencerThread: WalFollowRequest from connection {} last_seq_no={} ({}) -- the reading thread sends it the orders after that, up "
                "to the last released, now {}",
-               conn_id.get_value(), last_seq_no, asking_to_lead ? "asking to lead" : "starting, not asking to lead", wal_head);
-    serving_.serve_engine(conn_id, last_seq_no, serving);
+               connection_id.get_value(), last_seq_no, asking_to_lead ? "asking to lead" : "starting, not asking to lead", wal_head);
+    serving_.serve_engine(connection_id, last_seq_no, serving);
 }
 
-bool SequencerThread::stream_wal_record_to_me(const pubsub_itc_fw::ConnectionID& conn_id, int64_t record_id, int16_t pdu_id, const uint8_t* pdu_payload,
+bool SequencerThread::stream_wal_record_to_me(const pubsub_itc_fw::ConnectionID& connection_id, int64_t record_id, int16_t pdu_id, const uint8_t* pdu_payload,
                                               size_t pdu_size, int64_t /*wall_time_ns*/) {
     // Each stored WAL record is a WalRecord envelope. Orders and cancels are sent to the engine, which
     // unwraps the envelope and reads wall_time_ns as the sequencing time; execution reports are outputs,
@@ -4174,7 +4177,7 @@ bool SequencerThread::stream_wal_record_to_me(const pubsub_itc_fw::ConnectionID&
     if (found != EngineRecordFromWal::ForEngine) {
         return false;
     }
-    send_pdu(conn_id, pubsub_itc_fw_app::WalRecord::message_pdu_id, record_id, envelope);
+    send_pdu(connection_id, pubsub_itc_fw_app::WalRecord::message_pdu_id, record_id, envelope);
     return true;
 }
 

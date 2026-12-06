@@ -216,7 +216,7 @@ class SenderThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id_ = id;
+        connection_id_ = id;
         connection_established.store(true, std::memory_order_release);
         send_burst();
     }
@@ -282,13 +282,13 @@ class SenderThread : public ApplicationThread {
 
             constexpr auto pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
             const auto seq_no = static_cast<int64_t>(i);
-            send_pdu(conn_id_, pdu_id, seq_no, er);
+            send_pdu(connection_id_, pdu_id, seq_no, er);
         }
         burst_sent.store(true, std::memory_order_release);
     }
 
     int count_;
-    ConnectionID conn_id_{};
+    ConnectionID connection_id_{};
 
     // Long-lived backing storage for std::string_view fields that do not vary
     // across PDUs. The cl_ord_id varies per PDU and is stored separately above.
@@ -804,7 +804,7 @@ class SoakSenderThread : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        conn_id_ = id;
+        connection_id_ = id;
         connection_established.store(true, std::memory_order_release);
 
         // One millisecond between bursts. Long enough that the reactor finishes the burst and
@@ -851,12 +851,12 @@ class SoakSenderThread : public ApplicationThread {
             er.cl_ord_id = cl_ord_id_;
 
             constexpr auto pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
-            send_pdu(conn_id_, pdu_id, next_seq_no_, er);
+            send_pdu(connection_id_, pdu_id, next_seq_no_, er);
             sent_count.fetch_add(1, std::memory_order_release);
         }
     }
 
-    ConnectionID conn_id_{};
+    ConnectionID connection_id_{};
     TimerID burst_timer_{};
     int bursts_done_{0};
     int64_t next_seq_no_{0};

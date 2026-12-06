@@ -75,8 +75,8 @@ struct NoPeer : public ReplicationLinksInterface {
 struct NoVoters : public LeaseLinksInterface {
     void send_request_to_peer(const LeaseRequest& /*request*/) override {}
     void send_request_to_third_voter(const LeaseRequest& /*request*/) override {}
-    void send_grant(const ConnectionID& /*conn_id*/, const LeaseGrant& /*grant*/) override {}
-    void send_refusal(const ConnectionID& /*conn_id*/, const LeaseRefusal& /*refusal*/) override {}
+    void send_grant(const ConnectionID& /*connection_id*/, const LeaseGrant& /*grant*/) override {}
+    void send_refusal(const ConnectionID& /*connection_id*/, const LeaseRefusal& /*refusal*/) override {}
 };
 
 struct CheckEvents : public ReplicatedWalEventsInterface {
