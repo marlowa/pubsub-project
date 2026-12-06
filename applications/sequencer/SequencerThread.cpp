@@ -671,7 +671,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     const pubsub_itc_fw::ConnectionID& conn_id = message.connection_id();
     const std::string_view svc = conn_id.service_name();
 
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "TRACE on_framework_pdu_message: msg.connection_id value={} service_name=[{}]",
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "TRACE on_framework_pdu_message: message.connection_id value={} service_name=[{}]",
                conn_id.get_value(), svc);
 
     if (test_events_.has_value() && test_events_->on_framework_pdu_message(message)) {

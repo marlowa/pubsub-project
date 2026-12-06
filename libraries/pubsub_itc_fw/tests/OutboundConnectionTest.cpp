@@ -661,7 +661,7 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
     command1.slab_id_ = slab_id1;
     command1.pdu_chunk_ptr_ = chunk1;
     command1.pdu_byte_count_ = static_cast<uint32_t>(large_payload);
-    ASSERT_EQ(manager.process_send_pdu_command(command1), SendDisposition::Started) << "process_send_pdu_command did not start cmd1";
+    ASSERT_EQ(manager.process_send_pdu_command(command1), SendDisposition::Started) << "process_send_pdu_command did not start command1";
     // Gathered, and written at the end of the reactor's pass of control commands, which a test driving the manager directly
     // does itself (docs/framework/gathering_sends.md).
     manager.write_gathered_sends();
@@ -685,7 +685,7 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
     command2.slab_id_ = slab_id2;
     command2.pdu_chunk_ptr_ = chunk2;
     command2.pdu_byte_count_ = 128;
-    ASSERT_EQ(manager.process_send_pdu_command(command2), SendDisposition::Waiting) << "cmd2 did not wait behind cmd1";
+    ASSERT_EQ(manager.process_send_pdu_command(command2), SendDisposition::Waiting) << "command2 did not wait behind command1";
     ASSERT_EQ(conn->waiting_sends().size(), 1U);
 
     // Drain the peer socket and drive on_write_ready until the first send
