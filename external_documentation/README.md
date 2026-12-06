@@ -191,8 +191,8 @@ library, named in the table, holds the current issue, which may be newer than th
   change of state ("You can't just act on the timer on that box"), and every change "has to essentially come from that
   global totally ordered stream of messages", which every consumer, market data included, receives.
 
-**What a drop copy service sends, and how a member firm recovers what it missed**, for the drop copy design (not yet
-written):
+**What a drop copy service sends, and how a member firm recovers what it missed**, for the drop copy design
+([drop_copy.md](../docs/venue/drop_copy.md)):
 
 - The London Metal Exchange's drop copy gateway sends one application message, the Execution Report, marked
   `CopyMsgIndicator (797) = Y` as a copy of another message. Its other messages are the FIX session messages, Reject and
