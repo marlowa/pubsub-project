@@ -1,0 +1,357 @@
+\chapter{Operations}
+\label{ch:operations}
+
+This chapter states the operational contracts of the venue: what operators and the
+organisation can rely on while the system is installed, started, run and restarted.
+It covers write-ahead logs, other durable artefacts, ordinary restart behaviour,
+diagnostics, and host and configuration prerequisites.
+
+It is separate from \cref{ch:high_availability}, which covers process and machine
+failure, and from \cref{ch:disaster_recovery}, which covers the loss of a site and
+the transfer of trading responsibility to another data centre. It is also separate
+from \cref{ch:metrics}, which covers measurements and their export.
+
+Implementation detail, directory layouts, exact commands and host tuning belong in
+the working operations documentation. This chapter states observable promises and
+necessary constraints.
+
+\section{Scope and principles}
+\label{sec:operations:scope}
+
+\subsection{What this chapter covers}
+\label{subsec:operations:scope}
+
+This chapter covers:
+\begin{itemize}
+  \item the lifetime and software-coupling of write-ahead logs;
+  \item the retention of application logs, core dumps, checkpoints and snapshots;
+  \item ordinary restart and recovery inside one site;
+  \item logging and crash diagnostics;
+  \item host and configuration prerequisites;
+  \item behaviour that is deliberately absent from the operational contract.
+\end{itemize}
+
+\subsection{Guiding principles}
+\label{subsec:operations:principles}
+
+Retention must not create a hidden requirement that newer software can read older
+state. Artefacts required for correct restart or replay are distinguished from
+artefacts kept only for diagnosis or convenience. An explicit statement of what is
+not required is as important as a statement of what is required.
+
+\section{Write-ahead logs}
+\label{sec:operations:wal}
+
+\subsection{Normal lifetime}
+\label{subsec:operations:wal_lifetime}
+
+\begin{requirement}{R-0185}{A write-ahead log belongs to one trading day}
+  A write-ahead log shall be associated with a single trading day. A new trading day
+  shall start with an empty log. Ordinary operation shall not require a log to be
+  retained across trading days.
+  \rationale{The venue numbers and opens state by trading day. Reusing an old log
+  across a day would turn log position, trading-date checks and replay into an
+  ambiguity that no operational archive policy could safely remove.}
+  \uncovered{no scenario starts or replays every component at a new empty trading day}
+\end{requirement}
+
+This rule applies to the sequencer's authoritative order log and to the matching
+engine publisher's retained pub/sub backlog. The precise directory layout and the
+scripts that archive or remove a completed day belong in the working operations
+documentation.
+
+\subsection{Software coupling}
+\label{subsec:operations:wal_version}
+
+\begin{requirement}{R-0186}{A write-ahead log is coupled to the software that wrote it}
+  Replay or inspection of a write-ahead log shall be defined only with the software
+  version, or exact build, that wrote it. A newer software version is not required
+  to interpret an older log, and opening a log with unrelated software shall leave
+  the result undefined.
+  \rationale{The WAL format and the meaning of PDU payloads can change with a build.
+  Requiring historical compatibility for every WAL would make the live payload schema
+  and the live upgrade contract depend on durable files that ordinary operation never
+  reads.}
+  \uncovered{no test opens a WAL with software from a build that did not write it}
+\end{requirement}
+
+A deployment that retains a log for forensic replay or exact post-crash replay shall
+retain the matching executable, source revision, build flags and dependency versions
+together with the log. The matching software is an explicit part of that retained
+artefact set. A log kept without it is not a replayable historical record under this
+design.
+
+\subsection{Truncation and reclamation}
+\label{subsec:operations:wal_truncation}
+
+\begin{requirement}{R-0187}{WAL reclamation does not discard a record a legitimate reader still needs}
+  Any segment reclamation shall use the lowest position still held by a legitimate
+  reader, and shall delete only whole segments wholly behind that position. It shall
+  not reclaim history needed for restart, catch-up or an acknowledged subscriber.
+  \rationale{The WAL is a shared replay source. Deleting a record one reader still needs
+  can turn an ordinary restart or slow consumer into permanent loss.}
+  \uncovered{no scenario exercises WAL reclamation against every legitimate reader}
+\end{requirement}
+
+Whether reclamation is done within a trading day is an operational policy decision.
+Nothing in ordinary operation requires it to reclaim a segment. At the start of a new
+trading day, the previous day's log is no longer needed for ordinary operation.
+
+\subsection{Relationship to schema evolution}
+\label{subsec:operations:wal_schema}
+
+WAL durability does not govern message schema evolution. Live operation and controlled
+software upgrades govern live message compatibility. Historical WAL compatibility is
+deliberately outside that rule: a payload in a WAL is understood in the context of the
+build that wrote it.
+
+Schema evolution for external streams and the in-process topic catalogue is discussed
+in the framework and high-availability documents. It must not be inferred from the
+availability of old log segments.
+
+\section{Other durable operational artefacts}
+\label{sec:operations:artefacts}
+
+\subsection{Application logs}
+\label{subsec:operations:application_logs}
+
+Application logs serve diagnosis and auditing. They are not part of recovery and are
+not required to reconstruct the matching engine's book, the sequencer's log or a
+component's checkpoint state. Their retention period is an operational choice rather
+than a venue-correctness requirement. A deployment may rotate, archive or ship them
+according to organisational policy.
+
+The working operations documentation owns the rotation mechanism and exact retention
+period. The functional contract is that losing or deleting application logs shall not
+make a correct component stop or lose state.
+
+\subsection{Core dumps and crash reports}
+\label{subsec:operations:cores}
+
+\begin{requirement}{R-0192}{Diagnostic artefacts are not required for state reconstruction}
+  Application logs, core dumps and symbolised crash reports shall not be required for
+  state reconstruction after a restart or crash.
+  \rationale{Correct recovery is based on state that survives in the WAL and
+  checkpoints. A diagnostic file may explain why the process stopped, but it must
+  not become an invisible source of truth for the venue.}
+  \uncovered{no scenario removes diagnostic artefacts before restart}
+\end{requirement}
+
+Core dumps may be produced by process crashes. Whether a core is written depends on
+the launch context and the host's core-file configuration. Their retention, access
+controls and deletion are organisational policy. Crash text and backtraces are more
+portable than raw cores because a core may require the exact executable and libraries
+that produced it.
+
+\subsection{Checkpoints and snapshots}
+\label{subsec:operations:checkpoints}
+
+The matching engine's open-order region is required state for fast and complete restart.
+The engine may also reconstruct the book from the sequencer's record if it cannot trust
+the region, as specified in \cref{sec:ha:disabled:recovery}. A checkpoint that is absent,
+damaged or written by an incompatible build is not a source of silently accepted state.
+
+Small lease promises, epoch files and other state files used to establish whether a
+process may act belong to the durable restart set. Temporary performance samples and
+application diagnostic output do not. When a durable state file is retained for later
+investigation, it shall be kept with enough configuration and build information to
+identify what it belongs to.
+
+\subsection{Classification of artefacts}
+\label{subsec:operations:classification}
+
+\begin{center}
+\begin{tabular}{p{0.24\linewidth}p{0.43\linewidth}p{0.25\linewidth}}
+\textbf{Artefact} & \textbf{Role} & \textbf{Retention contract} \\
+\hline
+Sequencer and publisher WAL & Required for replay and replication & Trading day; matching software for forensic replay \\
+Open-order checkpoint & Required for fast matching-engine restart & Correct until trading state is rebuilt or the day ends \\
+Lease and epoch state & Required to establish leadership and catch-up & Preserve and validate with the build and deployment \\
+Application logs & Diagnosis and operational audit & Operational choice; not recovery state \\
+Core dumps and crash reports & Diagnosis only & Operational choice and host policy \\
+\end{tabular}
+\end{center}
+
+\section{Ordinary restart and same-site recovery}
+\label{sec:operations:restart}
+
+This section covers process restart and recovery on a machine and in a site that remain
+available. It does not define failover or machine loss; those are in
+\cref{ch:high_availability}.
+
+\subsection{Clean and unclean process restart}
+\label{subsec:operations:restart_process}
+
+An orderly stop shall let the component stop as a component asked to stop, and shall
+not be followed by that same supervised process starting again. \cref{sec:ha:disabled:supervision}
+states the supervision contract.
+
+After an unclean process exit, the remaining copy of state or a healthy peer shall
+allow the process to recover rather than requiring the operator to reconstruct its
+state by hand. The component shall determine that recovery is complete before it
+accepts or acts on new work. Existing requirements for open orders, sequencing,
+session numbering and execution reports apply: an order already committed shall
+remain accounted for; a sequence number shall not be issued twice.
+
+\subsection{Missing or damaged local state}
+\label{subsec:operations:missing_state}
+
+\begin{requirement}{R-0188}{A component restarts only from state it can establish}
+  Before accepting work, a component shall establish the state it needs from trusted
+  local state, a peer or replay. It shall refuse to act on a truncated, damaged or
+  incompatible state whose meaning cannot be established.
+  \rationale{A partially recovered state looks ordinary but produces a wrong order
+  book, a repeated sequence number or a member position that cannot be defended.}
+  \uncovered{no scenario provides every component with missing or damaged state}
+\end{requirement}
+
+The cases differ:
+\begin{itemize}
+  \item an absent WAL segment in a sequence that begins after the first record does
+        not automatically mean an empty day; a component shall follow the recovery
+        rules already stated by the venue;
+  \item a damaged log or checkpoint shall not be silently treated as a clean start;
+  \item a matching-engine open-order region that cannot be trusted shall fall back
+        to replay or the other recovery path permitted by the HA chapter;
+  \item an absent region for a valid fresh trading day may be a valid initial state.
+\end{itemize}
+
+Where damaged or missing state leaves more than one recovery result possible, the
+software has no safe way to choose. It shall stop and report what it could not
+establish. An operator must then decide how to resolve the problem and give the
+component the instruction or artefact it needs to restart safely. Until that
+intervention is complete, the component shall not claim that it holds state it
+cannot establish or begin trading.
+
+\subsection{Boundary with high availability}
+\label{subsec:operations:ha_boundary}
+
+Ordinary restart is not failover. Leadership, peer catch-up and peer promotion are
+governed by \cref{ch:high_availability}. A restarting instance shall ask and catch up
+rather than assuming that a vacant role or a valid-looking local file gives it the
+right to act.
+
+\section{Logging and diagnostics}
+\label{sec:operations:diagnostics}
+
+\subsection{Required logging}
+\label{subsec:operations:required_logging}
+
+A component shall log failures it expects an operator to act on: configuration
+refusal, inability to obtain required memory, damaged durable state, failure to
+reach a required peer or service, and loss of leadership or service readiness.
+Client or member mistakes that the venue handles correctly shall be logged at
+Info, however wrong the member's request was. High-volume consequences of an
+expected condition shall not be promoted to Warning or Error.
+
+The log shall not contain passwords or authentication proofs. It shall also avoid
+volume on the hot path that changes latency or obscures the rare events that require
+operator action.
+
+\subsection{Crash reporting}
+\label{subsec:operations:crash_reporting}
+
+\begin{requirement}{R-0190}{A process crash is distinguishable from an ordinary shutdown}
+  A supervised venue process shall report a crash signal separately from SIGTERM,
+  SIGINT or an exit status from orderly shutdown. The report shall remain observable
+  even when the host does not write a core file.
+  \rationale{An exit status or a termination condition can look like an expected stop
+  if crash and shutdown are collapsed into one message. The process supervisor is
+  therefore the primary detector, and core-dump inspection is supplementary.}
+  \uncovered{no scenario checks the supervisor's crash classification for every crash signal}
+\end{requirement}
+
+The current developer launcher records crash signals, whether or not a core exists.
+The crash-report utility can preserve a symbolised backtrace from systemd's journal
+where available. These facilities are diagnostic. Their absence shall not prevent the
+venue process from running or reconstructing state.
+
+\subsection{Log management}
+\label{subsec:operations:log_management}
+
+Application logs shall be rotated and retained according to the deployed environment.
+Log shipping and central collection are not required for recovery and are not asserted
+by the core functional specification. A deployment that uses them shall ensure that
+network or storage loss in the log pipeline does not affect the venue's trading path.
+
+\section{Operational visibility}
+\label{sec:operations:visibility}
+
+An operator shall be able to distinguish ready components from stopped components,
+identify a running component that has lost leadership, and determine whether a group
+is degraded. These signals support decisions but do not replace the enforcement and
+failover rules in \cref{ch:high_availability}.
+
+Concrete Prometheus measurements and process endpoints are in \cref{ch:metrics}.
+Health and readiness do not become correctness mechanisms merely because they are
+visible; recovery and custody remain determined from state and HA votes.
+
+\section{Host and configuration prerequisites}
+\label{sec:operations:host}
+
+\subsection{Host properties}
+\label{subsec:operations:host_properties}
+
+The filesystem holding the write-ahead logs and small synchronised state shall use
+the host properties required for correct and bounded latency. The matching-engine
+open-order regions and WAL devices shall use the layout stated in
+\texttt{docs/operations/filesystem\_requirements.md}. \texttt{lazytime} removes
+per-writeback inode timestamp writes that otherwise stall the sequencer. It is a
+deployment prerequisite on a tuned host; the code reports it as a warning, not as
+permission to silently ignore the host property.
+
+\begin{requirement}{R-0191}{A component refuses to start when its locked-memory allowance is too small}
+  The matching engine and sequencer shall compare the memory they are required to
+  lock with the process's RLIMIT\_MEMLOCK allowance before trading. They shall refuse
+  to start if the allowance is too small or the needed memory cannot be locked.
+  \rationale{Mapping memory makes Linux allocate pages lazily. A component that
+  discovers insufficient memory during trading may stop in the middle of an order.
+  The memory maps and the following-engine report store shall be established before
+  readiness is reported.}
+  \uncovered{no scenario raises RLIMIT\_MEMLOCK below the configured requirement}
+\end{requirement}
+
+The exact production figure is configuration-dependent. The process limit is
+per process, not per pair. A container, service manager or login session that
+starts a venue process must configure the limit for that process.
+
+\subsection{Configuration contracts}
+\label{subsec:operations:configuration}
+
+\begin{requirement}{R-0189}{Invalid configuration is rejected before a component starts}
+  Required configuration shall be present, valid and complete before a component
+  reports readiness. A component shall not start in a partially configured or
+  silently degraded state. It shall identify the invalid setting clearly.
+  \rationale{A component that discovers an invalid host, capacity or machine layout
+  after other components have started can divide a deployment into peers that cannot
+  agree or instances that accept work at different limits.}
+  \uncovered{no scenario validates every component's configuration contract}
+\end{requirement}
+
+A process may return a validation result as a startup refusal. Deployment shall not
+leave unresolved configuration placeholders in an installed component template.
+Unknown TOML keys are not yet rejected by every component loader and do not turn
+an installed configuration into a correctness mechanism where a loader does not
+read them.
+
+Safe start and stop behaviour is the operator-facing consequence of these checks:
+starting the deployment shall not use an incomplete profile, and stopping a
+component shall not restart it when the stop belongs to a supervisor that is itself
+being stood down.
+
+\section{Explicit non-requirements}
+\label{sec:operations:non_requirements}
+
+The operational contract deliberately excludes the following:
+\begin{itemize}
+  \item newer software is not required to read or interpret older WALs;
+  \item WALs are not required as a version-tolerant historical archive;
+  \item application logs and core dumps are not required for state reconstruction;
+  \item application log centralisation is not required for correctness;
+  \item core dump retention is not required for recovery;
+  \item automatic, unattended site switchover is outside this chapter;
+  \item guaranteed retention of a segment for an unspecified future reader is not
+        a WAL reclamation rule;
+  \item the developer environment's process supervision is not a production process
+        manager or a claim that any supervisor configuration is sufficient.
+\end{itemize}
