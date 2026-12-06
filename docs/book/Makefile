@@ -60,6 +60,7 @@ $(JOB).pdf: $(shell find . -name '*.tex' -o -name '*.sty' -o -name '*.bib') | to
 	$(LATEX) $(JOB).tex
 	cp $(JOB).log $(JOB)-pdf.log
 	cp $(JOB).req $(JOB)-pdf.req
+	rm -f $(JOB)*.svg
 
 # The EPUB is checked by reading it, not from what tex4ebook printed, which always includes the errors
 # described at $(JOB).epub below: check_epub.py requires a valid EPUB container and every page to parse as XML.
@@ -78,6 +79,7 @@ text: $(JOB).txt
 $(JOB).txt: $(JOB).pdf $(JOB).mk4 | tools-for-the-text
 	make4ht -u $(JOB).tex >/dev/null 2>&1 || true
 	pandoc -f html -t plain --wrap=preserve $(JOB).html -o $(JOB).txt
+	rm -f $(JOB)*.svg
 
 # An EPUB 3 copy, for e-book readers.  Built after the PDF, because TeX4ht reads the
 # glossary, bibliography and cross-reference files that the PDF's passes write.  The
@@ -93,6 +95,7 @@ $(JOB).epub: $(JOB).pdf $(JOB).mk4 | tools-for-the-epub
 	@! grep '^! ' $(JOB).log | grep -v 'Missing \\begin{document}' || { echo "errors converting the book to EPUB: see $(JOB).log"; exit 1; }
 	@test -s $(JOB).epub || { echo "tex4ebook wrote no $(JOB).epub"; exit 1; }
 	@printf '%s\n' "EPUB generated. TeX4ht's known glossary diagnostic and any tidy warning are in $(JOB)-epub-conversion.log. Run 'make check' to validate $(JOB).epub."
+	rm -f $(JOB)*.svg
 
 clean:
 	rm -f $(JOB).pdf $(JOB).aux $(JOB).bbl $(JOB).blg $(JOB).log $(JOB).toc $(JOB).out $(JOB).req
@@ -102,3 +105,4 @@ clean:
 	rm -f $(JOB).epub $(JOB).ncx content.opf *.xhtml
 	rm -rf $(JOB)-epub3
 	rm -f */*.aux */*/*.aux
+	rm -f $(JOB)*.svg

@@ -187,3 +187,11 @@ R-0181     active    2026-11-22  Accepted updates take effect in WAL order
 R-0182     active    2026-11-22  Removing an instrument cancels only its resting orders
 R-0183     active    2026-11-22  An instrument expires after trading on its expiry date
 R-0184     active    2026-11-22  The rate of instrument updates is configurable and bounded
+R-0185     active    2026-12-06  A write-ahead log belongs to one trading day
+R-0186     active    2026-12-06  A write-ahead log is coupled to the software that wrote it
+R-0187     active    2026-12-06  WAL reclamation does not discard a record a legitimate reader still needs
+R-0188     active    2026-12-06  A component restarts only from state it can establish
+R-0189     active    2026-12-06  Invalid configuration is rejected before a component starts
+R-0190     active    2026-12-06  A process crash is distinguishable from an ordinary shutdown
+R-0191     active    2026-12-06  A component refuses to start when its locked-memory allowance is too small
+R-0192     active    2026-12-06  Diagnostic artefacts are not required for state reconstruction
