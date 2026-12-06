@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 39 open entries, and each is judged below. The figures:
+There are 44 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,9 +17,9 @@ There are 39 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 1: BUG-0229 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
-| Investigation | 14 |
-| Test or tool | 5 |
-| Defect that breaks no principle | 1: BUG-0309 |
+| Investigation | 15 |
+| Test or tool | 8 |
+| Defect that breaks no principle | 2: BUG-0309, BUG-0310 |
 
 **The decisions that would unblock the most.**
 
@@ -86,7 +86,7 @@ review recommends working on them.
 
 ## 1. Leadership, leases and the arbiters
 
-Five entries.
+Six entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -95,6 +95,7 @@ Five entries.
 | [BUG-0135](bug_list.md#bug_0135): while the leader trades alone, a power failure can lose the last seconds of the record | **New requirement** | Nothing syncs the leader's WAL at an interval while it runs without its follower; there is no such interval in `ReplicatedWal` or `Wal` | Build it as the entry describes, on a thread of its own (principle F4), if Andrew agrees |
 | [BUG-0222](bug_list.md#bug_0222): no operator procedure lets the follower lead after the old leader's machine is lost while it ran alone | **New requirement** (R-0161, R-0162) | Not built; [a_follower_behind_does_not_lead.md](availability/a_follower_behind_does_not_lead.md), section 4.4, says so | The operator's tool and the procedure for telling members, designed together |
 | [BUG-0136](bug_list.md#bug_0136): whether a copy of the WAL elsewhere could recover what the leader's machine took with it | **Investigation** | The order activity recorder is not built, and nothing else keeps a copy of the WAL away from the two sequencers' machines | Find out what each follower of the WAL keeps; then decide whether recovering from it is worth designing. Best done with BUG-0222 |
+| [BUG-0314](bug_list.md#bug_0314): nothing checks that a leading matching engine whose follower has died goes on acting on commands | **Test or tool**, a missing model check | `FollowerBehindHA.cfg` lists invariants and no properties; the only progress property for leadership is in `EngineStallLiveHA.cfg` | A progress property in `FollowerBehindHA.tla`, under the fairness the findings already state |
 
 **Recommended order in this area.** BUG-0121 first, because without it the rule that a restarted leader keeps the
 lead fails late in a busy day. BUG-0134's alert is small. BUG-0135, and BUG-0222 with BUG-0136, are new
@@ -157,7 +158,7 @@ with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
 
-Six entries.
+Seven entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -167,6 +168,7 @@ Six entries.
 | [BUG-0184](bug_list.md#bug_0184): a paused connection sometimes went on delivering | **Investigation**, a **Breach** if the fault is in the reactor | The test fails about one run in four of the coverage build, as the entry records | Find whether pausing fails or the test's timing does, under load |
 | [BUG-0104](bug_list.md#bug_0104): a connection whose reads were paused can stay stalled after they resume | **Investigation** | The kernel's rule for this case is not established | As the entry describes; best done with BUG-0184 |
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
+| [BUG-0313](bug_list.md#bug_0313): the free list's 16-byte read of its head assumes an order of memory writes that no checker has checked | **Investigation** | `docs/framework/tla/findings.md` says the models assume one order of writes and names GenMC as the checker for C++ atomics | Run GenMC on the free list's code and record the result |
 
 **Recommended order in this area.** BUG-0128 first, the remaining lock on a path an order can take,
 needing a design agreed before code. BUG-0119 with the shutdown sequence.
@@ -175,7 +177,7 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Eight entries.
+Eleven entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -187,6 +189,9 @@ Eight entries.
 | [BUG-0305](bug_list.md#bug_0305): whether CMake can run clang-tidy on each file as it is built, in place of `sca.py` | **Investigation** | Andrew's experiments show CMake running clang-tidy on each file, in parallel | Compare its findings, time and output with `ct.sh`'s; keep `sca.py` until then |
 | [BUG-0068](bug_list.md#bug_0068): the specification states behaviour that almost nothing tests | **Investigation**, a record of coverage | `scripts/check_book_requirements.py` reports the figures on every build | Kept open as the record of coverage; worked with BUG-0229 |
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
+| [BUG-0311](bug_list.md#bug_0311): the build reruns only the model configurations that must fail, not the ones that must pass | **Test or tool** | The install step runs `tla_trace_pages.py`, which reruns the counterexamples only; nothing in the build calls `check_pool_free_list_tla.py` | Run the committed passing configurations where the counterexamples are rerun, and give them a requirement of their own |
+| [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | A scheduled run at the committed configuration, recording the fingerprint function |
+| [BUG-0310](bug_list.md#bug_0310): the roadmap calls the majority lease design a proposal, and the book leaves out the rule 11 counterexamples the build reruns | **Defect that breaks no principle**, in two documents | `docs/roadmap.md` says "it is a proposal only"; `model_checking.tex` line 69 names only the majority design's counterexamples | Correct both, and name the rule 11 traces in R-0145's cover list |
 
 **Recommended order in this area.** BUG-0307 first, because each comment it removes may hide a message pylint
 would otherwise give. BUG-0267 is a large change with no effect on what is tested, best done

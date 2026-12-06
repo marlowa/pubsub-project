@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 309 |
-| Open | 39 (17 defects, 22 tasks) |
+| Bugs recorded | 314 |
+| Open | 44 (18 defects, 26 tasks) |
 | Closed | 270 |
-| Next id | BUG-0310 |
+| Next id | BUG-0315 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 10 low.
+1 high, 30 medium, 13 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,6 +42,8 @@
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0307](#bug_0307) | medium | defect | 92 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide |
+| [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
+| [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -52,6 +54,9 @@
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
 | [BUG-0305](#bug_0305) | low | task | Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known |
 | [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
+| [BUG-0310](#bug_0310) | low | defect | The roadmap calls the majority lease design a proposal, and the book leaves out the rule 11 counterexamples the build reruns |
+| [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
+| [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 
 ---
 
@@ -152,6 +157,98 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0314: Nothing checks that a leading matching engine whose follower has died goes on acting on commands {#bug_0314}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| How | An outside review of the model checking, checked against the specifications |
+| Impact | A change to the leadership rules could leave a leader that never acts again after its follower dies, and no model check would fail |
+| Description | `FollowerBehindHA.tla` checks only safety properties: it shows that nothing wrong happens, not that something keeps happening. No property says that a leader whose follower has died keeps having the engine act on commands. The arbiter timings that should make this true are argued in a comment in `VoterPeerContact.hpp`, and the model takes one step for what in the code are two different waits |
+
+**Where.** `docs/availability/tla/FollowerBehindHA.cfg` lists `INVARIANTS` and no `PROPERTIES`. The only leadership
+configuration with a progress property is `EngineStallLiveHA.cfg` (`DeniedLeaderReplaced`). The waits are
+`may_be_behind_after()` (two lease periods and one renewal interval) and `confirms_alone_after()` (one lease period
+more), in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/VoterPeerContact.hpp`.
+
+**What to do.** Add a progress property to `FollowerBehindHA.tla`, with the fairness it needs stated as the
+assumptions the findings already list for the leadership models (prompt delivery, a bound on epochs), and model the
+two waits as separate steps if the property depends on their order.
+
+### BUG-0313: The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked {#bug_0313}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| How | An outside review of the model checking, checked against `docs/framework/tla/findings.md` |
+| Impact | If the C++ memory ordering on the free list's head is weaker than the model assumes, two threads could take the same block, and neither the model nor the tests would show it |
+| Description | The TLA+ models of the allocators assume that every thread sees memory writes in one order. The C++ code uses atomic operations whose ordering is weaker than that in places, and the findings say so: checking it needs a checker for C++ atomics, such as GenMC. The 16-byte read of the free list's head is the place where the assumption matters most |
+
+**Where.** The findings: `docs/framework/tla/findings.md`, which names GenMC. The pool chain is not in question:
+`ExpandablePoolAllocator.hpp` says it follows `PoolChain.tla` step for step with sequentially consistent atomics,
+which is what the model assumes.
+
+**What to do.** Run GenMC, or another checker for the C++ memory model, on a small program built from the free
+list's code, and record the result in the findings.
+
+### BUG-0312: The long run of the lease model that matches the code is not repeated on any schedule {#bug_0312}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| How | An outside review of the model checking, checked against `docs/availability/tla/findings.md` |
+| Impact | A change to `MajorityLeaseHA.tla` or its configuration could break the result the findings cite for the code, and it would go unnoticed until someone reran the model by hand |
+| Description | The findings cite one run of the lease model as matching the code: promises kept on disk and candidates sending their requests again. TLC visited 413,573,651 states in about 47 minutes and found both safety properties hold. That run is too long for every build, and nothing repeats it |
+
+**Where.** The result is in the table in section 4.2 of `docs/availability/tla/findings.md`, with the chance that two
+states shared a fingerprint (0.4% from the fingerprints seen, 8% by TLC's cautious formula).
+
+**What to do.** Run it on a schedule, at the committed configuration, and record the fingerprint function used. A
+second run with a different fingerprint function is a reasonable use of machine time; it narrows the estimate and
+does not turn it into a proof that every state was visited.
+
+### BUG-0311: The build reruns only the model configurations that must fail, not the ones that must pass {#bug_0311}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| How | An outside review of the model checking, checked against `CMakeLists.txt` and the scripts |
+| Impact | A change to a specification can stop a property holding where the findings say it holds, and the build stays green |
+| Description | The install step runs `scripts/tla_trace_pages.py`, which reruns every recorded counterexample and fails if one stops failing or its trace changes. Nothing reruns the configurations in which the properties are supposed to hold: `MajorityLeaseHA.cfg`, `FollowerBehindHA.cfg`, and the framework's slab, queue, pool chain, free list and handover checks. `scripts/check_pool_free_list_tla.py` exists, and nothing in the build calls it; the rest are commands written in the findings |
+
+**What to do.** Run the committed passing configurations as they are, not smaller stand-ins: they already finish in
+seconds (slab, queue, handover) or a couple of minutes (pool chain), and a smaller stand-in can pass while the
+configuration the findings cite fails. Run them where the counterexamples are rerun, so that they are skipped, with
+the same message, when Java or `tla2tools.jar` is missing. The long lease run is [BUG-0312](#bug_0312).
+
+The passing results also have no requirement naming them in the functional specification. R-0145 is deliberately
+about the counterexamples, so a new requirement is needed rather than a wider R-0145.
+
+### BUG-0310: The roadmap calls the majority lease design a proposal, and the book leaves out the rule 11 counterexamples the build reruns {#bug_0310}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| How | An outside review of the model checking, checked against the documents |
+| Impact | A reader of the roadmap is told the venue's leadership design is only proposed, and a reader of the book is told fewer counterexamples are checked than are |
+| Description | `docs/roadmap.md` says the majority lease design "is a proposal only" and points at two older specifications and their eight defects, though `docs/availability/majority_leases.md` and the findings describe it as the design the venue uses. `docs/book/high_availability/enabled/model_checking.tex` says the counterexamples reproduced are those of the majority design, but `scripts/tla_trace_pages.py` also reruns the seven traces of `FollowerBehindHA.tla` (rule 11), and R-0145's list of what covers it does not name them |
+
+**Where.** `docs/roadmap.md`, the item on model checking (around line 266); `model_checking.tex`, line 69.
 
 ### BUG-0309: The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject {#bug_0309}
 
