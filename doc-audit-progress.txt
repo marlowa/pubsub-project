@@ -208,6 +208,11 @@ correction, or neither.
   The reactor's ordinary shutdown path requests thread shutdown directly and does not send a
   `Termination` event. Confirm whether the callback is intended to run during ordinary shutdown,
   then align the documentation or implementation.
+- **Report connections in the dividing design:** section 6.2 of
+  `docs/venue/dividing_the_sequencer_and_matching_engine.md`, under "Where it is held now", names the members
+  `sequencer_er_conn_id_` and `sequencer_er_secondary_conn_id_`. Neither exists: the matching engine's two
+  connections for reports are held by `EngineReportSending` and read through its `connection()`. Correct the
+  section when the document is audited.
 
 ## Problems found in the code during the audit
 
