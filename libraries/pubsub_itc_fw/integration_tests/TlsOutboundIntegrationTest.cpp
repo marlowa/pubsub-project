@@ -537,8 +537,8 @@ class BlockingTlsServer {
     }
 
   private:
-    [[nodiscard]] bool recv_all(void* buf, size_t size) {
-        auto* ptr = static_cast<char*>(buf);
+    [[nodiscard]] bool recv_all(void* destination, size_t size) {
+        auto* ptr = static_cast<char*>(destination);
         size_t remaining = size;
         while (remaining > 0) {
             const int received = SSL_read(ssl_, ptr, static_cast<int>(remaining));
@@ -551,8 +551,8 @@ class BlockingTlsServer {
         return true;
     }
 
-    [[nodiscard]] bool send_all(const void* buf, size_t size) {
-        const auto* ptr = static_cast<const char*>(buf);
+    [[nodiscard]] bool send_all(const void* bytes_to_send, size_t size) {
+        const auto* ptr = static_cast<const char*>(bytes_to_send);
         size_t remaining = size;
         while (remaining > 0) {
             const int sent = SSL_write(ssl_, ptr, static_cast<int>(remaining));

@@ -421,9 +421,9 @@ TEST_F(PduFramerParserTest, SendPrebuiltNullptrThrows) {
 
 TEST_F(PduFramerParserTest, SendPrebuiltTooSmallThrows) {
     PduFramer framer(stream_);
-    const uint8_t buf[4] = {};
+    const uint8_t too_short_frame[4] = {};
     // total_bytes must be > sizeof(PduHeader) -- passing exactly sizeof(PduHeader) is invalid.
-    EXPECT_THROW(static_cast<void>(framer.send_prebuilt(buf, static_cast<uint32_t>(sizeof(PduHeader)))), PreconditionAssertion);
+    EXPECT_THROW(static_cast<void>(framer.send_prebuilt(too_short_frame, static_cast<uint32_t>(sizeof(PduHeader)))), PreconditionAssertion);
 }
 
 TEST_F(PduFramerParserTest, SendPrebuiltErrorReturnsFalse) {

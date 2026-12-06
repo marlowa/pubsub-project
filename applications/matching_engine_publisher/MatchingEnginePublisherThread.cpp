@@ -394,8 +394,8 @@ void MatchingEnginePublisherThread::PublisherLeaseLinks::send_refusal(const pubs
 }
 
 void MatchingEnginePublisherThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;
@@ -416,8 +416,8 @@ void MatchingEnginePublisherThread::handle_lease_request(const pubsub_itc_fw::Co
 }
 
 void MatchingEnginePublisherThread::handle_lease_grant(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;
@@ -433,8 +433,8 @@ void MatchingEnginePublisherThread::handle_lease_grant(const pubsub_itc_fw::Even
 }
 
 void MatchingEnginePublisherThread::handle_lease_refusal(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;
@@ -468,8 +468,8 @@ void MatchingEnginePublisherThread::PublisherFollowLinks::send_follow_request(co
 }
 
 void MatchingEnginePublisherThread::handle_follow_started(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;
@@ -485,8 +485,8 @@ void MatchingEnginePublisherThread::handle_follow_started(const pubsub_itc_fw::C
 }
 
 void MatchingEnginePublisherThread::handle_follow_caught_up(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;
@@ -514,8 +514,8 @@ void MatchingEnginePublisherThread::handle_follow_caught_up(const pubsub_itc_fw:
 }
 
 void MatchingEnginePublisherThread::handle_leader_changed(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;
@@ -531,8 +531,8 @@ void MatchingEnginePublisherThread::handle_leader_changed(const pubsub_itc_fw::C
 }
 
 void MatchingEnginePublisherThread::handle_held_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;
@@ -554,8 +554,8 @@ void MatchingEnginePublisherThread::handle_held_request(const pubsub_itc_fw::Con
 }
 
 void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;
@@ -638,8 +638,8 @@ void MatchingEnginePublisherThread::note_technical_event(int64_t seq_no, const u
 }
 
 void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;
@@ -680,8 +680,8 @@ void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_
 }
 
 void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_needed = 0;
     size_t consumed = 0;

@@ -338,8 +338,8 @@ class ReceiverThread : public ApplicationThread {
         cap.payload.assign(payload_ptr, payload_ptr + payload_size);
 
         // Decode to extract cl_ord_id for additional verification.
-        auto& arena_buf = decode_arena_buffer();
-        pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+        auto& arena_buffer = decode_arena_buffer();
+        pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
         arena.reset();
         size_t bytes_consumed = 0;
         size_t arena_bytes_needed = 0;

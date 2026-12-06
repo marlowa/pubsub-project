@@ -191,11 +191,11 @@ class PduProtocolHandlerTest : public ::testing::Test {
     // Drain up to max_bytes from raw_fd_ into /dev/null.
     // raw_fd_ is non-blocking; returns as soon as no data is immediately available.
     void drain_raw(size_t max_bytes) {
-        std::vector<uint8_t> buf(4096);
+        std::vector<uint8_t> read_buffer(4096);
         size_t drained = 0;
         while (drained < max_bytes) {
-            const size_t to_read = std::min(buf.size(), max_bytes - drained);
-            const ssize_t n = ::read(raw_fd_, buf.data(), to_read);
+            const size_t to_read = std::min(read_buffer.size(), max_bytes - drained);
+            const ssize_t n = ::read(raw_fd_, read_buffer.data(), to_read);
             if (n > 0) {
                 drained += static_cast<size_t>(n);
             } else {

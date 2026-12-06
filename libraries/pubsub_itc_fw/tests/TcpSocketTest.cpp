@@ -333,8 +333,8 @@ TEST_F(TcpSocketTest, ReceiveOnClosedSocket) {
     ASSERT_NE(socket, nullptr) << error;
     socket->close();
 
-    uint8_t buf[64];
-    auto [bytes_recv, recv_error] = socket->receive(SimpleSpan<uint8_t>{buf});
+    uint8_t read_buffer[64];
+    auto [bytes_recv, recv_error] = socket->receive(SimpleSpan<uint8_t>{read_buffer});
     EXPECT_LT(bytes_recv, 0);
     EXPECT_FALSE(recv_error.empty());
 }

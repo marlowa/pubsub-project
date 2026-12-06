@@ -801,8 +801,8 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         //
         // seq_no is carried in the PDU transport header (third arg to send_pdu); the ME
         // reads it via message.seq_no() and echoes it on the ER reply.
-        auto& arena_buf = decode_arena_buffer();
-        pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+        auto& arena_buffer = decode_arena_buffer();
+        pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
         arena.reset();
         size_t arena_bytes_needed = 0;
         size_t bytes_consumed = 0;
@@ -1032,8 +1032,8 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // decoded and the routing map consulted, so the "is that gateway connected?"
     // check happens at the point of sending rather than here.
 
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -1303,8 +1303,8 @@ void SequencerThread::keep_report_from_engine(const pubsub_itc_fw::EventMessage&
     // Where the report stands in the engine's reports, so that it can be discarded once the leader has said it forwarded
     // it.
     std::optional<EngineReportPosition> position;
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::WalRecordView view{};
@@ -1675,8 +1675,8 @@ void SequencerThread::SequencerReplicatedWalEvents::written_as_follower(int64_t 
     if (entry.pdu_id != pubsub_itc_fw_app::WalRecord::message_pdu_id) {
         return;
     }
-    auto& arena_buf = owner_.decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = owner_.decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::WalRecordView view{};
@@ -1798,8 +1798,8 @@ void SequencerThread::SequencerReplicatedWalEvents::read_at_open(int64_t seq_no,
     if (entry.pdu_id != pubsub_itc_fw_app::WalRecord::message_pdu_id) {
         return;
     }
-    auto& arena_buf = owner_.decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = owner_.decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::WalRecordView view{};
@@ -2525,8 +2525,8 @@ void SequencerThread::write_recovery_halt() {
 }
 
 void SequencerThread::handle_halt_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::HaltRequestView request{};
@@ -2587,8 +2587,8 @@ void SequencerThread::on_raw_socket_message(const pubsub_itc_fw::EventMessage& m
 }
 
 void SequencerThread::handle_operator_halt_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::OperatorHaltRequestView request{};
@@ -2604,8 +2604,8 @@ void SequencerThread::handle_operator_halt_request(const pubsub_itc_fw::Connecti
 
 void SequencerThread::handle_firm_share_change_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
     using Outcome = pubsub_itc_fw_app::FirmShareChangeOutcome;
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::FirmShareChangeRequestView request{};
@@ -2692,8 +2692,8 @@ void SequencerThread::answer_firm_share_change(const pubsub_itc_fw::ConnectionID
 }
 
 void SequencerThread::handle_trading_phase_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::TradingPhaseRequestView request{};
@@ -2708,8 +2708,8 @@ void SequencerThread::handle_trading_phase_request(const pubsub_itc_fw::Connecti
 }
 
 void SequencerThread::handle_trading_schedule_request(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::TradingScheduleRequestView request{};
@@ -2723,8 +2723,8 @@ void SequencerThread::handle_trading_schedule_request(const pubsub_itc_fw::Conne
 }
 
 void SequencerThread::handle_trading_state_query(const pubsub_itc_fw::ConnectionID& conn_id, const uint8_t* payload, size_t size) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::TradingStateQueryView query{};
@@ -2783,8 +2783,8 @@ template <typename Answer> void SequencerThread::send_operator_answer(const pubs
 }
 
 void SequencerThread::handle_void_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::VoidRequestView request{};
@@ -3039,8 +3039,8 @@ void SequencerThread::stamp_reports_forwarded_through(pubsub_itc_fw_app::WalReco
 }
 
 void SequencerThread::handle_engine_position(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -3423,8 +3423,8 @@ void SequencerThread::broadcast_order_acceptance() {
 }
 
 void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -3537,8 +3537,8 @@ void SequencerThread::SessionLinks::session_unbound(const fix_common::SessionIde
 }
 
 void SequencerThread::handle_session_unbound(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -3568,8 +3568,8 @@ void SequencerThread::handle_undelivered_reports_request(const pubsub_itc_fw::Ev
     if (role_ != pubsub_itc_fw_app::Role::leader) {
         return;
     }
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -3710,8 +3710,8 @@ std::vector<std::pair<int16_t, int16_t>> SequencerThread::configured_gateways(co
 }
 
 void SequencerThread::handle_sessions_announced(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -3724,8 +3724,8 @@ void SequencerThread::handle_sessions_announced(const pubsub_itc_fw::ConnectionI
 }
 
 void SequencerThread::handle_session_sequence_update(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -3750,8 +3750,8 @@ void SequencerThread::handle_session_sequence_update(const pubsub_itc_fw::EventM
 }
 
 void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -3933,8 +3933,8 @@ void SequencerThread::SequencerPublisherLinks::send_record(const pubsub_itc_fw::
 }
 
 void SequencerThread::handle_publisher_follow_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -3951,8 +3951,8 @@ void SequencerThread::handle_publisher_follow_request(const pubsub_itc_fw::Conne
 }
 
 void SequencerThread::handle_publisher_held_reply(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -3969,8 +3969,8 @@ void SequencerThread::handle_publisher_held_reply(const pubsub_itc_fw::Connectio
 // ME failover reconciliation (Slice D)
 
 void SequencerThread::handle_role_announcement(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -4037,8 +4037,8 @@ void SequencerThread::handle_role_announcement(const pubsub_itc_fw::ConnectionID
 }
 
 void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;

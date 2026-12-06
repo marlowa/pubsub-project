@@ -629,8 +629,8 @@ void MatchingEngineThread::on_framework_pdu_message(const pubsub_itc_fw::EventMe
     // and sequencing metadata rides on the envelope, the DD-derived FIX PDU is the
     // payload. Unwrap the envelope, then dispatch the inner NOS/OCR using the
     // envelope's wall_time_ns as the sequencing time (transact_time during replay).
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -1088,8 +1088,8 @@ void MatchingEngineThread::pace_on_leading_sequencer() {
 }
 
 void MatchingEngineThread::handle_statement_from_sequencer(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw::StatementFromAnotherPairView view{};
@@ -1134,8 +1134,8 @@ void MatchingEngineThread::apply_statement_from_sequencer() {
 }
 
 void MatchingEngineThread::handle_sequencer_role_announcement(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::RoleAnnouncementView announcement{};
@@ -1471,8 +1471,8 @@ void MatchingEngineThread::EngineLeaseLinks::send_refusal(const pubsub_itc_fw::C
 }
 
 void MatchingEngineThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -1493,8 +1493,8 @@ void MatchingEngineThread::handle_lease_request(const pubsub_itc_fw::ConnectionI
 }
 
 void MatchingEngineThread::handle_lease_grant(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -1510,8 +1510,8 @@ void MatchingEngineThread::handle_lease_grant(const pubsub_itc_fw::EventMessage&
 }
 
 void MatchingEngineThread::handle_statement_held(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -1529,8 +1529,8 @@ void MatchingEngineThread::handle_statement_held(const pubsub_itc_fw::EventMessa
 }
 
 void MatchingEngineThread::handle_lease_refusal(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -1923,8 +1923,8 @@ void MatchingEngineThread::send_engine_settings(const pubsub_itc_fw::ConnectionI
 }
 
 void MatchingEngineThread::handle_engine_settings(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -1939,8 +1939,8 @@ void MatchingEngineThread::handle_engine_settings(const pubsub_itc_fw::EventMess
 }
 
 void MatchingEngineThread::handle_engine_position_query(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -1996,8 +1996,8 @@ bool MatchingEngineThread::from_an_earlier_answer(const pubsub_itc_fw::Connectio
 }
 
 void MatchingEngineThread::handle_follow_started(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -2018,8 +2018,8 @@ void MatchingEngineThread::handle_follow_started(const pubsub_itc_fw::EventMessa
 }
 
 void MatchingEngineThread::handle_caught_up(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     arena.reset();
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
@@ -2289,8 +2289,8 @@ void MatchingEngineThread::stop_for_end_of_day_at(int64_t sequence_number) {
 }
 
 void MatchingEngineThread::handle_voided_commands(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::VoidedCommandsView view{};
@@ -2319,8 +2319,8 @@ void MatchingEngineThread::apply_void_commands_command(const pubsub_itc_fw_app::
 }
 
 void MatchingEngineThread::handle_applied_through_query(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::AppliedThroughQueryView query{};
@@ -2336,8 +2336,8 @@ void MatchingEngineThread::handle_applied_through_query(const pubsub_itc_fw::Eve
 }
 
 void MatchingEngineThread::handle_applied_through(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::AppliedThroughView answer{};
@@ -2349,8 +2349,8 @@ void MatchingEngineThread::handle_applied_through(const pubsub_itc_fw::EventMess
 }
 
 void MatchingEngineThread::handle_void_declined(const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buf = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buf.data(), arena_buf.size());
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t arena_bytes_needed = 0;
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::VoidDeclinedView declined{};

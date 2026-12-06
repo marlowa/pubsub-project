@@ -162,8 +162,8 @@ std::string make_framed(const std::string& payload) {
     return frame;
 }
 
-bool send_all(int sock_fd, const void* buf, size_t size) {
-    const auto* ptr = static_cast<const char*>(buf);
+bool send_all(int sock_fd, const void* bytes_to_send, size_t size) {
+    const auto* ptr = static_cast<const char*>(bytes_to_send);
     size_t remaining = size;
     while (remaining > 0) {
         const ssize_t sent = ::send(sock_fd, ptr, remaining, 0);
@@ -176,8 +176,8 @@ bool send_all(int sock_fd, const void* buf, size_t size) {
     return true;
 }
 
-bool recv_all(int sock_fd, void* buf, size_t size) {
-    auto* ptr = static_cast<char*>(buf);
+bool recv_all(int sock_fd, void* destination, size_t size) {
+    auto* ptr = static_cast<char*>(destination);
     size_t remaining = size;
     while (remaining > 0) {
         const ssize_t received = ::recv(sock_fd, ptr, remaining, 0);
@@ -923,10 +923,10 @@ TEST_F(RawBytesProtocolHandlerIntegrationTest, LargeReplyContinueSend) {
         << "Listener: large reply not sent: " << last_wait_failure_description();
 
     // Drain all the reply bytes -- this unblocks EPOLLOUT and drives continue_send().
-    std::vector<uint8_t> drain_buf(65'536);
+    std::vector<uint8_t> drain_buffer(65'536);
     size_t total_received = 0;
     while (total_received < large_reply_payload_size) {
-        const ssize_t n = ::recv(sock_fd, drain_buf.data(), drain_buf.size(), 0);
+        const ssize_t n = ::recv(sock_fd, drain_buffer.data(), drain_buffer.size(), 0);
         if (n <= 0) {
             break;
         }

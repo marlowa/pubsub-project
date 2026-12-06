@@ -426,8 +426,8 @@ TlsClientConnection connect_tls(uint16_t port, const std::string& ca_path, const
     return conn;
 }
 
-bool tls_send_all(SSL* ssl, const void* buf, size_t size) {
-    const auto* ptr = static_cast<const char*>(buf);
+bool tls_send_all(SSL* ssl, const void* bytes_to_send, size_t size) {
+    const auto* ptr = static_cast<const char*>(bytes_to_send);
     size_t remaining = size;
     while (remaining > 0) {
         const int sent = SSL_write(ssl, ptr, static_cast<int>(remaining));
@@ -440,8 +440,8 @@ bool tls_send_all(SSL* ssl, const void* buf, size_t size) {
     return true;
 }
 
-bool tls_recv_all(SSL* ssl, void* buf, size_t size) {
-    auto* ptr = static_cast<char*>(buf);
+bool tls_recv_all(SSL* ssl, void* destination, size_t size) {
+    auto* ptr = static_cast<char*>(destination);
     size_t remaining = size;
     while (remaining > 0) {
         const int received = SSL_read(ssl, ptr, static_cast<int>(remaining));

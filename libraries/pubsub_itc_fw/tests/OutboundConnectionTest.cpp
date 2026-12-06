@@ -694,9 +694,9 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
         const int flags = ::fcntl(peer_fd_, F_GETFL, 0);
         ::fcntl(peer_fd_, F_SETFL, flags | O_NONBLOCK);
 
-        std::vector<uint8_t> buf(65'536);
+        std::vector<uint8_t> read_buffer(65'536);
         for (int i = 0; i < 100'000 && (conn->has_pending_send() || !conn->waiting_sends().empty()); ++i) {
-            const ssize_t n = ::read(peer_fd_, buf.data(), buf.size());
+            const ssize_t n = ::read(peer_fd_, read_buffer.data(), read_buffer.size());
             if (n == -1) {
                 // EAGAIN/EWOULDBLOCK is normal in non-blocking mode: the kernel
                 // has not yet forwarded data to the receive buffer (observable on

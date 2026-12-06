@@ -114,10 +114,10 @@ void MatchingEngineStateMachine::apply_new_order(const pubsub_itc_fw_app::NewOrd
     try {
         apply_new_order_unguarded(view, sequence_number, transact_time, trading_date, session, source);
     } catch (const std::exception& error) {
-        after_failure(sequence_number, source, error.what(), [&](ReportIdentifiers::Buffer& exec_id_buf) {
+        after_failure(sequence_number, source, error.what(), [&](ReportIdentifiers::Buffer& exec_id_buffer) {
             pubsub_itc_fw_app::ExecutionReport er{};
             er.order_id = "NONE";
-            er.exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+            er.exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
             er.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
             er.ord_status = pubsub_itc_fw_app::OrdStatus::Rejected;
             er.symbol = view.symbol;
@@ -146,10 +146,10 @@ void MatchingEngineStateMachine::apply_cancel(const pubsub_itc_fw_app::OrderCanc
     try {
         apply_cancel_unguarded(view, sequence_number, transact_time, trading_date, session, source);
     } catch (const std::exception& error) {
-        after_failure(sequence_number, source, error.what(), [&](ReportIdentifiers::Buffer& exec_id_buf) {
+        after_failure(sequence_number, source, error.what(), [&](ReportIdentifiers::Buffer& exec_id_buffer) {
             pubsub_itc_fw_app::ExecutionReport er{};
             er.order_id = "NONE";
-            er.exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+            er.exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
             er.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
             er.ord_status = pubsub_itc_fw_app::OrdStatus::Rejected;
             er.symbol = view.symbol;
@@ -238,8 +238,8 @@ void MatchingEngineStateMachine::apply_new_order_unguarded(const pubsub_itc_fw_a
     const OrderKey order_key = OrderKey::make(session, view.cl_ord_id);
 
     // Stack-allocated ID buffers -- no heap allocation.
-    ReportIdentifiers::Buffer exec_id_buf{};
-    const std::string_view exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
 
     // Refuse everything while trading is halted, and say so in the reply to the order the
     // member sent. That is how a member learns of a halt: it is the answer to the question it
@@ -318,8 +318,8 @@ void MatchingEngineStateMachine::apply_new_order_unguarded(const pubsub_itc_fw_a
     }
 
     // Accept the order: add to book and acknowledge with ExecType=New.
-    ReportIdentifiers::Buffer order_id_buf{};
-    const std::string_view order_id = identifiers_.order_id(order_id_buf, sequence_number);
+    ReportIdentifiers::Buffer order_id_buffer{};
+    const std::string_view order_id = identifiers_.order_id(order_id_buffer, sequence_number);
 
     OrderEntry entry{};
     entry.placed_at_seq_no = sequence_number;
@@ -504,8 +504,8 @@ void MatchingEngineStateMachine::apply_cancel_unguarded(const pubsub_itc_fw_app:
     }
     const OrderKey orig_key = OrderKey::make(session, view.orig_cl_ord_id);
 
-    ReportIdentifiers::Buffer exec_id_buf{};
-    const std::string_view exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
 
     // At Debug, because it is written for every cancel, as the line for each accepted order is.
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Debug, "MatchingEngineStateMachine: OrderCancelRequest seq={} ClOrdID={} OrigClOrdID={} Symbol={} Side={}{}",
@@ -550,8 +550,8 @@ void MatchingEngineStateMachine::apply_cancel_unguarded(const pubsub_itc_fw_app:
     book_.remove(orig_key);
     book_changed_by_command_ = true;
 
-    ReportIdentifiers::Buffer order_id_buf{};
-    const std::string_view order_id = identifiers_.order_id(order_id_buf, entry.placed_at_seq_no);
+    ReportIdentifiers::Buffer order_id_buffer{};
+    const std::string_view order_id = identifiers_.order_id(order_id_buffer, entry.placed_at_seq_no);
 
     pubsub_itc_fw_app::ExecutionReport er{};
     er.order_id = order_id;
@@ -629,10 +629,10 @@ void MatchingEngineStateMachine::refuse_over_long_order(const pubsub_itc_fw_app:
                repeat == ReportIsRepeat::yes ? " -- during catch-up, reported as a possible repeat" : "");
     outputs_.order_outcome(session, view.cl_ord_id, pubsub_itc_fw_app::OrderOutcomeKind::RefusedTooLong, repeat, sequence_number, {});
 
-    ReportIdentifiers::Buffer exec_id_buf{};
-    const std::string_view exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
-    std::array<char, 64> text_buf{};
-    const auto text_written = fmt::format_to_n(text_buf.data(), text_buf.size(), "{} exceeds maximum length of {}", over_long.name, over_long.limit);
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
+    std::array<char, 64> text_buffer{};
+    const auto text_written = fmt::format_to_n(text_buffer.data(), text_buffer.size(), "{} exceeds maximum length of {}", over_long.name, over_long.limit);
 
     pubsub_itc_fw_app::ExecutionReport er{};
     er.order_id = "NONE";
@@ -652,7 +652,7 @@ void MatchingEngineStateMachine::refuse_over_long_order(const pubsub_itc_fw_app:
     er.has_ord_rej_reason = true;
     er.ord_rej_reason = pubsub_itc_fw_app::OrdRejReason::Other;
     er.has_text = true;
-    er.text = std::string_view(text_buf.data(), std::min(static_cast<size_t>(text_written.size), text_buf.size()));
+    er.text = std::string_view(text_buffer.data(), std::min(static_cast<size_t>(text_written.size), text_buffer.size()));
     send_report(er, sequence_number, session, repeat);
 }
 
@@ -666,11 +666,11 @@ void MatchingEngineStateMachine::refuse_over_long_cancel(const pubsub_itc_fw_app
                repeat == ReportIsRepeat::yes ? " -- during catch-up, reported as a possible repeat" : "");
     outputs_.order_outcome(session, view.cl_ord_id, pubsub_itc_fw_app::OrderOutcomeKind::CancelRefusedTooLong, repeat, sequence_number, view.orig_cl_ord_id);
 
-    ReportIdentifiers::Buffer exec_id_buf{};
-    const std::string_view exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
-    std::array<char, 64> text_buf{};
-    const auto text_written = fmt::format_to_n(text_buf.data(), text_buf.size(), "{} exceeds maximum length of {}", orig_too_long ? "OrigClOrdID" : "ClOrdID",
-                                               fix_order_limits::max_cl_ord_id_length);
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
+    std::array<char, 64> text_buffer{};
+    const auto text_written = fmt::format_to_n(text_buffer.data(), text_buffer.size(), "{} exceeds maximum length of {}",
+                                               orig_too_long ? "OrigClOrdID" : "ClOrdID", fix_order_limits::max_cl_ord_id_length);
 
     pubsub_itc_fw_app::ExecutionReport er{};
     er.order_id = "NONE";
@@ -694,7 +694,7 @@ void MatchingEngineStateMachine::refuse_over_long_cancel(const pubsub_itc_fw_app
     er.has_ord_rej_reason = true;
     er.ord_rej_reason = pubsub_itc_fw_app::OrdRejReason::Other;
     er.has_text = true;
-    er.text = std::string_view(text_buf.data(), std::min(static_cast<size_t>(text_written.size), text_buf.size()));
+    er.text = std::string_view(text_buffer.data(), std::min(static_cast<size_t>(text_written.size), text_buffer.size()));
     send_report(er, sequence_number, session, repeat);
 }
 
@@ -722,10 +722,10 @@ void MatchingEngineStateMachine::refuse_voided_order(const pubsub_itc_fw_app::Ne
                repeat == ReportIsRepeat::yes ? " -- during catch-up, reported as a possible repeat" : "");
     outputs_.order_outcome(session, view.cl_ord_id, pubsub_itc_fw_app::OrderOutcomeKind::RefusedVoided, repeat, sequence_number, {});
 
-    ReportIdentifiers::Buffer exec_id_buf{};
+    ReportIdentifiers::Buffer exec_id_buffer{};
     pubsub_itc_fw_app::ExecutionReport er{};
     er.order_id = "NONE";
-    er.exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+    er.exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
     er.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
     er.ord_status = pubsub_itc_fw_app::OrdStatus::Rejected;
     er.symbol = view.symbol;
@@ -760,11 +760,11 @@ void MatchingEngineStateMachine::refuse_voided_cancel(const pubsub_itc_fw_app::O
     // The member is told whether the order it named is still open: a refused cancel carries the order's status as the
     // book holds it, and the order's identifier when it is open.
     const OrderEntry* found = OrderKey::fits(view.orig_cl_ord_id) ? book_.find(OrderKey::make(session, view.orig_cl_ord_id)) : nullptr;
-    ReportIdentifiers::Buffer exec_id_buf{};
-    ReportIdentifiers::Buffer order_id_buf{};
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    ReportIdentifiers::Buffer order_id_buffer{};
     pubsub_itc_fw_app::ExecutionReport er{};
-    er.order_id = found != nullptr ? identifiers_.order_id(order_id_buf, found->placed_at_seq_no) : std::string_view("NONE");
-    er.exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+    er.order_id = found != nullptr ? identifiers_.order_id(order_id_buffer, found->placed_at_seq_no) : std::string_view("NONE");
+    er.exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
     er.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
     er.ord_status = found != nullptr ? pubsub_itc_fw_app::OrdStatus::New : pubsub_itc_fw_app::OrdStatus::Rejected;
     er.symbol = view.symbol;
@@ -869,8 +869,8 @@ bool MatchingEngineStateMachine::sequence_goes_backwards(int64_t sequence_number
 
 void MatchingEngineStateMachine::refuse_out_of_sequence_order(const pubsub_itc_fw_app::NewOrderSingleView& view, int64_t sequence_number, int64_t transact_time,
                                                               const fix_common::SessionIdentity& session) {
-    ReportIdentifiers::Buffer exec_id_buf{};
-    const std::string_view exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
 
     pubsub_itc_fw_app::ExecutionReport er{};
     er.order_id = "NONE";
@@ -896,8 +896,8 @@ void MatchingEngineStateMachine::refuse_out_of_sequence_order(const pubsub_itc_f
 
 void MatchingEngineStateMachine::refuse_out_of_sequence_cancel(const pubsub_itc_fw_app::OrderCancelRequestView& view, int64_t sequence_number,
                                                                int64_t transact_time, const fix_common::SessionIdentity& session) {
-    ReportIdentifiers::Buffer exec_id_buf{};
-    const std::string_view exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
 
     pubsub_itc_fw_app::ExecutionReport er{};
     er.order_id = "NONE";
@@ -935,8 +935,8 @@ void MatchingEngineStateMachine::refuse_order_without_time(const pubsub_itc_fw_a
                "always writes, so the sequencer is at fault{}",
                sequence_number, view.cl_ord_id, session.comp_id_view(), missing,
                repeat == ReportIsRepeat::yes ? " -- during catch-up, reported as a possible repeat" : "");
-    ReportIdentifiers::Buffer exec_id_buf{};
-    const std::string_view exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
 
     pubsub_itc_fw_app::ExecutionReport er{};
     er.order_id = "NONE";
@@ -969,8 +969,8 @@ void MatchingEngineStateMachine::refuse_cancel_without_time(const pubsub_itc_fw_
                "sequencer always writes, so the sequencer is at fault{}",
                sequence_number, view.orig_cl_ord_id, session.comp_id_view(), missing,
                repeat == ReportIsRepeat::yes ? " -- during catch-up, reported as a possible repeat" : "");
-    ReportIdentifiers::Buffer exec_id_buf{};
-    const std::string_view exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, 0);
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
 
     pubsub_itc_fw_app::ExecutionReport er{};
     er.order_id = "NONE";
@@ -1043,8 +1043,8 @@ void MatchingEngineStateMachine::after_failure(int64_t sequence_number, CommandS
                          : "it had already changed the book or been answered, so it stands as far as it went, and nothing more is sent");
     try {
         if (untouched) {
-            ReportIdentifiers::Buffer exec_id_buf{};
-            send_rejection(exec_id_buf);
+            ReportIdentifiers::Buffer exec_id_buffer{};
+            send_rejection(exec_id_buffer);
             publish_after_refusal(sequence_number, source);
         } else if (book_changed_by_command_) {
             book_.publish(sequence_number);
@@ -1057,10 +1057,10 @@ void MatchingEngineStateMachine::after_failure(int64_t sequence_number, CommandS
 
 void MatchingEngineStateMachine::send_cancel_by_command(const OrderEntry& entry, int64_t sequence_number, int64_t place, int64_t transact_time,
                                                         ReportIsRepeat repeat, AnswersTheCommand answers) {
-    ReportIdentifiers::Buffer exec_id_buf{};
-    const std::string_view exec_id = identifiers_.exec_id(exec_id_buf, sequence_number, place);
-    ReportIdentifiers::Buffer order_id_buf{};
-    const std::string_view order_id = identifiers_.order_id(order_id_buf, entry.placed_at_seq_no);
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, place);
+    ReportIdentifiers::Buffer order_id_buffer{};
+    const std::string_view order_id = identifiers_.order_id(order_id_buffer, entry.placed_at_seq_no);
 
     pubsub_itc_fw_app::ExecutionReport er{};
     er.order_id = order_id;
