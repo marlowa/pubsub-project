@@ -5,7 +5,7 @@ if(POLICY CMP0167)
 endif()
 
 project(pubsub_itc_fw_project
-    VERSION 0.6.0
+    VERSION 0.7.0
     LANGUAGES CXX
 )
 

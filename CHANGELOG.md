@@ -9,6 +9,118 @@ change in any release.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
+New features are still frozen while the design is restored under `docs/recovery_plan.md`, and phase 12, returning
+to the bug list, is under way. Forty entries were closed in this release and twenty-seven recorded, which leaves 39
+open. The record of commands was rebuilt because the bug list needed it: once it was full, the venue stopped
+trading. `docs/history/releases/v0.7.0.md` gives the highlights and what to change when upgrading.
+
+### Added
+
+- **The venue notices a matching engine that stays connected and stops working.** The leading sequencer asks each
+  engine its position once a second. If the engine that orders are routed to has commands it has not applied, or
+  reports it has not sent, and makes no progress for `engine_stall_limit_seconds` (3 seconds), the sequencer stops
+  sending it orders and states that it may not lead, so that the other engine takes the lead. The judgement is made
+  in `StalledEngineRule`, and the statement is part of the TLA+ model `MajorityLeaseHA.tla`. An engine that has led
+  and is then barred exits with status 1, so its launcher starts a new process. Only a new process may lead again,
+  and only once the other engine leads (`docs/availability/a_matching_engine_that_stops_working.md`; BUG-0194,
+  BUG-0297). Scenarios 120 to 124 check it.
+- **Each firm has a share of the day's new orders, so no member can bring about a halt.** The sequencer's setting
+  `most_new_orders_in_a_day` is the venue's daily capacity for new orders, and the record of commands holds an entry
+  for each new order and for its first cancel. Each firm's share is held in the database, exported for the leading
+  sequencer, and written into the WAL at the start of the day. The leading sequencer refuses a firm's new orders
+  beyond its share. An operator can change a firm's share for the current day with `scripts/operator_firm_share.py`
+  or on the administration service's firm page, and every change is recorded. When the record is nearly full,
+  trading halts, and that halt cannot be lifted the same day. A second cancel of an order is refused as every other
+  refusal by the sequencer is, and a full record never searches the WAL
+  (`docs/availability/the_record_of_commands_never_stops_trading.md`; BUG-0293). Scenarios 135 to 139 check it.
+- **A member's reports for a resend are read from the WAL on a thread of their own**, not on the thread that
+  sequences orders, so a resend reaching far back holds up no other member's orders (BUG-0113, first step;
+  BUG-0006). A member is sent its reports in the order the WAL holds them, across all its orders (BUG-0292).
+  Scenarios 131, 132 and 134 check it.
+- **The FIX gateway acts on a member's SequenceReset**, both a gap fill and a reset, so a member that answers a resend
+  request with a gap fill is no longer logged out (BUG-0308).
+- **The FIX gateway publishes how many members are stuck on a gap in their numbering, and since when** (BUG-0058).
+- **The administration service's desktop shows the venue's trading phase** (BUG-0266), and the Java test client
+  shows the trading-session state the venue tells its member (BUG-0265).
+- **A FIX member session client of the project's own,** `python/tools/fix_file_client/fix_session_client.py`. It
+  keeps its sequence numbers between runs, answers a resend request, and has at most 10,000 orders unanswered at
+  once. `ha_test.py` drives it for every FIX session, so fix8 is no longer needed to run the scenarios (BUG-0223).
+  The FIX file client in the same directory sends FIX messages read from a file. `perf_run.py` and
+  `callgrind_run.py` send their FIX load with it, and `perf_run.py` reports whether the FIX gateway stopped reading
+  its members at its limit.
+- **Every C++, Java and Python source file starts with the copyright and licence lines**, and the build checks it.
+- **The build runs pylint over all the Python in the project with every check on.** Each exception is listed with
+  its reason in `scripts/pylint_exceptions.toml`, and that list may only shrink (BUG-0014). The build also checks
+  the bug list, and refuses a file or directory name containing white space.
+- The round-trip and order-path histograms have boundaries from 250 microseconds to 2.5 milliseconds, where the
+  tail falls under heavy load. Each program names the thread that runs its reactor.
+
+### Changed
+
+- **The record of commands is sized by new orders.** The sequencer's `identifiers_reserved` is replaced by
+  `most_new_orders_in_a_day` and `default_firm_new_orders_in_a_day`, and the record is reserved for twice the
+  first. The development environment's record holds 30 million new orders, enough for its own trading-day latency
+  profile, and `perf_run.py` refuses a profile that does not fit (BUG-0294).
+- **No thread that handles orders allocates from the heap.** The leading sequencer no longer allocates for each
+  order or copies the reports that wait for the follower (BUG-0131); each lease request is held in fixed-size
+  storage (BUG-0272); a matching engine holds its reports without allocating (BUG-0273); and the sequencer takes no
+  WAL snapshot, which it used to write on the thread that handles orders (BUG-0286).
+- **No queue grows during the day**, as measured in the four heaviest scenarios (BUG-0127).
+- **A change of phase or a halt is told to the gateways only once the follower sequencer holds it** (BUG-0249).
+- **A promise of a vote is recorded two seconds beyond its true expiry, not ten**, so an engine restarted moments
+  before the leading engine dies takes the lead within the time orders are held for (BUG-0284).
+- **A full store of unanswered commands is reported once when refusals begin and once when they end**, not once
+  for every command refused (BUG-0259).
+- The Rocky 8 image runs Python 3.12, as the Red Hat 8 host does, with pylint 4.0.5. The four code generators move
+  to `python/tools/code_generators`. `scripts/build-release-deploy.py`, `sca-diff.py` and `sca-summary.py` are
+  renamed `build_release_deploy.py`, `sca_diff.py` and `sca_summary.py`.
+- The coding rules state that the C++ is C++17, and which C++20 features are not to be used.
+
+### Removed
+
+- **The sequencer's WAL snapshot** (BUG-0286). Its setting `snapshot_interval_seconds`, in the `[wal]` section, is
+  replaced by `check_interval_seconds`, which says how often the sequencer publishes the WAL's gauge and warns if the
+  WAL has grown large.
+- **Halting one instrument** is no longer an entry of its own: it is part of BUG-0242, the venue's list of
+  instruments (BUG-0065 closed).
+
+### Fixed
+
+- **A matching engine barred after leading could take the lead back two seconds later, before the other engine
+  asked for it** (BUG-0297).
+- **A leading sequencer whose lease had run out by its own clock went on acting as leader** until it had worked
+  through its backlog (BUG-0262).
+- **The FIX gateway counted no Logon when the sequencer was slow to report a session's numbering**, and took the
+  member's first order for a gap (BUG-0298).
+- **A FIX member's clean Logout never reached the sequencers**, so its resting orders were not cancelled (BUG-0289).
+- **During a resend the FIX gateway sent the sequencer's refusals at once**, taking numbers the resend still needed
+  (BUG-0290).
+- **A gateway's limit on unanswered commands did not bound the commands waiting to be sent** (BUG-0279).
+- **When the follower sequencer's report connection reached the FIX gateway**, every unanswered command was sent
+  again and each member was sent a second report for each (BUG-0303).
+- **A cancelled timer's descriptor was closed twice**, and could close another thread's file (BUG-0295).
+- **An exception that ended an application thread stopped the process with exit status 0** (BUG-0278).
+- **Reports for a session connected nowhere** all went to the FIX gateway's first instance, or were held until a
+  flood of them was dropped (BUG-0258, BUG-0288). While the leader stopped waiting for its follower, it sent reports
+  whose records were not yet committed (BUG-0285).
+- **A TLS server that requires client certificates refused a client resuming its session.**
+- **The tools:** the check that runs the matching engines on a copy of the WAL could write new commands into that
+  copy (BUG-0261); `sca.py` reported finishing while threads were still writing (BUG-0300); the standalone test
+  scripts are run by the build (BUG-0299); `binary_load_client --help` no longer connects to the venue (BUG-0253);
+  `callgrind_run.py` runs again (BUG-0304); and the code that three scripts each held a copy of is shared (BUG-0302).
+
+### Known limitations
+
+- **39 bugs are open, 1 of them high severity**: the specification states behaviour that almost nothing tests
+  (BUG-0068). `docs/bug_list.md` lists them.
+- Under overload the follower sequencer still falls behind its leader (BUG-0264), and the WAL is not reclaimed during
+  the day (BUG-0048, BUG-0113).
+- The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with
+  a Reject (BUG-0309).
+- There is no compatibility on the wire between 0.6.0 and 0.7.0 components.
+
 ## [0.6.0] - 2026-11-21
 
 New features are frozen while the design is restored, phase by phase, under `docs/recovery_plan.md`. Phases 1 to 11

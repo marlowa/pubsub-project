@@ -1,6 +1,6 @@
 # Project status {#project_status}
 
-The version is 0.5.0. New features are frozen while the design is restored, phase by phase, under
+The version is 0.7.0. New features are frozen while the design is restored, phase by phase, under
 [the plan for restoring the design](recovery_plan.md). Phases 1 to 11 of that plan are finished, and
 phase 12, working through the bug list, is under way. This page says what the project is, what has
 been shown to work, what is known to be wrong, and where anyone picking it up should start.
@@ -22,12 +22,12 @@ been shown to work, what is known to be wrong, and where anyone picking it up sh
 
 - **A trading day under load.** `perf_run.py --profile profiles/trading_day.toml` runs a shaped day
   of several million orders with cancels.
-- **Failover and restart of each pair.** `ha_test.py` has 135 scenarios: killing each component,
+- **Failover and restart of each pair.** `ha_test.py` has 139 scenarios: killing each component,
   restarting each in each role, stopping a whole machine, a member's open orders surviving a restart
   of the matching engine and a change of engine leader, a command that crashes both engines being
   voided, orders held while no engine leads, reports held for a gateway surviving the death of
   the sequencer holding them, a follower sequencer that has lost the first file of its WAL being
-  sent every record again, a trading day run by its schedule through a change of the schedule and of leader, a restarted matching engine replaying the day without sending its reports again, a FIX gateway overloaded beyond its limit on unanswered commands, a returning member sent its undelivered reports in order and without holding up other members' orders, a member sent the reports of its cancelled orders before the acknowledgement of an order it sent after them, a FIX member's resend reaching back to the start of its session holding up no other member's orders, and each component refusing the files of another trading day. All 134 pass, and the 53 that also run with the secondary matching engine leading first pass that
+  sent every record again, a trading day run by its schedule through a change of the schedule and of leader, a restarted matching engine replaying the day without sending its reports again, a FIX gateway overloaded beyond its limit on unanswered commands, a returning member sent its undelivered reports in order and without holding up other members' orders, a member sent the reports of its cancelled orders before the acknowledgement of an order it sent after them, a FIX member's resend reaching back to the start of its session holding up no other member's orders, and each component refusing the files of another trading day. All 139 pass, and the 54 that also run with the secondary matching engine leading first pass that
   way too. After each scenario both matching engines are run on its WAL and must give the reports the
   WAL holds, with a sequencer that reads their reports more slowly than they send them, so that each
   run depends on the engine pacing its reports ([BUG-0234](bug_list.md#bug_0234)).
@@ -37,7 +37,7 @@ been shown to work, what is known to be wrong, and where anyone picking it up sh
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 40 open entries, 1 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 39 open entries, 1 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 

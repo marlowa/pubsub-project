@@ -8,13 +8,13 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 40 open entries, and each is judged below. The figures:
+There are 39 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
 | Breach of a named principle | 2: BUG-0128, BUG-0119; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
-| Decision needed from Andrew | 2: BUG-0229, BUG-0297 |
+| Decision needed from Andrew | 1: BUG-0229 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
 | Investigation | 14 |
@@ -116,17 +116,16 @@ BUG-0175 and BUG-0264 are investigations to schedule.
 
 ## 3. The matching engine
 
-Four entries.
+Three entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0287](bug_list.md#bug_0287): a matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow | **Investigation**; a **Breach** of V11 if confirmed | In two runs of scenario 129 the following engine, restarted with its region damaged and its lease promises forgotten, began replaying the day, asked to lead after its lease period, gave up when its peer held the votes, and then logged nothing more about its catch-up and never followed in the 11 seconds left; in two other runs it finished within its lease period and followed | Reproduce with a longer wait, find the cause from its catch-up and lease state together, and a scenario that makes it ask to lead during its catch-up every time |
-| [BUG-0297](bug_list.md#bug_0297): a matching engine judged stopped because it holds its reports can take the lead back before the other engine asks for it | **Decision needed from Andrew** | Scenario 122 failed twice in six runs on 3 December 2026, and in four of four on 5 December: the sequencer lifted its statement two seconds after making it, once the engine had caught up as a follower, and the engine was granted the lead about a tenth of a second before the other engine first asked | What an engine must show before it may lead again, and whether the working engine is given the lead first |
 | [BUG-0209](bug_list.md#bug_0209): no scenario reaches the halt when an engine cannot account for the venue's orders | **Test or tool** | The case cannot be reached while the WAL keeps the whole day: a follower that loses its first segment file is sent every record again, and an instance running alone refuses a WAL with a gap | A scenario, possible once BUG-0048 is done |
 | [BUG-0216](bug_list.md#bug_0216): sending every record to the follower engine adds about 2 microseconds at the median | **Investigation** | One run of each build was compared; the spread between runs of one build is not measured | Measure that spread first; only then decide whether to reduce it |
 
 **Recommended order in this area.** BUG-0287 first: a standby that may never become able to take over matters more than
-the rest. BUG-0297 next, once Andrew has decided what an engine must show before it may lead again. BUG-0209
+the rest. BUG-0209
 waits on BUG-0048. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports

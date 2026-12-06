@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 309 |
-| Open | 40 (18 defects, 22 tasks) |
-| Closed | 269 |
+| Open | 39 (17 defects, 22 tasks) |
+| Closed | 270 |
 | Next id | BUG-0310 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 10 low.
+1 high, 28 medium, 10 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -41,7 +41,6 @@
 | [BUG-0281](#bug_0281) | medium | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
-| [BUG-0297](#bug_0297) | medium | defect | A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it |
 | [BUG-0307](#bug_0307) | medium | defect | 92 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -172,50 +171,6 @@ messages.
 
 **How to test it.** Scenario 41 drives the gateway with the raw FIX client, which can send a SequenceReset with any
 NewSeqNo; a ninth rule there would send one below the expected number and require a Reject with RefSeqNum naming it.
-
-### BUG-0297: A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it {#bug_0297}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-03 |
-| Recorded | 2026-12-03 |
-| How | Scenario 122 failed in the primary-first HA suite run for BUG-0014, and in one of five runs of it on its own straight after |
-| Impact | The engine the sequencer has just judged to have stopped working can lead again, and the working engine is not promoted. Members are then answered by an engine whose fault has not been shown to be cleared; if it holds reports again it is judged again, and the venue may pass between leading and judging that one engine without the other ever taking over. That repetition has not been seen; only the first return to the lead has |
-| Description | When the sequencer judges that the leading engine has stopped sending reports, it says that engine may not lead, so its lease runs out. It says the engine may lead again once the engine, now following, has applied every command. An engine that holds its reports still applies commands, and a follower sends no reports, so it passes that test about two seconds after it was judged, and at once asks to lead. The other engine asks about a tenth of a second later, and finds the arbiter's vote already promised |
-
-**What was seen, 3 December 2026.** In scenario 122 the primary engine applies the order `stop-sending-1` and from then
-on holds every report while still applying commands. In the run that failed at 01:43:
-
-- 01:43:18.841: `sequencer_primary` judged the primary engine stopped and said that instance 1 may not lead.
-- 01:43:20.779: the primary engine's lease ran out; it became a follower and asked to be caught up from the WAL.
-- 01:43:20.841: the sequencer said it may lead again: "matching engine instance 1 follows and has applied every command
-  through seq=2011 ... saying it may lead again (statement 2 at epoch 1)". Both arbiters lifted the bar.
-- 01:43:20.885: the primary engine asked to lead at epoch 5 and was granted a lease by the arbiter.
-- 01:43:20.991: the secondary engine made its first request, at epoch 2, found that the peer had granted epoch 5, asked
-  again at epoch 6, and gave up because "the peer holds its own vote and the arbiter has promised its vote to the peer".
-
-The scenario then waits 15 seconds for the secondary engine to say it leads, and fails. It sends no further orders, so
-nothing showed whether the primary engine went on holding reports. The run at 02:05 failed with the same timings: the bar
-lifted at 02:05:16.818, the primary engine leading at epoch 5 at 02:05:16.896, and the secondary engine finding that
-newer epoch at 02:05:17.004. Scenario 122 passed in the suite of 29 November and in four of the five runs on its own.
-The logs of both failures are kept in `tmp/ha_test_failures/20261203-014334-scenario-122-engine_stops_sending_reports`
-and `tmp/ha_test_failures/20261203-020530-scenario-122-engine_stops_sending_reports`.
-
-**Seen again, 5 December 2026.** Scenario 122 failed in the full suite and in all three runs of it on its own
-afterwards, four failures in four runs, each with the same steps. In the last, at 19:43, the sequencer said the primary
-engine may lead again at 19:43:43.154, the primary engine led at epoch 5 at 19:43:43.224, and the secondary engine gave
-up asking to lead at 19:43:43.921. These runs use the project's own FIX member client rather than fix8's; the member
-client plays no part in the order in which the two engines ask the arbiter to lead. The logs of the last run are kept in
-`tmp/ha_test_failures/20261205-194356-scenario-122-engine_stops_sending_reports`.
-
-**Why.** Section 5 of [a_matching_engine_that_stops_working.md](availability/a_matching_engine_that_stops_working.md)
-says the statement is withdrawn once the engine, while following, has applied every command committed up to a point
-after the statement. That shows the engine applies commands. It shows nothing about a fault that appears only while
-leading, and holding reports is such a fault. Which engine leads next then depends on which asks first.
-
-**What is wanted.** A decision for Andrew on what an engine must show before it may lead again, and whether the
-working engine must be given the lead first. The scenario as written expects the working engine to take over.
 
 ### BUG-0301: Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are {#bug_0301}
 
@@ -1984,6 +1939,50 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0297: A matching engine judged stopped because it holds its reports can take the lead back two seconds later, before the other engine asks for it {#bug_0297}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| How | Scenario 122 failed in the primary-first HA suite run for BUG-0014, and in one of five runs of it on its own straight after |
+| Impact | The engine the sequencer has just judged to have stopped working can lead again, and the working engine is not promoted. Members are then answered by an engine whose fault has not been shown to be cleared; if it holds reports again it is judged again, and the venue may pass between leading and judging that one engine without the other ever taking over. That repetition has not been seen; only the first return to the lead has |
+| Description | When the sequencer judges that the leading engine has stopped sending reports, it says that engine may not lead, so its lease runs out. It says the engine may lead again once the engine, now following, has applied every command. An engine that holds its reports still applies commands, and a follower sends no reports, so it passes that test about two seconds after it was judged, and at once asks to lead. The other engine asks about a tenth of a second later, and finds the arbiter's vote already promised |
+| Fixed | 2026-12-06 -- an engine barred after it has led stops with exit status 1, and its launcher starts a new process; the leading sequencer lifts the bar only once a new process of that engine answers while following and the other engine leads. Scenario 122 passed in both full suites of 6 December 2026, 139 of 139 primary-first and 54 of 54 secondary-first |
+
+**What was seen, 3 December 2026.** In scenario 122 the primary engine applies the order `stop-sending-1` and from then
+on holds every report while still applying commands. In the run that failed at 01:43:
+
+- 01:43:18.841: `sequencer_primary` judged the primary engine stopped and said that instance 1 may not lead.
+- 01:43:20.779: the primary engine's lease ran out; it became a follower and asked to be caught up from the WAL.
+- 01:43:20.841: the sequencer said it may lead again: "matching engine instance 1 follows and has applied every command
+  through seq=2011 ... saying it may lead again (statement 2 at epoch 1)". Both arbiters lifted the bar.
+- 01:43:20.885: the primary engine asked to lead at epoch 5 and was granted a lease by the arbiter.
+- 01:43:20.991: the secondary engine made its first request, at epoch 2, found that the peer had granted epoch 5, asked
+  again at epoch 6, and gave up because "the peer holds its own vote and the arbiter has promised its vote to the peer".
+
+The scenario then waits 15 seconds for the secondary engine to say it leads, and fails. It sends no further orders, so
+nothing showed whether the primary engine went on holding reports. The run at 02:05 failed with the same timings: the bar
+lifted at 02:05:16.818, the primary engine leading at epoch 5 at 02:05:16.896, and the secondary engine finding that
+newer epoch at 02:05:17.004. Scenario 122 passed in the suite of 29 November and in four of the five runs on its own.
+The logs of both failures are kept in `tmp/ha_test_failures/20261203-014334-scenario-122-engine_stops_sending_reports`
+and `tmp/ha_test_failures/20261203-020530-scenario-122-engine_stops_sending_reports`.
+
+**Seen again, 5 December 2026.** Scenario 122 failed in the full suite and in all three runs of it on its own
+afterwards, four failures in four runs, each with the same steps. In the last, at 19:43, the sequencer said the primary
+engine may lead again at 19:43:43.154, the primary engine led at epoch 5 at 19:43:43.224, and the secondary engine gave
+up asking to lead at 19:43:43.921. These runs use the project's own FIX member client rather than fix8's; the member
+client plays no part in the order in which the two engines ask the arbiter to lead. The logs of the last run are kept in
+`tmp/ha_test_failures/20261205-194356-scenario-122-engine_stops_sending_reports`.
+
+**Why.** Section 5 of [a_matching_engine_that_stops_working.md](availability/a_matching_engine_that_stops_working.md)
+says the statement is withdrawn once the engine, while following, has applied every command committed up to a point
+after the statement. That shows the engine applies commands. It shows nothing about a fault that appears only while
+leading, and holding reports is such a fault. Which engine leads next then depends on which asks first.
+
+**What was done.** Decided on 5 December 2026. A matching engine that has led, and is then barred by the leading sequencer's statement, logs at Error, reports `StoppingBecauseBarred` and stops with exit status 1; `launch.py` starts it again as a new process. Each engine reports its process start time in `EnginePosition` (`process_started_ns`), and the sequencer records the start time of the process it barred. `BarredEngineRule` lifts the bar only when the engine answering while following is a different process, or, when the barred process's start time is not known, answers on a different connection, and the other engine is the one leading; the sequencer reports `EngineMayLeadAgain`. Section 5 of [a_matching_engine_that_stops_working.md](availability/a_matching_engine_that_stops_working.md) describes the rule, and scenarios 120 to 123 check it.
 
 ### BUG-0223: The fix8 test client sometimes logs on and exits without sending its orders, failing a scenario {#bug_0223}
 

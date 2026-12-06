@@ -30,6 +30,14 @@ Checks implemented:
       positional
   14. The line under 'Open bugs by severity', 'N high, N medium, N low.', gives the open
       entries' counts of each severity
+  15. docs/project_status.md and docs/bug_review.md give the same number of open entries as the bug
+      list, project_status.md the same number of high severity, and the judgement table in the
+      review's summary adds up to the number open. Those documents are kept current by hand, and
+      nothing else notices when one of them is left behind
+
+The notes of a release state the open entries as they were on the day of the release, so they
+cannot be checked here once the list moves on. release_check.py checks them when the release is
+made, with open_counts() and stated_count_faults().
 """
 
 from __future__ import annotations
@@ -225,6 +233,61 @@ def check_severity_counts(entries: list[Entry], lines: list[str]) -> list[str]:
     return []
 
 
+def read_entries() -> list[Entry]:
+    """The entries of docs/bug_list.md, for a script that needs the bug list's figures without checking it."""
+    entries, _, _, _ = parse(_BUG_LIST.read_text(encoding='utf-8').split('\n'))
+    return entries
+
+
+def open_counts(entries: list[Entry]) -> tuple[int, int]:
+    """The number of open entries, and how many of them are of high severity."""
+    open_entries = [e for e in entries if e.section == 'Open']
+    return len(open_entries), sum(1 for e in open_entries if e.severity == 'high')
+
+
+def stated_count_faults(where: str, text: str, pattern: re.Pattern[str], wanted: tuple[int, ...]) -> list[str]:
+    """A fault when the text has no match for the pattern, or when the numbers its first match captures are not the ones
+    wanted. Each group of the pattern captures one number, in the order of the wanted numbers."""
+    match = pattern.search(text)
+    if match is None:
+        return [f'{where}: no sentence matching {pattern.pattern!r}, which should give the bug list\'s figures {wanted}']
+    stated = tuple(int(group) for group in match.groups())
+    if stated != wanted:
+        return [f'{where}: says {match.group(0)!r}, but the bug list gives {wanted}']
+    return []
+
+
+_PROJECT_STATUS_COUNTS_RE = re.compile(r'holds (\d+) open entries, (\d+) of them high severity')
+_REVIEW_COUNT_RE = re.compile(r'There are (\d+) open entries')
+_REVIEW_JUDGEMENT_ROW_RE = re.compile(r'^\| [^|]+ \| (\d+)\b')
+
+
+def check_counts_stated_elsewhere(entries: list[Entry]) -> list[str]:
+    """Check 15: docs/project_status.md and docs/bug_review.md state the same number of open entries as the bug list,
+    and the judgement table in the review's summary accounts for every open entry once."""
+    total, high = open_counts(entries)
+    status = (_PROJECT_ROOT / 'docs' / 'project_status.md').read_text(encoding='utf-8')
+    review = (_PROJECT_ROOT / 'docs' / 'bug_review.md').read_text(encoding='utf-8')
+    faults = stated_count_faults('project_status.md', status, _PROJECT_STATUS_COUNTS_RE, (total, high))
+    faults += stated_count_faults('bug_review.md', review, _REVIEW_COUNT_RE, (total,))
+
+    # The judgement table is the first table after the count: '| Judgement | Entries |', then one row for each
+    # judgement whose second cell starts with that judgement's number of entries.
+    rows: list[str] = []
+    after_heading = review.split('| Judgement | Entries |', 1)
+    if len(after_heading) == 2:
+        for line in after_heading[1].split('\n')[2:]:
+            if not line.startswith('|'):
+                break
+            rows.append(line)
+    if not rows:
+        return faults + ["bug_review.md: no judgement table ('| Judgement | Entries |') in its summary"]
+    counted = sum(int(match.group(1)) for match in (_REVIEW_JUDGEMENT_ROW_RE.match(row) for row in rows) if match)
+    if counted != total:
+        faults.append(f'bug_review.md: the judgement table accounts for {counted} entries, but {total} are open')
+    return faults
+
+
 def check_citations(entries: list[Entry]) -> list[str]:
     """Every BUG-nnnn cited anywhere in the repository must resolve to an entry."""
     known = {e.bug_id for e in entries}
@@ -257,6 +320,7 @@ def main() -> int:
     faults += check_entries(entries, counts)
     faults += check_index(entries, index, counts)
     faults += check_severity_counts(entries, lines)
+    faults += check_counts_stated_elsewhere(entries)
     if not args.skip_citations:
         faults += check_citations(entries)
 

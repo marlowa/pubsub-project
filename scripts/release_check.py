@@ -55,6 +55,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+import check_bug_list
 import build
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -110,9 +111,10 @@ def stage_git_clean(_args) -> tuple[bool, str]:
 
 
 def stage_version_consistency(_args) -> tuple[bool, str]:
-    """CMakeLists, both README references and the CHANGELOG must agree.
+    """CMakeLists, both README references, the CHANGELOG and docs/project_status.md must agree, and the release's
+    notes and its CHANGELOG section must give the bug list's open counts.
 
-    Bumping the version means editing four places. Missing one is easy, silent,
+    Bumping the version means editing five places. Missing one is easy, silent,
     and only noticed after the tag exists.
     """
     found: dict[str, str | None] = {}
@@ -131,6 +133,10 @@ def stage_version_consistency(_args) -> tuple[bool, str]:
     match = re.search(r'^##\s*\[(\d+\.\d+\.\d+)\]', changelog, re.MULTILINE)
     found["CHANGELOG.md newest entry"] = match.group(1) if match else None
 
+    status = (PROJECT_ROOT / "docs" / "project_status.md").read_text()
+    match = re.search(r'The version is (\d+\.\d+\.\d+)\.', status)
+    found["docs/project_status.md"] = match.group(1) if match else None
+
     missing = [k for k, v in found.items() if v is None]
     if missing:
         return False, "could not find a version in: " + ", ".join(missing)
@@ -139,7 +145,27 @@ def stage_version_consistency(_args) -> tuple[bool, str]:
     listing = "\n".join(f"  {k:<36} {v}" for k, v in found.items())
     if len(values) != 1:
         return False, f"versions disagree:\n{listing}"
-    return True, f"all agree on {values.pop()}\n{listing}"
+    version = values.pop()
+    faults = release_bug_count_faults(version, changelog)
+    if faults:
+        return False, "the release's notes do not give the bug list's figures:\n" + "\n".join(faults)
+    return True, f"all agree on {version}, and its notes give the bug list's figures\n{listing}"
+
+
+def release_bug_count_faults(version: str, changelog: str) -> list[str]:
+    """The release's notes and its section of CHANGELOG.md each say how many bugs are open, and how many of them are of
+    high severity, as 'N bugs are open, H of them high severity'. Both must give the bug list's figures on the day of
+    the release. check_bug_list.py cannot check them later, because the bug list moves on and the notes do not."""
+    entries = check_bug_list.read_entries()
+    wanted = check_bug_list.open_counts(entries)
+    pattern = re.compile(r'(\d+) bugs are open, (\d+) of them high severity')
+    notes_path = PROJECT_ROOT / "docs" / "history" / "releases" / f"v{version}.md"
+    if not notes_path.exists():
+        return [f"{notes_path.relative_to(PROJECT_ROOT)} does not exist"]
+    faults = check_bug_list.stated_count_faults(str(notes_path.relative_to(PROJECT_ROOT)), notes_path.read_text(), pattern, wanted)
+    section = changelog.split(f"## [{version}]", 1)[-1].split("\n## [", 1)[0]
+    faults += check_bug_list.stated_count_faults(f"CHANGELOG.md, section {version}", section, pattern, wanted)
+    return faults
 
 
 def stage_standards(_args) -> tuple[bool, str]:
@@ -455,7 +481,7 @@ def stage_runnable(_args) -> tuple[bool, str]:
 
 STAGES = [
     ("git-clean", stage_git_clean, "working tree has no uncommitted tracked changes"),
-    ("version", stage_version_consistency, "CMakeLists, README x2 and CHANGELOG agree"),
+    ("version", stage_version_consistency, "CMakeLists, README x2, CHANGELOG and project_status agree; the notes give the bug counts"),
     ("standards", stage_standards, "scripts/check_standards.py"),
     ("build-local", stage_build_local, "full clean build, nothing skipped"),
     ("coverage", stage_coverage, "coverage analysis; fails only if the baseline is stale"),
