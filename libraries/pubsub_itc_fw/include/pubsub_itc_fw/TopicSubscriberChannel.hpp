@@ -45,8 +45,9 @@ class TopicSubscriberChannelHost {
  */
 class TopicSubscriberChannel {
   public:
-    // Delivered for each fresh (non-duplicate) record: (seq_no, pdu_id, payload, size).
-    using RecordSink = std::function<void(int64_t seq_no, int16_t pdu_id, const uint8_t* payload, size_t payload_size)>;
+    // Delivered for each fresh (non-duplicate) record, as decoded from its page: its number, message type, time,
+    // message, and who it concerns. The record points into the page, so it is valid only for the call.
+    using RecordSink = std::function<void(const pubsub_itc_fw::TopicRecordView& record)>;
 
     // Records applied between TopicAcks. The ack is a coarse truncation cursor (F2),
     // not a per-page or flow-control signal, so it is sent every N records, not per page.
@@ -126,7 +127,7 @@ class TopicSubscriberChannel {
             if (record.seq_no <= last_applied_seq_no_) {
                 continue; // dedup by seq_no: already applied
             }
-            sink_(record.seq_no, record.pdu_id, record.payload.data, record.payload.size);
+            sink_(record);
             last_applied_seq_no_ = record.seq_no;
             ++records_since_ack_;
         }

@@ -278,7 +278,8 @@ class BenchSubscriberThread : public ApplicationThread, public TopicSubscriberCh
         , mode_(mode)
         , expected_(expected)
         , channel_(
-              *this, "bench_sub", "orders", 0, [this](int64_t seq_no, int16_t, const uint8_t* payload, size_t size) { on_record(seq_no, payload, size); },
+              *this, "bench_sub", "orders", 0,
+              [this](const pubsub_itc_fw::TopicRecordView& record) { on_record(record.seq_no, record.payload.data, record.payload.size); },
               mode == BenchMode::Latency ? 1 : never_ack) {
         if (mode_ == BenchMode::Latency) {
             latencies_ns.reserve(static_cast<size_t>(expected_));

@@ -8293,10 +8293,9 @@ def wait_for_publisher_to_hold(label: str, publisher_dir: Path, seq_no: int, tim
 def check_publisher_holds_the_record(label: str, publisher_dir: Path, sequencer_dir: Path) -> tuple[int, int]:
     """Fail unless a publisher's log holds each record once, without a gap, each the same as the sequencer's record of that number.
 
-    A publisher writes, under each number, the message the sequencer's record carries, inside the
-    sequencer's envelope, and the envelope's wall-clock time. So the publisher's record is the same as the
-    sequencer's when the two times are equal and the publisher's contents appear within the sequencer's.
-    Returns the first and last numbers the publisher holds.
+    A publisher writes, under each number, the sequencer's envelope exactly as the sequencer sent it, and the
+    envelope's wall-clock time. So the publisher's record is the same as the sequencer's when the two times and
+    the two records' bytes are equal. Returns the first and last numbers the publisher holds.
     """
     numbers: list[int] = []
     sequencer = wal_entries(sequencer_dir)
@@ -8317,7 +8316,7 @@ def check_publisher_holds_the_record(label: str, publisher_dir: Path, sequencer_
         if current is None or current[0] != record_id:
             die(f"{label}: the publisher's log holds record {record_id}, which the sequencer's log in {sequencer_dir} does not "
                 "hold. The publisher was sent a record the venue's record does not hold (BUG-0153).")
-        if current[1] != wall_time_ns or contents not in current[2]:
+        if current[1] != wall_time_ns or contents != current[2]:
             die(f"{label}: record {record_id} in the publisher's log is not the record the sequencer's log in {sequencer_dir} "
                 "holds under that number. The publisher was sent a record the venue's record does not hold, and the new "
                 "leader gave its number to another (BUG-0153).")

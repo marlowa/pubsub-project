@@ -115,19 +115,26 @@ application topic (orders, execution reports, etc.) and is reusable for any futu
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# TopicRecord -- one event payload within a TopicPage.
+# TopicRecord -- one record within a TopicPage.
 # Inner message type; not dispatched as a standalone PDU.
 # id=0 is a sentinel meaning "inner type, no PDU dispatch".
 #
-# payload: raw encoded DSL message payload (NOS, OCR, ER, etc.).
-#   Variable-length; carries exactly the bytes from the WAL record.
-#   Mirrors WalRecord.payload. No fixed size limit.
+# payload: the encoded message itself: an order, a cancel, an execution
+#   report and so on, exactly as the sequencer recorded it.
+# sender_comp_id, origin_gateway_id, poss_resend: who the record concerns,
+#   copied from the sequencer's envelope: the comp id the gateway
+#   authenticated, the gateway protocol, and whether the record repeats an
+#   execution report the member may already have been told about. The
+#   first two are absent for a record that concerns no member's session.
 # ---------------------------------------------------------------------------
 message TopicRecord (id=0, version=1)
-    i64         seq_no
-    i16         pdu_id
-    datetime_ns wall_time_ns
-    bytes       payload
+    i64             seq_no
+    i16             pdu_id
+    datetime_ns     wall_time_ns
+    bytes           payload
+    optional string sender_comp_id
+    optional i16    origin_gateway_id
+    bool            poss_resend
 end
 
 # ---------------------------------------------------------------------------
@@ -341,8 +348,15 @@ uses the same format and segment structure as the sequencer's WAL (`SequencerWal
 implementation will be extracted into a library class (`Wal`) reused by both.
 
 Key properties:
-- **Single WAL, all record types.** NOS, OCR, and ER records all go into the same WAL.
+- **Single WAL, all record types.** Orders, cancels and execution reports all go into the same WAL.
   Topic filtering (by `pdu_id`) happens at delivery time, not at write time.
+- **Each record is the sequencer's envelope, byte for byte.** MEP writes the `WalRecord` exactly as the
+  sequencer sent it, under the message type of the message inside it, so that a topic chooses its records
+  without decoding them. When a record is sent to a subscriber, MEP reads from the envelope the message
+  and who it concerns, the comp id, the gateway protocol and the possible-resend mark, and the
+  `TopicRecord` carries them (`fix_common/PublishedRecordFromEnvelope.hpp`). A subscriber can therefore
+  tell whose order each execution report answers, which a drop copy service needs
+  ([drop_copy.md](../venue/drop_copy.md), section 6.2).
 - **Truncation gated on connected subscriber cursors and a minimum retention window.**
   MEP tracks the last acked seq_no for each *currently connected* subscriber. Truncation
   target: `min(connected_subscriber_cursors) ∧ oldest_record_within_retention_window`.

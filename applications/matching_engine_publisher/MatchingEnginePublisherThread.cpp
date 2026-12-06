@@ -27,6 +27,7 @@
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 
 #include <LeasePairNumbers.hpp>
+#include <PublishedRecordFromEnvelope.hpp>
 #include <lease_messages.hpp>
 #include <topics.hpp>
 #include <topics_registry.hpp>
@@ -75,31 +76,38 @@ MatchingEnginePublisherThread::MatchingEnginePublisherThread(pubsub_itc_fw::Appl
     , peer_inbound_service_("inbound:" + std::to_string(config.peer_listen_port))
     , orders_publisher_(
           *this, std::string(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::Topic::orders)),
-          [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::orders); }, config.wal_directory)
+          [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::orders); }, config.wal_directory, 0,
+          pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_bytes))
     , execution_report_publisher_(
           *this, std::string(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::Topic::execution_reports)),
-          [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::execution_reports); }, config.wal_directory)
+          [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::execution_reports); }, config.wal_directory, 0,
+          pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_bytes))
     , technical_events_publisher_(
           *this, std::string(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::Topic::technical_events)),
-          [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::technical_events); }, config.wal_directory) {}
+          [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::technical_events); }, config.wal_directory, 0,
+          pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_bytes)) {}
 
 void MatchingEnginePublisherThread::refuse_a_wal_of_another_day() const {
     const std::optional<std::vector<uint8_t>> first = wal_.first_entry();
     if (!first.has_value()) {
         return;
     }
-    // The publisher keeps each record's message without the sequencer's envelope, so the trading day is read from the first
-    // record itself: the sequencer's start of day, a TechnicalEvent that states the day.
+    // The trading day is read from the first record's message: the sequencer's start of day, a TechnicalEvent that states
+    // the day. The publisher keeps each record in the sequencer's envelope, so the message is read from inside it.
     int32_t recorded = 0;
     const std::optional<pubsub_itc_fw::WalEntryContents> contents = pubsub_itc_fw::read_wal_entry_contents(first->data(), first->size());
     if (contents.has_value() && contents->pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::TechnicalEvent::message_pdu_id)) {
-        std::vector<uint8_t> arena(contents->size + 1024);
-        pubsub_itc_fw::BumpAllocator allocator(arena.data(), arena.size());
-        size_t arena_bytes_needed = 0;
-        size_t bytes_consumed = 0;
-        pubsub_itc_fw_app::TechnicalEventView event{};
-        if (pubsub_itc_fw_app::decode(event, contents->bytes, contents->size, bytes_consumed, allocator, arena_bytes_needed)) {
-            recorded = event.trading_day;
+        std::vector<uint8_t> envelope_arena(envelope_arena_bytes);
+        pubsub_itc_fw::PublishedRecordContents published{};
+        if (fix_common::published_record_from_envelope(*contents, envelope_arena, published)) {
+            std::vector<uint8_t> arena(published.payload_size + 1024);
+            pubsub_itc_fw::BumpAllocator allocator(arena.data(), arena.size());
+            size_t arena_bytes_needed = 0;
+            size_t bytes_consumed = 0;
+            pubsub_itc_fw_app::TechnicalEventView event{};
+            if (pubsub_itc_fw_app::decode(event, published.payload, published.payload_size, bytes_consumed, allocator, arena_bytes_needed)) {
+                recorded = event.trading_day;
+            }
         }
     }
     if (recorded == config_.trading_day) {
@@ -589,8 +597,10 @@ void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsu
             return;
     }
 
-    wal_.append(view.seq_no, view.pdu_id, view.payload.data, static_cast<int>(view.payload.size), view.wall_time_ns,
-                view.has_leader_epoch ? view.leader_epoch : 0);
+    // The envelope is written as it arrived, so that this WAL holds the sequencer's record byte for byte, and a
+    // subscriber can be told whose order each record concerns. It is written under the type of the message inside it,
+    // by which each topic chooses its records.
+    wal_.append(view.seq_no, view.pdu_id, message.payload(), message.payload_size(), view.wall_time_ns, view.has_leader_epoch ? view.leader_epoch : 0);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "MepThread: WalRecord seq={} pdu_id={} written to MEP WAL", view.seq_no, view.pdu_id);
 
     // The record is now in the WAL; wake each publisher so it streams the new record to any

@@ -281,13 +281,11 @@ reaches the limit. Prometheus is optional, so the Quill records are what can be 
 
 ## 10. What must change in the existing code
 
-1. **The publishers must keep the identity of each report.** The sequencer's WAL keeps the whole envelope of each
-   record, including `sender_comp_id` and the gateway's protocol and instance. The matching engine publisher keeps
-   only the message inside it: `MatchingEnginePublisherThread::handle_wal_record_from_sequencer` writes the sequence
-   number, the message type, the message and the time, and nothing else, and `TopicRecord`
-   (`libraries/pubsub_itc_fw/include/pubsub_itc_fw/topics.dsl`) has no field for it. The publisher is to keep the
-   envelope's identity, and `TopicRecord` to gain `sender_comp_id` and the gateway's protocol. This changes a message
-   on the wire, which is allowed before version 1.0.0.
+1. **The publishers keep the identity of each report. Built.** The matching engine publisher writes each record into
+   its WAL as the sequencer's envelope, byte for byte, and `TopicRecord`
+   (`libraries/pubsub_itc_fw/include/pubsub_itc_fw/topics.dsl`) carries the envelope's `sender_comp_id`, its
+   `origin_gateway_id`, which names the gateway protocol, and its `poss_resend` mark. A subscriber built on
+   `TopicSubscriberThread` receives them by overriding `on_topic_record`.
 2. **The `execution_reports` topic must carry OrderCancelReject.** It lists only `ExecutionReport`
    (`applications/pubsub.dsl`). The engine's refusals of a cancel are already in the WAL; adding them to the topic is
    one line, and every subscriber of the topic then receives them, so the order activity recorder's design

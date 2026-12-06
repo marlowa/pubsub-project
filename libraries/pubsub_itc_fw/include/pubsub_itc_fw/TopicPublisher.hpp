@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -50,6 +51,27 @@ class TopicPublisherHost {
 };
 
 /**
+ * @brief What a TopicRecord carries from one WAL entry, besides the entry's number, message type and time.
+ *
+ * Read from the entry by the publisher's RecordReader. The pointers point into the entry that was read, so
+ * they are valid only as long as it is.
+ */
+struct PublishedRecordContents {
+    /// The encoded message.
+    const uint8_t* payload{nullptr};
+    /// How many bytes the message has.
+    size_t payload_size{0};
+    /// The comp id of the member's session the record concerns; empty when it concerns none.
+    std::string_view sender_comp_id;
+    /// Whether origin_gateway_id holds a value.
+    bool has_origin_gateway_id{false};
+    /// Which gateway protocol the member's session used.
+    int16_t origin_gateway_id{0};
+    /// Whether the record repeats an execution report the member may already have been told about.
+    bool poss_resend{false};
+};
+
+/**
  * @brief Reusable publisher side of the topic pub/sub protocol, for ONE topic.
  *
  * Each subscriber opens two connections to the publisher's single port: a **data**
@@ -71,7 +93,11 @@ class TopicPublisherHost {
  * path, so a live record must be in the WAL before notify_record_appended(). The
  * backlog for a slow subscriber lives in the WAL (a cursor position), not in memory.
  *
- * What each WAL entry holds is described in WalEntryContents.hpp, which reads it.
+ * What each WAL entry holds is described in WalEntryContents.hpp, which reads it. What the
+ * entry's own bytes are is the application's business: by default they are the message
+ * itself, and the record names no member's session. An application whose entries hold more,
+ * such as the matching engine publisher, whose entries are the sequencer's envelopes, gives a
+ * RecordReader that finds the message and who it concerns.
  *
  * Not thread-safe: all calls must come from the owning ApplicationThread.
  */
@@ -79,6 +105,12 @@ class TopicPublisher {
   public:
     // Returns true if a pdu id belongs to this publisher's topic.
     using MembershipPredicate = std::function<bool(int16_t pdu_id)>;
+
+    /**
+     * Reads the message and who it concerns from a WAL entry of this topic. Returns false if the entry
+     * cannot be read, and the record is then not sent.
+     */
+    using RecordReader = std::function<bool(const WalEntryContents& entry, PublishedRecordContents& contents)>;
 
     // A page batches at most this many records (also bounded by max_batch_payload_bytes).
     static constexpr size_t default_max_records_per_page = 256;
@@ -90,16 +122,27 @@ class TopicPublisher {
     // serves at most this many records behind the WAL head, and a subscriber whose ack
     // cursor falls out of the window is dropped with a TopicLagged. 0 disables the
     // policy (unbounded retention; no subscriber is ever dropped for lag).
-    // max_records_per_page caps how many records a single TopicPage carries (1 restores
-    // the old one-record-per-writable behaviour).
+    // max_records_per_page caps how many records a single TopicPage carries (1 means
+    // one record for each time the connection can be written to).
+    // read_record reads each entry's message and who it concerns; when none is given, the
+    // entry's bytes are the message, and the record names no member's session.
     TopicPublisher(TopicPublisherHost& host, std::string topic_name, MembershipPredicate is_member, std::string wal_directory, int64_t max_lag_records = 0,
-                   size_t max_records_per_page = default_max_records_per_page)
+                   size_t max_records_per_page = default_max_records_per_page, RecordReader read_record = nullptr)
         : host_(host)
         , topic_name_(std::move(topic_name))
         , is_member_(std::move(is_member))
+        , read_record_(read_record ? std::move(read_record) : RecordReader(read_entry_as_message))
         , wal_directory_(std::move(wal_directory))
         , max_lag_records_(max_lag_records)
         , max_records_per_page_(max_records_per_page == 0 ? 1 : max_records_per_page) {}
+
+    /// The default RecordReader: the entry's bytes are the message, and the record names no member's session.
+    static bool read_entry_as_message(const WalEntryContents& entry, PublishedRecordContents& contents) {
+        contents = PublishedRecordContents{};
+        contents.payload = entry.bytes;
+        contents.payload_size = entry.size;
+        return true;
+    }
 
     /**
      * @brief Says whether this publisher leads. On becoming the leader it answers, in the order they arrived, the
@@ -396,6 +439,8 @@ class TopicPublisher {
         batch_scratch_.clear();
         batch_records_.clear();
         batch_offsets_.clear();
+        batch_comp_id_offsets_.clear();
+        batch_comp_id_sizes_.clear();
 
         bool reopened = false;
         int64_t record_id = 0;
@@ -425,20 +470,32 @@ class TopicPublisher {
                 continue; // already past, or not this topic; skip
             }
 
-            const uint8_t* pdu_payload = contents->bytes;
-            const size_t pdu_payload_size = contents->size;
+            PublishedRecordContents published{};
+            if (!read_record_(*contents, published)) {
+                continue; // the entry cannot be read; skip
+            }
 
+            // The message and the comp id are copied into the scratch buffer, because the cursor's entry is not kept.
             const size_t offset = batch_scratch_.size();
-            batch_scratch_.insert(batch_scratch_.end(), pdu_payload, pdu_payload + pdu_payload_size);
+            batch_scratch_.insert(batch_scratch_.end(), published.payload, published.payload + published.payload_size);
             batch_offsets_.push_back(offset);
+            const size_t comp_id_offset = batch_scratch_.size();
+            batch_scratch_.insert(batch_scratch_.end(), published.sender_comp_id.begin(), published.sender_comp_id.end());
+            batch_comp_id_offsets_.push_back(comp_id_offset);
 
             pubsub_itc_fw::TopicRecord record{};
             record.seq_no = record_id;
             record.pdu_id = pdu_id;
             record.wall_time_ns = wall_time_ns;
             record.payload.data = nullptr; // fixed up below, once the scratch buffer is final
-            record.payload.size = pdu_payload_size;
+            record.payload.size = published.payload_size;
+            record.has_sender_comp_id = !published.sender_comp_id.empty();
+            record.sender_comp_id = std::string_view{}; // fixed up below, as the message is
+            record.has_origin_gateway_id = published.has_origin_gateway_id;
+            record.origin_gateway_id = published.origin_gateway_id;
+            record.poss_resend = published.poss_resend;
             batch_records_.push_back(record);
+            batch_comp_id_sizes_.push_back(published.sender_comp_id.size());
             last_batched_seq_no = record_id;
 
             // The cursor is now positioned at the next unread record, so stopping here
@@ -456,6 +513,10 @@ class TopicPublisher {
         // The scratch buffer will not move again: point each record at its bytes.
         for (size_t i = 0; i < batch_records_.size(); ++i) {
             batch_records_[i].payload.data = batch_scratch_.data() + batch_offsets_[i];
+            if (batch_records_[i].has_sender_comp_id) {
+                batch_records_[i].sender_comp_id =
+                    std::string_view(reinterpret_cast<const char*>(batch_scratch_.data() + batch_comp_id_offsets_[i]), batch_comp_id_sizes_[i]);
+            }
         }
 
         pubsub_itc_fw::TopicPage page{};
@@ -473,6 +534,7 @@ class TopicPublisher {
     TopicPublisherHost& host_;
     std::string topic_name_;
     MembershipPredicate is_member_;
+    RecordReader read_record_;
     std::string wal_directory_;
     int64_t max_lag_records_ = 0;                                // retention window; 0 disables the lag policy
     size_t max_records_per_page_ = default_max_records_per_page; // batch cap per TopicPage
@@ -512,6 +574,8 @@ class TopicPublisher {
     std::vector<uint8_t> batch_scratch_;                    // reused per-page payload copy buffer
     std::vector<pubsub_itc_fw::TopicRecord> batch_records_; // reused per-page record list
     std::vector<size_t> batch_offsets_;                     // payload offsets into batch_scratch_
+    std::vector<size_t> batch_comp_id_offsets_;             // comp id offsets into batch_scratch_
+    std::vector<size_t> batch_comp_id_sizes_;               // comp id lengths
     ExternalWalSubscriberRegistry registry_;
     std::unordered_map<std::string, LogicalSubscriber> subscribers_;            // subscriber_id -> pair + stream
     std::unordered_map<ConnectionID, std::string> connection_to_subscriber_id_; // either connection -> subscriber_id

@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -61,6 +62,9 @@ namespace matching_engine_publisher {
  */
 class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_itc_fw::TopicPublisherHost {
   public:
+    /// The scratch space each topic publisher has for decoding the sequencer's envelope around each record it sends.
+    static constexpr size_t envelope_arena_bytes = 64UL * 1024UL;
+
     MatchingEnginePublisherThread(pubsub_itc_fw::ApplicationThread::ConstructorToken token, pubsub_itc_fw::QuillLogger& logger, pubsub_itc_fw::Reactor& reactor,
                                   const MatchingEnginePublisherConfiguration& config);
 

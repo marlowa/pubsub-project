@@ -155,7 +155,7 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
                          int live_record_count = 0,
                          LagOnControlSubscribeFlag lag_on_control_subscribe = LagOnControlSubscribeFlag{LagOnControlSubscribeFlag::DoNotLagOnControlSubscribe},
                          int64_t max_lag_records = 0, int startup_records = 0, int records_after_both_channels = 0, size_t segment_size = wal_segment_size,
-                         size_t max_records_per_page = TopicPublisher::default_max_records_per_page)
+                         size_t max_records_per_page = TopicPublisher::default_max_records_per_page, TopicPublisher::RecordReader read_record = nullptr)
         : ApplicationThread(token, logger, reactor, "TopicPublisherThread", ThreadID{2}, make_queue_config(), make_allocator_config("TopicPubPool"),
                             ApplicationThreadConfiguration{})
         , publish_after_subscribers_(publish_after_subscribers)
@@ -170,7 +170,7 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
               [](int16_t pdu_id) {
                   return pdu_id == pubsub_itc_fw_app::NewOrderSingle::message_pdu_id || pdu_id == pubsub_itc_fw_app::OrderCancelRequest::message_pdu_id;
               },
-              std::move(wal_dir), max_lag_records, max_records_per_page) {}
+              std::move(wal_dir), max_lag_records, max_records_per_page, std::move(read_record)) {}
 
     // How many TopicAck messages this publisher has received from its subscribers.
     std::atomic<int> acks_received{0};
@@ -364,8 +364,8 @@ class ChannelSubscriberThread : public ApplicationThread, public TopicSubscriber
                             ApplicationThreadConfiguration{})
         , expected_record_count_(expected_record_count)
         , disconnect_when_done_(disconnect_when_done)
-        , channel_(*this, std::move(subscriber_id), "orders", from_seq_no, [this](int64_t seq_no, int16_t pdu_id, const uint8_t* payload, size_t payload_size) {
-            received_records.push_back({seq_no, pdu_id, {payload, payload + payload_size}});
+        , channel_(*this, std::move(subscriber_id), "orders", from_seq_no, [this](const pubsub_itc_fw::TopicRecordView& record) {
+            received_records.push_back({record.seq_no, record.pdu_id, {record.payload.data, record.payload.data + record.payload.size}});
             const int count = records_received.fetch_add(1, std::memory_order_acq_rel) + 1;
             if (count == expected_record_count_) {
                 all_records_received.store(true, std::memory_order_release);
@@ -472,8 +472,8 @@ class DualChannelSubscriberThread : public ApplicationThread, public TopicSubscr
         , disconnect_data_when_done_(disconnect_data_when_done)
         , suppress_ack_(suppress_ack)
         , data_channel_(*this, subscriber_id, "orders", subscriber_from_seq_no,
-                        [this](int64_t seq_no, int16_t pdu_id, const uint8_t*, size_t) {
-                            received_records.push_back({seq_no, pdu_id});
+                        [this](const pubsub_itc_fw::TopicRecordView& record) {
+                            received_records.push_back({record.seq_no, record.pdu_id});
                             if (static_cast<int>(received_records.size()) == expected_record_count_) {
                                 all_records_received.store(true, std::memory_order_release);
                                 if (disconnect_data_when_done_ == DisconnectDataWhenDoneFlag::DoDisconnectDataWhenDone) {
@@ -651,6 +651,46 @@ class SubscriberWithAnotherConnection : public CapturingSubscriberThread {
     void on_other_connection_lost([[maybe_unused]] const ConnectionID& id, [[maybe_unused]] const std::string& reason) override {
         other_connections_lost.fetch_add(1, std::memory_order_acq_rel);
     }
+};
+
+// Subscriber built on TopicSubscriberThread that overrides on_topic_record, to capture who each record concerns as well
+// as its message.
+class IdentityCapturingSubscriberThread : public TopicSubscriberThread {
+  public:
+    struct ReceivedRecord {
+        int64_t seq_no;
+        std::vector<uint8_t> payload;
+        bool has_sender_comp_id;
+        std::string sender_comp_id;
+        bool has_origin_gateway_id;
+        int16_t origin_gateway_id;
+        bool poss_resend;
+    };
+
+    std::atomic<bool> all_records_received{false};
+    std::vector<ReceivedRecord> received_records;
+
+    IdentityCapturingSubscriberThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, int expected_record_count)
+        : TopicSubscriberThread(token, logger, reactor, "IdentityCapturingSubscriberThread", ThreadID{1}, make_queue_config(),
+                                make_allocator_config("IdentitySubPool"), ApplicationThreadConfiguration{}, {"publisher"}, "identity_capturing", "orders", 0)
+        , expected_record_count_(expected_record_count) {}
+
+  protected:
+    void on_topic_record(const pubsub_itc_fw::TopicRecordView& record) override {
+        received_records.push_back({record.seq_no,
+                                    {record.payload.data, record.payload.data + record.payload.size},
+                                    record.has_sender_comp_id,
+                                    std::string(record.sender_comp_id),
+                                    record.has_origin_gateway_id,
+                                    record.origin_gateway_id,
+                                    record.poss_resend});
+        if (static_cast<int>(received_records.size()) == expected_record_count_) {
+            all_records_received.store(true, std::memory_order_release);
+        }
+    }
+
+  private:
+    int expected_record_count_;
 };
 
 // Test fixture
@@ -1489,6 +1529,138 @@ TEST_F(TopicPubSubTest, FrameworkSubscriberThreadDeliversRecordsViaOnPubsubMessa
         uint32_t value{};
         std::memcpy(&value, rec.payload.data(), sizeof(value));
         EXPECT_EQ(value, static_cast<uint32_t>((i + 1) * 100)) << "wrong payload at " << i;
+    }
+
+    subscriber_reactor->shutdown("test complete");
+    publisher_reactor->shutdown("test complete");
+    if (subscriber_reactor_thread.joinable()) {
+        subscriber_reactor_thread.join();
+    }
+    if (publisher_reactor_thread.joinable()) {
+        publisher_reactor_thread.join();
+    }
+}
+
+// A publisher given a RecordReader sends, with each record, who it concerns: the comp id of the member's session, its
+// gateway protocol and whether the record may repeat one already sent; a subscriber overriding on_topic_record receives
+// them. Here the reader makes them up from each record's four-byte payload, so that each record differs: the matching
+// engine publisher's reader, which reads them from the sequencer's envelope, is tested in PublishedRecordFromEnvelopeTest.
+// A record for which the reader gives no comp id arrives with none.
+TEST_F(TopicPubSubTest, ASubscriberReceivesWhoEachRecordConcernsFromThePublishersRecordReader) {
+    static constexpr int record_count = 3;
+    write_topic_wal_records(record_count);
+
+    // Record 1 concerns FIRM-100 through gateway protocol 1; record 2 concerns FIRM-200 through gateway protocol 2, and
+    // may repeat one already sent; record 3 concerns no member's session.
+    std::vector<std::string> comp_ids(record_count + 1);
+    TopicPublisher::RecordReader read_record = [&comp_ids](const WalEntryContents& entry, PublishedRecordContents& contents) {
+        uint32_t value{};
+        std::memcpy(&value, entry.bytes, sizeof(value));
+        const size_t record = value / 100;
+        contents = PublishedRecordContents{};
+        contents.payload = entry.bytes;
+        contents.payload_size = entry.size;
+        if (record < 3) {
+            comp_ids[record] = "FIRM-" + std::to_string(value);
+            contents.sender_comp_id = comp_ids[record];
+            contents.has_origin_gateway_id = true;
+            contents.origin_gateway_id = static_cast<int16_t>(record);
+        }
+        contents.poss_resend = (record == 2);
+        return true;
+    };
+
+    const ServiceRegistry publisher_registry;
+    auto publisher_reactor = std::make_unique<Reactor>(make_reactor_config(), publisher_registry, logger_->logger);
+    publisher_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2});
+    auto publisher_thread = ApplicationThread::create<TopicPublisherThread>(logger_->logger, *publisher_reactor, wal_dir_, 0, 0,
+                                                                            LagOnControlSubscribeFlag{LagOnControlSubscribeFlag::DoNotLagOnControlSubscribe}, 0,
+                                                                            0, 0, wal_segment_size, TopicPublisher::default_max_records_per_page, read_record);
+    publisher_reactor->register_thread(publisher_thread);
+    ThreadWithJoinTimeout publisher_reactor_thread([&]() { publisher_reactor->run(); });
+    ASSERT_TRUE(wait_for([&]() { return publisher_reactor->is_initialized(); })) << "Publisher reactor did not initialize";
+    const uint16_t listen_port = publisher_reactor->get_inbound_listener_port(0);
+    ASSERT_NE(listen_port, 0U);
+
+    ServiceRegistry subscriber_registry;
+    subscriber_registry.add("publisher", NetworkEndpointConfiguration{"127.0.0.1", listen_port}, NetworkEndpointConfiguration{});
+    auto subscriber_reactor = std::make_unique<Reactor>(make_reactor_config(), subscriber_registry, logger_->logger);
+    auto subscriber_thread = ApplicationThread::create<IdentityCapturingSubscriberThread>(logger_->logger, *subscriber_reactor, record_count);
+    subscriber_reactor->register_thread(subscriber_thread);
+    ThreadWithJoinTimeout subscriber_reactor_thread([&]() { subscriber_reactor->run(); });
+
+    EXPECT_TRUE(wait_for([&]() { return subscriber_thread->all_records_received.load(std::memory_order_acquire); }))
+        << "records were not delivered through on_topic_record";
+
+    ASSERT_EQ(static_cast<int>(subscriber_thread->received_records.size()), record_count);
+    const auto& first = subscriber_thread->received_records[0];
+    EXPECT_EQ(first.seq_no, 1);
+    EXPECT_TRUE(first.has_sender_comp_id);
+    EXPECT_EQ(first.sender_comp_id, "FIRM-100");
+    EXPECT_TRUE(first.has_origin_gateway_id);
+    EXPECT_EQ(first.origin_gateway_id, 1);
+    EXPECT_FALSE(first.poss_resend);
+    const auto& second = subscriber_thread->received_records[1];
+    EXPECT_EQ(second.seq_no, 2);
+    EXPECT_TRUE(second.has_sender_comp_id);
+    EXPECT_EQ(second.sender_comp_id, "FIRM-200");
+    EXPECT_TRUE(second.has_origin_gateway_id);
+    EXPECT_EQ(second.origin_gateway_id, 2);
+    EXPECT_TRUE(second.poss_resend);
+    const auto& third = subscriber_thread->received_records[2];
+    EXPECT_EQ(third.seq_no, 3);
+    EXPECT_FALSE(third.has_sender_comp_id);
+    EXPECT_FALSE(third.has_origin_gateway_id);
+    EXPECT_FALSE(third.poss_resend);
+    for (int i = 0; i < record_count; ++i) {
+        const auto& received = subscriber_thread->received_records[static_cast<size_t>(i)];
+        ASSERT_EQ(received.payload.size(), sizeof(uint32_t));
+        uint32_t value{};
+        std::memcpy(&value, received.payload.data(), sizeof(value));
+        EXPECT_EQ(value, static_cast<uint32_t>((i + 1) * 100)) << "wrong payload at " << i;
+    }
+
+    subscriber_reactor->shutdown("test complete");
+    publisher_reactor->shutdown("test complete");
+    if (subscriber_reactor_thread.joinable()) {
+        subscriber_reactor_thread.join();
+    }
+    if (publisher_reactor_thread.joinable()) {
+        publisher_reactor_thread.join();
+    }
+}
+
+// A publisher given no RecordReader sends each record naming no member's session.
+TEST_F(TopicPubSubTest, ARecordFromAPublisherWithNoRecordReaderConcernsNoMembersSession) {
+    static constexpr int record_count = 2;
+    write_topic_wal_records(record_count);
+
+    const ServiceRegistry publisher_registry;
+    auto publisher_reactor = std::make_unique<Reactor>(make_reactor_config(), publisher_registry, logger_->logger);
+    publisher_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2});
+    auto publisher_thread = ApplicationThread::create<TopicPublisherThread>(logger_->logger, *publisher_reactor, wal_dir_);
+    publisher_reactor->register_thread(publisher_thread);
+    ThreadWithJoinTimeout publisher_reactor_thread([&]() { publisher_reactor->run(); });
+    ASSERT_TRUE(wait_for([&]() { return publisher_reactor->is_initialized(); })) << "Publisher reactor did not initialize";
+    const uint16_t listen_port = publisher_reactor->get_inbound_listener_port(0);
+    ASSERT_NE(listen_port, 0U);
+
+    ServiceRegistry subscriber_registry;
+    subscriber_registry.add("publisher", NetworkEndpointConfiguration{"127.0.0.1", listen_port}, NetworkEndpointConfiguration{});
+    auto subscriber_reactor = std::make_unique<Reactor>(make_reactor_config(), subscriber_registry, logger_->logger);
+    auto subscriber_thread = ApplicationThread::create<IdentityCapturingSubscriberThread>(logger_->logger, *subscriber_reactor, record_count);
+    subscriber_reactor->register_thread(subscriber_thread);
+    ThreadWithJoinTimeout subscriber_reactor_thread([&]() { subscriber_reactor->run(); });
+
+    EXPECT_TRUE(wait_for([&]() { return subscriber_thread->all_records_received.load(std::memory_order_acquire); }))
+        << "records were not delivered through on_topic_record";
+
+    ASSERT_EQ(static_cast<int>(subscriber_thread->received_records.size()), record_count);
+    for (const auto& received : subscriber_thread->received_records) {
+        EXPECT_FALSE(received.has_sender_comp_id) << "record " << received.seq_no;
+        EXPECT_TRUE(received.sender_comp_id.empty()) << "record " << received.seq_no;
+        EXPECT_FALSE(received.has_origin_gateway_id) << "record " << received.seq_no;
+        EXPECT_FALSE(received.poss_resend) << "record " << received.seq_no;
     }
 
     subscriber_reactor->shutdown("test complete");

@@ -42,19 +42,40 @@
 # ============================================================
 
 # ------------------------------------------------------------
-#  TopicRecord -- one event payload within a TopicPage.
+#  TopicRecord -- one record within a TopicPage.
 #  Inner message type; not dispatched as a standalone PDU.
 #  id=0 is a sentinel meaning "inner type, no PDU dispatch".
 #
-#  payload: raw encoded DSL message payload (NOS, OCR, ER, etc.).
-#  Variable-length; carries exactly the bytes from the WAL record.
-#  Mirrors the WalRecord.payload field design.
+#  payload: the encoded message itself: an order, a cancel, an
+#  execution report and so on, exactly as the sequencer recorded it.
+#
+#  The last three fields say who the record concerns, copied from
+#  the sequencer's envelope (WalRecord, in leader_follower.dsl), so
+#  that a subscriber can tell whose order an execution report
+#  answers without trusting anything the member wrote in the
+#  message. A drop copy service decides from them which of its
+#  sessions receive a copy (docs/venue/drop_copy.md, section 6.2).
+#
+#  sender_comp_id:    the comp id the gateway authenticated when the
+#                     member's session logged on. Absent for a record
+#                     that concerns no member's session, such as a
+#                     technical event, and for a publisher that does
+#                     not know it.
+#  origin_gateway_id: which gateway protocol the session used, the
+#                     FIX gateway or the binary one; absent exactly
+#                     when sender_comp_id is.
+#  poss_resend:       true when the record repeats an execution report
+#                     the member may already have been told about; a
+#                     FIX session writes it as PossResend (97).
 # ------------------------------------------------------------
 message TopicRecord (id=0, version=1)
-    i64         seq_no
-    i16         pdu_id
-    datetime_ns wall_time_ns
-    bytes       payload
+    i64             seq_no
+    i16             pdu_id
+    datetime_ns     wall_time_ns
+    bytes           payload
+    optional string sender_comp_id
+    optional i16    origin_gateway_id
+    bool            poss_resend
 end
 
 # ------------------------------------------------------------

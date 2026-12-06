@@ -42,8 +42,10 @@ class Reactor;
  * connections; the reactor connects to it again after its retry interval, and the thread asks again. A record already
  * applied is discarded by its sequence number, so records that arrive from both publishers around a change of leader are
  * delivered once.
- * Each fresh record is delivered through on_pubsub_message(), as a borrowed view valid only for that call; a subscriber
- * that keeps the bytes copies them.
+ * Each fresh record is delivered through on_topic_record(), as a borrowed view valid only for that call; a subscriber
+ * that keeps the bytes copies them. By default on_topic_record() passes the record's message to on_pubsub_message(),
+ * with its number and message type. A subscriber that needs to know who the record concerns, the comp id of the
+ * member's session and its gateway protocol, overrides on_topic_record() instead.
  *
  * The thread claims only what is the topic's: the connections to the publishers' services, recognised by the service
  * name each carries when it is made and remembered from then on, and the messages that arrive on them. Everything else is passed to the virtual
@@ -69,8 +71,7 @@ class TopicSubscriberThread : public ApplicationThread, public TopicSubscriberCh
         , publisher_services_(std::move(publisher_services))
         , topic_name_(std::move(topic_name))
         , channel_(
-              *this, std::move(subscriber_id), topic_name_, from_seq_no,
-              [this](int64_t seq_no, int16_t pdu_id, const uint8_t* payload, size_t payload_size) { deliver_record(seq_no, pdu_id, payload, payload_size); },
+              *this, std::move(subscriber_id), topic_name_, from_seq_no, [this](const pubsub_itc_fw::TopicRecordView& record) { on_topic_record(record); },
               ack_interval) {}
 
     void topic_send_subscribe_request(ConnectionID connection_id, const pubsub_itc_fw::TopicSubscribeRequest& request) override {
@@ -92,6 +93,12 @@ class TopicSubscriberThread : public ApplicationThread, public TopicSubscriberCh
     /// releases its payload, as for any framework message; the default does.
     virtual void on_other_framework_pdu_message(const EventMessage& message) {
         release_pdu_payload(message);
+    }
+    /// A fresh record of the topic. The default passes its message to on_pubsub_message(), with its number and message
+    /// type; a derived thread that needs who the record concerns overrides this instead.
+    virtual void on_topic_record(const pubsub_itc_fw::TopicRecordView& record) {
+        EventMessage event = EventMessage::create_pubsub_message(record.payload.data, static_cast<int>(record.payload.size), record.pdu_id, record.seq_no);
+        on_pubsub_message(event);
     }
 
     void on_initial_event() override {
@@ -192,11 +199,6 @@ class TopicSubscriberThread : public ApplicationThread, public TopicSubscriberCh
     // because the connection a framework message carries is identified by its number, not always with its service's name.
     [[nodiscard]] bool is_publisher_connection(const ConnectionID& id) const {
         return std::find(publisher_connections_.begin(), publisher_connections_.end(), id) != publisher_connections_.end();
-    }
-
-    void deliver_record(int64_t seq_no, int16_t pdu_id, const uint8_t* payload, size_t payload_size) {
-        EventMessage event = EventMessage::create_pubsub_message(payload, static_cast<int>(payload_size), pdu_id, seq_no);
-        on_pubsub_message(event);
     }
 
     std::vector<std::string> publisher_services_;
