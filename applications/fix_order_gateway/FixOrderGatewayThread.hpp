@@ -33,10 +33,8 @@
 
 #include "AuthenticationServiceLink.hpp"
 #include "FixCapture.hpp"
-#include "FixMessage.hpp"
 #include "FixOrderGatewayConfiguration.hpp"
 #include "FixRejections.hpp"
-#include "FixSerialiser.hpp"
 #include "FixSession.hpp"
 #include "GatewayIds.hpp"
 #include "GatewayProgressMetrics.hpp"
@@ -47,6 +45,9 @@
 #include "ThrottleRefusalMetrics.hpp"
 #include "ThrottledCommand.hpp"
 #include "TradingSession.hpp"
+#include <FixMessage.hpp>
+#include <FixSerialiser.hpp>
+#include <InboundSequence.hpp>
 
 // authentication.hpp must be included before fix_orders.hpp because only
 // authentication.hpp defines BytesView inside the PUBSUB_ITC_FW_APP_DSL_SHARED_HELPERS
@@ -67,6 +68,15 @@
 #include <scram_crypto/ScramCrypto.hpp> // IWYU pragma: keep
 
 namespace fix_order_gateway {
+
+// The checks of an inbound message's sequence number, shared with the drop copy service (applications/fix_session).
+using fix_session::classify_inbound_sequence;
+using fix_session::expected_preamble;
+using fix_session::FixSerialiser;
+using fix_session::inbound_seq_num_of;
+using fix_session::InboundSequence;
+using fix_session::is_gap_fill;
+using fix_session::new_seq_no_of;
 
 /**
  * @brief ApplicationThread subclass for the sequencer-backed FIX gateway.
@@ -146,32 +156,6 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
 
     void disconnect_session(const FixSession& session, const std::string& reason);
     void send_fix_to_session(FixSession& session, const FixMessage& message);
-
-    /**
-     * @brief Where an inbound message sits relative to what the venue expects from this member.
-     *
-     * The FIX session layer's whole answer to "may this message be processed". See
-     * docs/fix/inbound_sequence_checking.md; classify_inbound_sequence has no side effects, so
-     * both inbound paths can ask the same question and then do different things about it.
-     */
-    enum class InboundSequence {
-        InSequence, ///< the number expected: process it, and the counter advances
-        Duplicate,  ///< below expected but marked PossDupFlag: already processed, discard
-        Gap,        ///< above expected: messages are missing, ask for them and process nothing
-        TooLow,     ///< below expected and not marked: the far side has gone backwards
-        Unnumbered, ///< no readable MsgSeqNum: nothing to place it by
-    };
-    static InboundSequence classify_inbound_sequence(const FixSession& session, const ParsedFixMessage& message);
-
-    /// Reads a message's MsgSeqNum, or 0 when it carries none that can be read.
-    static int inbound_seq_num_of(const ParsedFixMessage& message);
-
-    /// Reads a SequenceReset's NewSeqNo, or 0 when it carries none that can be read.
-    static int new_seq_no_of(const ParsedFixMessage& message);
-
-    /// Whether a SequenceReset is a gap fill (GapFillFlag=Y), which is numbered and checked like any other message,
-    /// rather than a reset, whose own number is ignored.
-    static bool is_gap_fill(const ParsedFixMessage& message);
 
     /**
      * @brief Moves the number the gateway next expects from the member to @p new_seq_no, when that is higher.

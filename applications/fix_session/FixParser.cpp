@@ -15,7 +15,7 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 
-namespace fix_order_gateway {
+namespace fix_session {
 
 namespace {
 constexpr std::string_view begin_string_tag = "8=";

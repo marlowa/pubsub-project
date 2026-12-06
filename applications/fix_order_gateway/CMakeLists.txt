@@ -4,8 +4,6 @@ add_executable(fix_order_gateway
         FixRejections.cpp
         FixOrderGatewayConfigurationLoader.cpp
         FixOrderGatewayThread.cpp
-        FixParser.cpp
-        FixSerialiser.cpp
         FixOrderGateway.cpp
 )
 
@@ -16,6 +14,7 @@ target_include_directories(fix_order_gateway PRIVATE
 )
 
 target_link_libraries(fix_order_gateway PRIVATE
+        fix_session
         pubsub_itc_fw
         scram_crypto
         fix_codec
@@ -35,9 +34,6 @@ target_sources(fix_order_gateway PRIVATE
         FixOrderGatewayConfiguration.hpp
         FixOrderGatewayConfigurationLoader.hpp
         FixOrderGatewayThread.hpp
-        FixMessage.hpp
-        FixParser.hpp
-        FixSerialiser.hpp
         FixSession.hpp
         FixOrderGateway.hpp
 )
@@ -55,16 +51,12 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/fix_order_gateway_a.toml
 add_executable(fix_order_gateway_tests
         tests/SeqNumRangesTest.cpp
         tests/FixCaptureTest.cpp
-        tests/FixParserTest.cpp
-        tests/FixSerialiserTest.cpp
         tests/FixErEncoderTest.cpp
         tests/FixRejectionsTest.cpp
         tests/GatewayMetricsTest.cpp
         tests/OrderPathMetricsTest.cpp
         tests/PoolMetricsReporterTest.cpp
         FixCapture.cpp
-        FixParser.cpp
-        FixSerialiser.cpp
         FixErEncoder.cpp
         FixRejections.cpp
 )
@@ -76,6 +68,7 @@ target_include_directories(fix_order_gateway_tests PRIVATE
 )
 
 target_link_libraries(fix_order_gateway_tests PRIVATE
+        fix_session
         pubsub_itc_fw
         pubsub_itc_fw_test_helpers
         fix_codec
@@ -83,7 +76,8 @@ target_link_libraries(fix_order_gateway_tests PRIVATE
         GTest::gtest_main
 )
 
-add_dependencies(fix_order_gateway_tests fix_dictionary_generated fix_orders_generated)
+# leader_follower_generated: GatewayRefusal.hpp, which FixRejectionsTest.cpp includes, includes leader_follower.hpp, which is generated.
+add_dependencies(fix_order_gateway_tests fix_dictionary_generated fix_orders_generated leader_follower_generated)
 
 include(GoogleTest)
 if(ENABLE_TSAN)

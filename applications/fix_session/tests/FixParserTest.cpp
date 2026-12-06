@@ -17,13 +17,13 @@
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 
 using pubsub_itc_fw::tests_common::LoggerWithSink;
-// Parity tests for FixParser after its reimplementation as a stream driver over
-// fix_codec::FixMessageReader. They pin the stream contract the gateway depends on:
+// Tests of FixParser, which drives fix_codec::FixMessageReader over a stream of bytes. They check what the programs
+// that use it depend on:
 // the consumed-byte count returned by feed(), which complete messages are
 // dispatched, and how incomplete / malformed / bad-checksum input is handled.
 
-using fix_order_gateway::FixParser;
-using fix_order_gateway::ParsedFixMessage;
+using fix_session::FixParser;
+using fix_session::ParsedFixMessage;
 namespace tag = fix_codec::tag;
 
 namespace {

@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 314 |
-| Open | 43 (17 defects, 26 tasks) |
+| Bugs recorded | 315 |
+| Open | 44 (17 defects, 27 tasks) |
 | Closed | 271 |
-| Next id | BUG-0315 |
+| Next id | BUG-0316 |
 
 ## Open bugs by severity
 
-1 high, 30 medium, 12 low.
+1 high, 30 medium, 13 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -56,6 +56,7 @@
 | [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
+| [BUG-0315](#bug_0315) | low | task | The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one |
 
 ---
 
@@ -156,6 +157,28 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0315: The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one {#bug_0315}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| How | Reading `FixOrderGatewayThread.cpp` to decide how the drop copy service should share the FIX session code |
+| Impact | A fault in how a FIX session handles heartbeats, test requests, logout or resend requests may be fixed in one of the two programs and left in the other |
+| Description | The FIX gateway and the drop copy service share the FIX parser, serialiser, message types and the checks of an inbound sequence number, in `applications/fix_session`. They do not share the logic that uses them: what to do on a logon, a heartbeat, a test request, a logout or a resend request. In the gateway that logic is written into the main thread, mixed with the work that only an order entry gateway does with the sequencer, so the drop copy service has a shorter one of its own |
+
+**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`: the logon, heartbeat, test request, logout and
+resend functions, about 600 lines, and the sequence number handling, about 250 lines, beside about 600 lines that bind
+each session to the sequencer, replay its reports and keep it for a grace period after a disconnection. The design is
+in `docs/venue/drop_copy.md`, section 4.1.
+
+**What to do.** Move the session logic into a class in `applications/fix_session`, which asks the program that uses it,
+through an interface, where a session's numbering is kept and how a resend request is answered. Then make both the FIX
+gateway and the drop copy service use it, with the FIX gateway's unit tests and the HA scenarios that log members on,
+off and back on passing unchanged.
 
 ### BUG-0314: Nothing checks that a leading matching engine whose follower has died goes on acting on commands {#bug_0314}
 

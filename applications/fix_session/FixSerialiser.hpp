@@ -8,7 +8,7 @@
 #include "FixMessage.hpp"
 #include <pubsub_itc_fw/WallClock.hpp>
 
-namespace fix_order_gateway {
+namespace fix_session {
 
 /**
  * @brief Builds outbound FIX 5.0SP2 / FIXT 1.1 messages as raw byte strings.

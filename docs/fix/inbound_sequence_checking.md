@@ -255,8 +255,9 @@ numbered 1 has been processed. The two must reset together or the session is hal
 
 ## Where it is implemented
 
-In `FixOrderGatewayThread.cpp`: `classify_inbound_sequence` decides a message's place with no side
-effects, so both inbound paths ask the same question and then act on the answer differently;
+`classify_inbound_sequence`, in `applications/fix_session/InboundSequence.hpp`, decides a message's place from the
+number expected, with no side effects, so both of the FIX gateway's inbound paths ask the same question and then act
+on the answer differently. The rest is in `FixOrderGatewayThread.cpp`:
 `request_missing_messages` asks once per gap rather than once per message; `send_resend_request`
 arms the five-second timer every time it asks, and `retry_or_abandon_resend_request` runs on it and
 either asks again or ends the session; `end_session_on_sequence_error` sends the Logout and

@@ -77,10 +77,19 @@ Reasons:
   each order. The drop copy service can be slow, stopped, or restarting, and trading is not affected.
 - **The publishers already exist for this purpose.** They serve the venue's outcomes to subscribers outside the
   order path. A drop copy is one more such subscriber.
-- **The FIX session code is shared, not copied.** Logon, heartbeats, test requests, logout, sequence number checking,
-  resend requests and gap fills are already written for the FIX gateway (`applications/fix_order_gateway`,
-  `FixSession.hpp` and the code that drives it). That code moves into a library that both the FIX gateway and the drop
-  copy service link, so that a fault fixed in one is fixed in both.
+- **The FIX code that does not depend on the gateway is shared, not copied.** The parser that frames and checks each
+  inbound message, the serialiser that writes each outbound one, the message types, and the checks of an inbound
+  message's sequence number are in a library, `applications/fix_session`, that both the FIX gateway and the drop copy
+  service link, so that a fault fixed in one is fixed in both. The link to the authentication service is already shared,
+  in `applications/fix_common`.
+- **The drop copy service has its own short session logic.** The FIX gateway's handling of logon, heartbeats, test
+  requests, logout and resend requests is written into its main thread together with the work that only an order entry
+  gateway does: binding each session to the sequencer, asking the sequencer to replay a session's reports, and keeping a
+  session for a grace period after it disconnects. A drop copy session needs none of that. It never sends orders, its
+  messages are numbered by the drop copy service alone, and a resend is answered from the publishers' records (section
+  4.2). So the drop copy service has session logic of its own, built on the shared library, rather than the gateway's
+  logic with those parts switched off. Taking the gateway's session logic out into a class that both use is
+  [BUG-0315](../bug_list.md#bug_0315).
 
 ### 4.2 No store of the messages sent
 
@@ -292,8 +301,8 @@ reaches the limit. Prometheus is optional, so the Quill records are what can be 
 2. **Nothing changes for the refusals of a cancel.** The engine records each as a rejected execution report, which
    the `execution_reports` topic already carries (section 4.4); the drop copy service sends it as an
    `OrderCancelReject`, as the gateways do.
-3. **The FIX session code moves into a library** that the FIX gateway and the drop copy service both link (section
-   4.1).
+3. **The parser, the serialiser, the message types and the inbound sequence number checks move into a library**,
+   `applications/fix_session`, that the FIX gateway and the drop copy service both link (section 4.1).
 4. **The FIX dictionary gains `CopyMsgIndicator (797)` and `OnBehalfOfCompID (115)`** for the header of a drop copy
    message.
 5. **The database gains the drop copy tables** (section 6.3), as a Liquibase changeset, and the start of day's export
@@ -327,7 +336,8 @@ reaches the limit. Prometheus is optional, so the Quill records are what can be 
 1. The publisher keeps each report's identity, and `TopicRecord` carries it (section 10, item 1), with a test that a
    subscriber receives the comp id of each report.
 2. Nothing (item 2): the refusals of a cancel are already on the `execution_reports` topic.
-3. The FIX session code moved into a library, with the FIX gateway's tests unchanged and passing (item 3).
+3. The parser, the serialiser, the message types and the inbound sequence number checks moved into a library, with
+   the FIX gateway's tests unchanged and passing (item 3).
 4. The drop copy service: one session, configured by comp ids, from the file of numbers to the resend; then firms
    as scope, from the exported file.
 5. The Java test client's drop copy session, configured by the drop copy service's own file, so that an order placed

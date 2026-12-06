@@ -477,7 +477,7 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
                     }
 
                     if (type != MsgType::Logon && session.session_established) {
-                        switch (classify_inbound_sequence(session, parsed_message)) {
+                        switch (classify_inbound_sequence(session.expected_inbound_seq_num, parsed_message)) {
                             case InboundSequence::InSequence:
                                 ++session.expected_inbound_seq_num;
                                 if (type == MsgType::SequenceReset) {
@@ -557,7 +557,7 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
                     // parsed_message whose place in the stream is unknown cannot be trusted whatever
                     // else is wrong with it.
                     if (session.session_established && parsed_message.msg_type() != MsgType::Logon) {
-                        switch (classify_inbound_sequence(session, parsed_message)) {
+                        switch (classify_inbound_sequence(session.expected_inbound_seq_num, parsed_message)) {
                             case InboundSequence::InSequence:
                                 ++session.expected_inbound_seq_num;
                                 if (session.inbound_gap_open && session.expected_inbound_seq_num > session.inbound_gap_through) {
@@ -3170,32 +3170,6 @@ void FixOrderGatewayThread::announce_sessions_when_due(pubsub_itc_fw::Connection
     announce_sessions_on_new_link(sequencer_connection_id);
 }
 
-int FixOrderGatewayThread::inbound_seq_num_of(const ParsedFixMessage& message) {
-    const std::string_view field = message.get(Tag::MsgSeqNum);
-    if (field.empty()) {
-        return 0;
-    }
-    int seq_num = 0;
-    if (std::from_chars(field.data(), field.data() + field.size(), seq_num).ec != std::errc{} || seq_num <= 0) {
-        return 0;
-    }
-    return seq_num;
-}
-
-int FixOrderGatewayThread::new_seq_no_of(const ParsedFixMessage& message) {
-    const std::string_view field = message.get(Tag::NewSeqNo);
-    int new_seq_no = 0;
-    if (field.empty() || std::from_chars(field.data(), field.data() + field.size(), new_seq_no).ec != std::errc{} || new_seq_no <= 0) {
-        return 0;
-    }
-    return new_seq_no;
-}
-
-bool FixOrderGatewayThread::is_gap_fill(const ParsedFixMessage& message) {
-    const std::string_view flag = message.get(Tag::GapFillFlag);
-    return flag == "Y" || flag == "y";
-}
-
 void FixOrderGatewayThread::advance_expected_inbound(FixSession& session, int new_seq_no, std::string_view what) {
     if (new_seq_no > session.expected_inbound_seq_num) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
@@ -3225,31 +3199,6 @@ void FixOrderGatewayThread::reset_inbound_sequence(FixSession& session, const Pa
                    "FixOrderGatewayThread: connection {} comp_id='{}' the gap is closed by a SequenceReset -- the next MsgSeqNum expected is {}",
                    session.connection_id.get_value(), session.client_comp_id, session.expected_inbound_seq_num);
     }
-}
-
-FixOrderGatewayThread::InboundSequence FixOrderGatewayThread::classify_inbound_sequence(const FixSession& session, const ParsedFixMessage& message) {
-    // No side effects, so both inbound paths can ask the same question and then do different
-    // things about the answer. See docs/fix/inbound_sequence_checking.md.
-    const int seq_num = inbound_seq_num_of(message);
-    if (seq_num == 0) {
-        return InboundSequence::Unnumbered;
-    }
-    if (seq_num == session.expected_inbound_seq_num) {
-        return InboundSequence::InSequence;
-    }
-    if (seq_num > session.expected_inbound_seq_num) {
-        // Missing, not late. A single connection is already ordered by TCP, so a number above
-        // what was expected means the member skipped those numbers rather than that they are
-        // still in flight behind this one.
-        return InboundSequence::Gap;
-    }
-
-    // Below what was expected. PossDupFlag=Y is the member saying "you may already have this",
-    // which is a retransmission of something the venue has processed and can simply be dropped.
-    // Without it, the member has gone backwards, and FIXT.1.1 calls that a serious error: its
-    // state can no longer be trusted, whatever the message says.
-    const std::string_view poss_dup = message.get(Tag::PossDupFlag);
-    return (poss_dup == "Y" || poss_dup == "y") ? InboundSequence::Duplicate : InboundSequence::TooLow;
 }
 
 void FixOrderGatewayThread::request_missing_messages(FixSession& session, int revealed_by_seq_num) {

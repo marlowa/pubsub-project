@@ -30,10 +30,10 @@ finding out months later.
 
 Mark a claim by putting a comment before it:
 
-    <!-- verify: present applications/fix_order_gateway/FixParser.cpp "fix_codec::FixMessageReader" -->
+    <!-- verify: present applications/fix_session/FixParser.cpp "fix_codec::FixMessageReader" -->
     The gateway frames inbound messages with a zero-copy reader from `fix_codec`.
 
-    <!-- verify: absent applications/fix_order_gateway/FixMessage.hpp "namespace Tag {" -->
+    <!-- verify: absent applications/fix_session/FixMessage.hpp "namespace Tag {" -->
     `FixMessage.hpp` no longer carries tag tables of its own.
 
     <!-- verify: count java/.../messages.html "f-minqty" 1 -->

@@ -7,9 +7,15 @@
 
 #include <fix_orders.hpp>
 
-#include "FixMessage.hpp"
+#include <FixMessage.hpp>
 
 namespace fix_order_gateway {
+
+// The FIX message types and names this gateway shares with the drop copy service (applications/fix_session).
+using fix_session::FixMessage;
+using fix_session::ParsedFixMessage;
+namespace MsgType = fix_codec::msg_type;
+namespace Tag = fix_codec::tag;
 
 /**
  * @brief An ExecutionReport (35=8) rejecting a new order that the gateway, or the sequencer, refused without passing it

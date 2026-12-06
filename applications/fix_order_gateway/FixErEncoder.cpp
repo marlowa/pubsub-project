@@ -11,7 +11,7 @@
 #include <fix_codec/fix_dictionary.hpp>
 
 #include <CancelRejection.hpp>
-#include <FixMessage.hpp>
+#include <FixRejections.hpp>
 
 namespace fix_order_gateway {
 namespace {

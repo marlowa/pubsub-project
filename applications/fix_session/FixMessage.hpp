@@ -11,7 +11,7 @@
 
 #include <fix_codec/fix_dictionary.hpp>
 
-namespace fix_order_gateway {
+namespace fix_session {
 
 /**
  * @brief A simple container for a single FIX message's tag/value pairs.
@@ -21,7 +21,7 @@ namespace fix_order_gateway {
  * serialiser can emit them in order. It does not validate field presence or types
  * -- that is the responsibility of the code that consumes the message.
  *
- * This is intentionally minimal and scoped to the sample FIX gateway. It is
+ * It is deliberately minimal, holding what the venue's FIX gateway and drop copy service send and receive. It is
  * not a general-purpose FIX message implementation.
  *
  * FIX tag numbers referenced in this sample:
@@ -160,7 +160,7 @@ namespace Tag = fix_codec::tag;
  *
  * Field count: any real FIX message has far fewer than 64 tag-value pairs.
  * Fields beyond that limit are silently ignored; this never occurs for the
- * message types handled by this gateway.
+ * message types the venue handles.
  */
 struct ParsedFixMessage {
     struct Field {

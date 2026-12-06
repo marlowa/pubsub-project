@@ -456,7 +456,7 @@ throughout, because the links were fine --- it was the sentences that were wrong
 HTML comment, so it renders as nothing on GitHub and through Doxygen alike:
 
 ```markdown
-<!-- verify: present applications/fix_order_gateway/FixParser.cpp "fix_codec::FixMessageReader" -->
+<!-- verify: present applications/fix_session/FixParser.cpp "fix_codec::FixMessageReader" -->
 The gateway frames inbound messages with a zero-copy reader from `fix_codec`.
 ```
 

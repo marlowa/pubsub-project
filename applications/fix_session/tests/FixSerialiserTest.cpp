@@ -17,8 +17,8 @@
 // only Text (58) and the peer rejected it in turn. This test builds a 35=3 and
 // asserts every reference field survives serialisation.
 
-using fix_order_gateway::FixMessage;
-using fix_order_gateway::FixSerialiser;
+using fix_session::FixMessage;
+using fix_session::FixSerialiser;
 namespace tag = fix_codec::tag;
 
 namespace {

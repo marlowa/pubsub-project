@@ -13,7 +13,7 @@
 
 #include "FixMessage.hpp"
 
-namespace fix_order_gateway {
+namespace fix_session {
 
 /**
  * @brief Stateless FIX 5.0SP2 / FIXT 1.1 stream parser.
@@ -109,8 +109,8 @@ class FixParser {
     /**
      * @brief From now on, feed() takes no further message while @p stop is true.
      *
-     * Checked before each message, including the first, so that a message which makes it true, by bringing the
-     * gateway's unanswered commands to their limit, is the last one taken: feed() returns the bytes of the messages
+     * Checked before each message, including the first, so that a message which makes it true, as an order does in the
+     * FIX gateway when it brings the member's unanswered commands to their limit, is the last one taken: feed() returns the bytes of the messages
      * taken so far, and the rest stay in the member's buffer, to be fed again once @p stop is false
      * (docs/bug_list.md, BUG-0279). @p stop must outlive this parser; nullptr, the default, never stops it.
      *

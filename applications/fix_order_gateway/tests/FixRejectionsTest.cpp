@@ -9,9 +9,9 @@
 
 #include <GatewayRefusal.hpp>
 
-using fix_order_gateway::FixMessage;
 using fix_order_gateway::make_reject_execution_report;
 using fix_order_gateway::make_request_reject;
+using fix_session::FixMessage;
 namespace Tag = fix_codec::tag;
 
 TEST(FixRejectionsTest, ANewOrderWhoseClOrdIdIsInUseIsRejectedAsADuplicateOrder) {

@@ -17,11 +17,13 @@
 #include <pubsub_itc_fw/TimerID.hpp>
 
 #include "FixOrderLimits.hpp"
-#include "FixParser.hpp"
 #include "SeqNumRanges.hpp"
 #include "SessionThrottles.hpp"
+#include <FixParser.hpp>
 
 namespace fix_order_gateway {
+
+using fix_session::FixParser;
 
 /**
  * @brief Holds the state for a single active FIX 5.0SP2 / FIXT 1.1 session.

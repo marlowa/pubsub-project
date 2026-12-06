@@ -11,7 +11,7 @@
 
 #include <fix_codec/FixMessageWriter.hpp>
 
-namespace fix_order_gateway {
+namespace fix_session {
 
 namespace {
 
