@@ -74,6 +74,20 @@ still publishes at the addresses given.
 | `lme_lmetrader_admin_setup_guide_v2_1.pdf` | The London Metal Exchange: LMEtrader User Setup Guide for LMEselect 10, version 2.1. LMEtrader is a trading front end that Trading Technologies provides and manages for the exchange; the guide sets out how a member's administrator creates accounts, users, roles and permissions, risk limits and connections | lme.com, saved from a browser on 15 November 2026, for the same reason as the others |
 | `lme_lmeselectmd_fix_specification_examples_v9_0.pdf` | The London Metal Exchange: LMEselectMD FIX Specification Examples, version 9.0 (January 2017), market data, from an earlier generation of the system | [lme.com](https://www.lme.com/en/Trading/Systems//-/media/Files/Trading/Systems/LMEselectMD/Select-7-MDD-FIX-Specification-Examples.pdf) |
 
+### Drop copy
+
+Downloaded on 6 December 2026. Each describes the service an exchange gives a member firm that wants a copy of the
+reports sent for its orders, on a connection of its own that cannot send orders. The addresses of the London Stock
+Exchange, Eurex and Euronext documents were not recorded when they were downloaded; each publisher's documentation
+library, named in the table, holds the current issue, which may be newer than the copy here.
+
+| File | Publisher, and what it is | Where it came from |
+|---|---|---|
+| `lme_drop_copy_gateway_fix_spec_v1.9.3.pdf` | The London Metal Exchange: Drop Copy Gateway FIX Specification, version 1.9.3 (September 2026), FIX 5.0 SP2. A later issue of `lme_drop_copy_gateway_fix_specification_v1_4.pdf` above | [lme.com](https://www.lme.com/-/media/files/trading/systems/lmeselect/drop-copy-gateway-fix-specification-v1-9-3-tracked.pdf), the issue published with its changes marked |
+| `lseg-mit205-drop-copy-gateway-fix-5-0.pdf` | London Stock Exchange Group: MIT205, the Drop Copy Gateway (FIX 5.0) for the London Stock Exchange's trading system, Issue 17.0, 5 March 2026 | lseg.com, the London Stock Exchange's technical specifications |
+| `eurex-T7_R.15.0_Enhanced_Drop_Copy_Interface_-_Manual_Version_2.pdf` | Deutsche Börse Group / Eurex: T7 Release 15.0, Enhanced Drop Copy Interface (EDCI) manual, version 2, 20 August 2026. A binary interface with its own session layer, not FIX sessions | eurex.com, the T7 Release 15.0 system documentation |
+| `euronext-optiq-dropCopyService_5.21.0.pdf` | Euronext: Optiq Drop Copy Service, interface specification for the cash and derivatives markets, version 5.21.0, 16 December 2022. Issue 5.354.0 of March 2025 is newer | connect.euronext.com, the IT documentation library |
+
 ## What they are used for
 
 **What a member can see and cancel of what the venue holds for it**, for
@@ -176,3 +190,33 @@ still publishes at the addresses given.
 - Jane Street's talk states the same rule for a sequenced exchange: a timer on one machine is not a valid cause of a
   change of state ("You can't just act on the timer on that box"), and every change "has to essentially come from that
   global totally ordered stream of messages", which every consumer, market data included, receives.
+
+**What a drop copy service sends, and how a member firm recovers what it missed**, for the drop copy design (not yet
+written):
+
+- The London Metal Exchange's drop copy gateway sends one application message, the Execution Report, marked
+  `CopyMsgIndicator (797) = Y` as a copy of another message. Its other messages are the FIX session messages, Reject and
+  Business Message Reject. Execution Reports generated while a client is disconnected are sent when it reconnects on the
+  same business day, with `PossResend (97) = Y` if the disconnection was the gateway's outage. If the gateway resets
+  the sequence number to 1, all earlier messages remain available for recovery (drop copy specification 1.9.3,
+  sections 1.8, 2.7 and 3.1).
+- The London Stock Exchange's drop copy gateway copies Execution Reports for orders accepted, rejected, executed,
+  expired, cancelled, cancelled and replaced, suspended, and for a trade cancelled. A connection receives everything
+  for the firm, or only for chosen trader groups; several connections may receive the same reports, for redundancy.
+  The comp id that sent the order is named in `OnBehalfOfCompID (115)`. On a move to the secondary gateway, the
+  gateway's outbound sequence number jumps by 5,000; the client asks for what it missed, and any repeats carry
+  `PossResend (97) = Y`. A client may ask, with Order Mass Status Request (AF), for an Execution Report for every
+  order still open (MIT205, sections 2.2 to 2.5, 3.4, 3.5 and 5.4). A sponsoring firm may be made a "monitoring
+  user": the orders of the firms it monitors are refused while it is not logged on to the drop copy gateway, and
+  expired if it stays away (section 3.2). Trade Capture Reports are sent from a separate post-trade gateway (MIT201,
+  section 2.2, in the trading day table above).
+- Eurex's Enhanced Drop Copy Interface is binary, with a session layer of its own. A session's stream starts with a
+  restatement of every active order, then sends each change, with no history from before the session connected. Each
+  message has an application sequence number, by which the client asks for what it missed. Nothing is queued for a
+  client that does not keep up: it is disconnected. There is no automatic failover; the client logs on at any gateway
+  (EDCI manual, sections 3.4, 3.6, 4.5 and 4.8).
+- Euronext's drop copy sends Execution Reports for orders and trades, and OrderCancelReject for a refused change or
+  cancel of an order. A drop copy connection is set up for one or more member codes, or for chosen order entry
+  connections, and for orders, trades or both. A sponsoring firm's drop copy connection can be set to suspend the firm
+  it sponsors, and remove its orders, while the sponsor is not connected (Optiq drop copy specification 5.21.0, sections
+  1.2, 1.5 and 2.3).
