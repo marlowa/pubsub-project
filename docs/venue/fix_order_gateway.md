@@ -53,9 +53,9 @@ follower discards its copy. With `ha_enabled = false` only the primary is used.
 <!-- verify: present applications/fix_session/FixParser.cpp "fix_codec::FixMessageReader" -->
 <!-- verify: present applications/fix_session/FixParser.cpp "FixMessageValidator" -->
 <!-- verify: present applications/fix_session/FixMessage.hpp "namespace Tag = fix_codec::tag;" -->
-<!-- verify: present applications/fix_order_gateway/FixErEncoder.cpp "fix_codec::FixMessageWriter" -->
+<!-- verify: present applications/fix_session/FixErEncoder.cpp "fix_codec::FixMessageWriter" -->
 <!-- verify: exists applications/fix_session/FixSerialiser.hpp -->
-<!-- verify: exists applications/fix_order_gateway/FixErEncoder.hpp -->
+<!-- verify: exists applications/fix_session/FixErEncoder.hpp -->
 The gateway reads and writes FIX with the [FIX codec](../fix/codec.md) library. The tags and
 message types come from the dictionary generated from the FIX data dictionary, so the gateway has
 no tables of its own:
@@ -71,9 +71,9 @@ namespace Tag     = fix_codec::tag;
   messages) write through `fix_codec::FixMessageWriter`, which computes the body length and checksum
   in place.
 
-`FixParser`, `FixSerialiser`, the message types and the checks of an inbound message's sequence number
-(`InboundSequence.hpp`) are in the library `applications/fix_session`, for the drop copy service to
-share ([drop_copy.md](drop_copy.md), section 4.1).
+`FixParser`, `FixSerialiser`, `FixErEncoder`, the message types and the checks of an inbound message's
+sequence number (`InboundSequence.hpp`) are in the library `applications/fix_session`, for the drop copy
+service to share ([drop_copy.md](drop_copy.md), section 4.1).
 
 ### Framing
 

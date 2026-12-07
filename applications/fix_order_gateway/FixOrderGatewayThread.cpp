@@ -3,10 +3,10 @@
 
 #include "FixOrderGatewayThread.hpp"
 #include "CancelRejection.hpp"
-#include "FixErEncoder.hpp"
 #include "FixGroupExtractor.hpp"
 #include "GatewayMetrics.hpp"
 #include "OrderPathMetrics.hpp"
+#include "ScramClientProof.hpp"
 #include "SessionThrottles.hpp"
 #include "ThrottleLimits.hpp"
 #include "ThrottleOutcome.hpp"
@@ -1127,36 +1127,16 @@ void FixOrderGatewayThread::handle_authentication_challenge(const pubsub_itc_fw:
 
     // Derive the SCRAM proof and the expected ServerSignature locally.
     // The password never leaves the gateway process.
-    static const std::string client_key_label = "Client Key";
-    static const std::string server_key_label = "Server Key";
-
-    const std::vector<uint8_t> auth_message =
-        scram_crypto::compute_auth_message(session.client_comp_id, session.scram_client_nonce, server_nonce, salt.data(), salt.size(), iterations);
-
-    const std::vector<uint8_t> salted_password = scram_crypto::pbkdf2_sha256(session.client_password, salt.data(), salt.size(), iterations);
+    const fix_common::ScramClientProof derived = fix_common::compute_scram_client_proof(
+        session.client_comp_id, session.client_password, session.scram_client_nonce, server_nonce, salt.data(), salt.size(), iterations);
 
     // Zero and release the password as soon as the SCRAM derivation is done.
     std::fill(session.client_password.begin(), session.client_password.end(), '\0');
     session.client_password.clear();
     session.client_password.shrink_to_fit();
 
-    const std::vector<uint8_t> client_key = scram_crypto::hmac_sha256(salted_password.data(), salted_password.size(),
-                                                                      reinterpret_cast<const uint8_t*>(client_key_label.data()), client_key_label.size());
-
-    const std::vector<uint8_t> stored_key = scram_crypto::sha256(client_key.data(), client_key.size());
-
-    const std::vector<uint8_t> client_signature = scram_crypto::hmac_sha256(stored_key.data(), stored_key.size(), auth_message.data(), auth_message.size());
-
-    static constexpr size_t sha256_size = 32;
-    std::vector<uint8_t> client_proof(sha256_size);
-    for (size_t i = 0; i < sha256_size; ++i) {
-        client_proof[i] = client_key[i] ^ client_signature[i];
-    }
-
-    const std::vector<uint8_t> server_key = scram_crypto::hmac_sha256(salted_password.data(), salted_password.size(),
-                                                                      reinterpret_cast<const uint8_t*>(server_key_label.data()), server_key_label.size());
-
-    session.scram_expected_server_signature = scram_crypto::hmac_sha256(server_key.data(), server_key.size(), auth_message.data(), auth_message.size());
+    const std::vector<uint8_t>& client_proof = derived.client_proof;
+    session.scram_expected_server_signature = derived.expected_server_signature;
 
     pubsub_itc_fw_app::AuthenticationProof proof{};
     proof.request_id = view.request_id;

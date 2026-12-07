@@ -7,6 +7,7 @@ add_executable(fix_common_tests
         tests/PublishedRecordFromEnvelopeTest.cpp
         tests/RefusedCommandTest.cpp
         tests/RollingWindowThrottleTest.cpp
+        tests/ScramClientProofTest.cpp
         tests/SessionThrottlesTest.cpp
         tests/TradingSessionTest.cpp
         tests/ThrottleHeapUseTest.cpp
@@ -31,6 +32,7 @@ add_dependencies(fix_common_tests leader_follower_generated fix_orders_generated
 
 target_link_libraries(fix_common_tests PRIVATE
         pubsub_itc_fw
+        scram_crypto
         tsl::robin_map
         GTest::gtest_main
 )

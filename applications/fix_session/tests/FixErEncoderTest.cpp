@@ -22,8 +22,8 @@
 // caller must use view.data()/view.size(), not the buffer base.
 
 using fix_common::is_cancel_rejection;
-using fix_order_gateway::encode_execution_report;
-using fix_order_gateway::encode_order_cancel_reject;
+using fix_session::encode_execution_report;
+using fix_session::encode_order_cancel_reject;
 namespace tag = fix_codec::tag;
 
 namespace {
@@ -78,7 +78,7 @@ TEST(FixErEncoderTest, EncodesAValidExecutionReport) {
     view.order_qty = "100";
 
     pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
-    char buffer[fix_order_gateway::execution_report_initial_buffer_size];
+    char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
@@ -124,7 +124,7 @@ TEST(FixErEncoderTest, EchoesTimeInForceAndExpiryForAGoodTillDateOrder) {
     view.expire_time = utc_nanos(2026, 8, 10, 17, 0, 0);
 
     pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
-    char buffer[fix_order_gateway::execution_report_initial_buffer_size];
+    char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
@@ -156,7 +156,7 @@ TEST(FixErEncoderTest, ExpiryOnANonTradingDayIsEmittedUnchanged) {
     view.expire_time = utc_nanos(2026, 8, 15, 12, 0, 0); // a Saturday -- see the static_assert
 
     pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
-    char buffer[fix_order_gateway::execution_report_initial_buffer_size];
+    char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
@@ -179,7 +179,7 @@ TEST(FixErEncoderTest, AnOrderWithNoExpiryEmitsNoExpiryField) {
     view.cum_qty = "0";
 
     pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
-    char buffer[fix_order_gateway::execution_report_initial_buffer_size];
+    char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
@@ -209,7 +209,7 @@ TEST(FixErEncoderTest, ARejectedOrderCarriesTheEnginesText) {
     view.text = "Venue could not process the order";
 
     pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
-    char buffer[fix_order_gateway::execution_report_initial_buffer_size];
+    char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
     ASSERT_FALSE(wire.empty());
     fix_codec::FixMessageReader reader(wire);
@@ -218,7 +218,7 @@ TEST(FixErEncoderTest, ARejectedOrderCarriesTheEnginesText) {
 
     view.has_text = false;
     view.text = {};
-    char second_buffer[fix_order_gateway::execution_report_initial_buffer_size];
+    char second_buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view without = encode_execution_report(view, "GATEWAY", "CLIENT", 6, clock, second_buffer, sizeof(second_buffer));
     fix_codec::FixMessageReader second_reader(without);
     ASSERT_TRUE(second_reader.is_valid()) << without;
@@ -271,7 +271,7 @@ TEST(FixErEncoderTest, ACancelledOrderIsNotTakenForARefusedCancel) {
 
 TEST(FixErEncoderTest, TheEnginesRefusalOfACancelIsEncodedAsAnOrderCancelReject) {
     pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
-    char buffer[fix_order_gateway::execution_report_initial_buffer_size];
+    char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_order_cancel_reject(engine_refusal_of_a_cancel(), "GATEWAY", "CLIENT", 9, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
@@ -297,7 +297,7 @@ TEST(FixErEncoderTest, ARefusalForAnyOtherReasonIsReportedAsOtherWithTheEnginesT
     view.text = "a reason of the engine's";
 
     pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
-    char buffer[fix_order_gateway::execution_report_initial_buffer_size];
+    char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_order_cancel_reject(view, "GATEWAY", "CLIENT", 9, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
@@ -309,7 +309,7 @@ TEST(FixErEncoderTest, ARefusalForAnyOtherReasonIsReportedAsOtherWithTheEnginesT
 
 TEST(FixErEncoderTest, ARefusedCancelThatIsResentCarriesTheResendFlags) {
     pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
-    char buffer[fix_order_gateway::execution_report_initial_buffer_size];
+    char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_order_cancel_reject(engine_refusal_of_a_cancel(), "GATEWAY", "CLIENT", 9, clock, buffer, sizeof(buffer),
                                                              /*poss_dup=*/true, utc_nanos(2026, 8, 10, 9, 30, 0), /*poss_resend=*/true);
 
@@ -319,6 +319,46 @@ TEST(FixErEncoderTest, ARefusedCancelThatIsResentCarriesTheResendFlags) {
     EXPECT_EQ(reader.find(tag::PossDupFlag).as_char(), 'Y');
     EXPECT_EQ(reader.find(tag::OrigSendingTime).as_string_view(), "20260810-09:30:00");
     EXPECT_EQ(reader.find(tag::PossResend).as_char(), 'Y');
+}
+
+// A report to the member whose order it answers carries neither of the fields that mark a copy.
+TEST(FixErEncoderTest, AReportToTheMemberIsNotMarkedAsACopy) {
+    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    char buffer[fix_session::execution_report_initial_buffer_size];
+    const std::string_view wire = encode_execution_report(engine_refusal_of_a_cancel(), "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
+
+    ASSERT_FALSE(wire.empty());
+    fix_codec::FixMessageReader reader(wire);
+    ASSERT_TRUE(reader.is_valid()) << wire;
+    EXPECT_TRUE(reader.find(tag::OnBehalfOfCompID).empty());
+    EXPECT_TRUE(reader.find(tag::CopyMsgIndicator).empty());
+}
+
+// A copy sent to a drop copy session names the comp id whose order it answers, and says it is a copy, on an execution
+// report and on a refused cancel alike (docs/venue/drop_copy.md, section 5).
+TEST(FixErEncoderTest, ACopyForADropCopySessionNamesTheMembersCompIdAndSaysItIsACopy) {
+    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    char buffer[fix_session::execution_report_initial_buffer_size];
+    const std::string_view report = encode_execution_report(engine_refusal_of_a_cancel(), "DROPCOPY", "FIRMA-DC", 12, clock, buffer, sizeof(buffer),
+                                                            /*poss_dup=*/false, 0, /*poss_resend=*/true, "FIRMA-1");
+    ASSERT_FALSE(report.empty());
+    fix_codec::FixMessageReader report_reader(report);
+    ASSERT_TRUE(report_reader.is_valid()) << report;
+    EXPECT_EQ(report_reader.msg_type(), "8");
+    EXPECT_EQ(report_reader.find(tag::TargetCompID).as_string_view(), "FIRMA-DC");
+    EXPECT_EQ(report_reader.find(tag::OnBehalfOfCompID).as_string_view(), "FIRMA-1");
+    EXPECT_EQ(report_reader.find(tag::CopyMsgIndicator).as_char(), 'Y');
+    EXPECT_EQ(report_reader.find(tag::PossResend).as_char(), 'Y');
+
+    char reject_buffer[fix_session::execution_report_initial_buffer_size];
+    const std::string_view reject = encode_order_cancel_reject(engine_refusal_of_a_cancel(), "DROPCOPY", "FIRMA-DC", 13, clock, reject_buffer,
+                                                               sizeof(reject_buffer), /*poss_dup=*/false, 0, /*poss_resend=*/false, "FIRMA-1");
+    ASSERT_FALSE(reject.empty());
+    fix_codec::FixMessageReader reject_reader(reject);
+    ASSERT_TRUE(reject_reader.is_valid()) << reject;
+    EXPECT_EQ(reject_reader.msg_type(), "9");
+    EXPECT_EQ(reject_reader.find(tag::OnBehalfOfCompID).as_string_view(), "FIRMA-1");
+    EXPECT_EQ(reject_reader.find(tag::CopyMsgIndicator).as_char(), 'Y');
 }
 
 } // namespaces

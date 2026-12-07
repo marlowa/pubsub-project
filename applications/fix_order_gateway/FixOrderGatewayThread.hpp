@@ -64,18 +64,25 @@
 // for the BytesView reason above.
 #include <fix_orders.hpp>
 
+// Written after fix_orders.hpp for the BytesView reason above.
+#include <FixErEncoder.hpp>
+
 // Shared SCRAM-SHA-256 crypto primitives.
 #include <scram_crypto/ScramCrypto.hpp> // IWYU pragma: keep
 
 namespace fix_order_gateway {
 
-// The checks of an inbound message's sequence number, shared with the drop copy service (applications/fix_session).
+// The FIX code this gateway shares with the drop copy service (applications/fix_session).
 using fix_session::classify_inbound_sequence;
+using fix_session::encode_execution_report;
+using fix_session::encode_order_cancel_reject;
+using fix_session::execution_report_initial_buffer_size;
 using fix_session::expected_preamble;
 using fix_session::FixSerialiser;
 using fix_session::inbound_seq_num_of;
 using fix_session::InboundSequence;
 using fix_session::is_gap_fill;
+using fix_session::max_execution_report_buffer_size;
 using fix_session::new_seq_no_of;
 
 /**

@@ -9,7 +9,7 @@
 #include <fix_orders.hpp>
 #include <pubsub_itc_fw/WallClock.hpp>
 
-namespace fix_order_gateway {
+namespace fix_session {
 
 // Starting size for the ExecutionReport wire buffer -- NOT a hard cap. The flat fields
 // are ~290 bytes; the echoed NoUnderlyings/NoPartyIDs groups add a variable amount, so
@@ -60,11 +60,16 @@ static constexpr size_t max_execution_report_buffer_size = 64 * 1024;
  *                                  number", this one says "you may already know about this
  *                                  event, check the identifiers". The two are independent and
  *                                  a message may carry either, both or neither.
+ * @param[in] on_behalf_of_comp_id  Empty for a report to the member whose order it answers. For a copy sent to a drop
+ *                                  copy session, the comp id whose order it answers: the report then carries it as
+ *                                  OnBehalfOfCompID (115), and carries CopyMsgIndicator (797) = Y, so that the drop copy
+ *                                  client can tell a copy from a report on an order of its own and can tell which of
+ *                                  its firm's sessions the order came from (docs/venue/drop_copy.md, section 5).
  */
 [[nodiscard]] std::string_view encode_execution_report(const pubsub_itc_fw_app::ExecutionReportView& view, std::string_view sender_comp_id,
                                                        std::string_view target_comp_id, int seq_num, const pubsub_itc_fw::WallClock& wall_clock,
                                                        char* output_buffer, size_t output_buffer_size, bool poss_dup = false, int64_t orig_sending_time_ns = 0,
-                                                       bool poss_resend = false);
+                                                       bool poss_resend = false, std::string_view on_behalf_of_comp_id = {});
 
 /**
  * @brief Encodes a matching engine report that refuses a request to cancel as a FIX OrderCancelReject (35=9).
@@ -83,6 +88,7 @@ static constexpr size_t max_execution_report_buffer_size = 64 * 1024;
 [[nodiscard]] std::string_view encode_order_cancel_reject(const pubsub_itc_fw_app::ExecutionReportView& view, std::string_view sender_comp_id,
                                                           std::string_view target_comp_id, int seq_num, const pubsub_itc_fw::WallClock& wall_clock,
                                                           char* output_buffer, size_t output_buffer_size, bool poss_dup = false,
-                                                          int64_t orig_sending_time_ns = 0, bool poss_resend = false);
+                                                          int64_t orig_sending_time_ns = 0, bool poss_resend = false,
+                                                          std::string_view on_behalf_of_comp_id = {});
 
 } // namespaces

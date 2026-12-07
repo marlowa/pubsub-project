@@ -1,7 +1,10 @@
 # The FIX code that the FIX gateway and the drop copy service share: the parser that frames and checks each inbound
-# message, the serialiser that writes each outbound one, the message types, and the checks of an inbound message's
-# sequence number. docs/venue/drop_copy.md, section 4.1, says why the session logic that uses them is not shared.
+# message, the serialiser that writes each outbound session message, the encoder that writes each execution report and
+# refused cancel, the message types, the count of which inbound bytes a reader has not yet seen, and the checks of an
+# inbound message's sequence number. docs/venue/drop_copy.md, section 4.1, says why the session logic that uses them is
+# not shared.
 add_library(fix_session STATIC
+        FixErEncoder.cpp
         FixParser.cpp
         FixSerialiser.cpp
         InboundSequence.cpp
@@ -9,6 +12,12 @@ add_library(fix_session STATIC
 
 target_include_directories(fix_session PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${FIX_DSL_INCLUDE_DIR}
+)
+
+# CancelRejection.hpp, which the encoder uses to write a refused cancel.
+target_include_directories(fix_session PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../fix_common
 )
 
 target_link_libraries(fix_session PUBLIC
@@ -16,22 +25,32 @@ target_link_libraries(fix_session PUBLIC
         fix_codec
 )
 
-# fix_codec is header-only, and its dictionary header is generated, so it must exist before this library compiles.
-add_dependencies(fix_session fix_dictionary_generated)
+# fix_codec is header-only, and its dictionary header is generated, as is fix_orders.hpp, which holds the execution
+# report the encoder reads; both must exist before this library compiles.
+add_dependencies(fix_session fix_dictionary_generated fix_orders_generated)
 
 # Header files listed explicitly so CLion indexes them correctly.
 target_sources(fix_session PRIVATE
+        FixErEncoder.hpp
         FixMessage.hpp
         FixParser.hpp
         FixSerialiser.hpp
+        InboundByteCursor.hpp
         InboundSequence.hpp
 )
 
 # ── Unit tests ────────────────────────────────────────────────────────────────
 add_executable(fix_session_tests
+        tests/FixErEncoderTest.cpp
         tests/FixParserTest.cpp
         tests/FixSerialiserTest.cpp
+        tests/InboundByteCursorTest.cpp
         tests/InboundSequenceTest.cpp
+)
+
+# FixErEncoderTest.cpp checks the encoder's choice of report with CancelRejection.hpp.
+target_include_directories(fix_session_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../fix_common
 )
 
 target_link_libraries(fix_session_tests PRIVATE

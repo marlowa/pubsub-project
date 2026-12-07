@@ -11,9 +11,10 @@
 #include <fix_codec/fix_dictionary.hpp>
 
 #include <CancelRejection.hpp>
-#include <FixRejections.hpp>
 
-namespace fix_order_gateway {
+#include "FixMessage.hpp"
+
+namespace fix_session {
 namespace {
 
 constexpr size_t timestamp_length = 17; // YYYYMMDD-HH:MM:SS
@@ -59,51 +60,57 @@ void fill_utc_timestamp(char* out, const pubsub_itc_fw::WallClock& clock) {
     fill_utc_timestamp_from(out, clock.now_ns());
 }
 
-} // namespaces
-
-// -- Public encoder ------------------------------------------------------------
-
-std::string_view encode_execution_report(const pubsub_itc_fw_app::ExecutionReportView& view, std::string_view sender_comp_id, std::string_view target_comp_id,
-                                         int seq_num, const pubsub_itc_fw::WallClock& wall_clock, char* output_buffer, size_t output_buffer_size, bool poss_dup,
-                                         int64_t orig_sending_time_ns, bool poss_resend) {
-    // Stack-allocated timestamp -- no heap allocation.
+// The fields of the standard header that both kinds of report carry.
+void push_header(fix_codec::FixMessageWriter& writer, std::string_view msg_type, std::string_view sender_comp_id, std::string_view target_comp_id, int seq_num,
+                 const pubsub_itc_fw::WallClock& wall_clock, bool poss_dup, int64_t orig_sending_time_ns, bool poss_resend,
+                 std::string_view on_behalf_of_comp_id) {
     char timestamp_buffer[timestamp_length + 1];
     fill_utc_timestamp(timestamp_buffer, wall_clock);
-    const std::string_view timestamp{timestamp_buffer, timestamp_length};
 
-    // FixMessageWriter frames the message (BeginString, BodyLength, Checksum) into
-    // output_buffer and draws tag numbers from the generated FIX dictionary. The
-    // returned view is the wire message; it does not start at output_buffer[0]
-    // because the header is written backward into a reserved prefix.
-    fix_codec::FixMessageWriter writer(output_buffer, output_buffer_size);
-
-    writer.push_back_field(Tag::MsgType, fix_codec::msg_type::ExecutionReport);
+    writer.push_back_field(Tag::MsgType, msg_type);
     writer.push_back_field(Tag::SenderCompID, sender_comp_id);
     writer.push_back_field(Tag::TargetCompID, target_comp_id);
+    // A copy for a drop copy session names the comp id whose order the report answers.
+    if (!on_behalf_of_comp_id.empty()) {
+        writer.push_back_field(Tag::OnBehalfOfCompID, on_behalf_of_comp_id);
+    }
     writer.push_back_field(Tag::MsgSeqNum, seq_num);
-    writer.push_back_field(Tag::SendingTime, timestamp);
+    writer.push_back_field(Tag::SendingTime, std::string_view{timestamp_buffer, timestamp_length});
 
-    // Resent, not new. PossDupFlag is what stops a member treating a replayed report as a
-    // fresh event, and OrigSendingTime is what lets it tell when the event actually happened
-    // -- SendingTime above is only when this copy left. Both are standard header fields, so
-    // no dictionary change is involved. Written immediately after SendingTime because that
-    // is where the FIX standard header puts them.
+    // Resent, not new. PossDupFlag is what stops a member treating a replayed report as a fresh event, and
+    // OrigSendingTime is what lets it tell when the event actually happened: SendingTime is only when this copy left.
     if (poss_dup) {
         writer.push_back_field(Tag::PossDupFlag, 'Y');
         char orig_timestamp_buffer[timestamp_length + 1];
         fill_utc_timestamp_from(orig_timestamp_buffer, orig_sending_time_ns);
         writer.push_back_field(Tag::OrigSendingTime, std::string_view{orig_timestamp_buffer, timestamp_length});
     }
-
-    // A new message carrying an event the member may already have been told about, which is
-    // what a matching engine catching up on the venue's record produces: it cannot tell a
-    // record some earlier engine reported from one no engine ever saw, so it reports every
-    // one and marks them all. PossResend is the standard field for exactly that, and it asks
-    // the member to check the identifiers rather than to assume a second event. Also a
-    // standard header field, and written here for the same reason PossDupFlag is.
+    // A new message carrying an event the member may already have been told about, which is what a matching engine
+    // catching up on the venue's record produces: it cannot tell a record some earlier engine reported from one no
+    // engine ever saw, so it reports every one and marks them all. PossResend asks the member to check the identifiers
+    // rather than to assume a second event.
     if (poss_resend) {
         writer.push_back_field(Tag::PossResend, 'Y');
     }
+    // A copy, not a report on an order of the drop copy session's own.
+    if (!on_behalf_of_comp_id.empty()) {
+        writer.push_back_field(Tag::CopyMsgIndicator, 'Y');
+    }
+}
+
+} // namespaces
+
+// -- Public encoder ------------------------------------------------------------
+
+std::string_view encode_execution_report(const pubsub_itc_fw_app::ExecutionReportView& view, std::string_view sender_comp_id, std::string_view target_comp_id,
+                                         int seq_num, const pubsub_itc_fw::WallClock& wall_clock, char* output_buffer, size_t output_buffer_size, bool poss_dup,
+                                         int64_t orig_sending_time_ns, bool poss_resend, std::string_view on_behalf_of_comp_id) {
+    // FixMessageWriter frames the message (BeginString, BodyLength, Checksum) into output_buffer and draws tag numbers
+    // from the generated FIX dictionary. The returned view is the wire message; it does not start at output_buffer[0]
+    // because the header is written backward into a reserved prefix.
+    fix_codec::FixMessageWriter writer(output_buffer, output_buffer_size);
+    push_header(writer, fix_codec::msg_type::ExecutionReport, sender_comp_id, target_comp_id, seq_num, wall_clock, poss_dup, orig_sending_time_ns, poss_resend,
+                on_behalf_of_comp_id);
 
     if (view.has_cl_ord_id) {
         writer.push_back_field(Tag::ClOrdID, view.cl_ord_id);
@@ -208,30 +215,13 @@ std::string_view encode_execution_report(const pubsub_itc_fw_app::ExecutionRepor
 
 std::string_view encode_order_cancel_reject(const pubsub_itc_fw_app::ExecutionReportView& view, std::string_view sender_comp_id,
                                             std::string_view target_comp_id, int seq_num, const pubsub_itc_fw::WallClock& wall_clock, char* output_buffer,
-                                            size_t output_buffer_size, bool poss_dup, int64_t orig_sending_time_ns, bool poss_resend) {
-    char timestamp_buffer[timestamp_length + 1];
-    fill_utc_timestamp(timestamp_buffer, wall_clock);
-    const std::string_view timestamp{timestamp_buffer, timestamp_length};
-
+                                            size_t output_buffer_size, bool poss_dup, int64_t orig_sending_time_ns, bool poss_resend,
+                                            std::string_view on_behalf_of_comp_id) {
     fix_codec::FixMessageWriter writer(output_buffer, output_buffer_size);
-
-    writer.push_back_field(Tag::MsgType, fix_codec::msg_type::OrderCancelReject);
-    writer.push_back_field(Tag::SenderCompID, sender_comp_id);
-    writer.push_back_field(Tag::TargetCompID, target_comp_id);
-    writer.push_back_field(Tag::MsgSeqNum, seq_num);
-    writer.push_back_field(Tag::SendingTime, timestamp);
-
-    // The same header flags, for the same reasons, as encode_execution_report: a refused cancel
-    // can be resent to a member or replayed by a matching engine catching up, like any report.
-    if (poss_dup) {
-        writer.push_back_field(Tag::PossDupFlag, 'Y');
-        char orig_timestamp_buffer[timestamp_length + 1];
-        fill_utc_timestamp_from(orig_timestamp_buffer, orig_sending_time_ns);
-        writer.push_back_field(Tag::OrigSendingTime, std::string_view{orig_timestamp_buffer, timestamp_length});
-    }
-    if (poss_resend) {
-        writer.push_back_field(Tag::PossResend, 'Y');
-    }
+    // The same header, for the same reasons, as encode_execution_report: a refused cancel can be resent to a member,
+    // replayed by a matching engine catching up, or copied to a drop copy session, like any report.
+    push_header(writer, fix_codec::msg_type::OrderCancelReject, sender_comp_id, target_comp_id, seq_num, wall_clock, poss_dup, orig_sending_time_ns,
+                poss_resend, on_behalf_of_comp_id);
 
     writer.push_back_field(Tag::OrderID, view.order_id);
     if (view.has_cl_ord_id) {

@@ -1,6 +1,5 @@
 add_executable(fix_order_gateway
         FixCapture.cpp
-        FixErEncoder.cpp
         FixRejections.cpp
         FixOrderGatewayConfigurationLoader.cpp
         FixOrderGatewayThread.cpp
@@ -30,7 +29,6 @@ add_dependencies(fix_order_gateway fix_orders_generated authentication_generated
 # Header files listed explicitly so CLion indexes them correctly.
 target_sources(fix_order_gateway PRIVATE
         FixCapture.hpp
-        FixErEncoder.hpp
         FixOrderGatewayConfiguration.hpp
         FixOrderGatewayConfigurationLoader.hpp
         FixOrderGatewayThread.hpp
@@ -51,13 +49,11 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/fix_order_gateway_a.toml
 add_executable(fix_order_gateway_tests
         tests/SeqNumRangesTest.cpp
         tests/FixCaptureTest.cpp
-        tests/FixErEncoderTest.cpp
         tests/FixRejectionsTest.cpp
         tests/GatewayMetricsTest.cpp
         tests/OrderPathMetricsTest.cpp
         tests/PoolMetricsReporterTest.cpp
         FixCapture.cpp
-        FixErEncoder.cpp
         FixRejections.cpp
 )
 
