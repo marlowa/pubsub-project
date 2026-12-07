@@ -245,23 +245,27 @@ id.
 
 ### 6.3 Configuration
 
-The drop copy sessions and their scopes are held in the database, edited through the administration service, and
-exported to a file at the start of each day, as the members' credentials and the firms' shares are (step 4 of
-[the start of the day](start_and_end_of_day.md)). The drop copy service reads the file at startup and has no
-connection to the database. A change
-during the day is a later addition: it would be sent to the running service as the firms' shares are, and recorded.
+The drop copy sessions and their scopes are configuration, held in the environment file and not in the database.
+Each is a `[[drop_copy_session]]` entry: the comp id its client logs on with, a list of firms and a list of comp ids,
+at least one of which must name something. `scripts/deploy.py` writes them to `etc/drop_copy/drop_copy_sessions.toml`,
+a `[[session]]` table for each, and stops the deployment if an entry has no comp id or names nothing. The drop copy
+service reads the file at startup, named by `[scope] sessions_file` in its configuration, and refuses to start
+without it; a file with no session gives a service with none. Adding or changing a session means a change to the
+environment file and a deployment; a change during the day is not provided for.
 
-The database gains:
-
-- a table of drop copy sessions, each with its comp id and whether it is enabled; and
-- a table of what each drop copy session receives: rows naming a firm, or rows naming a comp id.
+The one thing a drop copy session needs from the database is its comp id's credential, which the authentication
+service checks at logon (section 6.4): its comp id is an ordinary row of the `comp_id` table, with a password and a
+firm, exported with the members' credentials. The development environment has one session, `DROPCOPY1`, password
+`stubpassword`, receiving firms TEST and APM; the comp id is in the database's test fixtures for its credential
+alone.
 
 ### 6.4 Logon
 
 A drop copy session logs on with a comp id and a password, which the drop copy service checks through the
 authentication service, as the FIX gateway does for a trading session ([authentication service](authentication_service.md)).
-A drop copy comp id is marked as one in the database, so that it cannot place orders through a gateway, and a trading
-comp id cannot log on to the drop copy service.
+The drop copy service refuses a Logon from any comp id that is not one of its sessions, so a trading comp id cannot
+log on to it. The other direction is not yet provided: nothing tells the gateways which comp ids are drop copy
+sessions, so a drop copy comp id can log on to a gateway and place orders ([BUG-0316](../bug_list.md#bug_0316)).
 
 The publishers' topic ports stay inside the venue's network. Their subscription request (`TopicSubscribeRequest`)
 carries no credentials, so a member must never be able to reach them; the drop copy service is the only way a member
@@ -336,15 +340,14 @@ reaches the limit. Prometheus is optional, so the Quill records are what can be 
    (section 4.1). **Built.** So is the SCRAM client proof both compute, in `fix_common/ScramClientProof.hpp`.
 4. **Nothing changes in the FIX dictionary**: it already has `CopyMsgIndicator (797)` and `OnBehalfOfCompID (115)`.
    The encoder writes them for a drop copy message (section 5). **Built.**
-5. **The database gains the drop copy tables** (section 6.3), as a Liquibase changeset, and the start of day's export
-   gains them.
-6. **The environment files gain the drop copy service. Built** for development (`environments/dev.toml`, its
-   `[drop_copy]` section and its `[[drop_copy_session]]` entries, which `scripts/deploy.py` writes into the service's
-   configuration as `[[session]]` tables).
+5. **The database gains nothing for drop copy** beyond an ordinary comp id row for each session's credential (section
+   6.3): which sessions exist is configuration, in the environment file.
+6. **The environment files gain the drop copy service. Built** for development (`environments/dev.toml` and its
+   `[drop_copy]` section).
 7. **The Java test client gains a second QuickFIX/J session**, a drop copy session, whose messages are added to
    `BlotterStore`, so that the page, which reads that store through `GET /api/messages` every second, shows the orders
    of every comp id of the client's firm: for example an order placed by the Python FIX client appears on the page
-   once the venue reports it as New, or refuses it.
+   once the venue reports it as New, or refuses it. **Built** ([FIX test client](fix_test_client.md)).
 
 ## 11. Later, each as an entry of its own in the bug list
 
@@ -376,9 +379,9 @@ reaches the limit. Prometheus is optional, so the Quill records are what can be 
    a session's copies, what it is sent after logging on again, and a resend from 1; firms as scope are checked by the
    service's unit tests.
 5. The Java test client's drop copy session, configured by the drop copy service's own file, so that an order placed
-   by the Python FIX client can be seen on the Java client's page as soon as the service exists.
-6. The database tables, the export and the administration service's screens, after which the configuration comes from
-   the database.
+   by the Python FIX client can be seen on the Java client's page as soon as the service exists. **Built**.
+6. The sessions' configuration: from the environment file's `[[drop_copy_session]]` entries, written out by
+   `scripts/deploy.py` (section 6.3). **Built**. The database holds no list of drop copy sessions.
 7. High availability scenarios: a drop copy session receiving every report under load; the drop copy service
    restarted during the day; a resend reaching back to the start of the day; a change of leader during the day
    (section 8).

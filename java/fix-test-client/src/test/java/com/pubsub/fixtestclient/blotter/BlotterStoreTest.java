@@ -46,6 +46,24 @@ class BlotterStoreTest {
     }
 
     @Test
+    void addCopy_storesRowWithCopyDirectionAndWhoseOrderItConcerns() {
+        Message message = new Message();
+        message.getHeader().setString(MsgType.FIELD, "8");
+        message.getHeader().setString(quickfix.field.OnBehalfOfCompID.FIELD, "CLIENT");
+        store.addCopy(message);
+
+        assertEquals("COPY", store.rows().get(0).direction());
+        assertEquals("CLIENT", store.rows().get(0).onBehalfOfCompId());
+    }
+
+    @Test
+    void addInbound_leavesWhoseOrderEmpty() {
+        store.addInbound(new Message());
+
+        assertEquals("", store.rows().get(0).onBehalfOfCompId());
+    }
+
+    @Test
     void addInbound_extractsFieldsFromMessage() {
         Message message = new Message();
         message.getHeader().setInt(MsgSeqNum.FIELD, 7);

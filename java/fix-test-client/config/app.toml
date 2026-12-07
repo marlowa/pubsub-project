@@ -70,6 +70,18 @@ protocol = "binary"
 host     = "${fix_test_client_binary_order_gateway_b_host}"
 port     = ${fix_test_client_binary_order_gateway_b_port}
 
+# ── The drop copy session ─────────────────────────────────────────────────────
+#
+# Logged on when the client starts and kept logged on. It receives from the venue's drop copy
+# service a copy of every execution report on the orders of the comp ids its session is configured
+# with (docs/venue/drop_copy.md), and the page shows each as a row marked COPY, naming whose order
+# it concerns. An empty comp_id gives the client no drop copy session.
+[drop_copy]
+host     = "${fix_test_client_drop_copy_host}"
+port     = ${fix_test_client_drop_copy_port}
+comp_id  = "${fix_test_client_drop_copy_comp_id}"
+password = "${fix_test_client_drop_copy_password}"
+
 [capture]
 output_dir = "output"
 

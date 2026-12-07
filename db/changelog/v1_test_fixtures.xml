@@ -254,4 +254,34 @@
         </rollback>
     </changeSet>
 
+    <!-- ================================================================
+         v6-test-001  DROPCOPY1 comp_id
+         The comp id the fix-test-client Java web app logs on to the drop
+         copy service with, beside its trading session. It is here only so
+         that the authentication service's export gives it a credential;
+         which reports its session receives is set in the environment file
+         (environments/dev.toml, [[drop_copy_session]]), not here.
+         SCRAM-SHA-256 values derived from password "stubpassword",
+         salt 9f39b633c42f951ea04042cafcf8f2f7, 4096 iterations.
+         ================================================================ -->
+    <changeSet id="v6-test-001-dropcopy1-comp-id" author="pubsub" context="test">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">
+                SELECT COUNT(*) FROM ${tablePrefix}comp_id WHERE comp_id = 'DROPCOPY1'
+            </sqlCheck>
+        </preConditions>
+        <insert tableName="${tablePrefix}comp_id">
+            <column name="comp_id"               value="DROPCOPY1"/>
+            <column name="firm_id"               value="TEST"/>
+            <column name="stored_key"            value="8990721ee318002c53fd40002d3dc3b3fa26e826f4f5189fdf7e28eeef58cf79"/>
+            <column name="server_key"            value="ac9b2e75c658430496afe8d36789cebb135b00514348eb6d6c4b307ed571063d"/>
+            <column name="salt"                  value="9f39b633c42f951ea04042cafcf8f2f7"/>
+            <column name="iterations"            valueNumeric="4096"/>
+            <column name="enabled"               valueBoolean="true"/>
+            <column name="force_password_change" valueBoolean="false"/>
+            <column name="locked"                valueBoolean="false"/>
+            <column name="consecutive_failed_logins" valueNumeric="0"/>
+        </insert>
+    </changeSet>
+
 </databaseChangeLog>

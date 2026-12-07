@@ -75,8 +75,11 @@ struct DropCopyConfiguration {
     // [scope]
     /// The file db/export_credentials.py writes with --firm-shares-file, which names each comp id's firm.
     std::string firm_file;
+    /// The file db/export_credentials.py writes with --drop-copy-sessions-file, which holds a [[session]] table for each
+    /// enabled drop copy session in the database.
+    std::string sessions_file;
 
-    // [[session]]
+    /// The sessions, read from sessions_file.
     std::vector<DropCopySessionConfiguration> sessions;
 
     // [logging]

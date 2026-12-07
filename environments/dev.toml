@@ -1261,6 +1261,13 @@ binary_order_gateway_port    = 9890
 binary_order_gateway_b_host  = "127.0.0.1"
 binary_order_gateway_b_port  = 9891
 fix_tls_enabled      = true
+# The client's drop copy session, which adds to its page a copy of every report on the orders of the
+# firm's sessions. The comp id must be one of the [[drop_copy_session]] entries below, and the port
+# the drop copy service's network_listen_port. An empty comp id gives the client no drop copy session.
+drop_copy_host      = "127.0.0.1"
+drop_copy_port      = 9895
+drop_copy_comp_id   = "DROPCOPY1"
+drop_copy_password  = "stubpassword"
 
 # ── Admin service ──────────────────────────────────────────────────────────────
 # auth_service_admin_port must match auth_service_a.admin_listen_port above;
@@ -1297,7 +1304,10 @@ metrics_listen_host                   = "127.0.0.1"
 metrics_listen_port                   = 9215
 
 # Each drop copy session: the comp id its client logs on with, and the firms and comp ids whose
-# reports it receives. Its client must have a credential, as a member does.
+# reports it receives, each a list; at least one must name something. deploy.py writes them to the
+# file the service reads. The comp id must have a credential, as a member's does: DROPCOPY1 is in
+# the database's test fixtures for that reason alone.
 [[drop_copy_session]]
-comp_id = "DROPCOPY1"
-firms   = ["TEST"]
+comp_id  = "DROPCOPY1"
+firms    = ["TEST", "APM"]
+comp_ids = []

@@ -42,6 +42,11 @@ public record BlotterRow(
          * follows -- several venues adjust a GTD expiry, and this one does not.
          */
         String timeInForce,
-        String expireTime
+        String expireTime,
+        /**
+         * Whose order a copy from the drop copy session concerns: its OnBehalfOfCompID (115). Empty on every other row,
+         * which concerns this client's own session.
+         */
+        String onBehalfOfCompId
 ) {
 }

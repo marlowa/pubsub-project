@@ -150,31 +150,40 @@ def unpack_artefact(artefact_path: Path, install_dir: Path) -> None:
 # ── Drop copy ─────────────────────────────────────────────────────────────────
 
 def drop_copy_sessions_text(sessions: list[dict]) -> str:
-    """The [[session]] tables of the drop copy service's configuration, from the environment's [[drop_copy_session]] entries.
+    """The file of drop copy sessions the drop copy service reads at start, from the environment's [[drop_copy_session]]
+    entries: a [[session]] table for each, with the comp id its client logs on with, and the firms and comp ids whose
+    reports it receives (docs/venue/drop_copy.md, section 6.3).
 
-    Written out here because a component file needs its own [[section]] headers, which flatten_toml cannot produce. Each
-    entry has a comp_id, and a list of firms, a list of comp_ids, or both.
+    Each entry needs a comp_id, and a list of firms, a list of comp_ids, or both: the service refuses a session that
+    would receive nothing, so the deployment stops here instead.
     """
-    tables = []
+    tables = ["# Written by scripts/deploy.py from the environment's [[drop_copy_session]] entries -- do not edit by hand."]
     for session in sessions:
         comp_id = session.get("comp_id", "")
         if not comp_id:
             sys.exit("error: a [[drop_copy_session]] entry has no comp_id")
-        lines = ["[[session]]", f'comp_id = "{comp_id}"']
-        if session.get("firms"):
-            lines.append(f"firms = {_render_toml_array(session['firms'])}")
-        if session.get("comp_ids"):
-            lines.append(f"comp_ids = {_render_toml_array(session['comp_ids'])}")
+        if not session.get("firms") and not session.get("comp_ids"):
+            sys.exit(f"error: drop copy session {comp_id} names no firm and no comp id, so it would receive nothing")
+        lines = ["[[session]]", f'comp_id  = "{comp_id}"']
+        lines.append(f"firms    = {_render_toml_array(session.get('firms', []))}")
+        lines.append(f"comp_ids = {_render_toml_array(session.get('comp_ids', []))}")
         tables.append("\n".join(lines))
-    return "\n\n".join(tables)
+    return "\n\n".join(tables) + "\n"
+
+
+def drop_copy_sessions_file(install_dir: Path) -> Path:
+    """The file of drop copy sessions this script writes and the drop copy service reads, named by [scope] sessions_file
+    in its configuration."""
+    return install_dir / "etc" / "drop_copy" / "drop_copy_sessions.toml"
 
 
 def drop_copy_namespace(env: dict, install_dir: Path) -> dict[str, str]:
-    """The placeholders of the drop copy service's configuration that are not taken from the environment as they are.
+    """The placeholders of the drop copy service's configuration that are not taken from the environment as they are, and
+    the file of sessions, written.
 
-    The sessions are written out as tables, and the directory of the files of numbers is made absolute, from the install
-    directory when it is relative, and created. An environment with no [drop_copy] section runs no drop copy service and
-    gets nothing here.
+    The sessions are written to their own file from the environment's [[drop_copy_session]] entries. The directory of the
+    files of numbers is made absolute, from the install directory when it is relative, and created. An environment with
+    no [drop_copy] section runs no drop copy service and gets nothing here.
     """
     if "drop_copy" not in env:
         return {}
@@ -182,8 +191,11 @@ def drop_copy_namespace(env: dict, install_dir: Path) -> dict[str, str]:
     if not directory.is_absolute():
         directory = install_dir / directory
     directory.mkdir(parents=True, exist_ok=True)
+    sessions_file = drop_copy_sessions_file(install_dir)
+    sessions_file.parent.mkdir(parents=True, exist_ok=True)
+    sessions_file.write_text(drop_copy_sessions_text(env.get("drop_copy_session", [])), encoding="utf-8")
     return {
-        "drop_copy_sessions": drop_copy_sessions_text(env.get("drop_copy_session", [])),
+        "drop_copy_sessions_file": str(sessions_file),
         "drop_copy_numbering_directory": str(directory),
     }
 
@@ -1129,7 +1141,7 @@ def main() -> None:
     # reads at start (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
     namespace["sequencer_firm_shares_file"] = str(install_dir / "etc" / "sequencer" / "firm_shares.toml")
     # Where the administration service asks the sequencers, as an operator, to change a firm's share for today (section 5.1).
-    # And the drop copy service's sessions, and the directory of its files of numbers (docs/venue/drop_copy.md).
+    # And the drop copy service's file of sessions, written here, and the directory of its files of numbers (docs/venue/drop_copy.md).
     namespace.update({**sequencer_operator_listeners(env, install_dir), **drop_copy_namespace(env, install_dir)})
     # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
     # made absolute as the install directory is, or the installation's own when one is given on the command line

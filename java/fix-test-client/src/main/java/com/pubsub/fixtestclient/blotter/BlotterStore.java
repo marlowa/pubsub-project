@@ -19,6 +19,7 @@ import quickfix.field.MsgType;
 import quickfix.field.CxlRejReason;
 import quickfix.field.NoPartyIDs;
 import quickfix.field.NoUnderlyings;
+import quickfix.field.OnBehalfOfCompID;
 import quickfix.field.OrderID;
 import quickfix.field.OrderQty;
 import quickfix.field.OrigClOrdID;
@@ -54,6 +55,15 @@ public class BlotterStore {
 
     public void addInbound(Message message) {
         rows.add(buildRow("IN", message));
+    }
+
+    /**
+     * Adds a message the drop copy session received: a copy of a report on an order of any session of the firm, this
+     * client's own included. Its direction is COPY, so that the page does not take it for an answer to this client's own
+     * orders, and it names whose order it concerns.
+     */
+    public void addCopy(Message message) {
+        rows.add(buildRow("COPY", message));
     }
 
     /**
@@ -106,7 +116,8 @@ public class BlotterStore {
                 summarizeParties(message),
                 summarizeUnderlyings(message),
                 getChar(message, TimeInForce.FIELD),
-                getString(message, ExpireTime.FIELD)
+                getString(message, ExpireTime.FIELD),
+                getHeaderString(message, OnBehalfOfCompID.FIELD)
         );
     }
 
@@ -163,6 +174,10 @@ public class BlotterStore {
         } catch (FieldNotFound e) {
             return "";
         }
+    }
+
+    private String getHeaderString(Message message, int tag) {
+        return getString(message.getHeader(), tag);
     }
 
     /** @return the raw MsgType (tag 35) from the header, e.g. "D"/"F"/"8"; labelled client-side. */

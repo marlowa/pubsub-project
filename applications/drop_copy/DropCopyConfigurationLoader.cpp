@@ -125,8 +125,16 @@ DropCopyConfiguration DropCopyConfigurationLoader::load(const std::string& file_
 
     toml.get_required_except("numbering.directory", config.numbers_directory);
     toml.get_required_except("scope.firm_file", config.firm_file);
+    toml.get_required_except("scope.sessions_file", config.sessions_file);
 
-    config.sessions = sessions_from(toml);
+    // The sessions are held in the database and exported to a file of their own at the start of each day, as the
+    // members' credentials are. A missing file is refused: a service started without it would accept no session.
+    pubsub_itc_fw::TomlConfiguration sessions_toml;
+    const auto [sessions_ok, sessions_error] = sessions_toml.load_file(config.sessions_file);
+    if (!sessions_ok) {
+        refuse(fmt::format("failed to load the file of drop copy sessions '{}': {}", config.sessions_file, sessions_error));
+    }
+    config.sessions = sessions_from(sessions_toml);
 
     config.applog_level = log_level_from(toml, "logging.applog_level");
     config.syslog_level = log_level_from(toml, "logging.syslog_level");

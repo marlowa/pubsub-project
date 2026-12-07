@@ -253,6 +253,7 @@ legend {
 #blotter thead tr        { background: #ccc; }
 #blotter tbody tr        { background: white; }
 #blotter tr.er-normal    { background: #d4f0d4; }
+#blotter tr.dir-copy     { background: #e4e4f4; font-style: italic; }
 #blotter tr.er-cancelled { background: #fce8e8; }
 #blotter tr.er-error     { background: #f08080; }
 

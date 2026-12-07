@@ -176,7 +176,7 @@
                     <th>OrderID</th><th>ExecID</th><th>ExecType</th><th>OrdStatus</th><th>Reason</th>
                     <th>SecurityID</th><th>Symbol</th><th>Side</th><th>OrdQty</th><th>Price</th><th>OrdType</th>
                     <th>TIF</th><th>ExpireTime</th>
-                    <th>CumQty</th><th>LeavesQty</th><th>Parties</th><th>Underlyings</th>
+                    <th>CumQty</th><th>LeavesQty</th><th>Parties</th><th>Underlyings</th><th>OnBehalfOf</th>
                 </tr>
             </thead>
             <tbody id="blotter-body"></tbody>
@@ -482,6 +482,9 @@ function renderBlotter(rows) {
 
         if (row.direction === 'OUT') {
             tr.className = 'dir-out';
+        } else if (row.direction === 'COPY') {
+            // A copy from the drop copy session of a report on an order of any session of the firm.
+            tr.className = 'dir-copy';
         } else if (row.direction === 'IN') {
             if (row.ordRejReason || row.cxlRejReason || row.ordStatus === '8') {
                 tr.className = 'er-error';
@@ -516,6 +519,8 @@ function renderBlotter(rows) {
             TIME_IN_FORCE_LABEL[row.timeInForce] || row.timeInForce, row.expireTime,
             row.cumQty, row.leavesQty,
             row.parties, row.underlyings,
+            // For a copy from the drop copy session: whose order the report concerns.
+            row.onBehalfOfCompId,
         ];
         for (const val of cells) {
             const td = document.createElement('td');

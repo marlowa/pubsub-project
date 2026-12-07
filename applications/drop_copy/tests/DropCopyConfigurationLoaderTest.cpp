@@ -70,25 +70,43 @@ objects_per_slab = 64
 initial_slabs    = 1
 )";
 
-DropCopyConfiguration load_with_sessions(const std::string& session_tables) {
+struct Remover {
+    std::string path;
+    ~Remover() {
+        std::remove(path.c_str());
+    }
+};
+
+const std::string sessions_path = std::string(::testing::TempDir()) + "drop_copy_configuration_loader_test_sessions.toml";
+
+// Loads a configuration whose [scope] names a file of sessions holding @p session_tables, or, when @p write_sessions is
+// WriteSessions::No, a file of sessions that does not exist.
+enum class WriteSessions { Yes, No };
+DropCopyConfiguration load_with_sessions(const std::string& session_tables, WriteSessions write_sessions = WriteSessions::Yes) {
     const std::string path = std::string(::testing::TempDir()) + "drop_copy_configuration_loader_test.toml";
     {
+        // The file of sessions is named in [scope], straight after the firm file, not at the end of the text, which would
+        // put it in the last table.
+        std::string text = required_sections;
+        const std::string firm_file_line = "firm_file = \"etc/firm_shares.toml\"\n";
+        text.insert(text.find(firm_file_line) + firm_file_line.size(), "sessions_file = \"" + sessions_path + "\"\n");
         std::ofstream file(path);
-        file << required_sections << session_tables;
+        file << text;
     }
-    struct Remover {
-        std::string path;
-        ~Remover() {
-            std::remove(path.c_str());
-        }
-    } remover{path};
+    std::remove(sessions_path.c_str());
+    if (write_sessions == WriteSessions::Yes) {
+        std::ofstream file(sessions_path);
+        file << session_tables;
+    }
+    const Remover remover{path};
+    const Remover sessions_remover{sessions_path};
     return DropCopyConfigurationLoader::load(path);
 }
 
 // The message of the ConfigurationException that loading @p session_tables throws, or empty if it does not throw.
-std::string refusal_for(const std::string& session_tables) {
+std::string refusal_for(const std::string& session_tables, WriteSessions write_sessions = WriteSessions::Yes) {
     try {
-        static_cast<void>(load_with_sessions(session_tables));
+        static_cast<void>(load_with_sessions(session_tables, write_sessions));
     } catch (const pubsub_itc_fw::ConfigurationException& ex) {
         return ex.what();
     }
@@ -128,6 +146,16 @@ comp_id = "DROPCOPY_A"
 firms   = ["FIRM_B"]
 )");
     EXPECT_NE(refusal.find("configured twice"), std::string::npos) << refusal;
+}
+
+TEST(DropCopyConfigurationLoaderTest, AMissingFileOfSessionsIsRefused) {
+    const std::string refusal = refusal_for("", WriteSessions::No);
+    EXPECT_NE(refusal.find("failed to load the file of drop copy sessions"), std::string::npos) << refusal;
+}
+
+TEST(DropCopyConfigurationLoaderTest, AnEmptyFileOfSessionsGivesNoSessions) {
+    const DropCopyConfiguration config = load_with_sessions("# no drop copy session is enabled\n");
+    EXPECT_TRUE(config.sessions.empty());
 }
 
 TEST(DropCopyConfigurationLoaderTest, ASessionNamingNothingIsRefused) {

@@ -7,6 +7,8 @@ import com.pubsub.fixtestclient.binary.BinaryEngine;
 import com.pubsub.fixtestclient.blotter.BlotterStore;
 import com.pubsub.fixtestclient.gateway.GatewaySelector;
 import com.pubsub.fixtestclient.capture.MessageCapture;
+import com.pubsub.fixtestclient.fix.DropCopyApplication;
+import com.pubsub.fixtestclient.fix.DropCopyEngine;
 import com.pubsub.fixtestclient.fix.FixApplication;
 import com.pubsub.fixtestclient.fix.FixEngine;
 import com.pubsub.fixtestclient.log.LogBuffer;
@@ -51,6 +53,14 @@ public class Main {
             blotterStore.addInbound(message);
             messageCapture.capture(message);
         });
+
+        // The drop copy session, when the configuration names one: logged on from the start and kept logged on, it adds
+        // a copy of every report on the orders of the firm's sessions to the blotter, marked COPY.
+        DropCopyEngine dropCopyEngine = config.dropCopy().map(settings -> new DropCopyEngine(settings,
+                new DropCopyApplication(settings.password(), blotterStore::addCopy), config.outputDir())).orElse(null);
+        if (dropCopyEngine != null) {
+            dropCopyEngine.start();
+        }
 
         FixSessionBinding sessionBinding = new FixSessionBinding(fixEngine, config);
         FixHelper fixHelper = new FixHelper();

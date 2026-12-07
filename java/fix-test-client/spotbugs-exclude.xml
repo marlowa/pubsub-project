@@ -27,6 +27,11 @@
             -->
             <Class name="com.pubsub.fixtestclient.binary.BinaryEngine"/>
             <Class name="com.pubsub.fixtestclient.gateway.GatewaySelector"/>
+            <!--
+              DropCopyEngine holds the drop copy session's application, made once in Main, which
+              hands the session's copies to the blotter the whole client writes into.
+            -->
+            <Class name="com.pubsub.fixtestclient.fix.DropCopyEngine"/>
         </Or>
     </Match>
 

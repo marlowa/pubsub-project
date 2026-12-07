@@ -41,9 +41,9 @@ directory = "${drop_copy_numbering_directory}"
 # The file db/export_credentials.py writes with --firm-shares-file, which names each comp id's firm. The sequencer
 # reads the same file.
 firm_file = "${sequencer_firm_shares_file}"
-
-# Each drop copy session: the comp id its client logs on with, and the firms and comp ids whose reports it receives.
-${drop_copy_sessions}
+# The file scripts/deploy.py writes from the environment's [[drop_copy_session]] entries: a [[session]] table for each
+# drop copy session, with the comp id its client logs on with, and the firms and comp ids whose reports it receives.
+sessions_file = "${drop_copy_sessions_file}"
 
 [logging]
 applog_level     = "info"

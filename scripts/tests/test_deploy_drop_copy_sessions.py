@@ -1,0 +1,42 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Tests for deploy.py's file of drop copy sessions, written from the environment's [[drop_copy_session]] entries."""
+
+from pathlib import Path
+
+import pytest
+import tomllib
+
+import deploy
+
+
+ENVIRONMENTS = Path(__file__).resolve().parent.parent.parent / "environments"
+
+
+def test_each_session_is_written_with_its_firms_and_comp_ids():
+    """Each entry becomes a [[session]] table the drop copy service can read, with both lists, an absent one empty."""
+    text = deploy.drop_copy_sessions_text([{"comp_id": "DROPCOPY1", "firms": ["TEST", "APM"]}, {"comp_id": "DESK", "comp_ids": ["CLIENT"]}])
+    sessions = tomllib.loads(text)["session"]
+    assert sessions == [{"comp_id": "DROPCOPY1", "firms": ["TEST", "APM"], "comp_ids": []},
+                        {"comp_id": "DESK", "firms": [], "comp_ids": ["CLIENT"]}]
+
+
+def test_no_sessions_gives_a_file_with_none():
+    """An environment with no [[drop_copy_session]] entry gives a file the service reads as having no session."""
+    assert "session" not in tomllib.loads(deploy.drop_copy_sessions_text([]))
+
+
+@pytest.mark.parametrize("session", [{"firms": ["TEST"]}, {"comp_id": "DROPCOPY1"}, {"comp_id": "DROPCOPY1", "firms": [], "comp_ids": []}])
+def test_a_session_without_a_comp_id_or_with_nothing_to_receive_stops_the_deployment(session):
+    """The service would refuse such a session, so the deployment stops before writing it."""
+    with pytest.raises(SystemExit):
+        deploy.drop_copy_sessions_text([session])
+
+
+def test_the_development_environment_gives_dropcopy1_firms_test_and_apm(tmp_path):
+    """The development environment's one session is written to the file named in the service's configuration."""
+    environment = deploy.load_env(ENVIRONMENTS / "dev.toml")
+    namespace = deploy.drop_copy_namespace(environment, tmp_path)
+    written = Path(namespace["drop_copy_sessions_file"])
+    assert written == tmp_path / "etc" / "drop_copy" / "drop_copy_sessions.toml"
+    assert tomllib.loads(written.read_text(encoding="utf-8"))["session"] == [{"comp_id": "DROPCOPY1", "firms": ["TEST", "APM"], "comp_ids": []}]

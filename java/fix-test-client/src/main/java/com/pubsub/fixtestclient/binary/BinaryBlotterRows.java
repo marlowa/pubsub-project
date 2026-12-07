@@ -41,7 +41,7 @@ public final class BinaryBlotterRows {
                 summariseParties(order.no_party_i_ds),
                 summariseUnderlyings(order.no_underlyings),
                 order.has_time_in_force ? asFixChar(order.time_in_force.value) : "",
-                order.has_expire_time ? formatExpireTime(order.expire_time) : "");
+                order.has_expire_time ? formatExpireTime(order.expire_time) : "", "");
     }
 
     public static BlotterRow fromCancel(long id, FixOrders.OrderCancelRequest cancel) {
@@ -50,7 +50,7 @@ public final class BinaryBlotterRows {
                 cancel.cl_ord_id, cancel.orig_cl_ord_id, "", "", "", "", "", "",
                 "", cancel.symbol,
                 asFixChar(cancel.side.value),
-                cancel.has_order_qty ? cancel.order_qty : "", "", "", "", "", "", "", "", "");
+                cancel.has_order_qty ? cancel.order_qty : "", "", "", "", "", "", "", "", "", "");
     }
 
     public static BlotterRow fromReport(long id, FixOrders.ExecutionReport report) {
@@ -75,7 +75,7 @@ public final class BinaryBlotterRows {
                 summariseParties(report.no_party_i_ds),
                 summariseUnderlyings(report.no_underlyings),
                 report.has_time_in_force ? asFixChar(report.time_in_force.value) : "",
-                report.has_expire_time ? formatExpireTime(report.expire_time) : "");
+                report.has_expire_time ? formatExpireTime(report.expire_time) : "", "");
     }
 
     /**
@@ -92,7 +92,7 @@ public final class BinaryBlotterRows {
                 asFixChar(reject.ord_status.value),
                 "",
                 reject.has_cxl_rej_reason ? String.valueOf(reject.cxl_rej_reason.value) : "",
-                "", "", "", "", "", "", "", "", "", "", "", "");
+                "", "", "", "", "", "", "", "", "", "", "", "", "");
     }
 
     /**
@@ -105,7 +105,7 @@ public final class BinaryBlotterRows {
                 id, Instant.now(), "IN", "3", 0,
                 refused.cl_ord_id,
                 "", "", "", "", "", "", "",
-                "", "", "", "", "", "", "", "", "", "", "", "");
+                "", "", "", "", "", "", "", "", "", "", "", "", "");
     }
 
     // Repeating groups render as a compact one-line summary, matching what the FIX blotter

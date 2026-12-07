@@ -7264,20 +7264,14 @@ def logged_on_raw_member(prefix: Path, comp_id: str, password: str, what: str):
 
 
 def set_installed_drop_copy_session(prefix: Path) -> None:
-    """Gives the deployed drop copy service one session, DROP_COPY_COMP_ID, receiving the reports of MEMBER_COMP_ID, and
-    removes the files of numbers an earlier scenario left, which a scenario's fresh write-ahead logs would contradict."""
+    """Gives the deployed drop copy service one session, DROP_COPY_COMP_ID, receiving the reports of MEMBER_COMP_ID, by
+    writing the file of sessions its configuration names in place of the one deploy.py wrote from the environment file, and removes the
+    files of numbers an earlier scenario left, which a scenario's fresh write-ahead logs would contradict."""
     config = prefix / "etc" / "drop_copy" / "drop_copy.toml"
     if not config.is_file():
         die(f"{config} is not deployed")
-    text = config.read_text(encoding="utf-8")
-    start = text.find("[[session]]")
-    end = text.find("[logging]")
-    if end < 0:
-        die(f"{config} has no [logging] section to put the session before")
-    if start < 0 or start > end:
-        start = end
-    session = f'[[session]]\ncomp_id = "{DROP_COPY_COMP_ID}"\ncomp_ids = ["{MEMBER_COMP_ID}"]\n\n'
-    config.write_text(text[:start] + session + text[end:], encoding="utf-8")
+    sessions_file = Path(read_toml(config)["scope"]["sessions_file"])
+    sessions_file.write_text(f'[[session]]\ncomp_id = "{DROP_COPY_COMP_ID}"\ncomp_ids = ["{MEMBER_COMP_ID}"]\n', encoding="utf-8")
     for path in devenv.drop_copy_numbers_files(devenv.load_env(devenv.DEFAULT_ENV_FILE), prefix):
         path.unlink()
 

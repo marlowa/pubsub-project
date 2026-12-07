@@ -22,6 +22,7 @@ by `web/style.css` alone.
 | `MaskingLog` | Wraps QuickFIX/J's log and replaces the value of `Password` (554) with `***` before a message is written |
 | `BinaryEngine` | The session with the binary gateway: a socket, the binary `Logon`, and a thread reading reports. There are no sequence numbers or heartbeats to manage |
 | `GatewaySelector` | Which gateway the one live session uses, so the order form, cancel and blotter follow it |
+| `DropCopyEngine`, `DropCopyApplication` | The drop copy session: a second QuickFIX/J initiator, logged on to the venue's drop copy service when the client starts, which adds each report it receives to the blotter (see below) |
 | `ScriptRunner` | Executes Groovy scripts in a dedicated thread via `GroovyShell`; binds `session`, `fix`, `out` and `sleep` |
 | `Main` | Reads `app.toml`, builds the objects above, and starts Javalin with the routes for the six pages and their API, serving static files from the classpath `/web/` |
 
@@ -154,9 +155,25 @@ FIX message. Capture is active only during script execution.
 The blotter (`BlotterStore`) accumulates all messages for the entire session regardless of
 capture state, and persists across script runs until the FIX session is logged out.
 
-`BlotterRow` fields parsed from inbound ERs: `ClOrdID`, `OrigClOrdID`, `OrderID`,
+`BlotterRow` fields parsed from inbound execution reports: `ClOrdID`, `OrigClOrdID`, `OrderID`,
 `ExecID`, `ExecType`, `OrdStatus`, `Symbol`, `Side`, `OrdQty`, `Price`, `OrdType`,
-`CumQty`, `LeavesQty`.
+`CumQty`, `LeavesQty`, and `OnBehalfOfCompID` for a copy from the drop copy session.
+
+## The drop copy session
+
+When `[drop_copy] comp_id` is set, the client logs on to the venue's drop copy service
+([drop_copy.md](drop_copy.md)) as that comp id when it starts, and stays logged on, connecting
+again every five seconds after a loss. The service sends it a copy of every execution report on
+the orders of the firms and comp ids its session receives, and the client adds each to the blotter
+as a row whose direction is `COPY`, shown in italics, with the comp id whose order it concerns in
+the OnBehalfOf column. So the page shows the orders of every session of the firm, those placed by
+other programs such as the Python FIX client included, as soon as the venue has answered them. The
+client's own orders appear twice: once as its own report, and once as the copy.
+
+Each logon asks for both directions' numbering to start again at 1. The drop copy service keeps how
+far through the venue's reports the session has been sent apart from its numbering, so starting
+again sends every report made since the session was last connected, and none twice, and the client
+keeps no store of its numbers. The session sends no orders and is not driven by scripts.
 
 ## Build and Run
 
@@ -181,6 +198,7 @@ come from the environment file when the venue is deployed.
 | `[capture] output_dir` | Where message captures are written |
 | `[scripts] scripts_dir` | Where scripts are loaded from and saved to |
 | `[web] logo_path` | A PNG to show as the logo in the corner of every page; when it is empty or cannot be read, the bundled `web/logo.png` is shown |
+| `[drop_copy] host`, `port`, `comp_id`, `password` | The drop copy service and the drop copy session's comp id and password. An empty `comp_id` gives the client no drop copy session. `target_comp_id` may be given; it is `[fix] target_comp_id` otherwise |
 
 The development configuration lists both instances of each gateway, deliberately including
 instances a comp id may not be provisioned for, so that a gateway's refusal can be shown. A member is

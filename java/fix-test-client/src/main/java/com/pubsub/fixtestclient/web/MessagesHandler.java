@@ -361,6 +361,7 @@ public class MessagesHandler {
             map.put("ordType", row.ordType());
             map.put("timeInForce", row.timeInForce());
             map.put("expireTime", row.expireTime());
+            map.put("onBehalfOfCompId", row.onBehalfOfCompId());
             map.put("cumQty", row.cumQty());
             map.put("leavesQty", row.leavesQty());
             map.put("parties", row.parties());
