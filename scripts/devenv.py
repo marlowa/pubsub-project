@@ -800,6 +800,32 @@ def lease_records(env: dict, install_dir: Path) -> list[Path]:
     return records
 
 
+def drop_copy_numbers_files(env: dict, install_dir: Path) -> list[Path]:
+    """The drop copy service's files of numbers, one for each session and trading day, and the files that say a day has
+    started, in the directory its deployed configuration names under [numbering] (docs/venue/drop_copy.md)."""
+    files: list[Path] = []
+    for directory in durable_paths(env, install_dir, "numbering", "directory"):
+        if directory.is_dir():
+            files += sorted(path for path in directory.iterdir() if path.is_file())
+    return files
+
+
+def clear_drop_copy_numbers_files(env: dict, install_dir: Path) -> None:
+    """Removes the drop copy service's files of numbers, saying which.
+
+    The service writes down which topic record each message it sent carried. A fresh write-ahead log numbers the topic's
+    records from 1 again, so files kept from before it would have the service take the new records for ones it has already
+    sent, and send none of them.
+    """
+    print("=== clearing the drop copy service's files of numbers ===")
+    numbers_files = drop_copy_numbers_files(env, install_dir)
+    if not numbers_files:
+        print("  none present")
+    for path in numbers_files:
+        path.unlink()
+        print(f"  removed {path}")
+
+
 def clear_durable_state(env: dict, install_dir: Path, *, fresh_book: bool, fresh_wal: bool) -> None:
     """Remove the open-order regions and/or write-ahead logs before anything starts.
 
@@ -848,6 +874,7 @@ def clear_durable_state(env: dict, install_dir: Path, *, fresh_book: bool, fresh
                 print(f"  removed {path}")
             else:
                 print(f"  {path} (absent already)")
+        clear_drop_copy_numbers_files(env, install_dir)
         # Each component's file of its last trading state outlives a day, to show the next day's start that the day ended
         # in good order; but a development run started again on the same day with a fresh WAL is a new day, and a file
         # saying that day's end would have every component exit at once (docs/venue/start_and_end_of_day.md, section

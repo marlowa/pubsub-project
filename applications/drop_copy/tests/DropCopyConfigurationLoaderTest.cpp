@@ -1,0 +1,141 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+#include <cstdio>
+#include <fstream>
+#include <string>
+
+#include <gtest/gtest.h>
+
+#include <pubsub_itc_fw/ConfigurationException.hpp>
+
+#include "DropCopyConfiguration.hpp"
+#include "DropCopyConfigurationLoader.hpp"
+
+namespace drop_copy {
+
+namespace {
+
+// Everything the loader requires apart from the sessions, with high availability on, so that each test below varies
+// only the [[session]] tables.
+constexpr const char* required_sections = R"(
+[network]
+listen_host = "127.0.0.1"
+listen_port = 11300
+
+[ha]
+enabled = true
+
+[authentication_service]
+host           = "127.0.0.1"
+port           = 11301
+secondary_host = "127.0.0.1"
+secondary_port = 11302
+
+[publishers]
+primary_host   = "127.0.0.1"
+primary_port   = 11303
+secondary_host = "127.0.0.1"
+secondary_port = 11304
+
+[fix_session]
+sender_comp_id = "VENUE"
+
+[timeouts]
+logon_timeout                     = "30s"
+scram_auth_timeout                = "10s"
+authentication_heartbeat_interval = "30s"
+
+[numbering]
+directory = "var/drop_copy"
+
+[scope]
+firm_file = "etc/firm_shares.toml"
+
+[logging]
+applog_level = "info"
+syslog_level = "critical"
+
+[reactor]
+cpu_pinning_enabled = false
+cpu_pinning_reserve_cpu0 = true
+connect_retry_warning_interval = "15m"
+
+[event_queue_pool]
+objects_per_slab = 64
+initial_slabs    = 1
+
+[command_queue_pool]
+objects_per_slab = 64
+initial_slabs    = 1
+)";
+
+DropCopyConfiguration load_with_sessions(const std::string& session_tables) {
+    const std::string path = std::string(::testing::TempDir()) + "drop_copy_configuration_loader_test.toml";
+    {
+        std::ofstream file(path);
+        file << required_sections << session_tables;
+    }
+    struct Remover {
+        std::string path;
+        ~Remover() {
+            std::remove(path.c_str());
+        }
+    } remover{path};
+    return DropCopyConfigurationLoader::load(path);
+}
+
+// The message of the ConfigurationException that loading @p session_tables throws, or empty if it does not throw.
+std::string refusal_for(const std::string& session_tables) {
+    try {
+        static_cast<void>(load_with_sessions(session_tables));
+    } catch (const pubsub_itc_fw::ConfigurationException& ex) {
+        return ex.what();
+    }
+    return {};
+}
+
+} // namespaces
+
+TEST(DropCopyConfigurationLoaderTest, ReadsEverySessionWithItsFirmsAndCompIds) {
+    const DropCopyConfiguration config = load_with_sessions(R"(
+[[session]]
+comp_id = "DROPCOPY_A"
+firms   = ["FIRM_A"]
+
+[[session]]
+comp_id  = "DROPCOPY_B"
+comp_ids = ["MEMBER3", "MEMBER4"]
+)");
+    ASSERT_EQ(config.sessions.size(), 2U);
+    EXPECT_EQ(config.sessions[0].comp_id, "DROPCOPY_A");
+    EXPECT_EQ(config.sessions[0].firms, std::vector<std::string>{"FIRM_A"});
+    EXPECT_TRUE(config.sessions[0].comp_ids.empty());
+    EXPECT_EQ(config.sessions[1].comp_ids, (std::vector<std::string>{"MEMBER3", "MEMBER4"}));
+    EXPECT_EQ(config.publisher_secondary_port, 11'304);
+    EXPECT_EQ(config.sender_comp_id, "VENUE");
+    EXPECT_EQ(config.topic_name, "execution_reports");
+}
+
+TEST(DropCopyConfigurationLoaderTest, ASessionConfiguredTwiceIsRefused) {
+    const std::string refusal = refusal_for(R"(
+[[session]]
+comp_id = "DROPCOPY_A"
+firms   = ["FIRM_A"]
+
+[[session]]
+comp_id = "DROPCOPY_A"
+firms   = ["FIRM_B"]
+)");
+    EXPECT_NE(refusal.find("configured twice"), std::string::npos) << refusal;
+}
+
+TEST(DropCopyConfigurationLoaderTest, ASessionNamingNothingIsRefused) {
+    const std::string refusal = refusal_for(R"(
+[[session]]
+comp_id = "DROPCOPY_A"
+)");
+    EXPECT_NE(refusal.find("names no firm and no comp id"), std::string::npos) << refusal;
+}
+
+} // namespaces

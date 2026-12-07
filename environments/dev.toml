@@ -194,6 +194,7 @@ components = [
     "fix_order_gateway_b",
     "binary_order_gateway_a",
     "binary_order_gateway_b",
+    "drop_copy",
     "admin_service",
     "fix_test_client",
     # Last, so it is scraping a venue that is already up. Nothing depends on the ordering --
@@ -248,6 +249,7 @@ components = [
     "fix_order_gateway_b",
     "binary_order_gateway_a",
     "binary_order_gateway_b",
+    "drop_copy",
     "admin_service",
     "fix_test_client",
 ]
@@ -352,6 +354,15 @@ workdir = "etc/binary_order_gateway"
 # workdir is etc/admin_service/ so that relative paths in application.properties
 # (e.g. admin.users-file = admin_users.toml) resolve there.  Spring Boot reads
 # application.properties from the JAR classpath; no config arg is needed.
+# The drop copy service: copies of the execution reports, read from the publishers, for the clients
+# that watch a firm's trading (docs/venue/drop_copy.md). One instance, with high availability or
+# without: it keeps no state that another instance would have to take over.
+[components.drop_copy]
+binary  = "bin/drop_copy"
+config  = "etc/drop_copy/drop_copy.toml"
+workdir = "etc/drop_copy"
+ha_only = false
+
 [components.admin_service]
 jar     = "lib/admin-service.jar"
 # Given --trading-day, so that it stops for the end of that day (docs/venue/start_and_end_of_day.md, section 4.4).
@@ -1263,3 +1274,30 @@ auth_service_admin_port           = 11072
 auth_service_secondary_host       = "127.0.0.1"
 auth_service_secondary_admin_port = 11073
 server_port                       = 8082
+
+# ── Drop copy ─────────────────────────────────────────────────────────────────
+# publishers_primary_port and publishers_secondary_port must match the
+# topics_execution_reports_listen_port of matching_engine_publisher_primary and _secondary above;
+# the authentication service ports must match auth_service_a and auth_service_b.
+# numbering_directory, if relative, is taken from the install directory.
+
+[drop_copy]
+network_listen_host                   = "127.0.0.1"
+network_listen_port                   = 9895
+authentication_service_host           = "127.0.0.1"
+authentication_service_port           = 11070
+authentication_service_secondary_host = "127.0.0.1"
+authentication_service_secondary_port = 11071
+publishers_primary_host               = "127.0.0.1"
+publishers_primary_port               = 11041
+publishers_secondary_host             = "127.0.0.1"
+publishers_secondary_port             = 11043
+numbering_directory                   = "var/drop_copy"
+metrics_listen_host                   = "127.0.0.1"
+metrics_listen_port                   = 9215
+
+# Each drop copy session: the comp id its client logs on with, and the firms and comp ids whose
+# reports it receives. Its client must have a credential, as a member does.
+[[drop_copy_session]]
+comp_id = "DROPCOPY1"
+firms   = ["TEST"]

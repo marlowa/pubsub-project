@@ -96,8 +96,7 @@ Reasons:
 The drop copy service keeps no copy of the messages it has sent. For each drop copy session it keeps two things:
 
 1. how far its outbound sequence numbers have got; and
-2. which outbound numbers carried which reports, as ranges: outbound numbers 100 to 180 carried the reports at topic
-   record numbers 5,021 to 5,101, and so on.
+2. which topic record the message on each outbound number carried, if it carried a report.
 
 To answer a resend request, it reads the reports again from the publisher, by their record numbers, and sends them
 again with `PossDupFlag (43) = Y`. Every outbound number in the range that carried no report (a logon, a heartbeat, a
@@ -111,10 +110,27 @@ sequencer keeps that with the session's state, and the reports are read again fr
 requests and logout, take outbound numbers too, and they are not in any WAL. So the record of numbers is written
 down, not recomputed.
 
-The record of numbers is kept in a file of the drop copy service's own, under the installed directory with the
-venue's other files, and is written before the service acknowledges the page of records it came from
-(`TopicAck`). The order matters: the acknowledgement lets the publisher count the records as delivered, so a record
-acknowledged before its outbound number is written down could be lost by a restart between the two.
+The record of numbers is kept in a file of the drop copy service's own for each session and trading day,
+`<comp id>.<trading day>.numbers`, in the directory its configuration names under `[numbering]` (`var/drop_copy` under
+the installed directory in development). The service appends one line for each change, before the message the line
+describes is sent:
+
+| Line | Meaning |
+|---|---|
+| `O <outbound number> <record number>` | A message was sent on that outbound number. The record number is that of the topic record the message carried, or 0 for a session message. |
+| `I <number>` | The sequence number expected next from the client. |
+| `P <record number>` | Every topic record up to this one has been looked at. Written before the service acknowledges a page of records (`TopicAck`), so that a restart between the two cannot lose a record the publisher counts as delivered. |
+| `Z` | The client's Logon carried `ResetSeqNumFlag (141) = Y`: both directions start again at 1. How far through the topic the session has looked is kept. |
+
+The first start of a trading day writes a file `drop_copy.<trading day>.started` beside them. A start after that, with
+the file there, expects every session's file to be there too, and does not start if one is missing (section 9).
+The files are written, not synchronised to the disk, for each message. A failure of the machine itself can lose the
+last lines, and then the client has seen numbers the file does not hold; the client refuses the lower numbers it is
+sent next, and an operator resets the session's numbers with the client.
+
+The files belong to the trading day and are archived with its other files at the end of the day
+([the start and end of the day](start_and_end_of_day.md), section 2.1). A development run started on a fresh WAL
+clears them (`devenv.py --fresh-wal`), because the new WAL numbers the topic's records from 1 again.
 
 A resend can reach back to the start of the trading day, because the venue keeps the whole day's WAL
 ([BUG-0048](../bug_list.md#bug_0048)) and every trading day starts with a new one. Once the WAL can be reclaimed
@@ -123,6 +139,11 @@ back than the WAL then holds has to be answered from the recovery service, as a 
 to be designed with the recovery service. A subscription can start from any
 record number (`TopicSubscribeRequest`, `from_seq_no`), so a resend opens a second subscription from the first record
 wanted, and closes it when the range is sent.
+
+While a resend is answered, the session's ordinary subscription is not read and no heartbeat is sent, so that no new
+outbound number is used until the resend is done. A test request that arrives meanwhile is answered when the resend is
+done. A second resend request that arrives while one is being answered is not acted on, and is logged at Warning; the
+client asks again for what it still lacks.
 
 ### 4.3 One process, restarted by its launcher
 
@@ -176,11 +197,13 @@ Each copied message is the venue's own `ExecutionReport (8)` or `OrderCancelReje
 member's session receives, and these differences in the header:
 
 - **`CopyMsgIndicator (797) = Y`**, as the London Metal Exchange sends, so that software that handles both trading
-  sessions and drop copy sessions can tell a copy from a report on its own order. The FIX dictionary,
-  `applications/fix_orders.dd.xml`, does not have this field yet.
+  sessions and drop copy sessions can tell a copy from a report on its own order.
 - **`OnBehalfOfCompID (115)`** set to the comp id whose order it is, as the London Stock Exchange does. This is the
-  field a drop copy session reads to tell which of its firm's sessions the order came from. The dictionary does not
-  have this field yet either.
+  field a drop copy session reads to tell which of its firm's sessions the order came from.
+
+Both are header fields, which the FIX dictionary the venue generates its codec from already has; the encoder of
+execution reports in `applications/fix_session` (`FixErEncoder.hpp`) writes them when it is given the comp id of the
+order, which only the drop copy service does.
 - **`PossResend (97) = Y`** on a report the venue may already have sent, for the same reasons as on a member's own
   session (R-0122): a report sent again after a change of leader, or after the drop copy service restarted.
 - **`PossDupFlag (43) = Y`** on a message sent again in answer to a resend request, as on every FIX session.
@@ -246,10 +269,17 @@ reads the reports of more than one session.
 
 ## 7. A drop copy session that falls behind
 
-Nothing is queued in memory for a drop copy session that does not keep up. The service reads the topic at the pace its
-slowest connected session allows, per session: each session has its own position in the record numbers, and a session
-that has fallen behind is served from the publisher by record number, the same way as a resend. The service never
-holds more than one page of records for any session.
+Nothing is queued in memory for a drop copy session that does not keep up. Each session reads the topic for itself:
+while its client is logged on, it has its own subscription, on a connection of its own to each publisher of the pair,
+starting after the last record it has looked at. After the service has sent the client the reports of a page of
+records, it stops reading that subscription's connections until the client's connection can take more. So a session
+never has more than about a page waiting in the service, and a client that reads slowly slows only its own
+subscription. The publisher keeps a slow subscriber's place as a position in its WAL, not as messages in memory.
+While the client is not logged on, the session has no subscription, and is sent what it missed when it logs on again.
+
+Each session's connections to the publishers are made to services named for the session
+(`drop_copy_live_<n>_primary` and the like, and `drop_copy_resend_<n>_...` for a resend), because the reactor keeps one
+connection, and connects it again after a loss, for each service name.
 
 A session that falls behind is never disconnected. Eurex disconnects a drop copy client that does not keep up, and the
 London Metal Exchange may, because a server that queues the messages waiting for a slow client must throw the queue
@@ -301,13 +331,16 @@ reaches the limit. Prometheus is optional, so the Quill records are what can be 
 2. **Nothing changes for the refusals of a cancel.** The engine records each as a rejected execution report, which
    the `execution_reports` topic already carries (section 4.4); the drop copy service sends it as an
    `OrderCancelReject`, as the gateways do.
-3. **The parser, the serialiser, the message types and the inbound sequence number checks move into a library**,
-   `applications/fix_session`, that the FIX gateway and the drop copy service both link (section 4.1).
-4. **The FIX dictionary gains `CopyMsgIndicator (797)` and `OnBehalfOfCompID (115)`** for the header of a drop copy
-   message.
+3. **The parser, the serialiser, the message types, the inbound sequence number checks and the encoder of execution
+   reports are in a library**, `applications/fix_session`, that the FIX gateway and the drop copy service both link
+   (section 4.1). **Built.** So is the SCRAM client proof both compute, in `fix_common/ScramClientProof.hpp`.
+4. **Nothing changes in the FIX dictionary**: it already has `CopyMsgIndicator (797)` and `OnBehalfOfCompID (115)`.
+   The encoder writes them for a drop copy message (section 5). **Built.**
 5. **The database gains the drop copy tables** (section 6.3), as a Liquibase changeset, and the start of day's export
    gains them.
-6. **`launch.py` and the environment files gain the drop copy service.**
+6. **The environment files gain the drop copy service. Built** for development (`environments/dev.toml`, its
+   `[drop_copy]` section and its `[[drop_copy_session]]` entries, which `scripts/deploy.py` writes into the service's
+   configuration as `[[session]]` tables).
 7. **The Java test client gains a second QuickFIX/J session**, a drop copy session, whose messages are added to
    `BlotterStore`, so that the page, which reads that store through `GET /api/messages` every second, shows the orders
    of every comp id of the client's firm: for example an order placed by the Python FIX client appears on the page
@@ -339,7 +372,9 @@ reaches the limit. Prometheus is optional, so the Quill records are what can be 
 3. The parser, the serialiser, the message types and the inbound sequence number checks moved into a library, with
    the FIX gateway's tests unchanged and passing (item 3).
 4. The drop copy service: one session, configured by comp ids, from the file of numbers to the resend; then firms
-   as scope, from the exported file.
+   as scope, from the exported file. **Built**, in `applications/drop_copy`. `scripts/ha_test.py` scenario 140 checks
+   a session's copies, what it is sent after logging on again, and a resend from 1; firms as scope are checked by the
+   service's unit tests.
 5. The Java test client's drop copy session, configured by the drop copy service's own file, so that an order placed
    by the Python FIX client can be seen on the Java client's page as soon as the service exists.
 6. The database tables, the export and the administration service's screens, after which the configuration comes from

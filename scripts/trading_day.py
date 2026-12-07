@@ -248,8 +248,11 @@ def files_of_the_day(env: dict, install_dir: Path, logs_of_day: Optional[int] = 
     for record in devenv.lease_records(env, install_dir):
         for path in (record, Path(f"{record}.tmp")):
             add(path, _recorded_by_text_file(path))
-    for capture in _fix_capture_files(env, install_dir):
-        add(capture, None, read_at_start=False)
+    # The FIX capture files, and the drop copy service's files of numbers. A capture file is emptied as its gateway starts;
+    # a file of numbers has its trading day in its name, and the service reads only the files of the day it was started
+    # for. So neither can be taken for the new day's.
+    for path in _fix_capture_files(env, install_dir) + devenv.drop_copy_numbers_files(env, install_dir):
+        add(path, None, read_at_start=False)
     credentials = devenv.credentials_path(install_dir)
     for path in (credentials, Path(f"{credentials}.tmp")):
         add(path, None, read_at_start=False)

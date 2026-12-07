@@ -147,6 +147,47 @@ def unpack_artefact(artefact_path: Path, install_dir: Path) -> None:
     print(f"  {file_count} file(s) installed")
 
 
+# ── Drop copy ─────────────────────────────────────────────────────────────────
+
+def drop_copy_sessions_text(sessions: list[dict]) -> str:
+    """The [[session]] tables of the drop copy service's configuration, from the environment's [[drop_copy_session]] entries.
+
+    Written out here because a component file needs its own [[section]] headers, which flatten_toml cannot produce. Each
+    entry has a comp_id, and a list of firms, a list of comp_ids, or both.
+    """
+    tables = []
+    for session in sessions:
+        comp_id = session.get("comp_id", "")
+        if not comp_id:
+            sys.exit("error: a [[drop_copy_session]] entry has no comp_id")
+        lines = ["[[session]]", f'comp_id = "{comp_id}"']
+        if session.get("firms"):
+            lines.append(f"firms = {_render_toml_array(session['firms'])}")
+        if session.get("comp_ids"):
+            lines.append(f"comp_ids = {_render_toml_array(session['comp_ids'])}")
+        tables.append("\n".join(lines))
+    return "\n\n".join(tables)
+
+
+def drop_copy_namespace(env: dict, install_dir: Path) -> dict[str, str]:
+    """The placeholders of the drop copy service's configuration that are not taken from the environment as they are.
+
+    The sessions are written out as tables, and the directory of the files of numbers is made absolute, from the install
+    directory when it is relative, and created. An environment with no [drop_copy] section runs no drop copy service and
+    gets nothing here.
+    """
+    if "drop_copy" not in env:
+        return {}
+    directory = Path(env["drop_copy"].get("numbering_directory", "var/drop_copy"))
+    if not directory.is_absolute():
+        directory = install_dir / directory
+    directory.mkdir(parents=True, exist_ok=True)
+    return {
+        "drop_copy_sessions": drop_copy_sessions_text(env.get("drop_copy_session", [])),
+        "drop_copy_numbering_directory": str(directory),
+    }
+
+
 # ── Template expansion ────────────────────────────────────────────────────────
 
 def map_config_files_to_components(env: dict, install_dir: Path) -> dict[Path, str]:
@@ -1088,7 +1129,8 @@ def main() -> None:
     # reads at start (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
     namespace["sequencer_firm_shares_file"] = str(install_dir / "etc" / "sequencer" / "firm_shares.toml")
     # Where the administration service asks the sequencers, as an operator, to change a firm's share for today (section 5.1).
-    namespace.update(sequencer_operator_listeners(env, install_dir))
+    # And the drop copy service's sessions, and the directory of its files of numbers (docs/venue/drop_copy.md).
+    namespace.update({**sequencer_operator_listeners(env, install_dir), **drop_copy_namespace(env, install_dir)})
     # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
     # made absolute as the install directory is, or the installation's own when one is given on the command line
     # (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).

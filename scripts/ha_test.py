@@ -234,6 +234,7 @@ import gateway_ports
 import devenv
 import operator_requests
 from fix_raw_client import FixRawClient
+from toml_parser import read_toml
 from wal_reading import (numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, wal_end_position, wal_entries, wal_problems,
                          wal_record_ids, wal_records_after)
 from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
@@ -544,6 +545,8 @@ MEMBER_PASSWORD = "memberpassword"
 # (comp id, protocol, ClOrdID) -- deliberately, so that a reconnecting member can manage what it left resting -- those
 # are duplicates, and the venue is right to reject them. The fresh session gets an identity of its own instead.
 RECOVERY_COMP_ID = "CLIENT-RECOVERY"
+# The comp id of the drop copy session scenario 140 logs on with, and receives the reports of MEMBER_COMP_ID.
+DROP_COPY_COMP_ID = "DROPCOPY1"
 
 
 class MemberSessionSettings(NamedTuple):
@@ -1488,6 +1491,10 @@ class Scenario(NamedTuple):
     assert_orders_that_waited_in_the_log_reach_engine: bool = False
     # When True, both matching engine publishers are started too, each with an empty write-ahead log.
     with_publishers: bool = False
+    # When True, the drop copy service is started too, with one session, DROPCOPY1, that receives the reports of
+    # MEMBER_COMP_ID, and the scenario checks what that session is sent. Needs with_publishers, which the service reads
+    # the reports from. See run_scenario's "drop copy" block, and docs/venue/drop_copy.md.
+    with_drop_copy: bool = False
     # When True, restart a publisher during the day, then make the leading sequencer die holding records
     # its follower never received, and require each publisher's write-ahead log to hold every record once,
     # without a gap, each the same as the record the leading sequencer's log holds under that number. Needs
@@ -6340,6 +6347,32 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 140 -- a drop copy session is sent a copy of each report of the comp ids in its scope, and what it missed.
+    #
+    # docs/venue/drop_copy.md. The drop copy service runs with one session, DROPCOPY1, whose scope is the member's comp
+    # id. The member places five orders while the drop copy client is logged on: the client must be sent a copy of each
+    # acknowledgement, from the venue to DROPCOPY1, naming the member in OnBehalfOfCompID (115) and marked
+    # CopyMsgIndicator (797) = Y. The client logs out, the member places three more orders, and the client logs on again,
+    # continuing its numbering: it must be sent the three it missed, numbered on from where it was. It then asks for every
+    # message again from 1: each of the eight copies must be sent again with PossDupFlag (43) = Y and OrigSendingTime
+    # (122), and the numbers that carried session messages filled with gap fills, so that no number is missing.
+    Scenario(
+        number=140,
+        short_name="drop_copy_copies_reports",
+        description="A drop copy session is sent a copy of each report of the comp ids in its scope, what it missed, and a resend",
+        expected_outcome=(
+            "each acknowledgement of the member's orders is copied to the drop copy session with 115 naming the member and 797=Y; "
+            "the three placed while it was logged out are sent when it logs on again, numbered on; and a resend from 1 sends all "
+            "eight again with PossDupFlag=Y, the session messages' numbers gap-filled"
+        ),
+        with_publishers=True,
+        with_drop_copy=True,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -6810,6 +6843,8 @@ def export_credentials(project_root: Path, creds_file: Path) -> None:
     ensure_credential(creds_file, _THROTTLED_COMP_ID, MEMBER_PASSWORD)
     # The binary client's comp id, for the scenarios that drive the binary gateway.
     ensure_credential(creds_file, _BINARY_COMP_ID, MEMBER_PASSWORD)
+    # The drop copy session's comp id, for scenario 140.
+    ensure_credential(creds_file, DROP_COPY_COMP_ID, MEMBER_PASSWORD)
     # The binary load client's sessions, for scenario 115.
     for session in range(1, _LOAD_SESSIONS + 1):
         ensure_credential(creds_file, f"{_LOAD_COMP_ID_PREFIX}-{session}", _LOAD_PASSWORD)
@@ -7226,6 +7261,70 @@ def logged_on_raw_member(prefix: Path, comp_id: str, password: str, what: str):
         member.close()
         die(f"{what}: {comp_id} could not log on.")
     return member
+
+
+def set_installed_drop_copy_session(prefix: Path) -> None:
+    """Gives the deployed drop copy service one session, DROP_COPY_COMP_ID, receiving the reports of MEMBER_COMP_ID, and
+    removes the files of numbers an earlier scenario left, which a scenario's fresh write-ahead logs would contradict."""
+    config = prefix / "etc" / "drop_copy" / "drop_copy.toml"
+    if not config.is_file():
+        die(f"{config} is not deployed")
+    text = config.read_text(encoding="utf-8")
+    start = text.find("[[session]]")
+    end = text.find("[logging]")
+    if end < 0:
+        die(f"{config} has no [logging] section to put the session before")
+    if start < 0 or start > end:
+        start = end
+    session = f'[[session]]\ncomp_id = "{DROP_COPY_COMP_ID}"\ncomp_ids = ["{MEMBER_COMP_ID}"]\n\n'
+    config.write_text(text[:start] + session + text[end:], encoding="utf-8")
+    for path in devenv.drop_copy_numbers_files(devenv.load_env(devenv.DEFAULT_ENV_FILE), prefix):
+        path.unlink()
+
+
+def drop_copy_listen_port(prefix: Path) -> int:
+    """The port the deployed drop copy service listens on for its clients."""
+    return int(read_toml(prefix / "etc" / "drop_copy" / "drop_copy.toml")["network"]["listen_port"])
+
+
+def logged_on_drop_copy_client(prefix: Path, next_seq_num: int, what: str) -> FixRawClient:
+    """The drop copy client, logged on to the drop copy service as DROP_COPY_COMP_ID, its first message numbered
+    @p next_seq_num."""
+    client = FixRawClient("127.0.0.1", drop_copy_listen_port(prefix), DROP_COPY_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+    client.set_next_send_seq_num(next_seq_num)
+    client.connect()
+    client.logon()
+    answer = client.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
+    if answer is None or answer.get(35) != "A":
+        client.close()
+        die(f"{what}: the drop copy client could not log on: it was answered with {answer}")
+    return client
+
+
+def receive_copies(client: FixRawClient, cl_ord_ids: list[str], timeout: float, what: str, *, poss_dup: bool = False) -> dict[str, dict[int, str]]:
+    """The copy of the acknowledgement of each of @p cl_ord_ids that the drop copy client is sent, with PossDupFlag=Y when
+    @p poss_dup; ends the scenario unless each arrives within @p timeout, once, and marked as a copy of MEMBER_COMP_ID's."""
+    copies: dict[str, dict[int, str]] = {}
+    deadline = time.monotonic() + timeout
+    while len(copies) < len(cl_ord_ids) and time.monotonic() < deadline:
+        for message in client.receive(timeout=0.5):
+            if message.get(35) != "8" or message.get(11) not in cl_ord_ids or (message.get(43) == "Y") != poss_dup:
+                continue
+            if message[11] in copies:
+                die(f"{what}: the copy of {message[11]} was sent twice")
+            copies[message[11]] = message
+    missing = [c for c in cl_ord_ids if c not in copies]
+    if missing:
+        die(f"{what}: no copy of {missing} reached the drop copy client within {timeout:.0f}s")
+    for cl_ord_id, copy in copies.items():
+        wrong = {tag: copy.get(tag) for tag, wanted in ((49, "GATEWAY"), (56, DROP_COPY_COMP_ID), (115, MEMBER_COMP_ID), (797, "Y"))
+                 if copy.get(tag) != wanted}
+        if poss_dup and not copy.get(122):
+            wrong[122] = None
+        if wrong:
+            die(f"{what}: the copy of {cl_ord_id} has {wrong}; it was to come from GATEWAY to {DROP_COPY_COMP_ID}, with 115={MEMBER_COMP_ID} and "
+                "797=Y" + (", and OrigSendingTime" if poss_dup else ""))
+    return copies
 
 
 def place_new_orders(member, cl_ord_ids: list[str], timeout: float, what: str) -> dict[str, dict[int, str]]:
@@ -9459,6 +9558,10 @@ def run_scenario(scenario: Scenario, args) -> bool:
         for which in ("primary", "secondary"):
             publisher_config = etc_dir / "matching_engine_publisher" / f"matching_engine_publisher_{which}.toml"
             launch_table.append((f"matching_engine_publisher_{which}", "matching_engine_publisher", publisher_config))
+
+    if scenario.with_drop_copy:
+        set_installed_drop_copy_session(prefix)
+        launch_table.append(("drop_copy", "drop_copy", etc_dir / "drop_copy" / "drop_copy.toml"))
 
     if scenario.gateway_b:
         gateway_a_index = next(index for index, entry in enumerate(launch_table)
@@ -12963,6 +13066,48 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die(f"{what}: every component was to stop for the end of day, with status 3, within 60s of the end-of-day begin; their statuses "
                     f"are {statuses} (None is still running)")
             log("  the close and the end of day are written while halted, and every component stops for the end of day -- OK")
+
+        # ── A drop copy session's copies, what it missed, and a resend ──
+        if scenario.with_drop_copy:
+            what = "drop copy"
+            tag = f"copy-{datetime.now().strftime('%H%M%S')}"
+            member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+            copier = logged_on_drop_copy_client(prefix, 1, what)
+            first_ids = [f"{tag}-{index}" for index in range(5)]
+            place_new_orders(member, first_ids, args.recovery_timeout, what)
+            receive_copies(copier, first_ids, args.recovery_timeout, what)
+            log(f"  the drop copy session was sent a copy of each of the {len(first_ids)} acknowledgements, with 115={MEMBER_COMP_ID} and 797=Y -- OK")
+
+            copier.send("5")
+            if copier.receive_until("5", timeout=_RAW_LOGON_TIMEOUT) is None:
+                die(f"{what}: the drop copy service did not answer the client's Logout")
+            numbered_to = copier.expected_receive_seq_num
+            next_to_send = copier.next_send_seq_num
+            copier.close()
+            missed_ids = [f"{tag}-missed-{index}" for index in range(3)]
+            place_new_orders(member, missed_ids, args.recovery_timeout, what)
+            copier = logged_on_drop_copy_client(prefix, next_to_send, what)
+            missed = receive_copies(copier, missed_ids, args.recovery_timeout, what)
+            numbers = sorted(int(copy[34]) for copy in missed.values())
+            if numbered_to is None or numbers[0] <= numbered_to:
+                die(f"{what}: the copies sent after the second logon were numbered {numbers}; they were to follow {numbered_to}, the number after "
+                    "the first logon's last message")
+            log(f"  the {len(missed_ids)} reports made while the client was logged out were sent when it logged on again, numbered {numbers} -- OK")
+
+            copier.send("2", [(7, "1"), (16, "0")])
+            again = receive_copies(copier, first_ids + missed_ids, args.recovery_timeout, what, poss_dup=True)
+            for cl_ord_id in first_ids + missed_ids:
+                if cl_ord_id in missed and again[cl_ord_id].get(34) != missed[cl_ord_id].get(34):
+                    die(f"{what}: {cl_ord_id} was sent again on {again[cl_ord_id].get(34)}; it was first sent on {missed[cl_ord_id].get(34)}")
+            # The numbers the client saw again: the copies, and the gap fills between them, must cover 1 to the last.
+            time.sleep(1.0)
+            leftover = copier.receive(timeout=0.5)
+            if copier.receive_numbering_faults:
+                die(f"{what}: the drop copy client saw its numbering broken: {copier.receive_numbering_faults}")
+            log(f"  a resend from 1 sent all {len(again)} copies again with PossDupFlag=Y and OrigSendingTime, on the numbers they first took, "
+                f"with no number missing ({len(leftover)} other message(s) after) -- OK")
+            copier.close()
+            member.close()
 
         # ── A firm's share, shared by its comp ids, raised for the day and kept across a change of leader ──
         if scenario.assert_firm_share:
