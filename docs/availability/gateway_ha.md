@@ -127,8 +127,12 @@ Each of these is a real limit, and each is recorded:
 
 ## The two decisions this rests on
 
-**A member may log on to any instance of a gateway.** The instances of one protocol are
-interchangeable, and members are spread across them to share the load. No instance holds state that
+**A member may log on to any instance of a gateway it is permitted to use.** The instances of one
+protocol are interchangeable, and members are spread across them to share the load. What a comp id
+is permitted to use is the kind of gateway, not the instance: each comp id's gateway types, held in
+the database, name the kinds it may log on to, `order` for the FIX and binary gateways and `drop_copy`
+for the drop copy service, and every instance of a gateway refuses a comp id without its kind
+([authentication service](../venue/authentication_service.md)). No instance holds state that
 another cannot get: what a session needs on a reconnect, its FIX message numbering and the record of
 which numbers carried execution reports, is kept by the sequencer and handed to whichever instance
 the member logs on to, as the sections below on keeping a FIX member's message numbering and on

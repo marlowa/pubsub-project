@@ -1204,6 +1204,25 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     // Authenticated, and the service has proved it is the genuine one, so the session
     // policy it just sent can be trusted and this is the point to act on it.
 
+    // The comp id must be permitted to use an order gateway: its gateway types, held in the
+    // database, must include "order". Every instance applies the same rule, so a member may
+    // log on to any of them. A drop copy session's comp id is the case this refuses: it may
+    // receive copies of reports from the drop copy service but must not place orders.
+    if (std::find(view.gateway_types.begin(), view.gateway_types.end(), std::string_view("order")) == view.gateway_types.end()) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "FixOrderGatewayThread: connection {} comp_id='{}' logon refused -- the comp id is not permitted to use an order gateway "
+                   "(its gateway types do not include \"order\")",
+                   session.connection_id.get_value(), session.client_comp_id);
+        FixMessage logout;
+        logout.set(Tag::MsgType, MsgType::Logout);
+        // The credential was good, so the text says what is wrong rather than suggesting a bad password.
+        logout.set(Tag::Text, std::string("Comp id not permitted to use an order gateway"));
+        send_fix_to_session(session, logout);
+        report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::NotPermittedHere);
+        disconnect_session(session, "comp id not permitted to use an order gateway");
+        return;
+    }
+
     // Cancel-on-disconnect for this comp id, provisioned in the database and delivered with
     // the authentication result. Absent leaves the optionals empty, which means this member
     // expressed no preference and the gateway's configured defaults apply.

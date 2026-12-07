@@ -172,7 +172,9 @@ redundancy, the same shape the authentication service already uses.
 
 Each instance stamps its own `[gateway] instance_id` onto every order envelope beside the
 protocol id. Instance 1 is `_a` and instance 2 is `_b`. A member may log on to either, as for the FIX
-gateway.
+gateway, if its gateway types, held in the database, include `order`; otherwise the logon is refused
+with `LogonOutcome::NotPermittedToUseThisKindOfGateway`
+([authentication service](authentication_service.md)).
 
 Both instances run in the development environment. The preprod, prod and test-1 environment files
 carry the settings for instance `a` only, and set the sequencers' `[[gateway]]` entries for both

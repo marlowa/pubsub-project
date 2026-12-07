@@ -39,6 +39,17 @@ public class GatewayPermissionDao {
         return rows;
     }
 
+    /** The names of the kinds of gateway the comp id may log on to: its enabled rows, in name order. */
+    public List<String> enabledTypes(String compId) throws SQLException {
+        List<String> names = new ArrayList<>();
+        for (GatewayPermissionRow row : listByCompId(compId)) {
+            if (row.enabled()) {
+                names.add(row.gatewayType());
+            }
+        }
+        return names;
+    }
+
     public boolean exists(String compId, String gatewayType) throws SQLException {
         try (Connection conn = dataSource.getConnection();
              PreparedStatement ps = conn.prepareStatement(

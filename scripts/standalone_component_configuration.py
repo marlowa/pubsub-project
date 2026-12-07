@@ -28,13 +28,15 @@ STUB_ITERATIONS = 4096
 
 
 def credential_block(comp_id: str) -> str:
-    """The credentials file's entry for @p comp_id, with the stored credential for STUB_PASSWORD."""
+    """The credentials file's entry for @p comp_id, with the stored credential for STUB_PASSWORD, permitted to log on to
+    the order gateways and the drop copy service, so that a test of any one component can log on to it."""
     return (f'[[credential]]\n'
             f'comp_id    = "{comp_id}"\n'
             f'stored_key = "{STUB_STORED_KEY}"\n'
             f'server_key = "{STUB_SERVER_KEY}"\n'
             f'salt       = "{STUB_SALT}"\n'
-            f'iterations = {STUB_ITERATIONS}\n')
+            f'iterations = {STUB_ITERATIONS}\n'
+            f'gateway_types = ["order", "drop_copy"]\n')
 
 
 def generate_self_signed_certificate(directory: Path, organisation: str) -> tuple[Path, Path]:

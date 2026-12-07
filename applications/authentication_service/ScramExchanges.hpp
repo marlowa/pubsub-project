@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -70,6 +71,8 @@ class ScramExchanges {
         std::vector<uint8_t> server_signature; ///< For Granted: the SCRAM server signature. Empty otherwise.
         /// For Granted: the comp id's session policy, or nullptr if it has none. Points into the caller's map.
         const SessionPolicy* session_policy{nullptr};
+        /// For Granted: a view of each of the policy's gateway types, which the AuthenticationResult message refers to.
+        std::vector<std::string_view> gateway_types;
     };
 
     ~ScramExchanges() = default;
@@ -128,10 +131,11 @@ class ScramExchanges {
      * gateway on its own defaults, and zero for each throttle limit, meaning no limit.
      *
      * @param[in] request_id The gateway's identifier for the exchange.
-     * @param[in] answer     The answer from on_proof(). The message refers to its server signature, so it must outlive
-     *                       the message.
+     * @param[in] answer     The answer from on_proof(). The message refers to its server signature and its gateway types,
+     *                       so it must outlive the message, and it is not const because the message's list of gateway
+     *                       types is a view through which the generated code could write.
      */
-    [[nodiscard]] static pubsub_itc_fw_app::AuthenticationResult result_message(int64_t request_id, const ProofAnswer& answer);
+    [[nodiscard]] static pubsub_itc_fw_app::AuthenticationResult result_message(int64_t request_id, ProofAnswer& answer);
 
     /**
      * @brief The AuthenticationResult message refusing a logon for an unknown comp id.

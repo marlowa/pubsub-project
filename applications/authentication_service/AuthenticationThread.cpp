@@ -8,6 +8,8 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <AuthenticationThread.hpp>
 
@@ -71,7 +73,8 @@ AuthenticationThread::AuthenticationThread(pubsub_itc_fw::ApplicationThread::Con
                             std::string(pubsub_itc_fw::TechnicalEventsSubscription::topic_name), 0)
     , config_(config)
     , credentials_(config.credentials)
-    , scram_exchanges_(credentials_, config.session_policies) {}
+    , session_policies_(config.session_policies)
+    , scram_exchanges_(credentials_, session_policies_) {}
 
 void AuthenticationThread::on_other_connection_established(pubsub_itc_fw::ConnectionID id) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: connection established conn_id={}", id.get_value());
@@ -189,7 +192,7 @@ void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::Conn
         return;
     }
 
-    const ScramExchanges::ProofAnswer answer = scram_exchanges_.on_proof(view.request_id, view.client_proof.data, view.client_proof.size);
+    ScramExchanges::ProofAnswer answer = scram_exchanges_.on_proof(view.request_id, view.client_proof.data, view.client_proof.size);
     if (!answer.exchange_found) {
         // A gateway sent a proof this service never challenged for: the venue's own software is at fault.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
@@ -330,6 +333,13 @@ void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::Co
         }
 
         credentials_[comp_id] = scram_crypto::make_scram_credential(password, salt_bytes, sizeof(salt_bytes), iterations);
+        // The kinds of gateway the comp id may log on to replace what was held for it, so that a comp id created in the
+        // administration service can log on at once. The comp id's other settings reach this service at its next start.
+        std::vector<std::string>& gateway_types = session_policies_[comp_id].gateway_types;
+        gateway_types.clear();
+        for (const std::string_view gateway_type : view.gateway_types) {
+            gateway_types.emplace_back(gateway_type);
+        }
 
         persist_credentials();
 
@@ -560,22 +570,26 @@ void AuthenticationThread::persist_credentials() {
                 << "salt       = \"" << hex_encode(cred.salt) << "\"\n"
                 << "iterations = " << cred.iterations << "\n";
 
-            // Per-comp-id provisioning is written back out with the credential it belongs
-            // to. This file is rewritten in full every time an admin sets, removes or
-            // restores a credential, and the SCRAM material is the only thing this service
-            // manages -- so without this the next password change would silently strip
-            // every member's cancel-on-disconnect settings and throttle limits, leaving them on gateway defaults or unlimited with nothing to say it
-            // had happened. Only cancel-on-disconnect keys that were actually
-            // provisioned are written, so silence stays silence rather than being frozen
-            // into today's default. The throttle limits are always written, as the export
-            // writes them, zero included.
-            const auto policy_it = config_.session_policies.find(comp_id);
+            // Each comp id's session policy is written back out with its credential. This
+            // file is rewritten in full every time an admin sets, removes or restores a
+            // credential, so without this the next password change would silently strip
+            // every member's cancel-on-disconnect settings, throttle limits and gateway
+            // types, with nothing to say it had happened. Only cancel-on-disconnect keys
+            // that were actually provisioned are written, so silence stays silence rather
+            // than being frozen into today's default. The throttle limits and the gateway
+            // types are always written, as the export writes them.
+            const auto policy_it = session_policies_.find(comp_id);
             const AuthenticationServiceConfiguration::SessionPolicy no_policy;
-            const auto& throttle_policy = policy_it != config_.session_policies.end() ? policy_it->second : no_policy;
-            out << "max_place_per_second = " << throttle_policy.max_place_per_second << "\n"
-                << "max_amend_per_second = " << throttle_policy.max_amend_per_second << "\n"
-                << "max_cancel_per_second = " << throttle_policy.max_cancel_per_second << "\n";
-            if (policy_it != config_.session_policies.end()) {
+            const auto& written_policy = policy_it != session_policies_.end() ? policy_it->second : no_policy;
+            out << "max_place_per_second = " << written_policy.max_place_per_second << "\n"
+                << "max_amend_per_second = " << written_policy.max_amend_per_second << "\n"
+                << "max_cancel_per_second = " << written_policy.max_cancel_per_second << "\n"
+                << "gateway_types = [";
+            for (size_t index = 0; index < written_policy.gateway_types.size(); ++index) {
+                out << (index == 0 ? "" : ", ") << "\"" << written_policy.gateway_types[index] << "\"";
+            }
+            out << "]\n";
+            if (policy_it != session_policies_.end()) {
                 const auto& policy = policy_it->second;
                 if (policy.cancel_on_disconnect_enabled.has_value()) {
                     out << "cancel_on_disconnect_enabled = " << (*policy.cancel_on_disconnect_enabled ? "true" : "false") << "\n";

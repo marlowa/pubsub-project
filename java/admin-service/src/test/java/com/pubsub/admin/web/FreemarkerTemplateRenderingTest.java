@@ -9,6 +9,7 @@ import com.pubsub.admin.model.CompIdRow;
 import com.pubsub.admin.model.FirmRow;
 import com.pubsub.admin.model.FirmShareChangeRow;
 import com.pubsub.admin.model.GatewayPermissionRow;
+import com.pubsub.admin.model.GatewayType;
 import com.pubsub.admin.model.ThrottleLimits;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -158,16 +159,18 @@ class FreemarkerTemplateRenderingTest {
                         "compIds", List.of(COMP_ID), "firmId", "ACME"),
                 renderCase("comp ids list empty", "comp-ids/list.ftl", "compIds", List.of()),
 
-                renderCase("comp id new", "comp-ids/form.ftl", "firmId", "ACME"),
+                renderCase("comp id new", "comp-ids/form.ftl", "firmId", "ACME", "gatewayTypes", GatewayType.ALL),
                 renderCase("comp id edit", "comp-ids/form.ftl", "row", COMP_ID),
                 renderCase("comp id edit locked", "comp-ids/form.ftl", "row", LOCKED_COMP_ID),
                 renderCase("comp id set password", "comp-ids/set-password.ftl",
                         "compId", "ACME_TRADER1"),
 
                 renderCase("gateway permissions", "gateway-permissions/list.ftl",
-                        "compId", "ACME_TRADER1", "permissions", List.of(PERMISSION)),
+                        "compId", "ACME_TRADER1", "permissions", List.of(PERMISSION), "available", List.of(GatewayType.DROP_COPY)),
                 renderCase("gateway permissions empty", "gateway-permissions/list.ftl",
-                        "compId", "ACME_TRADER1", "permissions", List.of()),
+                        "compId", "ACME_TRADER1", "permissions", List.of(), "available", GatewayType.ALL),
+                renderCase("gateway permissions all granted", "gateway-permissions/list.ftl",
+                        "compId", "ACME_TRADER1", "permissions", List.of(PERMISSION), "available", List.of()),
 
                 renderCase("users list", "users/list.ftl",
                         "users", List.of(ADMIN_USER, VIEWER_USER)),
@@ -216,9 +219,21 @@ class FreemarkerTemplateRenderingTest {
         assertTrue(edit.contains("name=\"maxAmendPerSecond\" min=\"0\" max=\"100000\" step=\"1\" value=\"10\""), edit);
         assertTrue(edit.contains("name=\"maxCancelPerSecond\" min=\"0\" max=\"100000\" step=\"1\" value=\"100000\""), edit);
 
-        String create = renderer().renderTemplate("/templates/comp-ids/form.ftl", Map.of("firmId", "ACME"));
+        String create = renderer().renderTemplate("/templates/comp-ids/form.ftl", Map.of("firmId", "ACME", "gatewayTypes", GatewayType.ALL));
         assertTrue(create.contains("name=\"maxPlacePerSecond\" min=\"0\" max=\"100000\" step=\"1\" value=\"0\""), create);
         assertTrue(create.contains("name=\"maxCancelPerSecond\" min=\"0\" max=\"100000\" step=\"1\" value=\"0\""), create);
+    }
+
+    /**
+     * The new comp id form offers every kind of gateway, with the order gateways already ticked,
+     * so creating a trading comp id needs no extra step, and the drop copy service not ticked, so
+     * a trading comp id is not given it by accident.
+     */
+    @Test
+    void newCompIdFormTicksTheOrderGatewaysOnly() {
+        String create = renderer().renderTemplate("/templates/comp-ids/form.ftl", Map.of("firmId", "ACME", "gatewayTypes", GatewayType.ALL));
+        assertTrue(create.contains("name=\"gatewayTypes\" value=\"order\" checked>"), create);
+        assertTrue(create.contains("name=\"gatewayTypes\" value=\"drop_copy\">"), create);
     }
 
     /**

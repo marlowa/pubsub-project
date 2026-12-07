@@ -82,6 +82,7 @@ ScramExchanges::ProofAnswer ScramExchanges::check_proof(const Exchange& exchange
     const auto policy = session_policies_.find(exchange.comp_id);
     if (policy != session_policies_.end()) {
         answer.session_policy = &policy->second;
+        answer.gateway_types.assign(policy->second.gateway_types.begin(), policy->second.gateway_types.end());
     }
     return answer;
 }
@@ -96,7 +97,7 @@ void ScramExchanges::forget_connection(const pubsub_itc_fw::ConnectionID& connec
     }
 }
 
-pubsub_itc_fw_app::AuthenticationResult ScramExchanges::result_message(int64_t request_id, const ProofAnswer& answer) {
+pubsub_itc_fw_app::AuthenticationResult ScramExchanges::result_message(int64_t request_id, ProofAnswer& answer) {
     pubsub_itc_fw_app::AuthenticationResult result{};
     result.request_id = request_id;
     result.outcome = answer.outcome;
@@ -122,6 +123,7 @@ pubsub_itc_fw_app::AuthenticationResult ScramExchanges::result_message(int64_t r
     result.max_place_per_second = policy.max_place_per_second;
     result.max_amend_per_second = policy.max_amend_per_second;
     result.max_cancel_per_second = policy.max_cancel_per_second;
+    result.gateway_types = pubsub_itc_fw_app::ListView<std::string_view>{answer.gateway_types.data(), answer.gateway_types.size()};
     return result;
 }
 

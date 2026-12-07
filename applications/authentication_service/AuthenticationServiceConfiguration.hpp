@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/MetricsConfiguration.hpp>
@@ -147,6 +148,12 @@ struct AuthenticationServiceConfiguration {
      * the most commands of its kind one session may send in a second, zero means no limit,
      * and the gateway has no default of its own, so there is no silence to preserve. A comp
      * id with no entry in session_policies has all three at zero.
+     *
+     * gateway_types names the kinds of gateway the comp id may log on to, such as "order"
+     * and "drop_copy", from the database's comp_id_gateway_permission table. This service
+     * passes them to the gateway without interpreting them; each gateway refuses a logon
+     * whose list does not hold its own kind. A comp id with no entry in session_policies
+     * has none, and may log on nowhere.
      */
     struct SessionPolicy {
         std::optional<bool> cancel_on_disconnect_enabled;
@@ -154,6 +161,7 @@ struct AuthenticationServiceConfiguration {
         int32_t max_place_per_second{0};
         int32_t max_amend_per_second{0};
         int32_t max_cancel_per_second{0};
+        std::vector<std::string> gateway_types;
     };
 
     /** @brief Per-comp_id session policy; absent entry means the gateway's defaults apply. */

@@ -98,6 +98,20 @@
         <input type="checkbox" name="forcePasswordChange" checked>
         Force password change on first login
     </label>
+    <fieldset>
+        <legend>Gateways this CompID may log on to</legend>
+        <#list gatewayTypes as type>
+        <label>
+            <input type="checkbox" name="gatewayTypes" value="${type.name()}"<#if type.name() == "order"> checked</#if>>
+            ${type.description()}
+        </label>
+        </#list>
+        <small>
+            A trading CompID needs the order gateways. A drop copy session's CompID needs the drop
+            copy service and nothing else, so that it cannot place orders. Any instance of a ticked
+            gateway admits the CompID.
+        </small>
+    </fieldset>
     <@throttleFields place=0 amend=0 cancel=0/>
     <button type="submit">Create</button>
     <a href="/comp-ids?firmId=${firmId}">Cancel</a>

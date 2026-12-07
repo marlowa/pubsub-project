@@ -165,6 +165,13 @@ message AuthenticationResult (id=503, version=1)
     i32                   max_place_per_second
     i32                   max_amend_per_second
     i32                   max_cancel_per_second
+    # The kinds of gateway this comp id may log on to, from the database's
+    # comp_id_gateway_permission table: "order" for the FIX and binary order gateways,
+    # "drop_copy" for the drop copy service. Each gateway refuses a logon whose list
+    # does not hold its own kind, whichever instance of the gateway it is, so an empty
+    # list means the comp id may log on nowhere. This service passes the names on
+    # without interpreting them. Sent only with Granted, like the rest of the policy.
+    list<string>          gateway_types
 end
 
 # ---------------------------------------------------------------------------
@@ -234,10 +241,15 @@ enum SetCredentialOutcome : i32 {
 # ---------------------------------------------------------------------------
 
 message SetCredentialRequest (id=510, version=1)
-    i64    request_id    # caller-assigned correlation handle
-    string comp_id       # identity to create or update
-    string password      # plaintext password, protected by TLS
-    i32    iterations    # PBKDF2 iteration count; 0 = server default (4096)
+    i64          request_id    # caller-assigned correlation handle
+    string       comp_id       # identity to create or update
+    string       password      # plaintext password, protected by TLS
+    i32          iterations    # PBKDF2 iteration count; 0 = server default (4096)
+    # The kinds of gateway the comp id may log on to, as the database holds them
+    # (see AuthenticationResult.gateway_types). They replace what the service held
+    # for the comp id, so a comp id created in the administration service can log on
+    # at once, and the administration service sends them with every password change.
+    list<string> gateway_types
 end
 
 # ---------------------------------------------------------------------------

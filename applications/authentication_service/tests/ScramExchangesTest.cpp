@@ -210,11 +210,12 @@ TEST_F(ScramExchangesTest, AGrantCarriesTheMembersSessionPolicy) {
     policy.max_place_per_second = 100;
     policy.max_amend_per_second = 50;
     policy.max_cancel_per_second = 200;
+    policy.gateway_types = {"drop_copy", "order"};
     session_policies_[member] = policy;
 
     const ScramExchanges::RequestAnswer challenge = request(7);
     const GatewaySide gateway = gateway_answers(member, password, challenge);
-    const ScramExchanges::ProofAnswer answer = exchanges_.on_proof(7, gateway.client_proof.data(), gateway.client_proof.size());
+    ScramExchanges::ProofAnswer answer = exchanges_.on_proof(7, gateway.client_proof.data(), gateway.client_proof.size());
     ASSERT_NE(answer.session_policy, nullptr);
 
     const pubsub_itc_fw_app::AuthenticationResult result = ScramExchanges::result_message(7, answer);
@@ -230,6 +231,9 @@ TEST_F(ScramExchangesTest, AGrantCarriesTheMembersSessionPolicy) {
     EXPECT_EQ(result.max_place_per_second, 100);
     EXPECT_EQ(result.max_amend_per_second, 50);
     EXPECT_EQ(result.max_cancel_per_second, 200);
+    ASSERT_EQ(result.gateway_types.size, 2U);
+    EXPECT_EQ(result.gateway_types[0], "drop_copy");
+    EXPECT_EQ(result.gateway_types[1], "order");
 }
 
 TEST_F(ScramExchangesTest, APolicyFieldTheMemberLeftUnsetIsNotSent) {
@@ -239,7 +243,7 @@ TEST_F(ScramExchangesTest, APolicyFieldTheMemberLeftUnsetIsNotSent) {
 
     const ScramExchanges::RequestAnswer challenge = request(1);
     const GatewaySide gateway = gateway_answers(member, password, challenge);
-    const ScramExchanges::ProofAnswer answer = exchanges_.on_proof(1, gateway.client_proof.data(), gateway.client_proof.size());
+    ScramExchanges::ProofAnswer answer = exchanges_.on_proof(1, gateway.client_proof.data(), gateway.client_proof.size());
     const pubsub_itc_fw_app::AuthenticationResult result = ScramExchanges::result_message(1, answer);
     EXPECT_FALSE(result.has_cancel_on_disconnect_enabled);
     EXPECT_FALSE(result.has_cancel_on_disconnect_grace_period_seconds);
@@ -249,12 +253,13 @@ TEST_F(ScramExchangesTest, APolicyFieldTheMemberLeftUnsetIsNotSent) {
 TEST_F(ScramExchangesTest, AGrantForAMemberWithNoPolicySendsNoLimitsAndNoOptionalFields) {
     const ScramExchanges::RequestAnswer challenge = request(1);
     const GatewaySide gateway = gateway_answers(member, password, challenge);
-    const ScramExchanges::ProofAnswer answer = exchanges_.on_proof(1, gateway.client_proof.data(), gateway.client_proof.size());
+    ScramExchanges::ProofAnswer answer = exchanges_.on_proof(1, gateway.client_proof.data(), gateway.client_proof.size());
     EXPECT_EQ(answer.session_policy, nullptr);
 
     const pubsub_itc_fw_app::AuthenticationResult result = ScramExchanges::result_message(1, answer);
     EXPECT_EQ(result.outcome, AuthenticationOutcome::Granted);
     EXPECT_FALSE(result.has_cancel_on_disconnect_enabled);
+    EXPECT_EQ(result.gateway_types.size, 0U);
     EXPECT_EQ(result.max_place_per_second, 0);
     EXPECT_EQ(result.max_amend_per_second, 0);
     EXPECT_EQ(result.max_cancel_per_second, 0);
@@ -264,17 +269,19 @@ TEST_F(ScramExchangesTest, ARefusalCarriesNoSessionPolicyEvenWhenTheMemberHasOne
     ScramExchanges::SessionPolicy policy;
     policy.cancel_on_disconnect_enabled = false;
     policy.max_place_per_second = 100;
+    policy.gateway_types = {"order"};
     session_policies_[member] = policy;
 
     const ScramExchanges::RequestAnswer challenge = request(1);
     const GatewaySide gateway = gateway_answers(member, "wrong password", challenge);
-    const ScramExchanges::ProofAnswer answer = exchanges_.on_proof(1, gateway.client_proof.data(), gateway.client_proof.size());
+    ScramExchanges::ProofAnswer answer = exchanges_.on_proof(1, gateway.client_proof.data(), gateway.client_proof.size());
     EXPECT_EQ(answer.session_policy, nullptr);
 
     const pubsub_itc_fw_app::AuthenticationResult result = ScramExchanges::result_message(1, answer);
     EXPECT_EQ(result.outcome, AuthenticationOutcome::BadPassword);
     EXPECT_EQ(result.server_signature.size, 0U);
     EXPECT_FALSE(result.has_cancel_on_disconnect_enabled);
+    EXPECT_EQ(result.gateway_types.size, 0U);
     EXPECT_EQ(result.max_place_per_second, 0);
 }
 

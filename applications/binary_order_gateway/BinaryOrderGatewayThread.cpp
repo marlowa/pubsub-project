@@ -719,6 +719,18 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
     // Authenticated, and the service has proved itself, so the session policy it sent can be
     // trusted and this is the point to act on it.
 
+    // The comp id must be permitted to use an order gateway: its gateway types, held in the
+    // database, must include "order". Every instance applies the same rule, so a member may
+    // log on to any of them. A drop copy session's comp id is the case this refuses.
+    if (std::find(view.gateway_types.begin(), view.gateway_types.end(), std::string_view("order")) == view.gateway_types.end()) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "BinaryOrderGatewayThread: connection {} comp_id='{}' logon refused -- the comp id is not permitted to use an order gateway "
+                   "(its gateway types do not include \"order\")",
+                   session.connection_id.get_value(), session.comp_id);
+        refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::NotPermittedToUseThisKindOfGateway, "comp id not permitted to use an order gateway");
+        return;
+    }
+
     // Cancel-on-disconnect for this comp id, provisioned in the database and delivered with
     // the authentication result. Absent leaves the optionals empty and the gateway's own
     // configured defaults apply.

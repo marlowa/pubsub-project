@@ -46,19 +46,15 @@ def _is_credential_for(credential: str, comp_id: str) -> bool:
     return f'comp_id    = "{comp_id}"' in credential or f'comp_id = "{comp_id}"' in credential
 
 
-def write_scram_credential(credentials_file: Path, comp_id: str, password: str) -> None:
-    """Writes into @p credentials_file a SCRAM-SHA-256 credential for @p comp_id with @p password, with a new random salt.
-
-    A credential the file already holds for @p comp_id is replaced, keeping its settings other than the SCRAM ones; the
-    credentials of every other comp id are left as they are. The file is created if it does not exist.
-    """
+def _scram_settings(comp_id: str, password: str) -> str:
+    """The [[credential]] line and the SCRAM settings of a credential for @p comp_id with @p password, with a new random
+    salt."""
     salt = secrets.token_bytes(16)
     salted_password = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, SCRAM_ITERATIONS)
     client_key = hmac.new(salted_password, b"Client Key", hashlib.sha256).digest()
     stored_key = hashlib.sha256(client_key).digest()
     server_key = hmac.new(salted_password, b"Server Key", hashlib.sha256).digest()
-
-    new_credential = (
+    return (
         f"[[credential]]\n"
         f"comp_id    = \"{comp_id}\"\n"
         f"stored_key = \"{stored_key.hex()}\"\n"
@@ -67,12 +63,27 @@ def write_scram_credential(credentials_file: Path, comp_id: str, password: str) 
         f"iterations = {SCRAM_ITERATIONS}\n"
     )
 
+
+def write_scram_credential(credentials_file: Path, comp_id: str, password: str, gateway_types: tuple[str, ...] = ("order",)) -> None:
+    """Writes into @p credentials_file a SCRAM-SHA-256 credential for @p comp_id with @p password, with a new random salt.
+
+    A credential the file already holds for @p comp_id is replaced, keeping its settings other than the SCRAM ones,
+    including the kinds of gateway it may log on to, which the database export wrote. A comp id the file does not hold
+    yet is given @p gateway_types, by default only the order gateways; without a list it could log on nowhere. The
+    credentials of every other comp id are left as they are. The file is created if it does not exist.
+    """
+    new_credential = _scram_settings(comp_id, password)
+
     existing = credentials_file.read_text(encoding="utf-8") if credentials_file.is_file() else ""
     # The text before the first credential, then the text of each credential after its [[credential]] line.
     header, *credentials = re.split(r"\[\[credential\]\]", existing)
+    kept: list[str] = []
     for credential in credentials:
         if _is_credential_for(credential, comp_id):
-            new_credential += "".join(_settings_to_keep(credential))
+            kept = _settings_to_keep(credential)
             break
+    if not any(line.strip().startswith("gateway_types") for line in kept):
+        kept.append("gateway_types = [" + ", ".join(f'"{name}"' for name in gateway_types) + "]\n")
+    new_credential += "".join(kept)
     others = "".join(f"[[credential]]{credential}" for credential in credentials if not _is_credential_for(credential, comp_id))
     credentials_file.write_text(header + others + new_credential, encoding="utf-8")

@@ -122,7 +122,7 @@ public class Main {
         }
 
         FirmHandler firmHandler = new FirmHandler(firmDao, compIdDao, authServiceClient, sequencerOperatorClient(config), tradingDay);
-        CompIdHandler compIdHandler = new CompIdHandler(compIdDao, firmDao, authServiceClient);
+        CompIdHandler compIdHandler = new CompIdHandler(compIdDao, firmDao, gatewayPermissionDao, authServiceClient);
         GatewayPermissionHandler gwHandler =
                 new GatewayPermissionHandler(gatewayPermissionDao, compIdDao);
         AuthFilter authFilter = new AuthFilter(adminUserStore);

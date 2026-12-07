@@ -81,6 +81,10 @@ enum LogonOutcome : i32 {
     # waiting in it stays bounded (docs/availability/bounding_what_a_gateway_has_read.md). The text names the limit; the
     # member logs on to another instance.
     NoRoomForMoreMembers = 8
+    # The credential was good but the comp id is not permitted to use an order gateway: its gateway types, held in the
+    # database, do not include "order". A drop copy session's comp id is one. Its own outcome rather than
+    # AuthenticationFailed, which would send a member off changing a password that was never the problem.
+    NotPermittedToUseThisKindOfGateway = 9
 }
 
 # ---------------------------------------------------------------------------

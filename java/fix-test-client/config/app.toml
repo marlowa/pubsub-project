@@ -17,9 +17,8 @@ trust_store_password = "pubsub_dev"
 # venue's own deployed configs. Discovery would work only on the venue host, and would make
 # this client something no real member could be.
 #
-# The list deliberately includes instances this comp id may not be provisioned for. A gateway
-# refuses a logon at an instance a session is not pinned to, and a client that could only
-# make correct choices could never show that refusal happening.
+# The list includes every instance of each gateway, because a member may log on to any of them,
+# and a script that moves a session from one instance to another needs to reach both.
 #
 #   key        posted back by the logon form; must be unique
 #   label      what the page displays

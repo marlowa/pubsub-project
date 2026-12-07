@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 316 |
-| Open | 45 (18 defects, 27 tasks) |
-| Closed | 271 |
+| Open | 44 (17 defects, 27 tasks) |
+| Closed | 272 |
 | Next id | BUG-0317 |
 
 ## Open bugs by severity
 
-1 high, 31 medium, 13 low.
+1 high, 30 medium, 13 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -44,7 +44,6 @@
 | [BUG-0307](#bug_0307) | medium | defect | 92 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
-| [BUG-0316](#bug_0316) | medium | defect | A drop copy session's comp id can log on to a FIX gateway and place orders |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -158,26 +157,6 @@ went looking.
 ---
 
 ## Open
-
-### BUG-0316: A drop copy session's comp id can log on to a FIX gateway and place orders {#bug_0316}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-07 |
-| Recorded | 2026-12-07 |
-| How | Checking `docs/venue/drop_copy.md` section 6.4 against the code, after the drop copy sessions moved from the database to the environment file |
-| Impact | A drop copy client, which is meant only to read the reports of the firms it monitors, can be used to trade, with the firm its comp id belongs to |
-| Description | A drop copy session logs on with an ordinary comp id and password, checked by the authentication service as a member's are. Nothing tells the FIX gateways or the binary gateway which comp ids are drop copy sessions, so they accept a Logon from one like any member's. The other direction is safe: the drop copy service refuses a Logon from any comp id that is not one of its sessions |
-
-**Where.** The gateways' logon handling, `applications/fix_order_gateway/FixOrderGatewayThread.cpp` and the binary
-gateway's equivalent; the credentials file the authentication service exports, `db/export_credentials.py`; the drop
-copy sessions in the environment file, `[[drop_copy_session]]`.
-
-**What to do.** Decide how a gateway learns that a comp id is for drop copy only, without holding the list of sessions
-in the database: for example `scripts/deploy.py` could give each gateway the comp ids of the environment's drop copy
-sessions, to refuse at logon. Then add an `ha_test.py` scenario in which DROPCOPY1 tries to log on to a gateway and is
-refused.
 
 ### BUG-0315: The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one {#bug_0315}
 
@@ -2076,6 +2055,27 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0316: A drop copy session's comp id can log on to a FIX gateway and place orders {#bug_0316}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-07 |
+| Recorded | 2026-12-07 |
+| How | Checking `docs/venue/drop_copy.md` section 6.4 against the code, after the drop copy sessions moved from the database to the environment file |
+| Impact | A drop copy client, which is meant only to read the reports of the firms it monitors, can be used to trade, with the firm its comp id belongs to |
+| Description | A drop copy session logs on with an ordinary comp id and password, checked by the authentication service as a member's are. Nothing tells the FIX gateways or the binary gateway which comp ids are drop copy sessions, so they accept a Logon from one like any member's. The other direction is safe: the drop copy service refuses a Logon from any comp id that is not one of its sessions |
+| Fixed | 2026-12-07 -- each comp id's kinds of gateway, held in the `comp_id_gateway_permission` table, reach every gateway with its credential; the FIX and binary gateways refuse a comp id without `order`, and the drop copy service one without `drop_copy`. DROPCOPY1 has `drop_copy` alone. Scenario 144 checks both refusals |
+
+**Where.** The gateways' logon handling, `applications/fix_order_gateway/FixOrderGatewayThread.cpp` and the binary
+gateway's equivalent; the credentials file the authentication service exports, `db/export_credentials.py`; the drop
+copy sessions in the environment file, `[[drop_copy_session]]`.
+
+**What to do.** Decide how a gateway learns that a comp id is for drop copy only, without holding the list of sessions
+in the database: for example `scripts/deploy.py` could give each gateway the comp ids of the environment's drop copy
+sessions, to refuse at logon. Then add an `ha_test.py` scenario in which DROPCOPY1 tries to log on to a gateway and is
+refused.
 
 ### BUG-0310: The roadmap calls the majority lease design a proposal, and the book leaves out the rule 11 counterexamples the build reruns {#bug_0310}
 

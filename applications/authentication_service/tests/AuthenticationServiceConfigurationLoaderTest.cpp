@@ -4,6 +4,7 @@
 #include <chrono>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -162,13 +163,24 @@ TEST_F(AuthenticationServiceConfigurationLoaderTest, ACredentialWithNoProvisioni
 TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsACredentialsProvisioning) {
     const AuthenticationServiceConfiguration config =
         load(credential("MEMBER1", "cancel_on_disconnect_enabled = false\ncancel_on_disconnect_grace_period = \"45s\"\n"
-                                   "max_place_per_second = 100\nmax_amend_per_second = 50\nmax_cancel_per_second = 200\n"));
+                                   "max_place_per_second = 100\nmax_amend_per_second = 50\nmax_cancel_per_second = 200\n"
+                                   "gateway_types = [\"order\", \"drop_copy\"]\n"));
     const AuthenticationServiceConfiguration::SessionPolicy& policy = config.session_policies.at("MEMBER1");
     EXPECT_EQ(policy.cancel_on_disconnect_enabled, false);
     EXPECT_EQ(policy.cancel_on_disconnect_grace_period_seconds, 45);
     EXPECT_EQ(policy.max_place_per_second, 100);
     EXPECT_EQ(policy.max_amend_per_second, 50);
     EXPECT_EQ(policy.max_cancel_per_second, 200);
+    EXPECT_EQ(policy.gateway_types, (std::vector<std::string>{"order", "drop_copy"}));
+}
+
+TEST_F(AuthenticationServiceConfigurationLoaderTest, ACredentialWithNoGatewayTypesMayLogOnNowhere) {
+    const AuthenticationServiceConfiguration config = load(credential("MEMBER1", "max_place_per_second = 10\n"));
+    EXPECT_TRUE(config.session_policies.at("MEMBER1").gateway_types.empty());
+}
+
+TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesAnEmptyGatewayTypeName) {
+    EXPECT_THROW(load(credential("MEMBER1", "gateway_types = [\"\"]\n")), pubsub_itc_fw::ConfigurationException);
 }
 
 TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesAThrottleLimitAboveTheMostPermitted) {

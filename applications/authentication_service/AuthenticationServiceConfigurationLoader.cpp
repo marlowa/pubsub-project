@@ -146,8 +146,20 @@ void load_credentials(const std::string& credentials_file, std::unordered_map<st
         policy.max_amend_per_second = load_throttle_limit(cred_toml, i, "max_amend_per_second");
         policy.max_cancel_per_second = load_throttle_limit(cred_toml, i, "max_cancel_per_second");
 
+        // The kinds of gateway the comp id may log on to. Absent is read as none, so the comp id may log on nowhere: the
+        // export always writes the list, and a credential without one has not come from the database.
+        const auto [has_gateway_types, gateway_types_error] = cred_toml.get_required(fmt::format("credential[{}].gateway_types", i), policy.gateway_types);
+        if (!has_gateway_types) {
+            policy.gateway_types.clear();
+        }
+        for (const std::string& gateway_type : policy.gateway_types) {
+            if (gateway_type.empty()) {
+                throw pubsub_itc_fw::ConfigurationException(fmt::format("credentials: credential[{}].gateway_types holds an empty name", i));
+            }
+        }
+
         if (policy.cancel_on_disconnect_enabled.has_value() || policy.cancel_on_disconnect_grace_period_seconds.has_value() ||
-            policy.max_place_per_second != 0 || policy.max_amend_per_second != 0 || policy.max_cancel_per_second != 0) {
+            policy.max_place_per_second != 0 || policy.max_amend_per_second != 0 || policy.max_cancel_per_second != 0 || !policy.gateway_types.empty()) {
             session_policies[comp_id] = policy;
         }
     }

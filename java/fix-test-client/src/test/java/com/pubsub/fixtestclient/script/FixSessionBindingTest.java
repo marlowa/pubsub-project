@@ -47,8 +47,8 @@ class FixSessionBindingTest {
     @Test
     void logonTo_reachesASecondInstanceOfTheSameProtocol() throws Exception {
         // The reason this overload exists: a script that could only ever reach the first
-        // FIX gateway could not drive a failover, nor provoke the refusal a gateway gives a
-        // session provisioned for another instance.
+        // FIX gateway could not move a session to the other instance, as a member does when
+        // its gateway fails.
         binding.logonTo("fix-b", "APM001", null, "secret", false);
 
         verify(fixEngine).logon(endpoint("fix-b"), "APM001", null, "secret", false);

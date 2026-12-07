@@ -5,9 +5,11 @@ package com.pubsub.admin.web;
 
 import com.pubsub.admin.db.CompIdDao;
 import com.pubsub.admin.db.FirmDao;
+import com.pubsub.admin.db.GatewayPermissionDao;
 import com.pubsub.admin.exception.ConflictException;
 import com.pubsub.admin.exception.NotFoundException;
 import com.pubsub.admin.model.CompIdRow;
+import com.pubsub.admin.model.GatewayType;
 import com.pubsub.admin.model.ThrottleLimits;
 import com.pubsub.admin.service.AuthServiceClient;
 import com.pubsub.admin.service.ScramCredential;
@@ -19,7 +21,9 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class CompIdHandler {
@@ -28,11 +32,13 @@ public class CompIdHandler {
 
     private final CompIdDao compIdDao;
     private final FirmDao firmDao;
+    private final GatewayPermissionDao gatewayPermissionDao;
     private final AuthServiceClient authServiceClient;
 
-    public CompIdHandler(CompIdDao compIdDao, FirmDao firmDao, AuthServiceClient authServiceClient) {
+    public CompIdHandler(CompIdDao compIdDao, FirmDao firmDao, GatewayPermissionDao gatewayPermissionDao, AuthServiceClient authServiceClient) {
         this.compIdDao = compIdDao;
         this.firmDao = firmDao;
+        this.gatewayPermissionDao = gatewayPermissionDao;
         this.authServiceClient = authServiceClient;
     }
 
@@ -53,7 +59,7 @@ public class CompIdHandler {
         if (firmDao.findById(firmId).isEmpty()) {
             throw new NotFoundException("Firm not found: " + firmId);
         }
-        ctx.render("/templates/comp-ids/form.ftl", Map.of("firmId", firmId));
+        ctx.render("/templates/comp-ids/form.ftl", Map.of("firmId", firmId, "gatewayTypes", GatewayType.ALL));
     }
 
     public void create(Context ctx) throws SQLException, IOException {
@@ -62,15 +68,20 @@ public class CompIdHandler {
         String password = requireParam(ctx, "password");
         boolean forcePasswordChange = "on".equals(ctx.formParam("forcePasswordChange"));
         ThrottleLimits throttleLimits = parseThrottleLimits(ctx);
-        log.info("create: firmId={} compId={} forcePasswordChange={} throttleLimits={}", firmId, compId, forcePasswordChange, throttleLimits);
+        List<String> gatewayTypes = parseGatewayTypes(ctx);
+        log.info("create: firmId={} compId={} forcePasswordChange={} throttleLimits={} gatewayTypes={}",
+                firmId, compId, forcePasswordChange, throttleLimits, gatewayTypes);
         if (compIdDao.findById(compId).isPresent()) {
             throw new ConflictException("CompID '" + compId + "' already exists");
         }
         ScramCredential cred = ScramDerivation.derive(password, SCRAM_ITERATIONS);
         compIdDao.insert(compId, firmId, cred, forcePasswordChange, throttleLimits);
+        for (String gatewayType : gatewayTypes) {
+            gatewayPermissionDao.insert(compId, gatewayType);
+        }
         log.debug("create: DB insert done for compId={}", compId);
         if (authServiceClient != null) {
-            authServiceClient.setCredential(compId, password, SCRAM_ITERATIONS);
+            authServiceClient.setCredential(compId, password, SCRAM_ITERATIONS, gatewayTypes);
         } else {
             log.warn("create: authServiceClient is null -- skipping auth service notification for compId={}", compId);
         }
@@ -152,9 +163,28 @@ public class CompIdHandler {
         ScramCredential cred = ScramDerivation.derive(password, SCRAM_ITERATIONS);
         compIdDao.updateCredentials(compId, cred);
         if (authServiceClient != null) {
-            authServiceClient.setCredential(compId, password, SCRAM_ITERATIONS);
+            // The gateway types go with the password, because the authentication service replaces
+            // what it held for the comp id with what it is sent.
+            authServiceClient.setCredential(compId, password, SCRAM_ITERATIONS, gatewayPermissionDao.enabledTypes(compId));
         }
         ctx.redirect("/comp-ids?firmId=" + existing.firmId());
+    }
+
+    /**
+     * Reads the kinds of gateway ticked on the new comp id form. At least one must be ticked,
+     * because a comp id with none could log on nowhere, and each must be a kind the venue has.
+     */
+    private static List<String> parseGatewayTypes(Context ctx) {
+        List<String> ticked = new ArrayList<>(ctx.formParams("gatewayTypes"));
+        if (ticked.isEmpty()) {
+            throw new BadRequestResponse("Tick at least one kind of gateway the comp ID may log on to.");
+        }
+        for (String name : ticked) {
+            if (!GatewayType.isKnown(name)) {
+                throw new BadRequestResponse("Unknown kind of gateway: " + name);
+            }
+        }
+        return ticked;
     }
 
     /**

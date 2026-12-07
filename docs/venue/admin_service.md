@@ -43,7 +43,16 @@ See the README for the list.
   range is refused with a message naming the field. A change reaches the gateways at the comp ID's
   first logon after the credentials are next exported, in practice the next trading day: no admin
   message carries it to a running authentication service.
-- **Gateway Permissions** — list, inline add form.
+  The New CompID form also has a tick box for each kind of gateway the comp ID may log on to:
+  the order gateways (FIX and binary), ticked already, and the drop copy service. At least one must
+  be ticked. A trading comp ID needs only the order gateways; a drop copy session's comp ID needs
+  only the drop copy service, so that it cannot place orders. The ticked kinds are stored in the
+  `comp_id_gateway_permission` table and sent to both authentication service instances with the
+  credential, so the new comp ID can log on at once, at any instance of a ticked gateway.
+- **Gateway Permissions** — the kinds of gateway a comp ID may log on to, with a form to add one of
+  the kinds it does not have yet and a button to remove one. The database refuses any kind but
+  `order` and `drop_copy`. A change reaches the gateways when the credentials are next exported and
+  the authentication service next starts, in practice the next trading day.
 - **Set Password** — per-comp-id page; derives SCRAM → writes DB → sends PDU 510, carrying the
   password, to both authentication service instances, each of which derives its own credential
   from it with a salt of its own.

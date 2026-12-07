@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!-- ================================================================
+         v7 the kinds of gateway a comp id may log on to
+
+         The table comp_id_gateway_permission (v1-003) holds one row for
+         each kind of gateway a comp id may log on to. There are two kinds:
+
+           order      the FIX and binary order gateways
+           drop_copy  the drop copy service
+
+         The rows reach every gateway with the comp id's credential,
+         through db/export_credentials.py, credentials.toml, the
+         authentication service and the AuthenticationResult message.
+         Each gateway refuses a logon from a comp id that has no row for
+         its own kind, whichever instance of the gateway it is. A comp id
+         with no row may log on nowhere.
+
+         This file is included after the test fixtures, so that the comp
+         ids the fixtures create are given their kinds too.
+         ================================================================ -->
+
+    <!-- The drop copy session's comp id in the test fixtures may log on
+         to the drop copy service and to nothing else, so that it cannot
+         place orders. Runs before v7-001, which gives "order" only to a
+         comp id that has no row at all. -->
+    <changeSet id="v7-test-001-dropcopy1-drop-copy-only" author="pubsub" context="test">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM ${tablePrefix}comp_id WHERE comp_id = 'DROPCOPY1'
+            </sqlCheck>
+        </preConditions>
+        <sql>
+            DELETE FROM ${tablePrefix}comp_id_gateway_permission WHERE comp_id = 'DROPCOPY1';
+            INSERT INTO ${tablePrefix}comp_id_gateway_permission (comp_id, gateway_type)
+            VALUES ('DROPCOPY1', 'drop_copy');
+        </sql>
+        <rollback>
+            <sql>
+                DELETE FROM ${tablePrefix}comp_id_gateway_permission WHERE comp_id = 'DROPCOPY1';
+            </sql>
+        </rollback>
+    </changeSet>
+
+    <!-- Every comp id that has no row may use the order gateways, which is
+         what every comp id could do before the gateways checked the kind. -->
+    <changeSet id="v7-001-existing-comp-ids-may-use-the-order-gateways" author="pubsub">
+        <sql>
+            INSERT INTO ${tablePrefix}comp_id_gateway_permission (comp_id, gateway_type)
+            SELECT ci.comp_id, 'order'
+            FROM ${tablePrefix}comp_id ci
+            WHERE NOT EXISTS (SELECT 1 FROM ${tablePrefix}comp_id_gateway_permission p
+                              WHERE p.comp_id = ci.comp_id);
+        </sql>
+        <!-- Rolling back removes nothing: the rows added here cannot be told
+             from rows an operator has added since. -->
+        <rollback/>
+    </changeSet>
+
+    <!-- Only the two kinds of gateway the venue has. A misspelt kind would
+         otherwise be stored without complaint and match no gateway. -->
+    <changeSet id="v7-002-only-known-gateway-types" author="pubsub">
+        <sql>
+            ALTER TABLE ${tablePrefix}comp_id_gateway_permission
+            ADD CONSTRAINT ${tablePrefix}comp_id_gateway_type_known
+            CHECK (gateway_type IN ('order', 'drop_copy'))
+        </sql>
+        <rollback>
+            <sql>
+                ALTER TABLE ${tablePrefix}comp_id_gateway_permission
+                DROP CONSTRAINT ${tablePrefix}comp_id_gateway_type_known
+            </sql>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

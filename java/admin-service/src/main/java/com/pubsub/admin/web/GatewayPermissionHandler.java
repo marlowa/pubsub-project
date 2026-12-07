@@ -7,9 +7,13 @@ import com.pubsub.admin.db.CompIdDao;
 import com.pubsub.admin.db.GatewayPermissionDao;
 import com.pubsub.admin.exception.ConflictException;
 import com.pubsub.admin.exception.NotFoundException;
+import com.pubsub.admin.model.GatewayPermissionRow;
+import com.pubsub.admin.model.GatewayType;
+import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 
 public class GatewayPermissionHandler {
@@ -25,9 +29,15 @@ public class GatewayPermissionHandler {
         String compId = ctx.pathParam("compId");
         compIdDao.findById(compId)
                 .orElseThrow(() -> new NotFoundException("CompID not found: " + compId));
+        List<GatewayPermissionRow> permissions = gatewayPermissionDao.listByCompId(compId);
+        // The kinds not yet permitted, which are the only ones the page offers to add.
+        List<GatewayType> available = GatewayType.ALL.stream()
+                .filter(type -> permissions.stream().noneMatch(row -> row.gatewayType().equals(type.name())))
+                .toList();
         ctx.render("/templates/gateway-permissions/list.ftl", Map.of(
                 "compId", compId,
-                "permissions", gatewayPermissionDao.listByCompId(compId)));
+                "permissions", permissions,
+                "available", available));
     }
 
     public void add(Context ctx) throws SQLException {
@@ -37,6 +47,9 @@ public class GatewayPermissionHandler {
             throw new IllegalArgumentException("Missing required field: gatewayType");
         }
         gatewayType = gatewayType.trim();
+        if (!GatewayType.isKnown(gatewayType)) {
+            throw new BadRequestResponse("Unknown kind of gateway: " + gatewayType);
+        }
         if (gatewayPermissionDao.exists(compId, gatewayType)) {
             throw new ConflictException(
                     "Gateway type '" + gatewayType + "' already exists for CompID '" + compId + "'");

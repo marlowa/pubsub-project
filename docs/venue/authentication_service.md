@@ -26,7 +26,7 @@ Defined in `applications/authentication.dsl`, namespace `pubsub_itc_fw_app`. Two
 | 500 | `AuthenticationRequest` | `request_id` (i64), `comp_id` (string), `client_nonce` (bytes) |
 | 501 | `AuthenticationChallenge` | `request_id`, `server_nonce`, `salt`, `iterations` (i32) |
 | 502 | `AuthenticationProof` | `request_id`, `client_proof` (32 bytes) |
-| 503 | `AuthenticationResult` | `request_id`, `outcome` (enum), `server_signature` (32 bytes), `force_password_change` (bool); on a grant, the comp id's provisioning: cancel-on-disconnect, gateway instances, and the three throttle limits `max_place_per_second`, `max_amend_per_second`, `max_cancel_per_second` |
+| 503 | `AuthenticationResult` | `request_id`, `outcome` (enum), `server_signature` (32 bytes), `force_password_change` (bool); on a grant, the comp id's provisioning: cancel-on-disconnect, the three throttle limits `max_place_per_second`, `max_amend_per_second`, `max_cancel_per_second`, and `gateway_types`, the kinds of gateway it may log on to |
 | 504 | `AuthenticationHeartbeat` | `heartbeat_number` (i64); sent by the gateway on each connection at its heartbeat interval |
 | 505 | `AuthenticationHeartbeatAnswer` | `heartbeat_number`, echoed; sent by the service in reply to each heartbeat |
 
@@ -40,7 +40,7 @@ see **Keeping the connection open** below.
 
 | ID | Message | Purpose |
 |----|---------|---------|
-| 510 / 511 | `SetCredentialRequest` / `Result` | Add or replace a compID's credential (from a plaintext password) |
+| 510 / 511 | `SetCredentialRequest` / `Result` | Add or replace a compID's credential (from a plaintext password), with `gateway_types`, which replace the kinds of gateway the comp id may log on to |
 | 512 / 513 | `RemoveCredentialRequest` / `Result` | Remove a compID's credential |
 | 514 / 515 | `RestoreCredentialRequest` / `Result` | Install a pre-derived SCRAM credential (stored/server keys, salt, iterations) |
 
@@ -124,12 +124,21 @@ On startup, each instance loads the full credential set from `credentials.toml` 
 export produced by `db/export_credentials.py`), so a restarted instance is current as of that
 export.
 
-The export also carries each comp id's provisioning: cancel-on-disconnect, gateway instances and
-throttle limits. The service loads them with the credential, sends them on `AuthenticationResult`
+The export also carries each comp id's provisioning: cancel-on-disconnect, throttle limits and
+gateway types. The service loads them with the credential, sends them on `AuthenticationResult`
 when a logon is granted, and writes them back out whenever it rewrites `credentials.toml` after a
 credential change; a field it did not write back would be lost at the next restart. A throttle
 limit absent from the file is read as 0, no limit, and one outside 0 to 100,000 stops the service
 from starting, naming the credential.
+
+**Gateway types.** `gateway_types` lists the kinds of gateway the comp id may log on to, from the
+database's `comp_id_gateway_permission` table: `order` for the FIX and binary order gateways, and
+`drop_copy` for the drop copy service. The service passes the names on without interpreting them.
+Each gateway refuses a logon whose list does not hold its own kind, whichever instance of the gateway
+it is, after checking the service's signature, so the list can be trusted. A credential with no list
+has none, and its comp id may log on nowhere. A `SetCredentialRequest` replaces the comp id's list
+with the one it carries, so a comp id created in the administration service can log on at once; the
+administration service sends the comp id's list with every password change for the same reason.
 
 ## HA and Failover
 

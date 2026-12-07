@@ -34,12 +34,26 @@
         </#if>
     </tbody>
 </table>
+<p>
+    <small>
+        Each kind of gateway refuses a logon from a comp ID not permitted to use it, whichever
+        instance of the gateway it is: <em>order</em> is the FIX and binary order gateways, and
+        <em>drop_copy</em> is the drop copy service. A change here reaches the gateways when the
+        credentials are next exported and the authentication service next starts, in practice
+        the next trading day.
+    </small>
+</p>
+<#if available?size gt 0>
 <h2>Add Gateway Permission</h2>
 <form method="post" action="/comp-ids/${compId}/gateways">
     <label for="gatewayType">Gateway Type
-        <input type="text" id="gatewayType" name="gatewayType" required maxlength="64"
-               placeholder="e.g. order, drop_copy, risk">
+        <select id="gatewayType" name="gatewayType" required>
+            <#list available as type>
+            <option value="${type.name()}">${type.description()}</option>
+            </#list>
+        </select>
     </label>
     <button type="submit">Add</button>
 </form>
+</#if>
 </@layout.page>

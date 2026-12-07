@@ -118,6 +118,7 @@ enum LogonRefusal : i8 {
     AuthenticationFailed = 1    # the authentication service did not grant the logon
     SignatureMismatch = 2       # the authentication service could not prove it is the genuine one
     LimitsOutOfRange = 4        # the member's throttle limits are outside the range the gateway can apply
+    NotPermittedHere = 5        # the member's gateway types do not include "order"
 }
 
 # ------------------------------------------------------------

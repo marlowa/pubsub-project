@@ -718,8 +718,8 @@ gain. Kind H adds nothing to the path of an order, and it does not slow the roun
 **The gateway's events.** `fix_order_gateway_test_events.dsl` has five, at message ids 201 to 205, because the
 gateway's first ten ids are used and no message definition in the project uses the ids 200 to 299. Applications' test
 events now have the ids 170 to 229, and the FIX gateway has 190 to 209. The five are: a logon refused, with the reason
-(authentication failed, the authentication service not proved genuine, or throttle limits out of range)
-(`LogonRefused`); a session established, with whether the sequencer reported the
+(authentication failed, the authentication service not proved genuine, throttle limits out of range, or the comp id
+not permitted to use an order gateway) (`LogonRefused`); a session established, with whether the sequencer reported the
 session's numbering before the gateway opened it (`SessionEstablished`); a member's limits per second on new orders,
 amends and cancels applied to its session (`ThrottleApplied`); the first refusal of a run for one kind of command, with
 the limit (`ThrottleStarted`); and the end of that run, with how many were refused and whether a command was accepted

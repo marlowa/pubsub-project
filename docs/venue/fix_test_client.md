@@ -200,8 +200,8 @@ come from the environment file when the venue is deployed.
 | `[web] logo_path` | A PNG to show as the logo in the corner of every page; when it is empty or cannot be read, the bundled `web/logo.png` is shown |
 | `[drop_copy] host`, `port`, `comp_id`, `password` | The drop copy service and the drop copy session's comp id and password. An empty `comp_id` gives the client no drop copy session. `target_comp_id` may be given; it is `[fix] target_comp_id` otherwise |
 
-The development configuration lists both instances of each gateway, deliberately including
-instances a comp id may not be provisioned for, so that a gateway's refusal can be shown. A member is
+The development configuration lists both instances of each gateway, because a member may log on to
+either, and a script that moves a session from one instance to the other needs to reach both. A member is
 told its endpoints when it is provisioned, which is why they are configured here rather than
 discovered from the venue's own configuration.
 

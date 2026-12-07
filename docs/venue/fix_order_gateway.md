@@ -301,5 +301,5 @@ file.
 - [Gateway throttles](gateway_throttles.md) — how many orders, amends and cancels a session may send each second
 - [Secure Communications](../operations/secure_comms.md) — SCRAM-SHA-256 protocol detail
 - [Socket Communications](../framework/socket_comms.md) — `RawBytesProtocolHandler`, `PduFramer`/`PduParser`
-- [Gateway High Availability](../availability/gateway_ha.md) — two instances, provisioning, reconnecting to a backup, resend, and cancel-on-disconnect
+- [Gateway High Availability](../availability/gateway_ha.md) — two instances, either of which a member may log on to, reconnecting to the other, resend, and cancel-on-disconnect
 - [WAL and High Availability](../availability/wal_and_ha.md) — how the sequencers and matching engines are led and replicated

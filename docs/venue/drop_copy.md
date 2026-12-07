@@ -253,9 +253,10 @@ service reads the file at startup, named by `[scope] sessions_file` in its confi
 without it; a file with no session gives a service with none. Adding or changing a session means a change to the
 environment file and a deployment; a change during the day is not provided for.
 
-The one thing a drop copy session needs from the database is its comp id's credential, which the authentication
-service checks at logon (section 6.4): its comp id is an ordinary row of the `comp_id` table, with a password and a
-firm, exported with the members' credentials. The development environment has one session, `DROPCOPY1`, password
+What a drop copy session needs from the database is its comp id's credential, which the authentication service checks
+at logon (section 6.4), and permission to use the drop copy service: its comp id is an ordinary row of the `comp_id`
+table, with a password and a firm, and a row of `comp_id_gateway_permission` naming `drop_copy`, exported with the
+members' credentials. The development environment has one session, `DROPCOPY1`, password
 `stubpassword`, receiving firms TEST and APM; the comp id is in the database's test fixtures for its credential
 alone.
 
@@ -263,9 +264,12 @@ alone.
 
 A drop copy session logs on with a comp id and a password, which the drop copy service checks through the
 authentication service, as the FIX gateway does for a trading session ([authentication service](authentication_service.md)).
-The drop copy service refuses a Logon from any comp id that is not one of its sessions, so a trading comp id cannot
-log on to it. The other direction is not yet provided: nothing tells the gateways which comp ids are drop copy
-sessions, so a drop copy comp id can log on to a gateway and place orders ([BUG-0316](../bug_list.md#bug_0316)).
+The drop copy service refuses a Logon from any comp id that is not one of its sessions. Each comp id also has the
+kinds of gateway it may log on to, held in the database's `comp_id_gateway_permission` table and sent with its
+credential ([authentication service](authentication_service.md)). The drop copy service refuses a comp id whose kinds
+do not include `drop_copy`, and the FIX and binary gateways refuse one whose kinds do not include `order`. A drop
+copy session's comp id is given `drop_copy` alone, so it cannot log on to a gateway and place orders. Scenario 144 of
+`ha_test.py` checks both refusals.
 
 The publishers' topic ports stay inside the venue's network. Their subscription request (`TopicSubscribeRequest`)
 carries no credentials, so a member must never be able to reach them; the drop copy service is the only way a member
@@ -415,6 +419,11 @@ read, so the figure is low until the venue next writes a record.
      logged on to its gateway, places five more orders. The session must be sent each of the ten acknowledgements once
      without a mark, with no gap in its numbering. Any report sent a second time must be marked `PossResend` or
      `PossDupFlag` and carry the ExecID of its first copy.
+8. Each comp id's kinds of gateway, so that a drop copy session's comp id cannot log on to a gateway and place orders
+   (section 6.4). **Built**: the drop copy service requires `drop_copy` and the FIX and binary gateways require
+   `order`. `scripts/ha_test.py` scenario 144 checks that FIX gateway a refuses `DROPCOPY1`, that the drop copy service
+   refuses a configured session whose comp id may use only the order gateways, and that each logs on where it is
+   permitted.
 
 ---
 

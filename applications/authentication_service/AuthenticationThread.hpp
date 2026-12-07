@@ -84,7 +84,10 @@ class AuthenticationThread : public pubsub_itc_fw::TopicSubscriberThread {
     const AuthenticationServiceConfiguration& config_;
     // Mutable credential map -- updated by SetCredentialRequest at runtime.
     std::unordered_map<std::string, scram_crypto::ScramCredential> credentials_;
-    // The SCRAM exchanges in progress. Reads credentials_, so it is declared after it.
+    // Each comp id's session policy, loaded from the credentials file at startup. A SetCredentialRequest replaces the
+    // comp id's gateway types, so that a comp id created in the administration service can log on at once.
+    ScramExchanges::SessionPolicies session_policies_;
+    // The SCRAM exchanges in progress. Reads credentials_ and session_policies_, so it is declared after them.
     ScramExchanges scram_exchanges_;
     // Tracks connections accepted on the TLS admin listener.
     std::unordered_set<pubsub_itc_fw::ConnectionID> admin_connections_;

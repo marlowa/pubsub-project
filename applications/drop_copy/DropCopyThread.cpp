@@ -1063,6 +1063,8 @@ void DropCopyThread::handle_authentication_result(const pubsub_itc_fw::EventMess
     const bool granted = view.outcome == pubsub_itc_fw_app::AuthenticationOutcome::Granted;
     const int32_t outcome = static_cast<int32_t>(view.outcome);
     const std::vector<uint8_t> signature(view.server_signature.data, view.server_signature.data + view.server_signature.size);
+    // Read before the payload is released: the list's names are views into it.
+    const bool permitted_here = std::find(view.gateway_types.begin(), view.gateway_types.end(), std::string_view("drop_copy")) != view.gateway_types.end();
     release_pdu_payload(message);
 
     Client* client = nullptr;
@@ -1083,6 +1085,12 @@ void DropCopyThread::handle_authentication_result(const pubsub_itc_fw::EventMess
     }
     if (signature != client->expected_server_signature) {
         refuse_logon(*client, "Authentication service identity could not be verified", "the authentication service's signature is not the one expected");
+        return;
+    }
+    // The comp id must be permitted to use the drop copy service: its gateway types, held in the database, must include
+    // "drop_copy". Checked after the signature, because only then can the list be trusted.
+    if (!permitted_here) {
+        refuse_logon(*client, "Comp id not permitted to use the drop copy service", "its gateway types do not include \"drop_copy\"");
         return;
     }
     Session* session = session_of_client(*client);

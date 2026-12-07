@@ -1293,6 +1293,10 @@ class DropCopyCheck(Enum):
     # The leading sequencer killed during the day: the session is sent the reports made before and after the change of
     # leader, each once.
     CHANGE_OF_LEADER = "change of leader"
+    # Each gateway admits only the comp ids permitted to use its kind of gateway: the drop copy session's comp id is
+    # refused by the FIX gateway, and a trading comp id configured as a drop copy session is refused by the drop copy
+    # service.
+    GATEWAY_TYPES = "gateway types"
 
 
 class Scenario(NamedTuple):
@@ -6410,6 +6414,30 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 144 -- each gateway admits only the comp ids permitted to use its kind of gateway.
+    #
+    # The database's comp_id_gateway_permission table gives each comp id the kinds of gateway it may log on to, and each
+    # gateway refuses a logon whose kinds do not include its own, whichever instance it is. DROPCOPY1 may use only the drop
+    # copy service, so FIX gateway a must refuse it, with a Logout saying why and a LogonRefused event. CLIENT-RECOVERY may
+    # use only the order gateways, so the drop copy service must refuse it, although it is configured there as a session.
+    # Each is then logged on where it is permitted, so that neither refusal can come from anything but the kinds.
+    Scenario(
+        number=144,
+        short_name="gateway_types",
+        description="Each gateway admits only the comp ids permitted to use its kind of gateway",
+        expected_outcome=(
+            "FIX gateway a refuses DROPCOPY1, whose only kind is drop_copy, and the drop copy service refuses CLIENT-RECOVERY, whose "
+            "only kind is order; each then logs on to the gateway it is permitted to use"
+        ),
+        with_publishers=True,
+        with_drop_copy=True,
+        drop_copy_check=DropCopyCheck.GATEWAY_TYPES,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -7235,15 +7263,21 @@ def logged_on_raw_member(prefix: Path, comp_id: str, password: str, what: str):
     return member
 
 
-def set_installed_drop_copy_session(prefix: Path) -> None:
+def set_installed_drop_copy_session(prefix: Path, *, trading_comp_id_as_a_session: bool = False) -> None:
     """Gives the deployed drop copy service one session, DROP_COPY_COMP_ID, receiving the reports of MEMBER_COMP_ID, by
     writing the file of sessions its configuration names in place of the one deploy.py wrote from the environment file, and removes the
-    files of numbers an earlier scenario left, which a scenario's fresh write-ahead logs would contradict."""
+    files of numbers an earlier scenario left, which a scenario's fresh write-ahead logs would contradict.
+
+    With @p trading_comp_id_as_a_session, RECOVERY_COMP_ID, which may use only the order gateways, is configured as a second
+    session, so that the drop copy service has a session whose comp id it must refuse for its gateway types alone."""
     config = prefix / "etc" / "drop_copy" / "drop_copy.toml"
     if not config.is_file():
         die(f"{config} is not deployed")
     sessions_file = Path(read_toml(config)["scope"]["sessions_file"])
-    sessions_file.write_text(f'[[session]]\ncomp_id = "{DROP_COPY_COMP_ID}"\ncomp_ids = ["{MEMBER_COMP_ID}"]\n', encoding="utf-8")
+    sessions = f'[[session]]\ncomp_id = "{DROP_COPY_COMP_ID}"\ncomp_ids = ["{MEMBER_COMP_ID}"]\n'
+    if trading_comp_id_as_a_session:
+        sessions += f'\n[[session]]\ncomp_id = "{RECOVERY_COMP_ID}"\ncomp_ids = ["{MEMBER_COMP_ID}"]\n'
+    sessions_file.write_text(sessions, encoding="utf-8")
     for path in devenv.drop_copy_numbers_files(devenv.load_env(devenv.DEFAULT_ENV_FILE), prefix):
         path.unlink()
 
@@ -7352,6 +7386,48 @@ def check_drop_copy_copies_and_resend(prefix: Path, args) -> None:
         f"with no number missing ({len(leftover)} other message(s) after) -- OK")
     copier.close()
     member.close()
+
+
+def refused_logon_text(port: int, comp_id: str, what: str) -> str:
+    """Logs on as @p comp_id, with MEMBER_PASSWORD, to the FIX endpoint on @p port, and returns the Text (58) of the Logout
+    it is answered with; ends the scenario if it is answered with a Logon or not at all."""
+    client = FixRawClient("127.0.0.1", port, comp_id, "GATEWAY", password=MEMBER_PASSWORD)
+    client.connect()
+    client.logon(reset_seq_num=True)
+    answer = client.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
+    client.close()
+    if answer is None or answer.get(35) != "5":
+        die(f"{what}: {comp_id} was to be refused with a Logout on port {port}; it was answered with {answer}")
+    return answer.get(58, "")
+
+
+def check_gateway_types(prefix: Path) -> None:
+    """Scenario 144: each gateway admits only the comp ids whose gateway types include its own kind. DROP_COPY_COMP_ID,
+    which may use only the drop copy service, is refused by FIX gateway instance a, and RECOVERY_COMP_ID, which may use only
+    the order gateways, is refused by the drop copy service although it is configured there as a session. Each is then
+    admitted by the gateway it is permitted to use, so that neither refusal can be put down to anything but its gateway
+    types."""
+    what = "gateway types"
+    gateway_events = _TEST_EVENTS.modules["fix_order_gateway_test_events"]
+    refused_from = _TEST_EVENTS.mark()
+    text = refused_logon_text(gateway_listen_port(prefix, "a"), DROP_COPY_COMP_ID, what)
+    if text != "Comp id not permitted to use an order gateway":
+        die(f"{what}: the FIX gateway refused {DROP_COPY_COMP_ID} with the text {text!r}; it was to say the comp id is not permitted to use "
+            "an order gateway")
+    if gateway_event("fix_order_gateway_a", "LogonRefused", refused_from, _LOGON_TIMEOUT, comp_id=DROP_COPY_COMP_ID,
+                     reason=gateway_events.LogonRefusal.NotPermittedHere) is None:
+        die(f"{what}: the FIX gateway did not report refusing {DROP_COPY_COMP_ID} as not permitted to use an order gateway")
+    log(f"  the FIX gateway refused {DROP_COPY_COMP_ID}, whose only gateway type is drop_copy -- OK")
+
+    text = refused_logon_text(drop_copy_listen_port(prefix), RECOVERY_COMP_ID, what)
+    if text != "Comp id not permitted to use the drop copy service":
+        die(f"{what}: the drop copy service refused {RECOVERY_COMP_ID} with the text {text!r}; it was to say the comp id is not permitted "
+            "to use the drop copy service")
+    log(f"  the drop copy service refused {RECOVERY_COMP_ID}, a configured session whose only gateway type is order -- OK")
+
+    logged_on_raw_member(prefix, RECOVERY_COMP_ID, MEMBER_PASSWORD, what).close()
+    logged_on_drop_copy_client(prefix, 1, what).close()
+    log(f"  {RECOVERY_COMP_ID} logged on to the FIX gateway and {DROP_COPY_COMP_ID} to the drop copy service -- OK")
 
 
 def drop_copy_client_after_a_restart(prefix: Path, next_seq_num: int, timeout: float, what: str) -> FixRawClient:
@@ -9760,7 +9836,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             launch_table.append((f"matching_engine_publisher_{which}", "matching_engine_publisher", publisher_config))
 
     if scenario.with_drop_copy:
-        set_installed_drop_copy_session(prefix)
+        set_installed_drop_copy_session(prefix, trading_comp_id_as_a_session=scenario.drop_copy_check == DropCopyCheck.GATEWAY_TYPES)
         launch_table.append(("drop_copy", "drop_copy", etc_dir / "drop_copy" / "drop_copy.toml"))
 
     if scenario.gateway_b:
@@ -13272,6 +13348,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_drop_copy_service_restarted(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
             elif scenario.drop_copy_check == DropCopyCheck.CHANGE_OF_LEADER:
                 check_drop_copy_change_of_leader(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+            elif scenario.drop_copy_check == DropCopyCheck.GATEWAY_TYPES:
+                check_gateway_types(prefix)
             else:
                 die(f"scenario {scenario.number} starts the drop copy service but names no drop_copy_check")
 

@@ -345,11 +345,15 @@ def _connect_tls(host: str, port: int) -> ssl.SSLSocket:
 
 def _encode_set_credential_request(request_id: int, comp_id: str,
                                     password: str, iterations: int) -> bytes:
+    # The comp id is given the order gateways, as the administration service gives a new trading comp id. A list is its
+    # number of entries, then each entry.
+    gateway_types = ("order",)
     return (
         _encode_i64(request_id) +
         _encode_string(comp_id) +
         _encode_string(password) +
-        _encode_i32(iterations)
+        _encode_i32(iterations) +
+        struct.pack("<I", len(gateway_types)) + b"".join(_encode_string(name) for name in gateway_types)
     )
 
 

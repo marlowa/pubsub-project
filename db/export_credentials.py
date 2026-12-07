@@ -59,10 +59,15 @@ def _query_credentials(host: str, port: int, username: str, password: str,
                         db_name: str, *, table_prefix: str) -> list[dict]:
     firm_table    = f"{table_prefix}firm"
     comp_id_table = f"{table_prefix}comp_id"
+    permission_table = f"{table_prefix}comp_id_gateway_permission"
     inner_sql = (
         f"SELECT ci.comp_id, ci.stored_key, ci.server_key, ci.salt, ci.iterations, "
         f"       ci.cancel_on_disconnect_enabled, ci.cancel_on_disconnect_grace_period_seconds, "
-        f"       ci.max_place_per_second, ci.max_amend_per_second, ci.max_cancel_per_second, ci.firm_id "
+        f"       ci.max_place_per_second, ci.max_amend_per_second, ci.max_cancel_per_second, ci.firm_id, "
+        # The kinds of gateway the comp id may log on to, as one comma-separated text, in order so that the file is the
+        # same from one export to the next. Empty when the comp id has none.
+        f"       COALESCE((SELECT string_agg(p.gateway_type, ',' ORDER BY p.gateway_type) "
+        f"                 FROM {permission_table} p WHERE p.comp_id = ci.comp_id AND p.enabled), '') "
         f"FROM {comp_id_table} ci "
         f"JOIN {firm_table} f ON ci.firm_id = f.firm_id "
         f"WHERE ci.enabled = true "
@@ -85,7 +90,8 @@ def _query_credentials(host: str, port: int, username: str, password: str,
         io.StringIO(result.stdout),
         fieldnames=["comp_id", "stored_key", "server_key", "salt", "iterations",
                     "cancel_on_disconnect_enabled", "cancel_on_disconnect_grace_period_seconds",
-                    "max_place_per_second", "max_amend_per_second", "max_cancel_per_second", "firm_id"],
+                    "max_place_per_second", "max_amend_per_second", "max_cancel_per_second", "firm_id",
+                    "gateway_types"],
     )
     return list(reader)
 
@@ -146,7 +152,16 @@ def write_firm_shares_toml(path: Path, firms: list[dict], rows: list[dict]) -> N
     tmp.replace(path)
 
 
-def _write_credentials_toml(path: Path, rows: list[dict]) -> None:
+def gateway_types_toml(joined: str) -> str:
+    """The TOML list of the gateway types in @p joined, which names them separated by commas, as the query gives them:
+    for example '["drop_copy", "order"]', or '[]' when @p joined is empty."""
+    names = [name for name in joined.split(",") if name]
+    return "[" + ", ".join(f'"{name}"' for name in names) + "]"
+
+
+def write_credentials_toml(path: Path, rows: list[dict]) -> None:
+    """Writes the authentication service's credentials file at @p path from @p rows, one credential for each comp id the
+    query returned, with its session settings and the kinds of gateway it may log on to."""
     lines = [
         "# SCRAM-SHA-256 credentials for the authentication service.\n",
         "#\n",
@@ -166,6 +181,12 @@ def _write_credentials_toml(path: Path, rows: list[dict]) -> None:
         "#   cancel_on_disconnect_grace_period  -- seconds to hold them for a reconnect;\n",
         "#                                         omitted means the gateway default, 0 means\n",
         "#                                         cancel immediately\n",
+        "#\n",
+        "# The kinds of gateway the comp id may log on to, from the comp_id_gateway_permission\n",
+        "# table: \"order\" for the FIX and binary order gateways, \"drop_copy\" for the drop\n",
+        "# copy service. Always written; an empty list means the comp id may log on nowhere.\n",
+        "#\n",
+        "#   gateway_types\n",
         "#\n",
         "# Gateway throttles, per comp id: the most commands of each kind that one session\n",
         "# may send in any one second. Always written; 0 means no limit, and the largest\n",
@@ -198,6 +219,7 @@ def _write_credentials_toml(path: Path, rows: list[dict]) -> None:
         lines.append(f"max_place_per_second = {int(row['max_place_per_second'])}\n")
         lines.append(f"max_amend_per_second = {int(row['max_amend_per_second'])}\n")
         lines.append(f"max_cancel_per_second = {int(row['max_cancel_per_second'])}\n")
+        lines.append(f"gateway_types = {gateway_types_toml(row.get('gateway_types', ''))}\n")
         lines.append("\n")
 
     # Atomic write: temp file then rename so the auth service never sees
@@ -272,7 +294,7 @@ def main() -> None:
               file=sys.stderr)
 
     print("--- Writing credentials file ---")
-    _write_credentials_toml(args.credentials_file, rows)
+    write_credentials_toml(args.credentials_file, rows)
     print(f"  written: {args.credentials_file}")
     print()
 
