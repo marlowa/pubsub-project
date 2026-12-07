@@ -226,6 +226,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta
+from enum import Enum
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -1287,6 +1288,21 @@ class VerifyStep(NamedTuple):
     absent: Expect | None = None
 
 
+class DropCopyCheck(Enum):
+    """What a scenario with the drop copy service checks of the session's copies (docs/venue/drop_copy.md, section 12, steps 4
+    and 7)."""
+    # The copies of the member's reports, what the session missed while logged out, and a resend from 1.
+    COPIES_AND_RESEND = "copies and resend"
+    # Every report of a burst of orders, each copied once, numbered without a gap.
+    UNDER_LOAD = "under load"
+    # The service killed during the day and started again: the session is sent what was made while it was down,
+    # numbered on from where it was.
+    SERVICE_RESTARTED = "service restarted"
+    # The leading sequencer killed during the day: the session is sent the reports made before and after the change of
+    # leader, each once.
+    CHANGE_OF_LEADER = "change of leader"
+
+
 class Scenario(NamedTuple):
     """One scenario: its number and names, what it is expected to show, the steps it takes, and the settings and checks
     that make it the scenario it is. The comment beside each field says what it does."""
@@ -1492,9 +1508,10 @@ class Scenario(NamedTuple):
     # When True, both matching engine publishers are started too, each with an empty write-ahead log.
     with_publishers: bool = False
     # When True, the drop copy service is started too, with one session, DROPCOPY1, that receives the reports of
-    # MEMBER_COMP_ID, and the scenario checks what that session is sent. Needs with_publishers, which the service reads
-    # the reports from. See run_scenario's "drop copy" block, and docs/venue/drop_copy.md.
+    # MEMBER_COMP_ID, and the scenario checks what that session is sent, as drop_copy_check says. Needs with_publishers,
+    # which the service reads the reports from. See run_scenario's "drop copy" block, and docs/venue/drop_copy.md.
     with_drop_copy: bool = False
+    drop_copy_check: DropCopyCheck | None = None
     # When True, restart a publisher during the day, then make the leading sequencer die holding records
     # its follower never received, and require each publisher's write-ahead log to hold every record once,
     # without a gap, each the same as the record the leading sequencer's log holds under that number. Needs
@@ -6367,6 +6384,73 @@ _SCENARIOS: list[Scenario] = [
         ),
         with_publishers=True,
         with_drop_copy=True,
+        drop_copy_check=DropCopyCheck.COPIES_AND_RESEND,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 141 -- a drop copy session is sent a copy of every report of a burst of orders.
+    #
+    # docs/venue/drop_copy.md, section 12, step 7. The member sends 500 new orders one after another without waiting for
+    # their answers, while the drop copy client is logged on. The session must be sent a copy of each acknowledgement,
+    # each once, and the client must see no gap and no repeat in the numbering of what it is sent.
+    Scenario(
+        number=141,
+        short_name="drop_copy_under_load",
+        description="A drop copy session is sent a copy of every report of a burst of 500 orders, each once, numbered without a gap",
+        expected_outcome="the drop copy client receives a copy of each of the 500 acknowledgements once, and its numbering has no gap",
+        with_publishers=True,
+        with_drop_copy=True,
+        drop_copy_check=DropCopyCheck.UNDER_LOAD,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 142 -- the drop copy service is killed during the day and started again.
+    #
+    # docs/venue/drop_copy.md, section 9. The drop copy client is sent copies of five orders. The service is killed, and
+    # the member places three more orders, which must be answered as usual: trading does not depend on the drop copy
+    # service. The service is started again; it must find the day's file of numbers, and the client, logging on again and
+    # continuing its numbering, must be sent the three reports made while the service was down, numbered on from the last
+    # message it had before.
+    Scenario(
+        number=142,
+        short_name="drop_copy_service_restarted",
+        description="The drop copy service killed during the day and started again sends a session what was made while it was down",
+        expected_outcome=(
+            "the member's orders are answered while the service is down; after it is started again the drop copy client logs on, "
+            "continuing its numbering, and is sent the three reports it missed, numbered on from its last message"
+        ),
+        with_publishers=True,
+        with_drop_copy=True,
+        drop_copy_check=DropCopyCheck.SERVICE_RESTARTED,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 143 -- a drop copy session across a change of the leading sequencer.
+    #
+    # docs/venue/drop_copy.md, sections 8 and 9. The drop copy client is sent copies of five orders. The leading sequencer
+    # is killed, the follower takes the lead and the old leader is started again as its follower. The member places five
+    # more orders. The session must be sent a copy of each of the ten acknowledgements, once each, with no gap in its
+    # numbering: the publishers follow the new leader's WAL, and nothing about the change is visible to the session.
+    Scenario(
+        number=143,
+        short_name="drop_copy_change_of_leader",
+        description="A drop copy session is sent every report made before and after a change of the leading sequencer, each once",
+        expected_outcome=(
+            "the drop copy client receives a copy of each of the ten acknowledgements once, five before and five after the leading "
+            "sequencer is killed and the follower takes the lead, with no gap in its numbering"
+        ),
+        with_publishers=True,
+        with_drop_copy=True,
+        drop_copy_check=DropCopyCheck.CHANGE_OF_LEADER,
         skip_baseline_orders=True,
         orders_during_override=0,
         orders_after_override=0,
@@ -7336,6 +7420,240 @@ def place_new_orders(member, cl_ord_ids: list[str], timeout: float, what: str) -
         member.close()
         die(f"{what}: only {len(answers)} of {len(cl_ord_ids)} new orders were answered within {timeout:.0f}s")
     return answers
+
+
+def check_drop_copy_copies_and_resend(prefix: Path, args) -> None:
+    """Scenario 140: the drop copy session is sent a copy of each of the member's acknowledgements, the ones it missed
+    while logged out when it logs on again, numbered on, and all of them again, marked, when it asks for a resend from 1."""
+    what = "drop copy"
+    tag = f"copy-{datetime.now().strftime('%H%M%S')}"
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    copier = logged_on_drop_copy_client(prefix, 1, what)
+    first_ids = [f"{tag}-{index}" for index in range(5)]
+    place_new_orders(member, first_ids, args.recovery_timeout, what)
+    receive_copies(copier, first_ids, args.recovery_timeout, what)
+    log(f"  the drop copy session was sent a copy of each of the {len(first_ids)} acknowledgements, with 115={MEMBER_COMP_ID} and 797=Y -- OK")
+
+    copier.send("5")
+    if copier.receive_until("5", timeout=_RAW_LOGON_TIMEOUT) is None:
+        die(f"{what}: the drop copy service did not answer the client's Logout")
+    numbered_to = copier.expected_receive_seq_num
+    next_to_send = copier.next_send_seq_num
+    copier.close()
+    missed_ids = [f"{tag}-missed-{index}" for index in range(3)]
+    place_new_orders(member, missed_ids, args.recovery_timeout, what)
+    copier = logged_on_drop_copy_client(prefix, next_to_send, what)
+    missed = receive_copies(copier, missed_ids, args.recovery_timeout, what)
+    numbers = sorted(int(copy[34]) for copy in missed.values())
+    if numbered_to is None or numbers[0] <= numbered_to:
+        die(f"{what}: the copies sent after the second logon were numbered {numbers}; they were to follow {numbered_to}, the number after "
+            "the first logon's last message")
+    log(f"  the {len(missed_ids)} reports made while the client was logged out were sent when it logged on again, numbered {numbers} -- OK")
+
+    copier.send("2", [(7, "1"), (16, "0")])
+    again = receive_copies(copier, first_ids + missed_ids, args.recovery_timeout, what, poss_dup=True)
+    for cl_ord_id in first_ids + missed_ids:
+        if cl_ord_id in missed and again[cl_ord_id].get(34) != missed[cl_ord_id].get(34):
+            die(f"{what}: {cl_ord_id} was sent again on {again[cl_ord_id].get(34)}; it was first sent on {missed[cl_ord_id].get(34)}")
+    # The numbers the client saw again: the copies, and the gap fills between them, must cover 1 to the last.
+    time.sleep(1.0)
+    leftover = copier.receive(timeout=0.5)
+    if copier.receive_numbering_faults:
+        die(f"{what}: the drop copy client saw its numbering broken: {copier.receive_numbering_faults}")
+    log(f"  a resend from 1 sent all {len(again)} copies again with PossDupFlag=Y and OrigSendingTime, on the numbers they first took, "
+        f"with no number missing ({len(leftover)} other message(s) after) -- OK")
+    copier.close()
+    member.close()
+
+
+def drop_copy_client_after_a_restart(prefix: Path, next_seq_num: int, timeout: float, what: str) -> FixRawClient:
+    """The drop copy client, logged on to a drop copy service that has just been started again. The service sends no
+    test events, so the sign that it is ready is that it accepts a connection on its port and answers the Logon; this
+    tries until it does, for at most @p timeout seconds."""
+    port = drop_copy_listen_port(prefix)
+    deadline = time.monotonic() + timeout
+    last_answer: object = None
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1.0):
+                pass
+        except OSError:
+            time.sleep(0.5)
+            continue
+        client = FixRawClient("127.0.0.1", port, DROP_COPY_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+        client.set_next_send_seq_num(next_seq_num)
+        try:
+            client.connect()
+            client.logon()
+            last_answer = client.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
+        except OSError as error:
+            last_answer = error
+        if isinstance(last_answer, dict) and last_answer.get(35) == "A":
+            return client
+        client.close()
+        time.sleep(0.5)
+    die(f"{what}: the drop copy client could not log on to the service started again within {timeout:.0f}s; it was last answered with {last_answer}")
+    raise AssertionError("unreachable")  # die does not return
+
+
+def check_drop_copy_under_load(prefix: Path, args) -> None:
+    """Scenario 141: a burst of 500 orders, sent one after another without waiting, is copied to the drop copy session,
+    each acknowledgement once, with no gap and no repeat in the numbering the client sees."""
+    what = "drop copy under load"
+    tag = f"load-{datetime.now().strftime('%H%M%S')}"
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    copier = logged_on_drop_copy_client(prefix, 1, what)
+    first_number = copier.expected_receive_seq_num
+    cl_ord_ids = [f"{tag}-{index}" for index in range(500)]
+    accepted, refused = accepted_and_refused(place_new_orders(member, cl_ord_ids, args.recovery_timeout, what), cl_ord_ids)
+    if refused:
+        die(f"{what}: {len(refused)} of the {len(cl_ord_ids)} orders were refused, for example {refused[:3]}; all were to be accepted")
+    copies = receive_copies(copier, cl_ord_ids, args.recovery_timeout, what)
+    numbers = sorted(int(copy[34]) for copy in copies.values())
+    if copier.receive_numbering_faults:
+        die(f"{what}: the drop copy client saw its numbering broken: {copier.receive_numbering_faults}")
+    if len(set(numbers)) != len(numbers) or numbers[-1] - numbers[0] + 1 != len(numbers):
+        die(f"{what}: the {len(numbers)} copies were numbered from {numbers[0]} to {numbers[-1]}; they were to take one number each, "
+            "one after another, as nothing else was sent to the client while they were")
+    log(f"  the drop copy session was sent a copy of each of the {len(accepted)} acknowledgements once, numbered {numbers[0]} to {numbers[-1]} "
+        f"without a gap (the client's first message after its Logon was to be {first_number}) -- OK")
+    copier.close()
+    member.close()
+
+
+def check_drop_copy_service_restarted(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
+                                      log_dir: Path) -> None:
+    """Scenario 142: the drop copy service killed during the day does not stop trading, and, started again, sends the
+    session the reports made while it was down, numbered on from the last message the client had."""
+    what = "drop copy service restarted"
+    tag = f"restart-{datetime.now().strftime('%H%M%S')}"
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    copier = logged_on_drop_copy_client(prefix, 1, what)
+    first_ids = [f"{tag}-{index}" for index in range(5)]
+    place_new_orders(member, first_ids, args.recovery_timeout, what)
+    before = receive_copies(copier, first_ids, args.recovery_timeout, what)
+    last_before = max(int(copy[34]) for copy in before.values())
+    log(f"  the drop copy session was sent a copy of each of the {len(first_ids)} acknowledgements, the last numbered {last_before} -- OK")
+
+    service = proc_by_name.get("drop_copy")
+    if service is None or service.poll() is not None:
+        die(f"{what}: the drop copy service is not running, so it cannot be killed")
+    log(f"  SIGKILL -> drop_copy (PID {service.pid})")
+    service.kill()
+    service.wait()
+    if Path(f"/proc/{service.pid}").exists():
+        die(f"{what}: drop_copy (PID {service.pid}) is still running after SIGKILL")
+    log("  drop_copy confirmed dead")
+    next_to_send = copier.next_send_seq_num
+    numbered_to = copier.expected_receive_seq_num
+    copier.close()
+
+    missed_ids = [f"{tag}-missed-{index}" for index in range(3)]
+    accepted, refused = accepted_and_refused(place_new_orders(member, missed_ids, args.recovery_timeout, what), missed_ids)
+    if refused:
+        die(f"{what}: {refused} were refused while the drop copy service was down; trading was not to depend on it")
+    log(f"  the member's {len(accepted)} orders were accepted while the drop copy service was down -- OK")
+
+    launch_entry = next((entry for entry in launch_table if entry[0] == "drop_copy"), None)
+    if launch_entry is None:
+        die(f"{what}: no launch table entry for drop_copy")
+    _, bin_name, config = launch_entry
+    log("  Restarting drop_copy ...")
+    new_service = launch_app("drop_copy", bin_name, config, bin_dir, log_dir)
+    proc_by_name["drop_copy"] = new_service
+    for index, (name, _) in enumerate(app_procs):
+        if name == "drop_copy":
+            app_procs[index] = ("drop_copy", new_service)
+            break
+    else:
+        app_procs.append(("drop_copy", new_service))
+    copier = drop_copy_client_after_a_restart(prefix, next_to_send, 30.0, what)
+    if new_service.poll() is not None:
+        die(f"{what}: the drop copy service started again exited with status {new_service.returncode}")
+    missed = receive_copies(copier, missed_ids, args.recovery_timeout, what)
+    numbers = sorted(int(copy[34]) for copy in missed.values())
+    if numbered_to is None or numbers[0] <= last_before or numbers[0] < numbered_to:
+        die(f"{what}: the copies sent after the service was started again were numbered {numbers}; they were to follow {last_before}, "
+            f"the last copy before it was killed, and the client expected {numbered_to} next")
+    if copier.receive_numbering_faults:
+        die(f"{what}: the drop copy client saw its numbering broken: {copier.receive_numbering_faults}")
+    log(f"  the drop copy service, started again, sent the {len(missed_ids)} reports made while it was down, numbered {numbers}, on from "
+        f"{last_before} -- OK")
+    copier.close()
+    member.close()
+
+
+def check_drop_copy_change_of_leader(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
+                                     log_dir: Path) -> None:
+    """Scenario 143: across a change of the leading sequencer the drop copy session is sent each report once, five made
+    before the change and five after, with no gap in its numbering. A report the new leader writes to its WAL again,
+    because the matching engine sent it again, may be copied a second time only marked PossResend (97) or PossDupFlag
+    (43), as docs/venue/drop_copy.md section 8 promises."""
+    what = "drop copy change of leader"
+    tag = f"leader-{datetime.now().strftime('%H%M%S')}"
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    copier = logged_on_drop_copy_client(prefix, 1, what)
+    first_ids = [f"{tag}-{index}" for index in range(5)]
+    after_ids = [f"{tag}-after-{index}" for index in range(5)]
+    every_id = first_ids + after_ids
+    # Every execution report the drop copy client is sent for the ten orders, in the order it was sent.
+    received: list[dict[int, str]] = []
+
+    def collect(wanted: list[str], timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            received.extend(m for m in copier.receive(timeout=0.5) if m.get(35) == "8" and m.get(11) in every_id)
+            if all(any(m.get(11) == c for m in received) for c in wanted):
+                return
+        missing = [c for c in wanted if not any(m.get(11) == c for m in received)]
+        die(f"{what}: no copy of {missing} reached the drop copy client within {timeout:.0f}s")
+
+    place_new_orders(member, first_ids, args.recovery_timeout, what)
+    collect(first_ids, args.recovery_timeout)
+    log(f"  the drop copy session was sent a copy of each of the {len(first_ids)} acknowledgements before the change of leader -- OK")
+
+    change_the_leading_sequencer("sequencer_primary", "sequencer_secondary", proc_by_name, app_procs, launch_table, bin_dir=bin_dir,
+                                 log_dir=log_dir, prefix=prefix, failover_timeout=args.failover_timeout, what=what)
+
+    # The member stays logged on to its gateway throughout, as a member would: the change of leader is behind the gateway.
+    accepted, refused = accepted_and_refused(place_new_orders(member, after_ids, args.recovery_timeout, what), after_ids)
+    if refused:
+        die(f"{what}: {refused} were refused after the change of leader")
+    collect(after_ids, args.recovery_timeout)
+    # Anything more sent in the next two seconds is collected too, so that a second copy of any of the ten is seen.
+    time.sleep(2.0)
+    received.extend(m for m in copier.receive(timeout=0.5) if m.get(35) == "8" and m.get(11) in every_id)
+    if copier.receive_numbering_faults:
+        die(f"{what}: the drop copy client saw its numbering broken: {copier.receive_numbering_faults}")
+
+    unmarked: dict[str, list[dict[int, str]]] = {c: [] for c in every_id}
+    marked: dict[str, list[dict[int, str]]] = {c: [] for c in every_id}
+    for message in received:
+        wrong = {tag_number: message.get(tag_number) for tag_number, wanted in ((49, "GATEWAY"), (56, DROP_COPY_COMP_ID), (115, MEMBER_COMP_ID),
+                                                                                (797, "Y")) if message.get(tag_number) != wanted}
+        if wrong:
+            die(f"{what}: a copy of {message.get(11)} has {wrong}; it was to come from GATEWAY to {DROP_COPY_COMP_ID}, with "
+                f"115={MEMBER_COMP_ID} and 797=Y")
+        sent_again = message.get(97) == "Y" or message.get(43) == "Y"
+        (marked if sent_again else unmarked)[message[11]].append(message)
+    twice = {c: len(copies) for c, copies in unmarked.items() if len(copies) != 1}
+    if twice:
+        die(f"{what}: each acknowledgement was to be copied once unmarked; these were copied unmarked this many times: {twice}")
+    for cl_ord_id, copies in marked.items():
+        for copy in copies:
+            if copy.get(17) != unmarked[cl_ord_id][0].get(17):
+                die(f"{what}: {cl_ord_id} was copied again, marked, with ExecID {copy.get(17)}; the first copy had {unmarked[cl_ord_id][0].get(17)}, "
+                    "and a report sent again is the same report")
+    again = sorted(c for c, copies in marked.items() if copies)
+    numbers = sorted(int(m[34]) for m in received)
+    log(f"  the drop copy session was sent each of the {len(first_ids) + len(accepted)} acknowledgements once unmarked, numbered "
+        f"{numbers[0]} to {numbers[-1]} with no gap, across the change of leader -- OK")
+    if again:
+        flags = sorted({(m.get(97), m.get(43)) for c in again for m in marked[c]})
+        log(f"  {len(again)} acknowledgement(s) the new leader wrote to its WAL again were copied a second time, each marked "
+            f"(PossResend, PossDupFlag) = {flags}, with the ExecID of the first copy: {again} -- OK")
+    copier.close()
+    member.close()
 
 
 def accepted_and_refused(answers: dict[str, dict[int, str]], cl_ord_ids: list[str]) -> tuple[list[str], list[str]]:
@@ -13061,47 +13379,18 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     f"are {statuses} (None is still running)")
             log("  the close and the end of day are written while halted, and every component stops for the end of day -- OK")
 
-        # ── A drop copy session's copies, what it missed, and a resend ──
+        # ── What a drop copy session is sent ──
         if scenario.with_drop_copy:
-            what = "drop copy"
-            tag = f"copy-{datetime.now().strftime('%H%M%S')}"
-            member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
-            copier = logged_on_drop_copy_client(prefix, 1, what)
-            first_ids = [f"{tag}-{index}" for index in range(5)]
-            place_new_orders(member, first_ids, args.recovery_timeout, what)
-            receive_copies(copier, first_ids, args.recovery_timeout, what)
-            log(f"  the drop copy session was sent a copy of each of the {len(first_ids)} acknowledgements, with 115={MEMBER_COMP_ID} and 797=Y -- OK")
-
-            copier.send("5")
-            if copier.receive_until("5", timeout=_RAW_LOGON_TIMEOUT) is None:
-                die(f"{what}: the drop copy service did not answer the client's Logout")
-            numbered_to = copier.expected_receive_seq_num
-            next_to_send = copier.next_send_seq_num
-            copier.close()
-            missed_ids = [f"{tag}-missed-{index}" for index in range(3)]
-            place_new_orders(member, missed_ids, args.recovery_timeout, what)
-            copier = logged_on_drop_copy_client(prefix, next_to_send, what)
-            missed = receive_copies(copier, missed_ids, args.recovery_timeout, what)
-            numbers = sorted(int(copy[34]) for copy in missed.values())
-            if numbered_to is None or numbers[0] <= numbered_to:
-                die(f"{what}: the copies sent after the second logon were numbered {numbers}; they were to follow {numbered_to}, the number after "
-                    "the first logon's last message")
-            log(f"  the {len(missed_ids)} reports made while the client was logged out were sent when it logged on again, numbered {numbers} -- OK")
-
-            copier.send("2", [(7, "1"), (16, "0")])
-            again = receive_copies(copier, first_ids + missed_ids, args.recovery_timeout, what, poss_dup=True)
-            for cl_ord_id in first_ids + missed_ids:
-                if cl_ord_id in missed and again[cl_ord_id].get(34) != missed[cl_ord_id].get(34):
-                    die(f"{what}: {cl_ord_id} was sent again on {again[cl_ord_id].get(34)}; it was first sent on {missed[cl_ord_id].get(34)}")
-            # The numbers the client saw again: the copies, and the gap fills between them, must cover 1 to the last.
-            time.sleep(1.0)
-            leftover = copier.receive(timeout=0.5)
-            if copier.receive_numbering_faults:
-                die(f"{what}: the drop copy client saw its numbering broken: {copier.receive_numbering_faults}")
-            log(f"  a resend from 1 sent all {len(again)} copies again with PossDupFlag=Y and OrigSendingTime, on the numbers they first took, "
-                f"with no number missing ({len(leftover)} other message(s) after) -- OK")
-            copier.close()
-            member.close()
+            if scenario.drop_copy_check == DropCopyCheck.COPIES_AND_RESEND:
+                check_drop_copy_copies_and_resend(prefix, args)
+            elif scenario.drop_copy_check == DropCopyCheck.UNDER_LOAD:
+                check_drop_copy_under_load(prefix, args)
+            elif scenario.drop_copy_check == DropCopyCheck.SERVICE_RESTARTED:
+                check_drop_copy_service_restarted(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+            elif scenario.drop_copy_check == DropCopyCheck.CHANGE_OF_LEADER:
+                check_drop_copy_change_of_leader(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+            else:
+                die(f"scenario {scenario.number} starts the drop copy service but names no drop_copy_check")
 
         # ── A firm's share, shared by its comp ids, raised for the day and kept across a change of leader ──
         if scenario.assert_firm_share:

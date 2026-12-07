@@ -325,6 +325,16 @@ read, so the figure is low until the venue next writes a record.
   service promises every report the member received. If it does not, that is a defect of the WAL, not of the drop copy
   service, and is to be recorded and fixed as such.
 
+  What scenario 143 shows. The following sequencer keeps a copy of each report the engine sends it, and discards a copy
+  only once a record written at least 100 milliseconds later shows the leader forwarded it
+  ([change_of_sequencer_leader.md](../availability/change_of_sequencer_leader.md), section 4.4). When it takes the lead it
+  forwards every copy it still holds, marked `PossResend`, and writes each to its WAL. In scenario 143 nothing was
+  written after the first five acknowledgements before the leader was killed, so the new leader forwarded all five
+  again and wrote them to its WAL a second time; the drop copy session was sent each a second time, marked
+  `PossResend` (97) = Y, with the ExecID of its first copy. So a report the follower holds a copy of reaches the new
+  leader's WAL. The case named above, where the member has a report whose record the new leader's WAL does not hold,
+  is not forced by any test: scenario 143's reports were already in the WAL before the second copy was written.
+
 ## 9. Failure
 
 | What fails | What happens |
@@ -333,7 +343,7 @@ read, so the figure is low until the venue next writes a record.
 | A publisher stops | The service is served by the other publisher; `TopicSubscriberThread` does this already. |
 | Both publishers stop | The service waits. Drop copy sessions stay logged on and receive heartbeats, and nothing else, until a publisher returns. |
 | The file of numbers is lost or damaged | The service does not start, and says why, at Critical, so that the record reaches syslog and an operator. Starting with numbering from 1 would send each client messages numbered below what it expects, which FIX requires it to treat as fatal; the operator decides, for each session, whether to reset its numbers with the client. |
-| The sequencer changes leader | Nothing visible: the publishers follow the new leader's WAL. See section 8 for the report forwarded at that moment. |
+| The sequencer changes leader | The publishers follow the new leader's WAL, and the session stays logged on. Reports the new leader forwards again are copied again, marked `PossResend`. See section 8, and `ha_test.py` scenario 143. |
 
 ## 10. What must change in the existing code
 
@@ -394,7 +404,17 @@ read, so the figure is low until the venue next writes a record.
    `scripts/deploy.py` (section 6.3). **Built**. The database holds no list of drop copy sessions.
 7. High availability scenarios: a drop copy session receiving every report under load; the drop copy service
    restarted during the day; a resend reaching back to the start of the day; a change of leader during the day
-   (section 8).
+   (section 8). **Built**, as `scripts/ha_test.py` scenarios 141 to 143; the resend from the start of the day is
+   scenario 140's resend from 1.
+   - Scenario 141: the member sends 500 new orders without waiting for their answers. The session must be sent a copy
+     of each acknowledgement, once, numbered one after another.
+   - Scenario 142: the service is killed after five copies. The member's next three orders must be accepted while it is
+     down. The service is started again, and the client, logging on and continuing its numbering, must be sent the
+     three reports it missed, numbered on from its last copy.
+   - Scenario 143: the leading sequencer is killed after five copies, the follower takes the lead, and the member, still
+     logged on to its gateway, places five more orders. The session must be sent each of the ten acknowledgements once
+     without a mark, with no gap in its numbering. Any report sent a second time must be marked `PossResend` or
+     `PossDupFlag` and carry the ExecID of its first copy.
 
 ---
 
