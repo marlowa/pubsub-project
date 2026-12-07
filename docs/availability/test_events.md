@@ -675,7 +675,7 @@ sequencer for reports, so it acts on orders and holds their reports (`ReportsHel
 a connection was made or because it now serves (`ReportsReleased`); and it discards the reports it held, because
 another instance served those members (`ReportsDiscarded`).
 
-**The checks moved.** The ten of kind H, and the steps of scenarios 54 and 55 about the reports the engine held. The
+**The checks moved.** The nine of kind H, and the steps of scenarios 54 and 55 about the reports the engine held. The
 matching engine's book replication connection is the connection the engine accepts on its replication listener, whose
 port is read from the engine's deployed configuration when the check runs (`expect_replication_connection`). In scenario
 71, the gateway's connection to the sequencer closing while the sequencer is stopped, and so still holds its socket
@@ -715,19 +715,17 @@ gain. Kind H adds nothing to the path of an order, and it does not slow the roun
 
 ### 4.11 Step 4, kind I: throttles and logons
 
-**The gateway's events.** `fix_order_gateway_test_events.dsl` gains six, at message ids 200 to 205, because the
+**The gateway's events.** `fix_order_gateway_test_events.dsl` has five, at message ids 201 to 205, because the
 gateway's first ten ids are used and no message definition in the project uses the ids 200 to 299. Applications' test
-events now have the ids 170 to 229, and the FIX gateway has 190 to 209. The six are: a member provisioned for particular
-gateway instances admitted at one of them, with its primary and backup instances and the instance that admitted it
-(`SessionProvisioned`); a logon refused, with the reason (authentication failed, the authentication service not proved
-genuine, provisioned for other instances, or throttle limits out of range) and, when provisioned elsewhere, the
-instances it is provisioned for (`LogonRefused`); a session established, with whether the sequencer reported the
+events now have the ids 170 to 229, and the FIX gateway has 190 to 209. The five are: a logon refused, with the reason
+(authentication failed, the authentication service not proved genuine, or throttle limits out of range)
+(`LogonRefused`); a session established, with whether the sequencer reported the
 session's numbering before the gateway opened it (`SessionEstablished`); a member's limits per second on new orders,
 amends and cancels applied to its session (`ThrottleApplied`); the first refusal of a run for one kind of command, with
 the limit (`ThrottleStarted`); and the end of that run, with how many were refused and whether a command was accepted
 again or the session ended (`ThrottleStopped`).
 
-**The checks moved.** The seven of kind I, in scenarios 20 and 56, and the wait for each FIX test client's logon that
+**The checks moved.** The four of kind I, in scenario 56, and the wait for each FIX test client's logon that
 every scenario makes, which read the gateway's Quill log for the outcome and is listed among the reads the first sweep
 missed. The wait now takes the first `SessionEstablished` or `LogonRefused` from the gateway after the client starts. A
 session opened without its numbering confirmed is still a failure there, named as itself. The line the gateway logs

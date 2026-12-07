@@ -26,12 +26,12 @@ moved. Some calls are inside helpers used in several places, so a full run makes
 
 ## Summary
 
-171 calls read a log. What replaces them:
+167 calls read a log. What replaces them:
 
 | Replacement | Calls | Meaning |
 |---|---|---|
-| Event | 125 | a test event the component sends, defined in the DSL |
-| Member | 33 | what a member receives, checked at the test client |
+| Event | 124 | a test event the component sends, defined in the DSL |
+| Member | 30 | what a member receives, checked at the test client |
 | WAL files | 2 | the WAL files themselves, read by the test after the scenario |
 | File (decision 5) | 5 | a file the fault-injection library creates (decision 5) |
 | Stays | 2 | unchanged: not a Quill log of the venue |
@@ -241,7 +241,7 @@ decline from two of the sequencer's.
 | 23 | `run_scenario` | gw_b_log | '_resent_report_count' | how many reports the gateway resent, and the record of which numbers held reports | **Member**: the resent reports the member receives (PossDup set); the inherited record by an event from the gateway |
 | 23 | `run_scenario` | gw_b_log | '_resend_resume_point' | the number the gateway resumed at after a resend, or the range it gap-filled | **Member**: the sequence numbers and the gap-fill the member receives |
 
-## H. Connections made, lost and refused (10)
+## H. Connections made, lost and refused (9)
 
 **Moved in step 4** ([test_events.md](test_events.md), section 4.10): `ConnectionChanged`, now reported for connections
 made before the test connected, and three of the matching engine's events for the reports it holds without a
@@ -258,14 +258,11 @@ connection.
 | 72 | `run_scenario` | me_log | "no connection to a sequencer for reports -- acting on orders and holding their reports" | a connection between components was made, lost or made again | **Event**: ConnectionChanged(service, made or lost) from the framework's connection classes; for the engine's report connections, ReportsHeld and ReportsReleased |
 | 72 | `run_scenario` | me_log | "a connection to a sequencer for reports is established -- sending" | a connection between components was made, lost or made again | **Event**: ConnectionChanged(service, made or lost) from the framework's connection classes; for the engine's report connections, ReportsHeld and ReportsReleased |
 | 57 | `run_scenario` | binary_log | "primary sequencer connection" \| "established" | a connection between components was made, lost or made again | **Event**: ConnectionChanged(service, made or lost) from the framework's connection classes; for the engine's report connections, ReportsHeld and ReportsReleased |
-| 20 | `run_scenario` | gw_log | "authentication service connection" \| "established" | a connection between components was made, lost or made again | **Event**: ConnectionChanged(service, made or lost) from the framework's connection classes; for the engine's report connections, ReportsHeld and ReportsReleased |
 
-## I. Throttles and logons (7)
+## I. Throttles and logons (4)
 
-**Moved in step 4** ([test_events.md](test_events.md), section 4.11): six events from the FIX gateway, for a
-provisioned session admitted, a logon refused, a session established, and the throttle limits applied, started and
-stopped. The logons in scenario 20 are checked through the gateway's events rather than at the member, because the
-member cannot see which instances it is provisioned for.
+**Moved in step 4** ([test_events.md](test_events.md), section 4.11): five events from the FIX gateway, for a
+logon refused, a session established, and the throttle limits applied, started and stopped.
 
 | Scenarios | Function | Log | Phrase or helper | Proves | Replaced by |
 |---|---|---|---|---|---|
@@ -273,9 +270,6 @@ member cannot see which instances it is provisioned for.
 | 56 | `run_scenario` | gw_log | stopped_marker | the gateway applied a member's throttle limits, and started and stopped throttling it once each | **Event**: ThrottleApplied(limits), ThrottleStarted and ThrottleStopped from the gateway; the refusals themselves are seen by the member |
 | 56 | `run_scenario` | gw_log | marker \| limits_pos | the gateway applied a member's throttle limits, and started and stopped throttling it once each | **Event**: ThrottleApplied(limits), ThrottleStarted and ThrottleStopped from the gateway; the refusals themselves are seen by the member |
 | 56 | `run_scenario` | gw_log | unlimited_marker | the gateway applied a member's throttle limits, and started and stopped throttling it once each | **Event**: ThrottleApplied(limits), ThrottleStarted and ThrottleStopped from the gateway; the refusals themselves are seen by the member |
-| 20 | `run_scenario` | gw_log | accepted_marker | a logon was accepted or refused at the right instance, and no session was left behind | **Member**: the Logon or Logout the member receives |
-| 20 | `run_scenario` | gw_log | refused_marker | a logon was accepted or refused at the right instance, and no session was left behind | **Member**: the Logon or Logout the member receives |
-| 20 | `run_scenario` | gw_log | _GW_LOGON_OK | a logon was accepted or refused at the right instance, and no session was left behind | **Member**: the Logon or Logout the member receives |
 
 ## J. The WAL written in order and undamaged, over the whole run (2)
 
@@ -413,7 +407,6 @@ were missed by it:
 | `ReportsHeld` | H | the matching engine |
 | `ReportsReleased` | H | the matching engine |
 | `ReportsDiscarded` | H | the matching engine |
-| `SessionProvisioned` | I | the FIX gateway |
 | `LogonRefused` | I | the FIX gateway |
 | `SessionEstablished` | I | the FIX gateway |
 | `ThrottleApplied` | I | the FIX gateway |

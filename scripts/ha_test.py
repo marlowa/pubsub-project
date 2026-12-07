@@ -281,16 +281,8 @@ _GATEWAY_GONE_GRACE_PERIOD_SECONDS = 8
 # How long to wait for the gateway's cancels to be answered one way or the other.
 _OPEN_ORDER_CANCEL_TIMEOUT = 45.0
 _CANCEL_GRACE_QUIET_PERIOD  = 5.0
-# Session provisioning, scenario 20. The gateway ha_test runs is instance 1, so these say
-# "this instance is the primary, with the instance the harness does not run as its backup":
-# the baseline session must be admitted, and the log must name both numbers.
-_PROVISIONED_PRIMARY_INSTANCE = 1
-_PROVISIONED_BACKUP_INSTANCE  = 2
-# Then the comp id is re-provisioned onto this instance alone, which the harness never runs,
-# so the next logon at instance 1 must be refused. Deliberately left without a backup: with
-# one, a gateway that ignored the primary and matched only the backup would still pass.
-_ELSEWHERE_PRIMARY_INSTANCE   = 2
-_PROVISIONING_LOGON_TIMEOUT   = 20.0
+# How long a member that logs on again is given for the gateway to establish its session and tell the sequencer.
+_LOGON_TIMEOUT = 20.0
 # Resend, scenario 22. The replay is a WAL scan on the sequencer's reactor thread, so it is
 # slower than a log line appearing -- measured at tens of milliseconds against a few MB of
 # retained WAL, but the timeout is generous because the scan grows with what the WAL holds.
@@ -1606,12 +1598,6 @@ class Scenario(NamedTuple):
     # of its own, so the two would name the same reports differently. See docs/availability/deterministic_matching_engine.md,
     # section 3.3.
     different_identifier_secret: bool = False
-    # When True, exercise session provisioning (step 4): prove the gateway admits a comp id
-    # provisioned for the instance it is, naming the numbers it was given, and then refuses
-    # the same comp id once it is provisioned elsewhere. See run_scenario's "provisioning"
-    # block. Kills nothing: the failure this guards against is a session landing on a
-    # gateway that is not its own, which needs every process alive to be visible.
-    assert_session_provisioning: bool = False
     # When True, drop the baseline FIX session and open a fresh one BEFORE Phase 4 runs, so
     # the orders resting on the book were placed by a connection that no longer exists. What
     # follows then tests the thing step 5 built: a session is an identity, not an address,
@@ -2618,39 +2604,6 @@ _SCENARIOS: list[Scenario] = [
         orders_during_override=0,
         orders_after_override=0,
         assert_cancel_grace=True,
-        steps=[],
-    ),
-
-    # 20 — session provisioning (step 4).
-    #
-    # Nothing is killed here either. A session is provisioned against a primary gateway
-    # instance and optionally a backup, and may log on to either and nowhere else. The
-    # failure being guarded against is not a process dying but a session being admitted by
-    # a gateway that is not one of its two -- which needs every process alive to see.
-    #
-    # Both directions are checked, because only one of them discriminates on its own. That
-    # the gateway admits a member provisioned for it proves nothing by itself: a gateway
-    # that ignored provisioning entirely would pass that. So the first assertion reads the
-    # NUMBERS out of the gateway's log -- the primary and backup it was actually told, and
-    # which of the two it believes itself to be -- and the second re-provisions the comp id
-    # onto an instance this gateway is not, and requires the next logon to be refused.
-    #
-    # The re-provisioning goes through the database and a real credentials export, so a hop
-    # that silently drops the values fails this rather than quietly falling back to
-    # "everyone may log on anywhere", which is indistinguishable from an unpinned venue
-    # unless the numbers themselves are checked.
-    Scenario(
-        number=20,
-        short_name="session_provisioning",
-        description="Session provisioning (a logon is refused at an instance it is not provisioned for)",
-        expected_outcome=(
-            "the gateway admits the comp id provisioned for its own instance, naming the "
-            "primary and backup it was given, and refuses the same comp id once it is "
-            "provisioned for another instance"
-        ),
-        orders_during_override=0,
-        orders_after_override=0,
-        assert_session_provisioning=True,
         steps=[],
     ),
 
@@ -6897,11 +6850,7 @@ def provision_throttle_limits(comp_id: str, place: int, amend: int, cancel: int)
 
 
 def export_credentials(project_root: Path, creds_file: Path) -> None:
-    """Regenerate credentials.toml from the database, then write the credentials of the comp ids the scenarios log on with.
-
-    A function rather than inline setup because scenario 20 re-provisions a comp id
-    mid-run and has to push the change down the same path the venue used at startup.
-    """
+    """Regenerate credentials.toml from the database, then write the credentials of the comp ids the scenarios log on with."""
     export_result = subprocess.run(
         [sys.executable, str(project_root / "db" / "export_credentials.py"),
          "--credentials-file", str(creds_file),
@@ -6932,67 +6881,6 @@ def export_credentials(project_root: Path, creds_file: Path) -> None:
     # The binary load client's sessions, for scenario 115.
     for session in range(1, _LOAD_SESSIONS + 1):
         ensure_credential(creds_file, f"{_LOAD_COMP_ID_PREFIX}-{session}", _LOAD_PASSWORD)
-
-
-def provision_gateway_pinning(comp_id: str, primary_instance: int,
-                              backup_instance: int | None) -> None:
-    """Pin a comp id to a primary gateway instance, and optionally a backup.
-
-    Same psql route and the same reason as provision_cancel_on_disconnect: the values must
-    travel the real path -- database, export_credentials, credentials.toml, auth service,
-    AuthenticationResult -- so that a hop which drops them fails the scenario rather than
-    being bypassed by injecting them further along.
-
-    backup_instance of None writes SQL NULL, which pins the comp id to the primary alone.
-    That is not the same as omitting the update: a previous run may have left a backup
-    behind, and this scenario's second half depends on there being none.
-    """
-    backup_value = "NULL" if backup_instance is None else str(backup_instance)
-    statement = (
-        f"UPDATE pubsub_comp_id "
-        f"SET primary_gateway_instance = {primary_instance}, "
-        f"    backup_gateway_instance  = {backup_value} "
-        f"WHERE comp_id = '{comp_id}'"
-    )
-    result = subprocess.run(
-        ["psql", "--host", DB_HOST, "--port", DB_PORT,
-         "--username", "pubsub_app", "--dbname", "pubsub",
-         "--quiet", "--command", statement],
-        capture_output=True, text=True, check=False,
-        env={**os.environ, "PGPASSWORD": os.environ.get("PUBSUB_APP_DB_PASSWORD", "pubsub_dev")},
-    )
-    if result.returncode != 0:
-        die(f"could not provision gateway instances for '{comp_id}' "
-            f"(is the database running and migrated to v3?):\n{result.stderr.strip()}")
-    log(f"  {comp_id}: provisioned for gateway instance {primary_instance}"
-        f"{'' if backup_instance is None else f', backup {backup_instance}'}")
-
-
-def unprovision_gateway_pinning(comp_id: str) -> None:
-    """Clear a comp id's gateway pinning, leaving it free to log on to any instance.
-
-    Called from teardown, so it warns rather than dying: raising here would replace the
-    scenario's own verdict with a cleanup failure, and the thing that actually matters --
-    that the next run does not inherit a comp id pinned somewhere it cannot reach -- is
-    better served by a message naming the fix than by an exception.
-    """
-    statement = (
-        f"UPDATE pubsub_comp_id "
-        f"SET primary_gateway_instance = NULL, backup_gateway_instance = NULL "
-        f"WHERE comp_id = '{comp_id}'"
-    )
-    result = subprocess.run(
-        ["psql", "--host", DB_HOST, "--port", DB_PORT,
-         "--username", "pubsub_app", "--dbname", "pubsub",
-         "--quiet", "--command", statement],
-        capture_output=True, text=True, check=False,
-        env={**os.environ, "PGPASSWORD": os.environ.get("PUBSUB_APP_DB_PASSWORD", "pubsub_dev")},
-    )
-    if result.returncode != 0:
-        log(f"  WARNING: could not unpin '{comp_id}' -- later scenarios will fail their "
-            f"baseline logon until it is cleared by hand:\n{result.stderr.strip()}")
-        return
-    log(f"  {comp_id}: gateway pinning cleared")
 
 
 def _client_logon_seq_num(client_output: Path) -> int | None:
@@ -9982,11 +9870,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
         provision_throttle_limits(MEMBER_COMP_ID, 0, 0, 0)
         provision_throttle_limits(_THROTTLED_COMP_ID, _THROTTLE_PLACE_LIMIT, _THROTTLE_AMEND_LIMIT, _THROTTLE_CANCEL_LIMIT)
 
-        if scenario.assert_session_provisioning:
-            log("=== Provisioning gateway instances for the test comp id ===")
-            provision_gateway_pinning(MEMBER_COMP_ID, _PROVISIONED_PRIMARY_INSTANCE,
-                                      _PROVISIONED_BACKUP_INSTANCE)
-
         log("=== Exporting credentials ===")
         creds_file = etc_dir / "authentication_service" / "credentials.toml"
         export_credentials(project_root, creds_file)
@@ -10332,7 +10215,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             found, elapsed = await_expectation(
                 expect_message("fix_order_gateway_a", "the new session announced", "SessionAnnounced",
                                "fix_order_gateway_test_events", fields=lambda m: {"bound": True}),
-                _PROVISIONING_LOGON_TIMEOUT, reconnect_from)
+                _LOGON_TIMEOUT, reconnect_from)
             if not found:
                 die("reconnect: the gateway did not announce the new session to the sequencer. "
                     "Without a SessionBound the sequencer still holds the old connection as this "
@@ -17029,7 +16912,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                                 next_expected_receive=resume_from)
 
             started = time.monotonic()
-            found = gateway_event("fix_order_gateway_a", "SessionResumed", gateway_from, _PROVISIONING_LOGON_TIMEOUT) is not None
+            found = gateway_event("fix_order_gateway_a", "SessionResumed", gateway_from, _LOGON_TIMEOUT) is not None
             elapsed = time.monotonic() - started
             if not found:
                 die("resend: the gateway did not resume the session's numbering. The venue "
@@ -17212,98 +17095,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("resend: the member's client exited after the resend completed. Its session "
                     "log records why; a sequence-number disagreement is the likely cause.")
             log("  resend: the session survived the resend and the heartbeat that followed -- OK")
-
-        # ── Session provisioning (step 4) ─────────────────────────────────────
-        # Nothing is killed. Everything here reads the gateway's own test events, because the
-        # decision under test is the gateway's alone: whether this session belongs on this
-        # instance, taken once, at the moment authentication succeeds.
-        if scenario.assert_session_provisioning:
-
-            # 1. The accepted path, asserted on the NUMBERS rather than on the session
-            #    having opened. A gateway that ignored provisioning entirely would open the
-            #    session too, so "it logged on" discriminates nothing; the numbers only
-            #    appear if the pinning survived the database -> export -> auth service ->
-            #    AuthenticationResult chain intact. The baseline session opened back in
-            #    Phase 3, so this reads from the gateway's start.
-            provisioned = gateway_event("fix_order_gateway_a", "SessionProvisioned", _TEST_EVENTS.since_introduction("fix_order_gateway_a"), 0.0,
-                                        settle=True, comp_id=MEMBER_COMP_ID, primary_instance=_PROVISIONED_PRIMARY_INSTANCE,
-                                        backup_instance=_PROVISIONED_BACKUP_INSTANCE, this_instance=_PROVISIONED_PRIMARY_INSTANCE)
-            if provisioned is None:
-                die("provisioning: the gateway never said it admitted this comp id as provisioned for primary="
-                    f"{_PROVISIONED_PRIMARY_INSTANCE} backup={_PROVISIONED_BACKUP_INSTANCE}. Either the values did not reach "
-                    "it -- check, in order: the comp_id row, credentials.toml after export, that "
-                    "the harness did not overwrite it, and that AuthenticationResult carried the "
-                    "fields -- or the gateway is admitting everyone without looking.")
-            log(f"  provisioning: gateway named primary={_PROVISIONED_PRIMARY_INSTANCE} "
-                f"backup={_PROVISIONED_BACKUP_INSTANCE} and admitted the session as the primary -- OK")
-
-            # 2. Move the comp id to an instance this gateway is not, and push it down the
-            #    same path the venue used at startup. The auth service reads credentials at
-            #    startup, so it is restarted rather than signalled: there is no live update
-            #    path for provisioning, and inventing one for the test would prove something
-            #    the venue does not do.
-            log("=== Re-provisioning the comp id onto a different gateway instance ===")
-            provision_gateway_pinning(MEMBER_COMP_ID, _ELSEWHERE_PRIMARY_INSTANCE, None)
-            export_credentials(project_root, etc_dir / "authentication_service" / "credentials.toml")
-
-            # Taken before the restart, not after: the gateway can reconnect faster than the
-            # next statement runs, and a position sampled afterwards would skip the very line
-            # being waited for. Nothing earlier in the log can match, because the connection
-            # this looks for is the one the restart is about to break.
-            auth_restart_from = _TEST_EVENTS.mark()
-
-            for auth_name in ("authentication_service_a", "authentication_service_b"):
-                auth_proc = proc_by_name.get(auth_name)
-                if auth_proc is None:
-                    continue
-                if auth_proc.poll() is None:
-                    auth_proc.send_signal(signal.SIGTERM)
-                    auth_proc.wait(timeout=SHUTDOWN_TIMEOUT)
-                config = next(entry[2] for entry in launch_table if entry[0] == auth_name)
-                restarted = launch_app(auth_name, "authentication_service", config, bin_dir, log_dir)
-                proc_by_name[auth_name] = restarted
-                app_procs = [(name, restarted if name == auth_name else proc)
-                             for name, proc in app_procs]
-
-            # The gateway reconnects to the restarted service on its own retry timer. Waiting
-            # for that is not politeness: a logon attempted before it reconnects is refused
-            # for having no authentication service at all, which is a different refusal and
-            # would let this scenario pass without testing anything.
-            found, elapsed = await_expectation(
-                expect_connection_made("fix_order_gateway_a", "authentication_service_primary"),
-                args.failover_timeout, auth_restart_from)
-            if not found:
-                die("provisioning: the gateway did not reconnect to the restarted authentication "
-                    f"service within {args.failover_timeout:.0f}s, so the next logon would be "
-                    "refused for the wrong reason.")
-            log(f"  provisioning: gateway reconnected to the authentication service ({elapsed:.1f}s)")
-
-            # 3. The same comp id, the same gateway, now provisioned elsewhere: refused.
-            log("=== Reconnecting the comp id now provisioned for another instance ===")
-            stop_member_client(member_proc)
-            member_proc = None
-            logon_from = _TEST_EVENTS.mark()
-            member_proc = start_member_client(MEMBER_SESSION, log_dir / "member_refused_logon.jsonl")
-            gateway_events = _TEST_EVENTS.modules["fix_order_gateway_test_events"]
-            started = time.monotonic()
-            refused = gateway_event("fix_order_gateway_a", "LogonRefused", logon_from, _PROVISIONING_LOGON_TIMEOUT, comp_id=MEMBER_COMP_ID,
-                                    reason=gateway_events.LogonRefusal.NotProvisionedHere, primary_instance=_ELSEWHERE_PRIMARY_INSTANCE,
-                                    backup_instance=0)
-            if refused is None:
-                die("provisioning: the gateway did not refuse a comp id provisioned for another "
-                    f"instance, primary={_ELSEWHERE_PRIMARY_INSTANCE} with no backup. A session that can log "
-                    "on anywhere makes the pinning a convention rather than a rule, and the "
-                    "recovery guarantees in docs/availability/gateway_ha.md rest on it being a rule.")
-            log(f"  provisioning: logon refused at the wrong instance ({time.monotonic() - started:.1f}s)")
-
-            # And refused means refused: no session may have been established alongside it.
-            established = count_seen(expect_message("fix_order_gateway_a", "a session established", "SessionEstablished",
-                                                    "fix_order_gateway_test_events", fields=lambda _: {"comp_id": MEMBER_COMP_ID}), logon_from)
-            if established > 0:
-                die(f"provisioning: the gateway refused the logon but also established "
-                    f"{established} session(s) for it. A refusal that leaves a working session "
-                    "behind is not a refusal.")
-            log("  provisioning: no session was established at the wrong instance -- OK")
 
         # ── In-flight orders across a gateway death (scenario 23) ─────────────
         # Instance a is dead with orders mid-pipeline. What follows is about what the venue
@@ -17518,15 +17309,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if member_proc is not None:
             stop_member_client(member_proc)
         shutdown_all(app_procs)
-        # Scenario 20 pins the test comp id to a gateway instance, and its second half
-        # deliberately pins it to one this harness does not run. Left behind, that refuses
-        # the baseline logon of every scenario that runs afterwards -- including a re-run of
-        # this one -- and the failure would appear to be in whatever ran next. Unpinned is
-        # the state every other scenario expects, so it is restored here rather than at the
-        # end of the block: a scenario that fails half way through has still changed it.
-        if scenario.assert_session_provisioning:
-            log("Restoring the test comp id to unpinned ...")
-            unprovision_gateway_pinning(MEMBER_COMP_ID)
 
     # Once every process has stopped, so that nothing is written to the WAL while it is read. The engines run on the WAL
     # are not to die applying any order.

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!-- ================================================================
+         v6-001 a comp id may log on to any instance of a gateway
+
+         Removes the two columns that named which numbered gateway
+         instances a comp id could log on to, with their three checks.
+         Every instance of a gateway admits every comp id permitted to use
+         that kind of gateway, so that members can be spread across the
+         instances to share the load. A member's session state, its FIX
+         message numbering and the record of which numbers carried
+         execution reports, is kept by the sequencer and handed to
+         whichever instance the member logs on to, so no instance needs to
+         be named in advance. See docs/availability/gateway_ha.md.
+         ================================================================ -->
+    <changeSet id="v6-001-drop-gateway-instance-assignment" author="pubsub">
+        <sql>
+            ALTER TABLE ${tablePrefix}comp_id
+            DROP CONSTRAINT ${tablePrefix}comp_id_gateway_backup_needs_primary
+        </sql>
+        <sql>
+            ALTER TABLE ${tablePrefix}comp_id
+            DROP CONSTRAINT ${tablePrefix}comp_id_gateway_backup_differs
+        </sql>
+        <sql>
+            ALTER TABLE ${tablePrefix}comp_id
+            DROP CONSTRAINT ${tablePrefix}comp_id_gateway_instances_positive
+        </sql>
+        <dropColumn tableName="${tablePrefix}comp_id" columnName="backup_gateway_instance"/>
+        <dropColumn tableName="${tablePrefix}comp_id" columnName="primary_gateway_instance"/>
+
+        <rollback>
+            <addColumn tableName="${tablePrefix}comp_id">
+                <column name="primary_gateway_instance" type="smallint"/>
+            </addColumn>
+            <addColumn tableName="${tablePrefix}comp_id">
+                <column name="backup_gateway_instance" type="smallint"/>
+            </addColumn>
+            <sql>
+                ALTER TABLE ${tablePrefix}comp_id
+                ADD CONSTRAINT ${tablePrefix}comp_id_gateway_instances_positive
+                CHECK ((primary_gateway_instance IS NULL OR primary_gateway_instance &gt;= 1)
+                   AND (backup_gateway_instance  IS NULL OR backup_gateway_instance  &gt;= 1))
+            </sql>
+            <sql>
+                ALTER TABLE ${tablePrefix}comp_id
+                ADD CONSTRAINT ${tablePrefix}comp_id_gateway_backup_differs
+                CHECK (backup_gateway_instance IS NULL
+                       OR primary_gateway_instance IS NULL
+                       OR backup_gateway_instance &lt;&gt; primary_gateway_instance)
+            </sql>
+            <sql>
+                ALTER TABLE ${tablePrefix}comp_id
+                ADD CONSTRAINT ${tablePrefix}comp_id_gateway_backup_needs_primary
+                CHECK (backup_gateway_instance IS NULL
+                       OR primary_gateway_instance IS NOT NULL)
+            </sql>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

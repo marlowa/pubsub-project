@@ -36,23 +36,6 @@ public record CompIdRow(
         boolean cancelOnDisconnectEnabled,
         Integer cancelOnDisconnectGracePeriodSeconds,
         /**
-         * The gateway instances this comp id's session may log on to: the one it is
-         * expected to use, and the one it falls back to when that is unreachable. A
-         * gateway refuses a logon from a member pinned elsewhere.
-         *
-         * Both boxed because null means "not pinned" -- this member may log on to any
-         * instance -- which is a different statement from any instance number, and
-         * instance 0 does not exist. A primary with a null backup pins the member to
-         * exactly one instance.
-         *
-         * These name an instance, not a protocol: instance 1 of the FIX gateway and
-         * instance 1 of the binary gateway are separate processes holding the same
-         * position in their own protocol, and a member's pinning applies to whichever
-         * it speaks.
-         */
-        Integer primaryGatewayInstance,
-        Integer backupGatewayInstance,
-        /**
          * The most new orders, amends and cancels one session of this comp id may send in any
          * one second. Never null: the columns default to 0, which means no limit.
          */

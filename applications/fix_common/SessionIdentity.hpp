@@ -22,7 +22,7 @@ namespace fix_common {
  * used to stand in for it did not. A session used to be identified by the triple
  * (protocol, instance, connection id), which names a *socket on a process*: it dies when
  * the socket does, it is renumbered on reconnect, and it is not even the same number at
- * the member's backup gateway. So a member that reconnected could not be handed reports
+ * another gateway instance. So a member that reconnected could not be handed reports
  * for orders it had already placed, and could not cancel them either -- the order was
  * filed under an address that no longer existed. See docs/availability/gateway_ha.md.
  *

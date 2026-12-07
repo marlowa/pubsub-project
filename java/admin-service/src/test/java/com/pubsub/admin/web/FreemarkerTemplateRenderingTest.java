@@ -70,9 +70,6 @@ class FreemarkerTemplateRenderingTest {
             // No per-comp-id grace period: the gateway's own default applies. Renders as an
             // empty field, which is the case a ?c on a null would have thrown on.
             true, null,
-            // Not pinned to any gateway instance either -- the same null-renders-empty case
-            // for the two provisioning fields, which is what an unprovisioned member has.
-            null, null,
             ThrottleLimits.NONE);
 
     /** A locked row: exercises the nullable lockedReason and lockedAt being populated. */
@@ -84,9 +81,6 @@ class FreemarkerTemplateRenderingTest {
             // An explicitly provisioned grace period, so the other rendering path is
             // covered too: cancelling enabled with a member-specific 60s window.
             true, 60,
-            // Pinned to instance 1 with 2 as its backup, covering the populated path for
-            // both provisioning fields.
-            1, 2,
             // Limits on every kind, one of them above 999, so a number rendered with a
             // thousands separator would reach the form and be refused when submitted.
             new ThrottleLimits(50, 10, 100_000));

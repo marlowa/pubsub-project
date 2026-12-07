@@ -77,15 +77,10 @@ enum LogonOutcome : i32 {
     AuthenticationTimeout = 5  # the authentication service did not answer in time
     AuthenticationUnavailable = 6  # no authentication service connected
     WrongTargetCompId    = 7   # the client is talking to a venue it did not mean to reach
-    # The credential was good but this session is provisioned against other gateway
-    # instances. Its own outcome rather than AuthenticationFailed, which would send a
-    # member off rotating a password that was never the problem; the text names the
-    # instances it should be using instead.
-    NotProvisionedForInstance = 8
     # This gateway instance already serves as many members as it is configured to, so that what its members can have
     # waiting in it stays bounded (docs/availability/bounding_what_a_gateway_has_read.md). The text names the limit; the
     # member logs on to another instance.
-    NoRoomForMoreMembers = 9
+    NoRoomForMoreMembers = 8
 }
 
 # ---------------------------------------------------------------------------

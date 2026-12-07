@@ -19,8 +19,8 @@ a member's resting orders in the matching engine's book, its destination in the 
 sequence numbering.
 
 The triple `(protocol, instance, connection id)` is not a session: it names *a socket on a
-process*. It dies when the socket does, is renumbered on reconnect, and is a different number at the
-member's backup gateway, so orders filed under it could not be cancelled by the returning member.
+process*. It dies when the socket does, is renumbered on reconnect, and is a different number at
+another gateway instance, so orders filed under it could not be cancelled by the returning member.
 The triple is how a report is **delivered**, to wherever the session is bound now; it is not what a
 session **is**.
 

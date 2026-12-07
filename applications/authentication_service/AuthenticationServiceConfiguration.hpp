@@ -129,8 +129,8 @@ struct AuthenticationServiceConfiguration {
 
     /**
      * @brief Per-comp_id session policy: what a gateway does with this member's resting
-     *        orders when its connection goes away, and which gateway instances the member
-     *        may log on to in the first place.
+     *        orders when its connection goes away, and how many commands of each kind one
+     *        of its sessions may send in a second.
      *
      * Held apart from ScramCredential deliberately. That struct lives in the scram_crypto
      * library and is exactly the RFC 5802 key material; these are venue policy that happens
@@ -140,13 +140,8 @@ struct AuthenticationServiceConfiguration {
      * Every member is optional and means "this comp id said nothing". For
      * cancel-on-disconnect that means the gateway's own default applies, which is not the
      * same as false or zero: an operator who raises the venue-wide window should not have
-     * to revisit every member. For the gateway instances it means the member is not pinned
-     * and may log on to any instance, which is not the same as any instance number, there
-     * being no instance 0. Silence has to stay distinguishable from a deliberate value all
-     * the way from the database column to the gateway.
-     *
-     * The instances name an instance of whichever order-entry protocol the member speaks,
-     * not a protocol: this service is protocol-agnostic and must stay so.
+     * to revisit every member. Silence has to stay distinguishable from a deliberate value
+     * all the way from the database column to the gateway.
      *
      * The three throttle limits are the exception to "optional means said nothing": each is
      * the most commands of its kind one session may send in a second, zero means no limit,
@@ -156,8 +151,6 @@ struct AuthenticationServiceConfiguration {
     struct SessionPolicy {
         std::optional<bool> cancel_on_disconnect_enabled;
         std::optional<int32_t> cancel_on_disconnect_grace_period_seconds;
-        std::optional<int16_t> primary_gateway_instance;
-        std::optional<int16_t> backup_gateway_instance;
         int32_t max_place_per_second{0};
         int32_t max_amend_per_second{0};
         int32_t max_cancel_per_second{0};

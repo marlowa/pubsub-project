@@ -37,7 +37,7 @@ pieces it needs.
 | **Matching engine** | A pair: leader and follower, each applying every command from the sequencer's log to its own book | A majority of three voters, as for the sequencer | It has no log of its own; both instances apply the sequencer's | A pause. Resting orders are kept (below) |
 | **Matching engine publisher** | A pair, as for the sequencer | A majority of three voters | It reads the sequencer's log | A subscriber reconnects and asks for records from the sequence number it had reached |
 | **Arbiters** | Two arbiters and a witness | A majority of the two arbiters and the witness | No | None: arbiters are not on the order path |
-| **Order gateways** | Two instances of each protocol; each member session is provisioned to a primary and a backup instance | Nobody: the member chooses which instance to connect to | No | The member reconnects to its other instance |
+| **Order gateways** | Two instances of each protocol; a member may log on to either | Nobody: the member chooses which instance to connect to | No | The member reconnects to the other instance |
 | **Authentication service** | Two instances, both serving | Nobody: the gateway uses whichever answers | No: the database is the record | None for a session already logged on |
 
 Three things follow from the table:
@@ -383,9 +383,7 @@ reasoning.
 ## Order gateways
 
 A member's session is a connection to one gateway process, so when the process dies the member must
-reconnect. Each protocol runs two instances, and each comp id is provisioned in the database to a
-primary and optionally a backup instance; a gateway refuses a logon from a member provisioned
-elsewhere. When a member's connection drops, the gateway keeps its resting orders for a grace period
+reconnect. Each protocol runs two instances, and a member may log on to either. When a member's connection drops, the gateway keeps its resting orders for a grace period
 configured per comp id, and a member that logs on again within it -- to either instance -- keeps them
 and can cancel them. [Gateway High Availability](gateway_ha.md) has the detail, including what a FIX
 member can and cannot recover by resending.

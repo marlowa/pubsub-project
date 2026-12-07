@@ -196,8 +196,7 @@ when.
   availability is built and described in [Gateway High Availability](availability/gateway_ha.md).
   Decided and not built: a comp id may hold a session only once venue-wide. Enforcing it needs the
   sequencer as the one authority every gateway asks, so it is a change to the protocol between the
-  gateways and the sequencers. Pinning each member to a primary and a backup instance makes it
-  smaller, with two instances to check rather than every one, but does not solve it. The sequencer
+  gateways and the sequencers. The sequencer
   already logs when a session identity binds while it is bound elsewhere.
 
 - **Framework-level replay** — raised 2026-08-06 as a conversation, not a task. Notes toward a
@@ -248,7 +247,7 @@ Kept as a record of what the "Active / Next" and "Deferred" lists used to hold. 
 account of each is in <a href="history/framework_notebook.md">framework_notebook.md</a> under the same item number.
 
 - **Gateway high availability** (gateways) -- built 2026-08-05 and 2026-08-06. Two instances of each
-  gateway protocol, members pinned to a primary and a backup, sessions identified by comp id and
+  gateway protocol, any of which a member may log on to, sessions identified by comp id and
   protocol so that a member's orders and reports follow it to a new connection, FIX numbering kept
   across a reconnect, missed execution reports sent again on request, and cancel-on-disconnect per
   comp id with a grace period. Described in [Gateway High Availability](availability/gateway_ha.md).

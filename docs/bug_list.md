@@ -14,7 +14,7 @@
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
-| [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its primary gateway is down |
+| [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
 | [BUG-0048](#bug_0048) | medium | defect | Nothing removes records from the WAL during the day, so it grows through the whole trading day |
@@ -1176,9 +1176,9 @@ member is its own serious event.
 **The deliberate act already has a route through this venue, which makes the operations half much
 cheaper than it sounds.** Per-comp-id settings already travel from the database through
 `export_credentials` into `credentials.toml`, reach the authentication service, and arrive at the
-gateway on `AuthenticationResult` -- that is how cancel-on-disconnect settings and gateway pinning
-work today. *"This comp id is suspended"* rides the same path, and the gateway already refuses a
-session whose provisioning does not name it -- `ha_test.py` scenario 20 tests exactly that refusal.
+gateway on `AuthenticationResult` -- that is how cancel-on-disconnect settings and throttle limits
+work today. *"This comp id is suspended"* could ride the same path, and the gateway already refuses
+a logon whose throttle limits it cannot apply, after authentication has succeeded.
 
 What is genuinely missing is the automatic half: something that counts per peer, decides when a
 count is excessive, and acts on it without an operator watching. Nothing here is built.
@@ -1333,7 +1333,7 @@ Two things worth settling when it is picked up: how a burst is defined for this 
 a window, and which window), and whether the venue should do anything about one or merely report
 it. Reporting first is the safer order.
 
-### BUG-0045: A member has no defined way to discover its primary gateway is down {#bug_0045}
+### BUG-0045: A member has no defined way to discover its gateway instance is down {#bug_0045}
 
 | | |
 |---|---|
@@ -1342,15 +1342,15 @@ it. Reporting first is the safer order.
 | Found | 2026-08-06, recorded as an open question while designing session pinning |
 | Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
 | How | Reading the gateway HA design's own open-questions section against the bug list |
-| Impact | Failover to the backup gateway depends on member behaviour the venue has not specified |
-| Description | Each member session belongs to a primary gateway and a backup gateway. Nothing defined tells a member that its primary gateway is down and that it should connect to the backup instead |
+| Impact | Moving to another gateway instance depends on member behaviour the venue has not specified |
+| Description | A member may log on to any instance of the gateway protocol it speaks. Nothing defined tells a member that the instance it is using is down and that it should connect to another instead |
 
-Sessions are pinned to a primary gateway and a backup. Nothing states how a member learns it
-should try the backup.
+A member may log on to any instance of its protocol. Nothing states how a member learns it should
+try another instance.
 
 **Connection refusal is the simple answer and is what venues rely on**, but it interacts with
 logon timeouts: a member that dials a dead instance and waits for a timeout rather than a refusal
-spends that timeout before trying the backup, and the venue has no say in how long it is. A
+spends that timeout before trying another instance, and the venue has no say in how long it is. A
 refusal is immediate; a black-holed SYN is not, and which one a member sees depends on how the
 instance died.
 
@@ -1401,14 +1401,14 @@ rather than a gain in test coverage.
 | Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
 | How | Reading the gateway HA design's own open-questions section against the bug list |
 | Impact | No second-site capability, and the shape of one is not decided |
-| Description | Real venues offer a third connection point at a second site, for disaster recovery, which works under different rules from the primary and backup gateways. The venue has no such thing, and how it should work has deliberately not been decided yet |
+| Description | Real venues offer a third connection point at a second site, for disaster recovery, which works under different rules from the gateway instances at the main site. The venue has no such thing, and how it should work has deliberately not been decided yet |
 
 Venues publish a third address at a second site. It runs under a **different regime** from the
-primary/backup pair: typically a start-of-day sequence reset, and no continuity of in-flight
+gateway instances at the main site: typically a start-of-day sequence reset, and no continuity of in-flight
 state.
 
-**So it is not a third backup and must not be built as one.** Adding it as another column in the
-session-provisioning table would produce exactly the wrong thing -- a site that claims continuity
+**So it is not a third gateway instance and must not be built as one.** Adding it as another
+instance members may log on to would produce exactly the wrong thing -- a site that claims continuity
 it cannot deliver, discovered at the moment it is needed.
 
 Deliberately out of scope for 0.3.0 and not urgent. Recorded here because "we decided not to do

@@ -593,7 +593,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // Tell the sequencer where this session's execution reports should go, and that they
     // should stop coming here when it ends. The sequencer keys its routing on the session
     // identity and treats this connection as a destination it can replace, which is what
-    // lets a member reconnect -- here or at its backup instance -- and still be sent
+    // lets a member reconnect -- here or at another instance -- and still be sent
     // reports for orders it placed before. See docs/availability/gateway_ha.md.
     void announce_session_bound(const FixSession& session);
     void announce_session_unbound(const FixSession& session);
@@ -701,7 +701,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void complete_session_establishment(FixSession& session, SessionNumbering numbering);
 
     /// Reports to a test that the gateway refused a member's logon (docs/availability/test_events.md).
-    void report_logon_refused(const FixSession& session, pubsub_itc_fw_app::LogonRefusal reason, int16_t primary_instance, int16_t backup_instance);
+    void report_logon_refused(const FixSession& session, pubsub_itc_fw_app::LogonRefusal reason);
 
     // A session's missed execution reports, replayed from the sequencer's WAL in answer to a
     // ResendRequest, and the completion that ends the replay. See handle_resend_request.

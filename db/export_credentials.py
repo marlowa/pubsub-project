@@ -62,7 +62,6 @@ def _query_credentials(host: str, port: int, username: str, password: str,
     inner_sql = (
         f"SELECT ci.comp_id, ci.stored_key, ci.server_key, ci.salt, ci.iterations, "
         f"       ci.cancel_on_disconnect_enabled, ci.cancel_on_disconnect_grace_period_seconds, "
-        f"       ci.primary_gateway_instance, ci.backup_gateway_instance, "
         f"       ci.max_place_per_second, ci.max_amend_per_second, ci.max_cancel_per_second, ci.firm_id "
         f"FROM {comp_id_table} ci "
         f"JOIN {firm_table} f ON ci.firm_id = f.firm_id "
@@ -86,7 +85,6 @@ def _query_credentials(host: str, port: int, username: str, password: str,
         io.StringIO(result.stdout),
         fieldnames=["comp_id", "stored_key", "server_key", "salt", "iterations",
                     "cancel_on_disconnect_enabled", "cancel_on_disconnect_grace_period_seconds",
-                    "primary_gateway_instance", "backup_gateway_instance",
                     "max_place_per_second", "max_amend_per_second", "max_cancel_per_second", "firm_id"],
     )
     return list(reader)
@@ -169,13 +167,6 @@ def _write_credentials_toml(path: Path, rows: list[dict]) -> None:
         "#                                         omitted means the gateway default, 0 means\n",
         "#                                         cancel immediately\n",
         "#\n",
-        "# Gateway session provisioning, per comp id. Both are optional: a credential that\n",
-        "# omits primary_gateway_instance is not pinned and may log on to any instance.\n",
-        "#\n",
-        "#   primary_gateway_instance -- the instance this member is expected to use\n",
-        "#   backup_gateway_instance  -- the one it may fall back to; omitted pins it to\n",
-        "#                               the primary alone\n",
-        "#\n",
         "# Gateway throttles, per comp id: the most commands of each kind that one session\n",
         "# may send in any one second. Always written; 0 means no limit, and the largest\n",
         "# permitted value is 100000.\n",
@@ -202,15 +193,6 @@ def _write_credentials_toml(path: Path, rows: list[dict]) -> None:
         grace = row.get("cancel_on_disconnect_grace_period_seconds", "")
         if grace != "":
             lines.append(f'cancel_on_disconnect_grace_period = "{int(grace)}s"\n')
-        # Same NULL-is-the-empty-string rule for the pinning. An absent primary means this
-        # member is not pinned and may log on to any instance -- not instance 0, which does
-        # not exist. A backup without a primary cannot occur: the database rejects it.
-        primary_instance = row.get("primary_gateway_instance", "")
-        if primary_instance != "":
-            lines.append(f"primary_gateway_instance = {int(primary_instance)}\n")
-        backup_instance = row.get("backup_gateway_instance", "")
-        if backup_instance != "":
-            lines.append(f"backup_gateway_instance = {int(backup_instance)}\n")
         # The throttle columns are NOT NULL with a default of 0, so every row has all three, and
         # they are written even when 0: the authentication service then never has to guess.
         lines.append(f"max_place_per_second = {int(row['max_place_per_second'])}\n")

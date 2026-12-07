@@ -171,9 +171,8 @@ anything here: a member picks which instance to connect to, so this is caller-se
 redundancy, the same shape the authentication service already uses.
 
 Each instance stamps its own `[gateway] instance_id` onto every order envelope beside the
-protocol id. Instance 1 is `_a` and instance 2 is `_b`. Each member is provisioned to a primary and
-a backup instance, as for the FIX gateway, and is refused at an instance it is not provisioned for
-with `LogonOutcome::NotProvisionedForInstance`.
+protocol id. Instance 1 is `_a` and instance 2 is `_b`. A member may log on to either, as for the FIX
+gateway.
 
 Both instances run in the development environment. The preprod, prod and test-1 environment files
 carry the settings for instance `a` only, and set the sequencers' `[[gateway]]` entries for both

@@ -20,6 +20,7 @@
     <include file="v3_session_provisioning.xml" relativeToChangelogFile="true"/>
     <include file="v4_gateway_throttles.xml" relativeToChangelogFile="true"/>
     <include file="v5_firm_shares.xml" relativeToChangelogFile="true"/>
+    <include file="v6_no_gateway_instance_assignment.xml" relativeToChangelogFile="true"/>
     <include file="v1_test_fixtures.xml"  relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

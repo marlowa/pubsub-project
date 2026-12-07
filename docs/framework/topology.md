@@ -67,8 +67,7 @@ is visible.
 ### Gateway instances
 
 `gateway-1` and `gateway-2` are the two instances of a gateway protocol, `a` and `b`. Nothing elects
-a gateway: each member is provisioned to a primary and a backup instance and may log on to either,
-but no other. Each gateway:
+a gateway: a member may log on to either instance of the protocol it speaks. Each gateway:
 
 - Terminates the sessions of the members connected to it.
 - Checks each order and cancel, wraps it in a `WalRecord` envelope that names the member's session,
@@ -77,7 +76,7 @@ but no other. Each gateway:
 - Holds open connections to both sequencers, so that whichever leads can be reached without setting
   up a connection on failover.
 
-When a gateway machine fails, its members reconnect to their backup instance, and find their orders
+When a gateway machine fails, its members reconnect to another instance, and find their orders
 and reports there, because a session is identified by its comp id and protocol rather than by its
 connection. This is not the same kind of high availability as the sequencer, matching engine and
 arbiter pairs; see [Gateway High Availability](../availability/gateway_ha.md).

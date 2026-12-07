@@ -6,10 +6,10 @@ This document covers the order-entry gateways only. Sequencer and matching engin
 availability are in [WAL and High Availability](wal_and_ha.md).
 
 The arrangement in one paragraph: each gateway protocol, FIX and binary, runs as two instances,
-`a` and `b`. Each member is provisioned to a primary and a backup instance and may log on to
-either, but no other. A member's session is identified by its comp id and protocol, not by the
-connection it happens to be using, so a member that reconnects, to the same instance or to its
-backup, finds its orders still its own, can cancel them, and receives their reports there. A FIX
+`a` and `b`. A member may log on to any instance of the protocol it speaks, so members can be
+spread across the instances to share the load. A member's session is identified by its comp id and
+protocol, not by the instance or connection it happens to be using, so a member that reconnects, to
+the same instance or to another, finds its orders still its own, can cancel them, and receives their reports there. A FIX
 member continues its message numbering across the reconnect and can ask for the execution reports
 it missed. When a member's connection drops, its orders are held for a grace period before they
 are cancelled, so that a reconnect cancels nothing. The venue, not the gateway, cancels them, so this
@@ -62,10 +62,9 @@ the venue needs from it continuously, not only when it shuts down.
 | **Its own connection drops**, the gateway survives | Nothing until it reconnects | Held, not cancelled, for a grace period (30 seconds by default, set per member). If it reconnects inside the period, **nothing is cancelled**; if not, the venue cancels them when the period ends | Scenarios 19 and 109 |
 | **The gateway process is killed** | The connection closes, with no message (fact 2) | Held for the grace period, as for a dropped connection: the leading sequencer sees the gateway go, and cancels them when the period ends unless the member logs on again, through either instance | Scenarios 107, 18 and 23 |
 | **The gateway is restarted**, and the member logs on to it again | A normal Logon | Still live; when the member later drops, they are cancelled after the grace period | Scenario 106 |
-| It **reconnects to its backup instance** | A normal Logon, numbered where the session had reached, not restarted at 1 | Still live, and still its own | Scenario 23 |
+| It **reconnects to the other instance** | A normal Logon, numbered where the session had reached, not restarted at 1 | Still live, and still its own | Scenario 23 |
 | It **cancels an order it left resting**, from the new connection | A cancel report, on the new connection | Cancelled | Scenario 21, and `OrderKeyTest` for the key |
 | It **asks for what it missed** | Its execution reports, sent again with `PossDupFlag=Y`, and a gap fill for the administrative messages | Unchanged | Scenario 22 |
-| It logs on to an instance it is **not provisioned for** | Refused, with text naming the instance it should use | Untouched | Scenario 20 |
 | **The matching engine** fails over | A pause, and then the reports of orders it sent meanwhile | **Stay live on the book.** The engine that takes over has applied every command from the sequencer's log, so it holds every resting order and cancels none | Scenarios 16 and 21 |
 | **No matching engine can trade for longer than the venue recovers by itself** (10 seconds) | A cancel report for every resting order, and refusals of new orders while trading is halted | Cancelled, and the member is **told** of each | Scenario 18 |
 
@@ -117,8 +116,8 @@ Each of these is a real limit, and each is recorded:
   held in the sequencers' memory.
 - **The binary gateway cannot send reports again.** Its protocol has no session layer to build a
   resend on ([BUG-0046](../bug_list.md#bug_0046)).
-- **No defined way for a member to discover that its primary is down**
-  ([BUG-0045](../bug_list.md#bug_0045)).
+- **No defined way for a member to discover that its gateway instance is down**
+  ([BUG-0045](../bug_list.md#bug_0045)), other than its connection closing.
 - **A comp id may hold a session only once venue-wide, and that is not enforced.** The sequencer
   logs when an identity binds while it is already bound elsewhere; refusing the second session is
   recorded in the [roadmap](../roadmap.md), under gateway availability, fairness and identity.
@@ -128,20 +127,16 @@ Each of these is a real limit, and each is recorded:
 
 ## The two decisions this rests on
 
-**Sessions are pinned to a primary and a backup gateway instance.** A member's session is
-provisioned against two named instances and may log on to either; it may not land on a third. This
-follows how venues provision order entry: Eurex ETI partitions, CME iLink market-segment gateways
-and LSE-lineage native connectivity all assign sessions to gateways when the member is provisioned,
-rather than letting them float.
+**A member may log on to any instance of a gateway.** The instances of one protocol are
+interchangeable, and members are spread across them to share the load. No instance holds state that
+another cannot get: what a session needs on a reconnect, its FIX message numbering and the record of
+which numbers carried execution reports, is kept by the sequencer and handed to whichever instance
+the member logs on to, as the sections below on keeping a FIX member's message numbering and on
+sending it the reports it missed describe. So nothing has to name in
+advance which instances a member will use.
 
-*Considered and rejected: any-of-N pooling,* in which a member may reconnect to any gateway. It
-requires every gateway to be able to serve any session's recovery state, which is a distributed
-state problem. A primary and a backup requires only that one nominated peer can, which is a
-replication problem between two known endpoints. The second is tractable; the first is a different
-project.
-
-**Execution reports in flight survive the reconnect.** A member that reconnects, to its primary or
-to its backup, is brought up to date: reports for orders it placed earlier reach it on the new
+**Execution reports in flight survive the reconnect.** A member that reconnects, to the same
+instance or to another, is brought up to date: reports for orders it placed earlier reach it on the new
 connection, and reports it missed can be asked for. This is the expensive decision, and most of
 what follows is about paying for it.
 
@@ -192,40 +187,6 @@ is a configuration change rather than a template edit. Those files still list
 Instances are named `a` and `b`, not primary and secondary, because nothing elects a gateway: a
 member chooses which instance to connect to. The suffix is on the component name and its
 configuration file; there is one program and one `etc/` directory per protocol.
-
-### Session provisioning
-
-Each comp id in the database has a `primary_gateway_instance` and a `backup_gateway_instance`.
-They reach the gateway by the same path as the member's credentials: database,
-`db/export_credentials.py`, `credentials.toml`, the authentication service, and the
-`AuthenticationResult` message at logon. The administration service edits them on the comp-id
-form. Both gateways check them once, when authentication succeeds, and refuse a logon at an
-instance the session is not provisioned for.
-
-Four decisions, each with a plausible alternative:
-
-- **They name an instance, not a protocol.** Instance 1 of the FIX gateway and instance 1 of the
-  binary gateway hold the same position in their own protocols, so a member's pinning applies to
-  whichever protocol it speaks. Pinning `(protocol, instance)` pairs would be truer to how a venue
-  partitions, but it would put protocol knowledge into the authentication service, which must have
-  none, and it buys a restriction nothing has asked for.
-- **Not pinned means any instance, and is the default.** Both columns may be empty, and empty
-  means the member expressed no preference. A venue that wants pinning to be mandatory provisions
-  its members; an unset column does not mean "refused".
-- **One backup, not a list.** This matches what venues publish, but the reason is structural: the
-  point of pinning is that only one nominated peer must be able to serve a session's recovery
-  state, and a third would make the session's sequence position and recovery consistent in three
-  places instead of two. Disaster recovery is not that third backup; at a real venue it is a
-  separate site with its own sequence regime.
-- **The refusal is its own outcome.** The binary protocol answers `LogonOutcome::NotProvisionedForInstance`
-  rather than `AuthenticationFailed`, and the FIX gateway's Logout says, for example,
-  `Session not provisioned for gateway instance 1 -- use instance 2`. The credential was good, and
-  saying otherwise would send the member off changing a password that was never the problem. The
-  check runs after the authentication service has proved itself with its `ServerSignature`,
-  because only then is the provisioning trustworthy.
-
-A credential that names a backup and no primary makes the authentication service refuse to start,
-naming the entry.
 
 ### Session identity, and where a report goes
 
@@ -323,7 +284,7 @@ expects, and FIX requires a member to treat that as fatal unless the flag is set
 
 When a member's connection drops, the venue can cancel its open orders, so that nothing stays live
 on the book behind a session nobody is managing. The grace period is what makes this compatible with
-gateway failover: if cancellation waits long enough for a member to reach its backup, a gateway
+gateway failover: if cancellation waits long enough for a member to reach another instance, a gateway
 failure becomes a reconnect and a book still standing, rather than every member on the failed
 instance having its book flattened.
 
@@ -343,8 +304,9 @@ cancel is applied alike by both engines and by a catch-up.
   its own settings to the sequencer (`SessionBound`), which applies them to a member that has not
   said.
 - **Settable per comp id.** `cancel_on_disconnect_enabled` and
-  `cancel_on_disconnect_grace_period_seconds` travel the same path as the provisioning above and
-  arrive with the session, and the gateway passes them on to the sequencer, which keeps them with
+  `cancel_on_disconnect_grace_period_seconds` travel from the database to the gateway with the member's
+  credential, through `db/export_credentials.py`, `credentials.toml`, the authentication service and
+  the `AuthenticationResult` message, and arrive with the session, and the gateway passes them on to the sequencer, which keeps them with
   the session and hands them back to a gateway that takes the session on (`SessionBoundAck`). An
   empty grace period means the member expressed no preference and the default applies; zero means
   cancel at once. The two are kept distinct at every step: an empty database column, an omitted TOML
@@ -376,14 +338,12 @@ connection.
 | 107, `cancel_on_disconnect_after_gateway_death` | The member's gateway is killed and the member does not come back. Every order is cancelled once the grace period has run out, and none before |
 | 108, `kept_orders_after_gateway_restart` | As 106, for a member that asked to keep its orders: none is cancelled |
 | 109, `cancel_on_disconnect_after_grace_period` | The member drops for good, its gateway up throughout. Every order is cancelled once the grace period has run out, and none before |
-| 20, `session_provisioning` | The gateway admits a comp id provisioned for its instance, naming both numbers, and refuses it once it is provisioned elsewhere, through the database and a real credentials export |
 | 21, `reconnect_inherits_reports` | 1,000 orders rest, the member reconnects on a new connection, and the gateway announces the new session to the sequencer. The leading matching engine is then killed, and the checks are those of scenario 16. No execution report is produced after the reconnect, so this scenario does not show a report reaching the new connection |
 | 22, `resend_recovery` | With a client that does not reset its numbering, the numbering resumes, the member asks for what it missed, real reports come back carrying `PossDupFlag=Y` as received by the client, and a heartbeat placed inside the gap is gap-filled rather than given a report |
 | 40, `bounded_resend` | A ResendRequest for a range in the middle of the session's history is answered with the reports that were sent on those numbers, not the most recent ones |
-| 23, `inflight_gateway_death` | A gateway killed with orders in flight; the member returns to its backup numbered where it had reached, with its orders still live |
+| 23, `inflight_gateway_death` | A gateway killed with orders in flight; the member returns to the other instance numbered where it had reached, with its orders still live |
 
-The binary gateway's provisioning refusal and its cancel from a new connection, across instances,
-have been checked by hand with `binary_client`; `ha_test.py` drives these scenarios through FIX.
+The binary gateway's cancel from a new connection, across instances, has been checked by hand with `binary_client`; `ha_test.py` drives these scenarios through FIX.
 
 ---
 
@@ -395,9 +355,9 @@ gateway an order arrived at, decides the order in which orders are processed. Bu
 symmetric paths, identical hardware per instance and enough capacity per gateway, which is how
 venues meet the obligation. It is not a sequencing problem and the sequencer cannot fix it.
 
-**A gateway instance is still a single point of failure for the sessions pinned to it,** until
-those sessions reconnect to their backup. Pinning bounds how many members one failure affects; it
-does not remove the interruption, which is a reconnect measured in seconds.
+**A gateway instance is still a single point of failure for the sessions logged on to it,** until
+those sessions reconnect to another instance. Spreading members across the instances bounds how many
+one failure affects; it does not remove the interruption, which is a reconnect measured in seconds.
 
 **Nothing here raises the limit on one session's throughput.** One reactor per gateway carries all
 of its inbound TCP, decoding and dispatch. More instances raise the venue's total capacity, but a
@@ -407,21 +367,21 @@ session is still served by one instance.
 
 ## Open questions
 
-- **How does a member discover that its primary is down?** [BUG-0045](../bug_list.md#bug_0045).
+- **How does a member discover that its gateway instance is down?** [BUG-0045](../bug_list.md#bug_0045).
 - **What does the binary gateway do instead of a resend?** Its protocol has no session layer, so
   surviving a reconnect needs its own mechanism. [BUG-0046](../bug_list.md#bug_0046).
 - **Should the log scan become an indexed lookup?** A replay is linear in what the log holds:
   18 ms for 4 MB, which is comfortable for a reconnect and would not be for anything frequent. A
   cursor per session, or skipping segments, would trade work on the order path or memory for it,
   and neither is worth paying while a replay is rare.
-- **Disaster recovery.** A second site is not a third backup. [BUG-0047](../bug_list.md#bug_0047).
+- **Disaster recovery.** A second site is not a third gateway instance. [BUG-0047](../bug_list.md#bug_0047).
 - **What happens to members' orders when their gateways are down for longer than the grace period?**
   [BUG-0281](../bug_list.md#bug_0281). The next section sets out the question and the recommendation.
 
 ### When the gateways are down and the rest of the venue is not
 
-A gateway instance that dies is restarted by its launcher, and its members reconnect to their backup instance. While
-neither of a member's instances is serving, that member cannot reach the venue, although the sequencers and matching
+A gateway instance that dies is restarted by its launcher, and its members reconnect to another instance. While
+no instance of a member's protocol is serving, that member cannot reach the venue, although the sequencers and matching
 engines may be working normally. This is a loss of access for those members, not a market halt.
 
 The sequencer already treats every session a lost gateway held as ended without a clean Logout, and starts each one's
@@ -443,8 +403,8 @@ period to come back, or should it stop, so that the orders stay live although th
 2. The venue cannot reliably tell when the fault is its own. The sequencer sees only that connections from gateways
    were lost. It cannot tell gateways that died from a fault in the network between the gateways and the sequencers
    while the gateways still serve their members, and a rule that depends on telling those apart will one day decide
-   wrongly. The question is also not only about every gateway at once: a member whose primary and backup instances
-   are both down is in the position of a venue-wide outage while other members are unaffected.
+   wrongly. The question is also not only about every gateway at once: a member whose protocol has every instance
+   down is in the position of a venue-wide outage while members using the other protocol are unaffected.
 3. The sequencer does this already. Stopping the grace period would need a new state in the WAL that both matching
    engines, every catch-up and every replay must apply alike.
 4. It makes the halt simpler. By the time the venue concludes that no gateway is coming back, the orders that

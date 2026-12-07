@@ -119,16 +119,6 @@ pubsub_itc_fw_app::AuthenticationResult ScramExchanges::result_message(int64_t r
         result.has_cancel_on_disconnect_grace_period_seconds = true;
         result.cancel_on_disconnect_grace_period_seconds = *policy.cancel_on_disconnect_grace_period_seconds;
     }
-    // The gateway compares these with its own instance id and refuses a logon it is not provisioned for, so this
-    // service never needs to know which instance it is talking to.
-    if (policy.primary_gateway_instance.has_value()) {
-        result.has_primary_gateway_instance = true;
-        result.primary_gateway_instance = *policy.primary_gateway_instance;
-    }
-    if (policy.backup_gateway_instance.has_value()) {
-        result.has_backup_gateway_instance = true;
-        result.backup_gateway_instance = *policy.backup_gateway_instance;
-    }
     result.max_place_per_second = policy.max_place_per_second;
     result.max_amend_per_second = policy.max_amend_per_second;
     result.max_cancel_per_second = policy.max_cancel_per_second;

@@ -162,24 +162,13 @@ TEST_F(AuthenticationServiceConfigurationLoaderTest, ACredentialWithNoProvisioni
 TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsACredentialsProvisioning) {
     const AuthenticationServiceConfiguration config =
         load(credential("MEMBER1", "cancel_on_disconnect_enabled = false\ncancel_on_disconnect_grace_period = \"45s\"\n"
-                                   "primary_gateway_instance = 2\nbackup_gateway_instance = 1\n"
                                    "max_place_per_second = 100\nmax_amend_per_second = 50\nmax_cancel_per_second = 200\n"));
     const AuthenticationServiceConfiguration::SessionPolicy& policy = config.session_policies.at("MEMBER1");
     EXPECT_EQ(policy.cancel_on_disconnect_enabled, false);
     EXPECT_EQ(policy.cancel_on_disconnect_grace_period_seconds, 45);
-    EXPECT_EQ(policy.primary_gateway_instance, 2);
-    EXPECT_EQ(policy.backup_gateway_instance, 1);
     EXPECT_EQ(policy.max_place_per_second, 100);
     EXPECT_EQ(policy.max_amend_per_second, 50);
     EXPECT_EQ(policy.max_cancel_per_second, 200);
-}
-
-TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesABackupGatewayInstanceWithNoPrimary) {
-    EXPECT_THROW(load(credential("MEMBER1", "backup_gateway_instance = 1\n")), pubsub_itc_fw::ConfigurationException);
-}
-
-TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesABackupGatewayInstanceTheSameAsThePrimary) {
-    EXPECT_THROW(load(credential("MEMBER1", "primary_gateway_instance = 1\nbackup_gateway_instance = 1\n")), pubsub_itc_fw::ConfigurationException);
 }
 
 TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesAThrottleLimitAboveTheMostPermitted) {

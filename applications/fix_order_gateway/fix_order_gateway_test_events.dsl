@@ -112,25 +112,11 @@ message ReplayAskedAgain (id=198, version=1)
 end
 
 # ------------------------------------------------------------
-#  200 -- SessionProvisioned
-#  A member that is provisioned for particular gateway instances logged
-#  on to one of them, and the gateway admitted it. A member provisioned
-#  for no instance may log on anywhere, and this is not sent for it.
-# ------------------------------------------------------------
-message SessionProvisioned (id=200, version=1)
-    string comp_id
-    i16    primary_instance    # the gateway instance the member is provisioned for
-    i16    backup_instance     # the second instance it may use; 0 when it has none
-    i16    this_instance       # the instance that admitted it
-end
-
-# ------------------------------------------------------------
 #  Why the gateway refused a logon.
 # ------------------------------------------------------------
 enum LogonRefusal : i8 {
     AuthenticationFailed = 1    # the authentication service did not grant the logon
     SignatureMismatch = 2       # the authentication service could not prove it is the genuine one
-    NotProvisionedHere = 3      # the member is provisioned for other gateway instances
     LimitsOutOfRange = 4        # the member's throttle limits are outside the range the gateway can apply
 }
 
@@ -143,8 +129,6 @@ message LogonRefused (id=201, version=1)
     string       comp_id
     i32          connection
     LogonRefusal reason
-    i16          primary_instance    # when not provisioned here, the instance the member is provisioned for; otherwise 0
-    i16          backup_instance     # when not provisioned here, its second instance; otherwise 0, as when it has none
 end
 
 # ------------------------------------------------------------

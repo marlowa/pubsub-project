@@ -49,7 +49,7 @@ announced its sessions on its present link:
 **The sessions are known** when every configured instance is announced.
 
 A gateway instance that is down never announces, so its sessions are never known from it. Its members reconnect to
-their backup instance, and that logon binds their sessions in the ordinary way, which releases what is held for them
+another instance, and that logon binds their sessions in the ordinary way, which releases what is held for them
 (3.3). What is held for a member that never reconnects is bounded (3.4).
 
 ### 3.2 Holding

@@ -1182,7 +1182,7 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
         logout.set(Tag::MsgType, MsgType::Logout);
         logout.set(Tag::Text, std::string("Authentication failed"));
         send_fix_to_session(session, logout);
-        report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::AuthenticationFailed, 0, 0);
+        report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::AuthenticationFailed);
         disconnect_session(session, "authentication failed");
         return;
     }
@@ -1196,58 +1196,13 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
         logout.set(Tag::MsgType, MsgType::Logout);
         logout.set(Tag::Text, std::string("Authentication service identity could not be verified"));
         send_fix_to_session(session, logout);
-        report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::SignatureMismatch, 0, 0);
+        report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::SignatureMismatch);
         disconnect_session(session, "ServerSignature mismatch");
         return;
     }
 
-    // Authenticated, and the service has proved it is the genuine one -- so the
-    // provisioning it just sent can be trusted, and this is the point to act on it.
-    //
-    // A session is provisioned against a primary gateway instance and optionally a backup,
-    // and may log on to either. Landing anywhere else is refused: without that, pinning is
-    // a convention the member happens to follow rather than a rule, and none of the
-    // recovery guarantees it exists to support would hold -- the venue could not say which
-    // two instances hold a session's state if the session could appear on any of them.
-    //
-    // A member with no primary provisioned is not pinned and is let in wherever it landed.
-    // That is the "said nothing" case, not a third instance number: absence has to carry it
-    // because instances are numbered from 1.
-    if (view.has_primary_gateway_instance) {
-        const int16_t primary_instance = view.primary_gateway_instance;
-        const bool has_backup = view.has_backup_gateway_instance;
-        const int16_t backup_instance = has_backup ? view.backup_gateway_instance : static_cast<int16_t>(0);
-        const bool provisioned_here = config_.instance_id == primary_instance || (has_backup && config_.instance_id == backup_instance);
-
-        if (!provisioned_here) {
-            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                       "FixOrderGatewayThread: connection {} comp_id='{}' logon refused -- this is gateway instance {}, "
-                       "and the session is provisioned for primary={} backup={}",
-                       session.connection_id.get_value(), session.client_comp_id, config_.instance_id, primary_instance,
-                       has_backup ? std::to_string(backup_instance) : std::string("(none)"));
-            FixMessage logout;
-            logout.set(Tag::MsgType, MsgType::Logout);
-            // The member is authenticated, so naming its own provisioning tells it nothing
-            // it is not entitled to and saves an operator call to find out where to go.
-            logout.set(Tag::Text, fmt::format("Session not provisioned for gateway instance {} -- use instance {}{}", config_.instance_id, primary_instance,
-                                              has_backup ? fmt::format(" or {}", backup_instance) : std::string()));
-            send_fix_to_session(session, logout);
-            report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::NotProvisionedHere, primary_instance, backup_instance);
-            disconnect_session(session, "session not provisioned for this gateway instance");
-            return;
-        }
-
-        // Logged at the accepted instance too, and naming the numbers rather than merely
-        // saying "accepted": a hop that drops the provisioning leaves the gateway letting
-        // everyone in everywhere, which looks identical to a correctly unpinned venue
-        // unless the values themselves are visible.
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "FixOrderGatewayThread: comp_id='{}' provisioned for gateway instances primary={} backup={} -- "
-                   "this is instance {} ({})",
-                   session.client_comp_id, primary_instance, has_backup ? std::to_string(backup_instance) : std::string("(none)"), config_.instance_id,
-                   config_.instance_id == primary_instance ? "primary" : "backup");
-        report(pubsub_itc_fw_app::SessionProvisioned{session.client_comp_id, primary_instance, backup_instance, config_.instance_id});
-    }
+    // Authenticated, and the service has proved it is the genuine one, so the session
+    // policy it just sent can be trusted and this is the point to act on it.
 
     // Cancel-on-disconnect for this comp id, provisioned in the database and delivered with
     // the authentication result. Absent leaves the optionals empty, which means this member
@@ -1277,7 +1232,7 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
         logout.set(Tag::MsgType, MsgType::Logout);
         logout.set(Tag::Text, std::string("Session limits could not be applied"));
         send_fix_to_session(session, logout);
-        report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::LimitsOutOfRange, 0, 0);
+        report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::LimitsOutOfRange);
         disconnect_session(session, "throttle limits out of range");
         return;
     }
@@ -1363,9 +1318,8 @@ void FixOrderGatewayThread::complete_session_establishment(FixSession& session, 
         pubsub_itc_fw_app::SessionEstablished{session.client_comp_id, session.connection_id.get_value(), numbering == SessionNumbering::ConfirmedBySequencer});
 }
 
-void FixOrderGatewayThread::report_logon_refused(const FixSession& session, pubsub_itc_fw_app::LogonRefusal reason, int16_t primary_instance,
-                                                 int16_t backup_instance) {
-    report(pubsub_itc_fw_app::LogonRefused{session.client_comp_id, session.connection_id.get_value(), reason, primary_instance, backup_instance});
+void FixOrderGatewayThread::report_logon_refused(const FixSession& session, pubsub_itc_fw_app::LogonRefusal reason) {
+    report(pubsub_itc_fw_app::LogonRefused{session.client_comp_id, session.connection_id.get_value(), reason});
 }
 
 // FIX session handlers

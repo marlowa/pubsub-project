@@ -564,9 +564,8 @@ void AuthenticationThread::persist_credentials() {
             // to. This file is rewritten in full every time an admin sets, removes or
             // restores a credential, and the SCRAM material is the only thing this service
             // manages -- so without this the next password change would silently strip
-            // every member's cancel-on-disconnect settings, gateway pinning and throttle
-            // limits, leaving them on gateway defaults or unlimited with nothing to say it
-            // had happened. Only cancel-on-disconnect and pinning keys that were actually
+            // every member's cancel-on-disconnect settings and throttle limits, leaving them on gateway defaults or unlimited with nothing to say it
+            // had happened. Only cancel-on-disconnect keys that were actually
             // provisioned are written, so silence stays silence rather than being frozen
             // into today's default. The throttle limits are always written, as the export
             // writes them, zero included.
@@ -583,12 +582,6 @@ void AuthenticationThread::persist_credentials() {
                 }
                 if (policy.cancel_on_disconnect_grace_period_seconds.has_value()) {
                     out << "cancel_on_disconnect_grace_period = \"" << *policy.cancel_on_disconnect_grace_period_seconds << "s\"\n";
-                }
-                if (policy.primary_gateway_instance.has_value()) {
-                    out << "primary_gateway_instance = " << *policy.primary_gateway_instance << "\n";
-                }
-                if (policy.backup_gateway_instance.has_value()) {
-                    out << "backup_gateway_instance = " << *policy.backup_gateway_instance << "\n";
                 }
             }
             out << "\n";

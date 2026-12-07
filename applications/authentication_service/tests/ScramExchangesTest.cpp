@@ -207,8 +207,6 @@ TEST_F(ScramExchangesTest, AGrantCarriesTheMembersSessionPolicy) {
     ScramExchanges::SessionPolicy policy;
     policy.cancel_on_disconnect_enabled = false;
     policy.cancel_on_disconnect_grace_period_seconds = 45;
-    policy.primary_gateway_instance = 2;
-    policy.backup_gateway_instance = 1;
     policy.max_place_per_second = 100;
     policy.max_amend_per_second = 50;
     policy.max_cancel_per_second = 200;
@@ -229,10 +227,6 @@ TEST_F(ScramExchangesTest, AGrantCarriesTheMembersSessionPolicy) {
     EXPECT_FALSE(result.cancel_on_disconnect_enabled);
     EXPECT_TRUE(result.has_cancel_on_disconnect_grace_period_seconds);
     EXPECT_EQ(result.cancel_on_disconnect_grace_period_seconds, 45);
-    EXPECT_TRUE(result.has_primary_gateway_instance);
-    EXPECT_EQ(result.primary_gateway_instance, 2);
-    EXPECT_TRUE(result.has_backup_gateway_instance);
-    EXPECT_EQ(result.backup_gateway_instance, 1);
     EXPECT_EQ(result.max_place_per_second, 100);
     EXPECT_EQ(result.max_amend_per_second, 50);
     EXPECT_EQ(result.max_cancel_per_second, 200);
@@ -249,8 +243,6 @@ TEST_F(ScramExchangesTest, APolicyFieldTheMemberLeftUnsetIsNotSent) {
     const pubsub_itc_fw_app::AuthenticationResult result = ScramExchanges::result_message(1, answer);
     EXPECT_FALSE(result.has_cancel_on_disconnect_enabled);
     EXPECT_FALSE(result.has_cancel_on_disconnect_grace_period_seconds);
-    EXPECT_FALSE(result.has_primary_gateway_instance);
-    EXPECT_FALSE(result.has_backup_gateway_instance);
     EXPECT_EQ(result.max_place_per_second, 10);
 }
 
@@ -263,7 +255,6 @@ TEST_F(ScramExchangesTest, AGrantForAMemberWithNoPolicySendsNoLimitsAndNoOptiona
     const pubsub_itc_fw_app::AuthenticationResult result = ScramExchanges::result_message(1, answer);
     EXPECT_EQ(result.outcome, AuthenticationOutcome::Granted);
     EXPECT_FALSE(result.has_cancel_on_disconnect_enabled);
-    EXPECT_FALSE(result.has_primary_gateway_instance);
     EXPECT_EQ(result.max_place_per_second, 0);
     EXPECT_EQ(result.max_amend_per_second, 0);
     EXPECT_EQ(result.max_cancel_per_second, 0);
@@ -271,7 +262,7 @@ TEST_F(ScramExchangesTest, AGrantForAMemberWithNoPolicySendsNoLimitsAndNoOptiona
 
 TEST_F(ScramExchangesTest, ARefusalCarriesNoSessionPolicyEvenWhenTheMemberHasOne) {
     ScramExchanges::SessionPolicy policy;
-    policy.primary_gateway_instance = 2;
+    policy.cancel_on_disconnect_enabled = false;
     policy.max_place_per_second = 100;
     session_policies_[member] = policy;
 
@@ -283,7 +274,7 @@ TEST_F(ScramExchangesTest, ARefusalCarriesNoSessionPolicyEvenWhenTheMemberHasOne
     const pubsub_itc_fw_app::AuthenticationResult result = ScramExchanges::result_message(1, answer);
     EXPECT_EQ(result.outcome, AuthenticationOutcome::BadPassword);
     EXPECT_EQ(result.server_signature.size, 0U);
-    EXPECT_FALSE(result.has_primary_gateway_instance);
+    EXPECT_FALSE(result.has_cancel_on_disconnect_enabled);
     EXPECT_EQ(result.max_place_per_second, 0);
 }
 
