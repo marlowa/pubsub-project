@@ -1300,6 +1300,9 @@ publishers_primary_port               = 11041
 publishers_secondary_host             = "127.0.0.1"
 publishers_secondary_port             = 11043
 numbering_directory                   = "var/drop_copy"
+# How many records of the publishers' WAL a logged-on drop copy session may be behind before the
+# service writes a Warning naming it (docs/venue/drop_copy.md, section 7).
+falling_behind_limit_records          = 10000
 metrics_listen_host                   = "127.0.0.1"
 metrics_listen_port                   = 9215
 

@@ -16,6 +16,7 @@
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
@@ -36,6 +37,7 @@
 #include "AuthenticationServiceLink.hpp"
 #include "DropCopyConfiguration.hpp"
 #include "DropCopyScope.hpp"
+#include "FallingBehind.hpp"
 #include "SessionNumbers.hpp"
 
 namespace drop_copy {
@@ -176,6 +178,10 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
         std::optional<Resend> resend;
         // How many messages have been sent to the client since the service started, to tell whether a page sent any.
         int64_t messages_sent{0};
+        // How far behind the publisher the session is, and whether it has been reported over the limit.
+        FallingBehind falling_behind{0};
+        // The same figure, offered to Prometheus.
+        pubsub_itc_fw::GaugeHandle records_behind_gauge;
     };
 
     // --- clients and sessions ------------------------------------------------------------------------------------
@@ -212,6 +218,9 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
     void pause_feed(Feed& feed);
     void resume_feed(Feed& feed);
     void on_live_record(size_t session_index, const pubsub_itc_fw::TopicRecordView& record);
+    // After a page of the session's ordinary subscription: how far behind the publisher the session is, reported when
+    // it goes over the limit and when it comes back.
+    void note_how_far_behind(Session& session);
     void on_resend_record(size_t session_index, const pubsub_itc_fw::TopicRecordView& record);
     void finish_resend(Session& session);
     // The session and feed a publisher connection belongs to, if any.

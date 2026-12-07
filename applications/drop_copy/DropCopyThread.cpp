@@ -8,6 +8,7 @@
 #include <openssl/rand.h>
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cstring>
 #include <string>
@@ -103,6 +104,7 @@ DropCopyThread::DropCopyThread(ConstructorToken token, pubsub_itc_fw::QuillLogge
         sessions_[index].config = config.sessions[index];
         sessions_[index].index = index;
         sessions_[index].numbers = std::move(numbers.at(index));
+        sessions_[index].falling_behind = FallingBehind(config.falling_behind_limit_records);
     }
     report_buffer_.resize(fix_session::execution_report_initial_buffer_size);
     report_arena_.resize(report_arena_size);
@@ -117,7 +119,14 @@ void DropCopyThread::on_app_ready_event() {
     }
     session_timer_id_ = start_recurring_timer(session_timer_interval);
     authentication_heartbeat_timer_id_ = start_recurring_timer(config_.authentication_heartbeat_interval);
-    for (const Session& session : sessions_) {
+    for (Session& session : sessions_) {
+        // One gauge for each session, its scope the session's comp id. A metric's scope may hold only letters, digits and
+        // underscores, so any other character of the comp id is written as an underscore.
+        std::string scope = session.config.comp_id;
+        std::replace_if(scope.begin(), scope.end(), [](char character) { return std::isalnum(static_cast<unsigned char>(character)) == 0; }, '_');
+        session.records_behind_gauge = get_reactor().metrics().register_gauge(
+            scope.c_str(), "drop_copy_session_records_behind",
+            "How many records of the publishers' WAL a drop copy session is behind, as the last page its subscription received said");
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "DropCopyThread: drop copy session {} receives the reports of {} comp id(s); its numbers: next outbound {}, next expected from the "
                    "client {}, topic records looked at up to {}",
@@ -315,6 +324,7 @@ void DropCopyThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage&
             if (!session->numbers.note_position(feed->channel->last_applied_seq_no())) {
                 stop_for_a_file_that_cannot_be_written(*session);
             }
+            note_how_far_behind(*session);
         }
         // Not read again until the client's connection has taken what the page brought (docs/venue/drop_copy.md,
         // section 7). The ordinary subscription is paused too when a resend has just finished, because the resend's
@@ -333,6 +343,22 @@ void DropCopyThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage&
                    id.service_name());
     }
     release_pdu_payload(message);
+}
+
+void DropCopyThread::note_how_far_behind(Session& session) {
+    const FallingBehind::Change change =
+        session.falling_behind.note(session.live.channel->publisher_newest_seq_no(), session.live.channel->last_applied_seq_no());
+    session.records_behind_gauge.set(static_cast<double>(session.falling_behind.records_behind()));
+    if (change == FallingBehind::Change::FellBehind) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "DropCopyThread: drop copy session {} is {} records behind the publisher, more than the limit of {}; its client is reading "
+                   "more slowly than the venue writes. It is not disconnected, and is sent everything as it catches up",
+                   session.config.comp_id, session.falling_behind.records_behind(), session.falling_behind.limit_records());
+    } else if (change == FallingBehind::Change::CaughtUp) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                   "DropCopyThread: drop copy session {} has caught up: {} records behind, within the limit of {}", session.config.comp_id,
+                   session.falling_behind.records_behind(), session.falling_behind.limit_records());
+    }
 }
 
 void DropCopyThread::on_timer_event(pubsub_itc_fw::TimerID id) {
@@ -695,6 +721,9 @@ void DropCopyThread::end_session(Session& session, const std::string& reason) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy session {} ended: {}", session.config.comp_id, reason);
     session.client.reset();
     session.resend.reset();
+    // A session with no client is not reading, so it is not measured; it is reported afresh if it logs on still behind.
+    session.falling_behind.reset();
+    session.records_behind_gauge.set(0.0);
     stop_feed(session.live);
     stop_feed(session.resend_feed);
 }
@@ -726,6 +755,8 @@ void DropCopyThread::on_client_lost(const pubsub_itc_fw::ConnectionID& id, const
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy session {} disconnected ({})", session.config.comp_id, reason);
             session.client.reset();
             session.resend.reset();
+            session.falling_behind.reset();
+            session.records_behind_gauge.set(0.0);
             stop_feed(session.live);
             stop_feed(session.resend_feed);
         }

@@ -60,6 +60,7 @@ install(FILES
 add_executable(drop_copy_tests
         tests/DropCopyConfigurationLoaderTest.cpp
         tests/DropCopyScopeTest.cpp
+        tests/FallingBehindTest.cpp
         tests/SessionNumbersTest.cpp
 )
 

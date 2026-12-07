@@ -136,6 +136,11 @@ DropCopyConfiguration DropCopyConfigurationLoader::load(const std::string& file_
     }
     config.sessions = sessions_from(sessions_toml);
 
+    toml.get_required_except("falling_behind.limit_records", config.falling_behind_limit_records);
+    if (config.falling_behind_limit_records <= 0) {
+        refuse("falling_behind.limit_records must be positive");
+    }
+
     config.applog_level = log_level_from(toml, "logging.applog_level");
     config.syslog_level = log_level_from(toml, "logging.syslog_level");
 

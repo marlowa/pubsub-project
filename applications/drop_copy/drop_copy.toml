@@ -45,6 +45,12 @@ firm_file = "${sequencer_firm_shares_file}"
 # drop copy session, with the comp id its client logs on with, and the firms and comp ids whose reports it receives.
 sessions_file = "${drop_copy_sessions_file}"
 
+[falling_behind]
+# How many records of the publishers' WAL a logged-on session may be behind before the service writes a Warning naming
+# it. It writes one Info record when the session is back at or under the limit, and nothing in between, however long
+# the session stays behind. The number is also offered for each session as the gauge drop_copy_session_records_behind.
+limit_records = ${drop_copy_falling_behind_limit_records}
+
 [logging]
 applog_level     = "info"
 syslog_level     = "critical"

@@ -301,6 +301,16 @@ their own to put right; the records are there when the firm asks why its copy is
 Prometheus gauge for each session with the same number, so that a session drifting behind can be seen before it
 reaches the limit. Prometheus is optional, so the Quill records are what can be relied on.
 
+**Built.** Each `TopicPage` carries `newest_seq_no`, the newest record number in the publisher's WAL when it sent the
+page, which `TopicSubscriberChannel::publisher_newest_seq_no()` keeps. After each page of a session's ordinary
+subscription, the service takes that less the last record the session has looked at, which counts the records of every
+topic, not only reports, so a session that is up to date can be a record or two behind while an order waits for its
+report. The limit is `[falling_behind] limit_records` in the service's configuration, 10,000 in development. The gauge
+is `drop_copy_session_records_behind`, its scope the session's comp id with any character other than a letter, a digit
+or an underscore written as an underscore. A session whose client has gone is set to 0, and reported afresh if it logs on
+still behind. A publisher that has appended nothing since it started knows its newest record only from what it has
+read, so the figure is low until the venue next writes a record.
+
 ## 8. What the drop copy service can promise
 
 - **Every report and refusal in the WAL for a comp id in the session's scope is sent to the session, once, in WAL

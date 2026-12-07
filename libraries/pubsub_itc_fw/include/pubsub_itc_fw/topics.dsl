@@ -158,6 +158,13 @@ end
 #                 and held fixed even if new records arrive
 #                 mid-cycle. Both fields equal 1 during live
 #                 delivery (subscriber is caught up).
+#  newest_seq_no: the newest record number in the publisher's
+#                 WAL when it sent the page, of any topic. A
+#                 subscriber that has handled the page is this
+#                 many records, less the page's last, behind the
+#                 publisher: the drop copy service reports a
+#                 session that falls too far behind from it
+#                 (docs/venue/drop_copy.md, section 7).
 #  records:       the payload. Length equals record_count.
 #
 #  Flow control:
@@ -171,6 +178,7 @@ message TopicPage (id=109, version=1)
     i16               record_count
     i16               page_number
     i16               total_pages
+    i64               newest_seq_no
     list<TopicRecord> records
 end
 

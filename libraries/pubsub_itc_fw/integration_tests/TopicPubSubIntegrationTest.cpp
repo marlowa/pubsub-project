@@ -347,6 +347,8 @@ class ChannelSubscriberThread : public ApplicationThread, public TopicSubscriber
     std::atomic<bool> all_records_received{false};
     std::atomic<int> records_received{0};
     std::atomic<int> pages_received{0}; // number of TopicPage PDUs seen (batching observable)
+    // The newest record number of the publisher's WAL that the pages have said, as the channel keeps it.
+    std::atomic<int64_t> publisher_newest_seq_no{0};
     std::atomic<int> not_leader_received{0};
     std::atomic<bool> not_leader_named_a_follower{false};
     std::atomic<bool> connection_lost{false};
@@ -420,6 +422,7 @@ class ChannelSubscriberThread : public ApplicationThread, public TopicSubscriber
         } else if (message.pdu_id() == pubsub_itc_fw::TopicPage::message_pdu_id) {
             pages_received.fetch_add(1, std::memory_order_acq_rel);
             channel_.on_page(payload, size, arena);
+            publisher_newest_seq_no.store(channel_.publisher_newest_seq_no(), std::memory_order_release);
         } else if (message.pdu_id() == pubsub_itc_fw::TopicNotLeader::message_pdu_id) {
             pubsub_itc_fw::TopicNotLeaderView view{};
             if (pubsub_itc_fw::decode(view, payload, size, consumed, arena, arena_needed)) {
@@ -999,6 +1002,8 @@ TEST_F(TopicPubSubTest, TwoSubscribersReceiveLiveFanout) {
     // --- Both subscribers saw every live record, in order ---
     for (auto* subscriber : {sub_a.get(), sub_b.get()}) {
         ASSERT_EQ(static_cast<int>(subscriber->received_records.size()), record_count);
+        // The publisher appended the records itself, so its pages say the newest it appended.
+        EXPECT_EQ(subscriber->publisher_newest_seq_no.load(), record_count) << "the pages did not say the publisher's newest record";
         for (int i = 0; i < record_count; ++i) {
             const auto& rec = subscriber->received_records[static_cast<size_t>(i)];
             EXPECT_EQ(rec.seq_no, i + 1);
@@ -1425,6 +1430,9 @@ TEST_F(TopicPubSubTest, AllAvailableRecordsArriveInOneBatchedPage) {
 
     // Default page cap (256) exceeds record_count, so all 20 records arrive in ONE page.
     EXPECT_EQ(subscriber_thread->pages_received.load(), 1) << "records were not batched into a single page";
+    // The records were in the WAL before the publisher started, so it has appended none and knows its newest record only
+    // from the page it read: the page says the last of them.
+    EXPECT_EQ(subscriber_thread->publisher_newest_seq_no.load(), record_count) << "the page did not say the publisher's newest record";
     ASSERT_EQ(static_cast<int>(subscriber_thread->received_records.size()), record_count);
     for (int i = 0; i < record_count; ++i) {
         EXPECT_EQ(subscriber_thread->received_records[static_cast<size_t>(i)].seq_no, i + 1) << "wrong/out-of-order record at " << i;

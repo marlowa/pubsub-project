@@ -82,6 +82,12 @@ struct DropCopyConfiguration {
     /// The sessions, read from sessions_file.
     std::vector<DropCopySessionConfiguration> sessions;
 
+    // [falling_behind]
+    /// How many records of the publisher's WAL a logged-on session may be behind before the service writes a Warning
+    /// naming it; it writes an Info record when the session is back at or under the limit (docs/venue/drop_copy.md,
+    /// section 7).
+    int64_t falling_behind_limit_records{0};
+
     // [logging]
     pubsub_itc_fw::FwLogLevel applog_level{pubsub_itc_fw::FwLogLevel::Info};
     pubsub_itc_fw::FwLogLevel syslog_level{pubsub_itc_fw::FwLogLevel::Critical};

@@ -52,6 +52,9 @@ directory = "var/drop_copy"
 [scope]
 firm_file = "etc/firm_shares.toml"
 
+[falling_behind]
+limit_records = 10000
+
 [logging]
 applog_level = "info"
 syslog_level = "critical"
@@ -133,6 +136,7 @@ comp_ids = ["MEMBER3", "MEMBER4"]
     EXPECT_EQ(config.publisher_secondary_port, 11'304);
     EXPECT_EQ(config.sender_comp_id, "VENUE");
     EXPECT_EQ(config.topic_name, "execution_reports");
+    EXPECT_EQ(config.falling_behind_limit_records, 10'000);
 }
 
 TEST(DropCopyConfigurationLoaderTest, ASessionConfiguredTwiceIsRefused) {

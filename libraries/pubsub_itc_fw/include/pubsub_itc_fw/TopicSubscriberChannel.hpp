@@ -68,6 +68,12 @@ class TopicSubscriberChannel {
     [[nodiscard]] int64_t accepted_from_seq_no() const {
         return accepted_from_seq_no_;
     }
+    /// The newest record number the publisher's WAL held when it sent the last page received, of any topic; 0 before
+    /// the first page. A subscriber is this many records behind the publisher, less last_applied_seq_no().
+    [[nodiscard]] int64_t publisher_newest_seq_no() const {
+        return publisher_newest_seq_no_;
+    }
+
     [[nodiscard]] int64_t last_applied_seq_no() const {
         return last_applied_seq_no_;
     }
@@ -121,6 +127,9 @@ class TopicSubscriberChannel {
         if (!pubsub_itc_fw::decode(page, payload, size, consumed, arena, arena_needed)) {
             return;
         }
+        if (page.newest_seq_no > publisher_newest_seq_no_) {
+            publisher_newest_seq_no_ = page.newest_seq_no;
+        }
 
         for (size_t index = 0; index < page.records.size; ++index) {
             const auto& record = page.records.data[index];
@@ -146,6 +155,7 @@ class TopicSubscriberChannel {
     std::string topic_name_;
     int64_t last_applied_seq_no_;
     int64_t accepted_from_seq_no_ = -1;
+    int64_t publisher_newest_seq_no_ = 0;
     bool subscribe_ack_received_ = false;
     RecordSink sink_;
     int ack_interval_;

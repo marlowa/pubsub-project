@@ -523,6 +523,9 @@ class TopicPublisher {
         page.record_count = static_cast<int16_t>(batch_records_.size());
         page.page_number = 1;
         page.total_pages = 1;
+        // The head is learned from records appended since this publisher started, so a publisher that has appended
+        // nothing yet knows only the records it has read.
+        page.newest_seq_no = head_seq_no_ > last_batched_seq_no ? head_seq_no_ : last_batched_seq_no;
         page.records.data = batch_records_.data();
         page.records.size = batch_records_.size();
 
