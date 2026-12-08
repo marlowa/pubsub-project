@@ -82,14 +82,13 @@ Reasons:
   message's sequence number are in a library, `applications/fix_session`, that both the FIX gateway and the drop copy
   service link, so that a fault fixed in one is fixed in both. The link to the authentication service is already shared,
   in `applications/fix_common`.
-- **The drop copy service has its own short session logic.** The FIX gateway's handling of logon, heartbeats, test
-  requests, logout and resend requests is written into its main thread together with the work that only an order entry
-  gateway does: binding each session to the sequencer, asking the sequencer to replay a session's reports, and keeping a
-  session for a grace period after it disconnects. A drop copy session needs none of that. It never sends orders, its
-  messages are numbered by the drop copy service alone, and a resend is answered from the publishers' records (section
-  4.2). So the drop copy service has session logic of its own, built on the shared library, rather than the gateway's
-  logic with those parts switched off. Taking the gateway's session logic out into a class that both use is
-  [BUG-0315](../bug_list.md#bug_0315).
+- **The FIX session layer is the gateway's.** The handling of the logon, of each inbound sequence number, of
+  heartbeats, test requests, logouts and resend requests is a class in the same library, `fix_session::FixSessionLayer`,
+  which the FIX gateway and the drop copy service both use ([session_layer.md](../fix/session_layer.md)). The class asks
+  each program for what only that program knows. The FIX gateway binds each session to the sequencer and asks the
+  sequencer for a session's reports; the drop copy service needs none of that. Its messages are numbered by the drop
+  copy service alone, the numbers are kept in its file of numbers, and a resend is answered from the publishers'
+  records (section 4.2).
 
 ### 4.2 No store of the messages sent
 
@@ -141,9 +140,13 @@ record number (`TopicSubscribeRequest`, `from_seq_no`), so a resend opens a seco
 wanted, and closes it when the range is sent.
 
 While a resend is answered, the session's ordinary subscription is not read and no heartbeat is sent, so that no new
-outbound number is used until the resend is done. A test request that arrives meanwhile is answered when the resend is
-done. A second resend request that arrives while one is being answered is not acted on, and is logged at Warning; the
-client asks again for what it still lacks.
+outbound number is used until the resend is done. Every message the session layer would send meanwhile, such as the
+answer to a test request, is held and sent when the resend is done. A second resend request that arrives while one is
+being answered is not acted on, and is logged; the client asks again for what it still lacks.
+
+A client whose own numbers skip ahead is asked for the messages missing, and asked again every five seconds, three
+times in all, after which the session is ended with a Logout. A message from a logged-on client that fails the FIX
+checks is answered with a session-level `Reject (3)`.
 
 ### 4.3 One process, restarted by its launcher
 

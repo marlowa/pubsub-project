@@ -9,11 +9,9 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <cstring>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 
 #include <fmt/format.h>
@@ -34,12 +32,12 @@ namespace drop_copy {
 namespace {
 
 using fix_session::FixMessage;
-using fix_session::InboundSequence;
+using fix_session::FixSessionLayer;
 using fix_session::ParsedFixMessage;
 namespace MsgType = fix_codec::msg_type;
 namespace Tag = fix_codec::tag;
 
-// How often the sessions' heartbeats, test requests and the timeouts of logons are looked at.
+// How often the sessions' heartbeats, test requests and the timeouts of authentication are looked at.
 constexpr auto session_timer_interval = std::chrono::seconds{1};
 // The bytes of a SCRAM client nonce, as the FIX gateway sends.
 constexpr size_t scram_client_nonce_size = 16;
@@ -70,18 +68,6 @@ pubsub_itc_fw::ApplicationThreadConfiguration make_thread_config() {
     return configuration;
 }
 
-bool is_yes(std::string_view flag) {
-    return flag == "Y" || flag == "y";
-}
-
-int positive_number_or_zero(std::string_view text) {
-    int number = 0;
-    if (text.empty() || std::from_chars(text.data(), text.data() + text.size(), number).ec != std::errc{} || number < 0) {
-        return 0;
-    }
-    return number;
-}
-
 std::string readable(std::string_view wire) {
     std::string text(wire);
     std::replace(text.begin(), text.end(), '\x01', '|');
@@ -108,6 +94,10 @@ DropCopyThread::DropCopyThread(ConstructorToken token, pubsub_itc_fw::QuillLogge
     }
     report_buffer_.resize(fix_session::execution_report_initial_buffer_size);
     report_arena_.resize(report_arena_size);
+    session_layer_settings_.log_name = "DropCopyThread";
+    session_layer_settings_.logon_timeout = config.logon_timeout;
+    session_layer_settings_.resend_request_retry_interval = std::chrono::seconds{5};
+    session_layer_settings_.resend_requests_most = 3;
 }
 
 // --- the framework's events ---------------------------------------------------------------------------------------
@@ -172,17 +162,19 @@ void DropCopyThread::on_connection_established(pubsub_itc_fw::ConnectionID id) {
         return;
     }
 
-    // A drop copy client.
+    // A drop copy client. Its session layer starts the logon timeout.
     Client client;
     client.connection_id = id;
-    client.connected_at = Clock::now();
+    client.layer = std::make_unique<FixSessionLayer>(id, session_layer_links_, serialiser_, get_logger(), session_layer_settings_);
     client.parser = std::make_unique<fix_session::FixParser>(
         get_logger(), [this, id](const ParsedFixMessage& message, const fix_codec::FixMessageReader&) { on_client_message(id, message); },
         [this, id](const ParsedFixMessage& message, const fix_codec::FixReject& reject) {
-            char description[256];
-            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                       "DropCopyThread: connection {} sent MsgType={}, which fails the FIX checks ({}) -- not acted on", id.get_value(), message.msg_type(),
-                       reject.describe(description, sizeof(description)));
+            // Placed against the number expected, then answered with a session-level Reject, or, before the session is
+            // open, by closing the connection.
+            Client* rejected_by = find_client(id);
+            if (rejected_by != nullptr && !rejected_by->closing) {
+                rejected_by->layer->on_rejected_message(message, reject);
+            }
         });
     clients_.emplace(id, std::move(client));
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy client connection {} established", id.get_value());
@@ -364,8 +356,17 @@ void DropCopyThread::note_how_far_behind(Session& session) {
 void DropCopyThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     if (id == session_timer_id_) {
         on_session_timer();
-    } else if (id == authentication_heartbeat_timer_id_) {
+        return;
+    }
+    if (id == authentication_heartbeat_timer_id_) {
         on_authentication_heartbeat_timer();
+        return;
+    }
+    // A logon timeout, or the wait for an answer to a ResendRequest, of one client's session layer.
+    for (auto& entry : clients_) {
+        if (entry.second.layer->on_timer(id)) {
+            return;
+        }
     }
 }
 
@@ -401,49 +402,57 @@ DropCopyThread::Session* DropCopyThread::session_of_client(const Client& client)
     return &sessions_.at(*client.session_index);
 }
 
+DropCopyThread::Session* DropCopyThread::session_on(const pubsub_itc_fw::ConnectionID& id) {
+    for (Session& session : sessions_) {
+        if (session.client.has_value() && *session.client == id) {
+            return &session;
+        }
+    }
+    return nullptr;
+}
+
+FixSessionLayer* DropCopyThread::layer_of(const Session& session) {
+    if (!session.client.has_value()) {
+        return nullptr;
+    }
+    Client* client = find_client(*session.client);
+    return client == nullptr ? nullptr : client->layer.get();
+}
+
 void DropCopyThread::on_client_message(const pubsub_itc_fw::ConnectionID& id, const ParsedFixMessage& message) {
     Client* client = find_client(id);
     if (client == nullptr || client->closing) {
         return;
     }
-    const std::string_view type = message.msg_type();
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "DropCopyThread: connection {} FIX IN: MsgType={} MsgSeqNum={}", id.get_value(), type,
-               message.get(Tag::MsgSeqNum));
-    if (!client->logged_on) {
-        if (type == MsgType::Logon && !client->logon_received) {
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "DropCopyThread: connection {} FIX IN: MsgType={} MsgSeqNum={}", id.get_value(),
+               message.msg_type(), message.get(Tag::MsgSeqNum));
+    Session* session = session_on(id);
+    if (session != nullptr && client->layer->is_open()) {
+        // Anything from the client shows it is there, whatever it is.
+        session->last_received = Clock::now();
+        session->test_request_outstanding = false;
+    }
+    switch (client->layer->on_message(message)) {
+        case FixSessionLayer::Disposition::Handled:
+            return;
+        case FixSessionLayer::Disposition::LogonReceived:
             handle_logon(*client, message);
             return;
-        }
-        if (!client->logon_received) {
-            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "DropCopyThread: connection {} sent MsgType={} before a Logon -- disconnecting",
-                       id.get_value(), type);
-            client->closing = true;
-            disconnect(id, "first message was not a Logon");
-        }
-        // Anything else sent while the logon is being authenticated is not read.
-        return;
-    }
-    Session* session = session_of_client(*client);
-    if (session != nullptr) {
-        handle_session_message(*session, *client, message);
+        case FixSessionLayer::Disposition::ForProgram:
+            refuse_application_message(*client, message);
+            return;
     }
 }
-
 void DropCopyThread::handle_logon(Client& client, const ParsedFixMessage& message) {
-    client.logon_received = true;
-    client.comp_id = std::string(message.get(Tag::SenderCompID));
+    // The session layer has read the Logon's numbering fields; the password is the program's.
     const std::string_view password = message.get(Tag::Password);
     client.password.assign(password.data(), password.size());
-    client.logon_seq_num = fix_session::inbound_seq_num_of(message);
-    client.logon_poss_dup = is_yes(message.get(Tag::PossDupFlag));
-    client.reset_requested = is_yes(message.get(Tag::ResetSeqNumFlag));
-    const int heartbeat_interval = positive_number_or_zero(message.get(Tag::HeartBtInt));
-    client.heartbeat_interval_seconds = heartbeat_interval > 0 ? heartbeat_interval : 30;
+    const std::string& comp_id = client.layer->comp_id();
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: connection {} Logon from SenderCompID='{}'{}", client.connection_id.get_value(),
-               client.comp_id, client.reset_requested ? " asking for both directions' numbers to start again at 1" : "");
+               comp_id, client.layer->reset_requested() ? " asking for both directions' numbers to start again at 1" : "");
 
-    const auto configured = std::find_if(sessions_.begin(), sessions_.end(), [&](const Session& session) { return session.config.comp_id == client.comp_id; });
+    const auto configured = std::find_if(sessions_.begin(), sessions_.end(), [&](const Session& session) { return session.config.comp_id == comp_id; });
     if (configured == sessions_.end()) {
         refuse_logon(client, "Not a drop copy session of this venue", "the comp id is not a configured drop copy session");
         return;
@@ -475,181 +484,32 @@ void DropCopyThread::handle_logon(Client& client, const ParsedFixMessage& messag
 
     pubsub_itc_fw_app::AuthenticationRequest request{};
     request.request_id = static_cast<int64_t>(client.connection_id.get_value());
-    request.comp_id = client.comp_id;
+    request.comp_id = comp_id;
     request.client_nonce = pubsub_itc_fw_app::BytesView{client.client_nonce.data(), client.client_nonce.size()};
     send_pdu(authentication, pubsub_itc_fw_app::AuthenticationRequest::message_pdu_id, 0, request);
 }
 
 void DropCopyThread::complete_logon(Client& client, Session& session) {
-    // Where the client's own numbering stands against what is expected of it (docs/fix/inbound_sequence_checking.md).
-    int32_t expected_after = session.numbers.expected_inbound();
-    bool ask_for_gap = false;
-    if (client.reset_requested) {
-        if (!session.numbers.note_reset()) {
-            stop_for_a_file_that_cannot_be_written(session);
-            return;
-        }
-        expected_after = client.logon_seq_num + 1;
-    } else if (client.logon_seq_num == 0) {
-        refuse_logon(client, "Logon has no MsgSeqNum", "the Logon carries no MsgSeqNum");
-        return;
-    } else if (client.logon_seq_num == session.numbers.expected_inbound()) {
-        expected_after = client.logon_seq_num + 1;
-    } else if (client.logon_seq_num > session.numbers.expected_inbound()) {
-        ask_for_gap = true;
-    } else if (!client.logon_poss_dup) {
-        refuse_logon(client, fmt::format("MsgSeqNum too low, expecting {} but received {}", session.numbers.expected_inbound(), client.logon_seq_num),
-                     "the Logon's MsgSeqNum is below the number expected");
-        return;
-    }
-    if (!session.numbers.note_expected_inbound(expected_after)) {
+    // A Logon asking for both directions' numbers to start again at 1 is written to the file first, so that the
+    // numbers the session layer is given, and every one it uses from here, belong to the new series.
+    if (client.layer->reset_requested() && !session.numbers.note_reset()) {
         stop_for_a_file_that_cannot_be_written(session);
         return;
     }
-
-    client.logged_on = true;
     session.client = client.connection_id;
-    session.heartbeat_interval_seconds = client.heartbeat_interval_seconds;
+    session.heartbeat_interval_seconds = client.layer->heartbeat_interval_seconds();
     session.last_sent = Clock::now();
     session.last_received = Clock::now();
     session.test_request_outstanding = false;
-    session.inbound_gap_requested = false;
-    session.deferred_test_request_id.reset();
-
-    FixMessage reply;
-    reply.set(Tag::MsgType, MsgType::Logon);
-    reply.set(Tag::EncryptMethod, 0);
-    reply.set(Tag::HeartBtInt, session.heartbeat_interval_seconds);
-    if (client.reset_requested) {
-        reply.set(Tag::ResetSeqNumFlag, std::string("Y"));
-    }
-    reply.set(Tag::DefaultApplVerID, std::string("9"));
-    if (!send_session_message(session, reply)) {
-        return;
-    }
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-               "DropCopyThread: drop copy session {} logged on, on connection {} -- sending the reports after topic record {}, from outbound number {}",
-               session.config.comp_id, client.connection_id.get_value(), session.numbers.position(), session.numbers.next_outbound());
-
-    if (ask_for_gap) {
-        FixMessage resend_request;
-        resend_request.set(Tag::MsgType, MsgType::ResendRequest);
-        resend_request.set(Tag::BeginSeqNo, session.numbers.expected_inbound());
-        resend_request.set(Tag::EndSeqNo, 0);
-        session.inbound_gap_requested = true;
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "DropCopyThread: drop copy session {} logged on at MsgSeqNum {} when {} was expected -- asking for the messages missed",
-                   session.config.comp_id, client.logon_seq_num, session.numbers.expected_inbound());
-        if (!send_session_message(session, resend_request)) {
-            return;
-        }
-    }
-    start_feed(session, FeedKind::Live, session.numbers.position());
+    // The session layer judges the Logon's own number against the one expected (docs/fix/inbound_sequence_checking.md),
+    // and either sends the Logon reply, then asks for any messages missing, or ends the session for a number too low.
+    client.layer->open(session.numbers.next_outbound(), session.numbers.expected_inbound());
 }
 
-void DropCopyThread::handle_session_message(Session& session, Client& client, const ParsedFixMessage& message) {
-    session.last_received = Clock::now();
-    session.test_request_outstanding = false;
+void DropCopyThread::refuse_application_message(Client& client, const ParsedFixMessage& message) {
     const std::string_view type = message.msg_type();
-
-    // A SequenceReset that is not a gap fill sets the number expected next, whatever its own number (FIXT.1.1).
-    if (type == MsgType::SequenceReset && !fix_session::is_gap_fill(message)) {
-        const int new_seq_no = fix_session::new_seq_no_of(message);
-        if (new_seq_no > session.numbers.expected_inbound()) {
-            if (!session.numbers.note_expected_inbound(new_seq_no)) {
-                stop_for_a_file_that_cannot_be_written(session);
-                return;
-            }
-            session.inbound_gap_requested = false;
-        } else {
-            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                       "DropCopyThread: drop copy session {} sent a SequenceReset to {}, not above the {} expected -- ignored", session.config.comp_id,
-                       new_seq_no, session.numbers.expected_inbound());
-        }
-        return;
-    }
-
-    switch (fix_session::classify_inbound_sequence(session.numbers.expected_inbound(), message)) {
-        case InboundSequence::InSequence: {
-            int32_t expected = session.numbers.expected_inbound() + 1;
-            if (type == MsgType::SequenceReset) {
-                expected = std::max(expected, static_cast<int32_t>(fix_session::new_seq_no_of(message)));
-            }
-            if (!session.numbers.note_expected_inbound(expected)) {
-                stop_for_a_file_that_cannot_be_written(session);
-                return;
-            }
-            break;
-        }
-        case InboundSequence::Gap:
-            // A drop copy client sends only session messages, so they are acted on while the gap is filled.
-            if (!session.inbound_gap_requested) {
-                session.inbound_gap_requested = true;
-                FixMessage resend_request;
-                resend_request.set(Tag::MsgType, MsgType::ResendRequest);
-                resend_request.set(Tag::BeginSeqNo, session.numbers.expected_inbound());
-                resend_request.set(Tag::EndSeqNo, 0);
-                PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                           "DropCopyThread: drop copy session {} sent MsgSeqNum {} when {} was expected -- asking for the messages missed",
-                           session.config.comp_id, fix_session::inbound_seq_num_of(message), session.numbers.expected_inbound());
-                if (!send_session_message(session, resend_request)) {
-                    return;
-                }
-            }
-            break;
-        case InboundSequence::Duplicate:
-            return;
-        case InboundSequence::TooLow: {
-            const std::string text =
-                fmt::format("MsgSeqNum too low, expecting {} but received {}", session.numbers.expected_inbound(), fix_session::inbound_seq_num_of(message));
-            FixMessage logout;
-            logout.set(Tag::MsgType, MsgType::Logout);
-            logout.set(Tag::Text, text);
-            static_cast<void>(send_session_message(session, logout));
-            end_session(session, text);
-            return;
-        }
-        case InboundSequence::Unnumbered:
-            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "DropCopyThread: drop copy session {} sent MsgType={} with no MsgSeqNum -- ignored",
-                       session.config.comp_id, type);
-            return;
-    }
-
-    if (type == MsgType::Heartbeat || type == MsgType::SequenceReset) {
-        return;
-    }
-    if (type == MsgType::TestRequest) {
-        const std::string test_request_id(message.get(Tag::TestReqID));
-        if (session.resend.has_value()) {
-            session.deferred_test_request_id = test_request_id;
-            return;
-        }
-        FixMessage heartbeat;
-        heartbeat.set(Tag::MsgType, MsgType::Heartbeat);
-        heartbeat.set(Tag::TestReqID, test_request_id);
-        static_cast<void>(send_session_message(session, heartbeat));
-        return;
-    }
-    if (type == MsgType::ResendRequest) {
-        handle_resend_request(session, message);
-        return;
-    }
-    if (type == MsgType::Logout) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy session {} logged out", session.config.comp_id);
-        FixMessage logout;
-        logout.set(Tag::MsgType, MsgType::Logout);
-        static_cast<void>(send_session_message(session, logout));
-        end_session(session, "the client logged out");
-        return;
-    }
-    if (type == MsgType::Logon) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "DropCopyThread: drop copy session {} sent a second Logon -- ignored",
-                   session.config.comp_id);
-        return;
-    }
-    // A drop copy session only receives: it sends no orders, cancels or requests of any other kind.
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-               "DropCopyThread: drop copy session {} sent MsgType={} -- refused, as a drop copy session sends only session messages", session.config.comp_id,
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "DropCopyThread: drop copy session {} sent MsgType={} -- refused, as a drop copy session sends only session messages", client.layer->comp_id(),
                type);
     FixMessage reject;
     reject.set(Tag::MsgType, MsgType::BusinessMessageReject);
@@ -657,67 +517,9 @@ void DropCopyThread::handle_session_message(Session& session, Client& client, co
     reject.set(Tag::RefMsgType, type);
     reject.set(Tag::BusinessRejectReason, 3); // unsupported message type
     reject.set(Tag::Text, std::string("A drop copy session sends only session messages"));
-    static_cast<void>(send_session_message(session, reject));
-    static_cast<void>(client);
+    static_cast<void>(client.layer->send(reject));
 }
-
-void DropCopyThread::handle_resend_request(Session& session, const ParsedFixMessage& message) {
-    const int32_t last_sent = session.numbers.next_outbound() - 1;
-    int32_t begin = positive_number_or_zero(message.get(Tag::BeginSeqNo));
-    int32_t end = positive_number_or_zero(message.get(Tag::EndSeqNo));
-    if (begin < 1) {
-        begin = 1;
-    }
-    if (end == 0 || end > last_sent) {
-        end = last_sent;
-    }
-    if (session.resend.has_value()) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "DropCopyThread: drop copy session {} asked for {} to {} while a resend is still being answered -- ignored", session.config.comp_id, begin,
-                   end);
-        return;
-    }
-    if (begin > end) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "DropCopyThread: drop copy session {} asked for messages from {}, and the last sent was {} -- nothing to send again", session.config.comp_id,
-                   begin, last_sent);
-        return;
-    }
-
-    Resend resend;
-    resend.begin = begin;
-    resend.end = end;
-    for (int32_t outbound = begin; outbound <= end; ++outbound) {
-        const int64_t record = session.numbers.record_of_outbound(outbound);
-        if (record > 0) {
-            resend.reports.push_back(Resend::Report{outbound, record});
-        }
-    }
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-               "DropCopyThread: drop copy session {} asked for {} to {}: {} report(s) to send again, the rest gap-filled", session.config.comp_id, begin, end,
-               resend.reports.size());
-    if (resend.reports.empty()) {
-        send_gap_fill(session, begin, end + 1);
-        return;
-    }
-    if (resend.reports.front().outbound > begin) {
-        send_gap_fill(session, begin, resend.reports.front().outbound);
-    }
-    const int64_t first_record = resend.reports.front().record;
-    session.resend = std::move(resend);
-    // No new number is used while the resend is answered.
-    pause_feed(session.live);
-    start_feed(session, FeedKind::Resend, first_record - 1);
-}
-
-void DropCopyThread::end_session(Session& session, const std::string& reason) {
-    if (session.client.has_value()) {
-        Client* client = find_client(*session.client);
-        if (client != nullptr) {
-            client->closing = true;
-        }
-        disconnect(*session.client, reason);
-    }
+void DropCopyThread::detach_session(Session& session, const std::string& reason) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy session {} ended: {}", session.config.comp_id, reason);
     session.client.reset();
     session.resend.reset();
@@ -727,21 +529,15 @@ void DropCopyThread::end_session(Session& session, const std::string& reason) {
     stop_feed(session.live);
     stop_feed(session.resend_feed);
 }
-
 void DropCopyThread::refuse_logon(Client& client, const std::string& text, const std::string& reason) {
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "DropCopyThread: connection {} Logon from '{}' refused: {}", client.connection_id.get_value(),
-               client.comp_id, reason);
-    FixMessage logout;
-    logout.set(Tag::MsgType, MsgType::Logout);
-    logout.set(Tag::Text, text);
-    send_to_client_unnumbered(client, logout);
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: connection {} Logon from '{}' refused: {}", client.connection_id.get_value(),
+               client.layer->comp_id(), reason);
     std::fill(client.password.begin(), client.password.end(), '\0');
     client.password.clear();
     client.authenticating = false;
-    client.closing = true;
-    disconnect(client.connection_id, reason);
+    // A Logout carrying the text, then the connection is closed.
+    client.layer->refuse_logon(text, reason);
 }
-
 void DropCopyThread::disconnect(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "DropCopyThread: closing connection {}: {}", id.get_value(), reason);
     pubsub_itc_fw::ReactorControlCommand command(pubsub_itc_fw::ReactorControlCommand::CommandTag::Disconnect);
@@ -750,44 +546,39 @@ void DropCopyThread::disconnect(const pubsub_itc_fw::ConnectionID& id, const std
 }
 
 void DropCopyThread::on_client_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) {
-    for (Session& session : sessions_) {
-        if (session.client.has_value() && *session.client == id) {
-            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy session {} disconnected ({})", session.config.comp_id, reason);
-            session.client.reset();
-            session.resend.reset();
-            session.falling_behind.reset();
-            session.records_behind_gauge.set(0.0);
-            stop_feed(session.live);
-            stop_feed(session.resend_feed);
-        }
+    Session* session = session_on(id);
+    if (session != nullptr) {
+        detach_session(*session, fmt::format("disconnected ({})", reason));
+    }
+    Client* client = find_client(id);
+    if (client != nullptr) {
+        client->layer->cancel_timers();
     }
     clients_.erase(id);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy client connection {} closed: {}", id.get_value(), reason);
 }
-
 // --- sending to a client ------------------------------------------------------------------------------------------
 
-bool DropCopyThread::send_session_message(Session& session, const FixMessage& message) {
-    const int32_t seq_num = session.numbers.next_outbound();
-    if (!session.numbers.note_sent(0)) {
-        stop_for_a_file_that_cannot_be_written(session);
+bool DropCopyThread::send_copy(Session& session, FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record) {
+    const std::string_view wire = encode_copy(session, record, layer.next_outbound(), CopyKind::New);
+    if (wire.empty()) {
         return false;
     }
-    send_raw_to(session, serialiser_.serialise(message, seq_num, session.config.comp_id));
+    // The record goes with it, so that the number it takes is written to the file as one that carried this record.
+    return layer.send_encoded(wire, record.seq_no);
+}
+
+bool DropCopyThread::send_copy_again(Session& session, FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record, int32_t seq_num) {
+    const std::string_view wire = encode_copy(session, record, seq_num, CopyKind::SentAgain);
+    if (wire.empty()) {
+        return false;
+    }
+    layer.send_resent(wire);
     return true;
 }
 
-void DropCopyThread::send_session_message_on(Session& session, const FixMessage& message, int32_t seq_num) {
-    send_raw_to(session, serialiser_.serialise(message, seq_num, session.config.comp_id));
-}
-
-void DropCopyThread::send_to_client_unnumbered(Client& client, const FixMessage& message) {
-    const std::string wire = serialiser_.serialise(message, 1, client.comp_id.empty() ? std::string("CLIENT") : client.comp_id);
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "DropCopyThread: connection {} FIX OUT: {}", client.connection_id.get_value(), readable(wire));
-    send_raw(client.connection_id, wire.data(), static_cast<uint32_t>(wire.size()));
-}
-
-bool DropCopyThread::send_copy(Session& session, const pubsub_itc_fw::TopicRecordView& record, std::optional<int32_t> resend_seq_num) {
+std::string_view DropCopyThread::encode_copy(const Session& session, const pubsub_itc_fw::TopicRecordView& record, int32_t seq_num, CopyKind kind) {
+    const bool poss_dup = kind == CopyKind::SentAgain;
     pubsub_itc_fw::BumpAllocator arena(report_arena_.data(), report_arena_.size());
     pubsub_itc_fw_app::ExecutionReportView view{};
     size_t consumed = 0;
@@ -795,17 +586,15 @@ bool DropCopyThread::send_copy(Session& session, const pubsub_itc_fw::TopicRecor
     if (!pubsub_itc_fw_app::decode(view, record.payload.data, record.payload.size, consumed, arena, arena_needed)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "DropCopyThread: topic record {} is not an execution report that decodes -- not copied",
                    record.seq_no);
-        return false;
+        return {};
     }
-    const bool resending = resend_seq_num.has_value();
-    const int32_t seq_num = resending ? *resend_seq_num : session.numbers.next_outbound();
     const bool cancel_rejection = fix_common::is_cancel_rejection(view);
     const auto encode = [&]() {
         return cancel_rejection ? fix_session::encode_order_cancel_reject(view, config_.sender_comp_id, session.config.comp_id, seq_num, *config_.wall_clock,
-                                                                          report_buffer_.data(), report_buffer_.size(), resending, record.wall_time_ns,
+                                                                          report_buffer_.data(), report_buffer_.size(), poss_dup, record.wall_time_ns,
                                                                           record.poss_resend, record.sender_comp_id)
                                 : fix_session::encode_execution_report(view, config_.sender_comp_id, session.config.comp_id, seq_num, *config_.wall_clock,
-                                                                       report_buffer_.data(), report_buffer_.size(), resending, record.wall_time_ns,
+                                                                       report_buffer_.data(), report_buffer_.size(), poss_dup, record.wall_time_ns,
                                                                        record.poss_resend, record.sender_comp_id);
     };
     std::string_view wire = encode();
@@ -815,32 +604,21 @@ bool DropCopyThread::send_copy(Session& session, const pubsub_itc_fw::TopicRecor
     }
     if (wire.empty()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "DropCopyThread: topic record {} is too large to encode -- not copied", record.seq_no);
-        return false;
     }
-    if (!resending && !session.numbers.note_sent(record.seq_no)) {
-        stop_for_a_file_that_cannot_be_written(session);
-        return false;
-    }
-    send_raw_to(session, wire);
-    return true;
+    return wire;
 }
 
-void DropCopyThread::send_gap_fill(Session& session, int32_t from, int32_t new_seq_no) {
-    FixMessage gap_fill;
-    gap_fill.set(Tag::MsgType, MsgType::SequenceReset);
-    gap_fill.set(Tag::GapFillFlag, std::string("Y"));
-    gap_fill.set(Tag::NewSeqNo, std::to_string(new_seq_no));
-    send_session_message_on(session, gap_fill, from);
-}
-
-void DropCopyThread::send_raw_to(Session& session, std::string_view wire) {
-    if (!session.client.has_value() || wire.empty()) {
+void DropCopyThread::send_wire(const pubsub_itc_fw::ConnectionID& id, std::string_view wire) {
+    if (wire.empty()) {
         return;
     }
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "DropCopyThread: session {} FIX OUT: {}", session.config.comp_id, readable(wire));
-    send_raw(*session.client, wire.data(), static_cast<uint32_t>(wire.size()));
-    session.last_sent = Clock::now();
-    ++session.messages_sent;
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "DropCopyThread: connection {} FIX OUT: {}", id.get_value(), readable(wire));
+    send_raw(id, wire.data(), static_cast<uint32_t>(wire.size()));
+    Session* session = session_on(id);
+    if (session != nullptr) {
+        session->last_sent = Clock::now();
+        ++session->messages_sent;
+    }
 }
 
 // --- the topic ----------------------------------------------------------------------------------------------------
@@ -907,61 +685,83 @@ void DropCopyThread::on_live_record(size_t session_index, const pubsub_itc_fw::T
     if (record.seq_no <= session.numbers.last_report_record()) {
         return;
     }
-    static_cast<void>(send_copy(session, record, std::nullopt));
+    FixSessionLayer* layer = layer_of(session);
+    if (layer == nullptr || !layer->is_open()) {
+        return;
+    }
+    static_cast<void>(send_copy(session, *layer, record));
 }
 
 void DropCopyThread::on_resend_record(size_t session_index, const pubsub_itc_fw::TopicRecordView& record) {
     Session& session = sessions_.at(session_index);
-    if (!session.resend.has_value() || !session.client.has_value()) {
+    FixSessionLayer* layer = layer_of(session);
+    if (!session.resend.has_value() || layer == nullptr || !layer->resending()) {
         return;
     }
     Resend& resend = *session.resend;
-    // A record wanted that the publisher did not send is gap-filled, so that the client is not left waiting for it.
+    // A record wanted that the publisher did not send is passed over; the session layer gap-fills its number when it
+    // places the next report, or when the resend ends, so that the client is not left waiting for it.
     while (resend.next < resend.reports.size() && resend.reports[resend.next].record < record.seq_no) {
         const Resend::Report missing = resend.reports[resend.next];
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "DropCopyThread: drop copy session {}: topic record {}, sent on {}, did not come back from the publisher -- gap-filled",
                    session.config.comp_id, missing.record, missing.outbound);
-        send_gap_fill(session, missing.outbound, missing.outbound + 1);
         ++resend.next;
     }
     if (resend.next >= resend.reports.size()) {
-        finish_resend(session);
+        layer->finish_resend(resend.sent_again);
         return;
     }
     const Resend::Report wanted = resend.reports[resend.next];
     if (record.seq_no != wanted.record) {
         return;
     }
-    static_cast<void>(send_copy(session, record, wanted.outbound));
     ++resend.next;
-    const int32_t following = resend.next < resend.reports.size() ? resend.reports[resend.next].outbound : resend.end + 1;
-    if (wanted.outbound + 1 < following) {
-        send_gap_fill(session, wanted.outbound + 1, following);
+    // The report goes back on the number it first took; the numbers before it that carried no report are gap-filled.
+    const std::optional<int32_t> seq_num = layer->next_resend_number(wanted.outbound);
+    if (seq_num.has_value() && send_copy_again(session, *layer, record, *seq_num)) {
+        ++resend.sent_again;
     }
     if (resend.next >= resend.reports.size()) {
-        finish_resend(session);
+        // Gap-fills whatever follows the last report, sends what was held during the resend, and calls end_resend.
+        layer->finish_resend(resend.sent_again);
     }
 }
 
-void DropCopyThread::finish_resend(Session& session) {
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy session {} resend of {} to {} sent", session.config.comp_id,
-               session.resend.has_value() ? session.resend->begin : 0, session.resend.has_value() ? session.resend->end : 0);
+void DropCopyThread::start_resend(Session& session, FixSessionLayer& layer) {
+    Resend resend;
+    for (int32_t outbound = layer.resend_position(); outbound <= layer.resend_end(); ++outbound) {
+        const int64_t record = session.numbers.record_of_outbound(outbound);
+        if (record > 0) {
+            resend.reports.push_back(Resend::Report{outbound, record});
+        }
+    }
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "DropCopyThread: drop copy session {} asked for {} to {}: {} report(s) to send again, the rest gap-filled", session.config.comp_id,
+               layer.resend_position(), layer.resend_end(), resend.reports.size());
+    if (resend.reports.empty()) {
+        // Nothing to read: the whole range is gap-filled.
+        layer.finish_resend(0);
+        return;
+    }
+    const int64_t first_record = resend.reports.front().record;
+    session.resend = std::move(resend);
+    // No new number is used while the resend is answered.
+    pause_feed(session.live);
+    start_feed(session, FeedKind::Resend, first_record - 1);
+}
+void DropCopyThread::end_resend(Session& session) {
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy session {} resend sent ({} report(s) sent again)",
+               session.config.comp_id, session.resend.has_value() ? session.resend->sent_again : 0);
     session.resend.reset();
     // Closed by the caller once the page that finished the resend has been handled.
-    session.resend_feed.close_after_page = true;
+    if (session.resend_feed.channel != nullptr) {
+        session.resend_feed.close_after_page = true;
+    }
     if (!session.live.paused_for_client) {
         resume_feed(session.live);
     }
-    if (session.deferred_test_request_id.has_value()) {
-        FixMessage heartbeat;
-        heartbeat.set(Tag::MsgType, MsgType::Heartbeat);
-        heartbeat.set(Tag::TestReqID, *session.deferred_test_request_id);
-        session.deferred_test_request_id.reset();
-        static_cast<void>(send_session_message(session, heartbeat));
-    }
 }
-
 bool DropCopyThread::find_feed(const pubsub_itc_fw::ConnectionID& id, Session*& session, Feed*& feed) {
     for (Session& candidate : sessions_) {
         for (Feed* candidate_feed : {&candidate.live, &candidate.resend_feed}) {
@@ -1035,8 +835,8 @@ void DropCopyThread::handle_authentication_challenge(const pubsub_itc_fw::EventM
                    request_id);
         return;
     }
-    const fix_common::ScramClientProof derived =
-        fix_common::compute_scram_client_proof(client->comp_id, client->password, client->client_nonce, server_nonce, salt.data(), salt.size(), iterations);
+    const fix_common::ScramClientProof derived = fix_common::compute_scram_client_proof(client->layer->comp_id(), client->password, client->client_nonce,
+                                                                                        server_nonce, salt.data(), salt.size(), iterations);
     std::fill(client->password.begin(), client->password.end(), '\0');
     client->password.clear();
     client->expected_server_signature = derived.expected_server_signature;
@@ -1127,32 +927,26 @@ void DropCopyThread::on_authentication_heartbeat_timer() {
 
 void DropCopyThread::on_session_timer() {
     const auto now = Clock::now();
-    for (auto& [id, client] : clients_) {
-        if (client.closing || client.logged_on) {
-            continue;
-        }
-        if (!client.logon_received && now - client.connected_at > config_.logon_timeout) {
-            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: connection {} sent no Logon within {}s -- disconnecting", id.get_value(),
-                       config_.logon_timeout.count());
-            client.closing = true;
-            disconnect(id, "no Logon");
-        } else if (client.authenticating && now - client.authentication_started > config_.scram_auth_timeout) {
+    for (auto& entry : clients_) {
+        Client& client = entry.second;
+        if (!client.closing && client.authenticating && now - client.authentication_started > config_.scram_auth_timeout) {
             refuse_logon(client, "Authentication service timeout", "the authentication service did not answer in time");
         }
     }
     for (Session& session : sessions_) {
-        if (!session.client.has_value()) {
+        FixSessionLayer* layer = layer_of(session);
+        if (layer == nullptr || !layer->is_open()) {
             continue;
         }
         const auto interval = std::chrono::seconds{session.heartbeat_interval_seconds};
         // No new number is used while a resend is answered.
-        if (session.resend.has_value()) {
+        if (layer->resending()) {
             continue;
         }
         if (now - session.last_sent >= interval) {
             FixMessage heartbeat;
             heartbeat.set(Tag::MsgType, MsgType::Heartbeat);
-            if (!send_session_message(session, heartbeat)) {
+            if (!layer->send(heartbeat)) {
                 return;
             }
         }
@@ -1160,23 +954,116 @@ void DropCopyThread::on_session_timer() {
             if (!session.test_request_outstanding) {
                 FixMessage test_request;
                 test_request.set(Tag::MsgType, MsgType::TestRequest);
-                test_request.set(Tag::TestReqID, fmt::format("DROPCOPY-{}", session.numbers.next_outbound()));
+                test_request.set(Tag::TestReqID, fmt::format("DROPCOPY-{}", layer->next_outbound()));
                 session.test_request_outstanding = true;
                 session.test_request_sent = now;
-                if (!send_session_message(session, test_request)) {
+                if (!layer->send(test_request)) {
                     return;
                 }
             } else if (now - session.test_request_sent >= interval) {
                 const std::string text = "No answer to a TestRequest";
-                FixMessage logout;
-                logout.set(Tag::MsgType, MsgType::Logout);
-                logout.set(Tag::Text, text);
-                static_cast<void>(send_session_message(session, logout));
-                end_session(session, text);
+                layer->end(text, text);
             }
         }
     }
 }
+
+void DropCopyThread::SessionLayerLinks::send_bytes(FixSessionLayer& session, std::string_view wire) {
+    owner_.send_wire(session.connection_id(), wire);
+}
+
+void DropCopyThread::SessionLayerLinks::close_connection(FixSessionLayer& session, const std::string& reason) {
+    const pubsub_itc_fw::ConnectionID id = session.connection_id();
+    Client* client = owner_.find_client(id);
+    if (client != nullptr) {
+        client->closing = true;
+    }
+    // At once, not when the connection is reported lost: a session whose client is going sends nothing more, and its
+    // subscription must not move past records that were never sent.
+    Session* attached = owner_.session_on(id);
+    if (attached != nullptr) {
+        owner_.detach_session(*attached, reason);
+    }
+    owner_.disconnect(id, reason);
+}
+
+pubsub_itc_fw::TimerID DropCopyThread::SessionLayerLinks::start_session_timer(std::chrono::milliseconds delay) {
+    return owner_.start_one_off_timer(delay);
+}
+
+void DropCopyThread::SessionLayerLinks::cancel_session_timer(pubsub_itc_fw::TimerID timer) {
+    owner_.cancel_timer(timer);
+}
+
+int64_t DropCopyThread::SessionLayerLinks::wall_clock_now_ns() {
+    return owner_.config_.wall_clock->now_ns();
+}
+
+bool DropCopyThread::SessionLayerLinks::note_outbound_used(FixSessionLayer& session, int32_t seq_num, int64_t record) {
+    // A Logout refusing a Logon belongs to no session's numbering, so nothing is written for it.
+    Session* attached = owner_.session_on(session.connection_id());
+    if (attached == nullptr) {
+        return true;
+    }
+    if (seq_num != attached->numbers.next_outbound()) {
+        PUBSUB_LOG(owner_.get_logger(), pubsub_itc_fw::FwLogLevel::Error,
+                   "DropCopyThread: drop copy session {} is sending on {}, and its file of numbers says {} is next -- written as the file says",
+                   attached->config.comp_id, seq_num, attached->numbers.next_outbound());
+    }
+    // Written before the message is sent, so that the file never says less than the client has been sent.
+    if (!attached->numbers.note_sent(record)) {
+        owner_.stop_for_a_file_that_cannot_be_written(*attached);
+        return false;
+    }
+    return true;
+}
+
+bool DropCopyThread::SessionLayerLinks::note_expected_inbound(FixSessionLayer& session, int32_t expected) {
+    Session* attached = owner_.session_on(session.connection_id());
+    if (attached == nullptr) {
+        return true;
+    }
+    if (!attached->numbers.note_expected_inbound(expected)) {
+        owner_.stop_for_a_file_that_cannot_be_written(*attached);
+        return false;
+    }
+    return true;
+}
+
+bool DropCopyThread::SessionLayerLinks::can_send_again(FixSessionLayer& session, int32_t seq_num) {
+    const Session* attached = owner_.session_on(session.connection_id());
+    return attached != nullptr && attached->numbers.record_of_outbound(seq_num) > 0;
+}
+
+void DropCopyThread::SessionLayerLinks::fetch_for_resend(FixSessionLayer& session, int32_t /*begin_seq_no*/, int32_t /*end_seq_no*/) {
+    // The range to send again is the session layer's, already fitted to what has been sent.
+    Session* attached = owner_.session_on(session.connection_id());
+    if (attached != nullptr) {
+        owner_.start_resend(*attached, session);
+    }
+}
+
+void DropCopyThread::SessionLayerLinks::on_session_open(FixSessionLayer& session) {
+    Session* attached = owner_.session_on(session.connection_id());
+    if (attached == nullptr) {
+        return;
+    }
+    PUBSUB_LOG(owner_.get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "DropCopyThread: drop copy session {} logged on, on connection {} -- sending the reports after topic record {}, from outbound number {}",
+               attached->config.comp_id, session.connection_id().get_value(), attached->numbers.position(), attached->numbers.next_outbound());
+    owner_.start_feed(*attached, FeedKind::Live, attached->numbers.position());
+}
+
+void DropCopyThread::SessionLayerLinks::on_resend_ended(FixSessionLayer& session, const fix_session::ResendSummary& /*summary*/) {
+    Session* attached = owner_.session_on(session.connection_id());
+    if (attached != nullptr) {
+        owner_.end_resend(*attached);
+    }
+}
+
+void DropCopyThread::SessionLayerLinks::on_inbound_gap_changed(FixSessionLayer& /*session*/) {}
+
+void DropCopyThread::SessionLayerLinks::on_gap_fill_sent(FixSessionLayer& /*session*/) {}
 
 void DropCopyThread::stop_for_a_file_that_cannot_be_written(const Session& session) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,

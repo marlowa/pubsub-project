@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 320 |
-| Open | 45 (18 defects, 27 tasks) |
-| Closed | 275 |
+| Open | 44 (17 defects, 27 tasks) |
+| Closed | 276 |
 | Next id | BUG-0321 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 15 low.
+1 high, 29 medium, 14 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -57,7 +57,6 @@
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0315](#bug_0315) | low | task | The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one |
 | [BUG-0318](#bug_0318) | low | defect | The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one |
-| [BUG-0320](#bug_0320) | low | defect | The drop copy service asks only once for messages a client skipped, and answers a malformed message from a client with nothing |
 
 ---
 
@@ -159,22 +158,6 @@ went looking.
 
 ## Open
 
-### BUG-0320: The drop copy service asks only once for messages a client skipped, and answers a malformed message from a client with nothing {#bug_0320}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-08 |
-| Recorded | 2026-12-08 |
-| How | Comparing the drop copy service's session logic with the FIX gateway's, for BUG-0315 |
-| Impact | A drop copy client that does not answer the service's ResendRequest stays connected with the gap open for as long as it stays connected; a client that sends a malformed message is not told so |
-| Description | When a drop copy client's message arrives numbered above what was expected, the service sends one ResendRequest and never asks again, and never ends the session if no answer comes. The FIX gateway asks again on a timer and logs the member out after its last attempt. A message from a logged-on client that fails the FIX checks is logged by the service and not answered, where the gateway answers with a session-level Reject (MsgType 3), as FIXT.1.1 asks |
-
-**Where.** `applications/drop_copy/DropCopyThread.cpp`: `handle_session_message` sends the ResendRequest, and the
-parser's reject callback in `on_connection_established` only logs.
-
-**What to do.** Both are fixed by BUG-0315, which gives the drop copy service the gateway's session logic.
-
 ### BUG-0318: The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one {#bug_0318}
 
 | | |
@@ -184,10 +167,11 @@ parser's reject callback in `on_connection_established` only logs.
 | Recorded | 2026-12-08 |
 | How | Comparing the FIX gateway's session logic with the drop copy service's, for BUG-0315 |
 | Impact | A member's connection that stops carrying anything, without TCP noticing, is not found by the gateway, so the member's session stays open and its orders are not handled as a disconnection's would be. A member's FIX engine that expects the venue's heartbeats at the agreed interval sees them only when it sends its own |
-| Description | FIXT.1.1 asks each side to send a Heartbeat when it has sent nothing for the heartbeat interval agreed at logon, and to send a TestRequest when it has received nothing for that interval and a little more, ending the session if the TestRequest is not answered. The gateway does neither. It replies to each Heartbeat a member sends with a Heartbeat of its own, which FIXT.1.1 does not ask for. The drop copy service already behaves as FIXT.1.1 asks |
+| Description | FIXT.1.1 asks each side to send a Heartbeat when it has sent nothing for the heartbeat interval agreed at logon, and to send a TestRequest when it has received nothing for that interval and a little more, ending the session if the TestRequest is not answered. The gateway does neither. It replies to each Heartbeat a member sends with a Heartbeat of its own, which FIXT.1.1 does not ask for. The drop copy service sends its own heartbeats and test requests, but, sharing the gateway's session layer, also replies to each Heartbeat |
 
-**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`: `handle_heartbeat` answers each Heartbeat, and
-no timer looks at how long a session has been quiet.
+**Where.** `applications/fix_session/FixSessionLayer.cpp`: `on_message` answers each Heartbeat, and no timer looks at
+how long a session has been quiet. The drop copy service's heartbeats and test requests are in
+`DropCopyThread::on_session_timer`, and move into the class with this change.
 
 **What to do.** Andrew decided on 8 December 2026 that the gateway is to behave as the drop copy service does. Done
 after BUG-0315 has moved the gateway's session logic into the shared class, as a change of its own.
@@ -2057,6 +2041,23 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0320: The drop copy service asks only once for messages a client skipped, and answers a malformed message from a client with nothing {#bug_0320}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-08 |
+| Recorded | 2026-12-08 |
+| How | Comparing the drop copy service's session logic with the FIX gateway's, for BUG-0315 |
+| Impact | A drop copy client that does not answer the service's ResendRequest stays connected with the gap open for as long as it stays connected; a client that sends a malformed message is not told so |
+| Fixed | 2026-12-08 -- the drop copy service's session layer is the shared `fix_session::FixSessionLayer` (BUG-0315), which asks again every five seconds, three times in all, then ends the session with a Logout, and answers a malformed message on an open session with a session-level Reject. `FixSessionLayerTest` checks both, and HA scenarios 140 to 143 check the drop copy service with it |
+| Description | When a drop copy client's message arrives numbered above what was expected, the service sends one ResendRequest and never asks again, and never ends the session if no answer comes. The FIX gateway asks again on a timer and logs the member out after its last attempt. A message from a logged-on client that fails the FIX checks is logged by the service and not answered, where the gateway answers with a session-level Reject (MsgType 3), as FIXT.1.1 asks |
+
+**Where.** `applications/drop_copy/DropCopyThread.cpp`, where the service sent its one ResendRequest, and the parser's
+reject callback in `on_connection_established`, which only logged.
+
+**What to do.** Both are fixed by BUG-0315, which gives the drop copy service the gateway's session logic.
 
 ### BUG-0319: The FIX gateway's reply to a Logon that asks for both sides' numbering to start again at 1 does not confirm it {#bug_0319}
 

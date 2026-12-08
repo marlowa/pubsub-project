@@ -32,7 +32,11 @@
 #include <FixMessage.hpp>
 #include <FixParser.hpp>
 #include <FixSerialiser.hpp>
+#include <FixSessionLayer.hpp>
 #include <InboundByteCursor.hpp>
+#include <ResendSummary.hpp>
+#include <SessionLayerOwnerInterface.hpp>
+#include <SessionLayerSettings.hpp>
 
 #include "AuthenticationServiceLink.hpp"
 #include "DropCopyConfiguration.hpp"
@@ -60,10 +64,16 @@ namespace drop_copy {
  * reactor keeps one connection, and connects it again after a loss, for each service name. The process registers them
  * all at startup (publisher_service_name()).
  *
+ * **The FIX session layer** -- the logon, the checks of each number the client sends, the answers to its heartbeats,
+ * test requests, logouts and resend requests, and the numbering of what is sent -- is the class the FIX gateway uses
+ * too, fix_session::FixSessionLayer, one for each client connection (docs/fix/session_layer.md). The thread answers
+ * the class's questions through SessionLayerLinks.
+ *
  * **A resend request is answered from a second subscription**, from the first record wanted, which is closed when the
  * range has been sent. Each report is sent again on the outbound number it first took, marked PossDupFlag (43) = Y, and
- * every number in the range that carried no report is covered by a gap fill. While a resend is answered, the session's
- * other subscription is not read and no heartbeat is sent, so that no new number is used before the resend is done.
+ * the session layer covers every number in the range that carried no report with a gap fill. While a resend is
+ * answered, the session's other subscription is not read and the session layer holds every other message, so that no
+ * new number is used before the resend is done.
  *
  * **What the session's numbers are** is kept in its file of numbers (SessionNumbers), written before each message is
  * sent.
@@ -118,42 +128,36 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
         bool close_after_page{false};
     };
 
-    // A resend being answered: the outbound numbers asked for, and the reports among them, each with its record.
+    // A resend being answered: the reports among the outbound numbers asked for, each with its record.
     struct Resend {
         struct Report {
             int32_t outbound{0};
             int64_t record{0};
         };
-        int32_t begin{0};
-        int32_t end{0};
         std::vector<Report> reports;
         // The next report to send again.
         size_t next{0};
+        // How many reports have been sent again.
+        int64_t sent_again{0};
     };
 
-    // A client connection, from when it connects until it logs on or goes.
+    // A client connection, from when it connects until it goes.
     struct Client {
         pubsub_itc_fw::ConnectionID connection_id;
         std::unique_ptr<fix_session::FixParser> parser;
         fix_session::InboundByteCursor cursor;
         bool preamble_verified{false};
-        Clock::time_point connected_at;
-        // Set from the Logon.
-        bool logon_received{false};
-        std::string comp_id;
+        // The connection's FIX session layer, from its first bytes.
+        std::unique_ptr<fix_session::FixSessionLayer> layer;
+        // The configured session the Logon named, once it has been found.
         std::optional<size_t> session_index;
         std::string password;
-        int logon_seq_num{0};
-        bool logon_poss_dup{false};
-        bool reset_requested{false};
-        int heartbeat_interval_seconds{30};
         // The authentication exchange.
         bool authenticating{false};
         Clock::time_point authentication_started;
         std::vector<uint8_t> client_nonce;
         std::vector<uint8_t> expected_server_signature;
-        // Set once the Logon has been answered.
-        bool logged_on{false};
+        // Set once the connection is being closed, so that nothing more is read from it.
         bool closing{false};
     };
 
@@ -169,10 +173,6 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
         Clock::time_point last_received;
         bool test_request_outstanding{false};
         Clock::time_point test_request_sent;
-        // A gap in the client's own numbering that a ResendRequest has been sent for.
-        bool inbound_gap_requested{false};
-        // A TestRequest that arrived during a resend, answered when the resend is done.
-        std::optional<std::string> deferred_test_request_id;
         Feed live;
         Feed resend_feed;
         std::optional<Resend> resend;
@@ -188,28 +188,33 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
 
     Client* find_client(const pubsub_itc_fw::ConnectionID& id);
     Session* session_of_client(const Client& client);
+    // The session whose client is logged on, or logging on, on connection @p id, if any.
+    Session* session_on(const pubsub_itc_fw::ConnectionID& id);
     void on_client_message(const pubsub_itc_fw::ConnectionID& id, const fix_session::ParsedFixMessage& message);
     void handle_logon(Client& client, const fix_session::ParsedFixMessage& message);
     void complete_logon(Client& client, Session& session);
-    void handle_session_message(Session& session, Client& client, const fix_session::ParsedFixMessage& message);
-    void handle_resend_request(Session& session, const fix_session::ParsedFixMessage& message);
-    void end_session(Session& session, const std::string& reason);
+    // A message other than a session-level one: a drop copy session only receives, so it is refused.
+    void refuse_application_message(Client& client, const fix_session::ParsedFixMessage& message);
     void refuse_logon(Client& client, const std::string& text, const std::string& reason);
+    // The session no longer has a client: its subscriptions are closed and its resend, if any, abandoned.
+    void detach_session(Session& session, const std::string& reason);
     void disconnect(const pubsub_itc_fw::ConnectionID& id, const std::string& reason);
     void on_client_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason);
 
     // --- sending to a client -------------------------------------------------------------------------------------
 
-    // Sends a session message on the session's next outbound number, written down first.
-    bool send_session_message(Session& session, const fix_session::FixMessage& message);
-    // Sends a session message on the number given, for a resend; nothing is written down.
-    void send_session_message_on(Session& session, const fix_session::FixMessage& message, int32_t seq_num);
-    // Sends a message to a client that is not yet logged on, numbered 1, as a refusal of its logon.
-    void send_to_client_unnumbered(Client& client, const fix_session::FixMessage& message);
-    // Sends a copy of the report in @p record; on @p resend_seq_num when answering a resend, otherwise on the next number.
-    bool send_copy(Session& session, const pubsub_itc_fw::TopicRecordView& record, std::optional<int32_t> resend_seq_num);
-    void send_gap_fill(Session& session, int32_t from, int32_t new_seq_no);
-    void send_raw_to(Session& session, std::string_view wire);
+    // The session layer of the client logged on for @p session, if one is.
+    fix_session::FixSessionLayer* layer_of(const Session& session);
+    // Sends a copy of the report in @p record on the session's next number.
+    bool send_copy(Session& session, fix_session::FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record);
+    // Sends a copy of the report in @p record again, on @p seq_num, marked PossDupFlag = Y.
+    bool send_copy_again(Session& session, fix_session::FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record, int32_t seq_num);
+    // Whether a copy is sent for the first time, or sent again in answer to a resend request and so marked PossDupFlag = Y.
+    enum class CopyKind { New, SentAgain };
+    // The copy of the report in @p record, encoded on @p seq_num; empty if it is not one that can be copied.
+    std::string_view encode_copy(const Session& session, const pubsub_itc_fw::TopicRecordView& record, int32_t seq_num, CopyKind kind);
+    // Writes one whole FIX message to a client's connection.
+    void send_wire(const pubsub_itc_fw::ConnectionID& id, std::string_view wire);
 
     // --- the topic -----------------------------------------------------------------------------------------------
 
@@ -222,7 +227,10 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
     // it goes over the limit and when it comes back.
     void note_how_far_behind(Session& session);
     void on_resend_record(size_t session_index, const pubsub_itc_fw::TopicRecordView& record);
-    void finish_resend(Session& session);
+    // The session layer has asked for the reports to send again: opens the subscription that reads them.
+    void start_resend(Session& session, fix_session::FixSessionLayer& layer);
+    // The session layer has finished the resend: closes its subscription and reads the ordinary one again.
+    void end_resend(Session& session);
     // The session and feed a publisher connection belongs to, if any.
     bool find_feed(const pubsub_itc_fw::ConnectionID& id, Session*& session, Feed*& feed);
     bool feed_service(std::string_view service_name, Session*& session, Feed*& feed);
@@ -242,9 +250,35 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
     // The file of numbers could not be written: the session can no longer keep its numbering, so the service stops.
     void stop_for_a_file_that_cannot_be_written(const Session& session);
 
+    // What the shared FIX session layer asks of the drop copy service: sending, closing, timers, the file of numbers,
+    // and the reports for a resend (docs/fix/session_layer.md).
+    class SessionLayerLinks : public fix_session::SessionLayerOwnerInterface {
+      public:
+        explicit SessionLayerLinks(DropCopyThread& owner) : owner_(owner) {}
+        void send_bytes(fix_session::FixSessionLayer& session, std::string_view wire) override;
+        void close_connection(fix_session::FixSessionLayer& session, const std::string& reason) override;
+        [[nodiscard]] pubsub_itc_fw::TimerID start_session_timer(std::chrono::milliseconds delay) override;
+        void cancel_session_timer(pubsub_itc_fw::TimerID timer) override;
+        [[nodiscard]] int64_t wall_clock_now_ns() override;
+        [[nodiscard]] bool note_outbound_used(fix_session::FixSessionLayer& session, int32_t seq_num, int64_t record) override;
+        [[nodiscard]] bool note_expected_inbound(fix_session::FixSessionLayer& session, int32_t expected) override;
+        [[nodiscard]] bool can_send_again(fix_session::FixSessionLayer& session, int32_t seq_num) override;
+        void fetch_for_resend(fix_session::FixSessionLayer& session, int32_t begin_seq_no, int32_t end_seq_no) override;
+        void on_session_open(fix_session::FixSessionLayer& session) override;
+        void on_resend_ended(fix_session::FixSessionLayer& session, const fix_session::ResendSummary& summary) override;
+        void on_inbound_gap_changed(fix_session::FixSessionLayer& session) override;
+        void on_gap_fill_sent(fix_session::FixSessionLayer& session) override;
+
+      private:
+        DropCopyThread& owner_;
+    };
+
     const DropCopyConfiguration& config_;
     DropCopyScope scope_;
     fix_session::FixSerialiser serialiser_;
+    fix_session::SessionLayerSettings session_layer_settings_;
+    // Declared before the clients, whose session layers refer to it.
+    SessionLayerLinks session_layer_links_{*this};
     std::vector<Session> sessions_;
     std::map<pubsub_itc_fw::ConnectionID, Client> clients_;
     fix_common::AuthenticationServiceLink authentication_primary_;
