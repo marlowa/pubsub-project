@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 316 |
-| Open | 43 (16 defects, 27 tasks) |
+| Bugs recorded | 320 |
+| Open | 47 (20 defects, 27 tasks) |
 | Closed | 273 |
-| Next id | BUG-0317 |
+| Next id | BUG-0321 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 13 low.
+1 high, 30 medium, 16 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -43,6 +43,7 @@
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
+| [BUG-0317](#bug_0317) | medium | defect | A message the FIX gateway sends of its own accord while it answers a resend request takes a number the resend still needs |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -56,6 +57,9 @@
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0315](#bug_0315) | low | task | The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one |
+| [BUG-0318](#bug_0318) | low | defect | The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one |
+| [BUG-0319](#bug_0319) | low | defect | The FIX gateway's reply to a Logon that asks for both sides' numbering to start again at 1 does not confirm it |
+| [BUG-0320](#bug_0320) | low | defect | The drop copy service asks only once for messages a client skipped, and answers a malformed message from a client with nothing |
 
 ---
 
@@ -156,6 +160,73 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0320: The drop copy service asks only once for messages a client skipped, and answers a malformed message from a client with nothing {#bug_0320}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-08 |
+| Recorded | 2026-12-08 |
+| How | Comparing the drop copy service's session logic with the FIX gateway's, for BUG-0315 |
+| Impact | A drop copy client that does not answer the service's ResendRequest stays connected with the gap open for as long as it stays connected; a client that sends a malformed message is not told so |
+| Description | When a drop copy client's message arrives numbered above what was expected, the service sends one ResendRequest and never asks again, and never ends the session if no answer comes. The FIX gateway asks again on a timer and logs the member out after its last attempt. A message from a logged-on client that fails the FIX checks is logged by the service and not answered, where the gateway answers with a session-level Reject (MsgType 3), as FIXT.1.1 asks |
+
+**Where.** `applications/drop_copy/DropCopyThread.cpp`: `handle_session_message` sends the ResendRequest, and the
+parser's reject callback in `on_connection_established` only logs.
+
+**What to do.** Both are fixed by BUG-0315, which gives the drop copy service the gateway's session logic.
+
+### BUG-0319: The FIX gateway's reply to a Logon that asks for both sides' numbering to start again at 1 does not confirm it {#bug_0319}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-08 |
+| Recorded | 2026-12-08 |
+| How | Comparing the FIX gateway's session logic with the drop copy service's, for BUG-0315 |
+| Impact | A member's FIX engine that checks the reply may refuse the session, because the reset it asked for is not confirmed |
+| Description | A member that sends ResetSeqNumFlag (141) = Y on its Logon asks for both directions' numbering to start again at 1. The gateway does start again at 1, but its Logon reply does not carry ResetSeqNumFlag = Y. FIXT.1.1 says the reply confirms the reset by carrying the flag. The drop copy service already sends it |
+
+**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`, `complete_session_establishment`.
+
+**What to do.** Set the flag on the reply when the Logon asked for a reset. Fixed with BUG-0315, whose shared session
+logic writes the reply for both programs.
+
+### BUG-0318: The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one {#bug_0318}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-08 |
+| Recorded | 2026-12-08 |
+| How | Comparing the FIX gateway's session logic with the drop copy service's, for BUG-0315 |
+| Impact | A member's connection that stops carrying anything, without TCP noticing, is not found by the gateway, so the member's session stays open and its orders are not handled as a disconnection's would be. A member's FIX engine that expects the venue's heartbeats at the agreed interval sees them only when it sends its own |
+| Description | FIXT.1.1 asks each side to send a Heartbeat when it has sent nothing for the heartbeat interval agreed at logon, and to send a TestRequest when it has received nothing for that interval and a little more, ending the session if the TestRequest is not answered. The gateway does neither. It replies to each Heartbeat a member sends with a Heartbeat of its own, which FIXT.1.1 does not ask for. The drop copy service already behaves as FIXT.1.1 asks |
+
+**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`: `handle_heartbeat` answers each Heartbeat, and
+no timer looks at how long a session has been quiet.
+
+**What to do.** Andrew decided on 8 December 2026 that the gateway is to behave as the drop copy service does. Done
+after BUG-0315 has moved the gateway's session logic into the shared class, as a change of its own.
+
+### BUG-0317: A message the FIX gateway sends of its own accord while it answers a resend request takes a number the resend still needs {#bug_0317}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-08 |
+| Recorded | 2026-12-08 |
+| How | Reading the gateway's resend handling for BUG-0315 |
+| Impact | A member that sends anything while its resend request is being answered can receive two messages with the same sequence number, or a resent report on a number that held something else, and has to ask again or end the session |
+| Description | To answer a resend request, the gateway sets the session's outbound number back to the start of the range asked for, and puts the replayed reports on the numbers from there. Execution reports and the sequencer's refusals that arrive meanwhile are held until the resend ends. Every other message the gateway sends meanwhile is numbered from the same counter and sent at once: the Heartbeat that answers a Heartbeat or a TestRequest, a Reject, a BusinessMessageReject, the rejected ExecutionReport the gateway writes for an order it refuses itself, a TradingSessionStatus, and the gateway's own ResendRequest. Each takes a number inside the range being resent. The resend lasts one round trip to the sequencer, so a member must send something in that time to see it |
+
+**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`: `send_fix_to_session` numbers every message from
+`outbound_seq_num`, which `handle_resend_request` has set back.
+
+**What to do.** Hold every message sent while a resend is answered and send it once the resend ends, as the drop copy
+service does with its answer to a TestRequest. Fixed by BUG-0315, whose shared session logic holds them for both
+programs. A scenario that sends a TestRequest during a resend shows it.
 
 ### BUG-0315: The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one {#bug_0315}
 

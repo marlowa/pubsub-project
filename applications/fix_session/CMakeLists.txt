@@ -1,12 +1,12 @@
 # The FIX code that the FIX gateway and the drop copy service share: the parser that frames and checks each inbound
 # message, the serialiser that writes each outbound session message, the encoder that writes each execution report and
-# refused cancel, the message types, the count of which inbound bytes a reader has not yet seen, and the checks of an
-# inbound message's sequence number. docs/venue/drop_copy.md, section 4.1, says why the session logic that uses them is
-# not shared.
+# refused cancel, the message types, the count of which inbound bytes a reader has not yet seen, the checks of an
+# inbound message's sequence number, and the session layer that uses them (docs/fix/session_layer.md).
 add_library(fix_session STATIC
         FixErEncoder.cpp
         FixParser.cpp
         FixSerialiser.cpp
+        FixSessionLayer.cpp
         InboundSequence.cpp
 )
 
@@ -35,8 +35,12 @@ target_sources(fix_session PRIVATE
         FixMessage.hpp
         FixParser.hpp
         FixSerialiser.hpp
+        FixSessionLayer.hpp
         InboundByteCursor.hpp
         InboundSequence.hpp
+        ResendSummary.hpp
+        SessionLayerOwnerInterface.hpp
+        SessionLayerSettings.hpp
 )
 
 # ── Unit tests ────────────────────────────────────────────────────────────────
@@ -44,6 +48,7 @@ add_executable(fix_session_tests
         tests/FixErEncoderTest.cpp
         tests/FixParserTest.cpp
         tests/FixSerialiserTest.cpp
+        tests/FixSessionLayerTest.cpp
         tests/InboundByteCursorTest.cpp
         tests/InboundSequenceTest.cpp
 )
