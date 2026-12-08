@@ -129,6 +129,9 @@ class FixSessionLayer {
     /// Handles a timer the class started. Returns false if the timer is not this session's.
     bool on_timer(pubsub_itc_fw::TimerID timer);
 
+    /// Cancels the timers the class has running, for a connection that has gone.
+    void cancel_timers();
+
     [[nodiscard]] const pubsub_itc_fw::ConnectionID& connection_id() const {
         return connection_id_;
     }

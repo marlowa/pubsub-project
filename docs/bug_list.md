@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 320 |
-| Open | 47 (20 defects, 27 tasks) |
-| Closed | 273 |
+| Open | 45 (18 defects, 27 tasks) |
+| Closed | 275 |
 | Next id | BUG-0321 |
 
 ## Open bugs by severity
 
-1 high, 30 medium, 16 low.
+1 high, 29 medium, 15 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -43,7 +43,6 @@
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
-| [BUG-0317](#bug_0317) | medium | defect | A message the FIX gateway sends of its own accord while it answers a resend request takes a number the resend still needs |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -58,7 +57,6 @@
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0315](#bug_0315) | low | task | The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one |
 | [BUG-0318](#bug_0318) | low | defect | The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one |
-| [BUG-0319](#bug_0319) | low | defect | The FIX gateway's reply to a Logon that asks for both sides' numbering to start again at 1 does not confirm it |
 | [BUG-0320](#bug_0320) | low | defect | The drop copy service asks only once for messages a client skipped, and answers a malformed message from a client with nothing |
 
 ---
@@ -177,22 +175,6 @@ parser's reject callback in `on_connection_established` only logs.
 
 **What to do.** Both are fixed by BUG-0315, which gives the drop copy service the gateway's session logic.
 
-### BUG-0319: The FIX gateway's reply to a Logon that asks for both sides' numbering to start again at 1 does not confirm it {#bug_0319}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-08 |
-| Recorded | 2026-12-08 |
-| How | Comparing the FIX gateway's session logic with the drop copy service's, for BUG-0315 |
-| Impact | A member's FIX engine that checks the reply may refuse the session, because the reset it asked for is not confirmed |
-| Description | A member that sends ResetSeqNumFlag (141) = Y on its Logon asks for both directions' numbering to start again at 1. The gateway does start again at 1, but its Logon reply does not carry ResetSeqNumFlag = Y. FIXT.1.1 says the reply confirms the reset by carrying the flag. The drop copy service already sends it |
-
-**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`, `complete_session_establishment`.
-
-**What to do.** Set the flag on the reply when the Logon asked for a reset. Fixed with BUG-0315, whose shared session
-logic writes the reply for both programs.
-
 ### BUG-0318: The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one {#bug_0318}
 
 | | |
@@ -209,24 +191,6 @@ no timer looks at how long a session has been quiet.
 
 **What to do.** Andrew decided on 8 December 2026 that the gateway is to behave as the drop copy service does. Done
 after BUG-0315 has moved the gateway's session logic into the shared class, as a change of its own.
-
-### BUG-0317: A message the FIX gateway sends of its own accord while it answers a resend request takes a number the resend still needs {#bug_0317}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-08 |
-| Recorded | 2026-12-08 |
-| How | Reading the gateway's resend handling for BUG-0315 |
-| Impact | A member that sends anything while its resend request is being answered can receive two messages with the same sequence number, or a resent report on a number that held something else, and has to ask again or end the session |
-| Description | To answer a resend request, the gateway sets the session's outbound number back to the start of the range asked for, and puts the replayed reports on the numbers from there. Execution reports and the sequencer's refusals that arrive meanwhile are held until the resend ends. Every other message the gateway sends meanwhile is numbered from the same counter and sent at once: the Heartbeat that answers a Heartbeat or a TestRequest, a Reject, a BusinessMessageReject, the rejected ExecutionReport the gateway writes for an order it refuses itself, a TradingSessionStatus, and the gateway's own ResendRequest. Each takes a number inside the range being resent. The resend lasts one round trip to the sequencer, so a member must send something in that time to see it |
-
-**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`: `send_fix_to_session` numbers every message from
-`outbound_seq_num`, which `handle_resend_request` has set back.
-
-**What to do.** Hold every message sent while a resend is answered and send it once the resend ends, as the drop copy
-service does with its answer to a TestRequest. Fixed by BUG-0315, whose shared session logic holds them for both
-programs. A scenario that sends a TestRequest during a resend shows it.
 
 ### BUG-0315: The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one {#bug_0315}
 
@@ -340,7 +304,7 @@ about the counterexamples, so a new requirement is needed rather than a wider R-
 | Impact | A member that asks to move its numbering back is not told that the request was refused, so it may go on numbering from the lower value and then be logged out for a number below the one expected, without having been told why the earlier request failed |
 | Description | When a member sends a SequenceReset whose NewSeqNo is below the number the gateway expects next, FIXT.1.1 says the gateway answers with a session-level Reject (SessionRejectReason 5, a value incorrect for the field). The gateway logs a warning and ignores the request, and sends nothing |
 
-**Where.** `FixOrderGatewayThread::advance_expected_inbound` in `applications/fix_order_gateway/FixOrderGatewayThread.cpp`.
+**Where.** `FixSessionLayer::advance_expected_inbound` in `applications/fix_session/FixSessionLayer.cpp`.
 The gateway has a session-level Reject only for a refused OrderCancelRequest (`refuse_cancel`) and for a message that
 fails validation; neither fits a SequenceReset, so answering this one needs a small general Reject for session
 messages.
@@ -966,7 +930,7 @@ sequencer's WAL reading thread, not the thread that sequences orders (the first 
 `scripts/check_standards.py` fails the build if either is made on the sequencer's thread.
 
 - **A member's resend.** A member's FIX `ResendRequest` reaches the gateway, which sends a
-  `SessionReplayRequest` to the sequencers (`FixOrderGatewayThread::handle_resend_request`). The leading
+  `SessionReplayRequest` to the sequencers (`FixOrderGatewayThread::start_resend`). The leading
   sequencer answers it in `SequencerThread::handle_session_replay_request`: it reads the WAL's segments
   from the newest backwards, decoding every record of every member, and keeps that member's execution
   reports in the range asked for. It stops when it has them, so the further back the range starts, the
@@ -2093,6 +2057,42 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0319: The FIX gateway's reply to a Logon that asks for both sides' numbering to start again at 1 does not confirm it {#bug_0319}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-08 |
+| Recorded | 2026-12-08 |
+| How | Comparing the FIX gateway's session logic with the drop copy service's, for BUG-0315 |
+| Impact | A member's FIX engine that checks the reply may refuse the session, because the reset it asked for is not confirmed |
+| Fixed | 2026-12-08 -- the FIX gateway's Logon reply is written by the shared `fix_session::FixSessionLayer` (BUG-0315), which sets ResetSeqNumFlag = Y on it when the Logon asked for a reset. `FixSessionLayerTest` checks the flag on the reply |
+| Description | A member that sends ResetSeqNumFlag (141) = Y on its Logon asks for both directions' numbering to start again at 1. The gateway does start again at 1, but its Logon reply does not carry ResetSeqNumFlag = Y. FIXT.1.1 says the reply confirms the reset by carrying the flag. The drop copy service already sends it |
+
+**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`, where the gateway wrote its Logon reply.
+
+**What to do.** Set the flag on the reply when the Logon asked for a reset. Fixed with BUG-0315, whose shared session
+logic writes the reply for both programs.
+
+### BUG-0317: A message the FIX gateway sends of its own accord while it answers a resend request takes a number the resend still needs {#bug_0317}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-08 |
+| Recorded | 2026-12-08 |
+| How | Reading the gateway's resend handling for BUG-0315 |
+| Impact | A member that sends anything while its resend request is being answered can receive two messages with the same sequence number, or a resent report on a number that held something else, and has to ask again or end the session |
+| Fixed | 2026-12-08 -- the FIX gateway's session layer is the shared `fix_session::FixSessionLayer` (BUG-0315), which holds every message sent while a resend is answered and sends it once the resend ends, numbered after the range. `FixSessionLayerTest` sends a TestRequest during a resend and finds its Heartbeat held and numbered after the range; with the holding switched off on purpose, the test fails |
+| Description | To answer a resend request, the gateway sets the session's outbound number back to the start of the range asked for, and puts the replayed reports on the numbers from there. Execution reports and the sequencer's refusals that arrive meanwhile are held until the resend ends. Every other message the gateway sends meanwhile is numbered from the same counter and sent at once: the Heartbeat that answers a Heartbeat or a TestRequest, a Reject, a BusinessMessageReject, the rejected ExecutionReport the gateway writes for an order it refuses itself, a TradingSessionStatus, and the gateway's own ResendRequest. Each takes a number inside the range being resent. The resend lasts one round trip to the sequencer, so a member must send something in that time to see it |
+
+**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`: `send_fix_to_session` numbered every message
+from the session's outbound number, which the resend handling had set back.
+
+**What to do.** Hold every message sent while a resend is answered and send it once the resend ends, as the drop copy
+service does with its answer to a TestRequest. Fixed by BUG-0315, whose shared session logic holds them for both
+programs. A test that sends a TestRequest during a resend shows it.
 
 ### BUG-0307: 92 comments in the Python switch pylint checks off line by line, so the check that claims every check is on does not see what they hide {#bug_0307}
 

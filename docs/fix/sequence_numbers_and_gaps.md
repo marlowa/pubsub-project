@@ -186,7 +186,9 @@ never learns its order filled. Nothing on the venue side reports this.
 
 ## What this venue does
 
-`FixOrderGatewayThread::handle_resend_request`.
+`FixSessionLayer::on_resend_request`, in the session layer the FIX gateway shares with the drop copy service
+([session_layer.md](session_layer.md)), and `FixOrderGatewayThread::start_resend`, which asks the sequencer for the
+reports.
 
 **The reports come from the sequencer's WAL, not from the gateway.** A gateway keeps no record
 of what it has sent, and after a failover the reports in question may have been sent by a

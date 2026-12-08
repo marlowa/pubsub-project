@@ -157,18 +157,6 @@ constexpr auto order_progress_report_interval = std::chrono::seconds{5};
 // found: the guard is a floor and a floor needs to be tested more often than it is set.
 constexpr auto order_progress_timer_interval = order_progress_report_interval / 5;
 
-// How long the venue waits for a member to answer a ResendRequest before asking again, and how
-// many times it asks in total. Two attempts after the first, so a member has about fifteen
-// seconds before it loses the session.
-//
-// A constant rather than configuration, deliberately: nothing yet suggests members need different
-// values, and a figure in a TOML that no operator has a reason to change is a field to keep in
-// step for nothing. If one ever does, the gateway configuration is where it goes, and the
-// per-comp-id route cancel-on-disconnect takes is the step beyond that.
-// See docs/fix/inbound_sequence_checking.md.
-constexpr auto resend_request_retry_interval = std::chrono::seconds{5};
-constexpr int max_resend_requests = 3;
-
 // How long a logon waits for the venue to say where the session's numbering stands.
 //
 // A bound must be there: the sequencer may be mid-failover, or not connected at all, and a
@@ -242,6 +230,15 @@ FixOrderGatewayThread::FixOrderGatewayThread(pubsub_itc_fw::ApplicationThread::C
     // it if a large ExecutionReport (many echoed group instances) needs more.
     execution_report_wire_buffer_.resize(execution_report_initial_buffer_size);
     group_arena_buffer_.resize(initial_group_arena_size);
+
+    // How long a member waits for an answer to a ResendRequest before it is asked again, and how many times it is asked:
+    // two attempts after the first, so a member has about fifteen seconds before it loses the session. Constants rather
+    // than configuration, because nothing suggests members need different values. See
+    // docs/fix/inbound_sequence_checking.md.
+    session_layer_settings_.log_name = "FixOrderGatewayThread";
+    session_layer_settings_.logon_timeout = config_.logon_timeout;
+    session_layer_settings_.resend_request_retry_interval = std::chrono::seconds{5};
+    session_layer_settings_.resend_requests_most = 3;
 }
 
 void FixOrderGatewayThread::on_app_ready_event() {
@@ -334,9 +331,8 @@ void FixOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::ConnectionID
     auto it = sessions_.find(id);
     if (it != sessions_.end()) {
         FixSession& session = it->second;
-        cancel_timer(session.logon_timeout_timer_id);
+        session.layer.cancel_timers();
         cancel_timer(session.scram_auth_timeout_timer_id);
-        cancel_timer(session.resend_request_timer_id);
         log_throttling_ended_by_disconnection(session);
         // Told before the session object goes: the sequencer addresses reports at this
         // connection, and once it is gone there is nothing here to receive them. Announced
@@ -430,178 +426,46 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
         sessions_owner_.check();
 #endif
-        sessions_.emplace(
-            std::piecewise_construct, std::forward_as_tuple(connection_id),
-            std::forward_as_tuple(
-                connection_id, get_logger(),
-                [this, connection_id](const ParsedFixMessage& parsed_message, const fix_codec::FixMessageReader& reader) {
-                    auto sit = sessions_.find(connection_id);
-                    if (sit == sessions_.end()) {
-                        return;
-                    }
-                    FixSession& session = sit->second;
-                    const std::string_view type = parsed_message.msg_type();
-
-                    // The gate, before the branch on type, so no parsed_message reaches a handler
-                    // without its place in the member's stream being decided first. The Logon is
-                    // the exception and is judged later: when it arrives the venue does not yet
-                    // know what to expect, because that comes back on SessionBoundAck.
-                    // Session-level messages are acted on even while a gap is open. The ordering
-                    // rule below exists so that a cancel cannot overtake the order it cancels;
-                    // none of these is an order or a cancel, and holding them back does not
-                    // protect anything -- it breaks the very thing the gap is waiting for.
-                    //
-                    // Both halves of that were measured rather than reasoned. With everything
-                    // blocked, a member recovering a gap saw silence, sent a TestRequest, got no
-                    // answer and aborted the session. With only Heartbeat and TestRequest let
-                    // through it deadlocked instead: the member's own ResendRequest is sent at ITS
-                    // current number, which during a venue-side gap is by definition above what
-                    // the venue expects, so it was discarded as part of the gap -- the venue
-                    // waiting for messages the member could not send until the venue answered a
-                    // request it had thrown away.
-                    //
-                    // Logout is deliberately NOT here. It ends a session, so a badly numbered one
-                    // should be questioned like any other parsed_message.
-                    //
-                    // They still pass through the gate: their numbers are checked, the counter
-                    // advances, and a too-low one still ends the session. What they do not do is
-                    // wait.
-                    const bool is_session_level =
-                        (type == MsgType::Heartbeat || type == MsgType::TestRequest || type == MsgType::ResendRequest || type == MsgType::SequenceReset);
-
-                    // A SequenceReset without GapFillFlag=Y resets the member's numbering. FIXT.1.1 says the receiver
-                    // ignores its MsgSeqNum and expects NewSeqNo next, so it does not pass the check below.
-                    if (type == MsgType::SequenceReset && session.session_established && !is_gap_fill(parsed_message)) {
-                        reset_inbound_sequence(session, parsed_message);
-                        return;
-                    }
-
-                    if (type != MsgType::Logon && session.session_established) {
-                        switch (classify_inbound_sequence(session.expected_inbound_seq_num, parsed_message)) {
-                            case InboundSequence::InSequence:
-                                ++session.expected_inbound_seq_num;
-                                if (type == MsgType::SequenceReset) {
-                                    // A gap fill, numbered where the run it fills begins. The numbers from its own up to
-                                    // NewSeqNo carried nothing the venue is to act on, so the next parsed_message expected is NewSeqNo.
-                                    advance_expected_inbound(session, new_seq_no_of(parsed_message), "gap fill");
-                                }
-                                if (session.inbound_gap_open && session.expected_inbound_seq_num > session.inbound_gap_through) {
-                                    session.inbound_gap_open = false;
-                                    cancel_timer(session.resend_request_timer_id);
-                                    session.resend_request_timer_id = pubsub_itc_fw::TimerID{};
-                                    publish_open_gaps();
-                                    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                                               "FixOrderGatewayThread: connection {} comp_id='{}' the gap is closed -- caught up to MsgSeqNum={}",
-                                               connection_id.get_value(), session.client_comp_id, session.inbound_gap_through);
-                                }
-                                break;
-                            case InboundSequence::Gap:
-                                request_missing_messages(session, inbound_seq_num_of(parsed_message));
-                                if (!is_session_level) {
-                                    return; // the venue does not have what came before it
-                                }
-                                break; // acted on anyway: recovery is made of these messages
-                            case InboundSequence::Duplicate:
-                                PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
-                                           "FixOrderGatewayThread: connection {} discarding MsgType='{}' MsgSeqNum={} marked PossDupFlag -- already processed",
-                                           connection_id.get_value(), type, inbound_seq_num_of(parsed_message));
-                                return;
-                            case InboundSequence::TooLow:
-                                end_session_on_sequence_error(session, inbound_seq_num_of(parsed_message));
-                                return;
-                            case InboundSequence::Unnumbered:
-                                // A required header field, so this cannot normally arrive here; the
-                                // reject path is where a parsed_message without one lands.
-                                return;
-                        }
-                    }
-
-                    if (type == MsgType::Logon) {
-                        handle_logon(session, parsed_message);
-                    } else if (!session.session_established) {
-                        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                                   "FixOrderGatewayThread: connection {} ({}) MsgType='{}' before Logon -- disconnecting", connection_id.get_value(),
-                                   connection_id.service_name(), type);
-                        disconnect_session(session, "first message was not Logon");
-                    } else if (type == MsgType::Heartbeat) {
-                        handle_heartbeat(session, parsed_message);
-                    } else if (type == MsgType::TestRequest) {
-                        handle_test_request(session, parsed_message);
-                    } else if (type == MsgType::Logout) {
-                        handle_logout(session, parsed_message);
-                    } else if (type == MsgType::ResendRequest) {
-                        handle_resend_request(session, parsed_message);
-                    } else if (type == MsgType::SequenceReset) {
-                        // Acted on above, where its number is checked: it changes nothing but the numbering.
-                    } else if (type == MsgType::NewOrderSingle) {
-                        handle_new_order_single(session, parsed_message, reader);
-                    } else if (type == MsgType::OrderCancelRequest) {
-                        handle_order_cancel_request(session, parsed_message);
-                    } else if (type == MsgType::TradingSessionStatusRequest) {
-                        handle_trading_session_status_request(session, parsed_message);
-                    } else {
-                        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} ({}) ignoring MsgType='{}'",
-                                   connection_id.get_value(), connection_id.service_name(), type);
-                    }
-                },
-                [this, connection_id](const ParsedFixMessage& parsed_message, const fix_codec::FixReject& reject) {
-                    auto sit = sessions_.find(connection_id);
-                    if (sit == sessions_.end()) {
-                        return;
-                    }
-                    FixSession& session = sit->second;
-
-                    // Sequence position is decided here too, and first. A rejected parsed_message has
-                    // still consumed its number, so a counter that skipped this path would sit
-                    // below where the member actually is and see gaps that are not there. And a
-                    // parsed_message whose place in the stream is unknown cannot be trusted whatever
-                    // else is wrong with it.
-                    if (session.session_established && parsed_message.msg_type() != MsgType::Logon) {
-                        switch (classify_inbound_sequence(session.expected_inbound_seq_num, parsed_message)) {
-                            case InboundSequence::InSequence:
-                                ++session.expected_inbound_seq_num;
-                                if (session.inbound_gap_open && session.expected_inbound_seq_num > session.inbound_gap_through) {
-                                    session.inbound_gap_open = false;
-                                    cancel_timer(session.resend_request_timer_id);
-                                    session.resend_request_timer_id = pubsub_itc_fw::TimerID{};
-                                    publish_open_gaps();
-                                }
-                                break; // fall through to the Reject below: it consumed its number
-                            case InboundSequence::Gap:
-                                // No Reject. It arrives again inside the resend and is rejected then,
-                                // at the point the venue can place it -- rather than a Reject naming
-                                // a parsed_message the venue is simultaneously asking to be sent again.
-                                request_missing_messages(session, inbound_seq_num_of(parsed_message));
-                                return;
-                            case InboundSequence::Duplicate:
-                                return;
-                            case InboundSequence::TooLow:
-                                end_session_on_sequence_error(session, inbound_seq_num_of(parsed_message));
-                                return;
-                            case InboundSequence::Unnumbered:
-                                // Reject it, but do not advance: it consumed some number and the
-                                // venue cannot know which, and assuming is how a counter drifts. The
-                                // next parsed_message reveals a gap and the resend repairs it.
-                                break;
-                        }
-                    }
-
-                    char text[128];
-                    const std::string_view description = reject.describe(text, sizeof(text));
-                    // A parsed_message that fails validation before the session is established, or an
-                    // invalid Logon, cannot be handled -- disconnect. An established session
-                    // gets a FIX Reject (35=3).
-                    if (parsed_message.msg_type() == MsgType::Logon || !session.session_established) {
-                        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                                   "FixOrderGatewayThread: connection {} MsgType='{}' failed FIX validation ({}) before session established -- disconnecting",
-                                   connection_id.get_value(), parsed_message.msg_type(), description);
-                        disconnect_session(session, "message failed FIX validation");
-                    } else {
-                        send_fix_reject(session, parsed_message, reject);
-                    }
-                }));
-
-        sessions_.at(connection_id).logon_timeout_timer_id = start_one_off_timer(config_.logon_timeout);
+        sessions_.emplace(std::piecewise_construct, std::forward_as_tuple(connection_id),
+                          std::forward_as_tuple(
+                              connection_id, get_logger(),
+                              [this, connection_id](const ParsedFixMessage& parsed_message, const fix_codec::FixMessageReader& reader) {
+                                  auto sit = sessions_.find(connection_id);
+                                  if (sit == sessions_.end()) {
+                                      return;
+                                  }
+                                  FixSession& session = sit->second;
+                                  // The session layer places every message in the member's stream first, and acts on the session-level
+                                  // ones itself (docs/fix/session_layer.md).
+                                  switch (session.layer.on_message(parsed_message)) {
+                                      case fix_session::FixSessionLayer::Disposition::Handled:
+                                          return;
+                                      case fix_session::FixSessionLayer::Disposition::LogonReceived:
+                                          handle_logon(session, parsed_message);
+                                          return;
+                                      case fix_session::FixSessionLayer::Disposition::ForProgram:
+                                          break;
+                                  }
+                                  const std::string_view type = parsed_message.msg_type();
+                                  if (type == MsgType::NewOrderSingle) {
+                                      handle_new_order_single(session, parsed_message, reader);
+                                  } else if (type == MsgType::OrderCancelRequest) {
+                                      handle_order_cancel_request(session, parsed_message);
+                                  } else if (type == MsgType::TradingSessionStatusRequest) {
+                                      handle_trading_session_status_request(session, parsed_message);
+                                  } else {
+                                      PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                                                 "FixOrderGatewayThread: connection {} ({}) ignoring MsgType='{}'", connection_id.get_value(),
+                                                 connection_id.service_name(), type);
+                                  }
+                              },
+                              [this, connection_id](const ParsedFixMessage& parsed_message, const fix_codec::FixReject& reject) {
+                                  auto sit = sessions_.find(connection_id);
+                                  if (sit != sessions_.end()) {
+                                      sit->second.layer.on_rejected_message(parsed_message, reject);
+                                  }
+                              },
+                              session_layer_links_, serialiser_, session_layer_settings_));
 
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} new FIX session, waiting for Logon "
@@ -862,7 +726,7 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     // sent into the middle of that would take a sequence number the resend still needs, and
     // the member would see the numbering jump. Held here and delivered in order once the
     // replay completes -- the window is one round trip to the sequencer.
-    if (session.replay_in_progress) {
+    if (session.layer.resending()) {
         session.deferred_execution_reports.push_back(FixSession::DeferredReport{
             std::vector<uint8_t>(envelope.payload.data, envelope.payload.data + envelope.payload.size), envelope.seq_no, envelope.poss_resend});
         release_pdu_payload(message);
@@ -883,7 +747,7 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     // FixMessageWriter frames the header backward.
     // The engine marks a report it cannot prove is new; the gateway is where that becomes a
     // field the member reads. See R-0122.
-    if (!send_execution_report_to_session(session, view, /*poss_dup=*/false, 0, envelope.poss_resend)) {
+    if (!send_execution_report_to_session(session, view, envelope.seq_no, envelope.poss_resend)) {
         release_pdu_payload(message);
         return;
     }
@@ -912,8 +776,19 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     release_pdu_payload(message);
 }
 
-bool FixOrderGatewayThread::send_execution_report_to_session(FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view, bool poss_dup,
-                                                             int64_t orig_sending_time_ns, bool poss_resend) {
+bool FixOrderGatewayThread::send_execution_report_to_session(FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view, int64_t log_seq_no,
+                                                             bool poss_resend) {
+    const std::string_view wire = encode_report_for_session(session, view, session.layer.next_outbound(), std::nullopt, poss_resend);
+    if (wire.empty()) {
+        return false;
+    }
+    // The report's sequence number in the sequencer's WAL goes with it, so that the number it took is recorded as one
+    // that held a report, and a later resend puts it back on the same number.
+    return session.layer.send_encoded(wire, log_seq_no);
+}
+
+std::string_view FixOrderGatewayThread::encode_report_for_session(const FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view,
+                                                                  int32_t seq_num, std::optional<int64_t> first_sent_at_ns, bool poss_resend) {
     // Encode the FIX ExecutionReport into a reusable, growable buffer. encode_execution_report
     // returns an empty view if the buffer is too small (a large ER -- many echoed group
     // instances -- can exceed the starting size), so grow and retry rather than cap the size
@@ -923,20 +798,22 @@ bool FixOrderGatewayThread::send_execution_report_to_session(FixSession& session
     //
     // Shared by the live path and the resend path so the two cannot drift: a resent report
     // differs from a live one only in PossDupFlag and OrigSendingTime, and everything else
-    // about it -- encoding, buffer growth, capture, sequence numbering -- must be identical
-    // or the member is being told something subtly different about the same event.
+    // about it must be identical or the member is being told something subtly different about
+    // the same event.
     //
     // A report in which the matching engine refuses a request to cancel goes to the member as an
     // OrderCancelReject, not as the rejected ExecutionReport the engine sends. In FIX a rejected
     // ExecutionReport says an order was rejected, and a member must never read that about an order
     // whose cancel was refused (R-0151, BUG-0099). The choice is made here, where live and resent
     // reports meet, so a refused cancel is resent exactly as it was first sent.
+    const bool poss_dup = first_sent_at_ns.has_value();
+    const int64_t orig_sending_time_ns = first_sent_at_ns.value_or(0);
     const bool cancel_rejection = fix_common::is_cancel_rejection(view);
     const auto encode = [&]() {
-        return cancel_rejection ? encode_order_cancel_reject(view, config_.sender_comp_id, session.client_comp_id, session.outbound_seq_num,
-                                                             *config_.wall_clock, execution_report_wire_buffer_.data(), execution_report_wire_buffer_.size(),
-                                                             poss_dup, orig_sending_time_ns, poss_resend)
-                                : encode_execution_report(view, config_.sender_comp_id, session.client_comp_id, session.outbound_seq_num, *config_.wall_clock,
+        return cancel_rejection ? encode_order_cancel_reject(view, config_.sender_comp_id, session.layer.comp_id(), seq_num, *config_.wall_clock,
+                                                             execution_report_wire_buffer_.data(), execution_report_wire_buffer_.size(), poss_dup,
+                                                             orig_sending_time_ns, poss_resend)
+                                : encode_execution_report(view, config_.sender_comp_id, session.layer.comp_id(), seq_num, *config_.wall_clock,
                                                           execution_report_wire_buffer_.data(), execution_report_wire_buffer_.size(), poss_dup,
                                                           orig_sending_time_ns, poss_resend);
     };
@@ -949,38 +826,13 @@ bool FixOrderGatewayThread::send_execution_report_to_session(FixSession& session
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "FixOrderGatewayThread: connection {} ExecutionReport too large to encode (>{} bytes) -- not sent", session.connection_id.get_value(),
                    execution_report_wire_buffer_.size());
-        return false;
     }
-    // The number this report went out on, so a later resend can put it back on the same one.
-    //
-    // Not while a replay is running: those reports are being re-sent onto numbers this record
-    // already covers, and appending them would describe the same numbers twice. Not for a
-    // report the gateway synthesised either -- those go out through send_fix_to_session, which
-    // records nothing, because the sequencer has no copy to replay.
-    if (!session.replay_in_progress) {
-        fix_common::seq_num_ranges::append(session.report_seq_nums, session.outbound_seq_num);
-        fix_common::seq_num_ranges::trim(session.report_seq_nums, fix_common::seq_num_ranges::max_remembered);
-    }
-
-    ++session.outbound_seq_num;
-    if (capture_ != nullptr) {
-        capture_->capture(FixCapture::Direction::Outbound, reinterpret_cast<const uint8_t*>(wire.data()), wire.size(), config_.wall_clock->now_ns());
-    }
-    std::string readable_execution_report(wire);
-    for (char& c : readable_execution_report) {
-        if (c == '\x01')
-            c = '|';
-    }
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "FixOrderGatewayThread: connection {} FIX OUT{} ({} bytes): {}",
-               session.connection_id.get_value(), poss_dup ? " (resend)" : "", wire.size(), readable_execution_report);
-
-    send_raw(session.connection_id, wire.data(), static_cast<uint32_t>(wire.size()));
-    return true;
+    return wire;
 }
 
 FixSession* FixOrderGatewayThread::find_session_by_comp_id(std::string_view comp_id) {
     for (auto& [connection_id, session] : sessions_) {
-        if (session.client_comp_id == comp_id) {
+        if (session.layer.comp_id() == comp_id) {
             return &session;
         }
     }
@@ -1010,7 +862,7 @@ FixSession* FixOrderGatewayThread::find_session_by_replay_request(int64_t reques
         return nullptr;
     }
     for (auto& [connection_id, session] : sessions_) {
-        if (session.replay_in_progress && session.replay_request_id == request_id) {
+        if (session.layer.resending() && session.replay_request_id == request_id) {
             return &session;
         }
     }
@@ -1048,12 +900,7 @@ void FixOrderGatewayThread::on_timer_event(pubsub_itc_fw::TimerID timer_id) {
     }
 
     for (auto& [id, session] : sessions_) {
-        if (timer_id == session.logon_timeout_timer_id) {
-            if (!session.session_established) {
-                PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: connection {} logon timeout -- disconnecting",
-                           id.get_value());
-                disconnect_session(session, "logon timeout");
-            }
+        if (session.layer.on_timer(timer_id)) {
             return;
         }
         if (timer_id == session.sequence_state_timeout_timer_id) {
@@ -1061,26 +908,18 @@ void FixOrderGatewayThread::on_timer_event(pubsub_itc_fw::TimerID timer_id) {
                 PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                            "FixOrderGatewayThread: connection {} comp_id='{}' the sequencer did not report this session's numbering within {}s -- "
                            "opening the session at {} anyway; a member expecting a higher number will see a low sequence and disconnect",
-                           id.get_value(), session.client_comp_id, sequence_state_timeout.count(), session.outbound_seq_num);
+                           id.get_value(), session.layer.comp_id(), sequence_state_timeout.count(), session.layer.next_outbound());
                 // The Logon's own number is judged here too, against the number expected of a new session, or the
                 // member's first message after it would be taken for a gap.
-                establish_session_after_logon_sequence(session, SessionNumbering::NotReportedInTime);
+                open_session(session, SessionNumbering::NotReportedInTime, session.layer.next_outbound(), session.layer.expected_inbound());
             }
-            return;
-        }
-        if (timer_id == session.resend_request_timer_id) {
-            retry_or_abandon_resend_request(session);
             return;
         }
         if (timer_id == session.scram_auth_timeout_timer_id) {
             if (session.auth_pending) {
                 PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                            "FixOrderGatewayThread: connection {} SCRAM authentication timeout -- disconnecting", id.get_value());
-                FixMessage logout;
-                logout.set(Tag::MsgType, MsgType::Logout);
-                logout.set(Tag::Text, std::string("Authentication service timeout"));
-                send_fix_to_session(session, logout);
-                disconnect_session(session, "SCRAM authentication timeout");
+                session.layer.refuse_logon("Authentication service timeout", "SCRAM authentication timeout");
             }
             return;
         }
@@ -1128,7 +967,7 @@ void FixOrderGatewayThread::handle_authentication_challenge(const pubsub_itc_fw:
     // Derive the SCRAM proof and the expected ServerSignature locally.
     // The password never leaves the gateway process.
     const fix_common::ScramClientProof derived = fix_common::compute_scram_client_proof(
-        session.client_comp_id, session.client_password, session.scram_client_nonce, server_nonce, salt.data(), salt.size(), iterations);
+        session.layer.comp_id(), session.client_password, session.scram_client_nonce, server_nonce, salt.data(), salt.size(), iterations);
 
     // Zero and release the password as soon as the SCRAM derivation is done.
     std::fill(session.client_password.begin(), session.client_password.end(), '\0');
@@ -1178,12 +1017,8 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     if (view.outcome != pubsub_itc_fw_app::AuthenticationOutcome::Granted) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: connection {} authentication failed outcome={} -- sending Logout",
                    session.connection_id.get_value(), static_cast<int32_t>(view.outcome));
-        FixMessage logout;
-        logout.set(Tag::MsgType, MsgType::Logout);
-        logout.set(Tag::Text, std::string("Authentication failed"));
-        send_fix_to_session(session, logout);
         report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::AuthenticationFailed);
-        disconnect_session(session, "authentication failed");
+        session.layer.refuse_logon("Authentication failed", "authentication failed");
         return;
     }
 
@@ -1192,12 +1027,8 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     if (received_signature != session.scram_expected_server_signature) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "FixOrderGatewayThread: connection {} ServerSignature mismatch -- possible impostor -- sending Logout", session.connection_id.get_value());
-        FixMessage logout;
-        logout.set(Tag::MsgType, MsgType::Logout);
-        logout.set(Tag::Text, std::string("Authentication service identity could not be verified"));
-        send_fix_to_session(session, logout);
         report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::SignatureMismatch);
-        disconnect_session(session, "ServerSignature mismatch");
+        session.layer.refuse_logon("Authentication service identity could not be verified", "ServerSignature mismatch");
         return;
     }
 
@@ -1212,14 +1043,10 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "FixOrderGatewayThread: connection {} comp_id='{}' logon refused -- the comp id is not permitted to use an order gateway "
                    "(its gateway types do not include \"order\")",
-                   session.connection_id.get_value(), session.client_comp_id);
-        FixMessage logout;
-        logout.set(Tag::MsgType, MsgType::Logout);
+                   session.connection_id.get_value(), session.layer.comp_id());
         // The credential was good, so the text says what is wrong rather than suggesting a bad password.
-        logout.set(Tag::Text, std::string("Comp id not permitted to use an order gateway"));
-        send_fix_to_session(session, logout);
         report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::NotPermittedHere);
-        disconnect_session(session, "comp id not permitted to use an order gateway");
+        session.layer.refuse_logon("Comp id not permitted to use an order gateway", "comp id not permitted to use an order gateway");
         return;
     }
 
@@ -1245,14 +1072,10 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "FixOrderGatewayThread: connection {} comp_id='{}' logon refused -- throttle limits out of range: new orders={} amends={} cancels={} "
                    "(each must be from 0 to {})",
-                   session.connection_id.get_value(), session.client_comp_id, throttle_limits.max_place_per_second, throttle_limits.max_amend_per_second,
+                   session.connection_id.get_value(), session.layer.comp_id(), throttle_limits.max_place_per_second, throttle_limits.max_amend_per_second,
                    throttle_limits.max_cancel_per_second, fix_common::ThrottleLimits::max_permitted_per_second);
-        FixMessage logout;
-        logout.set(Tag::MsgType, MsgType::Logout);
-        logout.set(Tag::Text, std::string("Session limits could not be applied"));
-        send_fix_to_session(session, logout);
         report_logon_refused(session, pubsub_itc_fw_app::LogonRefusal::LimitsOutOfRange);
-        disconnect_session(session, "throttle limits out of range");
+        session.layer.refuse_logon("Session limits could not be applied", "throttle limits out of range");
         return;
     }
     session.throttles = fix_common::SessionThrottles(throttle_limits);
@@ -1261,8 +1084,8 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     // values themselves are visible.
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: comp_id='{}' throttle limits per second for this session: new orders={} amends={} cancels={} (0 means no limit)",
-               session.client_comp_id, throttle_limits.max_place_per_second, throttle_limits.max_amend_per_second, throttle_limits.max_cancel_per_second);
-    report(pubsub_itc_fw_app::ThrottleApplied{session.client_comp_id, throttle_limits.max_place_per_second, throttle_limits.max_amend_per_second,
+               session.layer.comp_id(), throttle_limits.max_place_per_second, throttle_limits.max_amend_per_second, throttle_limits.max_cancel_per_second);
+    report(pubsub_itc_fw_app::ThrottleApplied{session.layer.comp_id(), throttle_limits.max_place_per_second, throttle_limits.max_amend_per_second,
                                               throttle_limits.max_cancel_per_second});
 
     // Authenticated and provisioned. Bind the session BEFORE replying, and wait for the
@@ -1279,7 +1102,7 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
 
     if (session.cancel_on_disconnect_enabled.has_value() || session.cancel_on_disconnect_grace_period_seconds.has_value()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "FixOrderGatewayThread: comp_id='{}' cancel-on-disconnect provisioned: enabled={} grace_period={}", session.client_comp_id,
+                   "FixOrderGatewayThread: comp_id='{}' cancel-on-disconnect provisioned: enabled={} grace_period={}", session.layer.comp_id(),
                    session.cancel_on_disconnect_enabled.has_value() ? (*session.cancel_on_disconnect_enabled ? "true" : "false") : "(gateway default)",
                    session.cancel_on_disconnect_grace_period_seconds.has_value() ? std::to_string(*session.cancel_on_disconnect_grace_period_seconds) + "s"
                                                                                  : std::string("(gateway default)"));
@@ -1288,31 +1111,26 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     // If this comp id dropped and got back inside its grace period, its orders are still
     // resting and must not be cancelled. This is the case the whole feature exists for: a
     // gateway dies, the member reconnects to another instance, and its book survives.
-    if (reclaim_grace_session(session.client_comp_id)) {
+    if (reclaim_grace_session(session.layer.comp_id())) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "FixOrderGatewayThread: comp_id='{}' reconnected within the grace period -- the venue leaves its orders resting", session.client_comp_id);
-        report(pubsub_itc_fw_app::SessionReclaimed{session.client_comp_id});
+                   "FixOrderGatewayThread: comp_id='{}' reconnected within the grace period -- the venue leaves its orders resting", session.layer.comp_id());
+        report(pubsub_itc_fw_app::SessionReclaimed{session.layer.comp_id()});
     }
 }
 
-void FixOrderGatewayThread::complete_session_establishment(FixSession& session, SessionNumbering numbering) {
+void FixOrderGatewayThread::open_session(FixSession& session, SessionNumbering numbering, int32_t next_outbound, int32_t expected_inbound) {
     if (!session.awaiting_sequence_state) {
         return;
     }
     session.awaiting_sequence_state = false;
     cancel_timer(session.sequence_state_timeout_timer_id);
+    session.numbering_confirmed_by_sequencer = numbering == SessionNumbering::ConfirmedBySequencer;
+    // The session layer judges the Logon's own number, sends the reply, and calls on_session_open; or ends the session
+    // if the Logon's number is too low.
+    session.layer.open(next_outbound, expected_inbound);
+}
 
-    // Sent now that the session's numbering is settled, so this message and every one after
-    // it belong to the same sequence -- which is what lets the member spot a gap and ask.
-    FixMessage reply;
-    reply.set(Tag::MsgType, MsgType::Logon);
-    reply.set(Tag::EncryptMethod, 0);
-    reply.set(Tag::HeartBtInt, session.heartbeat_interval);
-    reply.set(Tag::DefaultApplVerID, std::string("9"));
-    send_fix_to_session(session, reply);
-
-    session.session_established = true;
-
+void FixOrderGatewayThread::on_session_open(FixSession& session) {
     // Told at once what the venue is doing, so that a member logging on before the market opens, or after it closes,
     // knows why its orders would be refused (docs/venue/trading_day_plan.md, section 4.2).
     if (trading_session_.has_value()) {
@@ -1323,7 +1141,7 @@ void FixOrderGatewayThread::complete_session_establishment(FixSession& session, 
     // connection. The leading sequencer sends any there are as ordinary reports, which this gateway
     // numbers on from here (R-0005, docs/bug_list.md BUG-0088).
     pubsub_itc_fw_app::UndeliveredReportsRequest undelivered{};
-    undelivered.comp_id = session.client_comp_id;
+    undelivered.comp_id = session.layer.comp_id();
     undelivered.gateway_protocol_id = gateway_ids::fix_order_gateway;
     undelivered.gateway_instance_id = config_.instance_id;
     undelivered.gateway_session_connection_id = session.connection_id.get_value();
@@ -1332,13 +1150,12 @@ void FixOrderGatewayThread::complete_session_establishment(FixSession& session, 
     progress_metrics_.count_session_established();
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: connection {} authentication succeeded -- FIX session established comp_id='{}'", session.connection_id.get_value(),
-               session.client_comp_id);
-    report(
-        pubsub_itc_fw_app::SessionEstablished{session.client_comp_id, session.connection_id.get_value(), numbering == SessionNumbering::ConfirmedBySequencer});
+               session.layer.comp_id());
+    report(pubsub_itc_fw_app::SessionEstablished{session.layer.comp_id(), session.connection_id.get_value(), session.numbering_confirmed_by_sequencer});
 }
 
 void FixOrderGatewayThread::report_logon_refused(const FixSession& session, pubsub_itc_fw_app::LogonRefusal reason) {
-    report(pubsub_itc_fw_app::LogonRefused{session.client_comp_id, session.connection_id.get_value(), reason});
+    report(pubsub_itc_fw_app::LogonRefused{session.layer.comp_id(), session.connection_id.get_value(), reason});
 }
 
 // FIX session handlers
@@ -1346,7 +1163,7 @@ void FixOrderGatewayThread::report_logon_refused(const FixSession& session, pubs
 size_t FixOrderGatewayThread::members_admitted() const {
     size_t admitted = 0;
     for (const auto& [connection, session] : sessions_) {
-        if (session.auth_pending || session.awaiting_sequence_state || session.session_established) {
+        if (session.auth_pending || session.awaiting_sequence_state || session.layer.is_open()) {
             ++admitted;
         }
     }
@@ -1354,11 +1171,6 @@ size_t FixOrderGatewayThread::members_admitted() const {
 }
 
 void FixOrderGatewayThread::handle_logon(FixSession& session, const ParsedFixMessage& message) {
-    cancel_timer(session.logon_timeout_timer_id);
-    // client_comp_id is stored as std::string for use beyond this callback;
-    // the implicit conversion from string_view copies the bytes here.
-    session.client_comp_id = message.get(Tag::SenderCompID);
-
     // Copy tag 554 (Password) while the string_view into the MirroredBuffer is valid.
     // Never logged: the field is intentionally absent from all log messages.
     const std::string_view password_view = message.get(Tag::Password);
@@ -1366,43 +1178,17 @@ void FixOrderGatewayThread::handle_logon(FixSession& session, const ParsedFixMes
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: connection {} Logon from SenderCompID='{}' -- initiating SCRAM authentication", session.connection_id.get_value(),
-               session.client_comp_id);
-
-    // ResetSeqNumFlag=Y: the member wants both sides to restart at 1. Read here, acted on
-    // when the venue's remembered numbering arrives -- see handle_session_bound_ack.
-    // Stashed, not checked. The venue does not yet know what to expect from this member -- that
-    // comes back on SessionBoundAck -- so the Logon's own number is judged retrospectively, in
-    // judge_logon_sequence. See docs/fix/inbound_sequence_checking.md.
-    session.logon_seq_num = inbound_seq_num_of(message);
-    const std::string_view logon_poss_dup = message.get(Tag::PossDupFlag);
-    session.logon_poss_dup = (logon_poss_dup == "Y" || logon_poss_dup == "y");
-
-    const std::string_view reset_flag = message.get(Tag::ResetSeqNumFlag);
-    session.reset_seq_num_requested = (reset_flag == "Y" || reset_flag == "y");
-    if (session.reset_seq_num_requested) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "FixOrderGatewayThread: connection {} Logon requests ResetSeqNumFlag=Y -- starting this session's numbering at 1",
-                   session.connection_id.get_value());
-    }
-
-    const std::string_view heartbeat_interval_text = message.get(Tag::HeartBtInt);
-    session.heartbeat_interval = 30;
-    if (!heartbeat_interval_text.empty()) {
-        std::from_chars(heartbeat_interval_text.data(), heartbeat_interval_text.data() + heartbeat_interval_text.size(), session.heartbeat_interval);
-    }
+               session.layer.comp_id());
 
     // At most members_most_connected members, so that what the members can have waiting in this gateway stays within what
     // its queues are sized for (docs/availability/bounding_what_a_gateway_has_read.md).
     if (members_admitted() >= config_.members_most_connected) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "FixOrderGatewayThread: connection {} Logon from SenderCompID='{}' refused -- this gateway instance already serves {} members, its most",
-                   session.connection_id.get_value(), session.client_comp_id, config_.members_most_connected);
-        FixMessage logout;
-        logout.set(Tag::MsgType, MsgType::Logout);
-        logout.set(Tag::Text,
-                   "This gateway instance serves at most " + std::to_string(config_.members_most_connected) + " members; log on to another instance");
-        send_fix_to_session(session, logout);
-        disconnect_session(session, "this gateway instance serves its most members");
+                   session.connection_id.get_value(), session.layer.comp_id(), config_.members_most_connected);
+        session.layer.refuse_logon("This gateway instance serves at most " + std::to_string(config_.members_most_connected) +
+                                       " members; log on to another instance",
+                                   "this gateway instance serves its most members");
         return;
     }
 
@@ -1417,11 +1203,7 @@ void FixOrderGatewayThread::handle_logon(FixSession& session, const ParsedFixMes
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "FixOrderGatewayThread: connection {} Logon rejected -- no authentication service is connected and answering",
                    session.connection_id.get_value());
-        FixMessage logout;
-        logout.set(Tag::MsgType, MsgType::Logout);
-        logout.set(Tag::Text, std::string("Authentication service unavailable"));
-        send_fix_to_session(session, logout);
-        disconnect_session(session, "authentication service not connected");
+        session.layer.refuse_logon("Authentication service unavailable", "authentication service not connected");
         return;
     }
 
@@ -1437,7 +1219,7 @@ void FixOrderGatewayThread::handle_logon(FixSession& session, const ParsedFixMes
 
     pubsub_itc_fw_app::AuthenticationRequest auth_request{};
     auth_request.request_id = static_cast<int64_t>(session.connection_id.get_value());
-    auth_request.comp_id = session.client_comp_id;
+    auth_request.comp_id = session.layer.comp_id();
     auth_request.client_nonce = pubsub_itc_fw_app::BytesView{session.scram_client_nonce.data(), session.scram_client_nonce.size()};
     send_pdu(auth_connection_id, pubsub_itc_fw_app::AuthenticationRequest::message_pdu_id, 0, auth_request);
 
@@ -1447,113 +1229,26 @@ void FixOrderGatewayThread::handle_logon(FixSession& session, const ParsedFixMes
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: connection {} AuthenticationRequest sent request_id={} comp_id='{}' timeout={}s", session.connection_id.get_value(),
-               auth_request.request_id, session.client_comp_id, config_.scram_auth_timeout.count());
+               auth_request.request_id, session.layer.comp_id(), config_.scram_auth_timeout.count());
 }
 
-void FixOrderGatewayThread::handle_heartbeat(FixSession& session, [[maybe_unused]] const ParsedFixMessage& message) {
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "FixOrderGatewayThread: connection {} Heartbeat", session.connection_id.get_value());
-
-    FixMessage reply;
-    reply.set(Tag::MsgType, MsgType::Heartbeat);
-    send_fix_to_session(session, reply);
-}
-
-void FixOrderGatewayThread::handle_test_request(FixSession& session, const ParsedFixMessage& message) {
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} TestRequest", session.connection_id.get_value());
-
-    FixMessage reply;
-    reply.set(Tag::MsgType, MsgType::Heartbeat);
-    reply.set(112, message.get(112)); // TestReqID -- set(int, string_view) copies into the reply
-    send_fix_to_session(session, reply);
-}
-
-void FixOrderGatewayThread::handle_logout(FixSession& session, const ParsedFixMessage& message) {
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} Logout: {}", session.connection_id.get_value(),
-               message.get(Tag::Text));
-
-    FixMessage reply;
-    reply.set(Tag::MsgType, MsgType::Logout);
-    send_fix_to_session(session, reply);
-    // Read by note_session_ended and announce_session_unbound on the connection-lost path that follows: a member that
-    // logs out of an established session has said what it wants, so the sequencers are told the session ended and its
-    // orders are cancelled at once rather than waiting out a reconnect window it is not going to use. A Logout before
-    // the session was established leaves nothing to tell them of (docs/bug_list.md, BUG-0289).
-    session.clean_logout = session.session_established;
-    session.session_established = false;
-    disconnect_session(session, "client sent Logout");
-}
-
-void FixOrderGatewayThread::handle_resend_request(FixSession& session, const ParsedFixMessage& message) {
-    int begin_seq = 1;
-    const std::string_view begin_str = message.get(Tag::BeginSeqNo);
-    if (!begin_str.empty()) {
-        std::from_chars(begin_str.data(), begin_str.data() + begin_str.size(), begin_seq);
-    }
-
-    // EndSeqNo=0, or an absent EndSeqNo, means "everything from BeginSeqNo on". That is what
-    // an engine sends after a disconnect, and it is the case that actually happens here.
-    // A member is nonetheless entitled to ask for a bounded range, and the bound is honoured:
-    // without it a request for fifty messages becomes a replay of every report the session
-    // has ever had, read from the WAL on the path live traffic depends on. See BUG-0039.
-    int end_seq = 0;
-    const std::string_view end_str = message.get(Tag::EndSeqNo);
-    if (!end_str.empty()) {
-        std::from_chars(end_str.data(), end_str.data() + end_str.size(), end_seq);
-    }
-
-    // The member is asking for messages it missed. It gets them.
-    //
-    // This used to answer every ResendRequest with a blanket SequenceReset-GapFill: the gap
-    // was declared administrative and skipped, the session survived, and the member was told
-    // nothing about what had happened to its orders. That was the only option available,
-    // because a gateway holds no record of what it has sent -- and the reports in question
-    // may have been sent by a different gateway instance entirely.
-    //
-    // The reports are in the sequencer's WAL, each stamped with the session it belongs to,
-    // so the answer is to ask for that session's slice and resend it. FIX's own rule is
-    // followed: application messages are resent (with PossDupFlag=Y), and only the
-    // administrative remainder is gap-filled, which is done when the replay completes.
-    //
-    // A resend already running is not restarted. A member that is still short of messages once
-    // it ends will ask again, and restarting would send again sequence numbers the first pass is
-    // still sending, which would make the member ask again, without end.
-    if (session.replay_in_progress) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "FixOrderGatewayThread: connection {} ResendRequest BeginSeqNo={} while a resend is already running -- ignoring the duplicate request",
-                   session.connection_id.get_value(), begin_seq);
-        return;
-    }
-
-    // Where the session had reached. The resend rewinds the outbound number to the start of
-    // the gap and replays into it; whatever is left over is gap-filled up to here, so the
-    // member ends at the number it would have been at anyway.
-    session.replay_resume_seq_num = session.outbound_seq_num;
-
-    // The last number that will be resent for real. A bound the member named is taken as long
-    // as it falls inside what the session has actually sent; one at or past the end of the
-    // stream asks for nothing the venue has, so it is treated as the open-ended case.
-    //
-    // The remainder above this, up to where the session had reached, is gap-filled when the
-    // replay completes. That is not the member being denied what it asked for -- it asked for
-    // no more than the bound -- but it is a consequence worth naming: this gateway holds no
-    // store of what it sent, so it replays by rewinding its live outbound number, and the
-    // number has to be returned to where it was before the next live report goes out. A
-    // gap-fill over the unrequested remainder is the only in-band way to do that. A member
-    // wanting the remainder asks for it, which is how a bounded resend is meant to proceed.
-    const int last_sent_seq_num = session.replay_resume_seq_num - 1;
-    session.replay_end_seq_num = (end_seq > 0 && end_seq < last_sent_seq_num) ? end_seq : last_sent_seq_num;
-
-    session.outbound_seq_num = begin_seq;
-    session.replay_in_progress = true;
+void FixOrderGatewayThread::start_resend(FixSession& session, int32_t begin_seq_no, int32_t end_seq_no) {
+    // The reports are in the sequencer's WAL, each stamped with the session it belongs to, so the answer is to ask for
+    // that session's slice and resend it. A gateway holds no record of what it has sent, and the reports in question may
+    // have been sent by a different gateway instance entirely. The session layer gap-fills the numbers that held
+    // anything else, as FIX asks: application messages are resent, with PossDupFlag=Y, and only the administrative
+    // remainder is gap-filled.
     send_replay_request(session);
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: connection {} comp_id='{}' ResendRequest BeginSeqNo={} EndSeqNo={} -- requesting this session's reports from the "
                "sequencer (request_id={}, resending {}..{}, {} of those numbers held a report, will resume at {})",
-               session.connection_id.get_value(), session.client_comp_id, begin_seq, end_seq, session.replay_request_id, begin_seq, session.replay_end_seq_num,
-               fix_common::seq_num_ranges::count_in(session.report_seq_nums, begin_seq, session.replay_end_seq_num), session.replay_resume_seq_num);
-    report(pubsub_itc_fw_app::ResendRequested{session.client_comp_id, session.connection_id.get_value(), begin_seq, end_seq,
-                                              static_cast<int64_t>(session.replay_request_id), session.replay_resume_seq_num});
+               session.connection_id.get_value(), session.layer.comp_id(), begin_seq_no, end_seq_no, session.replay_request_id, session.layer.resend_position(),
+               session.layer.resend_end(),
+               fix_common::seq_num_ranges::count_in(session.report_seq_nums, session.layer.resend_position(), session.layer.resend_end()),
+               session.layer.next_outbound());
+    report(pubsub_itc_fw_app::ResendRequested{session.layer.comp_id(), session.connection_id.get_value(), begin_seq_no, end_seq_no,
+                                              static_cast<int64_t>(session.replay_request_id), session.layer.next_outbound()});
 }
 
 void FixOrderGatewayThread::send_replay_request(FixSession& session) {
@@ -1561,11 +1256,11 @@ void FixOrderGatewayThread::send_replay_request(FixSession& session) {
     // request -- one sent before a change of leader -- find no session and are ignored.
     session.replay_request_id = ++next_replay_request_id_;
     session.replay_answer_from = pubsub_itc_fw::ConnectionID{};
-    const int first_wanted = session.outbound_seq_num;
+    const int first_wanted = session.layer.resend_position();
 
     pubsub_itc_fw_app::SessionReplayRequest request{};
     request.request_id = session.replay_request_id;
-    request.comp_id = session.client_comp_id;
+    request.comp_id = session.layer.comp_id();
     request.gateway_protocol_id = gateway_ids::fix_order_gateway;
     // From the beginning of what the WAL still holds. A cursor per session would narrow this,
     // and is the obvious next move if replays ever become frequent enough to matter; the
@@ -1587,7 +1282,7 @@ void FixOrderGatewayThread::send_replay_request(FixSession& session) {
     // Counted from where the resend has reached, not from where it began. When this asks again
     // after a change of leader, the reports already placed on the member's numbers are not asked
     // for a second time, so the member never receives a number twice.
-    const int wanted = fix_common::seq_num_ranges::count_in(session.report_seq_nums, first_wanted, session.replay_end_seq_num);
+    const int wanted = fix_common::seq_num_ranges::count_in(session.report_seq_nums, first_wanted, session.layer.resend_end());
     request.max_records = wanted > 0 ? wanted : 1;
 
     // And which reports those are, rather than trusting the sequencer to guess the end of the
@@ -1595,7 +1290,7 @@ void FixOrderGatewayThread::send_replay_request(FixSession& session) {
     // covers them and they can be counted exactly. Without this a bounded request out of the
     // middle of a session's history is answered with the most recent reports wearing the
     // numbers asked for -- BUG-0053.
-    request.skip_most_recent = fix_common::seq_num_ranges::count_in(session.report_seq_nums, session.replay_end_seq_num + 1, session.replay_resume_seq_num - 1);
+    request.skip_most_recent = fix_common::seq_num_ranges::count_in(session.report_seq_nums, session.layer.resend_end() + 1, session.layer.next_outbound() - 1);
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionReplayRequest::message_pdu_id, request);
 }
 
@@ -1606,7 +1301,7 @@ void FixOrderGatewayThread::send_waiting_replay_requests_again(int32_t new_epoch
     // A resend whose first request is still on its way to this same leader is asked for again as
     // well; the answer to the first request is then ignored, because it carries the old identifier.
     for (auto& [connection_id, session] : sessions_) {
-        if (!session.replay_in_progress) {
+        if (!session.layer.resending()) {
             continue;
         }
         const int64_t previous_request_id = session.replay_request_id;
@@ -1614,9 +1309,10 @@ void FixOrderGatewayThread::send_waiting_replay_requests_again(int32_t new_epoch
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} comp_id='{}' a new sequencer leads (epoch {}) while a resend waits -- asking it for {}..{} "
                    "(request_id={}, replacing request_id={})",
-                   session.connection_id.get_value(), session.client_comp_id, new_epoch, session.outbound_seq_num, session.replay_end_seq_num,
+                   session.connection_id.get_value(), session.layer.comp_id(), new_epoch, session.layer.resend_position(), session.layer.resend_end(),
                    session.replay_request_id, previous_request_id);
-        report(pubsub_itc_fw_app::ReplayAskedAgain{session.client_comp_id, session.connection_id.get_value(), static_cast<int64_t>(session.replay_request_id)});
+        report(
+            pubsub_itc_fw_app::ReplayAskedAgain{session.layer.comp_id(), session.connection_id.get_value(), static_cast<int64_t>(session.replay_request_id)});
     }
 }
 
@@ -1640,7 +1336,7 @@ void FixOrderGatewayThread::handle_command_refused(const pubsub_itc_fw::EventMes
     }
 
     FixSession* session = find_session_by_conn_id(view.gateway_session_connection_id);
-    if (session == nullptr || session->client_comp_id != view.sender_comp_id) {
+    if (session == nullptr || session->layer.comp_id() != view.sender_comp_id) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: the sequencer refused comp_id='{}' ClOrdID={}, whose ClOrdID was first used by record {}, but the member is no "
                    "longer connected on connection {} -- it cannot be told",
@@ -1649,7 +1345,7 @@ void FixOrderGatewayThread::handle_command_refused(const pubsub_itc_fw::EventMes
     }
     // A resend is running for this session: the refusal waits, as a report does, until it is complete, and then goes in
     // the order it came. Sent now, it would take a number the resend still needs (docs/bug_list.md, BUG-0290).
-    if (session->replay_in_progress) {
+    if (session->layer.resending()) {
         session->deferred_execution_reports.push_back(
             FixSession::DeferredReport{std::vector<uint8_t>(message.payload(), message.payload() + message.payload_size()), view.first_seq_no, false, true});
         return;
@@ -1674,7 +1370,7 @@ void FixOrderGatewayThread::tell_member_of_refusal(FixSession& session_ref, cons
         progress_metrics_.count_order_refused();
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} comp_id='{}' NewOrderSingle ClOrdID={} refused by the sequencer ({}): {} (record {})",
-                   session->connection_id.get_value(), session->client_comp_id, order.cl_ord_id, pubsub_itc_fw_app::to_string(view.reason), refusal.text,
+                   session->connection_id.get_value(), session->layer.comp_id(), order.cl_ord_id, pubsub_itc_fw_app::to_string(view.reason), refusal.text,
                    view.first_seq_no);
         const char side = static_cast<char>(order.side);
         send_reject_execution_report(*session, order.cl_ord_id, order.symbol, std::string_view(&side, 1), order.order_qty, refusal.text, refusal.order_reason);
@@ -1685,7 +1381,7 @@ void FixOrderGatewayThread::tell_member_of_refusal(FixSession& session_ref, cons
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: connection {} comp_id='{}' OrderCancelRequest ClOrdID={} OrigClOrdID={} refused by the sequencer ({}): {} "
                "(record {})",
-               session->connection_id.get_value(), session->client_comp_id, request.cl_ord_id, request.orig_cl_ord_id,
+               session->connection_id.get_value(), session->layer.comp_id(), request.cl_ord_id, request.orig_cl_ord_id,
                pubsub_itc_fw_app::to_string(view.reason), refusal.text, view.first_seq_no);
     refuse_cancel(*session, view.has_member_msg_seq_num ? view.member_msg_seq_num : 0, request.cl_ord_id, refusal.cancel_reason, refusal.text);
 }
@@ -1786,7 +1482,7 @@ void FixOrderGatewayThread::note_trading_session(const fix_common::TradingSessio
     trading_session_ = told;
     int32_t members_told = 0;
     for (auto& [connection_id, session] : sessions_) {
-        if (session.session_established) {
+        if (session.layer.is_open()) {
             send_trading_session_status(session, {});
             ++members_told;
         }
@@ -1814,7 +1510,7 @@ void FixOrderGatewayThread::note_phase_for_the_end_of_day(const fix_common::Trad
     const std::string text = fmt::format("The trading day {} has ended", told.trading_day);
     int32_t members_logged_out = 0;
     for (auto& [connection_id, session] : sessions_) {
-        if (session.session_established) {
+        if (session.layer.is_open()) {
             FixMessage logout;
             logout.set(Tag::MsgType, MsgType::Logout);
             logout.set(Tag::Text, text);
@@ -1856,7 +1552,7 @@ void FixOrderGatewayThread::send_trading_session_status(FixSession& session, std
 void FixOrderGatewayThread::handle_trading_session_status_request(FixSession& session, const ParsedFixMessage& message) {
     const std::string_view request_id = message.get(Tag::TradSesReqID);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} comp_id='{}' TradingSessionStatusRequest TradSesReqID={}",
-               session.connection_id.get_value(), session.client_comp_id, request_id);
+               session.connection_id.get_value(), session.layer.comp_id(), request_id);
     // An empty TradSesReqID would make the answer look unsolicited; the codec refuses one before it reaches here, as the
     // field is required.
     send_trading_session_status(session, request_id.empty() ? std::string_view("-") : request_id);
@@ -1894,12 +1590,12 @@ void FixOrderGatewayThread::handle_session_bound_ack(const pubsub_itc_fw::EventM
         session->cancel_on_disconnect_grace_period_seconds = view.cancel_on_disconnect_grace_period_seconds;
     }
     if (!view.known) {
-        // First time the venue has seen this session, so the defaults already apply -- but
+        // First time the venue has seen this session, so both directions start at 1 -- but
         // the reply is still owed, and the session is not open until it goes out.
-        establish_session_after_logon_sequence(*session, SessionNumbering::ConfirmedBySequencer);
+        open_session(*session, SessionNumbering::ConfirmedBySequencer, 1, 1);
         return;
     }
-    if (session->reset_seq_num_requested) {
+    if (session->layer.reset_requested()) {
         // The member asked to start again at 1, so the numbering the venue remembered is not
         // restored. Continuing it against the member's explicit wish would put the two sides
         // permanently at odds: the venue would send numbers the member rejects as too high,
@@ -1907,27 +1603,22 @@ void FixOrderGatewayThread::handle_session_bound_ack(const pubsub_itc_fw::EventM
         // nothing to restore -- but the session still has to be opened, and the reply still
         // has to go out.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "FixOrderGatewayThread: comp_id='{}' asked for a sequence reset -- discarding the venue's remembered outbound={}", session->client_comp_id,
+                   "FixOrderGatewayThread: comp_id='{}' asked for a sequence reset -- discarding the venue's remembered outbound={}", session->layer.comp_id(),
                    view.outbound_seq_num);
-        establish_session_after_logon_sequence(*session, SessionNumbering::ConfirmedBySequencer);
+        open_session(*session, SessionNumbering::ConfirmedBySequencer, 1, 1);
         return;
     }
 
     // Continue the member's numbering rather than restarting it. Without this a reconnect
     // looks to the member like the venue resetting to 1, which is a break it cannot
     // reconcile and which no amount of replay would fix.
-    session->outbound_seq_num = view.outbound_seq_num;
-
-    // And where the member's own numbering had reached. Never adjusted upward on the way out of
-    // the sequencer, unlike the number above it, because expecting too high a number from a member
-    // is how an innocent one gets disconnected. See docs/fix/inbound_sequence_checking.md.
     //
-    // The higher of the two, not simply what was handed back, and the reason is an ordering that
-    // is easy to miss: the member's Logon has ALREADY been seen by the time this reply arrives --
-    // it is what caused the bind -- so the counter has advanced past it, while the sequencer's
-    // figure predates it. Assigning would wind the counter back over a message the venue has
-    // consumed, and the member's next message would then look like a gap of one.
-    session->expected_inbound_seq_num = std::max(session->expected_inbound_seq_num, view.inbound_seq_num);
+    // And where the member's own numbering had reached, not counting the Logon that caused this
+    // binding: the session layer counts the Logon when it judges its number. Never adjusted upward
+    // on the way out of the sequencer, unlike the outbound number, because expecting too high a
+    // number from a member is how an innocent one gets disconnected. See
+    // docs/fix/inbound_sequence_checking.md.
+    const int32_t expected_inbound = std::max<int32_t>(1, view.inbound_seq_num);
 
     // And which of the session's numbers held a report. This gateway may never have sent them
     // -- after a failover it certainly did not -- and this is the only surviving record of what
@@ -1942,29 +1633,11 @@ void FixOrderGatewayThread::handle_session_bound_ack(const pubsub_itc_fw::EventM
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: comp_id='{}' resuming the venue's sequence state -- outbound={} inbound={} (venue remembered inbound={}), {} report "
                "range(s) covering {} number(s)",
-               session->client_comp_id, view.outbound_seq_num, session->expected_inbound_seq_num, view.inbound_seq_num, session->report_seq_nums.size(),
+               session->layer.comp_id(), view.outbound_seq_num, expected_inbound, view.inbound_seq_num, session->report_seq_nums.size(),
                fix_common::seq_num_ranges::count_in(session->report_seq_nums, 1, view.outbound_seq_num));
-    report(pubsub_itc_fw_app::SessionResumed{session->client_comp_id, view.outbound_seq_num, session->expected_inbound_seq_num,
+    report(pubsub_itc_fw_app::SessionResumed{session->layer.comp_id(), view.outbound_seq_num, expected_inbound,
                                              static_cast<int64_t>(fix_common::seq_num_ranges::count_in(session->report_seq_nums, 1, view.outbound_seq_num))});
-    establish_session_after_logon_sequence(*session, SessionNumbering::ConfirmedBySequencer);
-}
-
-void FixOrderGatewayThread::establish_session_after_logon_sequence(FixSession& session, SessionNumbering numbering) {
-    // The order here is the specification's and matters. A Logon numbered above what the venue
-    // expects is not grounds for refusing it: the logon completes, the reply goes out, and only
-    // then is the gap asked about -- because a member that has lost messages is exactly the one
-    // that needs the session in order to recover them.
-    const LogonSequence outcome = judge_logon_sequence(session);
-    if (outcome == LogonSequence::EndSession) {
-        end_session_on_sequence_error(session, session.logon_seq_num);
-        return;
-    }
-
-    complete_session_establishment(session, numbering);
-
-    if (outcome == LogonSequence::ProceedThenAskForGap) {
-        request_missing_messages(session, session.logon_seq_num);
-    }
+    open_session(*session, SessionNumbering::ConfirmedBySequencer, view.outbound_seq_num, expected_inbound);
 }
 
 void FixOrderGatewayThread::handle_session_replay_record(const pubsub_itc_fw::EventMessage& message) {
@@ -1999,27 +1672,22 @@ void FixOrderGatewayThread::handle_session_replay_record(const pubsub_itc_fw::Ev
         return;
     }
 
-    // Step over the numbers the venue cannot replay, gap-filling them where they stand, so this
-    // report lands on a number that held one. Done before the bound is tested because the run
-    // may reach the end of the range, in which case there is nothing left for this record and
-    // the completion closes what remains.
-    gap_fill_unreplayable_run(*session);
-
-    // Nothing past the range the member asked for. The sequencer returns whole records and
-    // can hand back more than the gap needs -- and where the member named an EndSeqNo, the
-    // reports beyond it were not asked for at all. Sending them would consume the sequence
-    // numbers the gap-fill below is about to account for, and the member would see its
-    // numbering advance twice over the same range.
-    if (session->outbound_seq_num > session->replay_end_seq_num) {
+    // The session layer gap-fills the run of numbers before it that held something the venue cannot replay, so that
+    // this report lands on a number that held one. Nothing is placed past the range the member asked for: the sequencer
+    // returns whole records and can hand back more than the gap needs.
+    const std::optional<int32_t> seq_num = session->layer.next_resend_number();
+    if (!seq_num.has_value()) {
         return;
     }
-
-    // PossDupFlag only within the gap the member actually asked about. A replay routinely
-    // runs past it: the reports the venue could not deliver while the session was away are in
-    // the same slice, and they have never been sent. Marking those as possible duplicates
-    // would invite the member to discard news it is seeing for the first time.
-    const bool inside_requested_gap = session->outbound_seq_num < session->replay_resume_seq_num;
-    send_execution_report_to_session(*session, report, inside_requested_gap, view.wall_time_ns);
+    // PossDupFlag only on a number the member has been sent before. A replay routinely runs past them: the reports the
+    // venue could not deliver while the session was away are in the same slice, and they have never been sent. Marking
+    // those as possible duplicates would invite the member to discard news it is seeing for the first time.
+    const std::optional<int64_t> first_sent_at_ns = session->layer.sent_before(*seq_num) ? std::optional<int64_t>{view.wall_time_ns} : std::nullopt;
+    const std::string_view wire = encode_report_for_session(*session, report, *seq_num, first_sent_at_ns);
+    if (wire.empty()) {
+        return;
+    }
+    session->layer.send_resent(wire);
     ++execution_reports_replayed_;
 }
 
@@ -2063,49 +1731,38 @@ void FixOrderGatewayThread::handle_session_replay_complete(const pubsub_itc_fw::
 }
 
 void FixOrderGatewayThread::finish_replay(FixSession& session, int32_t record_count, bool truncated, int64_t last_seq_no) {
-    auto& arena_buffer = decode_arena_buffer();
+    session.replay_truncated = truncated;
+    session.replay_last_seq_no = last_seq_no;
+    // The session layer gap-fills whatever is left between where the replay reached and where the session had reached --
+    // heartbeats, and the session-level messages the venue is not required to resend -- sends what it held during the
+    // resend, and calls end_replay.
+    session.layer.finish_resend(record_count);
+}
 
-    // Close the gap. The replayed reports have consumed sequence numbers from the start of
-    // the gap; whatever is still missing between here and where the session had reached was
-    // administrative traffic -- heartbeats, and the session-level messages the venue is not
-    // required to resend. FIX says to gap-fill exactly that remainder, and only it.
-    //
-    // Where the member named an EndSeqNo short of the end of the stream, this remainder also
-    // covers what it did not ask for. See the note in handle_resend_request: the outbound
-    // number has to return to where the session had reached, and with no store of what was
-    // sent there is no other way to put it back.
-    if (session.outbound_seq_num < session.replay_resume_seq_num) {
-        const int gap_from = session.outbound_seq_num;
-        FixMessage reset;
-        reset.set(Tag::MsgType, MsgType::SequenceReset);
-        reset.set(Tag::GapFillFlag, std::string("Y"));
-        reset.set(Tag::NewSeqNo, std::to_string(session.replay_resume_seq_num));
-        send_fix_to_session(session, reset);
-        progress_metrics_.count_gap_fill_sent();
-        session.outbound_seq_num = session.replay_resume_seq_num;
+void FixOrderGatewayThread::end_replay(FixSession& session, const fix_session::ResendSummary& summary) {
+    if (summary.gap_filled_from != 0) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} resend complete -- {} report(s) resent, gap-filled {}..{} (administrative traffic)",
-                   session.connection_id.get_value(), record_count, gap_from, session.replay_resume_seq_num);
-        report(
-            pubsub_itc_fw_app::ResendCompleted{session.connection_id.get_value(), static_cast<int64_t>(record_count), gap_from, session.replay_resume_seq_num});
+                   session.connection_id.get_value(), summary.messages_sent_again, summary.gap_filled_from, summary.gap_filled_to);
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} resend complete -- {} report(s) resent, no gap left",
-                   session.connection_id.get_value(), record_count);
-        report(pubsub_itc_fw_app::ResendCompleted{session.connection_id.get_value(), static_cast<int64_t>(record_count), 0, 0});
+                   session.connection_id.get_value(), summary.messages_sent_again);
     }
+    report(pubsub_itc_fw_app::ResendCompleted{session.connection_id.get_value(), summary.messages_sent_again, summary.gap_filled_from, summary.gap_filled_to});
 
-    if (truncated) {
+    if (session.replay_truncated) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "FixOrderGatewayThread: comp_id='{}' resend was truncated at the sequencer's record cap (last_seq_no={}) -- "
                    "the member has been sent what fitted and gap-filled the rest",
-                   session.client_comp_id, last_seq_no);
+                   session.layer.comp_id(), session.replay_last_seq_no);
     }
-
-    session.replay_in_progress = false;
     session.replay_request_id = 0;
     session.replay_answer_from = pubsub_itc_fw::ConnectionID{};
+    session.replay_truncated = false;
+    session.replay_last_seq_no = 0;
 
     // Live reports that arrived mid-resend, now delivered in order behind it.
+    auto& arena_buffer = decode_arena_buffer();
     std::vector<FixSession::DeferredReport> deferred;
     deferred.swap(session.deferred_execution_reports);
     for (const FixSession::DeferredReport& held : deferred) {
@@ -2125,7 +1782,7 @@ void FixOrderGatewayThread::finish_replay(FixSession& session, int32_t record_co
             continue;
         }
         // The possible-repeat mark travels with a held report, as it does with one sent at once.
-        if (send_execution_report_to_session(session, report, /*poss_dup=*/false, 0, held.possible_repeat)) {
+        if (send_execution_report_to_session(session, report, held.log_seq_no, held.possible_repeat)) {
             session.last_report_delivered = std::max(session.last_report_delivered, held.log_seq_no);
         }
     }
@@ -2358,7 +2015,7 @@ void FixOrderGatewayThread::handle_new_order_single(FixSession& session, const P
     // wrapped in that envelope to both sequencer instances.
     const fix_common::GatewayRefusal refusal =
         forward_order_in_envelope(static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle), nos, session.connection_id.get_value(),
-                                  session.client_comp_id, current_read_ingress_ns_, inbound_seq_num_of(message));
+                                  session.layer.comp_id(), current_read_ingress_ns_, inbound_seq_num_of(message));
     if (refusal == fix_common::GatewayRefusal::StoreFull) {
         // So many commands wait for an answer that the venue is not answering them. Refused with a
         // reply, never dropped.
@@ -2374,7 +2031,7 @@ void FixOrderGatewayThread::handle_new_order_single(FixSession& session, const P
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} comp_id='{}' NewOrderSingle ClOrdID={} refused: a command with this ClOrdID is already waiting "
                    "for its answer",
-                   session.connection_id.get_value(), session.client_comp_id, nos.cl_ord_id);
+                   session.connection_id.get_value(), session.layer.comp_id(), nos.cl_ord_id);
         send_reject_execution_report(session, message, std::string(fix_common::identifier_already_used_text), pubsub_itc_fw_app::OrdRejReason::DuplicateOrder);
         return;
     }
@@ -2517,7 +2174,7 @@ void FixOrderGatewayThread::handle_order_cancel_request(FixSession& session, con
     // WalRecord envelope, not inside the PDU (same mechanism as NOS).
     const fix_common::GatewayRefusal refusal =
         forward_order_in_envelope(static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest), ocr, session.connection_id.get_value(),
-                                  session.client_comp_id, current_read_ingress_ns_, inbound_seq_num_of(message), ocr.orig_cl_ord_id);
+                                  session.layer.comp_id(), current_read_ingress_ns_, inbound_seq_num_of(message), ocr.orig_cl_ord_id);
     if (refusal == fix_common::GatewayRefusal::StoreFull) {
         ++cancels_refused_;
         refuse_cancel(session, message, fix_common::RefusalReason::VenueUnavailable, "the venue is busy: too many commands are waiting to be answered");
@@ -2528,7 +2185,7 @@ void FixOrderGatewayThread::handle_order_cancel_request(FixSession& session, con
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} comp_id='{}' OrderCancelRequest ClOrdID={} OrigClOrdID={} refused: a command with this ClOrdID is "
                    "already waiting for its answer",
-                   session.connection_id.get_value(), session.client_comp_id, cl_ord_id, orig_cl_ord_id);
+                   session.connection_id.get_value(), session.layer.comp_id(), cl_ord_id, orig_cl_ord_id);
         refuse_cancel(session, message, fix_common::RefusalReason::Other, fix_common::identifier_already_used_text);
     }
 }
@@ -2578,32 +2235,35 @@ void FixOrderGatewayThread::on_authentication_heartbeat_timer() {
 }
 
 void FixOrderGatewayThread::disconnect_session(const FixSession& session, const std::string& reason) {
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: disconnecting connection {}: {}", session.connection_id.get_value(),
-               reason);
+    disconnect_connection(session.connection_id, reason);
+}
+
+void FixOrderGatewayThread::disconnect_connection(const pubsub_itc_fw::ConnectionID& connection_id, const std::string& reason) {
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: disconnecting connection {}: {}", connection_id.get_value(), reason);
 
     pubsub_itc_fw::ReactorControlCommand command(pubsub_itc_fw::ReactorControlCommand::CommandTag::Disconnect);
-    command.connection_id_ = session.connection_id;
+    command.connection_id_ = connection_id;
     get_reactor().enqueue_control_command(command);
 }
 
 void FixOrderGatewayThread::send_fix_to_session(FixSession& session, const FixMessage& message) {
-    const std::string wire = serialiser_.serialise(message, session.outbound_seq_num++, session.client_comp_id);
+    // Numbered by the session layer, and held by it while a resend is answered (docs/bug_list.md, BUG-0317).
+    session.layer.send(message);
+}
+
+void FixOrderGatewayThread::send_wire_to_member(const pubsub_itc_fw::ConnectionID& connection_id, std::string_view wire) {
     if (capture_ != nullptr) {
         capture_->capture(FixCapture::Direction::Outbound, reinterpret_cast<const uint8_t*>(wire.data()), wire.size(), config_.wall_clock->now_ns());
     }
-    // Diagnostic: log outbound FIX message with SOH replaced by '|' for readability.
-    std::string readable = wire;
-    for (char& c : readable) {
-        if (c == '\x01')
-            c = '|';
+    // At Debug, because it is written for every message sent, heartbeats included, and heartbeats are logged at Debug.
+    // The events these messages carry are logged where the gateway or the session layer decides on them.
+    if (get_logger().log_level() <= pubsub_itc_fw::FwLogLevel{pubsub_itc_fw::FwLogLevel::Debug}) {
+        std::string readable(wire);
+        std::replace(readable.begin(), readable.end(), '\x01', '|');
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "FixOrderGatewayThread: connection {} FIX OUT ({} bytes): {}", connection_id.get_value(),
+                   wire.size(), readable);
     }
-    // At Debug, because it is written for every session-level message sent, heartbeats included, and
-    // heartbeats are logged at Debug. The events these messages carry are logged where the gateway
-    // decides on them: the session being established at Info, a ResendRequest the gateway sends at
-    // Warning, and the Logons, Logouts and ResendRequests a member sends at Info.
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "FixOrderGatewayThread: connection {} FIX OUT ({} bytes): {}", session.connection_id.get_value(),
-               wire.size(), readable);
-    send_raw(session.connection_id, wire.data(), static_cast<uint32_t>(wire.size()));
+    send_raw(connection_id, wire.data(), static_cast<uint32_t>(wire.size()));
 }
 
 void FixOrderGatewayThread::send_reject_execution_report(FixSession& session, const ParsedFixMessage& inbound, const std::string& reason,
@@ -2677,8 +2337,8 @@ void FixOrderGatewayThread::log_throttling_ended_by_disconnection(const FixSessi
         if (refused > 0) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                        "FixOrderGatewayThread: connection {} comp_id='{}' stopped being throttled for kind '{}': the session ended after {} refused",
-                       session.connection_id.get_value(), session.client_comp_id, fix_common::throttled_command_name(command), refused);
-            report(pubsub_itc_fw_app::ThrottleStopped{session.client_comp_id, throttled_kind(command), refused, pubsub_itc_fw_app::ThrottleEnd::SessionEnded});
+                       session.connection_id.get_value(), session.layer.comp_id(), fix_common::throttled_command_name(command), refused);
+            report(pubsub_itc_fw_app::ThrottleStopped{session.layer.comp_id(), throttled_kind(command), refused, pubsub_itc_fw_app::ThrottleEnd::SessionEnded});
         }
     }
 }
@@ -2697,18 +2357,18 @@ bool FixOrderGatewayThread::admit_throttled_command(FixSession& session, fix_com
         case fix_common::ThrottleOutcome::AcceptedAfterRefusals:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                        "FixOrderGatewayThread: connection {} comp_id='{}' stopped being throttled for kind '{}': accepted again after {} refused",
-                       session.connection_id.get_value(), session.client_comp_id, fix_common::throttled_command_name(command),
+                       session.connection_id.get_value(), session.layer.comp_id(), fix_common::throttled_command_name(command),
                        session.throttles.refusals_in_last_run(command));
-            report(pubsub_itc_fw_app::ThrottleStopped{session.client_comp_id, throttled_kind(command), session.throttles.refusals_in_last_run(command),
+            report(pubsub_itc_fw_app::ThrottleStopped{session.layer.comp_id(), throttled_kind(command), session.throttles.refusals_in_last_run(command),
                                                       pubsub_itc_fw_app::ThrottleEnd::AcceptedAgain});
             return true;
         case fix_common::ThrottleOutcome::FirstRefusal:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                        "FixOrderGatewayThread: connection {} comp_id='{}' started being throttled for kind '{}': the limit of {} per second for this session "
                        "was reached, and further refusals are not logged until one is accepted",
-                       session.connection_id.get_value(), session.client_comp_id, fix_common::throttled_command_name(command),
+                       session.connection_id.get_value(), session.layer.comp_id(), fix_common::throttled_command_name(command),
                        session.throttles.max_per_second(command));
-            report(pubsub_itc_fw_app::ThrottleStarted{session.client_comp_id, throttled_kind(command), session.throttles.max_per_second(command)});
+            report(pubsub_itc_fw_app::ThrottleStarted{session.layer.comp_id(), throttled_kind(command), session.throttles.max_per_second(command)});
             throttle_refusal_metrics_.count_refusal(command);
             return false;
         case fix_common::ThrottleOutcome::FurtherRefusal:
@@ -2728,22 +2388,6 @@ void FixOrderGatewayThread::send_business_reject(FixSession& session, const Pars
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} BusinessReject: {}", session.connection_id.get_value(),
                reason);
     send_fix_to_session(session, bmr);
-}
-
-void FixOrderGatewayThread::send_fix_reject(FixSession& session, const ParsedFixMessage& inbound, const fix_codec::FixReject& reject) {
-    char text[128];
-    const std::string_view description = reject.describe(text, sizeof(text));
-
-    FixMessage response{};
-    response.set(Tag::MsgType, MsgType::Reject); // 35=3
-    response.set(Tag::RefSeqNum, inbound.get(Tag::MsgSeqNum).empty() ? std::string("0") : std::string(inbound.get(Tag::MsgSeqNum)));
-    response.set(Tag::RefTagID, reject.ref_tag);
-    response.set(Tag::RefMsgType, std::string(reject.ref_msg_type));
-    response.set(Tag::SessionRejectReason, static_cast<int>(reject.reason));
-    response.set(Tag::Text, std::string(description));
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} Reject (35=3): {}", session.connection_id.get_value(),
-               description);
-    send_fix_to_session(session, response);
 }
 
 // PDU forwarding
@@ -2815,7 +2459,7 @@ void FixOrderGatewayThread::emit_order_progress(int64_t accounted) {
 }
 
 void FixOrderGatewayThread::note_session_ended(FixSession& session) {
-    if (session.client_comp_id.empty()) {
+    if (session.layer.comp_id().empty()) {
         return; // the session never logged on, so the venue holds no orders for it
     }
 
@@ -2830,23 +2474,23 @@ void FixOrderGatewayThread::note_session_ended(FixSession& session) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} (comp_id='{}') disconnected -- cancel-on-disconnect is disabled, so the venue leaves its orders "
                    "resting",
-                   session.connection_id.get_value(), session.client_comp_id);
-        report(pubsub_itc_fw_app::SessionDisconnected{session.client_comp_id, session.connection_id.get_value(), false, 0});
+                   session.connection_id.get_value(), session.layer.comp_id());
+        report(pubsub_itc_fw_app::SessionDisconnected{session.layer.comp_id(), session.connection_id.get_value(), false, 0});
         return;
     }
 
     // A clean Logout means the member has said what it wants, so there is nothing to wait for. An unexpected drop has
     // said nothing, and gets its full window to come back -- which is what stops a gateway failure from flattening every
     // book on the instance. GoodTillCancel and GoodTillDate orders are left resting either way, by the venue.
-    if (session.clean_logout || grace_period.count() == 0) {
+    if (session.layer.ended_by_logout() || grace_period.count() == 0) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} (comp_id='{}') {} -- the venue cancels its orders now",
-                   session.connection_id.get_value(), session.client_comp_id, session.clean_logout ? "logged out" : "disconnected");
-        report(pubsub_itc_fw_app::SessionDisconnected{session.client_comp_id, session.connection_id.get_value(), true, 0});
+                   session.connection_id.get_value(), session.layer.comp_id(), session.layer.ended_by_logout() ? "logged out" : "disconnected");
+        report(pubsub_itc_fw_app::SessionDisconnected{session.layer.comp_id(), session.connection_id.get_value(), true, 0});
         return;
     }
 
     DeadSession dead;
-    dead.client_comp_id = session.client_comp_id;
+    dead.client_comp_id = session.layer.comp_id();
     dead.cancel_due = std::chrono::steady_clock::now() + grace_period;
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: connection {} (comp_id='{}') disconnected -- the venue cancels its orders in {}s unless the member logs on again "
@@ -2935,6 +2579,72 @@ void FixOrderGatewayThread::ResendLinks::read_commands_again() {
     owner_.set_member_reading(MemberReading::reading);
 }
 
+FixSession& FixOrderGatewayThread::SessionLayerLinks::session_of(fix_session::FixSessionLayer& layer) {
+    // Every session layer belongs to a FixSession in sessions_, which owns it.
+    return owner_.sessions_.at(layer.connection_id());
+}
+
+void FixOrderGatewayThread::SessionLayerLinks::send_bytes(fix_session::FixSessionLayer& session, std::string_view wire) {
+    owner_.send_wire_to_member(session.connection_id(), wire);
+}
+
+void FixOrderGatewayThread::SessionLayerLinks::close_connection(fix_session::FixSessionLayer& session, const std::string& reason) {
+    owner_.disconnect_connection(session.connection_id(), reason);
+}
+
+pubsub_itc_fw::TimerID FixOrderGatewayThread::SessionLayerLinks::start_session_timer(std::chrono::milliseconds delay) {
+    return owner_.start_one_off_timer(delay);
+}
+
+void FixOrderGatewayThread::SessionLayerLinks::cancel_session_timer(pubsub_itc_fw::TimerID timer) {
+    owner_.cancel_timer(timer);
+}
+
+int64_t FixOrderGatewayThread::SessionLayerLinks::wall_clock_now_ns() {
+    return owner_.config_.wall_clock->now_ns();
+}
+
+bool FixOrderGatewayThread::SessionLayerLinks::note_outbound_used(fix_session::FixSessionLayer& session, int32_t seq_num, int64_t record) {
+    // The number a report went out on, so that a later resend can put it back on the same one. A message the gateway or
+    // the session layer wrote itself -- a Logon, a heartbeat, a reject, a report for an order the sequencer never saw --
+    // has no copy in the sequencer's WAL to replay, and is recorded as nothing. The numbering itself needs no keeping
+    // here: it is reported to the sequencer every interval.
+    if (record != 0) {
+        FixSession& gateway_session = session_of(session);
+        fix_common::seq_num_ranges::append(gateway_session.report_seq_nums, seq_num);
+        fix_common::seq_num_ranges::trim(gateway_session.report_seq_nums, fix_common::seq_num_ranges::max_remembered);
+    }
+    return true;
+}
+
+bool FixOrderGatewayThread::SessionLayerLinks::note_expected_inbound(fix_session::FixSessionLayer& /*session*/, int32_t /*expected*/) {
+    return true;
+}
+
+bool FixOrderGatewayThread::SessionLayerLinks::can_send_again(fix_session::FixSessionLayer& session, int32_t seq_num) {
+    return fix_common::seq_num_ranges::covers(session_of(session).report_seq_nums, seq_num);
+}
+
+void FixOrderGatewayThread::SessionLayerLinks::fetch_for_resend(fix_session::FixSessionLayer& session, int32_t begin_seq_no, int32_t end_seq_no) {
+    owner_.start_resend(session_of(session), begin_seq_no, end_seq_no);
+}
+
+void FixOrderGatewayThread::SessionLayerLinks::on_session_open(fix_session::FixSessionLayer& session) {
+    owner_.on_session_open(session_of(session));
+}
+
+void FixOrderGatewayThread::SessionLayerLinks::on_resend_ended(fix_session::FixSessionLayer& session, const fix_session::ResendSummary& summary) {
+    owner_.end_replay(session_of(session), summary);
+}
+
+void FixOrderGatewayThread::SessionLayerLinks::on_inbound_gap_changed(fix_session::FixSessionLayer& /*session*/) {
+    owner_.publish_open_gaps();
+}
+
+void FixOrderGatewayThread::SessionLayerLinks::on_gap_fill_sent(fix_session::FixSessionLayer& /*session*/) {
+    owner_.progress_metrics_.count_gap_fill_sent();
+}
+
 void FixOrderGatewayThread::set_member_reading(MemberReading reading) {
     const bool paused = reading == MemberReading::stopped;
     members_paused_ = paused;
@@ -3000,22 +2710,22 @@ void FixOrderGatewayThread::report_session_sequence_numbers() {
     // through heartbeats, which is precisely the drift the sequencer cannot see.
     std::vector<std::pair<pubsub_itc_fw::ConnectionID, int>> shipped;
     for (const auto& [connection_id, session] : sessions_) {
-        if (!session.session_established || session.client_comp_id.empty()) {
+        if (!session.layer.is_open() || session.layer.comp_id().empty()) {
             continue;
         }
         pubsub_itc_fw_app::SessionSequenceUpdate update{};
-        update.comp_id = session.client_comp_id;
+        update.comp_id = session.layer.comp_id();
         update.gateway_protocol_id = gateway_ids::fix_order_gateway;
         update.gateway_instance_id = config_.instance_id;
         update.gateway_session_connection_id = session.connection_id.get_value();
-        update.outbound_seq_num = session.outbound_seq_num;
-        update.inbound_seq_num = session.expected_inbound_seq_num;
+        update.outbound_seq_num = session.layer.next_outbound();
+        update.inbound_seq_num = session.layer.expected_inbound();
         std::vector<pubsub_itc_fw_app::SeqNumRange> wire_ranges = unreported_report_seq_nums(session);
         update.report_seq_nums = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::SeqNumRange>{wire_ranges.data(), wire_ranges.size()};
         update.has_last_report_delivered = true;
         update.last_report_delivered = session.last_report_delivered;
         forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionSequenceUpdate::message_pdu_id, update);
-        shipped.emplace_back(connection_id, session.outbound_seq_num - 1);
+        shipped.emplace_back(connection_id, session.layer.next_outbound() - 1);
     }
 
     // Advanced only after the PDUs are away, and in a second pass because the loop above holds
@@ -3030,18 +2740,18 @@ void FixOrderGatewayThread::report_session_sequence_numbers() {
 }
 
 void FixOrderGatewayThread::announce_session_bound(const FixSession& session) {
-    if (session.client_comp_id.empty()) {
+    if (session.layer.comp_id().empty()) {
         return;
     }
     pubsub_itc_fw_app::SessionBound bound{};
-    bound.comp_id = session.client_comp_id;
+    bound.comp_id = session.layer.comp_id();
     bound.gateway_protocol_id = gateway_ids::fix_order_gateway;
     bound.gateway_instance_id = config_.instance_id;
     bound.gateway_session_connection_id = session.connection_id.get_value();
     // Told at bind time, not left to be inferred. The gateway discards what it is handed when
     // the member asked for a reset, but the sequencer would otherwise keep it -- and keep the
     // report-number ranges with it, which then describe a numbering that no longer exists.
-    bound.reset_seq_nums = session.reset_seq_num_requested;
+    bound.reset_seq_nums = session.layer.reset_requested();
     // The member's instruction for its resting orders when its connection ends, as far as this gateway was told it,
     // so that the sequencer keeps it with the session.
     bound.has_cancel_on_disconnect_enabled = session.cancel_on_disconnect_enabled.has_value();
@@ -3054,8 +2764,8 @@ void FixOrderGatewayThread::announce_session_bound(const FixSession& session) {
     bound.default_cancel_on_disconnect_grace_period_seconds = static_cast<int32_t>(config_.cancel_on_disconnect_grace_period.count());
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionBound::message_pdu_id, bound);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: announced session comp_id='{}' bound to instance {} connection {}",
-               session.client_comp_id, config_.instance_id, session.connection_id.get_value());
-    report(pubsub_itc_fw_app::SessionAnnounced{session.client_comp_id, session.connection_id.get_value(), true});
+               session.layer.comp_id(), config_.instance_id, session.connection_id.get_value());
+    report(pubsub_itc_fw_app::SessionAnnounced{session.layer.comp_id(), session.connection_id.get_value(), true});
 }
 
 void FixOrderGatewayThread::GatewayTestEventLinks::send_test_event(const pubsub_itc_fw::ConnectionID& connection, int16_t pdu_id, const uint8_t* bytes,
@@ -3066,11 +2776,11 @@ void FixOrderGatewayThread::GatewayTestEventLinks::send_test_event(const pubsub_
 void FixOrderGatewayThread::announce_sessions_on_new_link(pubsub_itc_fw::ConnectionID sequencer_connection_id) {
     int32_t announced = 0;
     for (auto& [connection_id, session] : sessions_) {
-        if (session.client_comp_id.empty()) {
+        if (session.layer.comp_id().empty()) {
             continue; // never got as far as an identity, so there is nothing to bind
         }
         pubsub_itc_fw_app::SessionBound bound{};
-        bound.comp_id = session.client_comp_id;
+        bound.comp_id = session.layer.comp_id();
         bound.gateway_protocol_id = gateway_ids::fix_order_gateway;
         bound.gateway_instance_id = config_.instance_id;
         bound.gateway_session_connection_id = session.connection_id.get_value();
@@ -3089,16 +2799,16 @@ void FixOrderGatewayThread::announce_sessions_on_new_link(pubsub_itc_fw::Connect
             send_pdu(sequencer_connection_id, pubsub_itc_fw_app::SessionBound::message_pdu_id, 0, bound);
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                        "FixOrderGatewayThread: sequencer connection {} came up with comp_id='{}' still awaiting its numbering -- re-announcing the binding",
-                       sequencer_connection_id.get_value(), session.client_comp_id);
-        } else if (session.session_established) {
+                       sequencer_connection_id.get_value(), session.layer.comp_id());
+        } else if (session.layer.is_open()) {
             // Settled already. The sequencer is told only where the session is connected.
             bound.still_connected = true;
             send_pdu(sequencer_connection_id, pubsub_itc_fw_app::SessionBound::message_pdu_id, 0, bound);
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                        "FixOrderGatewayThread: sequencer connection {} came up -- announced again that comp_id='{}' is still connected here, connection {}",
-                       sequencer_connection_id.get_value(), session.client_comp_id, session.connection_id.get_value());
+                       sequencer_connection_id.get_value(), session.layer.comp_id(), session.connection_id.get_value());
         }
-        if (!session.client_comp_id.empty()) {
+        if (!session.layer.comp_id().empty()) {
             ++announced;
         }
     }
@@ -3123,195 +2833,17 @@ void FixOrderGatewayThread::announce_sessions_when_due(pubsub_itc_fw::Connection
     announce_sessions_on_new_link(sequencer_connection_id);
 }
 
-void FixOrderGatewayThread::advance_expected_inbound(FixSession& session, int new_seq_no, std::string_view what) {
-    if (new_seq_no > session.expected_inbound_seq_num) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "FixOrderGatewayThread: connection {} comp_id='{}' {} -- the next MsgSeqNum expected from the member moves from {} to {}",
-                   session.connection_id.get_value(), session.client_comp_id, what, session.expected_inbound_seq_num, new_seq_no);
-        session.expected_inbound_seq_num = new_seq_no;
-        return;
-    }
-    if (new_seq_no < session.expected_inbound_seq_num) {
-        // A member's numbering never goes back. FIXT.1.1 answers such a request with a session-level Reject, which this
-        // gateway does not send for it (docs/bug_list.md, BUG-0309); the request is refused by being ignored.
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "FixOrderGatewayThread: connection {} comp_id='{}' {} asked for NewSeqNo={}, below the {} expected -- ignored, since a member's "
-                   "numbering never goes back",
-                   session.connection_id.get_value(), session.client_comp_id, what, new_seq_no, session.expected_inbound_seq_num);
-    }
-}
-
-void FixOrderGatewayThread::reset_inbound_sequence(FixSession& session, const ParsedFixMessage& message) {
-    advance_expected_inbound(session, new_seq_no_of(message), "SequenceReset");
-    if (session.inbound_gap_open && session.expected_inbound_seq_num > session.inbound_gap_through) {
-        session.inbound_gap_open = false;
-        cancel_timer(session.resend_request_timer_id);
-        session.resend_request_timer_id = pubsub_itc_fw::TimerID{};
-        publish_open_gaps();
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-                   "FixOrderGatewayThread: connection {} comp_id='{}' the gap is closed by a SequenceReset -- the next MsgSeqNum expected is {}",
-                   session.connection_id.get_value(), session.client_comp_id, session.expected_inbound_seq_num);
-    }
-}
-
-void FixOrderGatewayThread::request_missing_messages(FixSession& session, int revealed_by_seq_num) {
-    // Once per gap, not once per message. The member's later messages keep arriving until it
-    // acts on the request, and every one of them looks like the same gap; asking again for each
-    // would flood a member that is already doing what was asked.
-    if (session.inbound_gap_open) {
-        // Still open until the counter passes what revealed it, so a further message arriving
-        // mid-resend does not provoke a second request. A member that gets one while answering
-        // the first ignores it, and the session then waits on an answer that never comes.
-        session.inbound_gap_through = std::max(session.inbound_gap_through, revealed_by_seq_num);
-        return;
-    }
-    session.inbound_gap_open = true;
-    session.inbound_gap_opened_at_ns = config_.wall_clock->now_ns();
-    session.inbound_gap_through = revealed_by_seq_num;
-    session.resend_requests_sent = 0;
-    publish_open_gaps();
-
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-               "FixOrderGatewayThread: connection {} comp_id='{}' expected MsgSeqNum={} from the member and received {} -- messages are missing, asking for "
-               "everything from {} on. No further orders from this member are processed until it answers",
-               session.connection_id.get_value(), session.client_comp_id, session.expected_inbound_seq_num, revealed_by_seq_num,
-               session.expected_inbound_seq_num);
-
-    send_resend_request(session);
-}
-
 void FixOrderGatewayThread::publish_open_gaps() {
     int64_t awaiting = 0;
     int64_t oldest_ns = 0;
     for (const auto& [connection, session] : sessions_) {
-        if (session.inbound_gap_open) {
+        if (session.layer.inbound_gap_open()) {
             ++awaiting;
-            oldest_ns = oldest_ns == 0 ? session.inbound_gap_opened_at_ns : std::min(oldest_ns, session.inbound_gap_opened_at_ns);
+            oldest_ns = oldest_ns == 0 ? session.layer.inbound_gap_opened_at_ns() : std::min(oldest_ns, session.layer.inbound_gap_opened_at_ns());
         }
     }
     sessions_awaiting_resend_gauge_.set(static_cast<double>(awaiting));
     oldest_open_gap_started_gauge_.set(static_cast<double>(oldest_ns) / 1e9);
-}
-
-void FixOrderGatewayThread::send_resend_request(FixSession& session) {
-    // EndSeqNo=0 -- everything from here on. The message that revealed the gap was discarded
-    // rather than held, so it has to come again, and it will, in order behind what preceded it.
-    FixMessage request;
-    request.set(Tag::MsgType, MsgType::ResendRequest);
-    request.set(Tag::BeginSeqNo, std::to_string(session.expected_inbound_seq_num));
-    request.set(Tag::EndSeqNo, std::string("0"));
-    send_fix_to_session(session, request);
-    ++session.resend_requests_sent;
-
-    // Armed every time, so an unanswered request is bounded rather than waited on forever. A
-    // member that never answers would otherwise have its flow stopped for as long as it stayed
-    // connected, while looking healthy to anyone not reading the log.
-    cancel_timer(session.resend_request_timer_id);
-    session.resend_request_timer_id = start_one_off_timer(resend_request_retry_interval);
-}
-
-void FixOrderGatewayThread::retry_or_abandon_resend_request(FixSession& session) {
-    if (!session.inbound_gap_open) {
-        return; // answered while the timer was running
-    }
-
-    if (session.resend_requests_sent >= max_resend_requests) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
-                   "FixOrderGatewayThread: connection {} comp_id='{}' asked {} times for everything from MsgSeqNum={} and was not answered in {}s -- ending "
-                   "the session. The member reconnects against the numbering the venue still holds, so this is recoverable",
-                   session.connection_id.get_value(), session.client_comp_id, session.resend_requests_sent, session.expected_inbound_seq_num,
-                   resend_request_retry_interval.count() * max_resend_requests);
-
-        FixMessage logout;
-        logout.set(Tag::MsgType, MsgType::Logout);
-        logout.set(Tag::Text,
-                   fmt::format("ResendRequest from {} unanswered after {} attempts", session.expected_inbound_seq_num, session.resend_requests_sent));
-        send_fix_to_session(session, logout);
-        session.session_established = false;
-        disconnect_session(session, "ResendRequest unanswered");
-        return;
-    }
-
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-               "FixOrderGatewayThread: connection {} comp_id='{}' still waiting for MsgSeqNum={} after {}s -- asking again (attempt {} of {})",
-               session.connection_id.get_value(), session.client_comp_id, session.expected_inbound_seq_num, resend_request_retry_interval.count(),
-               session.resend_requests_sent + 1, max_resend_requests);
-    send_resend_request(session);
-}
-
-void FixOrderGatewayThread::end_session_on_sequence_error(FixSession& session, int received_seq_num) {
-    // FIXT.1.1 treats a number below what was expected, unmarked, as a serious error: the far
-    // side has gone backwards and its state cannot be trusted. Ending the session is recoverable
-    // -- the venue keeps the session's numbering, so the member reconnects and resynchronises
-    // from it -- whereas continuing to accept orders through a session whose numbering the venue
-    // does not believe is not.
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
-               "FixOrderGatewayThread: connection {} comp_id='{}' received MsgSeqNum={} when expecting {}, with no PossDupFlag -- the member's numbering has "
-               "gone backwards, ending the session",
-               session.connection_id.get_value(), session.client_comp_id, received_seq_num, session.expected_inbound_seq_num);
-
-    FixMessage logout;
-    logout.set(Tag::MsgType, MsgType::Logout);
-    logout.set(Tag::Text, fmt::format("MsgSeqNum too low, expecting {} but received {}", session.expected_inbound_seq_num, received_seq_num));
-    send_fix_to_session(session, logout);
-    session.session_established = false;
-    disconnect_session(session, "inbound MsgSeqNum below expected without PossDupFlag");
-}
-
-FixOrderGatewayThread::LogonSequence FixOrderGatewayThread::judge_logon_sequence(FixSession& session) {
-    // The Logon is judged here rather than on arrival because the venue did not know what to
-    // expect when it arrived: the expected number comes back on SessionBoundAck, which is what
-    // has just happened. Everything below runs before the Logon reply goes out, so a session that
-    // must not open never opens.
-    if (session.logon_seq_num == 0) {
-        // A Logon with no readable number would have failed validation before reaching here, so
-        // this is defensive. Nothing to place it by, so nothing to conclude.
-        return LogonSequence::Proceed;
-    }
-    if (session.logon_seq_num == session.expected_inbound_seq_num) {
-        session.expected_inbound_seq_num = session.logon_seq_num + 1;
-        return LogonSequence::Proceed;
-    }
-    if (session.logon_seq_num > session.expected_inbound_seq_num) {
-        // Explicitly NOT grounds for refusing the logon. FIXT.1.1 says to complete it and then
-        // ask for the gap, and a venue that refused here would lock out precisely the member
-        // that has lost messages and needs to recover them.
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "FixOrderGatewayThread: connection {} comp_id='{}' Logon carried MsgSeqNum={} when {} was expected -- completing the logon first, then "
-                   "asking for what is missing",
-                   session.connection_id.get_value(), session.client_comp_id, session.logon_seq_num, session.expected_inbound_seq_num);
-        return LogonSequence::ProceedThenAskForGap;
-    }
-    if (session.logon_poss_dup) {
-        return LogonSequence::Proceed; // a retransmitted Logon; the venue has already had it
-    }
-    return LogonSequence::EndSession;
-}
-
-void FixOrderGatewayThread::gap_fill_unreplayable_run(FixSession& session) {
-    // How far the run of numbers the venue cannot replay reaches from where the replay stands.
-    // Taken as a run rather than one at a time so a quiet spell -- several heartbeats in a row
-    // with no orders between them -- costs the member one SequenceReset instead of one each.
-    int run_end = session.outbound_seq_num;
-    while (run_end <= session.replay_end_seq_num && !fix_common::seq_num_ranges::covers(session.report_seq_nums, run_end)) {
-        ++run_end;
-    }
-    if (run_end == session.outbound_seq_num) {
-        return;
-    }
-
-    const int gap_from = session.outbound_seq_num;
-    FixMessage reset;
-    reset.set(Tag::MsgType, MsgType::SequenceReset);
-    reset.set(Tag::GapFillFlag, std::string("Y"));
-    reset.set(Tag::NewSeqNo, std::to_string(run_end));
-    send_fix_to_session(session, reset);
-    progress_metrics_.count_gap_fill_sent();
-    session.outbound_seq_num = run_end;
-
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-               "FixOrderGatewayThread: connection {} resend gap-filled {}..{} -- those numbers held something the venue cannot replay",
-               session.connection_id.get_value(), gap_from, run_end - 1);
 }
 
 std::vector<pubsub_itc_fw_app::SeqNumRange> FixOrderGatewayThread::unreported_report_seq_nums(const FixSession& session) {
@@ -3333,18 +2865,18 @@ void FixOrderGatewayThread::announce_session_unbound(const FixSession& session) 
     // that dies during logon never had an identity, so there is nothing to unbind and
     // sending one would name an empty comp id. A session that logged out is no longer
     // established, but was, and must be unannounced like any other (docs/bug_list.md, BUG-0289).
-    if ((!session.session_established && !session.clean_logout) || session.client_comp_id.empty()) {
+    if ((!session.layer.is_open() && !session.layer.ended_by_logout()) || session.layer.comp_id().empty()) {
         return;
     }
     pubsub_itc_fw_app::SessionUnbound unbound{};
-    unbound.comp_id = session.client_comp_id;
+    unbound.comp_id = session.layer.comp_id();
     unbound.gateway_protocol_id = gateway_ids::fix_order_gateway;
     unbound.gateway_instance_id = config_.instance_id;
     unbound.gateway_session_connection_id = session.connection_id.get_value();
     // Where this session's numbering reached, so the next gateway to hold it carries on from
     // here rather than restarting the member at 1.
-    unbound.outbound_seq_num = session.outbound_seq_num;
-    unbound.inbound_seq_num = session.expected_inbound_seq_num;
+    unbound.outbound_seq_num = session.layer.next_outbound();
+    unbound.inbound_seq_num = session.layer.expected_inbound();
     // And which of those numbers held a report, for the part not already reported. The next
     // gateway to hold this session answers its resends from this.
     std::vector<pubsub_itc_fw_app::SeqNumRange> wire_ranges = unreported_report_seq_nums(session);
@@ -3352,11 +2884,11 @@ void FixOrderGatewayThread::announce_session_unbound(const FixSession& session) 
     unbound.has_last_report_delivered = true;
     unbound.last_report_delivered = session.last_report_delivered;
     // Whether the member said it was going, which decides whether its orders wait out the grace period.
-    unbound.logged_out = session.clean_logout;
+    unbound.logged_out = session.layer.ended_by_logout();
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionUnbound::message_pdu_id, unbound);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: announced session comp_id='{}' unbound from instance {} connection {}",
-               session.client_comp_id, config_.instance_id, session.connection_id.get_value());
-    report(pubsub_itc_fw_app::SessionAnnounced{session.client_comp_id, session.connection_id.get_value(), false});
+               session.layer.comp_id(), config_.instance_id, session.connection_id.get_value());
+    report(pubsub_itc_fw_app::SessionAnnounced{session.layer.comp_id(), session.connection_id.get_value(), false});
 }
 
 FixSession* FixOrderGatewayThread::find_session_by_conn_id(int32_t gateway_session_connection_id) {
@@ -3369,7 +2901,7 @@ FixSession* FixOrderGatewayThread::find_session_by_conn_id(int32_t gateway_sessi
 
 FixSession* FixOrderGatewayThread::find_session_by_comp_id(const std::string& comp_id) {
     for (auto& [connection_id, session] : sessions_) {
-        if (session.client_comp_id == comp_id) {
+        if (session.layer.comp_id() == comp_id) {
             return &session;
         }
     }

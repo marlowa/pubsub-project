@@ -545,6 +545,13 @@ void FixSessionLayer::finish_resend(int64_t messages_sent_again) {
     }
 }
 
+void FixSessionLayer::cancel_timers() {
+    owner_.cancel_session_timer(logon_timer_);
+    owner_.cancel_session_timer(resend_request_timer_);
+    logon_timer_ = pubsub_itc_fw::TimerID{};
+    resend_request_timer_ = pubsub_itc_fw::TimerID{};
+}
+
 bool FixSessionLayer::on_timer(pubsub_itc_fw::TimerID timer) {
     if (logon_timer_.is_valid() && timer == logon_timer_) {
         logon_timer_ = pubsub_itc_fw::TimerID{};

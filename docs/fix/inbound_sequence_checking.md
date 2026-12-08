@@ -43,7 +43,7 @@ advance optimistically, or treat a message with no sequence number as grounds fo
 They are recorded as decisions rather than as consequences so that a reader who disagrees knows
 there is something to disagree with.
 
-`expected_inbound_seq_num` is **the next number the venue expects from this member**. Getting that
+The expected inbound number is **the next number the venue expects from this member**. Getting that
 definition wrong by one is the whole game, so it is stated rather than implied.
 
 | Received | What it means | What the venue does |
@@ -112,7 +112,7 @@ The member stays connected throughout. Its resting orders are untouched, its exe
 keep flowing outbound, and the wait is one round trip.
 
 **The gap stays open until the counter passes the number that revealed it**
-(`FixSession::inbound_gap_through`), not merely until the first in-sequence message. A member
+(`FixSessionLayer::inbound_gap_through_`), not merely until the first in-sequence message. A member
 answering a `ResendRequest` sends the missing messages in order, so the first of them is in
 sequence; if that closed the gap, a further gap inside the same resend would provoke a second
 request while the first was still being answered, and a member that receives one mid-resend
@@ -213,7 +213,7 @@ disconnecting innocent members, does the application layer have to catch it.
 ## Where the state lives
 
 `inbound_seq_num` sits beside `outbound_seq_num` on `SessionUnbound` (121), `SessionBoundAck` (122)
-and `SessionSequenceUpdate` (126). In the gateway it is `FixSession::expected_inbound_seq_num`; in
+and `SessionSequenceUpdate` (126). In the gateway it is held by the session layer, `FixSessionLayer::expected_inbound()`; in
 the sequencer, `SequencerThread::SessionSequenceState::inbound_seq_num`. The sequencer hands it
 back untouched, and the no-allowance rule is implemented at the same site as the outbound
 allowance, with the reason beside it, so the two are read together.
@@ -242,9 +242,9 @@ received and the session bound.
 
 A session is `awaiting_sequence_state` between binding and the acknowledgement, and nothing may be
 sent to the member in that window because the Logon reply is itself a numbered message. So the
-Logon's number is kept (`FixSession::logon_seq_num`, `logon_poss_dup`) and judged at the moment the
-outbound number is restored (`judge_logon_sequence`, called from
-`establish_session_after_logon_sequence`):
+Logon's number is kept (`FixSessionLayer::logon_seq_num_`, `logon_poss_dup_`) and judged at the moment the
+outbound number is restored (`FixSessionLayer::judge_logon_sequence`, called from `FixSessionLayer::open`, which the
+gateway calls from `open_session` whether or not the sequencer reported the numbering in time):
 
 - **equal, or lower with `PossDupFlag`** — proceed normally.
 - **higher** — complete the logon first, send the Logon reply, then send the `ResendRequest`.
@@ -256,14 +256,16 @@ numbered 1 has been processed. The two must reset together or the session is hal
 ## Where it is implemented
 
 `classify_inbound_sequence`, in `applications/fix_session/InboundSequence.hpp`, decides a message's place from the
-number expected, with no side effects, so both of the FIX gateway's inbound paths ask the same question and then act
-on the answer differently. The rest is in `FixOrderGatewayThread.cpp`:
-`request_missing_messages` asks once per gap rather than once per message; `send_resend_request`
-arms the five-second timer every time it asks, and `retry_or_abandon_resend_request` runs on it and
-either asks again or ends the session; `end_session_on_sequence_error` sends the Logout and
-disconnects. `advance_expected_inbound` moves the number expected to a member's `NewSeqNo`, for a gap
-fill in sequence and for a reset, which `reset_inbound_sequence` handles before the gate. The timer is cancelled wherever the gap is declared closed, and on connection loss
-beside the other per-session timers.
+number expected, with no side effects, so that each path through a session asks the same question and then acts on the
+answer differently. The rest is in the session layer the FIX gateway and the drop copy service share,
+`applications/fix_session/FixSessionLayer.cpp` ([session_layer.md](session_layer.md)): `place_inbound` applies the rule
+to every message after the Logon, for messages the parser accepted and for those it refused;
+`request_missing_messages` asks once per gap rather than once per message; `send_resend_request` arms the five-second
+timer every time it asks, and `retry_or_abandon_resend_request` runs on it and either asks again or ends the session;
+`end_on_sequence_error` sends the Logout and closes the connection. `advance_expected_inbound` moves the number expected
+to a member's `NewSeqNo`, for a gap fill in sequence and for a reset, which `reset_inbound_sequence` handles before the
+rule is applied. The timer is cancelled wherever the gap is declared closed, and when the connection is lost
+(`cancel_timers`).
 
 ## Measured behaviour
 
@@ -342,7 +344,8 @@ assertion: *"an order numbered 43 arrived when the venue expected 3 and it asked
 ## An adjacent behaviour this does not change
 
 A member that sends anything before the venue's Logon reply — pipelining an order straight after
-its own Logon — is disconnected by the `!session_established` branch in the inbound dispatch. That
+its own Logon — is disconnected by the session layer, which closes a connection that sends anything but a Logon
+before its session is open. That
 window is where `SessionBoundAck` is awaited, so it widens slightly as a session's state grows, and
 the Logon's number is kept across it.
 

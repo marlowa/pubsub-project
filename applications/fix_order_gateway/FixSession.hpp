@@ -20,6 +20,10 @@
 #include "SeqNumRanges.hpp"
 #include "SessionThrottles.hpp"
 #include <FixParser.hpp>
+#include <FixSerialiser.hpp>
+#include <FixSessionLayer.hpp>
+#include <SessionLayerOwnerInterface.hpp>
+#include <SessionLayerSettings.hpp>
 
 namespace fix_order_gateway {
 
@@ -33,10 +37,13 @@ using fix_session::FixParser;
  * TCP stream -- parsers are stateful (they accumulate bytes between recv()
  * calls) so each connection must have its own independent instance.
  *
- * The FixSerialiser is stateless and is shared across all sessions by
- * FixOrderGatewayThread.
+ * The session layer -- the logon, the sequence numbers in both directions, heartbeats, test
+ * requests, logout and resends -- is the shared fix_session::FixSessionLayer held in `layer`.
+ * What is here besides is what only an order entry gateway keeps: authentication, the binding
+ * to the sequencer, the record of which numbers held a report, the resend's request to the
+ * sequencer, cancel-on-disconnect and throttles. See docs/fix/session_layer.md.
  *
- * Sequence numbers no longer reset to 1 on each new connection. The venue remembers where
+ * Sequence numbers do not start again at 1 on each new connection. The venue remembers where
  * a session's numbering had reached and hands it back when a gateway binds the session, so
  * a reconnect continues the member's numbering rather than restarting it -- including a
  * reconnect to a different gateway instance, which is the case it exists for. A member that
@@ -50,13 +57,18 @@ struct FixSession {
     /**
      * @brief Constructs a FixSession for the given connection.
      *
-     * @param[in] id         The ConnectionID assigned by the reactor.
-     * @param[in] logger     Logger instance. Must outlive this object.
-     * @param[in] on_message Called by the parser for each valid FIX message.
-     * @param[in] on_reject  Called for a well-framed message that fails validation.
+     * @param[in] id            The ConnectionID assigned by the reactor.
+     * @param[in] logger        Logger instance. Must outlive this object.
+     * @param[in] on_message    Called by the parser for each valid FIX message.
+     * @param[in] on_reject     Called for a well-framed message that fails validation.
+     * @param[in] layer_owner   What the session layer asks of the gateway. Must outlive this object.
+     * @param[in] serialiser    Writes the session layer's messages. Must outlive this object.
+     * @param[in] layer_settings The session layer's settings.
      */
-    FixSession(pubsub_itc_fw::ConnectionID id, pubsub_itc_fw::QuillLogger& logger, FixParser::MessageCallback on_message, FixParser::RejectCallback on_reject)
-        : connection_id(id), parser(logger, std::move(on_message), std::move(on_reject)) {}
+    FixSession(pubsub_itc_fw::ConnectionID id, pubsub_itc_fw::QuillLogger& logger, FixParser::MessageCallback on_message, FixParser::RejectCallback on_reject,
+               fix_session::SessionLayerOwnerInterface& layer_owner, const fix_session::FixSerialiser& serialiser,
+               const fix_session::SessionLayerSettings& layer_settings)
+        : connection_id(id), parser(logger, std::move(on_message), std::move(on_reject)), layer(id, layer_owner, serialiser, logger, layer_settings) {}
 
     // Not copyable -- FixParser holds a std::function (non-copyable).
     FixSession(const FixSession&) = delete;
@@ -80,6 +92,9 @@ struct FixSession {
 
     FixParser parser;
 
+    /// The session layer of this connection: the logon, both directions' numbering, and resends.
+    fix_session::FixSessionLayer layer;
+
     // Session state
 
     /**
@@ -91,23 +106,6 @@ struct FixSession {
      * immediately without any FIX-level response.
      */
     bool preamble_verified{false};
-
-    /**
-     * @brief True once a valid Logon (MsgType=A) has been received and
-     *        the gateway has responded with its own Logon.
-     */
-    bool session_established{false};
-
-    /**
-     * @brief True when the client sent a FIX Logout rather than the socket simply dying.
-     *
-     * Cancel-on-disconnect reads this: a member that logs out has said what it wants, so
-     * its resting orders are cancelled at once with no grace period. A socket that
-     * vanished has said nothing, and gets the full window to reconnect. Set only for a
-     * session that was established when the Logout came, so it also says that the
-     * session must still be unannounced to the sequencers.
-     */
-    bool clean_logout{false};
 
     /**
      * @brief This comp id's cancel-on-disconnect settings, from AuthenticationResult.
@@ -143,9 +141,6 @@ struct FixSession {
     /** @brief Expected ServerSignature computed locally; verified against the AuthenticationResult. */
     std::vector<uint8_t> scram_expected_server_signature;
 
-    /** @brief HeartBtInt value extracted from the Logon message; used when completing the session. */
-    int heartbeat_interval{30};
-
     /**
      * @brief Password extracted from tag 554 of the inbound Logon message.
      *
@@ -153,116 +148,6 @@ struct FixSession {
      * soon as the AuthenticationProof has been sent.  Never logged.
      */
     std::string client_password;
-
-    /**
-     * @brief The SenderCompID sent by the client in the Logon message.
-     *
-     * Used to validate subsequent messages and to set TargetCompID in
-     * outbound messages to this client.
-     */
-    std::string client_comp_id;
-
-    /**
-     * @brief Outbound sequence number for messages sent to this client.
-     * Incremented by FixGatewayThread::send_fix_to_session().
-     */
-    int outbound_seq_num{1};
-
-    /**
-     * @brief The next sequence number the venue expects to receive FROM this member.
-     *
-     * The highest `MsgSeqNum` seen on this session plus one. Never lowered: a number below what
-     * has already been seen describes a message the venue has processed, and winding the counter
-     * back would make it ask for messages again.
-     *
-     * **Observed but not yet acted on.** Nothing compares an arriving number against this, so a
-     * member that skips numbers is still processed as though nothing were missing -- BUG-0038, of
-     * which this field is the first step. What it does buy immediately is that the venue now
-     * *knows* where a member's numbering stands and remembers it across a gateway change, which
-     * is the state the checking will need before it can be written.
-     *
-     * Seeded from `SessionBoundAck`, reported onward on `SessionSequenceUpdate` and
-     * `SessionUnbound`, exactly as `outbound_seq_num` is -- and resumed differently from it. See
-     * docs/fix/inbound_sequence_checking.md.
-     */
-    int expected_inbound_seq_num{1};
-
-    /**
-     * @brief True while the venue is waiting for a member to fill a gap it has asked about.
-     *
-     * Set when a message arrives numbered above what was expected, cleared when one arrives in
-     * sequence. Its job is to stop a second `ResendRequest` going out for every further message
-     * that arrives while the first is still being answered -- the member's later messages keep
-     * coming until it acts on the request, and each of them looks like the same gap.
-     *
-     * While it is set, nothing from this member is processed. That is not a policy: the venue
-     * cannot process a message when it does not have the one before it, and applying a cancel to
-     * an order the venue never received is worse than waiting a round trip.
-     */
-    bool inbound_gap_open{false};
-
-    /// When the open gap began, by the wall clock in nanoseconds since the epoch; meaningful only while
-    /// inbound_gap_open is set. Published, for the oldest gap open, as a gauge (docs/bug_list.md, BUG-0058).
-    int64_t inbound_gap_opened_at_ns{0};
-
-    /**
-     * @brief The number that revealed the gap; the gap is not closed until the venue passes it.
-     *
-     * Clearing `inbound_gap_open` on the first in-sequence message is not enough, and the way it
-     * fails is worth recording. A member answering a `ResendRequest` sends the missing messages in
-     * order, so the first of them IS in sequence -- the flag would clear on it, and any further
-     * gap inside the same resend would provoke a second request while the first was still being
-     * answered. A member that receives one mid-resend ignores it, and the session then sits
-     * waiting on an answer that will never come.
-     *
-     * So the gap stays open until the counter has passed the number that revealed it. If the
-     * resend does not close it, the retry timer is what re-asks -- not the arrival of each
-     * further message.
-     */
-    int inbound_gap_through{0};
-
-    /**
-     * @brief The retry timer for an unanswered `ResendRequest`, and how many have gone out.
-     *
-     * A member that never answers would otherwise have its flow stopped for as long as it stayed
-     * connected -- and looking healthy to anyone not reading the log, which is the shape of
-     * BUG-0009. So the wait is bounded: the request is repeated on a timer, and the session ends
-     * if the gap is still open after the last attempt.
-     *
-     * Repeating covers the ordinary case of a request lost in flight, or a member that was slow
-     * rather than broken. Only one genuinely not answering reaches the Logout -- and that is
-     * recoverable, because the venue keeps the session's numbering, so the member reconnects and
-     * resynchronises from it.
-     */
-    pubsub_itc_fw::TimerID resend_request_timer_id{};
-    int resend_requests_sent{0};
-
-    /**
-     * @brief The `MsgSeqNum` on the Logon that bound this session, and whether it was a possible
-     *        duplicate. Zero means the Logon carried no readable number.
-     *
-     * Stashed rather than checked on arrival, because the venue does not yet know what to expect:
-     * the expected number comes back asynchronously on `SessionBoundAck`. So the Logon is judged
-     * retrospectively, in the window where the session is authenticated but nothing may be sent to
-     * the member yet. See docs/fix/inbound_sequence_checking.md.
-     */
-    int logon_seq_num{0};
-    bool logon_poss_dup{false};
-
-    /**
-     * @brief True when the member asked, on Logon, for both sides to restart at 1.
-     *
-     * ResetSeqNumFlag=Y is the standard way a member says "forget where we were". A venue
-     * must honour it, and honouring it means the sequence numbers the venue remembered for
-     * this session are deliberately discarded rather than restored -- and there is nothing
-     * to resend, because by the member's own account nothing is missing.
-     *
-     * It matters here because the two features pull in opposite directions: continuing a
-     * member's numbering across a reconnect is what step 6 is for, and this is the member
-     * explicitly declining it. A client that resets and a venue that insists on continuing
-     * would deadlock into a resend loop neither side can end.
-     */
-    bool reset_seq_num_requested{false};
 
     /**
      * @brief True between binding the session and hearing where its numbering stands.
@@ -273,14 +158,16 @@ struct FixSession {
      */
     bool awaiting_sequence_state{false};
     pubsub_itc_fw::TimerID sequence_state_timeout_timer_id{};
+    /// Whether the sequencer reported the session's numbering before it was opened, for the test event that says so.
+    bool numbering_confirmed_by_sequencer{false};
 
     /**
-     * @brief State of a resend in progress for this session, if any.
+     * @brief The gateway's side of a resend in progress for this session, if any.
      *
-     * A member that has missed reports asks for them with a ResendRequest, and the reports
-     * come back from the sequencer asynchronously -- they are in its WAL, not in this
-     * process, because a gateway holds no store of what it has sent and the gateway that
-     * sent them may not even be this one.
+     * A member that has missed reports asks for them with a ResendRequest, and the session layer
+     * asks the gateway for them. They come back from the sequencer asynchronously -- they are in
+     * its WAL, not in this process, because a gateway holds no store of what it has sent and the
+     * gateway that sent them may not even be this one.
      *
      * Live reports arriving mid-resend must not be interleaved with the replayed ones: the
      * member is being handed a numbered sequence, and a live report slotted into the middle
@@ -288,24 +175,18 @@ struct FixSession {
      * deferred_execution_reports until the replay ends, then delivered in order behind it.
      * The window is short -- one round trip to the sequencer -- but it is not zero.
      */
-    bool replay_in_progress{false};
     int64_t replay_request_id{0};
     /// The sequencer connection whose answer the resend is taking, set by the first record or
     /// completion for the current request that is not a decline. Records and completions for the
     /// same request on any other connection are ignored, so two answers can never be mixed on the
     /// member's numbers (BUG-0148). Not valid until an answer has begun.
     pubsub_itc_fw::ConnectionID replay_answer_from{};
-    /// The outbound number the session had reached before the resend began; where to resume.
-    int replay_resume_seq_num{1};
-    /// The last number the member asked for: EndSeqNo when it named one, otherwise the last
-    /// number the session had reached. Nothing is resent past it.
-    int replay_end_seq_num{1};
 
     /**
      * @brief Which of this session's outbound numbers held an execution report.
      *
-     * A resend rewinds the outbound number and refills the range from the sequencer's WAL,
-     * which holds reports and nothing else. Every other message the member was sent -- a Logon,
+     * A resend places the reports from the sequencer's WAL back on the numbers they were first
+     * sent on, and the WAL holds reports and nothing else. Every other message the member was sent -- a Logon,
      * a heartbeat, a reject, a report this gateway synthesised for an order the sequencer never
      * saw -- took a number in that range and cannot be produced again, so those numbers are
      * gap-filled instead. This says which they are; a number not covered here is gap-filled,
@@ -315,7 +196,7 @@ struct FixSession {
      * Seeded from SessionBoundAck rather than accumulated here from scratch, which is the
      * point: a resend is served by whichever instance holds the session now, and after a
      * failover that is not the instance that sent the messages being asked about. The
-     * sequencer holds the record across that change, exactly as it holds outbound_seq_num.
+     * sequencer holds the record across that change, as it holds the session's outbound number.
      *
      * Reported onward on SessionSequenceUpdate and SessionUnbound, from
      * report_seq_nums_shipped_to, so an update carries what has happened since the last one
@@ -327,6 +208,9 @@ struct FixSession {
     std::vector<fix_common::SeqNumRange> report_seq_nums;
     /// Highest number already reported to the sequencer; where the next update starts.
     int report_seq_nums_shipped_to{0};
+    /// Whether the sequencer's answer to the resend was cut short at its cap on records, and the last record it sent.
+    bool replay_truncated{false};
+    int64_t replay_last_seq_no{0};
     /// An ExecutionReport that arrived live while a resend was running, delivered once it ends.
     struct DeferredReport {
         std::vector<uint8_t> payload; ///< The encoded report, or the encoded CommandRefused when is_refusal is true.
@@ -395,9 +279,7 @@ struct FixSession {
     int64_t absolute_head_seen_{0};
     int64_t absolute_bytes_committed_{0};
 
-    // Per-session timer ids (default-constructed = not scheduled). The gateway
-    // starts, cancels, and recognises each session's timers by these ids.
-    pubsub_itc_fw::TimerID logon_timeout_timer_id{};
+    // The timer that bounds the wait for the authentication service (default-constructed = not scheduled).
     pubsub_itc_fw::TimerID scram_auth_timeout_timer_id{};
 };
 

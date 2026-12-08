@@ -47,7 +47,11 @@
 #include "TradingSession.hpp"
 #include <FixMessage.hpp>
 #include <FixSerialiser.hpp>
+#include <FixSessionLayer.hpp>
 #include <InboundSequence.hpp>
+#include <ResendSummary.hpp>
+#include <SessionLayerOwnerInterface.hpp>
+#include <SessionLayerSettings.hpp>
 
 // authentication.hpp must be included before fix_orders.hpp because only
 // authentication.hpp defines BytesView inside the PUBSUB_ITC_FW_APP_DSL_SHARED_HELPERS
@@ -80,10 +84,7 @@ using fix_session::execution_report_initial_buffer_size;
 using fix_session::expected_preamble;
 using fix_session::FixSerialiser;
 using fix_session::inbound_seq_num_of;
-using fix_session::InboundSequence;
-using fix_session::is_gap_fill;
 using fix_session::max_execution_report_buffer_size;
-using fix_session::new_seq_no_of;
 
 /**
  * @brief ApplicationThread subclass for the sequencer-backed FIX gateway.
@@ -144,10 +145,8 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     /// The members whose logon is being authenticated, whose numbering is being settled, or whose session is established,
     /// which count against members_most_connected.
     [[nodiscard]] size_t members_admitted() const;
-    void handle_heartbeat(FixSession& session, const ParsedFixMessage& message);
-    void handle_test_request(FixSession& session, const ParsedFixMessage& message);
-    void handle_logout(FixSession& session, const ParsedFixMessage& message);
-    void handle_resend_request(FixSession& session, const ParsedFixMessage& message);
+    /// The session layer asks for the reports to resend in answer to a member's ResendRequest: asks the sequencer for them.
+    void start_resend(FixSession& session, int32_t begin_seq_no, int32_t end_seq_no);
     void handle_new_order_single(FixSession& session, const ParsedFixMessage& message, const fix_codec::FixMessageReader& reader);
     void handle_order_cancel_request(FixSession& session, const ParsedFixMessage& message);
 
@@ -162,49 +161,18 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void note_heard_from_authentication_service(fix_common::AuthenticationServiceLink& link, const char* which);
 
     void disconnect_session(const FixSession& session, const std::string& reason);
+    void disconnect_connection(const pubsub_itc_fw::ConnectionID& connection_id, const std::string& reason);
+    /// Numbers and sends a message the gateway has built, through the session layer, which holds it during a resend.
     void send_fix_to_session(FixSession& session, const FixMessage& message);
+    /// Writes one whole FIX message to a member's connection, and to the FIX capture when it is on.
+    void send_wire_to_member(const pubsub_itc_fw::ConnectionID& connection_id, std::string_view wire);
 
-    /**
-     * @brief Moves the number the gateway next expects from the member to @p new_seq_no, when that is higher.
-     *
-     * A lower number is logged and ignored, since a member's numbering never goes back.
-     *
-     * @param[in,out] session The member's session.
-     * @param[in] new_seq_no The NewSeqNo of the member's SequenceReset.
-     * @param[in] what What asked for the change, for the log: "gap fill" or "SequenceReset".
-     */
-    void advance_expected_inbound(FixSession& session, int new_seq_no, std::string_view what);
-
-    /// Acts on a member's SequenceReset that is a reset rather than a gap fill: the next number expected becomes its
-    /// NewSeqNo, if that is higher, and a gap that number passes is closed.
-    void reset_inbound_sequence(FixSession& session, const ParsedFixMessage& message);
-
-    /// Asks the member for everything from the expected number on, once per gap.
     // Sets sessions_awaiting_resend_gauge_ and oldest_open_gap_started_gauge_ from the sessions with a gap open. Called
     // only when a gap opens or closes or a session goes, which is rare, so the look across every session costs nothing on
     // the order path.
     void publish_open_gaps();
-    void request_missing_messages(FixSession& session, int revealed_by_seq_num);
-
-    /// Sends one ResendRequest and arms the timer that bounds the wait for an answer.
-    void send_resend_request(FixSession& session);
-
-    /// On that timer: asks again, or ends a session whose member is not answering.
-    void retry_or_abandon_resend_request(FixSession& session);
-
-    /// Ends a session whose numbering the venue can no longer believe, telling the member why.
-    void end_session_on_sequence_error(FixSession& session, int received_seq_num);
-
-    /// What the Logon's own number turned out to be, judged once the venue knows what to expect.
-    enum class LogonSequence { Proceed, ProceedThenAskForGap, EndSession };
-    LogonSequence judge_logon_sequence(FixSession& session);
-
     /// The session's report-number ranges not yet reported to the sequencer, ready for the wire.
     static std::vector<pubsub_itc_fw_app::SeqNumRange> unreported_report_seq_nums(const FixSession& session);
-
-    /// Emits one SequenceReset-GapFill over the run of numbers, starting where the replay
-    /// stands, that held something the venue cannot replay. See FixSession::report_seq_nums.
-    void gap_fill_unreplayable_run(FixSession& session);
 
     // A session's connection has gone. What the venue will do with the member's orders is said, at Info and as a test
     // event. The gateway cancels nothing itself: the leading sequencer carries
@@ -349,7 +317,6 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // dictionary validation, carrying the session-reject reason and the specific
     // offending tag from the FixReject. Session-level; used only once the FIX
     // session is established (an invalid Logon is disconnected instead).
-    void send_fix_reject(FixSession& session, const ParsedFixMessage& inbound, const fix_codec::FixReject& reject);
 
     // Forward a DSL PDU to the primary sequencer, and to the secondary as well when high
     // availability is on. Only the leading sequencer acts on it; the follower discards its copy.
@@ -489,6 +456,32 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
         FixOrderGatewayThread& owner_;
     };
     ResendLinks resend_links_{*this};
+
+    // What the shared FIX session layer asks of the gateway: sending, closing, timers, which numbers held a report, and
+    // the reports for a resend (docs/fix/session_layer.md).
+    class SessionLayerLinks : public fix_session::SessionLayerOwnerInterface {
+      public:
+        explicit SessionLayerLinks(FixOrderGatewayThread& owner) : owner_(owner) {}
+        void send_bytes(fix_session::FixSessionLayer& session, std::string_view wire) override;
+        void close_connection(fix_session::FixSessionLayer& session, const std::string& reason) override;
+        [[nodiscard]] pubsub_itc_fw::TimerID start_session_timer(std::chrono::milliseconds delay) override;
+        void cancel_session_timer(pubsub_itc_fw::TimerID timer) override;
+        [[nodiscard]] int64_t wall_clock_now_ns() override;
+        [[nodiscard]] bool note_outbound_used(fix_session::FixSessionLayer& session, int32_t seq_num, int64_t record) override;
+        [[nodiscard]] bool note_expected_inbound(fix_session::FixSessionLayer& session, int32_t expected) override;
+        [[nodiscard]] bool can_send_again(fix_session::FixSessionLayer& session, int32_t seq_num) override;
+        void fetch_for_resend(fix_session::FixSessionLayer& session, int32_t begin_seq_no, int32_t end_seq_no) override;
+        void on_session_open(fix_session::FixSessionLayer& session) override;
+        void on_resend_ended(fix_session::FixSessionLayer& session, const fix_session::ResendSummary& summary) override;
+        void on_inbound_gap_changed(fix_session::FixSessionLayer& session) override;
+        void on_gap_fill_sent(fix_session::FixSessionLayer& session) override;
+
+      private:
+        FixSession& session_of(fix_session::FixSessionLayer& layer);
+        FixOrderGatewayThread& owner_;
+    };
+    SessionLayerLinks session_layer_links_{*this};
+    fix_session::SessionLayerSettings session_layer_settings_;
 
     // Every member's connection open now, whether or not its first message has arrived to make a session of it.
     std::vector<pubsub_itc_fw::ConnectionID> member_connections_;
@@ -691,20 +684,19 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
         NotReportedInTime     ///< the sequencer did not report it in time, and the session was opened without it
     };
 
-    /// Opens the session, in the order the specification requires when its Logon was out of
-    /// sequence: judge, then reply, then ask -- or end the session without opening it. Called
-    /// whether or not the sequencer reported the session's numbering, as @p numbering says, so
-    /// that the Logon's own number is counted either way.
-    void establish_session_after_logon_sequence(FixSession& session, SessionNumbering numbering);
+    /// Opens a session whose numbering is settled, or whose wait for it is over, through the session layer, which judges the
+    /// Logon's own number first and so may end the session instead.
+    void open_session(FixSession& session, SessionNumbering numbering, int32_t next_outbound, int32_t expected_inbound);
 
-    /// Sends the FIX Logon reply and opens the session, once its numbering is settled or the wait for it is over.
-    void complete_session_establishment(FixSession& session, SessionNumbering numbering);
+    /// The session layer has sent the Logon reply: tells the member what the venue is doing, asks for the reports
+    /// produced while it was away, and reports the session established.
+    void on_session_open(FixSession& session);
 
     /// Reports to a test that the gateway refused a member's logon (docs/availability/test_events.md).
     void report_logon_refused(const FixSession& session, pubsub_itc_fw_app::LogonRefusal reason);
 
     // A session's missed execution reports, replayed from the sequencer's WAL in answer to a
-    // ResendRequest, and the completion that ends the replay. See handle_resend_request.
+    // ResendRequest, and the completion that ends the replay. See start_resend.
     void handle_session_replay_record(const pubsub_itc_fw::EventMessage& message);
     void handle_session_replay_complete(const pubsub_itc_fw::EventMessage& message);
 
@@ -723,22 +715,36 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // session's resend is taking. The first one for the current request chooses the connection.
     [[nodiscard]] bool takes_replay_answer_from(FixSession& session, const pubsub_itc_fw::ConnectionID& from);
 
-    // Ends a resend: gap-fills what is left of the range, then delivers the live reports held while it ran.
+    // The sequencer has sent all it will for a resend: the session layer gap-fills what is left of the range.
     void finish_replay(FixSession& session, int32_t record_count, bool truncated, int64_t last_seq_no);
 
+    // The resend has ended: logs and reports it, then delivers the live reports held while it ran.
+    void end_replay(FixSession& session, const fix_session::ResendSummary& summary);
+
     /**
-     * @brief Encodes one ExecutionReport and sends it to a session. False if it would not fit.
+     * @brief Encodes a live ExecutionReport and sends it to a session on its next number. False if it was not sent.
      *
-     * The single path for both live and resent reports, so the two cannot drift apart: a
+     * @param[in] log_seq_no  The report's sequence number in the sequencer's WAL, so that its number is recorded as one
+     *                        that held a report.
+     * @param[in] poss_resend Whether the matching engine marked the report as one it cannot prove is new.
+     */
+    bool send_execution_report_to_session(FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view, int64_t log_seq_no, bool poss_resend);
+
+    /**
+     * @brief Encodes one ExecutionReport for a session on @p seq_num. Empty if it would not fit.
+     *
+     * The single encoding for both live and resent reports, so the two cannot drift apart: a
      * resend differs only in PossDupFlag and OrigSendingTime, and if anything else about the
      * encoding differed the member would be told something subtly different about an event
      * it has already seen.
      *
-     * @param[in] poss_dup              True when resending; adds PossDupFlag=Y.
-     * @param[in] orig_sending_time_ns  When the venue first sent it; only read when resending.
+     * @param[in] seq_num          The MsgSeqNum the report carries.
+     * @param[in] first_sent_at_ns When the venue first sent it, for a report the member has had before; adds
+     *                             PossDupFlag=Y and OrigSendingTime.
+     * @param[in] poss_resend      Whether the matching engine marked the report as one it cannot prove is new.
      */
-    bool send_execution_report_to_session(FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view, bool poss_dup, int64_t orig_sending_time_ns,
-                                          bool poss_resend = false);
+    std::string_view encode_report_for_session(const FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view, int32_t seq_num,
+                                               std::optional<int64_t> first_sent_at_ns, bool poss_resend = false);
 
     // Sessions are keyed by connection, but a replay is addressed to neither: the reply comes
     // back from the sequencer naming the request, and a bind ack names the comp id. Linear
