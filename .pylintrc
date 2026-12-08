@@ -1,4 +1,4 @@
-# Pylint configuration for this project. It changes pylint's defaults in two places, each to a limit the project has
+# Pylint configuration for this project. It changes pylint's defaults in three places, each to a limit the project has
 # chosen, and switches no check off.
 #
 # Lines: pylint's default maximum line length is 100, this project's is 160, and an unconfigured pylint therefore
@@ -8,10 +8,18 @@
 # to 160.
 #
 # Files: pylint's default is to report a module longer than 1,000 lines; this project's limit is 2,000.
+#
+# Public methods: pylint's default is to report a class with fewer than two public methods; this project's limit is
+# one. A class whose one public method does one job over the state it holds, as the DSL's lexer, parser, loader and
+# validator do, is a shape the project accepts. A class with no public method is still reported, unless it is a
+# dataclass, which pylint does not report.
 
 [FORMAT]
 max-line-length=160
 max-module-lines=2000
+
+[DESIGN]
+min-public-methods=1
 
 [MASTER]
 # The oldest Python the project supports is 3.12: the version of the RHEL8 host, and of the Rocky 8 image that

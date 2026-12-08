@@ -8521,7 +8521,6 @@ def launch_app(name: str, bin_name: str, config: Path,
 
     with open(log_dir / f"{name}.stdout", "w", encoding="utf-8") as stdout_fh:
         # Not in a with block: it outlives this point. The component, which runs until the scenario stops it.
-        # pylint: disable-next=consider-using-with
         proc = subprocess.Popen(
             command,
             cwd=str(config.parent),
@@ -9195,7 +9194,6 @@ def start_member_client(settings: MemberSessionSettings, client_output: Path,
         command += ["--next-expected-inbound", str(next_expected_receive)]
     with client_output.with_suffix(".out").open("w", encoding="utf-8") as account:
         # Not in a with block: it outlives this point. The member client runs while the scenario watches, and is stopped by the caller.
-        # pylint: disable-next=consider-using-with
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=account, stderr=subprocess.STDOUT)
     CLIENT_REPORTS[proc.pid] = ClientReports(client_output)
     return proc
@@ -12537,7 +12535,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 port = binary_gateway_listen_port(prefix)
                 log(f"  a binary member trades at {_LONG_READ_RATE:,} orders a second for {_LONG_READ_SECONDS} s")
                 # Not in a with block: it outlives this point. The binary member's load client, which trades throughout the long read this scenario measures.
-                # pylint: disable-next=consider-using-with
                 load = subprocess.Popen(
                     [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
                      "--password", _LOAD_PASSWORD, "--sessions", "1", "--orders-per-burst", str(_LONG_READ_RATE), "--bursts",
@@ -12677,7 +12674,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log(f"  a second FIX member, {_RESEND_TRADER_COMP_ID}, trades on the same gateway at {_RESEND_TRADER_RATE:,} orders a second "
                 f"for {_RESEND_TRADER_SECONDS} s")
             # Not in a with block: it outlives this point. The trading member's load client, which trades throughout the resend this scenario measures.
-            # pylint: disable-next=consider-using-with
             trader = subprocess.Popen(
                 [sys.executable, str(Path(__file__).resolve().parent / "fix_load_client.py"), "--host", "127.0.0.1", "--port", str(port),
                  "--comp-id", _RESEND_TRADER_COMP_ID, "--password", _LOAD_PASSWORD, "--orders-per-burst", str(_RESEND_TRADER_RATE),
@@ -14459,7 +14455,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             accepted_from = _TEST_EVENTS.mark()
             run_tag_base = f"unrep-{run_tag}"
             # Not in a with block: waited for below with a 30 s limit, which a with block would not keep if the scenario ended first.
-            # pylint: disable-next=consider-using-with
             injector = subprocess.Popen([str(bin_dir / "inject_order"), "--port", order_ports["primary"], "--cl-ord-id", run_tag_base,
                                          "--count", str(len(unreplicated))], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             sent_line = injector.stdout.readline() if injector.stdout is not None else ""
@@ -14595,7 +14590,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             primary = proc_by_name["sequencer_primary"]
             unreplicated_base = f"pubunrep-{run_tag}"
             # Not in a with block: waited for below with a 30 s limit, which a with block would not keep if the scenario ended first.
-            # pylint: disable-next=consider-using-with
             injector = subprocess.Popen([str(bin_dir / "inject_order"), "--port", order_ports["primary"], "--cl-ord-id", unreplicated_base,
                                          "--count", "3"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             sent_line = injector.stdout.readline() if injector.stdout is not None else ""
@@ -14745,7 +14739,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             binary_port = binary_gateway_listen_port(prefix)
             # Not in a with block: it outlives this point. The members holding their connections, which the scenario kills once it has made its point.
-            # pylint: disable-next=consider-using-with
             holders = [subprocess.Popen([str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id", comp_id,
                                          "--password", MEMBER_PASSWORD, "--stay-seconds", "30"],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -15183,7 +15176,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             primary = proc_by_name["sequencer_primary"]
             only_old = f"onlyold-{run_tag}"
             # Not in a with block: waited for below with a 30 s limit, which a with block would not keep if the scenario ended first.
-            # pylint: disable-next=consider-using-with
             injector = subprocess.Popen([str(bin_dir / "inject_order"), "--port", order_ports["primary"], "--cl-ord-id", only_old, "--count", "3"],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             sent_line = injector.stdout.readline() if injector.stdout is not None else ""

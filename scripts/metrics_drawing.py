@@ -48,7 +48,7 @@ def ascii_table(title, headers, rows):
 
 def draw_histogram(axis, histogram):
     """Draw one latency histogram on ``axis`` with bars, count line, p99 line."""
-    import matplotlib.ticker as mticker  # pylint: disable=import-outside-toplevel
+    import matplotlib.ticker as mticker
 
     bounds = histogram["bounds"]
     counts = histogram["counts"]
@@ -230,8 +230,8 @@ def draw_latency_bands(axis, breach_axis, band):
     chart that showed only the percentile tracks would let a reader conclude "we were
     inside the limit all day" from a picture that cannot support it.
     """
-    from matplotlib.lines import Line2D  # pylint: disable=import-outside-toplevel
-    import matplotlib.ticker as mticker  # pylint: disable=import-outside-toplevel
+    from matplotlib.lines import Line2D
+    import matplotlib.ticker as mticker
 
     times = band["times"]
     tracks = band["tracks"]
@@ -344,7 +344,7 @@ def draw_breach_counts(axis, times, breaches, ceiling_ns, observations, *, gaps=
     only useful together. Breaches alone cannot distinguish "nothing was late" from "almost
     nothing was sent", and those call for opposite responses.
     """
-    import matplotlib.ticker as mticker  # pylint: disable=import-outside-toplevel
+    import matplotlib.ticker as mticker
 
     # Same marks on this panel. It shares the x axis with the percentiles above and has the
     # same blind spot: a bar chart with nothing drawn at a moment looks exactly like a bar
@@ -440,8 +440,8 @@ def draw_overlay(axis, histograms):
     flat zero line for them would suggest a measured zero, which is a different claim from
     having measured nothing.
     """
-    from matplotlib.lines import Line2D  # pylint: disable=import-outside-toplevel
-    import matplotlib.ticker as mticker  # pylint: disable=import-outside-toplevel
+    from matplotlib.lines import Line2D
+    import matplotlib.ticker as mticker
 
     axis.set_xscale("log")
 
@@ -532,7 +532,7 @@ def build_figure(data, overlay=False):
     at which point a five-minute excursion and a single glitch look identical.
     """
     # Deferred: pyplot takes its backend when first imported, and save_dashboard chooses Agg before it is.
-    import matplotlib.pyplot as plt  # pylint: disable=import-outside-toplevel
+    import matplotlib.pyplot as plt
 
     histograms = data.histograms
     bands = data.bands
@@ -653,7 +653,7 @@ def save_dashboard(data, path, overlay=False):
     wanted for a report rather than for looking at once.
     """
     # Deferred, as the backend must be chosen before pyplot is first imported.
-    import matplotlib  # pylint: disable=import-outside-toplevel
+    import matplotlib
     matplotlib.use("Agg")
     figure = build_figure(data, overlay=overlay)
     figure.savefig(path, dpi=110, bbox_inches="tight", facecolor="white")
@@ -746,11 +746,11 @@ def attach_band_cursor_readout(figure):
 def show_dashboard(data, overlay=False):
     """Render ``data`` in a scrollable tkinter window."""
     # Deferred: only the window needs tkinter, and a machine that only saves charts may not have it.
-    import tkinter as tk  # pylint: disable=import-outside-toplevel
+    import tkinter as tk
     # Deferred: pyplot takes its backend when first imported, and save_dashboard chooses Agg before it is.
-    import matplotlib.pyplot as plt  # pylint: disable=import-outside-toplevel
+    import matplotlib.pyplot as plt
     # Deferred with tkinter, which it needs.
-    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg  # pylint: disable=import-outside-toplevel
+    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
     figure = build_figure(data, overlay=overlay)
 

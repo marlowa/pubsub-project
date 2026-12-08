@@ -72,7 +72,7 @@ def save_plot(path, quality):
     # stack. The Rocky container has neither matplotlib nor pandas, and build.py's gate
     # runs --help on every script -- a script that cannot describe itself there is
     # checked for nothing at all. See BUG-0044.
-    import matplotlib.pyplot as plot  # pylint: disable=import-outside-toplevel
+    import matplotlib.pyplot as plot
     plot.tight_layout()
     plot.savefig(path, format="jpg", pil_kwargs={"quality": quality})
     plot.close()
@@ -86,7 +86,7 @@ def plot_datasets(datasets, output_dir, quality):
     # stack. The Rocky container has neither matplotlib nor pandas, and build.py's gate
     # runs --help on every script -- a script that cannot describe itself there is
     # checked for nothing at all. See BUG-0044.
-    import matplotlib.pyplot as plot  # pylint: disable=import-outside-toplevel
+    import matplotlib.pyplot as plot
     for index, data in enumerate(datasets):
         if data["type"] == "BEHAVIOUR-STATS":
             # existing behaviour plots unchanged

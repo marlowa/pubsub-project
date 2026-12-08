@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 44 open entries, and each is judged below. The figures:
+There are 43 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 44 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 11 |
 | Investigation | 15 |
-| Test or tool | 8 |
+| Test or tool | 7 |
 | Defect that breaks no principle | 1: BUG-0309 |
 
 **The decisions that would unblock the most.**
@@ -178,12 +178,11 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Ten entries.
+Nine entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0296](bug_list.md#bug_0296): a test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads | **Investigation** | Once in one full `mvn verify` on 29 November 2026; five runs of the test on its own passed | Run it in a loop under load, with the subscriber's connections logged |
-| [BUG-0307](bug_list.md#bug_0307): 92 comments in the Python switch pylint checks off line by line | **Test or tool** | `git grep -n 'pylint: *disable' -- '*.py'` lists them; removing the 29 in the tests showed 56 hidden messages | Remove each comment, fixing or listing what it hid, and make `scripts/check_pylint.py` fail on any such comment |
 | [BUG-0173](bug_list.md#bug_0173): no scenario withholds a record during a real catch-up | **Test or tool**, a missing scenario | No scenario does it | As the entry describes |
 | [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |
 | [BUG-0301](bug_list.md#bug_0301): sixteen functions in the other scripts are long enough to be better split | **Test or tool** | Each is on the list of pylint exceptions with the reason "To be split under BUG-0301"; most are a script's `main`, of 100 to 400 lines | Split each into a function for each of its steps, taking its entries off the list |
@@ -193,8 +192,7 @@ Ten entries.
 | [BUG-0311](bug_list.md#bug_0311): the build reruns only the model configurations that must fail, not the ones that must pass | **Test or tool** | The install step runs `tla_trace_pages.py`, which reruns the counterexamples only; nothing in the build calls `check_pool_free_list_tla.py` | Run the committed passing configurations where the counterexamples are rerun, and give them a requirement of their own |
 | [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | A scheduled run at the committed configuration, recording the fingerprint function |
 
-**Recommended order in this area.** BUG-0307 first, because each comment it removes may hide a message pylint
-would otherwise give. BUG-0267 is a large change with no effect on what is tested, best done
+**Recommended order in this area.** BUG-0267 is a large change with no effect on what is tested, best done
 when the suite is not otherwise being changed. BUG-0301 changes only developer tools, and can be done a function at
 a time.
 

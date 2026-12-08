@@ -27,7 +27,7 @@ from .errors import ParseError
 from .ast import DslFile, Declaration, IncludeDecl
 
 
-class Loader:  # pylint: disable=too-few-public-methods
+class Loader:
     """Resolves the transitive include closure of a root DSL file into one AST."""
 
     def __init__(self, include_dirs=None):

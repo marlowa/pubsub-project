@@ -63,6 +63,10 @@ Prometheus is started with the venue by devenv.py; see docs/operations/metrics.m
 import argparse
 import sys
 
+# metrics_prometheus imports requests, and metrics_drawing matplotlib, only inside the functions that use them, so a
+# machine that has neither can still replay or save a snapshot.
+import metrics_drawing
+import metrics_prometheus
 from metrics_components import UNSET_APPLICATION, build_demo_component_config, parse_moment_to_epoch_seconds, print_discovered
 from metrics_demo import build_demo_dataset
 from metrics_snapshot import read_dataset, write_dataset
@@ -252,8 +256,6 @@ def main(argv=None):
     # venue rather than from this file. Replaying a snapshot needs no such lookup.
     consult_prometheus = arguments.list or not (arguments.input or arguments.demo)
     if consult_prometheus:
-        # Deferred: fetching needs requests, which a machine that only replays a snapshot or draws one may not have.
-        import metrics_prometheus  # pylint: disable=import-outside-toplevel
         config, source = metrics_prometheus.resolve_component_config(arguments.prom_url, True, arguments.application)
     else:
         config, source = build_demo_component_config(arguments.application or UNSET_APPLICATION), "demo table"
@@ -302,8 +304,6 @@ def main(argv=None):
 
     # RENDERING: to a file, to a window, or both.
     if arguments.save_figure or arguments.graphic:
-        # Deferred: drawing needs matplotlib, which the machine that only fetches and saves a snapshot may not have.
-        import metrics_drawing  # pylint: disable=import-outside-toplevel
         if arguments.save_figure:
             metrics_drawing.save_dashboard(data, arguments.save_figure, overlay=arguments.overlay)
         if arguments.graphic:

@@ -27,7 +27,7 @@ from .ast import (
 )
 
 
-class Parser:  # pylint: disable=too-few-public-methods
+class Parser:
     """Recursive-descent parser that converts DSL source text into an AST."""
 
     def __init__(self, text: str):

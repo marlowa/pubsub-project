@@ -288,7 +288,6 @@ class Launcher:
             # Not a context manager: the supervise loop owns this child's lifetime, which
             # outlives this function by design.
             # Not in a with block: it outlives this function. The component this launcher supervises, which runs until it exits or is stopped.
-            # pylint: disable-next=consider-using-with
             self.child = subprocess.Popen(self.command)
         except OSError as error:
             log(f"could not start {self.command[0]}: {error}")

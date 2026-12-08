@@ -13,7 +13,13 @@ function may reach, and a function whose count grows past it fails the check. Th
 pylint no longer reports, because the function was restructured or removed, is reported too, so that it is taken off.
 
 The list holds the size messages of a function or class whose code would be no better for being restructured to meet
-pylint's count, each with its reason, and those of functions an entry in docs/bug_list.md will split.
+pylint's count, each with its reason, and those of functions an entry in docs/bug_list.md will split. It also holds the
+imports made inside a function because what they import is optional, such as matplotlib, and the processes and files
+opened outside a with block because they outlive the function that opens them.
+
+A comment in the code that switches a check off, a pylint comment naming disable, disable-next or skip-file, fails the
+check in every file, whatever pylint would otherwise report there: what such a comment hides, pylint never reports, so
+the check could not see it and the list would not name it.
 
 A file named in _ERRORS_ONLY is checked for pylint's errors alone, such as a call with an argument the function does
 not have or a name that is never defined, and not for its style or size, until the bug entry named beside it
@@ -44,6 +50,10 @@ _COUNT = re.compile(r"\((\d+)/(\d+)\)")
 # Files checked for pylint's error and fatal messages only, each with the bug entry that will restructure it; when that
 # entry is closed, its file is taken off here and checked in full.
 _ERRORS_ONLY = {"scripts/ha_test.py": "BUG-0267"}
+# The pylint messages that report a comment switching a check off: a pylint comment naming disable or disable-next, for
+# a line or what follows it, and one naming skip-file, for a whole file. They are reported in every file, those in
+# _ERRORS_ONLY included.
+_SWITCH_OFF_COMMENTS = ("locally-disabled", "file-ignored")
 
 
 def python_files(root: Path) -> list[Path]:
@@ -72,8 +82,12 @@ def pylint_messages(root: Path, files: list[Path]) -> list[dict]:
     # The dsl, dd_to_dsl and fix_dictionary packages are in python/. pylint is given that directory on PYTHONPATH, as the
     # build gives it to the code generators, so that it can follow imports of those packages and check how they are used.
     environment = {**os.environ, "PYTHONPATH": str(root / "python")}
+    # locally-disabled and file-ignored report a comment in the code that switches a check off, for a line, a block or a
+    # whole file. pylint leaves them off, and does not report what such a comment hides; turned on, each comment is a
+    # message like any other, so that it fails this check and the list of exceptions stays the one place a message is let
+    # through.
     completed = subprocess.run([sys.executable, "-m", "pylint", f"--rcfile={root / '.pylintrc'}", "--disable=import-error",
-                                "--output-format=json", *[str(path) for path in files]],
+                                f"--enable={','.join(_SWITCH_OFF_COMMENTS)}", "--output-format=json", *[str(path) for path in files]],
                                cwd=root, env=environment, capture_output=True, text=True, check=False)
     # pylint's own exit status is a set of flags saying what kinds of message it found; 32 means it could not run.
     if completed.returncode & 32:
@@ -81,7 +95,8 @@ def pylint_messages(root: Path, files: list[Path]) -> list[dict]:
     messages = json.loads(completed.stdout or "[]")
     for message in messages:
         message["file"] = str(Path(message["path"]).resolve().relative_to(root))
-    return [message for message in messages if message["file"] not in _ERRORS_ONLY or message["type"] in ("error", "fatal")]
+    return [message for message in messages
+            if message["file"] not in _ERRORS_ONLY or message["type"] in ("error", "fatal") or message["symbol"] in _SWITCH_OFF_COMMENTS]
 
 
 def faults(messages: list[dict], listed: dict[tuple[str, str, str], dict]) -> list[str]:

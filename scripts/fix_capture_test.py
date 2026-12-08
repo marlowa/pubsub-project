@@ -205,7 +205,6 @@ def _launch(name: str, binary: Path, log_path: Path, config_path: Path) -> subpr
     stdout_path = log_path.parent / f"{name}.stdout"
     with open(stdout_path, "w", encoding="utf-8") as stdout_fh:
         # Not in a with block: it outlives this function. The service under test, which runs until the test stops it.
-        # pylint: disable-next=consider-using-with
         proc = subprocess.Popen(
             [str(binary), str(log_path), str(config_path), "--trading-day", time.strftime("%Y%m%d")],
             cwd=str(log_path.parent),

@@ -50,7 +50,6 @@ def quiet_processor() -> int:
 def child(source: str, processor: int) -> subprocess.Popen:
     """Start a child, pin it, and only then release it, so where it runs is known."""
     # Not in a with block: it outlives this function. The busy child the test samples, which the test kills once it has looked.
-    # pylint: disable-next=consider-using-with
     process = subprocess.Popen([sys.executable, "-c", source], stdin=subprocess.PIPE)
     os.sched_setaffinity(process.pid, {processor})
     process.stdin.write(b"go\n")

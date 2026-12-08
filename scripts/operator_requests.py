@@ -69,8 +69,8 @@ def load_messages(install_dir: Path):
     python_dir = str(install_dir / "lib" / "python")
     if python_dir not in sys.path:
         sys.path.insert(0, python_dir)
-    import leader_follower  # pylint: disable=import-outside-toplevel,import-error
-    import pdu_framing  # pylint: disable=import-outside-toplevel,import-error
+    import leader_follower
+    import pdu_framing
     return leader_follower, pdu_framing
 
 

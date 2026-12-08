@@ -475,10 +475,10 @@ def test_the_order_window_counts_first_reports_and_refusals_as_answers_and_nothi
         window.wait_for_room(ended)
     for fields in ({"35": "8", "150": "4"}, {"35": "8", "150": "0", "43": "Y"}, {"35": "0"}):
         window.answer(fields)
-    assert window._unanswered == 6  # pylint: disable=protected-access
+    assert window.unanswered == 6
     for fields in ({"35": "8", "150": "0"}, {"35": "8", "150": "8"}, {"35": "3"}, {"35": "j"}):
         window.answer(fields)
-    assert window._unanswered == 2  # pylint: disable=protected-access
+    assert window.unanswered == 2
 
 
 def test_a_session_holds_back_orders_beyond_the_limit_until_they_are_answered() -> None:

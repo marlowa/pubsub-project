@@ -20,7 +20,7 @@ class Token:
         return f"Token({self.kind}, {self.value}, {self.line}:{self.column})"
 
 
-class Lexer:  # pylint: disable=too-few-public-methods
+class Lexer:
     """Tokenises DSL source text into a stream of Token objects."""
 
     KEYWORDS = {

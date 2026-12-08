@@ -201,6 +201,12 @@ class OrderWindow:
         self._unanswered = 0
         self._answered = threading.Condition()
 
+    @property
+    def unanswered(self) -> int:
+        """How many orders have been sent and not yet answered."""
+        with self._answered:
+            return self._unanswered
+
     def wait_for_room(self, ended: threading.Event) -> None:
         """Waits until fewer than the limit are unanswered, or until @p ended is set, then counts one more order sent."""
         with self._answered:

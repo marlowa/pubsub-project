@@ -176,7 +176,6 @@ def launch_app_under_callgrind(name: str, bin_name: str, config: Path,
         log_dir / f"{name}.stdout", "w", encoding="utf-8"
     ) as stdout_fh:
         # Not in a with block: it outlives this function. The component, under Callgrind, which runs until shutdown_processes stops it.
-        # pylint: disable-next=consider-using-with
         proc = subprocess.Popen(
             full_cmd,
             cwd=cwd,
@@ -425,7 +424,6 @@ def main() -> None:
                 log(f"Starting {name} (unprofiled) ...")
                 with open(log_dir / f"{name}.stdout", "w", encoding="utf-8") as stdout_fh:
                     # Not in a with block: it outlives this function. The component, unprofiled, which runs until shutdown_processes stops it.
-                    # pylint: disable-next=consider-using-with
                     proc = subprocess.Popen(
                         [str(bin_dir / bin_name), str(log_file), str(config)] + ["--trading-day", str(TRADING_DAY)],
                         cwd=cwd, stdout=stdout_fh, stderr=subprocess.STDOUT

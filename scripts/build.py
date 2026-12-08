@@ -86,7 +86,7 @@ def run_pylint(source_dir):
     """
     python_dir = source_dir / "python"
     run_command(
-        [sys.executable, "-m", "pylint", "dsl", "fix_dictionary", "dd_to_dsl"],
+        [sys.executable, "-m", "pylint", f"--rcfile={source_dir / '.pylintrc'}", "dsl", "fix_dictionary", "dd_to_dsl"],
         cwd=python_dir,
         description="Running pylint on the Python packages dsl, fix_dictionary and dd_to_dsl under python/"
     )

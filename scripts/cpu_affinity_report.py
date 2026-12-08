@@ -1244,7 +1244,7 @@ def main() -> int:
         # Tk is not imported at all, so this works on a machine with no graphical display and no Tk package.
         return write_summary_report(arguments)
     try:
-        import tkinter as tk  # pylint: disable=import-outside-toplevel
+        import tkinter as tk
     except ModuleNotFoundError:
         print(
             "error: Tkinter is unavailable; install the Python Tk package for your system.",

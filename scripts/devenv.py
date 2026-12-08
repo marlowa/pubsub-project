@@ -384,7 +384,6 @@ def start_one(
 
     with stdout_path.open("w") as stdout_file:
         # Not in a with block: it outlives this function. The component, which runs until the venue is stopped; its pid is written for devenv.py stop.
-        # pylint: disable-next=consider-using-with
         proc = subprocess.Popen(
             command,
             cwd=str(workdir),

@@ -14,8 +14,10 @@ class DslFile:
     declarations: List[Declaration]
 
 
-class Declaration:  # pylint: disable=too-few-public-methods
-    """Base class for all top-level DSL declarations (enums and messages)."""
+@dataclass
+class Declaration:
+    """Base class for all top-level DSL declarations (enums and messages). It has no fields; it is a dataclass, as each
+    of its subclasses is, and exists so that a declaration of any kind can be recognised with isinstance."""
 
 
 @dataclass
@@ -110,8 +112,10 @@ class Field:
     line: int = 0
 
 
-class Type:  # pylint: disable=too-few-public-methods
-    """Base class for all DSL type nodes."""
+@dataclass
+class Type:
+    """Base class for all DSL type nodes. It has no fields; it is a dataclass, as each of its subclasses is, and exists
+    so that a type of any kind can be recognised with isinstance."""
 
 
 @dataclass

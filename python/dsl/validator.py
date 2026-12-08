@@ -22,7 +22,7 @@ from .ast import (
     ReferenceType,
 )
 
-class Validator:  # pylint: disable=too-few-public-methods
+class Validator:
     """Validates a parsed DSL AST for semantic correctness."""
 
     def __init__(self, ast: DslFile):

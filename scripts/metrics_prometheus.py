@@ -35,7 +35,7 @@ def _labels_for_path(component, application, path):
 
 def query_series(selector, prom_url):
     """Return the full label set of every series matching selector."""
-    import requests  # pylint: disable=import-outside-toplevel
+    import requests
 
     response = requests.get(f"{prom_url}/api/v1/series", params={"match[]": selector}, timeout=10.0)
     response.raise_for_status()
@@ -49,7 +49,7 @@ def query_metric_types(prom_url):
     exposition, so it is what the exporting process declared rather than a guess
     made from the metric's name.
     """
-    import requests  # pylint: disable=import-outside-toplevel
+    import requests
 
     response = requests.get(f"{prom_url}/api/v1/metadata", timeout=10.0)
     response.raise_for_status()
@@ -202,7 +202,7 @@ def resolve_component_config(prom_url, use_live, application):
     them. It also buys nothing: if Prometheus cannot be reached for discovery, the queries
     that follow cannot reach it either.
     """
-    import requests  # pylint: disable=import-outside-toplevel
+    import requests
     if not use_live:
         return build_demo_component_config(application or UNSET_APPLICATION), "demo table"
 
@@ -252,7 +252,7 @@ def resolve_component_config(prom_url, use_live, application):
 
 def query_prometheus(query, prom_url):
     """Execute a synchronous Prometheus instant query and return its result."""
-    import requests  # pylint: disable=import-outside-toplevel
+    import requests
 
     url = f"{prom_url}/api/v1/query"
     response = requests.get(url, params={"query": query}, timeout=5.0)
@@ -302,7 +302,7 @@ def query_prometheus_range(query, start_epoch_seconds, end_epoch_seconds, step_s
     /api/v1/query_range does -- and it is why no new instrumentation is required to draw
     one. Prometheus has been storing this all along.
     """
-    import requests  # pylint: disable=import-outside-toplevel
+    import requests
 
     url = f"{prom_url}/api/v1/query_range"
     parameters = {

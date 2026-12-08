@@ -35,8 +35,8 @@ def plot_histograms(log_file, output_dir, quality):
     # stack. The Rocky container has neither matplotlib nor pandas, and build.py's gate
     # runs --help on every script -- a script that cannot describe itself there is
     # checked for nothing at all. See BUG-0044.
-    import matplotlib.pyplot as plt  # pylint: disable=import-outside-toplevel
-    import pandas as pd  # pylint: disable=import-outside-toplevel
+    import matplotlib.pyplot as plt
+    import pandas as pd
     if not os.path.exists(log_file):
         print(f"Error: File '{log_file}' not found.")
         sys.exit(1)

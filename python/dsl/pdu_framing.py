@@ -23,8 +23,10 @@ import struct
 from dataclasses import dataclass
 from typing import List, Tuple
 
-HEADER = struct.Struct(">IhbBqII")
-HEADER_SIZE = HEADER.size  # pylint: disable=invalid-name
+# The header's fields, in the order the module's description lists them, in network byte order.
+HEADER_FORMAT = ">IhbBqII"
+HEADER = struct.Struct(HEADER_FORMAT)
+HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
 CANARY = 0xC0FFEE00
 
 assert HEADER_SIZE == 24, "the PDU header is 24 bytes, as PduHeader.hpp asserts"

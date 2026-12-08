@@ -25,6 +25,12 @@ reason = "Each argument is a separate value its callers choose; an object made o
 
 [[exception]]
 file = "scripts/auth_service_test.py"
+name = "_launch_service"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the authentication service under test, which runs until the scenario stops it."
+
+[[exception]]
+file = "scripts/auth_service_test.py"
 name = "_do_restore_credential"
 check = "too-many-arguments"
 count = 8
@@ -127,6 +133,18 @@ name = "main"
 check = "too-many-statements"
 count = 65
 reason = "A 98-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/callgrind_run.py"
+name = "launch_app_under_callgrind"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the component, under Callgrind, which runs until shutdown_processes stops it."
+
+[[exception]]
+file = "scripts/callgrind_run.py"
+name = "main"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: a component run without Callgrind, which runs until shutdown_processes stops it."
 
 [[exception]]
 file = "scripts/callgrind_run.py"
@@ -312,6 +330,12 @@ reason = "A 42-line function doing one job in order; split, its parts would have
 
 [[exception]]
 file = "scripts/cpu_affinity_report.py"
+name = "main"
+check = "import-outside-toplevel"
+reason = "tkinter is imported only when a window is asked for: an installation of Python may lack it, and the report printed to the terminal does not need it."
+
+[[exception]]
+file = "scripts/cpu_affinity_report.py"
 name = "CpuAffinityWindow"
 check = "too-many-instance-attributes"
 count = 15
@@ -459,6 +483,12 @@ reason = "To be split under BUG-0301: the 112-line function resolve_cpu_layout i
 
 [[exception]]
 file = "scripts/devenv.py"
+name = "start_one"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the component, which runs until the venue is stopped; its process id is written for devenv.py stop."
+
+[[exception]]
+file = "scripts/devenv.py"
 name = "build_command"
 check = "too-many-arguments"
 count = 6
@@ -564,10 +594,9 @@ reason = "A 84-line function doing one job in order; split, its parts would have
 
 [[exception]]
 file = "scripts/fix_capture_test.py"
-name = "FixStreamReader"
-check = "too-few-public-methods"
-count = 1
-reason = "A reader with one operation, next_message, which keeps what it has read between calls; that kept state is why it is a class."
+name = "_launch"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the service under test, which runs until the test stops it."
 
 [[exception]]
 file = "scripts/fix_capture_test.py"
@@ -641,13 +670,6 @@ reason = "Each argument is a separate value its callers choose; an object made o
 
 [[exception]]
 file = "scripts/heap_allocation_count.py"
-name = "Report"
-check = "too-few-public-methods"
-count = 1
-reason = "It reads one report file into its fields when it is made, and the reading is its one operation; its fields are what the rest of the script uses."
-
-[[exception]]
-file = "scripts/heap_allocation_count.py"
 name = "resolve"
 check = "too-many-locals"
 count = 17
@@ -659,6 +681,12 @@ name = "summarise"
 check = "too-many-locals"
 count = 16
 reason = "A 21-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/launch.py"
+name = "Launcher.start_child"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the component this launcher supervises, which runs until it exits or is stopped."
 
 [[exception]]
 file = "scripts/launch.py"
@@ -725,6 +753,48 @@ reason = "A 66-line function doing one job in order; split, its parts would have
 
 [[exception]]
 file = "scripts/metrics_drawing.py"
+name = "draw_histogram"
+check = "import-outside-toplevel"
+reason = "matplotlib, and tkinter for a window, are imported only in the functions that draw, so that pubsub_metrics.py can fetch, save and replay a snapshot on a machine without them."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "draw_latency_bands"
+check = "import-outside-toplevel"
+reason = "matplotlib, and tkinter for a window, are imported only in the functions that draw, so that pubsub_metrics.py can fetch, save and replay a snapshot on a machine without them."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "draw_breach_counts"
+check = "import-outside-toplevel"
+reason = "matplotlib, and tkinter for a window, are imported only in the functions that draw, so that pubsub_metrics.py can fetch, save and replay a snapshot on a machine without them."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "draw_overlay"
+check = "import-outside-toplevel"
+reason = "matplotlib, and tkinter for a window, are imported only in the functions that draw, so that pubsub_metrics.py can fetch, save and replay a snapshot on a machine without them."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "build_figure"
+check = "import-outside-toplevel"
+reason = "matplotlib, and tkinter for a window, are imported only in the functions that draw, so that pubsub_metrics.py can fetch, save and replay a snapshot on a machine without them."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "save_dashboard"
+check = "import-outside-toplevel"
+reason = "matplotlib, and tkinter for a window, are imported only in the functions that draw, so that pubsub_metrics.py can fetch, save and replay a snapshot on a machine without them."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
+name = "show_dashboard"
+check = "import-outside-toplevel"
+reason = "matplotlib, and tkinter for a window, are imported only in the functions that draw, so that pubsub_metrics.py can fetch, save and replay a snapshot on a machine without them."
+
+[[exception]]
+file = "scripts/metrics_drawing.py"
 name = "build_figure"
 check = "too-many-branches"
 count = 13
@@ -778,6 +848,36 @@ name = "show_dashboard"
 check = "too-many-locals"
 count = 22
 reason = "A 82-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "query_series"
+check = "import-outside-toplevel"
+reason = "requests is imported only in the functions that ask Prometheus, so that pubsub_metrics.py can draw or replay a snapshot on a machine without it."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "query_metric_types"
+check = "import-outside-toplevel"
+reason = "requests is imported only in the functions that ask Prometheus, so that pubsub_metrics.py can draw or replay a snapshot on a machine without it."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "resolve_component_config"
+check = "import-outside-toplevel"
+reason = "requests is imported only in the functions that ask Prometheus, so that pubsub_metrics.py can draw or replay a snapshot on a machine without it."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "query_prometheus"
+check = "import-outside-toplevel"
+reason = "requests is imported only in the functions that ask Prometheus, so that pubsub_metrics.py can draw or replay a snapshot on a machine without it."
+
+[[exception]]
+file = "scripts/metrics_prometheus.py"
+name = "query_prometheus_range"
+check = "import-outside-toplevel"
+reason = "requests is imported only in the functions that ask Prometheus, so that pubsub_metrics.py can draw or replay a snapshot on a machine without it."
 
 [[exception]]
 file = "scripts/metrics_prometheus.py"
@@ -851,6 +951,12 @@ reason = "A 76-line function doing one job in order; split, its parts would have
 
 [[exception]]
 file = "scripts/operator_requests.py"
+name = "load_messages"
+check = "import-outside-toplevel"
+reason = "leader_follower and pdu_framing are generated into lib/python of the install directory, which the function adds to the search path first; they cannot be imported before the install directory is known."
+
+[[exception]]
+file = "scripts/operator_requests.py"
 name = "ask"
 check = "too-many-arguments"
 count = 6
@@ -911,6 +1017,30 @@ name = "replace_schedule"
 check = "too-many-locals"
 count = 16
 reason = "A 34-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "launch_app"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the component, which runs for the whole run and is stopped at its end."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "attach_perf"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: perf, recording the component until the run stops it."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "start_resource_monitor"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the file of resource usage, written to throughout the run and closed at its end."
+
+[[exception]]
+file = "scripts/perf_run.py"
+name = "_start_python_fix_client"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the Python FIX client, which run_python_fix_session waits for or kills."
 
 [[exception]]
 file = "scripts/perf_run.py"
@@ -1002,6 +1132,30 @@ name = "find_problems"
 check = "too-many-locals"
 count = 32
 reason = "A 110-line function doing one job in order; split, its parts would have to pass most of its variables between them."
+
+[[exception]]
+file = "scripts/plot_behavioural_histogram.py"
+name = "plot_datasets"
+check = "import-outside-toplevel"
+reason = "matplotlib is imported only when plotting, so that the script answers --help with only the standard library."
+
+[[exception]]
+file = "scripts/plot_latency_histogram.py"
+name = "plot_histograms"
+check = "import-outside-toplevel"
+reason = "matplotlib and pandas are imported only when plotting, so that the script answers --help with only the standard library."
+
+[[exception]]
+file = "scripts/plot_performance.py"
+name = "save_plot"
+check = "import-outside-toplevel"
+reason = "matplotlib is imported only when plotting, so that the script answers --help with only the standard library."
+
+[[exception]]
+file = "scripts/plot_performance.py"
+name = "plot_datasets"
+check = "import-outside-toplevel"
+reason = "matplotlib is imported only when plotting, so that the script answers --help with only the standard library."
 
 [[exception]]
 file = "scripts/plot_performance.py"
@@ -1102,11 +1256,10 @@ count = 11
 reason = "A record of the values that make up one test event connection, each a field of it."
 
 [[exception]]
-file = "scripts/tests/test_ha_test_wait.py"
-name = "ExitedProcess"
-check = "too-few-public-methods"
-count = 1
-reason = "A stand-in for a process in a test, with poll, the one method the code under test calls."
+file = "scripts/tests/test_cpu_audit.py"
+name = "child"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the busy child process the test samples, which the test kills once it has looked."
 
 [[exception]]
 file = "scripts/tests/test_launch.py"
@@ -1284,23 +1437,11 @@ count = 6
 reason = "The line, where in the file it came from, whether the Logon has been sent, and its place in a repetition are separate values its callers choose; an object made only to carry them would hide which values the function uses."
 
 [[exception]]
-file = "python/tools/fix_file_client/fix_file_client.py"
-name = "FixFileClient"
-check = "too-few-public-methods"
-reason = "The client has one thing to do, run a file against a gateway, so it has one public method; the work is in its private methods."
-
-[[exception]]
 file = "python/tools/fix_file_client/fix_file_protocol.py"
 name = "ProcessedFixMessage"
 check = "too-many-instance-attributes"
 count = 8
 reason = "A record of one processed message: its bytes and the session fields read from it, each a field of the record."
-
-[[exception]]
-file = "python/tools/fix_file_client/fix_file_protocol.py"
-name = "FixMessageBuffer"
-check = "too-few-public-methods"
-reason = "The buffer has one job, taking bytes in and handing back the complete messages among them, so it has one public method."
 
 [[exception]]
 file = "python/tools/fix_file_client/fix_file_session.py"

@@ -55,7 +55,7 @@ def plot_datasets(datasets, output_dir, quality):
     # stack. The Rocky container has no matplotlib, and build.py's gate
     # runs --help on every script -- a script that cannot describe itself there is
     # checked for nothing at all. See BUG-0044.
-    import matplotlib.pyplot as plt  # pylint: disable=import-outside-toplevel
+    import matplotlib.pyplot as plt
     for idx, data in enumerate(datasets):
 
         # -------------------------------

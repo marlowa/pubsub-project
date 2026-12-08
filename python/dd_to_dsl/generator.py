@@ -208,7 +208,101 @@ class _GroupInfo(NamedTuple):
 # catalogue groups, emit) whose passes share the parsed dictionary and lookups; keeping
 # them together as local closures is clearer than scattering that state across module
 # helpers, so the local/statement counts are expected.
-def generate_dsl(spec: Spec, root: Path) -> str:  # pylint: disable=too-many-locals,too-many-statements
+# The comment at the top of every generated file.
+_FILE_HEADER = [
+    "# ---------------------------------------------------------------------------",
+    "# GENERATED FILE -- do not edit by hand.",
+    "# Produced by python/dd_to_dsl: each message is expanded in full from the FIX",
+    "# data dictionary (all fields, DD order, DD required/optional, components",
+    "# inlined, repeating groups as nested messages + list<>). Enums are the DD's",
+    "# <value> sets; only the PDU ids come from the spec. Regenerate after changes.",
+    "# ---------------------------------------------------------------------------",
+    "",
+]
+
+
+class _Expansion:
+    """What is learned while expanding the selected messages of a data dictionary into DSL: the fields that become
+    enums, and the repeating groups, each of which becomes a message of its own."""
+
+    def __init__(self, spec: Spec, dictionary: Dictionary):
+        self.spec = spec
+        self.dictionary = dictionary
+        self.fields_by_name: Dict[str, FieldDef] = {field_def.name: field_def for field_def in dictionary.fields.values()}
+        self.enum_fields: Set[str] = set()
+        self.group_registry: Dict[str, _GroupInfo] = {}
+        self._used_message_names: Set[str] = set()
+        self._next_group_id = _GROUP_ID_BASE
+
+    def collect_enums(self, members: list, visited_components: Set[str]) -> None:
+        """Pass 1: adds to enum_fields each field with DD <value> entries used anywhere in @p members, through their
+        components and repeating groups.
+
+        Enums share the DSL type namespace with messages, so their names must be known before repeating-group body
+        messages are named (pass 2), to avoid a collision such as a NoMatchInst group ('MatchInst') clashing with a
+        'MatchInst' enum."""
+        for member in members:
+            if member.kind == "field":
+                field_def = self.fields_by_name.get(member.name)
+                if field_def is not None and _is_enum_field(field_def):
+                    self.enum_fields.add(field_def.name)
+            elif member.kind == "component":
+                if member.name in visited_components:
+                    continue
+                self.collect_enums(self.dictionary.components.get(member.name, []), visited_components | {member.name})
+            elif member.kind == "group":
+                self.collect_enums(self.dictionary.components.get(member.name, []), visited_components)
+
+    def start_registering_groups(self) -> None:
+        """Pass 2 begins: a group body message's name must differ from the top-level message names, the enum names,
+        and PduId, which share one type namespace. Call after pass 1."""
+        self._used_message_names = {"PduId"} | {message_spec.name for message_spec in self.spec.messages} | set(self.enum_fields)
+
+    def register_groups(self, members: list, visited_components: Set[str], visiting_groups: Set[str]) -> None:
+        """Pass 2: adds to group_registry each repeating group in @p members, in post-order: a nested group is
+        registered, and so emitted, before the group that contains it, since the DSL needs a message defined before a
+        list<> refers to it."""
+        for member in members:
+            if member.kind == "component":
+                if member.name in visited_components:
+                    continue
+                self.register_groups(self.dictionary.components.get(member.name, []), visited_components | {member.name}, visiting_groups)
+            elif member.kind == "group":
+                if member.name in self.group_registry or member.name in visiting_groups:
+                    continue
+                body = self.dictionary.components.get(member.name, [])
+                self.register_groups(body, visited_components, visiting_groups | {member.name})  # nested groups first
+                counter = self.fields_by_name.get(member.name)
+                if counter is None:
+                    raise GeneratorError(f"repeating group '{member.name}' has no counter field in the data dictionary")
+                message_name = _unique_name(_group_message_name(member.name), self._used_message_names)
+                self.group_registry[member.name] = _GroupInfo(message_name, self._next_group_id, counter, body)
+                self._next_group_id += 1
+
+    def member_lines(self, members: list, visited_components: Set[str]) -> List[str]:
+        """The DSL field lines of a message body's @p members, shared by top-level messages and group bodies."""
+        lines: List[str] = []
+        for member in members:
+            if member.kind == "field":
+                field_def = self.fields_by_name.get(member.name)
+                if field_def is None:
+                    raise GeneratorError(f"field '{member.name}' referenced by a message is not in the data dictionary")
+                dsl_type = _dsl_type(field_def, self.enum_fields, self.spec.type_overrides)
+                lines.append(_field_line(dsl_type, _snake_case(field_def.name), not member.required, f"tag {field_def.number} ({field_def.name})"))
+            elif member.kind == "component":
+                if member.name in visited_components:
+                    continue
+                lines.extend(self.member_lines(self.dictionary.components.get(member.name, []), visited_components | {member.name}))
+            elif member.kind == "group":
+                info = self.group_registry[member.name]
+                # A repeating group is a list of its body message; an empty list means no
+                # instances, so the list is never marked optional. The NUMINGROUP counter
+                # is implicit in the list length.
+                lines.append(f"    list<{info.message_name}> {_snake_case(member.name)}  # tag {info.counter.number} ({member.name}) repeating group")
+        return lines
+
+
+def generate_dsl(spec: Spec, root: Path) -> str:
     """Return the ``.dsl`` text for ``spec`` by expanding each selected FIX message in full.
 
     The whole DD message body is emitted -- every field in DD order, with the DD's
@@ -217,9 +311,8 @@ def generate_dsl(spec: Spec, root: Path) -> str:  # pylint: disable=too-many-loc
     auto-derived (any field carrying DD <value> entries, except BOOLEAN). The only
     non-DD inputs are the PDU ids (from the spec) and optional type/enum-name overrides.
     """
-    dictionary: Dictionary = parse_dictionaries([root / path for path in spec.data_dictionary])
-    by_name: Dict[str, FieldDef] = {field_def.name: field_def for field_def in dictionary.fields.values()}
-    by_msg_name = {message_def.name: message_def for message_def in dictionary.messages.values()}
+    expansion = _Expansion(spec, parse_dictionaries([root / path for path in spec.data_dictionary]))
+    by_msg_name = {message_def.name: message_def for message_def in expansion.dictionary.messages.values()}
 
     # Resolve each selected message name to its DD definition.
     selected = []
@@ -229,90 +322,19 @@ def generate_dsl(spec: Spec, root: Path) -> str:  # pylint: disable=too-many-loc
             raise GeneratorError(f"message '{message_spec.name}' is not defined in the data dictionary")
         selected.append((message_spec, message_def))
 
-    # ---- Pass 1: collect the enum fields used anywhere in the selected bodies/groups.
-    # Enums share the DSL type namespace with messages, so their names must be known
-    # before repeating-group body messages are named (Pass 2), to avoid a collision such
-    # as a NoMatchInst group ('MatchInst') clashing with a 'MatchInst' enum. ----
-    enum_fields: Set[str] = set()
-
-    def collect_enums(members: list, visited_components: Set[str]) -> None:
-        for member in members:
-            if member.kind == "field":
-                field_def = by_name.get(member.name)
-                if field_def is not None and _is_enum_field(field_def):
-                    enum_fields.add(field_def.name)
-            elif member.kind == "component":
-                if member.name in visited_components:
-                    continue
-                collect_enums(dictionary.components.get(member.name, []), visited_components | {member.name})
-            elif member.kind == "group":
-                collect_enums(dictionary.components.get(member.name, []), visited_components)
-
     for _, message_def in selected:
-        collect_enums(message_def.members, set())
-
-    # ---- Pass 2: catalogue repeating groups (post-order: a nested group is registered,
-    # and thus emitted, before the group that contains it -- the DSL needs a message
-    # defined before it is referenced by list<>). Group body message names are made unique
-    # against the top-level message names, the enum names, and PduId (one type namespace). ----
-    group_registry: Dict[str, _GroupInfo] = {}
-    used_message_names: Set[str] = {"PduId"} | {message_spec.name for message_spec in spec.messages} | set(enum_fields)
-    next_group_id = _GROUP_ID_BASE
-
-    def register_groups(members: list, visited_components: Set[str], visiting_groups: Set[str]) -> None:
-        nonlocal next_group_id
-        for member in members:
-            if member.kind == "component":
-                if member.name in visited_components:
-                    continue
-                register_groups(dictionary.components.get(member.name, []), visited_components | {member.name}, visiting_groups)
-            elif member.kind == "group":
-                if member.name in group_registry or member.name in visiting_groups:
-                    continue
-                body = dictionary.components.get(member.name, [])
-                register_groups(body, visited_components, visiting_groups | {member.name})  # nested groups first
-                counter = by_name.get(member.name)
-                if counter is None:
-                    raise GeneratorError(f"repeating group '{member.name}' has no counter field in the data dictionary")
-                message_name = _unique_name(_group_message_name(member.name), used_message_names)
-                group_registry[member.name] = _GroupInfo(message_name, next_group_id, counter, body)
-                next_group_id += 1
-
+        expansion.collect_enums(message_def.members, set())
+    expansion.start_registering_groups()
     for _, message_def in selected:
-        register_groups(message_def.members, set(), set())
+        expansion.register_groups(message_def.members, set(), set())
+    return _dsl_text(expansion, selected)
 
-    # ---- Emit a message body's members (shared by top-level messages and group bodies). ----
-    def emit_members(members: list, visited_components: Set[str]) -> List[str]:
-        lines: List[str] = []
-        for member in members:
-            if member.kind == "field":
-                field_def = by_name.get(member.name)
-                if field_def is None:
-                    raise GeneratorError(f"field '{member.name}' referenced by a message is not in the data dictionary")
-                dsl_type = _dsl_type(field_def, enum_fields, spec.type_overrides)
-                lines.append(_field_line(dsl_type, _snake_case(field_def.name), not member.required, f"tag {field_def.number} ({field_def.name})"))
-            elif member.kind == "component":
-                if member.name in visited_components:
-                    continue
-                lines.extend(emit_members(dictionary.components.get(member.name, []), visited_components | {member.name}))
-            elif member.kind == "group":
-                info = group_registry[member.name]
-                # A repeating group is a list of its body message; an empty list means no
-                # instances, so the list is never marked optional. The NUMINGROUP counter
-                # is implicit in the list length.
-                lines.append(f"    list<{info.message_name}> {_snake_case(member.name)}  # tag {info.counter.number} ({member.name}) repeating group")
-        return lines
 
-    # ---- Assemble the file. ----
-    out: List[str] = []
-    out.append("# ---------------------------------------------------------------------------")
-    out.append("# GENERATED FILE -- do not edit by hand.")
-    out.append("# Produced by python/dd_to_dsl: each message is expanded in full from the FIX")
-    out.append("# data dictionary (all fields, DD order, DD required/optional, components")
-    out.append("# inlined, repeating groups as nested messages + list<>). Enums are the DD's")
-    out.append("# <value> sets; only the PDU ids come from the spec. Regenerate after changes.")
-    out.append("# ---------------------------------------------------------------------------")
-    out.append("")
+def _dsl_text(expansion: _Expansion, selected: list) -> str:
+    """The generated file: the PduId enum, the enums, the group body messages and then the top-level messages."""
+    spec = expansion.spec
+    by_name = expansion.fields_by_name
+    out: List[str] = list(_FILE_HEADER)
 
     # PduId carries every generated message: the top-level PDUs (ids from the spec) and
     # the repeating-group body messages (ids from _GROUP_ID_BASE). The C++ codegen's
@@ -321,26 +343,26 @@ def generate_dsl(spec: Spec, root: Path) -> str:  # pylint: disable=too-many-loc
     out.append("enum PduId : i16 {")
     for message_spec in spec.messages:
         out.append(f"    {message_spec.name} = {message_spec.pdu_id}")
-    for info in group_registry.values():
+    for info in expansion.group_registry.values():
         out.append(f"    {info.message_name} = {info.message_id}  # repeating-group body")
     out.append("}")
     out.append("")
 
-    for field_name in sorted(enum_fields, key=lambda name: by_name[name].number):
+    for field_name in sorted(expansion.enum_fields, key=lambda name: by_name[name].number):
         out.extend(_emit_enum(by_name[field_name], spec.enum_name_overrides.get(field_name, {})))
         out.append("")
 
     # Group body messages, in registration order (nested groups precede their parents).
-    for info in group_registry.values():
+    for info in expansion.group_registry.values():
         out.append(f"message {info.message_name} (id=PduId.{info.message_name})  # repeating group '{info.counter.name}' (tag {info.counter.number})")
-        out.extend(emit_members(info.body, set()))
+        out.extend(expansion.member_lines(info.body, set()))
         out.append("end")
         out.append("")
 
     # Top-level PDUs.
     for message_spec, message_def in selected:
         out.append(f"message {message_spec.name} (id=PduId.{message_spec.name})")
-        out.extend(emit_members(message_def.members, set()))
+        out.extend(expansion.member_lines(message_def.members, set()))
         out.append("end")
         out.append("")
 

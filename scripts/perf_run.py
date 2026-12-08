@@ -404,7 +404,6 @@ def launch_app(name: str, bin_name: str, config: Path,
     cwd = str(workdir) if workdir is not None else str(log_dir)
     with open(log_dir / f"{name}.stdout", "w", encoding="utf-8") as stdout_fh:
         # Not in a with block: it outlives this function. The component, which runs for the whole run and is stopped at its end.
-        # pylint: disable-next=consider-using-with
         proc = subprocess.Popen(
             [str(bin_dir / bin_name), str(log_file), str(config)] + ["--trading-day", str(TRADING_DAY)],
             cwd=cwd,
@@ -426,7 +425,6 @@ def attach_perf(name: str, pid: int, perf_dir: Path) -> subprocess.Popen:
     call_graph_arg = f"{CALLGRAPH},{DWARF_STACK_SIZE}" if CALLGRAPH == "dwarf" else CALLGRAPH
     with open(stderr_file, "w", encoding="utf-8") as stderr_fh:
         # Not in a with block: it outlives this function. perf, recording the component until the run stops it.
-        # pylint: disable-next=consider-using-with
         proc = subprocess.Popen(
             ["perf", "record", "-p", str(pid), "-o", str(data_file),
              "--call-graph", call_graph_arg, "-F", str(FREQ), "-m", PERF_MMAP_SIZE],
@@ -847,7 +845,6 @@ def start_resource_monitor(named_procs: list, output_dir: Path):
 
     path = output_dir / "resource_usage.csv"
     # Not in a with block: it outlives this function. Written to throughout the run, and closed at its end.
-    # pylint: disable-next=consider-using-with
     handle = open(path, "w", encoding="utf-8", buffering=1)  # line buffered
     handle.write("epoch,time,component,pid,rss_kb,vsz_kb,threads,mem_available_kb,swap_free_kb\n")
     stop_event = threading.Event()
@@ -1404,7 +1401,6 @@ def _start_python_fix_client(load: FixLoad, comp_id: str, port: int, started: _P
     stdout_target = client_log.open("w")
     started.log_handles.append(stdout_target)
     # Not in a with block: it outlives this function, and is waited for or killed by run_python_fix_session.
-    # pylint: disable-next=consider-using-with
     proc = subprocess.Popen(client_command(command, load.client_cpus), stdin=subprocess.DEVNULL, stdout=stdout_target,
                             stderr=subprocess.STDOUT)
     log(f"  {comp_id}: fix_file_client PID {proc.pid} → {client_log}")

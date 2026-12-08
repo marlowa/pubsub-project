@@ -22,6 +22,7 @@ from datetime import datetime
 from typing import Dict, List
 
 from .ast import DslFile, MessageDecl, TopicDecl
+from .file_header import emit_include_guard_and_standard_headers
 
 
 def _topics(ast: DslFile) -> List[TopicDecl]:
@@ -51,12 +52,7 @@ class TopicsGenerator:
         w = lines.append
 
         self._emit_cpp_banner(w, source_name)
-        w("#pragma once")
-        w("")
-        w("#include <array>")
-        w("#include <cstdint>")
-        w("#include <string_view>")
-        w("")
+        emit_include_guard_and_standard_headers(w, ("array", "cstdint", "string_view"))
         w(f"namespace {self.namespace} {{")
         w("")
 
