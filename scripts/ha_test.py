@@ -147,15 +147,6 @@ Scenarios
        the window.
        Expected: a hold for the provisioned 90s, no cancel drain at any point.
 
- 20  Session provisioning (step 4)
-       Kills nothing.  The comp id is pinned to this gateway's instance with
-       another as its backup, and the gateway must name both numbers when it
-       admits the session.  The comp id is then re-provisioned onto an instance
-       this gateway is not -- through the database and a real credentials
-       export -- and the next logon must be refused.
-       Expected: the provisioned pair named on admission; a refusal, and no
-       session established, once the comp id belongs elsewhere.
-
 Options:
     --scenario N|all      Scenario number, or 'all' to run every scenario in
                           order (required).  All scenarios must pass for the
