@@ -151,7 +151,8 @@ class FixSessionLayer {
     [[nodiscard]] bool ended_by_logout() const {
         return ended_by_logout_;
     }
-    /// The HeartBtInt of the far side's Logon.
+    /// The HeartBtInt of the far side's Logon: the seconds after which each side sends a Heartbeat if it has sent nothing
+    /// else. Zero turns heartbeats and test requests off.
     [[nodiscard]] int heartbeat_interval_seconds() const {
         return heartbeat_interval_seconds_;
     }
@@ -224,6 +225,13 @@ class FixSessionLayer {
     void send_gap_fill(int32_t new_seq_no);
     // Numbers and sends at once, even during a resend.
     bool send_now(const FixMessage& message);
+    // Hands bytes to the program to send, and notes that something has been sent.
+    void write(std::string_view wire);
+    // Notes that something has been received from the far side.
+    void note_received();
+    // Once a second while the session is open: a Heartbeat after an interval with nothing sent, a TestRequest after an
+    // interval and a fifth with nothing received, and the end of the session if the TestRequest is not answered.
+    void on_liveness_tick();
     void close(const std::string& reason);
 
     pubsub_itc_fw::ConnectionID connection_id_;
@@ -252,6 +260,12 @@ class FixSessionLayer {
     int32_t inbound_gap_through_{0};
     int resend_requests_sent_{0};
     pubsub_itc_fw::TimerID resend_request_timer_{};
+    // Whether the far side is still there, counted in whole seconds by a timer that fires once a second.
+    pubsub_itc_fw::TimerID liveness_timer_{};
+    int seconds_since_sent_{0};
+    int seconds_since_received_{0};
+    bool test_request_outstanding_{false};
+    int seconds_since_test_request_{0};
 
     // A resend request from the far side being answered: the numbers from resend_position_ to resend_end_ are being
     // sent again or gap-filled, and every new message waits in held_ until they have been.

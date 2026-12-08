@@ -42,9 +42,16 @@ rejects, `on_rejected_message`. The class does the rest of what the session laye
   SequenceReset that is not a gap fill sets the number expected next.
 - **An unanswered ResendRequest** is sent again every five seconds, three times in all, and the session is ended with
   a Logout if the gap is still open after the last.
-- **Heartbeat, TestRequest and Logout** from the far side are answered by the class. A TestRequest is answered with a
-  Heartbeat carrying its TestReqID. A Logout is answered with a Logout and the connection is closed; the class records
-  that the session ended by a Logout, which the FIX gateway reads to decide what happens to the member's orders.
+- **Heartbeats and test requests.** Once the session is open, the class counts the seconds since it last sent anything
+  and since it last received anything, on a timer that fires once a second. It sends a Heartbeat when it has sent
+  nothing for the heartbeat interval the Logon asked for. It sends a TestRequest when it has received nothing for that
+  interval and a fifth more, and ends the session with a Logout if nothing at all arrives within a further interval.
+  None of this is done while a resend is answered. A Logon asking for an interval of 0 turns heartbeats and test
+  requests off.
+- **Heartbeat, TestRequest and Logout from the far side.** A Heartbeat needs no answer: receiving it is enough. A
+  TestRequest is answered with a Heartbeat carrying its TestReqID. A Logout is answered with a Logout and the
+  connection is closed; the class records that the session ended by a Logout, which the FIX gateway reads to decide
+  what happens to the member's orders.
 - **A message that fails the FIX checks** on an open session is answered with a session-level Reject (MsgType 3)
   after its number has been placed. Before the session is open, or on a Logon, it ends the connection.
 - **A ResendRequest from the far side.** The class works out the range to send again: from BeginSeqNo to EndSeqNo, or
@@ -95,16 +102,13 @@ cancels.
 **The drop copy service** keeps its configured sessions, the file of numbers, its subscriptions to the publishers, the
 scope that decides which reports each session receives, and how far behind a session has fallen.
 
-## 5. Order of work
+## 5. Tests
 
-1. The class and the interface, with unit tests of their own, driving the class through a test owner.
-2. The FIX gateway uses the class. The gateway's unit tests and the HA scenarios that log members on, off and back on
-   pass unchanged. Holding every message sent while a resend is answered closes
-   [BUG-0317](../bug_list.md#bug_0317); confirming a reset on the Logon reply closes
-   [BUG-0319](../bug_list.md#bug_0319).
-3. The drop copy service uses the class, which gives it the gateway's repeated ResendRequest and session-level Reject
-   ([BUG-0320](../bug_list.md#bug_0320)).
-4. The class sends a Heartbeat after an interval with nothing sent, and a TestRequest after an interval and a fifth
-   with nothing received, and ends the session if the TestRequest is not answered within a further interval; it no
-   longer answers a Heartbeat with a Heartbeat ([BUG-0318](../bug_list.md#bug_0318)). This changes what the FIX
-   gateway sends a member, so it is a change of its own.
+`applications/fix_session/tests/FixSessionLayerTest.cpp` drives the class through a test owner that records what it
+is asked to do and fires its timers by hand: the logon and its numbering, the inbound gap and the repeated
+ResendRequest, numbers too low, SequenceReset, Logout, the Reject of a malformed message, a resend with its gap fills
+and the messages held during it, and heartbeats and test requests.
+
+The two programs are tested with the class in them by their own unit tests and by the HA scenarios that log members on,
+off and back on, resend, and check inbound sequence numbers: among them 21, 22, 23, 40 and 41 for the FIX gateway, and
+140 to 143 for the drop copy service.

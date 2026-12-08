@@ -168,11 +168,6 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
         SessionNumbers numbers;
         // The client logged on for this session, if one is.
         std::optional<pubsub_itc_fw::ConnectionID> client;
-        int heartbeat_interval_seconds{30};
-        Clock::time_point last_sent;
-        Clock::time_point last_received;
-        bool test_request_outstanding{false};
-        Clock::time_point test_request_sent;
         Feed live;
         Feed resend_feed;
         std::optional<Resend> resend;

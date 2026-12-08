@@ -147,6 +147,14 @@ class FixSessionLayerTest : public ::testing::Test {
         owner_.sent.clear();
     }
 
+    // Fires the session's one-second timer @p seconds times, stopping early if the session ends. The timer starts
+    // itself again each time, so the one to fire next is always the last started.
+    void let_seconds_pass(int seconds) {
+        for (int second = 0; second < seconds && session_.is_open(); ++second) {
+            ASSERT_TRUE(session_.on_timer(owner_.last_timer));
+        }
+    }
+
     pubsub_itc_fw::tests_common::LoggerWithSink logger_;
     pubsub_itc_fw::SystemWallClock wall_clock_;
     FixSerialiser serialiser_;
@@ -274,6 +282,9 @@ TEST_F(FixSessionLayerTest, ATestRequestIsAnsweredAndAnApplicationMessageIsHande
 TEST_F(FixSessionLayerTest, AGapIsAskedForOnceAndClosesWhenTheNumberThatRevealedItIsPassed) {
     log_on();
     EXPECT_EQ(receive(MsgType::NewOrderSingle, "5"), FixSessionLayer::Disposition::Handled);
+    // The timer started when the ResendRequest was sent, to send it again if it is not answered.
+    const int retry_timer = owner_.last_timer.get_value();
+    EXPECT_EQ(owner_.last_delay, std::chrono::milliseconds{5000});
     EXPECT_EQ(receive(MsgType::NewOrderSingle, "6"), FixSessionLayer::Disposition::Handled);
     ASSERT_EQ(owner_.sent.size(), 1U) << "one ResendRequest for the gap, not one for each message";
     EXPECT_EQ(owner_.sent[0].type(), "2");
@@ -293,7 +304,7 @@ TEST_F(FixSessionLayerTest, AGapIsAskedForOnceAndClosesWhenTheNumberThatRevealed
     EXPECT_EQ(receive(MsgType::TestRequest, "7", {{Tag::PossDupFlag, "Y"}, {Tag::TestReqID, "X"}}), FixSessionLayer::Disposition::Handled);
     EXPECT_FALSE(session_.inbound_gap_open());
     EXPECT_EQ(owner_.gap_changes, (std::vector<bool>{true, false}));
-    EXPECT_TRUE(owner_.running_timers.empty()) << "the retry timer is cancelled when the gap closes";
+    EXPECT_EQ(owner_.running_timers.count(retry_timer), 0U) << "the retry timer is cancelled when the gap closes";
 }
 
 // An unanswered ResendRequest is sent again on the timer, and the session ends after the last attempt.
@@ -450,6 +461,49 @@ TEST_F(FixSessionLayerTest, NothingIsSentOnceANumberCannotBeKept) {
     EXPECT_FALSE(session_.send(message));
     EXPECT_TRUE(owner_.sent.empty());
     EXPECT_FALSE(session_.is_open());
+}
+
+// A Heartbeat is sent after an interval with nothing else sent, and none is sent in answer to the far side's.
+TEST_F(FixSessionLayerTest, AHeartbeatIsSentAfterAnIntervalWithNothingSentAndNotInAnswerToOne) {
+    log_on();
+    EXPECT_EQ(receive(MsgType::Heartbeat, "2"), FixSessionLayer::Disposition::Handled);
+    EXPECT_TRUE(owner_.sent.empty()) << "a Heartbeat needs no reply";
+    let_seconds_pass(29);
+    EXPECT_TRUE(owner_.sent.empty());
+    let_seconds_pass(1);
+    ASSERT_EQ(owner_.sent.size(), 1U);
+    EXPECT_EQ(owner_.sent[0].type(), "0");
+    EXPECT_EQ(owner_.sent[0].field(Tag::TestReqID), "");
+    EXPECT_TRUE(session_.is_open());
+}
+
+// After an interval and a fifth with nothing received a TestRequest is sent, and if nothing answers it within a further
+// interval the session ends with a Logout.
+TEST_F(FixSessionLayerTest, ATestRequestIsSentAfterSilenceAndTheSessionEndsIfItIsNotAnswered) {
+    log_on();
+    let_seconds_pass(36);
+    ASSERT_EQ(owner_.sent.size(), 2U);
+    EXPECT_EQ(owner_.sent[0].type(), "0");
+    EXPECT_EQ(owner_.sent[1].type(), "1");
+    EXPECT_FALSE(owner_.sent[1].field(Tag::TestReqID).empty());
+    let_seconds_pass(29);
+    EXPECT_TRUE(session_.is_open());
+    let_seconds_pass(1);
+    EXPECT_FALSE(session_.is_open());
+    ASSERT_EQ(owner_.sent.size(), 3U);
+    EXPECT_EQ(owner_.sent[2].type(), "5");
+    EXPECT_EQ(owner_.closed_because, "TestRequest unanswered");
+}
+
+// Any message from the far side answers an outstanding TestRequest.
+TEST_F(FixSessionLayerTest, AnAnsweredTestRequestKeepsTheSessionOpen) {
+    log_on();
+    let_seconds_pass(36);
+    ASSERT_EQ(owner_.sent.back().type(), "1");
+    EXPECT_EQ(receive(MsgType::Heartbeat, "2", {{Tag::TestReqID, "TEST-3"}}), FixSessionLayer::Disposition::Handled);
+    let_seconds_pass(35);
+    EXPECT_TRUE(session_.is_open());
+    EXPECT_FALSE(owner_.closed_because.has_value());
 }
 
 } // namespaces

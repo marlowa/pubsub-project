@@ -37,7 +37,7 @@ using fix_session::ParsedFixMessage;
 namespace MsgType = fix_codec::msg_type;
 namespace Tag = fix_codec::tag;
 
-// How often the sessions' heartbeats, test requests and the timeouts of authentication are looked at.
+// How often the timeouts of authentication are looked at.
 constexpr auto session_timer_interval = std::chrono::seconds{1};
 // The bytes of a SCRAM client nonce, as the FIX gateway sends.
 constexpr size_t scram_client_nonce_size = 16;
@@ -426,12 +426,6 @@ void DropCopyThread::on_client_message(const pubsub_itc_fw::ConnectionID& id, co
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "DropCopyThread: connection {} FIX IN: MsgType={} MsgSeqNum={}", id.get_value(),
                message.msg_type(), message.get(Tag::MsgSeqNum));
-    Session* session = session_on(id);
-    if (session != nullptr && client->layer->is_open()) {
-        // Anything from the client shows it is there, whatever it is.
-        session->last_received = Clock::now();
-        session->test_request_outstanding = false;
-    }
     switch (client->layer->on_message(message)) {
         case FixSessionLayer::Disposition::Handled:
             return;
@@ -497,10 +491,6 @@ void DropCopyThread::complete_logon(Client& client, Session& session) {
         return;
     }
     session.client = client.connection_id;
-    session.heartbeat_interval_seconds = client.layer->heartbeat_interval_seconds();
-    session.last_sent = Clock::now();
-    session.last_received = Clock::now();
-    session.test_request_outstanding = false;
     // The session layer judges the Logon's own number against the one expected (docs/fix/inbound_sequence_checking.md),
     // and either sends the Logon reply, then asks for any messages missing, or ends the session for a number too low.
     client.layer->open(session.numbers.next_outbound(), session.numbers.expected_inbound());
@@ -616,7 +606,6 @@ void DropCopyThread::send_wire(const pubsub_itc_fw::ConnectionID& id, std::strin
     send_raw(id, wire.data(), static_cast<uint32_t>(wire.size()));
     Session* session = session_on(id);
     if (session != nullptr) {
-        session->last_sent = Clock::now();
         ++session->messages_sent;
     }
 }
@@ -926,44 +915,13 @@ void DropCopyThread::on_authentication_heartbeat_timer() {
 // --- timers -------------------------------------------------------------------------------------------------------
 
 void DropCopyThread::on_session_timer() {
+    // Heartbeats, test requests and the logon timeout are the session layer's; what is left is the wait for the
+    // authentication service.
     const auto now = Clock::now();
     for (auto& entry : clients_) {
         Client& client = entry.second;
         if (!client.closing && client.authenticating && now - client.authentication_started > config_.scram_auth_timeout) {
             refuse_logon(client, "Authentication service timeout", "the authentication service did not answer in time");
-        }
-    }
-    for (Session& session : sessions_) {
-        FixSessionLayer* layer = layer_of(session);
-        if (layer == nullptr || !layer->is_open()) {
-            continue;
-        }
-        const auto interval = std::chrono::seconds{session.heartbeat_interval_seconds};
-        // No new number is used while a resend is answered.
-        if (layer->resending()) {
-            continue;
-        }
-        if (now - session.last_sent >= interval) {
-            FixMessage heartbeat;
-            heartbeat.set(Tag::MsgType, MsgType::Heartbeat);
-            if (!layer->send(heartbeat)) {
-                return;
-            }
-        }
-        if (now - session.last_received >= interval + interval / 5) {
-            if (!session.test_request_outstanding) {
-                FixMessage test_request;
-                test_request.set(Tag::MsgType, MsgType::TestRequest);
-                test_request.set(Tag::TestReqID, fmt::format("DROPCOPY-{}", layer->next_outbound()));
-                session.test_request_outstanding = true;
-                session.test_request_sent = now;
-                if (!layer->send(test_request)) {
-                    return;
-                }
-            } else if (now - session.test_request_sent >= interval) {
-                const std::string text = "No answer to a TestRequest";
-                layer->end(text, text);
-            }
         }
     }
 }

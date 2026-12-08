@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 44 open entries, and each is judged below. The figures:
+There are 42 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -16,10 +16,10 @@ There are 44 open entries, and each is judged below. The figures:
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 1: BUG-0229 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
-| New requirement | 11 |
+| New requirement | 10 |
 | Investigation | 15 |
 | Test or tool | 7 |
-| Defect that breaks no principle | 2: BUG-0309, BUG-0318 |
+| Defect that breaks no principle | 1: BUG-0309 |
 
 **The decisions that would unblock the most.**
 
@@ -140,7 +140,7 @@ One entry.
 
 ## 5. The gateways and what a member sees
 
-Ten entries.
+Eight entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -152,8 +152,6 @@ Ten entries.
 | [BUG-0059](bug_list.md#bug_0059): no defence against a member reconnecting in a loop | **New requirement** | The entry sets out the graduated answer; nothing of it is built | Place in the order of work |
 | [BUG-0309](bug_list.md#bug_0309): the FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject | **Defect that breaks no principle** | The gateway logs a warning and sends nothing; FIXT.1.1 asks for a session-level Reject | A general session-level Reject, and a ninth rule in scenario 41 |
 | [BUG-0242](bug_list.md#bug_0242): the venue has no list of the instruments it trades | **New requirement**, needing its own design | Any Symbol up to `fix_order_limits::max_symbol_length`, 35 characters, is accepted; nothing reads SecurityID (48) or SecurityIDSource (22) | A design, discussed with Andrew first: where the list comes from, what identifies an instrument on an order, how the list changes during a day, what options on futures need, and whether one instrument can be halted |
-| [BUG-0315](bug_list.md#bug_0315): the FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one | **New requirement** | The two programs share the parser, the serialiser, the message types and the inbound sequence number checks in `applications/fix_session`, and not the logic that handles a logon, a heartbeat, a test request, a logout or a resend request | A session class in `applications/fix_session` that both programs use, with the gateway's tests and the HA scenarios passing unchanged |
-| [BUG-0318](bug_list.md#bug_0318): the FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet | **Defect that breaks no principle** | The shared session layer answers each Heartbeat; no timer looks at how long a session has been quiet | Heartbeats and test requests as FIXT.1.1 asks, decided 8 December 2026, after BUG-0315 |
 
 **Recommended order in this area.** BUG-0281 waits on Andrew's decision. BUG-0203 needs a stress test of many simultaneous logons. The new requirements are placed
 with the rest.

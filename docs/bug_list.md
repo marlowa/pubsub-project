@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 320 |
-| Open | 44 (17 defects, 27 tasks) |
-| Closed | 276 |
+| Open | 42 (16 defects, 26 tasks) |
+| Closed | 278 |
 | Next id | BUG-0321 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 14 low.
+1 high, 29 medium, 12 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -55,8 +55,6 @@
 | [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
-| [BUG-0315](#bug_0315) | low | task | The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one |
-| [BUG-0318](#bug_0318) | low | defect | The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one |
 
 ---
 
@@ -157,46 +155,6 @@ went looking.
 ---
 
 ## Open
-
-### BUG-0318: The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one {#bug_0318}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-08 |
-| Recorded | 2026-12-08 |
-| How | Comparing the FIX gateway's session logic with the drop copy service's, for BUG-0315 |
-| Impact | A member's connection that stops carrying anything, without TCP noticing, is not found by the gateway, so the member's session stays open and its orders are not handled as a disconnection's would be. A member's FIX engine that expects the venue's heartbeats at the agreed interval sees them only when it sends its own |
-| Description | FIXT.1.1 asks each side to send a Heartbeat when it has sent nothing for the heartbeat interval agreed at logon, and to send a TestRequest when it has received nothing for that interval and a little more, ending the session if the TestRequest is not answered. The gateway does neither. It replies to each Heartbeat a member sends with a Heartbeat of its own, which FIXT.1.1 does not ask for. The drop copy service sends its own heartbeats and test requests, but, sharing the gateway's session layer, also replies to each Heartbeat |
-
-**Where.** `applications/fix_session/FixSessionLayer.cpp`: `on_message` answers each Heartbeat, and no timer looks at
-how long a session has been quiet. The drop copy service's heartbeats and test requests are in
-`DropCopyThread::on_session_timer`, and move into the class with this change.
-
-**What to do.** Andrew decided on 8 December 2026 that the gateway is to behave as the drop copy service does. Done
-after BUG-0315 has moved the gateway's session logic into the shared class, as a change of its own.
-
-### BUG-0315: The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one {#bug_0315}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task |
-| Found | 2026-12-06 |
-| Recorded | 2026-12-06 |
-| How | Reading `FixOrderGatewayThread.cpp` to decide how the drop copy service should share the FIX session code |
-| Impact | A fault in how a FIX session handles heartbeats, test requests, logout or resend requests may be fixed in one of the two programs and left in the other |
-| Description | The FIX gateway and the drop copy service share the FIX parser, serialiser, message types and the checks of an inbound sequence number, in `applications/fix_session`. They do not share the logic that uses them: what to do on a logon, a heartbeat, a test request, a logout or a resend request. In the gateway that logic is written into the main thread, mixed with the work that only an order entry gateway does with the sequencer, so the drop copy service has a shorter one of its own |
-
-**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`: the logon, heartbeat, test request, logout and
-resend functions, about 600 lines, and the sequence number handling, about 250 lines, beside about 600 lines that bind
-each session to the sequencer, replay its reports and keep it for a grace period after a disconnection. The design is
-in `docs/venue/drop_copy.md`, section 4.1.
-
-**What to do.** Move the session logic into a class in `applications/fix_session`, which asks the program that uses it,
-through an interface, where a session's numbering is kept and how a resend request is answered. Then make both the FIX
-gateway and the drop copy service use it, with the FIX gateway's unit tests and the HA scenarios that log members on,
-off and back on passing unchanged.
 
 ### BUG-0314: Nothing checks that a leading matching engine whose follower has died goes on acting on commands {#bug_0314}
 
@@ -2041,6 +1999,45 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0318: The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one {#bug_0318}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-08 |
+| Recorded | 2026-12-08 |
+| How | Comparing the FIX gateway's session logic with the drop copy service's, for BUG-0315 |
+| Impact | A member's connection that stops carrying anything, without TCP noticing, is not found by the gateway, so the member's session stays open and its orders are not handled as a disconnection's would be. A member's FIX engine that expects the venue's heartbeats at the agreed interval sees them only when it sends its own |
+| Fixed | 2026-12-08 -- the shared session layer counts the seconds since it last sent and last received anything, sends a Heartbeat after the interval with nothing sent and a TestRequest after the interval and a fifth with nothing received, ends the session if nothing answers within a further interval, and no longer answers a Heartbeat. `FixSessionLayerTest` checks each; with the ending of the session switched off on purpose, and with the answer to a Heartbeat put back, the tests failed |
+| Description | FIXT.1.1 asks each side to send a Heartbeat when it has sent nothing for the heartbeat interval agreed at logon, and to send a TestRequest when it has received nothing for that interval and a little more, ending the session if the TestRequest is not answered. The gateway does neither. It replies to each Heartbeat a member sends with a Heartbeat of its own, which FIXT.1.1 does not ask for. The drop copy service sends its own heartbeats and test requests, but, sharing the gateway's session layer, also replies to each Heartbeat |
+
+**Where.** `applications/fix_session/FixSessionLayer.cpp`: `on_message` answered each Heartbeat, and no timer looked at
+how long a session had been quiet.
+
+**What to do.** Andrew decided on 8 December 2026 that the gateway is to behave as the drop copy service does. Done
+after BUG-0315 has moved the gateway's session logic into the shared class, as a change of its own.
+
+### BUG-0315: The FIX gateway's session logic is written into its main thread, so the drop copy service has a second, shorter one {#bug_0315}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| How | Reading `FixOrderGatewayThread.cpp` to decide how the drop copy service should share the FIX session code |
+| Impact | A fault in how a FIX session handles heartbeats, test requests, logout or resend requests may be fixed in one of the two programs and left in the other |
+| Fixed | 2026-12-08 -- the session logic is the class `fix_session::FixSessionLayer` in `applications/fix_session`, which asks the program that uses it through `SessionLayerOwnerInterface` (`docs/fix/session_layer.md`). The FIX gateway and the drop copy service both use it; the gateway's unit tests pass unchanged, and so do HA scenarios 17 to 23, 40, 41, 56, 73, 106, 107, 109, 130, 131, 134 and 140 to 144 |
+| Description | The FIX gateway and the drop copy service share the FIX parser, serialiser, message types and the checks of an inbound sequence number, in `applications/fix_session`. They do not share the logic that uses them: what to do on a logon, a heartbeat, a test request, a logout or a resend request. In the gateway that logic is written into the main thread, mixed with the work that only an order entry gateway does with the sequencer, so the drop copy service has a shorter one of its own |
+
+**Where.** `applications/fix_order_gateway/FixOrderGatewayThread.cpp`, where the logon, heartbeat, test request,
+logout and resend functions and the sequence number handling were written beside the code that binds each session to
+the sequencer, replays its reports and keeps it for a grace period after a disconnection.
+
+**What to do.** Move the session logic into a class in `applications/fix_session`, which asks the program that uses it,
+through an interface, where a session's numbering is kept and how a resend request is answered. Then make both the FIX
+gateway and the drop copy service use it, with the FIX gateway's unit tests and the HA scenarios that log members on,
+off and back on passing unchanged.
 
 ### BUG-0320: The drop copy service asks only once for messages a client skipped, and answers a malformed message from a client with nothing {#bug_0320}
 

@@ -17,6 +17,9 @@ namespace fix_session {
 
 namespace {
 
+// How often an open session counts the seconds since it last sent and last received anything.
+constexpr std::chrono::milliseconds liveness_tick{1000};
+
 bool is_yes(std::string_view flag) {
     return flag == "Y" || flag == "y";
 }
@@ -40,6 +43,7 @@ FixSessionLayer::Disposition FixSessionLayer::on_message(const ParsedFixMessage&
     if (state_ == State::Closed) {
         return Disposition::Handled;
     }
+    note_received();
     const std::string_view type = message.msg_type();
 
     // A SequenceReset that is not a gap fill resets the far side's numbering. FIXT.1.1 says its own MsgSeqNum is
@@ -81,10 +85,9 @@ FixSessionLayer::Disposition FixSessionLayer::on_message(const ParsedFixMessage&
         return Disposition::Handled;
     }
     if (type == MsgType::Heartbeat) {
+        // Not answered: a Heartbeat answers a TestRequest, or says the far side is there, and needs no reply. Receiving
+        // it is enough, and has been noted. Each side sends its own when it has sent nothing for the interval.
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Debug, "{}: connection {} Heartbeat", settings_.log_name, connection_id_.get_value());
-        FixMessage reply;
-        reply.set(Tag::MsgType, MsgType::Heartbeat);
-        send(reply);
         return Disposition::Handled;
     }
     if (type == MsgType::TestRequest) {
@@ -122,6 +125,7 @@ void FixSessionLayer::on_rejected_message(const ParsedFixMessage& message, const
     if (state_ == State::Closed) {
         return;
     }
+    note_received();
     // Placed here too, and first. A rejected message has still used its number, so a count that skipped this path
     // would sit below where the far side is and see gaps that are not there.
     if (state_ == State::Open && message.msg_type() != MsgType::Logon && !place_inbound(message, InboundKind::Rejected)) {
@@ -335,6 +339,12 @@ void FixSessionLayer::open(int32_t next_outbound, int32_t expected_inbound) {
         return;
     }
     state_ = State::Open;
+    seconds_since_sent_ = 0;
+    seconds_since_received_ = 0;
+    test_request_outstanding_ = false;
+    if (heartbeat_interval_seconds_ > 0) {
+        liveness_timer_ = owner_.start_session_timer(liveness_tick);
+    }
     owner_.on_session_open(*this);
 
     if (outcome == LogonSequence::ProceedThenAskForGap && state_ == State::Open) {
@@ -406,7 +416,7 @@ bool FixSessionLayer::send_now(const FixMessage& message) {
         return false;
     }
     ++next_outbound_;
-    owner_.send_bytes(*this, serialiser_.serialise(message, seq_num, comp_id_));
+    write(serialiser_.serialise(message, seq_num, comp_id_));
     return true;
 }
 
@@ -419,7 +429,7 @@ bool FixSessionLayer::send_encoded(std::string_view wire, int64_t record) {
         return false;
     }
     ++next_outbound_;
-    owner_.send_bytes(*this, wire);
+    write(wire);
     return true;
 }
 
@@ -505,7 +515,7 @@ void FixSessionLayer::send_resent(std::string_view wire) {
     if (!resending_ || state_ == State::Closed) {
         return;
     }
-    owner_.send_bytes(*this, wire);
+    write(wire);
     ++resend_position_;
 }
 
@@ -514,7 +524,7 @@ void FixSessionLayer::send_gap_fill(int32_t new_seq_no) {
     gap_fill.set(Tag::MsgType, MsgType::SequenceReset);
     gap_fill.set(Tag::GapFillFlag, std::string("Y"));
     gap_fill.set(Tag::NewSeqNo, new_seq_no);
-    owner_.send_bytes(*this, serialiser_.serialise(gap_fill, resend_position_, comp_id_));
+    write(serialiser_.serialise(gap_fill, resend_position_, comp_id_));
     owner_.on_gap_fill_sent(*this);
     resend_position_ = new_seq_no;
 }
@@ -548,8 +558,68 @@ void FixSessionLayer::finish_resend(int64_t messages_sent_again) {
 void FixSessionLayer::cancel_timers() {
     owner_.cancel_session_timer(logon_timer_);
     owner_.cancel_session_timer(resend_request_timer_);
+    owner_.cancel_session_timer(liveness_timer_);
     logon_timer_ = pubsub_itc_fw::TimerID{};
     resend_request_timer_ = pubsub_itc_fw::TimerID{};
+    liveness_timer_ = pubsub_itc_fw::TimerID{};
+}
+
+void FixSessionLayer::write(std::string_view wire) {
+    seconds_since_sent_ = 0;
+    owner_.send_bytes(*this, wire);
+}
+
+void FixSessionLayer::note_received() {
+    seconds_since_received_ = 0;
+    // Anything at all answers a TestRequest: it shows the far side is there.
+    test_request_outstanding_ = false;
+}
+
+void FixSessionLayer::on_liveness_tick() {
+    liveness_timer_ = pubsub_itc_fw::TimerID{};
+    if (state_ != State::Open) {
+        return;
+    }
+    ++seconds_since_sent_;
+    ++seconds_since_received_;
+    if (test_request_outstanding_) {
+        ++seconds_since_test_request_;
+    }
+    // Nothing new is sent while a resend is answered, because every number up to the end of its range belongs to it.
+    // The far side is busy reading the resend, so its silence meanwhile is not held against it.
+    if (!resending_) {
+        const int interval = heartbeat_interval_seconds_;
+        if (test_request_outstanding_ && seconds_since_test_request_ >= interval) {
+            PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
+                       "{}: connection {} comp_id='{}' sent nothing for {}s, and did not answer a TestRequest within {}s -- ending the session",
+                       settings_.log_name, connection_id_.get_value(), comp_id_, seconds_since_received_, interval);
+            end("No answer to a TestRequest", "TestRequest unanswered");
+            return;
+        }
+        // FIXT.1.1 suggests "some reasonable transmission time" beyond the interval before asking; a fifth of it here.
+        if (!test_request_outstanding_ && seconds_since_received_ >= interval + interval / 5) {
+            FixMessage test_request;
+            test_request.set(Tag::MsgType, MsgType::TestRequest);
+            test_request.set(Tag::TestReqID, fmt::format("TEST-{}", next_outbound_));
+            PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "{}: connection {} comp_id='{}' sent nothing for {}s -- sending a TestRequest",
+                       settings_.log_name, connection_id_.get_value(), comp_id_, seconds_since_received_);
+            if (!send_now(test_request)) {
+                return;
+            }
+            test_request_outstanding_ = true;
+            seconds_since_test_request_ = 0;
+        }
+        if (seconds_since_sent_ >= interval) {
+            FixMessage heartbeat;
+            heartbeat.set(Tag::MsgType, MsgType::Heartbeat);
+            if (!send_now(heartbeat)) {
+                return;
+            }
+        }
+    }
+    if (state_ == State::Open) {
+        liveness_timer_ = owner_.start_session_timer(liveness_tick);
+    }
 }
 
 bool FixSessionLayer::on_timer(pubsub_itc_fw::TimerID timer) {
@@ -560,6 +630,10 @@ bool FixSessionLayer::on_timer(pubsub_itc_fw::TimerID timer) {
                        connection_id_.get_value());
             close("logon timeout");
         }
+        return true;
+    }
+    if (liveness_timer_.is_valid() && timer == liveness_timer_) {
+        on_liveness_tick();
         return true;
     }
     if (resend_request_timer_.is_valid() && timer == resend_request_timer_) {
