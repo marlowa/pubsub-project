@@ -15,11 +15,24 @@ import os
 import platform
 import re
 import shutil
+import time
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 # How this platform is named, and the suffix its build products carry. Defined in target_platform.py because a release
 # ships that file to scripts that do not ship with build.py.
 from target_platform import known_platform_tags, platform_suffix, platform_tag
+
+
+@dataclass(frozen=True)
+class CMakeCompilerOptions:
+    """Compiler selection and clang-tidy settings for CMake."""
+
+    compiler: Optional[str] = None
+    enable_clang_tidy: bool = False
+    clang_tidy_fix_check: Optional[str] = None
+
 
 def _is_rhel8():
     try:
@@ -608,7 +621,7 @@ def run_doxygen(source_dir, build_dir=None):
 
 def configure_cmake(build_dir, source_dir, enable_valgrind=False, enable_coverage=False,
                     enable_asan=False, *, enable_tsan=False, install_dir=None,
-                    enable_doxygen=True, enable_tla_pages=True, debug=False, compiler=None):
+                    enable_doxygen=True, enable_tla_pages=True, debug=False, compiler_options=None):
     """Runs cmake to configure @p build_dir from @p source_dir with the options given, each passed explicitly, ON or OFF,
     so that a setting left in the cache by an earlier configuration cannot carry over."""
     cmake_args = [
@@ -621,12 +634,16 @@ def configure_cmake(build_dir, source_dir, enable_valgrind=False, enable_coverag
     # would leave either feature disabled after its skip flag was removed.
     cmake_args.append(f"-DENABLE_DOXYGEN={'ON' if enable_doxygen else 'OFF'}")
     cmake_args.append(f"-DENABLE_TLA_PAGES={'ON' if enable_tla_pages else 'OFF'}")
+    if compiler_options is None:
+        compiler_options = CMakeCompilerOptions()
+    cmake_args.append(f"-DENABLE_CLANG_TIDY={'ON' if compiler_options.enable_clang_tidy else 'OFF'}")
+    cmake_args.append(f"-DCLANG_TIDY_FIX_CHECK={compiler_options.clang_tidy_fix_check or ''}")
     if install_dir is not None:
         cmake_args.append(f"-DCMAKE_INSTALL_PREFIX={install_dir}")
-    if compiler is not None:
-        cmake_args.append(f"-DCMAKE_C_COMPILER={compiler}")
-        cmake_args.append(f"-DCMAKE_CXX_COMPILER={cxx_compiler_for(compiler)}")
-        print(f"NOTE: Building with {compiler} and {cxx_compiler_for(compiler)}")
+    if compiler_options.compiler is not None:
+        cmake_args.append(f"-DCMAKE_C_COMPILER={compiler_options.compiler}")
+        cmake_args.append(f"-DCMAKE_CXX_COMPILER={cxx_compiler_for(compiler_options.compiler)}")
+        print(f"NOTE: Building with {compiler_options.compiler} and {cxx_compiler_for(compiler_options.compiler)}")
     if enable_valgrind:
         cmake_args.append("-DENABLE_VALGRIND=ON")
         print("NOTE: Building with Valgrind compatibility")
@@ -687,6 +704,34 @@ def cxx_compiler_for(compiler):
     sys.exit(1)
 
 
+def compiler_options_for_args(args):
+    """Select Clang by default for clang-tidy, while respecting an explicit Clang version."""
+    compiler = args.compiler
+    if args.clang_tidy:
+        if compiler is not None and not compiler.startswith("clang"):
+            raise SystemExit(f"--clang-tidy requires a Clang compiler, but --compiler selected {compiler}")
+        compiler = compiler or "clang"
+    return CMakeCompilerOptions(
+        compiler=compiler,
+        enable_clang_tidy=args.clang_tidy,
+        clang_tidy_fix_check=getattr(args, "clang_tidy_fix", None),
+    )
+
+
+def clang_tidy_fix_option_error(args):
+    """Return a command-line error when clang-tidy fix mode is invalid."""
+    check_names = getattr(args, "clang_tidy_fix", None)
+    if check_names is None:
+        return None
+    if not args.clang_tidy:
+        return "--clang-tidy-fix requires --clang-tidy"
+    if args.no_cpp or args.doxygen_only:
+        return "--clang-tidy-fix cannot be combined with --no-cpp or --doxygen-only"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+(?:,[A-Za-z0-9_.-]+)*", check_names):
+        return "--clang-tidy-fix requires exact clang-tidy check names, optionally comma-separated"
+    return None
+
+
 def build_project(build_dir, jobs=None, verbose=False, keep_going=False):
     """Build the project using cmake --build (works with make and ninja)"""
     if jobs is None:
@@ -706,6 +751,29 @@ def build_project(build_dir, jobs=None, verbose=False, keep_going=False):
     )
 
     print("\n✓ Build completed successfully")
+
+
+def build_project_for_args(build_dir, args):
+    """Run the CMake build with clang-tidy's keep-going and duration reporting."""
+    keep_going = args.keep_going or args.clang_tidy
+    started_at = time.monotonic() if args.clang_tidy else None
+    if args.clang_tidy:
+        print("NOTE: CMake keep-going is enabled for this clang-tidy run.")
+    try:
+        build_project(build_dir, jobs=args.jobs, verbose=args.verbose, keep_going=keep_going)
+    except SystemExit as error:
+        if started_at is not None:
+            elapsed_seconds = time.monotonic() - started_at
+            print(
+                f"\nclang-tidy CMake run ended after {elapsed_seconds:.1f} seconds "
+                f"with exit code {error.code}.",
+                file=sys.stderr,
+            )
+        raise
+    if started_at is not None:
+        elapsed_seconds = time.monotonic() - started_at
+        print(f"\n✓ clang-tidy CMake run completed in {elapsed_seconds:.1f} seconds.")
+
 
 def test_environment(build_dir):
     """
@@ -757,6 +825,10 @@ def flavour_suffix(args):
         flavours.append("tsan")
     if args.valgrind:
         flavours.append("valgrind")
+    if args.clang_tidy:
+        flavours.append("clang-tidy")
+        if not args.compiler:
+            flavours.append("clang")
     if args.compiler:
         # CMake keeps the compiler in the build directory's cache and will not change it there, and objects from two
         # compilers must not be mixed, so another compiler means another build directory and another staging directory.
@@ -769,22 +841,30 @@ def flavour_suffix(args):
 
 def install_directory_name(args):
     """
-    Name of the staging directory for this build's instrumentation flavour.
+    Name of the staging directory, or None when this build does not install.
 
-    The plain build stages into "installed"; anything instrumented stages into
-    "installed-<flavour>". A coverage or sanitizer library is a different artefact
-    -- built at -O0, inlining disabled, gcov counters or a sanitizer runtime linked
-    in -- and it must not overwrite the plain one.
+    The plain build stages into "installed". Builds with a different compiler or
+    instrumentation stage into "installed-<flavour>".
 
     @param[in] args Parsed command-line arguments.
-    @return Directory name, relative to the project root.
+    @return Directory name, relative to the project root, or None.
     """
+    if args.clang_tidy:
+        return None
     return "installed" + flavour_suffix(args)
+
+
+def staging_directory(source_dir, args):
+    """Return the resolved staging directory, or None when no install is needed."""
+    directory_name = install_directory_name(args)
+    if directory_name is None:
+        return None
+    return (source_dir / directory_name).resolve()
 
 
 def build_directory_name(args):
     """
-    Name of the build directory for this build's instrumentation flavour.
+    Name of the build directory for this build variant.
 
     This is about time and hygiene, NOT correctness. Sharing one directory between
     flavours is already known to be correct here: every object rule carries flags.make as
@@ -833,6 +913,19 @@ def install_directory_notice(staging_dir):
         name_in_environment_file = name_in_environment_file[:-len(platform_suffix())]
     print(f"  or ./scripts/ha_test.py --scenario N {staging_dir.name}.  devenv.py takes it from the")
     print(f"  env TOML instead: copy environments/dev.toml and set install_dir = \"{name_in_environment_file}\".")
+
+
+def build_directory_notice(args, build_dir):
+    """Explain why a build variant has a separate build directory."""
+    if args.build_dir is not None or build_dir.name == "build":
+        return
+    print(f"NOTE: this build uses {build_dir.name}/ instead of build/")
+    if args.compiler or args.clang_tidy:
+        print("  CMake caches the compiler in the build directory, so this build needs its own tree.")
+    else:
+        print("  Sharing build/ would still be correct; CMake rebuilds objects when the build settings change.")
+        print("  Keeping a separate directory lets each build variant reuse its own objects.")
+    print("  Pass --build-dir explicitly to override this.")
 
 
 def run_tests(build_dir, use_tsan=False, tsan_suppressions=None):
@@ -986,7 +1079,10 @@ def run_fix_codec_performance_tests(build_dir):
 
 
 def install_project(build_dir, install_dir):
-    """Install the project to the specified directory."""
+    """Install the project to the specified directory, if there is one."""
+    if install_dir is None:
+        print("NOTE: no install directory was requested; skipping installation")
+        return
     run_command(
         ["cmake", "--install", str(build_dir)],
         description=f"Installing to {install_dir}",
@@ -1107,6 +1203,33 @@ def build_fix_test_client(source_dir: Path, install_dir: Path, skip_tests: bool,
     print(f"\n✓ fix-test-client installed: {jar_dst}")
 
 
+def add_compiler_arguments(parser):
+    """Add the compiler, clang-tidy, and build-directory options to the parser."""
+    add_compiler_arguments(parser)
+
+
+def test_skip_flags(args):
+    """Return whether each test suite should be skipped, with the clang-tidy mode's explanation."""
+    fix_mode = getattr(args, "clang_tidy_fix", None) is not None
+    skip_cpp_tests = args.no_tests or args.no_cpp_tests or (args.clang_tidy and not fix_mode)
+    skip_java_tests = args.no_tests or args.no_java_tests or args.clang_tidy
+    skip_pytest = args.no_tests or args.no_pytest or args.clang_tidy
+    if args.clang_tidy:
+        if fix_mode:
+            print(
+                "NOTE: --clang-tidy-fix runs C++ tests unless --no-tests or --no-cpp-tests is given. "
+                "Python tests, Java, and installation remain skipped."
+            )
+        else:
+            print(
+                "NOTE: --clang-tidy will compile and link C++ targets with Clang. It will not run tests, "
+                "including the Python DSL suite, build Java, or install."
+            )
+    if getattr(args, "clang_tidy_fix", None) is not None:
+        print(f"WARNING: clang-tidy will modify source files to fix {args.clang_tidy_fix}.")
+    return skip_cpp_tests, skip_java_tests, skip_pytest
+
+
 def main():
     """Reads the arguments, then configures and builds the C++ and the Java and runs the tests and checks asked for, and
     returns 0 when all of it succeeded; a step that fails stops the build with its own status."""
@@ -1202,11 +1325,19 @@ Examples:
              'with the default build. On Linux Mint 22, clang-14 needs the package libstdc++-14-dev'
     )
 
+    parser.add_argument('--clang-tidy', action='store_true',
+        help='Run clang-tidy through CMake as C++ files compile; skip Java and installation'
+    )
+
+    parser.add_argument('--clang-tidy-fix', metavar='CHECK',
+        help='Apply fixes for this exact clang-tidy check (or comma-separated check aliases); requires --clang-tidy'
+    )
+
     parser.add_argument('--build-dir', type=Path, default=None,
         help='Build directory path. Defaults to ./build for a plain build and to '
-             './build-<flavour> for an instrumented one (build-coverage, build-asan, '
-             'build-tsan, build-valgrind, plus a platform tag off the ordinary dev host) '
-             'because those objects cannot share a directory with the plain ones. '
+             './build-<flavour> for a build variant (build-coverage, build-asan, '
+             'build-tsan, build-valgrind, build-clang-tidy-clang, plus a platform tag off the ordinary dev host) '
+             'so each variant has its own build directory. '
              'An explicit value is used verbatim'
     )
 
@@ -1247,13 +1378,15 @@ Examples:
 
     args = parser.parse_args()
 
+    fix_option_error = clang_tidy_fix_option_error(args)
+    if fix_option_error is not None:
+        parser.error(fix_option_error)
+
     if args.no_cpp and args.no_java:
         print("ERROR: --no-cpp and --no-java together leave nothing to build", file=sys.stderr)
         sys.exit(1)
 
-    skip_cpp_tests  = args.no_tests or args.no_cpp_tests
-    skip_java_tests = args.no_tests or args.no_java_tests
-    skip_pytest     = args.no_tests or args.no_pytest
+    skip_cpp_tests, skip_java_tests, skip_pytest = test_skip_flags(args)
 
     # Get source directory (parent of this script)
     # The tree above scripts/, which is what every path below is relative to.
@@ -1262,23 +1395,11 @@ Examples:
     # flag cannot drop instrumented objects into the plain build's directory.
     build_dir = source_dir / (args.build_dir if args.build_dir is not None
                               else build_directory_name(args))
-    if args.build_dir is None and build_dir.name != "build":
-        print(f"NOTE: instrumented build -- building in {build_dir.name}/ instead of build/")
-        print("  Sharing build/ would still be CORRECT (CMake rebuilds every object when the")
-        print("  flavour changes -- see docs/orientation/building.md), but it costs a full rebuild in each")
-        print("  direction every time you switch. Each flavour now keeps its own objects warm.")
-        print("  Pass --build-dir explicitly to override this.")
+    build_directory_notice(args, build_dir)
 
-    # Staging dir: CMake installs here after the build; release.py reads from here.
-    # Fixed relative to the project root, not the build directory, so that all
-    # tooling (ha_test.py, auth_service_test.py, devenv.py) finds binaries in the
-    # same well-known location regardless of which --build-dir was used.
-    #
-    # Instrumented builds stage elsewhere -- see install_directory_name(). Note that
-    # a separate --build-dir alone does not protect installed/, because the install
-    # prefix is independent of it.
-    staging_dir = (source_dir / install_directory_name(args)).resolve()
-    if staging_dir.name != "installed":
+    # Staging is separate from the build directory. Clang-tidy only analyses the C++ build and has no install directory.
+    staging_dir = staging_directory(source_dir, args)
+    if staging_dir is not None and staging_dir.name != "installed":
         install_directory_notice(staging_dir)
 
     # Sanitizer mutual exclusion checks
@@ -1330,9 +1451,10 @@ Examples:
                         enable_coverage=args.coverage, enable_asan=args.asan,
                         enable_tsan=args.tsan, install_dir=staging_dir,
                         enable_doxygen=not args.no_doxygen, enable_tla_pages=not args.skip_tla,
-                        debug=args.debug, compiler=args.compiler)
+                        debug=args.debug,
+                        compiler_options=compiler_options_for_args(args))
 
-        build_project(build_dir, jobs=args.jobs, verbose=args.verbose, keep_going=args.keep_going)
+        build_project_for_args(build_dir, args)
 
         if not skip_cpp_tests:
             run_tests(build_dir, use_tsan=args.tsan, tsan_suppressions=args.tsan_suppressions)
@@ -1352,7 +1474,7 @@ Examples:
             run_doxygen(source_dir, build_dir)
 
     # ── Java build ────────────────────────────────────────────────────────────
-    if not args.no_java:
+    if not args.no_java and not args.clang_tidy:
         java_coverage = args.coverage_report or args.java_coverage
         build_java_service(source_dir, staging_dir,
                            skip_tests=skip_java_tests, clean=args.clean,

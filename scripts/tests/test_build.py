@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
 
 import devsetup
 # build comes last: pylint, run from the repository root, takes it for the build/ directory there, and wants a module
@@ -28,6 +29,39 @@ def test_build_help_lists_skip_tla():
     assert "--skip-tla" in result.stdout
 
 
+def test_build_help_lists_clang_tidy():
+    """build.py --help lists --clang-tidy."""
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS_DIRECTORY / "build.py"), "--help"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert "--clang-tidy" in result.stdout
+    assert "--clang-tidy-fix CHECK" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected_error"),
+    [
+        (["--clang-tidy-fix"], "expected one argument"),
+        (["--clang-tidy-fix", "misc-include-cleaner"], "--clang-tidy-fix requires --clang-tidy"),
+    ],
+)
+def test_clang_tidy_fix_requires_check_and_clang_tidy(arguments, expected_error):
+    """The command-line parser requires a check and --clang-tidy for fix mode."""
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS_DIRECTORY / "build.py"), *arguments],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 2
+    assert expected_error in result.stderr
+
+
 def test_cmake_enables_tla_pages_by_default(monkeypatch):
     """cmake is told to build the TLA+ pages unless asked not to."""
     commands = []
@@ -46,6 +80,109 @@ def test_cmake_disables_tla_pages_when_requested(monkeypatch):
     build.configure_cmake(Path("build"), Path("source"), enable_tla_pages=False)
 
     assert "-DENABLE_TLA_PAGES=OFF" in commands[0]
+
+
+def test_cmake_enables_clang_tidy_when_requested(monkeypatch):
+    """CMake enables its clang-tidy integration when requested."""
+    commands = []
+    monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
+
+    build.configure_cmake(
+        Path("build"), Path("source"),
+        compiler_options=build.CMakeCompilerOptions(enable_clang_tidy=True)
+    )
+
+    assert "-DENABLE_CLANG_TIDY=ON" in commands[0]
+
+
+def test_cmake_passes_clang_tidy_fix_check(monkeypatch):
+    """CMake receives an explicit clang-tidy check to fix."""
+    commands = []
+    monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
+    options = build.CMakeCompilerOptions(
+        enable_clang_tidy=True,
+        clang_tidy_fix_check="misc-include-cleaner",
+    )
+
+    build.configure_cmake(Path("build"), Path("source"), compiler_options=options)
+
+    assert "-DCLANG_TIDY_FIX_CHECK=misc-include-cleaner" in commands[0]
+
+
+def test_clang_tidy_selects_clang_as_the_compiler():
+    """A clang-tidy build selects Clang unless an explicit Clang version is named."""
+    options = build.compiler_options_for_args(build.argparse.Namespace(clang_tidy=True, compiler=None))
+    versioned_options = build.compiler_options_for_args(
+        build.argparse.Namespace(clang_tidy=True, compiler="clang-14")
+    )
+
+    assert options == build.CMakeCompilerOptions(compiler="clang", enable_clang_tidy=True)
+    assert versioned_options == build.CMakeCompilerOptions(compiler="clang-14", enable_clang_tidy=True)
+
+
+def test_cmake_uses_clang_compilers_for_clang_tidy(monkeypatch):
+    """CMake receives Clang and clang++ when clang-tidy is requested."""
+    commands = []
+    monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
+    options = build.compiler_options_for_args(build.argparse.Namespace(clang_tidy=True, compiler=None))
+
+    build.configure_cmake(Path("build"), Path("source"), compiler_options=options)
+
+    assert "-DCMAKE_C_COMPILER=clang" in commands[0]
+    assert "-DCMAKE_CXX_COMPILER=clang++" in commands[0]
+
+
+def test_clang_tidy_rejects_a_non_clang_compiler():
+    """A clang-tidy build cannot be explicitly configured with GCC."""
+    with pytest.raises(SystemExit, match="requires a Clang compiler"):
+        build.compiler_options_for_args(build.argparse.Namespace(clang_tidy=True, compiler="gcc-13"))
+
+
+@pytest.mark.parametrize("check_names", ["misc-include-cleaner", "hicpp-use-auto,modernize-use-auto"])
+def test_clang_tidy_fix_accepts_exact_check_names(check_names):
+    """Clang-tidy fix mode accepts a check or an alias group."""
+    options = build.argparse.Namespace(
+        clang_tidy=True,
+        clang_tidy_fix=check_names,
+        no_cpp=False,
+        doxygen_only=False,
+    )
+
+    assert build.clang_tidy_fix_option_error(options) is None
+
+
+def test_clang_tidy_fix_requires_clang_tidy():
+    """The fix option cannot be used without clang-tidy."""
+    options = build.argparse.Namespace(
+        clang_tidy=False,
+        clang_tidy_fix="misc-include-cleaner",
+        no_cpp=False,
+        doxygen_only=False,
+    )
+
+    assert build.clang_tidy_fix_option_error(options) == "--clang-tidy-fix requires --clang-tidy"
+
+
+def test_clang_tidy_fix_rejects_patterns_and_exclusions():
+    """Fix mode accepts exact check names rather than broad or exclusion patterns."""
+    options = build.argparse.Namespace(
+        clang_tidy=True,
+        clang_tidy_fix="modernize-*",
+        no_cpp=False,
+        doxygen_only=False,
+    )
+
+    assert "exact clang-tidy check names" in build.clang_tidy_fix_option_error(options)
+
+
+def test_cmake_disables_clang_tidy_by_default(monkeypatch):
+    """CMake's clang-tidy integration is disabled for an ordinary build."""
+    commands = []
+    monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
+
+    build.configure_cmake(Path("build"), Path("source"))
+
+    assert "-DENABLE_CLANG_TIDY=OFF" in commands[0]
 
 
 def test_devsetup_forwards_skip_tla_to_build(monkeypatch):
@@ -98,10 +235,116 @@ def test_no_tests_leaves_out_the_checks_of_the_components_that_start_on_their_ow
 def test_a_named_compiler_has_its_own_build_and_staging_directories():
     """A build with a named compiler gets build and staging directories named after it, so it never shares the default
     build's."""
-    options = build.argparse.Namespace(coverage=False, asan=False, tsan=False, valgrind=False, compiler="clang-14")
+    options = build.argparse.Namespace(
+        coverage=False, asan=False, tsan=False, valgrind=False, clang_tidy=False, compiler="clang-14"
+    )
 
     assert build.build_directory_name(options).startswith("build-clang-14")
     assert build.install_directory_name(options).startswith("installed-clang-14")
+
+
+def test_clang_tidy_has_its_own_build_directory_and_no_staging_directory():
+    """A clang-tidy build has its own build directory and does not have a staging directory."""
+    options = build.argparse.Namespace(
+        coverage=False, asan=False, tsan=False, valgrind=False, clang_tidy=True, compiler=None
+    )
+
+    assert build.build_directory_name(options) == "build-clang-tidy-clang"
+    assert build.install_directory_name(options) is None
+    assert build.staging_directory(Path("source"), options) is None
+
+
+def test_clang_tidy_skips_test_suites_and_reports_why(capsys):
+    """A clang-tidy build skips Python DSL, script, C++ and Java tests with a clear note."""
+    options = build.argparse.Namespace(
+        no_tests=False, no_cpp_tests=False, no_java_tests=False, no_pytest=False, clang_tidy=True
+    )
+
+    assert build.test_skip_flags(options) == (True, True, True)
+    assert "will not run tests, including the Python DSL suite" in capsys.readouterr().out
+
+
+def test_clang_tidy_fix_runs_cpp_tests_but_skips_python_and_java(capsys):
+    """Fix mode runs C++ tests by default and continues to skip Python and Java."""
+    options = build.argparse.Namespace(
+        no_tests=False,
+        no_cpp_tests=False,
+        no_java_tests=False,
+        no_pytest=False,
+        clang_tidy=True,
+        clang_tidy_fix="misc-include-cleaner",
+    )
+
+    assert build.test_skip_flags(options) == (False, True, True)
+    assert "runs C++ tests unless --no-tests or --no-cpp-tests is given" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("skip_option", ["no_tests", "no_cpp_tests"])
+def test_clang_tidy_fix_respects_explicit_cpp_test_skip(skip_option, capsys):
+    """Fix mode respects both command-line options that disable C++ tests."""
+    options = build.argparse.Namespace(
+        no_tests=skip_option == "no_tests",
+        no_cpp_tests=skip_option == "no_cpp_tests",
+        no_java_tests=False,
+        no_pytest=False,
+        clang_tidy=True,
+        clang_tidy_fix="misc-include-cleaner",
+    )
+
+    assert build.test_skip_flags(options) == (True, True, True)
+    capsys.readouterr()
+
+
+def test_clang_tidy_enables_keep_going_and_reports_elapsed_time_on_failure(monkeypatch, capsys):
+    """A failed clang-tidy build continues other targets and reports its total elapsed time."""
+    build_arguments = []
+    elapsed_times = iter([10.0, 12.5])
+    monkeypatch.setattr(build.time, "monotonic", lambda: next(elapsed_times))
+
+    def fail_build(_build_directory, **kwargs):
+        build_arguments.append(kwargs)
+        raise SystemExit(2)
+
+    monkeypatch.setattr(build, "build_project", fail_build)
+    options = build.argparse.Namespace(clang_tidy=True, keep_going=False, jobs=4, verbose=False)
+
+    with pytest.raises(SystemExit, match="2"):
+        build.build_project_for_args(Path("build-clang-tidy-clang"), options)
+
+    captured_output = capsys.readouterr()
+    assert build_arguments[0]["keep_going"] is True
+    assert "CMake keep-going is enabled" in captured_output.out
+    assert "ended after 2.5 seconds with exit code 2" in captured_output.err
+
+
+def test_clang_tidy_reports_elapsed_time_on_success(monkeypatch, capsys):
+    """A successful clang-tidy build reports the total elapsed time once."""
+    build_arguments = []
+    elapsed_times = iter([10.0, 12.5])
+    monkeypatch.setattr(build.time, "monotonic", lambda: next(elapsed_times))
+
+    def complete_build(build_directory, jobs=None, verbose=False, keep_going=False):
+        build_arguments.append((build_directory, jobs, verbose, keep_going))
+
+    monkeypatch.setattr(build, "build_project", complete_build)
+    options = build.argparse.Namespace(clang_tidy=True, keep_going=False, jobs=4, verbose=False)
+
+    build.build_project_for_args(Path("build-clang-tidy-clang"), options)
+
+    captured_output = capsys.readouterr()
+    assert build_arguments[0] == (Path("build-clang-tidy-clang"), 4, False, True)
+    assert captured_output.out.count("2.5 seconds") == 1
+    assert "completed in 2.5 seconds" in captured_output.out
+
+
+def test_install_project_skips_install_when_no_directory_is_given(monkeypatch):
+    """A clang-tidy build does not run CMake's install step."""
+    commands = []
+    monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
+
+    build.install_project(Path("build-clang-tidy"), None)
+
+    assert not commands
 
 
 def test_cmake_is_given_the_named_compiler_and_its_cxx_partner(monkeypatch):
@@ -109,7 +352,10 @@ def test_cmake_is_given_the_named_compiler_and_its_cxx_partner(monkeypatch):
     commands = []
     monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
 
-    build.configure_cmake(Path("build"), Path("source"), compiler="clang-14")
+    build.configure_cmake(
+        Path("build"), Path("source"),
+        compiler_options=build.CMakeCompilerOptions(compiler="clang-14")
+    )
 
     assert "-DCMAKE_C_COMPILER=clang-14" in commands[0]
     assert "-DCMAKE_CXX_COMPILER=clang++-14" in commands[0]
