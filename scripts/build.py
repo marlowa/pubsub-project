@@ -801,8 +801,7 @@ def clang_tidy_fix_option_error(args):
 def build_project(build_dir, jobs=None, verbose=False, keep_going=False):
     """Build the project using cmake --build (works with make and ninja)"""
     if jobs is None:
-        # None when the number of processors cannot be found.
-        jobs = os.cpu_count() or 4
+        jobs = 4
 
     cmd = ["cmake", "--build", str(build_dir), "--parallel", str(jobs)]
     if verbose:
@@ -813,7 +812,7 @@ def build_project(build_dir, jobs=None, verbose=False, keep_going=False):
 
     run_command(
         cmd,
-        description=f"Building project (using {jobs} cores)"
+        description=f"Building project (using {jobs} parallel jobs)"
     )
 
     print("\n✓ Build completed successfully")
@@ -1499,7 +1498,7 @@ Examples:
     )
 
     parser.add_argument('--jobs', '-j', type=int, metavar='N',
-        help='Number of parallel build jobs (default: number of CPU cores)'
+        help='Number of parallel build jobs (default: 4)'
     )
 
     parser.add_argument('--verbose', '-v', action='store_true',

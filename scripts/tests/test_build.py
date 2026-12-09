@@ -49,6 +49,36 @@ def test_build_help_lists_clang_tidy():
     assert "--clang-tidy-fix CHECK" in result.stdout
 
 
+def test_build_project_defaults_to_four_parallel_jobs(monkeypatch):
+    """A build without an explicit job count uses four parallel jobs."""
+    commands = []
+    monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append((command, kwargs)))
+
+    build.build_project(Path("build-directory"))
+
+    assert commands == [
+        (
+            ["cmake", "--build", "build-directory", "--parallel", "4"],
+            {"description": "Building project (using 4 parallel jobs)"},
+        )
+    ]
+
+
+def test_build_project_uses_explicit_job_count(monkeypatch):
+    """An explicit job count overrides the default."""
+    commands = []
+    monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append((command, kwargs)))
+
+    build.build_project(Path("build-directory"), jobs=7)
+
+    assert commands == [
+        (
+            ["cmake", "--build", "build-directory", "--parallel", "7"],
+            {"description": "Building project (using 7 parallel jobs)"},
+        )
+    ]
+
+
 def test_run_command_to_log_writes_output_to_file(capsys):
     """A command's output can be captured in a file without filling the main build log."""
     with _build_tree_temporary_directory() as temporary_directory:
