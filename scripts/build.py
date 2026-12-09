@@ -13,6 +13,7 @@ import sys
 import traceback
 import os
 import platform
+import fnmatch
 import re
 import shutil
 import time
@@ -707,15 +708,22 @@ def cxx_compiler_for(compiler):
 def compiler_options_for_args(args):
     """Select Clang by default for clang-tidy, while respecting an explicit Clang version."""
     compiler = args.compiler
-    if args.clang_tidy:
+    clang_tidy_requested = clang_tidy_enabled(args)
+    if clang_tidy_requested:
         if compiler is not None and not compiler.startswith("clang"):
-            raise SystemExit(f"--clang-tidy requires a Clang compiler, but --compiler selected {compiler}")
+            option = "--clang-tidy-fix" if getattr(args, "clang_tidy_fix", None) is not None else "--clang-tidy"
+            raise SystemExit(f"{option} requires a Clang compiler, but --compiler selected {compiler}")
         compiler = compiler or "clang"
     return CMakeCompilerOptions(
         compiler=compiler,
-        enable_clang_tidy=args.clang_tidy,
+        enable_clang_tidy=clang_tidy_requested,
         clang_tidy_fix_check=getattr(args, "clang_tidy_fix", None),
     )
+
+
+def clang_tidy_enabled(args):
+    """Return whether either clang-tidy command-line mode was selected."""
+    return getattr(args, "clang_tidy", False) or getattr(args, "clang_tidy_fix", None) is not None
 
 
 def clang_tidy_fix_option_error(args):
@@ -723,12 +731,23 @@ def clang_tidy_fix_option_error(args):
     check_names = getattr(args, "clang_tidy_fix", None)
     if check_names is None:
         return None
-    if not args.clang_tidy:
-        return "--clang-tidy-fix requires --clang-tidy"
     if args.no_cpp or args.doxygen_only:
         return "--clang-tidy-fix cannot be combined with --no-cpp or --doxygen-only"
     if not re.fullmatch(r"[A-Za-z0-9_.-]+(?:,[A-Za-z0-9_.-]+)*", check_names):
         return "--clang-tidy-fix requires exact clang-tidy check names, optionally comma-separated"
+    ignored_check_file = Path(__file__).resolve().parent.parent / "ignore-checks.txt"
+    ignored_checks = []
+    for line in ignored_check_file.read_text(encoding="utf-8").splitlines():
+        ignored_check = line.strip()
+        if ignored_check and not ignored_check.startswith("#"):
+            ignored_checks.append(ignored_check.lstrip("-"))
+    for check_name in check_names.split(","):
+        for ignored_check in ignored_checks:
+            if fnmatch.fnmatchcase(check_name, ignored_check):
+                return (
+                    f"--clang-tidy-fix check '{check_name}' is excluded by "
+                    f"ignore-checks.txt pattern '{ignored_check}'"
+                )
     return None
 
 
@@ -755,9 +774,10 @@ def build_project(build_dir, jobs=None, verbose=False, keep_going=False):
 
 def build_project_for_args(build_dir, args):
     """Run the CMake build with clang-tidy's keep-going and duration reporting."""
-    keep_going = args.keep_going or args.clang_tidy
-    started_at = time.monotonic() if args.clang_tidy else None
-    if args.clang_tidy:
+    clang_tidy_requested = clang_tidy_enabled(args)
+    keep_going = args.keep_going or clang_tidy_requested
+    started_at = time.monotonic() if clang_tidy_requested else None
+    if clang_tidy_requested:
         print("NOTE: CMake keep-going is enabled for this clang-tidy run.")
     try:
         build_project(build_dir, jobs=args.jobs, verbose=args.verbose, keep_going=keep_going)
@@ -825,7 +845,7 @@ def flavour_suffix(args):
         flavours.append("tsan")
     if args.valgrind:
         flavours.append("valgrind")
-    if args.clang_tidy:
+    if clang_tidy_enabled(args):
         flavours.append("clang-tidy")
         if not args.compiler:
             flavours.append("clang")
@@ -849,7 +869,7 @@ def install_directory_name(args):
     @param[in] args Parsed command-line arguments.
     @return Directory name, relative to the project root, or None.
     """
-    if args.clang_tidy:
+    if clang_tidy_enabled(args):
         return None
     return "installed" + flavour_suffix(args)
 
@@ -920,7 +940,7 @@ def build_directory_notice(args, build_dir):
     if args.build_dir is not None or build_dir.name == "build":
         return
     print(f"NOTE: this build uses {build_dir.name}/ instead of build/")
-    if args.compiler or args.clang_tidy:
+    if args.compiler or clang_tidy_enabled(args):
         print("  CMake caches the compiler in the build directory, so this build needs its own tree.")
     else:
         print("  Sharing build/ would still be correct; CMake rebuilds objects when the build settings change.")
@@ -1208,13 +1228,25 @@ def add_compiler_arguments(parser):
     add_compiler_arguments(parser)
 
 
+def run_python_checks(source_dir, args):
+    """Run Python lint and script help checks unless clang-tidy is applying C++ fixes."""
+    if getattr(args, "clang_tidy_fix", None) is not None:
+        print("NOTE: --clang-tidy-fix skips pylint and Python script --help checks.")
+    elif not args.no_pylint:
+        run_pylint(source_dir)
+        check_scripts_support_help(source_dir)
+    else:
+        print("NOTE: --no-pylint is set; skipping pylint")
+
+
 def test_skip_flags(args):
     """Return whether each test suite should be skipped, with the clang-tidy mode's explanation."""
     fix_mode = getattr(args, "clang_tidy_fix", None) is not None
-    skip_cpp_tests = args.no_tests or args.no_cpp_tests or (args.clang_tidy and not fix_mode)
-    skip_java_tests = args.no_tests or args.no_java_tests or args.clang_tidy
-    skip_pytest = args.no_tests or args.no_pytest or args.clang_tidy
-    if args.clang_tidy:
+    clang_tidy_requested = clang_tidy_enabled(args)
+    skip_cpp_tests = args.no_tests or args.no_cpp_tests or (clang_tidy_requested and not fix_mode)
+    skip_java_tests = args.no_tests or args.no_java_tests or clang_tidy_requested
+    skip_pytest = args.no_tests or args.no_pytest or clang_tidy_requested
+    if clang_tidy_requested:
         if fix_mode:
             print(
                 "NOTE: --clang-tidy-fix runs C++ tests unless --no-tests or --no-cpp-tests is given. "
@@ -1325,12 +1357,13 @@ Examples:
              'with the default build. On Linux Mint 22, clang-14 needs the package libstdc++-14-dev'
     )
 
-    parser.add_argument('--clang-tidy', action='store_true',
+    clang_tidy_options = parser.add_mutually_exclusive_group()
+    clang_tidy_options.add_argument('--clang-tidy', action='store_true',
         help='Run clang-tidy through CMake as C++ files compile; skip Java and installation'
     )
 
-    parser.add_argument('--clang-tidy-fix', metavar='CHECK',
-        help='Apply fixes for this exact clang-tidy check (or comma-separated check aliases); requires --clang-tidy'
+    clang_tidy_options.add_argument('--clang-tidy-fix', metavar='CHECK',
+        help='Run clang-tidy and apply fixes for this exact check (or comma-separated check aliases)'
     )
 
     parser.add_argument('--build-dir', type=Path, default=None,
@@ -1427,12 +1460,8 @@ Examples:
         # Coding-standard check runs first -- violations are fatal.
         run_check_standards(source_dir)
 
-        # Python DSL checks run before the (much slower) C++ build begins.
-        if not args.no_pylint:
-            run_pylint(source_dir)
-            check_scripts_support_help(source_dir)
-        else:
-            print("NOTE: --no-pylint is set; skipping pylint")
+        # Python checks run before the (much slower) C++ build begins.
+        run_python_checks(source_dir, args)
         if not skip_pytest:
             run_pytest(source_dir, build_dir)
             run_scripts_pytest(source_dir)
@@ -1474,7 +1503,7 @@ Examples:
             run_doxygen(source_dir, build_dir)
 
     # ── Java build ────────────────────────────────────────────────────────────
-    if not args.no_java and not args.clang_tidy:
+    if not args.no_java and not clang_tidy_enabled(args):
         java_coverage = args.coverage_report or args.java_coverage
         build_java_service(source_dir, staging_dir,
                            skip_tests=skip_java_tests, clean=args.clean,

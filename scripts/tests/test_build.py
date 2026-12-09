@@ -46,11 +46,14 @@ def test_build_help_lists_clang_tidy():
     ("arguments", "expected_error"),
     [
         (["--clang-tidy-fix"], "expected one argument"),
-        (["--clang-tidy-fix", "misc-include-cleaner"], "--clang-tidy-fix requires --clang-tidy"),
+        (
+            ["--clang-tidy", "--clang-tidy-fix", "misc-include-cleaner"],
+            "not allowed with argument --clang-tidy",
+        ),
     ],
 )
-def test_clang_tidy_fix_requires_check_and_clang_tidy(arguments, expected_error):
-    """The command-line parser requires a check and --clang-tidy for fix mode."""
+def test_clang_tidy_options_are_mutually_exclusive_and_fix_needs_check(arguments, expected_error):
+    """The parser requires a fix check and rejects both clang-tidy modes together."""
     result = subprocess.run(
         [sys.executable, str(SCRIPTS_DIRECTORY / "build.py"), *arguments],
         check=False,
@@ -120,6 +123,24 @@ def test_clang_tidy_selects_clang_as_the_compiler():
     assert versioned_options == build.CMakeCompilerOptions(compiler="clang-14", enable_clang_tidy=True)
 
 
+def test_clang_tidy_fix_selects_clang_without_the_normal_option():
+    """The fix option alone enables clang-tidy and selects Clang."""
+    arguments = build.argparse.Namespace(
+        clang_tidy=False,
+        clang_tidy_fix="misc-include-cleaner",
+        compiler=None,
+    )
+
+    options = build.compiler_options_for_args(arguments)
+
+    assert build.clang_tidy_enabled(arguments)
+    assert options == build.CMakeCompilerOptions(
+        compiler="clang",
+        enable_clang_tidy=True,
+        clang_tidy_fix_check="misc-include-cleaner",
+    )
+
+
 def test_cmake_uses_clang_compilers_for_clang_tidy(monkeypatch):
     """CMake receives Clang and clang++ when clang-tidy is requested."""
     commands = []
@@ -142,7 +163,7 @@ def test_clang_tidy_rejects_a_non_clang_compiler():
 def test_clang_tidy_fix_accepts_exact_check_names(check_names):
     """Clang-tidy fix mode accepts a check or an alias group."""
     options = build.argparse.Namespace(
-        clang_tidy=True,
+        clang_tidy=False,
         clang_tidy_fix=check_names,
         no_cpp=False,
         doxygen_only=False,
@@ -151,28 +172,38 @@ def test_clang_tidy_fix_accepts_exact_check_names(check_names):
     assert build.clang_tidy_fix_option_error(options) is None
 
 
-def test_clang_tidy_fix_requires_clang_tidy():
-    """The fix option cannot be used without clang-tidy."""
-    options = build.argparse.Namespace(
-        clang_tidy=False,
-        clang_tidy_fix="misc-include-cleaner",
-        no_cpp=False,
-        doxygen_only=False,
-    )
-
-    assert build.clang_tidy_fix_option_error(options) == "--clang-tidy-fix requires --clang-tidy"
-
-
 def test_clang_tidy_fix_rejects_patterns_and_exclusions():
     """Fix mode accepts exact check names rather than broad or exclusion patterns."""
     options = build.argparse.Namespace(
-        clang_tidy=True,
+        clang_tidy=False,
         clang_tidy_fix="modernize-*",
         no_cpp=False,
         doxygen_only=False,
     )
 
     assert "exact clang-tidy check names" in build.clang_tidy_fix_option_error(options)
+
+
+@pytest.mark.parametrize(
+    ("check_names", "excluded_pattern"),
+    [
+        ("google-readability-namespace-comments", "google-readability-namespace-comments"),
+        ("altera-example-check", "altera-*"),
+        ("misc-include-cleaner,modernize-use-trailing-return-type", "modernize-use-trailing-return-type"),
+    ],
+)
+def test_clang_tidy_fix_rejects_checks_excluded_by_ignore_file(check_names, excluded_pattern):
+    """Fix mode rejects exact, wildcard, or aliased checks from the ignore file."""
+    options = build.argparse.Namespace(
+        clang_tidy=False,
+        clang_tidy_fix=check_names,
+        no_cpp=False,
+        doxygen_only=False,
+    )
+
+    error = build.clang_tidy_fix_option_error(options)
+
+    assert excluded_pattern in error
 
 
 def test_cmake_disables_clang_tidy_by_default(monkeypatch):
@@ -254,6 +285,23 @@ def test_clang_tidy_has_its_own_build_directory_and_no_staging_directory():
     assert build.staging_directory(Path("source"), options) is None
 
 
+def test_clang_tidy_fix_has_its_own_build_directory_and_no_staging_directory():
+    """The standalone fix option uses the clang-tidy build directory and does not install."""
+    options = build.argparse.Namespace(
+        coverage=False,
+        asan=False,
+        tsan=False,
+        valgrind=False,
+        clang_tidy=False,
+        clang_tidy_fix="misc-include-cleaner",
+        compiler=None,
+    )
+
+    assert build.build_directory_name(options) == "build-clang-tidy-clang"
+    assert build.install_directory_name(options) is None
+    assert build.staging_directory(Path("source"), options) is None
+
+
 def test_clang_tidy_skips_test_suites_and_reports_why(capsys):
     """A clang-tidy build skips Python DSL, script, C++ and Java tests with a clear note."""
     options = build.argparse.Namespace(
@@ -271,7 +319,7 @@ def test_clang_tidy_fix_runs_cpp_tests_but_skips_python_and_java(capsys):
         no_cpp_tests=False,
         no_java_tests=False,
         no_pytest=False,
-        clang_tidy=True,
+        clang_tidy=False,
         clang_tidy_fix="misc-include-cleaner",
     )
 
@@ -287,12 +335,25 @@ def test_clang_tidy_fix_respects_explicit_cpp_test_skip(skip_option, capsys):
         no_cpp_tests=skip_option == "no_cpp_tests",
         no_java_tests=False,
         no_pytest=False,
-        clang_tidy=True,
+        clang_tidy=False,
         clang_tidy_fix="misc-include-cleaner",
     )
 
     assert build.test_skip_flags(options) == (True, True, True)
     capsys.readouterr()
+
+
+def test_clang_tidy_fix_skips_python_script_checks(monkeypatch, capsys):
+    """Fix mode skips pylint and checks that every Python script supports --help."""
+    calls = []
+    monkeypatch.setattr(build, "run_pylint", lambda _source_dir: calls.append("pylint"))
+    monkeypatch.setattr(build, "check_scripts_support_help", lambda _source_dir: calls.append("script help"))
+    options = build.argparse.Namespace(clang_tidy_fix="misc-include-cleaner", no_pylint=False)
+
+    build.run_python_checks(Path("source"), options)
+
+    assert not calls
+    assert "skips pylint and Python script --help checks" in capsys.readouterr().out
 
 
 def test_clang_tidy_enables_keep_going_and_reports_elapsed_time_on_failure(monkeypatch, capsys):
@@ -306,7 +367,13 @@ def test_clang_tidy_enables_keep_going_and_reports_elapsed_time_on_failure(monke
         raise SystemExit(2)
 
     monkeypatch.setattr(build, "build_project", fail_build)
-    options = build.argparse.Namespace(clang_tidy=True, keep_going=False, jobs=4, verbose=False)
+    options = build.argparse.Namespace(
+        clang_tidy=False,
+        clang_tidy_fix="misc-include-cleaner",
+        keep_going=False,
+        jobs=4,
+        verbose=False,
+    )
 
     with pytest.raises(SystemExit, match="2"):
         build.build_project_for_args(Path("build-clang-tidy-clang"), options)

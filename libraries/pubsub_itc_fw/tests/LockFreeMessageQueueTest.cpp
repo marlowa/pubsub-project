@@ -76,7 +76,6 @@
 #include <string>
 #include <sys/epoll.h>
 #include <utility>
-#include <vector>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/BackoffWithYield.hpp>
