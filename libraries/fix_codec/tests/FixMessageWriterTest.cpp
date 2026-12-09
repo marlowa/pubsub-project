@@ -48,7 +48,7 @@ TEST(FixMessageWriterTest, ProducesAReadableSelfConsistentMessage) {
     const std::string_view wire = writer.finish();
 
     // The reader accepts it: BodyLength and Checksum were computed correctly.
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid());
     EXPECT_EQ(reader.msg_type(), "D");
     EXPECT_EQ(reader.find(tag::ClOrdID).as_string_view(), "A-1");

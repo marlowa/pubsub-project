@@ -87,9 +87,9 @@ class ApplicationThreadTestEnv : public ::testing::Environment {
 };
 
 // Register this environment ONLY for this translation unit
-static ::testing::Environment* const app_thread_env = ::testing::AddGlobalTestEnvironment(new ApplicationThreadTestEnv());
+::testing::Environment* const app_thread_env = ::testing::AddGlobalTestEnvironment(new ApplicationThreadTestEnv());
 
-static ApplicationThreadTestEnv* env() {
+ApplicationThreadTestEnv* env() {
     return static_cast<ApplicationThreadTestEnv*>(app_thread_env);
 }
 
@@ -1325,19 +1325,19 @@ class TimerPriorityThread : public ApplicationThread {
     }
 
     void on_timer_event([[maybe_unused]] TimerID id) override {
-        std::lock_guard<std::mutex> lock(mutex_);
+        const std::lock_guard<std::mutex> lock(mutex_);
         events_.emplace_back(EventType::Timer);
         done_.fetch_add(1, std::memory_order_release);
     }
 
     void on_itc_message([[maybe_unused]] const EventMessage& message) override {
-        std::lock_guard<std::mutex> lock(mutex_);
+        const std::lock_guard<std::mutex> lock(mutex_);
         events_.emplace_back(EventType::InterthreadCommunication);
         done_.fetch_add(1, std::memory_order_release);
     }
 
     std::vector<EventType> recorded_events() {
-        std::lock_guard<std::mutex> lock(mutex_);
+        const std::lock_guard<std::mutex> lock(mutex_);
         return events_;
     }
 

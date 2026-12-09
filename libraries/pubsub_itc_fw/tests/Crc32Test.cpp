@@ -14,23 +14,23 @@ using pubsub_itc_fw::Crc32;
 // Known-good test vectors (CRC-32/ISO-HDLC, IEEE polynomial 0xEDB88320)
 
 TEST(Crc32Test, EmptyInputGivesZero) {
-    EXPECT_EQ(Crc32::compute(nullptr, 0), 0x00000000u);
+    EXPECT_EQ(Crc32::compute(nullptr, 0), 0x00000000U);
 }
 
 TEST(Crc32Test, SingleByteA) {
     const char data = 'a';
-    EXPECT_EQ(Crc32::compute(&data, 1), 0xE8B7BE43u);
+    EXPECT_EQ(Crc32::compute(&data, 1), 0xE8B7BE43U);
 }
 
 TEST(Crc32Test, ThreeBytesAbc) {
     const char data[] = "abc";
-    EXPECT_EQ(Crc32::compute(data, 3), 0x352441C2u);
+    EXPECT_EQ(Crc32::compute(data, 3), 0x352441C2U);
 }
 
 TEST(Crc32Test, StandardCheckVector123456789) {
     // Canonical CRC-32 check value defined in the spec.
     const char data[] = "123456789";
-    EXPECT_EQ(Crc32::compute(data, 9), 0xCBF43926u);
+    EXPECT_EQ(Crc32::compute(data, 9), 0xCBF43926U);
 }
 
 // Incremental feed produces same result as single-pass compute
@@ -79,7 +79,7 @@ TEST(Crc32Test, FinalizeResetsState) {
 
 TEST(Crc32Test, FinalizeOnFreshObjectGivesZero) {
     Crc32 crc;
-    EXPECT_EQ(crc.finalize(), 0x00000000u);
+    EXPECT_EQ(crc.finalize(), 0x00000000U);
 }
 
 // Order sensitivity -- different orderings give different results

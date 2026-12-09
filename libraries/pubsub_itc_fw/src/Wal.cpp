@@ -231,7 +231,7 @@ void Wal::truncate_after(int64_t seq_no) {
     // the segment afresh, filled with zeros, when it is reopened below.
     const std::string segment = segment_path_for_delete(end.segment);
     const int fd = ::open(segment.c_str(), O_WRONLY | O_CLOEXEC);
-    if (fd < 0 && !(errno == ENOENT && seq_no == 0)) {
+    if (fd < 0 && (errno != ENOENT || seq_no != 0)) {
         throw PubSubItcException("Wal::truncate_after: open(" + segment + "): " + StringUtils::get_errno_string());
     }
     if (fd >= 0) {

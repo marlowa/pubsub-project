@@ -63,7 +63,7 @@ class CpuRegistryTest : public ::testing::Test {
 };
 
 TEST_F(CpuRegistryTest, ConstructionCreatesAndSizesTheSharedFile) {
-    CpuRegistry registry(shm_path_, lock_path_);
+    const CpuRegistry registry(shm_path_, lock_path_);
 
     struct stat file_status {};
     ASSERT_EQ(::stat(shm_path_.c_str(), &file_status), 0) << "registry file was not created";
@@ -83,7 +83,7 @@ TEST_F(CpuRegistryTest, ThrowsWhenTheLockFilePathIsEmpty) {
 }
 
 TEST_F(CpuRegistryTest, RecordingNothingIsAccepted) {
-    CpuRegistry registry(shm_path_, lock_path_);
+    const CpuRegistry registry(shm_path_, lock_path_);
 
     const auto [accepted, message] = registry.record_assignment({});
     EXPECT_TRUE(accepted);
@@ -91,7 +91,7 @@ TEST_F(CpuRegistryTest, RecordingNothingIsAccepted) {
 }
 
 TEST_F(CpuRegistryTest, AFreshRegistryReportsNoCollision) {
-    CpuRegistry registry(shm_path_, lock_path_);
+    const CpuRegistry registry(shm_path_, lock_path_);
 
     const auto [accepted, message] = registry.record_assignment({CpuId{0}, CpuId{1}});
     EXPECT_TRUE(accepted) << message;
@@ -104,7 +104,7 @@ gives it the same cores it had before. Reporting that as a collision with itself
 would make every restart look like a misconfiguration.
 */
 TEST_F(CpuRegistryTest, AProcessDoesNotCollideWithItself) {
-    CpuRegistry registry(shm_path_, lock_path_);
+    const CpuRegistry registry(shm_path_, lock_path_);
 
     const auto [first_accepted, first_message] = registry.record_assignment({CpuId{3}});
     ASSERT_TRUE(first_accepted) << first_message;
@@ -130,7 +130,7 @@ TEST_F(CpuRegistryTest, ACoreHeldByAnotherLiveProcessIsReportedAsACollision) {
     if (child == 0) {
         ::close(child_to_parent[0]);
         ::close(parent_to_child[1]);
-        CpuRegistry registry(shm_path_, lock_path_);
+        const CpuRegistry registry(shm_path_, lock_path_);
         const auto [accepted, message] = registry.record_assignment({CpuId{7}});
         const char recorded = accepted ? 1 : 0;
         const ssize_t written = ::write(child_to_parent[1], &recorded, sizeof(recorded));
@@ -148,7 +148,7 @@ TEST_F(CpuRegistryTest, ACoreHeldByAnotherLiveProcessIsReportedAsACollision) {
     ASSERT_EQ(::read(child_to_parent[0], &child_recorded, sizeof(child_recorded)), static_cast<ssize_t>(sizeof(child_recorded)));
     EXPECT_EQ(child_recorded, 1);
 
-    CpuRegistry registry(shm_path_, lock_path_);
+    const CpuRegistry registry(shm_path_, lock_path_);
     const auto [accepted, message] = registry.record_assignment({CpuId{7}});
     EXPECT_FALSE(accepted) << "a core held by another live process was not reported";
     EXPECT_NE(message.find("CPU 7"), std::string::npos) << message;
@@ -170,7 +170,7 @@ TEST_F(CpuRegistryTest, ACoreLeftByADeadProcessIsNotACollision) {
     ASSERT_GE(child, 0);
 
     if (child == 0) {
-        CpuRegistry registry(shm_path_, lock_path_);
+        const CpuRegistry registry(shm_path_, lock_path_);
         const auto [accepted, message] = registry.record_assignment({CpuId{9}});
         // Leave the entry behind deliberately: _exit skips the destructor, which
         // is exactly what a crash does.
@@ -182,13 +182,13 @@ TEST_F(CpuRegistryTest, ACoreLeftByADeadProcessIsNotACollision) {
     ASSERT_TRUE(WIFEXITED(child_status));
     ASSERT_EQ(WEXITSTATUS(child_status), 0) << "child failed to record its core";
 
-    CpuRegistry registry(shm_path_, lock_path_);
+    const CpuRegistry registry(shm_path_, lock_path_);
     const auto [accepted, message] = registry.record_assignment({CpuId{9}});
     EXPECT_TRUE(accepted) << "a core left by a dead process was treated as contended: " << message;
 }
 
 TEST_F(CpuRegistryTest, ReleaseIsIdempotent) {
-    CpuRegistry registry(shm_path_, lock_path_);
+    const CpuRegistry registry(shm_path_, lock_path_);
     const auto [accepted, message] = registry.record_assignment({CpuId{1}});
     ASSERT_TRUE(accepted) << message;
 
@@ -198,7 +198,7 @@ TEST_F(CpuRegistryTest, ReleaseIsIdempotent) {
 
 TEST_F(CpuRegistryTest, MoveConstructionLeavesSourceInert) {
     CpuRegistry source(shm_path_, lock_path_);
-    CpuRegistry moved(std::move(source));
+    const CpuRegistry moved(std::move(source));
 
     // The moved-from registry has no mapping, so it records nothing and reports
     // no collision rather than dereferencing a null layout.

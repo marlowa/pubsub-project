@@ -92,7 +92,7 @@ InetAddress::InetAddress(const struct sockaddr* sockaddr_ptr, socklen_t sockaddr
     if (new_address) {
         return {std::move(new_address), ""};
     }
-    std::string error_detail = fmt::format("No suitable IPv4 or IPv6 address found for {}:{}.", ip_address_str, port);
+    const std::string error_detail = fmt::format("No suitable IPv4 or IPv6 address found for {}:{}.", ip_address_str, port);
     return {nullptr, error_detail};
 }
 

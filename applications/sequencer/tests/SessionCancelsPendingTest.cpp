@@ -40,7 +40,7 @@ TEST(SessionCancelsPendingTest, AWaitIsDueWhenItsGracePeriodHasRunAndNotBefore) 
     EXPECT_TRUE(pending.pending(member));
     EXPECT_TRUE(due_at(pending, ended_at + 8 * second - 1).empty());
     const auto due = due_at(pending, ended_at + 8 * second);
-    ASSERT_EQ(due.size(), 1u);
+    ASSERT_EQ(due.size(), 1U);
     EXPECT_EQ(due[0], member);
 }
 
@@ -48,7 +48,7 @@ TEST(SessionCancelsPendingTest, AWaitIsDueWhenItsGracePeriodHasRunAndNotBefore) 
 TEST(SessionCancelsPendingTest, AGracePeriodOfZeroIsDueAtOnce) {
     SessionCancelsPending pending;
     pending.ended(member, 10, ended_at, 0);
-    EXPECT_EQ(due_at(pending, ended_at).size(), 1u);
+    EXPECT_EQ(due_at(pending, ended_at).size(), 1U);
 }
 
 // A session that binds again in time is no longer waiting, and one whose cancel was written is not either.
@@ -94,7 +94,7 @@ TEST(SessionCancelsPendingTest, ASecondEndDoesNotMoveTheDeadline) {
     SessionCancelsPending pending;
     pending.ended(member, 10, ended_at, 8);
     pending.ended(member, 12, ended_at + 5 * second, 8);
-    EXPECT_EQ(due_at(pending, ended_at + 8 * second).size(), 1u);
+    EXPECT_EQ(due_at(pending, ended_at + 8 * second).size(), 1U);
 }
 
 // Records discarded from the WAL take the waits they started with them, and leave the others.

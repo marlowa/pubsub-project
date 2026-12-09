@@ -72,7 +72,7 @@ TEST(RollingWindowThrottleTest, RefusedCommandsDoNotCount) {
     for (int retry = 1; retry < 100; ++retry) {
         ASSERT_FALSE(throttle.try_accept(start_time + milliseconds(10 + retry * 9)));
     }
-    EXPECT_EQ(throttle.recorded_count(), 2u);
+    EXPECT_EQ(throttle.recorded_count(), 2U);
     // ...is accepted again a second after its first accepted command, not a second after its last retry.
     EXPECT_TRUE(throttle.try_accept(start_time + seconds(1)));
 }
@@ -97,7 +97,7 @@ TEST(RollingWindowThrottleTest, NoOneSecondPeriodEverHoldsMoreThanTheLimit) {
         ASSERT_LE(window_end - window_start, static_cast<size_t>(limit)) << "the period starting at accepted command " << window_start;
     }
     // And the throttle is not stricter than the rule: over ten seconds it accepted ten seconds' worth.
-    EXPECT_EQ(accepted.size(), 1000u);
+    EXPECT_EQ(accepted.size(), 1000U);
 }
 
 TEST(RollingWindowThrottleTest, StaysCorrectAfterWrappingManyTimes) {
@@ -123,7 +123,7 @@ TEST(RollingWindowThrottleTest, ALimitOutsideTheRangeIsRefused) {
 TEST(RollingWindowThrottleTest, TheLargestPermittedLimitIsAcceptedAndHoldsEightBytesForEachCommand) {
     const RollingWindowThrottle throttle(ThrottleLimits::max_permitted_per_second);
     EXPECT_EQ(throttle.max_per_second(), 100'000);
-    EXPECT_EQ(throttle.allocated_bytes(), 800'000u);
+    EXPECT_EQ(throttle.allocated_bytes(), 800'000U);
 }
 
 TEST(RollingWindowThrottleTest, ItsStorageIsReportedToTheGrowthReporter) {

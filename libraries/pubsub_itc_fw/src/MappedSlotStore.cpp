@@ -22,7 +22,7 @@
 namespace pubsub_itc_fw {
 
 namespace {
-constexpr uint32_t store_magic = 0x534C4F54u; // "SLOT"
+constexpr uint32_t store_magic = 0x534C4F54U; // "SLOT"
 constexpr uint32_t store_version = 5;
 constexpr uint32_t slot_free = 0;
 constexpr uint32_t slot_live = 1;
@@ -134,7 +134,7 @@ bool MappedSlotStore::open(const std::string& path, uint32_t payload_size, SlotI
     slot_count_ = slot_count;
     slot_stride_ = sizeof(SlotHeader) + payload_size;
     // Round the stride so that each slot's atomics stay aligned.
-    slot_stride_ = (slot_stride_ + 7u) & ~static_cast<size_t>(7u);
+    slot_stride_ = (slot_stride_ + 7U) & ~static_cast<size_t>(7U);
 
     const size_t wanted = sizeof(Header) + slot_stride_ * slot_count;
     mapped_size_ = (wanted + page_size - 1) & ~(page_size - 1);

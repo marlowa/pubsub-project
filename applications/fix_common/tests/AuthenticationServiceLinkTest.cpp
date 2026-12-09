@@ -45,7 +45,7 @@ AuthenticationServiceLink an_answering_link() {
 } // namespaces
 
 TEST(AuthenticationServiceLinkTest, ANewLinkHasNoConnectionAndIsNotUsable) {
-    AuthenticationServiceLink link = a_link();
+    const AuthenticationServiceLink link = a_link();
     EXPECT_EQ(link.state(), State::NotConnected);
     EXPECT_FALSE(link.is_usable());
     EXPECT_FALSE(link.owns(first_connection));
@@ -86,7 +86,7 @@ TEST(AuthenticationServiceLinkTest, HearingWithNoConnectionIsRefused) {
 }
 
 TEST(AuthenticationServiceLinkTest, OwnsOnlyItsOwnConnection) {
-    AuthenticationServiceLink link = an_answering_link();
+    const AuthenticationServiceLink link = an_answering_link();
     EXPECT_TRUE(link.owns(first_connection));
     EXPECT_FALSE(link.owns(second_connection));
     EXPECT_FALSE(link.owns(some_other_connection));

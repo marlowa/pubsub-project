@@ -150,17 +150,17 @@ int main(int argc, char** argv) {
     uint64_t sink = 0;
 
     const auto frame_only = [&] {
-        fix_codec::FixMessageReader reader(wire);
+        const fix_codec::FixMessageReader reader(wire);
         sink += static_cast<uint64_t>(reader.status());
     };
     const auto parse = [&] {
-        fix_codec::FixMessageReader reader(wire);
+        const fix_codec::FixMessageReader reader(wire);
         sink += static_cast<uint64_t>(reader.status());
         sink += reader.find(tag::ClOrdID).as_string_view().size();
         sink += static_cast<uint64_t>(reader.find(tag::Side).as_char());
     };
     const auto parse_and_validate = [&] {
-        fix_codec::FixMessageReader reader(wire);
+        const fix_codec::FixMessageReader reader(wire);
         const fix_codec::FixReject reject = fix_codec::FixMessageValidator(reader).validate();
         sink += static_cast<uint64_t>(reject.reason);
         sink += static_cast<uint64_t>(reject.ref_tag);

@@ -933,7 +933,7 @@ bool OutboundConnectionManager::limit_messages_waiting(ConnectionID id, std::sha
     if (it == connections_.end()) {
         return false;
     }
-    OutboundConnection& connection = *it->second;
+    const OutboundConnection& connection = *it->second; // NOLINT(misc-const-correctness)
     if (connection.parser() != nullptr) {
         connection.parser()->set_messages_waiting_limit(std::move(limit));
     } else if (connection.protocol_handler() == nullptr || !connection.protocol_handler()->limit_messages_waiting(std::move(limit))) {

@@ -64,7 +64,7 @@ WalReader::SegmentScan WalReader::scan_segment(const std::string& path, size_t s
         ::close(fd);
         throw PubSubItcException("WalReader: fstat(" + path + "): " + std::strerror(fstat_errno));
     }
-    const size_t file_size = static_cast<size_t>(st.st_size);
+    const auto file_size = static_cast<size_t>(st.st_size);
 
     if (file_size == 0 || start_offset >= file_size) {
         ::close(fd);
@@ -167,9 +167,10 @@ WalPosition WalReader::replay(const std::string& directory, WalPosition from, co
     std::string unclean_path;
     size_t unclean_offset = 0;
 
-    for (uint64_t seg : seg_nums) {
-        if (seg < from.segment)
+    for (const uint64_t seg : seg_nums) {
+        if (seg < from.segment) {
             continue; // fully covered by snapshot
+        }
 
         const size_t start = (seg == from.segment) ? static_cast<size_t>(from.offset) : 0;
         const std::string path = segment_path(directory, seg);

@@ -55,14 +55,14 @@ class FileLockTest : public ::testing::Test {
 };
 
 TEST_F(FileLockTest, ConstructionAcquiresAnExclusiveLock) {
-    FileLock lock(path_);
+    const FileLock lock(path_);
 
     EXPECT_FALSE(file_is_lockable(path_));
 }
 
 TEST_F(FileLockTest, DestructionReleasesTheLock) {
     {
-        FileLock lock(path_);
+        const FileLock lock(path_);
         EXPECT_FALSE(file_is_lockable(path_));
     }
 
@@ -71,7 +71,7 @@ TEST_F(FileLockTest, DestructionReleasesTheLock) {
 
 TEST_F(FileLockTest, MoveConstructionKeepsTheLockHeld) {
     FileLock original(path_);
-    FileLock moved(std::move(original));
+    const FileLock moved(std::move(original));
 
     // The moved-to object holds the lock; the moved-from object (fd_ = -1) releasing
     // does not drop it.
@@ -81,7 +81,7 @@ TEST_F(FileLockTest, MoveConstructionKeepsTheLockHeld) {
 TEST_F(FileLockTest, MoveConstructedLockReleasesOnDestruction) {
     {
         FileLock original(path_);
-        FileLock moved(std::move(original));
+        const FileLock moved(std::move(original));
         EXPECT_FALSE(file_is_lockable(path_));
     }
 

@@ -283,7 +283,7 @@ void MatchingEngineThread::on_app_ready_event() {
     }
 
     if (ha_enabled_) {
-        const int64_t self_id = static_cast<int64_t>(config_.instance_id);
+        const auto self_id = static_cast<int64_t>(config_.instance_id);
         lease_agent_.emplace("MatchingEngineThread", get_logger(), lease_links_, fix_common::pair_id_of(pubsub_itc_fw_app::ComponentGroup::matching_engine),
                              self_id, peer_instance_id(), arbiter_pool_voter_id, "the arbiter", config_.lease, std::chrono::steady_clock::now(), epoch_,
                              pubsub_itc_fw::PeerStatementsFlag{pubsub_itc_fw::PeerStatementsFlag::SayWhenPeerMayNotLead});

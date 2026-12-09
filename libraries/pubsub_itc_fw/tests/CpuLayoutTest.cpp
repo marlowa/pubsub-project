@@ -226,7 +226,7 @@ TEST_F(CpuLayoutTest, DemotedComponentLoadsAndReportsWhy) {
 
     EXPECT_FALSE(layout.is_admitted());
     EXPECT_TRUE(layout.hot_path_cores().empty());
-    EXPECT_EQ(layout.background_cores().size(), 3u);
+    EXPECT_EQ(layout.background_cores().size(), 3U);
     EXPECT_EQ(layout.demotion_reason(), "ranked below the cores this machine had left");
 }
 

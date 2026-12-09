@@ -164,7 +164,7 @@ void MatchingEnginePublisherThread::on_initial_event() {
     } else {
         // Instance ids are 1 for the primary and 2 for the secondary, so the peer is the other one.
         // The publisher keeps no epoch on disk, so it starts knowing none.
-        const int64_t self_id = static_cast<int64_t>(config_.instance_id);
+        const auto self_id = static_cast<int64_t>(config_.instance_id);
         const int64_t peer_id = self_id == 1 ? 2 : 1;
         lease_agent_.emplace("MepThread", get_logger(), lease_links_, fix_common::pair_id_of(pubsub_itc_fw_app::ComponentGroup::matching_engine_publisher),
                              self_id, peer_id, arbiter_pool_voter_id, "the arbiter", config_.lease, std::chrono::steady_clock::now(), 0,
@@ -464,7 +464,7 @@ void MatchingEnginePublisherThread::handle_lease_refusal(const pubsub_itc_fw::Ev
 }
 
 void MatchingEnginePublisherThread::handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
-    const auto pdu_id = static_cast<int16_t>(message.pdu_id());
+    const auto pdu_id = message.pdu_id();
     if (pdu_id == pubsub_itc_fw::LeaseRequest::message_pdu_id) {
         handle_lease_request(connection_id, message);
     } else if (pdu_id == pubsub_itc_fw::LeaseGrant::message_pdu_id) {

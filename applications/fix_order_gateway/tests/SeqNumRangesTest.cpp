@@ -35,7 +35,7 @@ TEST(SeqNumRangesTest, AppendStartsARangeAndExtendsIt) {
     ranges::append(recorded, 11);
     ranges::append(recorded, 12);
 
-    ASSERT_EQ(recorded.size(), 1u);
+    ASSERT_EQ(recorded.size(), 1U);
     EXPECT_EQ(recorded[0].from_seq_num, 10);
     EXPECT_EQ(recorded[0].to_seq_num, 12);
 }
@@ -47,7 +47,7 @@ TEST(SeqNumRangesTest, AppendStartsANewRangeWhenANumberIsSkipped) {
     ranges::append(recorded, 10);
     ranges::append(recorded, 12);
 
-    ASSERT_EQ(recorded.size(), 2u);
+    ASSERT_EQ(recorded.size(), 2U);
     EXPECT_EQ(recorded[1].from_seq_num, 12);
     EXPECT_FALSE(ranges::covers(recorded, 11));
 }
@@ -58,7 +58,7 @@ TEST(SeqNumRangesTest, AppendIgnoresANumberAlreadyCovered) {
     std::vector<SeqNumRange> recorded = made_of({{10, 20}});
     ranges::append(recorded, 15);
 
-    ASSERT_EQ(recorded.size(), 1u);
+    ASSERT_EQ(recorded.size(), 1U);
     EXPECT_EQ(recorded[0].to_seq_num, 20);
 }
 
@@ -68,7 +68,7 @@ TEST(SeqNumRangesTest, MergeJoinsRangesThatAbut) {
     std::vector<SeqNumRange> recorded = made_of({{5, 9}});
     ranges::merge(recorded, made_of({{10, 12}}));
 
-    ASSERT_EQ(recorded.size(), 1u);
+    ASSERT_EQ(recorded.size(), 1U);
     EXPECT_EQ(recorded[0].from_seq_num, 5);
     EXPECT_EQ(recorded[0].to_seq_num, 12);
 }
@@ -80,7 +80,7 @@ TEST(SeqNumRangesTest, MergeIsIdempotentAndAcceptsOverlap) {
     ranges::merge(recorded, made_of({{5, 20}}));
     ranges::merge(recorded, made_of({{15, 25}}));
 
-    ASSERT_EQ(recorded.size(), 1u);
+    ASSERT_EQ(recorded.size(), 1U);
     EXPECT_EQ(recorded[0].from_seq_num, 5);
     EXPECT_EQ(recorded[0].to_seq_num, 25);
 }
@@ -89,7 +89,7 @@ TEST(SeqNumRangesTest, MergeSortsRangesArrivingOutOfOrder) {
     std::vector<SeqNumRange> recorded = made_of({{30, 40}});
     ranges::merge(recorded, made_of({{5, 10}}));
 
-    ASSERT_EQ(recorded.size(), 2u);
+    ASSERT_EQ(recorded.size(), 2U);
     EXPECT_EQ(recorded[0].from_seq_num, 5);
     EXPECT_EQ(recorded[1].from_seq_num, 30);
 }
@@ -125,7 +125,7 @@ TEST(SeqNumRangesTest, FromSeqNumClipsTheRangeItStartsIn) {
     const std::vector<SeqNumRange> recorded = made_of({{10, 19}, {30, 39}});
     const std::vector<SeqNumRange> tail = ranges::from_seq_num(recorded, 15);
 
-    ASSERT_EQ(tail.size(), 2u);
+    ASSERT_EQ(tail.size(), 2U);
     EXPECT_EQ(tail[0].from_seq_num, 15);
     EXPECT_EQ(tail[0].to_seq_num, 19);
     EXPECT_EQ(tail[1].from_seq_num, 30);
@@ -138,7 +138,7 @@ TEST(SeqNumRangesTest, TrimKeepsTheMostRecentNumbersAndDropsTheRest) {
     std::vector<SeqNumRange> recorded = made_of({{1, 100}});
     ranges::trim(recorded, 10);
 
-    ASSERT_EQ(recorded.size(), 1u);
+    ASSERT_EQ(recorded.size(), 1U);
     EXPECT_EQ(recorded[0].from_seq_num, 91);
     EXPECT_EQ(recorded[0].to_seq_num, 100);
     EXPECT_FALSE(ranges::covers(recorded, 90));
@@ -148,7 +148,7 @@ TEST(SeqNumRangesTest, TrimLeavesAShortRecordAlone) {
     std::vector<SeqNumRange> recorded = made_of({{1, 5}});
     ranges::trim(recorded, 100);
 
-    ASSERT_EQ(recorded.size(), 1u);
+    ASSERT_EQ(recorded.size(), 1U);
     EXPECT_EQ(recorded[0].from_seq_num, 1);
 }
 
@@ -156,7 +156,7 @@ TEST(SeqNumRangesTest, TrimDropsWholeRangesThatFallBelowTheWindow) {
     std::vector<SeqNumRange> recorded = made_of({{1, 10}, {90, 100}});
     ranges::trim(recorded, 11);
 
-    ASSERT_EQ(recorded.size(), 1u);
+    ASSERT_EQ(recorded.size(), 1U);
     EXPECT_EQ(recorded[0].from_seq_num, 90);
 }
 

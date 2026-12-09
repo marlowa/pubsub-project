@@ -362,7 +362,7 @@ class SmallQueryConnectorThread : public ApplicationThread {
 
     void on_framework_pdu_message(const EventMessage& message) override {
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
 
         DataResponseView response{};
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());

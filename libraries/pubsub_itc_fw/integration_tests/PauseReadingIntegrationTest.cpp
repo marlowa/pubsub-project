@@ -201,7 +201,7 @@ class PausingReceiver : public ApplicationThread {
     }
 
     void on_connection_established(ConnectionID id) override {
-        const size_t index = static_cast<size_t>(connections_established.load());
+        const auto index = static_cast<size_t>(connections_established.load());
         index_of_[id.get_value()] = index;
         connection_of_[index] = id;
         connections_established.fetch_add(1);

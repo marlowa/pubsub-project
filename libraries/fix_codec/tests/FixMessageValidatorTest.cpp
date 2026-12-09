@@ -70,7 +70,7 @@ TEST(FixMessageValidatorTest, ConformingNewOrderSinglePasses) {
     const std::string_view wire = writer.finish();
     ASSERT_FALSE(wire.empty());
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid());
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_TRUE(reject.ok()) << "unexpected reject reason " << static_cast<int>(reject.reason) << " on tag " << reject.ref_tag;
@@ -110,7 +110,7 @@ TEST(FixMessageValidatorTest, NestedRepeatingGroupsPass) {
     const std::string_view wire = writer.finish();
     ASSERT_FALSE(wire.empty());
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid());
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_TRUE(reject.ok()) << "unexpected reject reason " << static_cast<int>(reject.reason) << " on tag " << reject.ref_tag;
@@ -129,7 +129,7 @@ TEST(FixMessageValidatorTest, WrongNumInGroupCountIsRejected) {
     const std::string_view wire = writer.finish();
     ASSERT_FALSE(wire.empty());
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid());
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::IncorrectNumInGroupCount);
@@ -149,7 +149,7 @@ TEST(FixMessageValidatorTest, DuplicateTagWithinGroupInstanceIsRejected) {
     const std::string_view wire = writer.finish();
     ASSERT_FALSE(wire.empty());
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid());
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::TagAppearsMoreThanOnce);
@@ -165,7 +165,7 @@ TEST(FixMessageValidatorTest, MissingRequiredClOrdIDNamesTag11) {
     push_mandatory(writer, tag::ClOrdID); // omit ClOrdID (11)
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()); // frames cleanly...
     const FixReject reject = FixMessageValidator(reader).validate();
 
@@ -182,7 +182,7 @@ TEST(FixMessageValidatorTest, MissingRequiredOrdTypeNamesTag40) {
     push_mandatory(writer, tag::OrdType); // omit OrdType (40)
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::RequiredTagMissing);
     EXPECT_EQ(reject.ref_tag, tag::OrdType);
@@ -196,7 +196,7 @@ TEST(FixMessageValidatorTest, DescribeNamesTheMissingTag) {
     push_mandatory(writer, tag::ClOrdID);
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     const FixReject reject = FixMessageValidator(reader).validate();
     char text[128];
     const std::string_view described = reject.describe(text, sizeof(text));
@@ -215,7 +215,7 @@ TEST(FixMessageValidatorTest, DuplicateClOrdIDNamesTag11) {
     writer.push_back_field(tag::ClOrdID, std::string_view("ORDER-2")); // a second ClOrdID
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid());
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::TagAppearsMoreThanOnce);
@@ -232,7 +232,7 @@ TEST(FixMessageValidatorTest, UndefinedTagIsInvalidTagNumber) {
     writer.push_back_field(9999, std::string_view("x")); // 9999 is not a defined FIX tag
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid());
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::InvalidTagNumber);
@@ -248,7 +248,7 @@ TEST(FixMessageValidatorTest, TagNotForThisMessageIsRejected) {
     writer.push_back_field(tag::HeartBtInt, 30); // defined (108), but not for NewOrderSingle
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid());
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::TagNotDefinedForThisMessage);
@@ -265,7 +265,7 @@ TEST(FixMessageValidatorTest, NonIntegerSeqNumIsIncorrectDataFormat) {
     writer.push_back_field(tag::MsgSeqNum, std::string_view("12abc")); // not an integer
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()); // framing is fine -- this is the point I got wrong before
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::IncorrectDataFormat);
@@ -281,7 +281,7 @@ TEST(FixMessageValidatorTest, NonDecimalOrderQtyIsIncorrectDataFormat) {
     writer.push_back_field(tag::OrderQty, std::string_view("12abc")); // not a decimal
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::IncorrectDataFormat);
     EXPECT_EQ(reject.ref_tag, tag::OrderQty);
@@ -295,7 +295,7 @@ TEST(FixMessageValidatorTest, BadTimestampIsIncorrectDataFormat) {
     writer.push_back_field(tag::TransactTime, std::string_view("20260721-99:00:00")); // hour 99
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::IncorrectDataFormat);
     EXPECT_EQ(reject.ref_tag, tag::TransactTime);
@@ -309,7 +309,7 @@ TEST(FixMessageValidatorTest, UndefinedSideValueIsValueIsIncorrect) {
     writer.push_back_field(tag::Side, 'Z'); // not one of the defined Side values
     const std::string_view wire = writer.finish();
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     const FixReject reject = FixMessageValidator(reader).validate();
     EXPECT_EQ(reject.reason, RejectReason::ValueIsIncorrect);
     EXPECT_EQ(reject.ref_tag, tag::Side);

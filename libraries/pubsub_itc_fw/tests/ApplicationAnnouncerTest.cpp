@@ -32,7 +32,7 @@ TEST(ApplicationAnnouncerTest, AnnounceLogsOneRecordWithBuildInfo) {
     ApplicationAnnouncer::announce(logger, "test_app");
     logger.flush();
 
-    ASSERT_EQ(records.size(), 1u);
+    ASSERT_EQ(records.size(), 1U);
     EXPECT_TRUE(any_record_contains(records, "test_app"));
     EXPECT_TRUE(any_record_contains(records, "version="));
     EXPECT_TRUE(any_record_contains(records, "pid="));

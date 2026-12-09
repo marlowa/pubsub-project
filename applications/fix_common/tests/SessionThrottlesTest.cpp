@@ -35,7 +35,7 @@ ThrottleLimits make_limits(int place, int amend, int cancel) {
 
 TEST(SessionThrottlesTest, ALimitOfZeroCreatesNoThrottleAndAcceptsEverything) {
     SessionThrottles throttles(make_limits(0, 0, 0));
-    EXPECT_EQ(throttles.allocated_bytes(), 0u);
+    EXPECT_EQ(throttles.allocated_bytes(), 0U);
     for (int command = 0; command < 10'000; ++command) {
         ASSERT_EQ(throttles.try_accept(ThrottledCommand::Place, start_time), ThrottleOutcome::Accepted);
         ASSERT_EQ(throttles.try_accept(ThrottledCommand::Amend, start_time), ThrottleOutcome::Accepted);
@@ -50,7 +50,7 @@ TEST(SessionThrottlesTest, ADefaultConstructedSetAcceptsEverything) {
     for (int command = 0; command < 1000; ++command) {
         ASSERT_TRUE(is_accepted(throttles.try_accept(ThrottledCommand::Cancel, start_time)));
     }
-    EXPECT_EQ(throttles.allocated_bytes(), 0u);
+    EXPECT_EQ(throttles.allocated_bytes(), 0U);
 }
 
 TEST(SessionThrottlesTest, TheThreeKindsAreThrottledIndependently) {
@@ -138,7 +138,7 @@ TEST(SessionThrottlesTest, TheLimitAppliedIsTheLimitGiven) {
     EXPECT_EQ(throttles.max_per_second(ThrottledCommand::Place), 7);
     EXPECT_EQ(throttles.max_per_second(ThrottledCommand::Amend), 0);
     EXPECT_EQ(throttles.max_per_second(ThrottledCommand::Cancel), 100'000);
-    EXPECT_EQ(throttles.allocated_bytes(), (7u + 100'000u) * sizeof(Clock::time_point));
+    EXPECT_EQ(throttles.allocated_bytes(), (7U + 100'000U) * sizeof(Clock::time_point));
 }
 
 TEST(SessionThrottlesTest, ALimitOutsideTheRangeIsRefused) {

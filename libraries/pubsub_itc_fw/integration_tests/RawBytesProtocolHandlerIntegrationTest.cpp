@@ -236,7 +236,7 @@ std::string try_decode_framed(const uint8_t* data, int available, int64_t& bytes
     uint32_t length_be = 0;
     std::memcpy(&length_be, data, length_prefix_size);
     const uint32_t payload_length = ntohl(length_be);
-    const int64_t total = static_cast<int64_t>(length_prefix_size + payload_length);
+    const auto total = static_cast<int64_t>(length_prefix_size + payload_length);
     if (available < static_cast<int>(total)) {
         return {};
     }

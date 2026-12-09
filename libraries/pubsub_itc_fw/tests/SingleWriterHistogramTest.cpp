@@ -91,7 +91,7 @@ TEST(SingleWriterHistogramTest, TheFinalBucketsBoundIsInfinity) {
 }
 
 TEST(SingleWriterHistogramTest, AnEmptyHistogramReportsZeroEverywhere) {
-    SingleWriterHistogram histogram({1.0, 2.0});
+    const SingleWriterHistogram histogram({1.0, 2.0});
 
     const prometheus::ClientMetric metric = histogram.collect();
     EXPECT_EQ(cumulative_counts(metric), (std::vector<int64_t>{0, 0, 0}));

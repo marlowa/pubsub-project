@@ -91,7 +91,7 @@ TEST(FixRejectTest, DescribeNamesTheReasonTheTagAndTheMessageType) {
     EXPECT_NE(description.find("RequiredTagMissing"), std::string_view::npos);
     EXPECT_NE(description.find("11"), std::string_view::npos);
     EXPECT_NE(description.find("ClOrdID"), std::string_view::npos);
-    EXPECT_NE(description.find("D"), std::string_view::npos);
+    EXPECT_NE(description.find('D'), std::string_view::npos);
     // No value was supplied, so the value clause must be absent entirely.
     EXPECT_EQ(description.find("value"), std::string_view::npos);
 }

@@ -189,7 +189,7 @@ bool WalCursor::map_current_segment() {
         ::close(fd);
         return false;
     }
-    const size_t file_size = static_cast<size_t>(st.st_size);
+    const auto file_size = static_cast<size_t>(st.st_size);
     if (file_size == 0) {
         ::close(fd);
         return false;

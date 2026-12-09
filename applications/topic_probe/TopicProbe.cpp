@@ -275,9 +275,9 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    const std::string host = program.get<std::string>("--host");
+    const auto host = program.get<std::string>("--host");
     const int port = program.get<int>("--port");
-    const int64_t from_seq_no = static_cast<int64_t>(program.get<long long>("--from-seq-no"));
+    const auto from_seq_no = static_cast<int64_t>(program.get<long long>("--from-seq-no"));
 
     const std::vector<std::string> topics = resolve_topics(program.get<std::string>("--topics"));
     if (topics.empty()) {

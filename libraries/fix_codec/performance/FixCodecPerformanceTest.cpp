@@ -203,7 +203,7 @@ class FixCodecPerformanceTest : public ::testing::Test {
 
         frame_nanoseconds_ = measure_batched_ns(
             [this] {
-                fix_codec::FixMessageReader framing_reader(wire_);
+                const fix_codec::FixMessageReader framing_reader(wire_);
                 sink += static_cast<uint64_t>(framing_reader.status());
             },
             batch_size, batch_count);
@@ -230,7 +230,7 @@ class FixCodecPerformanceTest : public ::testing::Test {
 TEST_F(FixCodecPerformanceTest, ParsingStaysProportionateToFraming) {
     const double parse_nanoseconds = measure_batched_ns(
         [this] {
-            fix_codec::FixMessageReader reader(wire_);
+            const fix_codec::FixMessageReader reader(wire_);
             sink += static_cast<uint64_t>(reader.status());
             sink += reader.find(tag::ClOrdID).as_string_view().size();
             sink += static_cast<uint64_t>(reader.find(tag::Side).as_char());
@@ -245,7 +245,7 @@ TEST_F(FixCodecPerformanceTest, ParsingStaysProportionateToFraming) {
 TEST_F(FixCodecPerformanceTest, ValidationStaysProportionateToFraming) {
     const double validate_nanoseconds = measure_batched_ns(
         [this] {
-            fix_codec::FixMessageReader reader(wire_);
+            const fix_codec::FixMessageReader reader(wire_);
             const fix_codec::FixReject reject = fix_codec::FixMessageValidator(reader).validate();
             sink += static_cast<uint64_t>(reject.reason);
         },
@@ -260,7 +260,7 @@ TEST_F(FixCodecPerformanceTest, ValidationStaysProportionateToFraming) {
 TEST_F(FixCodecPerformanceTest, ParseAndValidateStaysUnderTheAbsoluteCeiling) {
     const double validate_nanoseconds = measure_batched_ns(
         [this] {
-            fix_codec::FixMessageReader reader(wire_);
+            const fix_codec::FixMessageReader reader(wire_);
             const fix_codec::FixReject reject = fix_codec::FixMessageValidator(reader).validate();
             sink += static_cast<uint64_t>(reject.reason);
         },
@@ -296,7 +296,7 @@ TEST_F(FixCodecPerformanceTest, ValidationCostGrowsInStepWithFieldCount) {
 
     const auto validate_message = [](std::string_view wire) {
         return [wire] {
-            fix_codec::FixMessageReader reader(wire);
+            const fix_codec::FixMessageReader reader(wire);
             const fix_codec::FixReject reject = fix_codec::FixMessageValidator(reader).validate();
             sink += static_cast<uint64_t>(reject.reason);
         };

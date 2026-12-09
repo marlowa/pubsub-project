@@ -108,7 +108,7 @@ TEST(FixMessageReaderAdversarialTest, OverstatedDataLengthDoesNotOverRead) {
     const std::string_view wire = writer.finish();
     ASSERT_FALSE(wire.empty());
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     EXPECT_TRUE(reader.is_valid());           // framing (BodyLength + Checksum) is self-consistent
     EXPECT_FALSE(reader.error().has_value()); // a valid message has no error text
     const FixField raw_field = reader.find(tag::RawData);

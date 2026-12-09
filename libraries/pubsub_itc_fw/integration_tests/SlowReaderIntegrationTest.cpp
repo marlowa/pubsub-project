@@ -633,7 +633,7 @@ TEST_F(SlowReaderIntegrationTest, ASenderPacedByWritableNotificationsWaitsForARe
     static const ServiceRegistry empty_registry;
     Reactor& sender_reactor = new_reactor(empty_registry, sender_config);
     sender_reactor.register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", any_os_assigned_port}, ThreadID{1});
-    PacedSender& sender = new_thread<PacedSender>(sender_reactor, count);
+    const auto& sender = new_thread<PacedSender>(sender_reactor, count);
     start(sender_reactor);
     ASSERT_TRUE(wait_for([&]() { return sender_reactor.is_initialized(); }));
 
@@ -641,7 +641,7 @@ TEST_F(SlowReaderIntegrationTest, ASenderPacedByWritableNotificationsWaitsForARe
     registries_.back()->add("sender", NetworkEndpointConfiguration{"127.0.0.1", sender_reactor.get_inbound_listener_port(0)}, NetworkEndpointConfiguration{});
     Reactor& receiver_reactor = new_reactor(*registries_.back(), make_reactor_config());
     const ReadingPlan stops_for_two_seconds{1, std::chrono::milliseconds{2000}, std::chrono::milliseconds{0}};
-    Receiver& receiver = new_thread<Receiver>(receiver_reactor, ThreadID{10}, stops_for_two_seconds, count, true);
+    auto& receiver = new_thread<Receiver>(receiver_reactor, ThreadID{10}, stops_for_two_seconds, count, true);
     start(receiver_reactor);
 
     ASSERT_TRUE(wait_for([&]() { return receiver.stopped_now.load(); })) << "the receiver never stopped reading";

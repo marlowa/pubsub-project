@@ -432,7 +432,7 @@ class MessagesWaitingIntegrationTest : public ::testing::Test {
         for (const auto& sender : senders) {
             stamped.push_back(std::get<1>(sender));
         }
-        Receiver& receiver = new_thread<Receiver>(receiver_reactor, ThreadID{1}, limits, stamped, plan);
+        auto& receiver = new_thread<Receiver>(receiver_reactor, ThreadID{1}, limits, stamped, plan);
         start(receiver_reactor);
         EXPECT_TRUE(wait_for([&]() { return receiver_reactor.is_initialized(); }));
         const uint16_t port = receiver_reactor.get_inbound_listener_port(0);
@@ -463,8 +463,8 @@ class MessagesWaitingIntegrationTest : public ::testing::Test {
         registries_.back()->add("sender", NetworkEndpointConfiguration{"127.0.0.1", sender_reactor.get_inbound_listener_port(0)},
                                 NetworkEndpointConfiguration{});
         Reactor& receiver_reactor = new_reactor(*registries_.back());
-        Receiver& receiver = new_thread<Receiver>(receiver_reactor, ThreadID{1}, std::vector<int64_t>{limit}, std::vector<bool>{false}, plan,
-                                                  std::vector<std::string>{"sender"});
+        auto& receiver = new_thread<Receiver>(receiver_reactor, ThreadID{1}, std::vector<int64_t>{limit}, std::vector<bool>{false}, plan,
+                                              std::vector<std::string>{"sender"});
         start(receiver_reactor);
         EXPECT_TRUE(wait_for([&]() { return receiver.connections.load() == 1; }));
         release_senders();

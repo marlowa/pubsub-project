@@ -237,7 +237,7 @@ void ExpandableSlabAllocator::drain_empty_slab_queue() {
         }
 
         int slab_id = -1;
-        DequeueResult result = empty_slab_queue_.try_dequeue(slab_id);
+        const DequeueResult result = empty_slab_queue_.try_dequeue(slab_id);
 
         if (result == DequeueResult::GotItem) {
             ++got_item_count;
@@ -296,7 +296,7 @@ void ExpandableSlabAllocator::drain_empty_slab_queue() {
     // (only non-current slabs are enqueued; see SlabAllocator::deallocate
     // and ExpandableSlabAllocator::append_new_slab). All reclaimed slabs are
     // therefore destroyed, not reset.
-    for (int id : ids_to_reclaim) {
+    for (const int id : ids_to_reclaim) {
         if (id == current_slab_slot_) {
             throw PubSubItcException("ExpandableSlabAllocator::drain_empty_slab_queue: "
                                      "current slab appeared in the empty-slab queue. "

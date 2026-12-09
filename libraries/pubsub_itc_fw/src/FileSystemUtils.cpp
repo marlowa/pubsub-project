@@ -9,8 +9,8 @@
 #include <string>
 #include <vector>
 
+#include <climits>
 #include <cstdlib>
-#include <limits.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 

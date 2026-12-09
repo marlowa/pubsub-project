@@ -173,7 +173,7 @@ TEST(OrderFieldChecksTest, TheBinaryGatewaysDecodedOrderIsCheckedByTheSameRules)
     order.no_party_i_ds = ListView<pubsub_itc_fw_app::PartyIDsView>{parties, 17};
     const FieldOverLimit over = first_new_order_field_over_limit(order, environment_limits());
     EXPECT_EQ(over.binary_name, "no_party_i_ds");
-    EXPECT_EQ(over.found, 17u);
+    EXPECT_EQ(over.found, 17U);
 }
 
 TEST(OrderFieldChecksTest, ACancelsAccountAndTextAreChecked) {

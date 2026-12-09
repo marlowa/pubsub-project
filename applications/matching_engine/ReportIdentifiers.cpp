@@ -52,7 +52,7 @@ constexpr std::string_view hex_digits = "0123456789ABCDEF";
 ReportIdentifiers::ReportIdentifiers(const Secret& secret) : secret_(secret) {}
 
 ReportIdentifiers::Secret ReportIdentifiers::read_secret_file(const std::string& path) {
-    std::ifstream file(path);
+    const std::ifstream file(path);
     if (!file) {
         throw std::runtime_error("the identifier secret file " + path + " cannot be read");
     }

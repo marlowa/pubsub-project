@@ -33,7 +33,7 @@ void KeptReports::keep(int64_t execution_report_seq_no, const uint8_t* bytes, si
         discard_those_the_leader_forwarded();
     }
     store_.keep(execution_report_seq_no, bytes, size, now, from, position);
-    const auto lost_now = static_cast<int64_t>(store_.lost());
+    const auto lost_now = store_.lost();
     if (lost_now == lost_reported_) {
         return;
     }

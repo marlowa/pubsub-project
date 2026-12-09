@@ -40,7 +40,7 @@ TEST_F(ExternalWalSubscriberRegistryTest, EmptyRegistryReturnsNoConstraint) {
 }
 
 TEST_F(ExternalWalSubscriberRegistryTest, EmptyRegistryHasZeroSubscribers) {
-    EXPECT_EQ(registry_.subscriber_count(), 0u);
+    EXPECT_EQ(registry_.subscriber_count(), 0U);
 }
 
 // Single subscriber
@@ -52,7 +52,7 @@ TEST_F(ExternalWalSubscriberRegistryTest, SingleSubscriberMinCursorIsThatCursor)
 
 TEST_F(ExternalWalSubscriberRegistryTest, SingleSubscriberCountIsOne) {
     registry_.register_subscriber(ConnectionID{1}, "mep_primary", 50);
-    EXPECT_EQ(registry_.subscriber_count(), 1u);
+    EXPECT_EQ(registry_.subscriber_count(), 1U);
 }
 
 TEST_F(ExternalWalSubscriberRegistryTest, NewSubscriberIdReturnsInvalidOrphan) {
@@ -71,7 +71,7 @@ TEST_F(ExternalWalSubscriberRegistryTest, TwoSubscribersMinCursorIsLower) {
 TEST_F(ExternalWalSubscriberRegistryTest, TwoSubscribersCountIsTwo) {
     registry_.register_subscriber(ConnectionID{1}, "mep_primary", 50);
     registry_.register_subscriber(ConnectionID{2}, "mep_secondary", 80);
-    EXPECT_EQ(registry_.subscriber_count(), 2u);
+    EXPECT_EQ(registry_.subscriber_count(), 2U);
 }
 
 // Updating cursors
@@ -114,13 +114,13 @@ TEST_F(ExternalWalSubscriberRegistryTest, RemovingAllSubscribersReturnsNoConstra
 TEST_F(ExternalWalSubscriberRegistryTest, RemovingAllSubscribersCountIsZero) {
     registry_.register_subscriber(ConnectionID{1}, "mep_primary", 50);
     registry_.remove_subscriber(ConnectionID{1});
-    EXPECT_EQ(registry_.subscriber_count(), 0u);
+    EXPECT_EQ(registry_.subscriber_count(), 0U);
 }
 
 TEST_F(ExternalWalSubscriberRegistryTest, RemovingUnknownConnectionIsNoop) {
     registry_.register_subscriber(ConnectionID{1}, "mep_primary", 50);
     registry_.remove_subscriber(ConnectionID{99});
-    EXPECT_EQ(registry_.subscriber_count(), 1u);
+    EXPECT_EQ(registry_.subscriber_count(), 1U);
     EXPECT_EQ(registry_.min_cursor(), 50);
 }
 
@@ -156,7 +156,7 @@ TEST_F(ExternalWalSubscriberRegistryTest, DuplicateSubscriberIdReturnsOrphanedCo
 TEST_F(ExternalWalSubscriberRegistryTest, AfterOrphanDisplacementCountRemainsOne) {
     registry_.register_subscriber(ConnectionID{1}, "mep_primary", 50);
     registry_.register_subscriber(ConnectionID{2}, "mep_primary", 60);
-    EXPECT_EQ(registry_.subscriber_count(), 1u);
+    EXPECT_EQ(registry_.subscriber_count(), 1U);
 }
 
 TEST_F(ExternalWalSubscriberRegistryTest, AfterOrphanDisplacementMinCursorIsNewCursor) {
@@ -178,7 +178,7 @@ TEST_F(ExternalWalSubscriberRegistryTest, OrphanedConnectionRemoveIsNoop) {
     registry_.register_subscriber(ConnectionID{1}, "mep_primary", 50);
     registry_.register_subscriber(ConnectionID{2}, "mep_primary", 60);
     registry_.remove_subscriber(ConnectionID{1});
-    EXPECT_EQ(registry_.subscriber_count(), 1u);
+    EXPECT_EQ(registry_.subscriber_count(), 1U);
     EXPECT_EQ(registry_.min_cursor(), 60);
 }
 
@@ -189,7 +189,7 @@ TEST_F(ExternalWalSubscriberRegistryTest, OrphanReplacedByFreshSubscriberForSame
     const ConnectionID orphan = registry_.register_subscriber(ConnectionID{3}, "mep_primary", 70);
     EXPECT_TRUE(orphan.is_valid());
     EXPECT_EQ(orphan, ConnectionID{2});
-    EXPECT_EQ(registry_.subscriber_count(), 1u);
+    EXPECT_EQ(registry_.subscriber_count(), 1U);
     EXPECT_EQ(registry_.min_cursor(), 70);
 }
 

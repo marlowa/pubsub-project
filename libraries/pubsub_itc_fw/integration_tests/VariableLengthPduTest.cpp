@@ -110,7 +110,7 @@ class ConnectorThread : public ApplicationThread {
 
     void on_framework_pdu_message(const EventMessage& message) override {
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
 
         // Build the arena from size(), matching how the production application threads
         // (matching engine, sequencer, gateway) use decode_arena_buffer(). This is a
@@ -173,7 +173,7 @@ class ListenerThread : public ApplicationThread {
 
     void on_framework_pdu_message(const EventMessage& message) override {
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
 
         // size(), matching the production application threads (see the client's decode
         // above for why size() -- not capacity() -- is the accessor under test).

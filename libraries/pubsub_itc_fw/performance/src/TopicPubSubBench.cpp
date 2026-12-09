@@ -205,7 +205,7 @@ class BenchPublisherThread : public ApplicationThread, public TopicPublisherHost
     void on_framework_pdu_message(const EventMessage& message) override {
         const ConnectionID connection_id = message.connection_id();
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;
@@ -312,7 +312,7 @@ class BenchSubscriberThread : public ApplicationThread, public TopicSubscriberCh
 
     void on_framework_pdu_message(const EventMessage& message) override {
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;
@@ -407,7 +407,7 @@ int64_t percentile(const std::vector<int64_t>& sorted, double fraction) {
     if (sorted.empty()) {
         return 0;
     }
-    size_t index = static_cast<size_t>(fraction * static_cast<double>(sorted.size() - 1));
+    const auto index = static_cast<size_t>(fraction * static_cast<double>(sorted.size() - 1));
     return sorted[index];
 }
 
@@ -419,7 +419,7 @@ void print_latency(std::vector<int64_t> samples) {
     }
     std::sort(samples.begin(), samples.end());
     int64_t sum = 0;
-    for (int64_t s : samples) {
+    for (const int64_t s : samples) {
         sum += s;
     }
     const double mean = static_cast<double>(sum) / static_cast<double>(samples.size());

@@ -52,8 +52,8 @@ TEST(ReportIdentifiersTest, AnIdentifierIsALetterAndSixteenHexadecimalDigits) {
     ReportIdentifiers::Buffer buffer{};
     const std::string order_id(identifiers.order_id(buffer, 5));
     const std::string exec_id(identifiers.exec_id(buffer, 5, 0));
-    ASSERT_EQ(order_id.size(), 17u);
-    ASSERT_EQ(exec_id.size(), 17u);
+    ASSERT_EQ(order_id.size(), 17U);
+    ASSERT_EQ(exec_id.size(), 17U);
     EXPECT_EQ(order_id[0], 'O');
     EXPECT_EQ(exec_id[0], 'E');
     EXPECT_EQ(order_id.find_first_not_of("0123456789ABCDEF", 1), std::string::npos);

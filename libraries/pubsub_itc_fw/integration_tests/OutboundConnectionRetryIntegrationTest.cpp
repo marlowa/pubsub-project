@@ -298,7 +298,7 @@ TEST(OutboundConnectionRetryIntegrationTest, ConnectNowMakesAWaitingAttemptAtOnc
     Reactor connecting_reactor(a_minute_between_attempts(), registry, logger.logger);
     auto connecting = ApplicationThread::create<ConnectingThread>(logger.logger, connecting_reactor, false);
     connecting_reactor.register_thread(connecting);
-    RunningReactor running_connector(connecting_reactor);
+    const RunningReactor running_connector(connecting_reactor);
     ASSERT_TRUE(wait_for([&]() { return connecting_reactor.is_initialized(); }, std::chrono::seconds{5}));
     // Long enough for the first attempt to have been refused and the next scheduled.
     std::this_thread::sleep_for(std::chrono::milliseconds{200});
@@ -309,7 +309,7 @@ TEST(OutboundConnectionRetryIntegrationTest, ConnectNowMakesAWaitingAttemptAtOnc
     auto accepting = ApplicationThread::create<AcceptingThread>(logger.logger, listening_reactor, ThreadID{2});
     listening_reactor.register_thread(accepting);
     listening_reactor.register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", port}, ThreadID{2});
-    RunningReactor running_listener(listening_reactor);
+    const RunningReactor running_listener(listening_reactor);
     ASSERT_TRUE(wait_for([&]() { return listening_reactor.is_initialized(); }, std::chrono::seconds{5}));
 
     EXPECT_FALSE(wait_for([&]() { return connecting->established.load() > 0; }, std::chrono::seconds{1}))
@@ -330,7 +330,7 @@ TEST(OutboundConnectionRetryIntegrationTest, ConnectNowLeavesAConnectedServiceAl
     auto accepting = ApplicationThread::create<AcceptingThread>(logger.logger, listening_reactor, ThreadID{2});
     listening_reactor.register_thread(accepting);
     listening_reactor.register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2});
-    RunningReactor running_listener(listening_reactor);
+    const RunningReactor running_listener(listening_reactor);
     ASSERT_TRUE(wait_for([&]() { return listening_reactor.is_initialized(); }, std::chrono::seconds{5}));
 
     ServiceRegistry registry;
@@ -338,7 +338,7 @@ TEST(OutboundConnectionRetryIntegrationTest, ConnectNowLeavesAConnectedServiceAl
     Reactor connecting_reactor(a_minute_between_attempts(), registry, logger.logger);
     auto connecting = ApplicationThread::create<ConnectingThread>(logger.logger, connecting_reactor, false);
     connecting_reactor.register_thread(connecting);
-    RunningReactor running_connector(connecting_reactor);
+    const RunningReactor running_connector(connecting_reactor);
     ASSERT_TRUE(wait_for([&]() { return connecting->established.load() == 1; }, std::chrono::seconds{5}));
 
     connecting->ask_to_connect_now.store(true);
@@ -364,7 +364,7 @@ TEST(OutboundConnectionRetryIntegrationTest, AConnectionAskedForInTheInitialEven
     auto accepting = ApplicationThread::create<AcceptingThread>(logger.logger, reactor, ThreadID{2});
     reactor.register_thread(accepting);
     reactor.register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", port}, ThreadID{2});
-    RunningReactor running(reactor);
+    const RunningReactor running(reactor);
 
     EXPECT_TRUE(wait_for([&]() { return connecting->established.load() == 1; }, std::chrono::seconds{2}))
         << "the connection asked for in the initial event was not made at once, so it was attempted before the listener was bound";
@@ -390,7 +390,7 @@ TEST(OutboundConnectionRetryIntegrationTest, CloseAndReconnectClosesTheConnectio
     auto accepting = ApplicationThread::create<AcceptingThread>(logger.logger, listening_reactor, ThreadID{2});
     listening_reactor.register_thread(accepting);
     listening_reactor.register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2});
-    RunningReactor running_listener(listening_reactor);
+    const RunningReactor running_listener(listening_reactor);
     ASSERT_TRUE(wait_for([&]() { return listening_reactor.is_initialized(); }, std::chrono::seconds{5}));
 
     ServiceRegistry registry;
@@ -398,7 +398,7 @@ TEST(OutboundConnectionRetryIntegrationTest, CloseAndReconnectClosesTheConnectio
     Reactor connecting_reactor(a_tenth_of_a_second_between_attempts(), registry, logger.logger);
     auto connecting = ApplicationThread::create<ReconnectingThread>(logger.logger, connecting_reactor);
     connecting_reactor.register_thread(connecting);
-    RunningReactor running_connector(connecting_reactor);
+    const RunningReactor running_connector(connecting_reactor);
     ASSERT_TRUE(wait_for([&]() { return connecting->established.load() == 1; }, std::chrono::seconds{5}));
     ASSERT_TRUE(wait_for([&]() { return accepting->accepted.load() == 1; }, std::chrono::seconds{1}));
 
@@ -420,7 +420,7 @@ TEST(OutboundConnectionRetryIntegrationTest, CloseAndReconnectOfAConnectionAlrea
     auto accepting = ApplicationThread::create<AcceptingThread>(logger.logger, listening_reactor, ThreadID{2});
     listening_reactor.register_thread(accepting);
     listening_reactor.register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2});
-    RunningReactor running_listener(listening_reactor);
+    const RunningReactor running_listener(listening_reactor);
     ASSERT_TRUE(wait_for([&]() { return listening_reactor.is_initialized(); }, std::chrono::seconds{5}));
 
     ServiceRegistry registry;
@@ -428,7 +428,7 @@ TEST(OutboundConnectionRetryIntegrationTest, CloseAndReconnectOfAConnectionAlrea
     Reactor connecting_reactor(a_tenth_of_a_second_between_attempts(), registry, logger.logger);
     auto connecting = ApplicationThread::create<ReconnectingThread>(logger.logger, connecting_reactor);
     connecting_reactor.register_thread(connecting);
-    RunningReactor running_connector(connecting_reactor);
+    const RunningReactor running_connector(connecting_reactor);
     ASSERT_TRUE(wait_for([&]() { return connecting->established.load() == 1; }, std::chrono::seconds{5}));
 
     // An identifier no connection has: the open connection is not the one named.

@@ -118,7 +118,7 @@ class ConnectorThread : public ApplicationThread {
 
     void on_framework_pdu_message(const EventMessage& message) override {
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;
@@ -164,7 +164,7 @@ class ListenerThread : public ApplicationThread {
 
     void on_framework_pdu_message(const EventMessage& message) override {
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;

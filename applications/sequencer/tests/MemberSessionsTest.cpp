@@ -162,7 +162,7 @@ TEST_F(MemberSessionsTest, TheSessionsBoundToAGatewayInstanceAreFound) {
     static_cast<void>(sessions_->bind(binary, at(1, 7), false));
     std::vector<fix_common::SessionIdentity> found;
     sessions_->for_each_bound_to(gateway_ids::fix_order_gateway, 1, [&found](const fix_common::SessionIdentity& identity) { found.push_back(identity); });
-    ASSERT_EQ(found.size(), 1u);
+    ASSERT_EQ(found.size(), 1U);
     EXPECT_EQ(found[0], member_);
 }
 

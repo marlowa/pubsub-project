@@ -139,7 +139,7 @@ host     = "10.0.0.2"
 port     = 7110
 )");
 
-    ASSERT_EQ(config.gateway_endpoints.size(), 2u);
+    ASSERT_EQ(config.gateway_endpoints.size(), 2U);
     EXPECT_EQ(config.gateway_endpoints[0].protocol, 1);
     EXPECT_EQ(config.gateway_endpoints[0].instance, 1);
     EXPECT_EQ(config.gateway_endpoints[0].host, "10.0.0.1");
@@ -164,7 +164,7 @@ host     = "10.0.0.2"
 port     = 7011
 )");
 
-    ASSERT_EQ(config.gateway_endpoints.size(), 2u);
+    ASSERT_EQ(config.gateway_endpoints.size(), 2U);
     EXPECT_EQ(config.gateway_endpoints[0].instance, 1);
     EXPECT_EQ(config.gateway_endpoints[1].instance, 2);
     EXPECT_NE(config.gateway_endpoints[0].service_name(), config.gateway_endpoints[1].service_name());
@@ -201,13 +201,13 @@ host     = "10.0.0.4"
 port     = 7111
 )");
 
-    ASSERT_EQ(config.gateway_endpoints.size(), 4u);
+    ASSERT_EQ(config.gateway_endpoints.size(), 4U);
 
     std::set<std::string> service_names;
     for (const auto& endpoint : config.gateway_endpoints) {
         service_names.insert(endpoint.service_name());
     }
-    EXPECT_EQ(service_names.size(), 4u) << "every (protocol, instance) pair needs its own service name";
+    EXPECT_EQ(service_names.size(), 4U) << "every (protocol, instance) pair needs its own service name";
 
     EXPECT_EQ(config.gateway_endpoints[3].protocol, 2);
     EXPECT_EQ(config.gateway_endpoints[3].instance, 2);
@@ -231,7 +231,7 @@ host     = "10.0.0.2"
 port     = 7110
 )");
 
-    ASSERT_EQ(config.gateway_endpoints.size(), 2u);
+    ASSERT_EQ(config.gateway_endpoints.size(), 2U);
     EXPECT_NE(config.gateway_endpoints[0].service_name(), config.gateway_endpoints[1].service_name());
 }
 
@@ -273,7 +273,7 @@ host     = "10.0.0.2"
 port     = 7110
 )");
 
-    ASSERT_EQ(config.gateway_endpoints.size(), 1u);
+    ASSERT_EQ(config.gateway_endpoints.size(), 1U);
     EXPECT_EQ(config.gateway_endpoints[0].protocol, 1);
 }
 
@@ -286,7 +286,7 @@ host     = "10.0.0.1"
 port     = 7010
 )");
 
-    ASSERT_EQ(config.gateway_endpoints.size(), 1u);
+    ASSERT_EQ(config.gateway_endpoints.size(), 1U);
 }
 
 // Checked after filtering rather than on the raw table count. A config whose every gateway

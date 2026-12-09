@@ -181,7 +181,7 @@ void RawBytesProtocolHandler::release_pending_send() {
 std::tuple<bool, std::string> RawBytesProtocolHandler::attempt_send_remaining() {
     while (send_offset_ < frame_size_) {
         const uint32_t remaining = frame_size_ - send_offset_;
-        SimpleSpan<const uint8_t> data(active_frame_ptr_ + send_offset_, remaining);
+        const SimpleSpan<const uint8_t> data(active_frame_ptr_ + send_offset_, remaining);
 
         auto [result, error] = socket_.send(data);
 

@@ -40,9 +40,9 @@ TEST_F(EmptySlabQueueTest, DequeueAfterDrainReturnsEmpty) {
     queue.enqueue(&node);
 
     int slab_id = -1;
-    [[maybe_unused]] DequeueResult first = queue.try_dequeue(slab_id);
+    [[maybe_unused]] const DequeueResult first = queue.try_dequeue(slab_id);
 
-    DequeueResult result = queue.try_dequeue(slab_id);
+    const DequeueResult result = queue.try_dequeue(slab_id);
     EXPECT_EQ(result, DequeueResult::Empty);
 }
 
@@ -183,7 +183,7 @@ TEST_F(EmptySlabQueueTest, ManyProducersOneConsumer) {
 
     while (drained < num_producers) {
         int slab_id = -1;
-        DequeueResult result = queue.try_dequeue(slab_id);
+        const DequeueResult result = queue.try_dequeue(slab_id);
         if (result == DequeueResult::GotItem) {
             ASSERT_GE(slab_id, 0);
             ASSERT_LT(slab_id, num_producers);
@@ -221,7 +221,7 @@ TEST_F(EmptySlabQueueTest, InterleavedEnqueueDequeue) {
     std::thread consumer([&]() {
         while (consumed.load(std::memory_order_acquire) < num_items) {
             int slab_id = -1;
-            DequeueResult result = queue.try_dequeue(slab_id);
+            const DequeueResult result = queue.try_dequeue(slab_id);
             if (result == DequeueResult::GotItem) {
                 consumed.fetch_add(1, std::memory_order_release);
             }

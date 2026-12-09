@@ -999,7 +999,7 @@ TEST_F(TlsProtocolHandlerIntegrationTest, TlsBackpressureHighAndLowWatermark) {
     // The kernel send buffer is large relative to payload_bytes, so SSL_write
     // returns immediately without blocking even though the server may pause reads.
     std::thread client_thread([&]() {
-        TlsClientConnection connection = connect_tls(listen_port, certs_->ca_cert_path);
+        const TlsClientConnection connection = connect_tls(listen_port, certs_->ca_cert_path);
         if (!connection.connected()) {
             return;
         }

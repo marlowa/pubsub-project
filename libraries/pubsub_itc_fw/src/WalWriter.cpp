@@ -235,7 +235,7 @@ void WalWriter::complete_short_segments(uint64_t from) {
             throw PubSubItcException("WalWriter: open(" + path + "): " + std::strerror(errno));
         }
         std::vector<uint8_t> zeros(fill_chunk_bytes, 0);
-        size_t offset = static_cast<size_t>(info.st_size);
+        auto offset = static_cast<size_t>(info.st_size);
         while (offset < segment_size_) {
             const size_t chunk = std::min(segment_size_ - offset, zeros.size());
             const ssize_t written = ::pwrite(fd, zeros.data(), chunk, static_cast<off_t>(offset));

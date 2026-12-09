@@ -74,7 +74,7 @@ Percentiles summarise(std::vector<int64_t>& samples) {
     out.mean_ns = static_cast<double>(total / static_cast<long double>(samples.size()));
     std::sort(samples.begin(), samples.end());
     const auto at = [&samples](double fraction) {
-        size_t index = static_cast<size_t>(fraction * static_cast<double>(samples.size()));
+        auto index = static_cast<size_t>(fraction * static_cast<double>(samples.size()));
         if (index >= samples.size()) {
             index = samples.size() - 1;
         }

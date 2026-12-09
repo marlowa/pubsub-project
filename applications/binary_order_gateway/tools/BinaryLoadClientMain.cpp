@@ -442,7 +442,7 @@ bool LoadSession::connect_and_logon(const std::string& host, uint16_t port) {
         fmt::print("{}: no LogonAck (connection closed or timed out)\n", comp_id_);
         return false;
     }
-    const int16_t pdu_id = static_cast<int16_t>(ntohs(static_cast<uint16_t>(header.pdu_id)));
+    const auto pdu_id = static_cast<int16_t>(ntohs(static_cast<uint16_t>(header.pdu_id)));
     std::vector<uint8_t> payload(ntohl(header.byte_count));
     if (!payload.empty() && !read_fully(socket_fd_, payload.data(), payload.size())) {
         return false;
@@ -626,7 +626,7 @@ void LoadSession::receive_loop() {
             return;
         }
 
-        const int16_t pdu_id = static_cast<int16_t>(ntohs(static_cast<uint16_t>(header.pdu_id)));
+        const auto pdu_id = static_cast<int16_t>(ntohs(static_cast<uint16_t>(header.pdu_id)));
         // A refused cancel is answered with an OrderCancelReject rather than an ExecutionReport.
         // It is still the one reply that cancel earns, so it is counted as received, or a run
         // that had a cancel refused would wait for a report that is never coming.
@@ -679,7 +679,7 @@ void report_latencies(std::vector<int64_t>& latencies) {
     }
     std::sort(latencies.begin(), latencies.end());
     const auto at_percentile = [&latencies](double percentile) {
-        const size_t index = static_cast<size_t>(percentile / 100.0 * static_cast<double>(latencies.size() - 1));
+        const auto index = static_cast<size_t>(percentile / 100.0 * static_cast<double>(latencies.size() - 1));
         return latencies[index] / 1000.0;
     };
     fmt::print("  latency us     min {:.1f}  p50 {:.1f}  p99 {:.1f}  p99.9 {:.1f}  max {:.1f}  ({} matched)\n", at_percentile(0), at_percentile(50),

@@ -139,7 +139,7 @@ TEST(CpuPinningTest, PinTidToAllowedCoreSucceeds) {
     const int chosen = first_allowed_cpu();
     ASSERT_GE(chosen, 0);
 
-    const pid_t tid = static_cast<pid_t>(::syscall(SYS_gettid));
+    const auto tid = static_cast<pid_t>(::syscall(SYS_gettid));
     EXPECT_TRUE(pin_tid_to_core(tid, CpuId{chosen}));
 
     ASSERT_EQ(::sched_setaffinity(0, sizeof(original), &original), 0); // restore

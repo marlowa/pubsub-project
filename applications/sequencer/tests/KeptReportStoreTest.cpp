@@ -174,7 +174,7 @@ TEST(KeptReportStoreTest, RandomSizesAgreeWithASimpleModel) {
             if (model.empty()) {
                 model_next = 0;
             }
-            size_t offset = (capacity_bytes - model_next >= size) ? model_next : 0;
+            const size_t offset = (capacity_bytes - model_next >= size) ? model_next : 0;
             if (model.size() < capacity_reports && !overlaps(offset, size)) {
                 model.push_back(Modelled{seq_no, offset, size});
                 model_next = offset + size;

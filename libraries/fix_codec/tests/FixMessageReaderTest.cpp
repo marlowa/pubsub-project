@@ -36,7 +36,7 @@ TEST(FixMessageReaderTest, FramesAndReadsValidMessage) {
     const std::string_view wire = build_order(buffer, sizeof(buffer));
     ASSERT_FALSE(wire.empty());
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     EXPECT_TRUE(reader.is_valid());
     EXPECT_EQ(reader.status(), FixMessageReader::Status::Valid);
     EXPECT_EQ(reader.message_size(), wire.size());
@@ -54,7 +54,7 @@ TEST(FixMessageReaderTest, FramesAndReadsValidMessage) {
 TEST(FixMessageReaderTest, IteratesEveryFieldInOrder) {
     char buffer[256];
     const std::string_view wire = build_order(buffer, sizeof(buffer));
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
 
     int count = 0;
     int first_tag = 0;
@@ -75,9 +75,9 @@ TEST(FixMessageReaderTest, IteratesEveryFieldInOrder) {
 TEST(FixMessageReaderTest, FindWithHintResumesFromPrevious) {
     char buffer[256];
     const std::string_view wire = build_order(buffer, sizeof(buffer));
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
 
-    FixMessageReader::const_iterator it = reader.begin();
+    const FixMessageReader::const_iterator it = reader.begin();
     const fix_codec::FixField sender = reader.find(tag::SenderCompID, it);
     EXPECT_EQ(sender.as_string_view(), "GATEWAY");
     // Searching for an earlier tag from a later hint does not find it.
@@ -127,7 +127,7 @@ TEST(FixMessageReaderTest, ReadsDataFieldByLengthEvenWithEmbeddedSoh) {
     const std::string_view wire = writer.finish();
     ASSERT_FALSE(wire.empty());
 
-    FixMessageReader reader(wire);
+    const FixMessageReader reader(wire);
     EXPECT_TRUE(reader.is_valid());
     const fix_codec::FixField raw_field = reader.find(tag::RawData);
     EXPECT_EQ(raw_field.as_string_view().size(), raw.size());

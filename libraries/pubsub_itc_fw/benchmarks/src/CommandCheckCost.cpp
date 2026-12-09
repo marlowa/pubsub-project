@@ -313,7 +313,7 @@ size_t drop_from_page_cache(const std::string& path) {
     size_t resident = 0;
     void* mapped = ::mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
     if (mapped != MAP_FAILED) {
-        const size_t page = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+        const auto page = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
         std::vector<unsigned char> pages((size + page - 1) / page);
         if (::mincore(mapped, size, pages.data()) == 0) {
             resident = static_cast<size_t>(std::count_if(pages.begin(), pages.end(), [](unsigned char flags) { return (flags & 1U) != 0; }));
@@ -334,7 +334,7 @@ uint64_t read_record_at(const std::string& directory, WalPosition position, pubs
     if (!cursor.read_next(record_id, payload, size)) {
         return 0;
     }
-    uint64_t sum = static_cast<uint64_t>(record_id);
+    auto sum = static_cast<uint64_t>(record_id);
     for (size_t index = 0; index < size; ++index) {
         sum += payload[index];
     }

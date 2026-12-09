@@ -101,7 +101,7 @@ struct TomlConfiguration::Impl {
         if (i < str.size() && str[i] == '-') {
             ++i;
         }
-        const size_t num_start = (str.size() > 0 && str[0] == '-') ? 1 : 0;
+        const size_t num_start = (!str.empty() && str[0] == '-') ? 1 : 0;
         size_t num_end = num_start;
         while (num_end < str.size() && std::isdigit(static_cast<unsigned char>(str[num_end]))) {
             ++num_end;
@@ -225,7 +225,7 @@ std::tuple<bool, std::string> TomlConfiguration::load_file(std::string_view path
         return {true, ""};
     } catch (const toml::parse_error& ex) {
         const auto& src = ex.source();
-        std::string error = fmt::format("{}:{}: {}", src.path ? src.path->c_str() : std::string(path), src.begin.line, ex.description());
+        const std::string error = fmt::format("{}:{}: {}", src.path ? *src.path : std::string(path), src.begin.line, ex.description());
         return {false, error};
     }
 }
@@ -237,7 +237,7 @@ std::tuple<bool, std::string> TomlConfiguration::load_string(std::string_view to
         return {true, ""};
     } catch (const toml::parse_error& ex) {
         const auto& src = ex.source();
-        std::string error = fmt::format("line {}: {}", src.begin.line, ex.description());
+        const std::string error = fmt::format("line {}: {}", src.begin.line, ex.description());
         return {false, error};
     }
 }
@@ -484,8 +484,9 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, std::chrono::nanoseconds& value) const {
     std::string str;
     auto [ok, error] = impl_->get_duration_string(key, str);
-    if (!ok)
+    if (!ok) {
         return {false, error};
+    }
 
     int64_t ns = 0;
     if (!Impl::duration_string_to_ns(str, ns, error)) {
@@ -498,8 +499,9 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, std::chrono::microseconds& value) const {
     std::string str;
     auto [ok, error] = impl_->get_duration_string(key, str);
-    if (!ok)
+    if (!ok) {
         return {false, error};
+    }
 
     int64_t ns = 0;
     if (!Impl::duration_string_to_ns(str, ns, error)) {
@@ -511,8 +513,9 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, std::chrono::milliseconds& value) const {
     std::string str;
     auto [ok, error] = impl_->get_duration_string(key, str);
-    if (!ok)
+    if (!ok) {
         return {false, error};
+    }
 
     int64_t ns = 0;
     if (!Impl::duration_string_to_ns(str, ns, error)) {
@@ -524,8 +527,9 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, std::chrono::seconds& value) const {
     std::string str;
     auto [ok, error] = impl_->get_duration_string(key, str);
-    if (!ok)
+    if (!ok) {
         return {false, error};
+    }
 
     int64_t ns = 0;
     if (!Impl::duration_string_to_ns(str, ns, error)) {
@@ -537,8 +541,9 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, std::chrono::minutes& value) const {
     std::string str;
     auto [ok, error] = impl_->get_duration_string(key, str);
-    if (!ok)
+    if (!ok) {
         return {false, error};
+    }
 
     int64_t ns = 0;
     if (!Impl::duration_string_to_ns(str, ns, error)) {
@@ -550,8 +555,9 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, std::chrono::hours& value) const {
     std::string str;
     auto [ok, error] = impl_->get_duration_string(key, str);
-    if (!ok)
+    if (!ok) {
         return {false, error};
+    }
 
     int64_t ns = 0;
     if (!Impl::duration_string_to_ns(str, ns, error)) {
@@ -564,80 +570,93 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 
 void TomlConfiguration::get_required_except(std::string_view key, std::string& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, bool& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, int32_t& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, int64_t& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, double& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, std::vector<double>& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, std::vector<std::string>& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, std::chrono::nanoseconds& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, std::chrono::microseconds& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, std::chrono::milliseconds& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, std::chrono::seconds& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, std::chrono::minutes& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 void TomlConfiguration::get_required_except(std::string_view key, std::chrono::hours& value) const {
     auto [ok, error] = get_required(key, value);
-    if (!ok)
+    if (!ok) {
         throw ConfigurationException(error);
+    }
 }
 
 } // namespaces
