@@ -29,7 +29,8 @@ under the demands of a real system.
 **High availability is composed differently for each component** from those parts: a pair whose leader
 holds a majority lease, for the sequencer, the matching engine and its publisher; two instances serving
 at once, for the authentication service; and two gateway instances per protocol, each member
-provisioned to a primary and a backup
+provisioned to a primary and a backup, and two instances of the drop copy gateway, either of which a drop
+copy client may use
 ([WAL and HA](../availability/wal_and_ha.md#ha_component_specific)). What remains in the applications
 is what only an application can know, such as what a command means and what a duplicate is answered
 with ([ha_library_boundary.md](../availability/ha_library_boundary.md)).
@@ -97,7 +98,16 @@ instruments is not designed.
  │ Matching engine publisher    │  reads the sequencer's log and publishes topics to subscribers
  │ (a leading and a following   │
  │ instance)                    │
- └──────────────────────────────┘
+ └──────────────┬───────────────┘
+                │ execution_reports topic
+                ▼
+ ┌──────────────────────────────┐
+ │ Drop copy gateway  a  /  b   │  sends each drop copy client, over FIX, a copy of every
+ │ one subscription for each    │  execution report of the firms and comp ids it watches;
+ │ logged-on session            │  not on the order path
+ └──────────────┬───────────────┘
+                ▼
+   Drop copy clients: risk desks, back offices
 
  ┌──────────────────────────────────────────────────────────────────────────────────────┐
  │ Arbiter  primary  /  secondary,  and the witness                                     │
@@ -129,7 +139,8 @@ instruments is not designed.
 | Leases | Each instance ↔ its peer and both arbiters | `LeaseRequest`, `LeaseGrant`, `LeaseRefusal`; and from each arbiter to a leader, `StatementHeld`, confirming that it holds the leader's statement about whether its peer may lead |
 | Arbiters | Arbiter ↔ arbiter, arbiter ↔ witness | The same lease messages; between the arbiters, the highest epoch granted and the newest leader statement in each group, and a heartbeat every tick |
 | Topics | Publisher → subscribers | Records from the sequencer's log, by topic |
-| Authentication | Gateway ↔ both authentication services | The SCRAM-SHA-256 exchange for each logon |
+| Drop copy | Publishers → drop copy gateway → drop copy clients | The `execution_reports` topic, one subscription for each logged-on session; to each client, FIX copies marked `CopyMsgIndicator (797) = Y` |
+| Authentication | Every gateway, the drop copy gateway included ↔ both authentication services | The SCRAM-SHA-256 exchange for each logon |
 
 ---
 
@@ -194,6 +205,7 @@ The development environment's values, from `environments/dev.toml` as deployed i
 |---|---|
 | 9879, 9881 | FIX gateway a, b: members (9880, 9882 with TLS) |
 | 9890, 9891 | Binary gateway a, b: members |
+| 9895, 9896 | Drop copy gateway a, b: drop copy clients |
 | 11010, 11011 | FIX gateway a, b: reports from the sequencers |
 | 11110, 11111 | Binary gateway a, b: reports from the sequencers |
 | 11001, 11002 | Sequencer primary, secondary: commands from the gateways |
@@ -211,7 +223,7 @@ The development environment's values, from `environments/dev.toml` as deployed i
 | 11100 | Witness: the arbiters |
 | 11200, 11201 | Arbiter primary, secondary: the components |
 | 11203, 11204 | Arbiter primary, secondary: the other arbiter |
-| 9200 to 9214 | Each process's Prometheus metrics |
+| 9200 to 9216 | Each process's Prometheus metrics (9215 and 9216 are drop copy gateway a and b) |
 
 ---
 
@@ -224,6 +236,7 @@ The development environment's values, from `environments/dev.toml` as deployed i
 | `sequencer` | C++ | Numbers every command, writes the log, routes reports |
 | `matching_engine` | C++ | The order book, the open-order region, execution reports |
 | `matching_engine_publisher` | C++ | Reads the sequencer's log and publishes topics |
+| `drop_copy_gateway` | C++ | Sends drop copy clients, over FIX, copies of the execution reports it reads from the publishers' `execution_reports` topic |
 | `arbiter`, `witness` | C++ | The third voters in the majority leases |
 | `authentication_service` | C++ | Holds the SCRAM-SHA-256 credentials and each comp id's settings; answers the gateways |
 | `admin_service` | Java | Web pages for firms and comp ids; writes the database and tells the authentication service |

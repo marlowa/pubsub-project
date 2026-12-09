@@ -19,8 +19,14 @@ digraph architecture {
     // --- components (each links to its documentation page) ---
     fix_test_client [label="FIX Test Client\n(Java harness, Groovy scripting)",
                      URL="\ref fix_test_client"];
-    fix_order_gateway   [label="Order Gateway\n(FIX 5.0 SP2, SCRAM; client pool)",
+    fix_order_gateway   [label="FIX Order Gateway a / b\n(FIX 5.0 SP2, SCRAM)",
                      URL="\ref fix_order_gateway"];
+    binary_order_gateway [label="Binary Order Gateway a / b\n(the venue's binary protocol, SCRAM)",
+                     URL="\ref binary_order_gateway"];
+    drop_copy_gateway [label="Drop Copy Gateway a / b\n(FIX copies of execution reports)",
+                     URL="\ref venue_drop_copy"];
+    drop_copy_client [label="Drop copy clients\n(risk desks, back offices)",
+                     fillcolor="#ffffff"];
     sequencer       [label="Sequencer\n(total order + WAL; leader / follower)",
                      URL="\ref sequencer_app"];
     matching_engine [label="Matching Engine\n(order book; leader / follower)",
@@ -43,17 +49,25 @@ digraph architecture {
 
     // --- order / ER data path (solid) ---
     fix_test_client -> fix_order_gateway   [label="FIX wire", dir=both];
+    fix_test_client -> binary_order_gateway [label="binary wire", dir=both];
     fix_order_gateway   -> sequencer       [label="orders -> leader"];
     sequencer       -> fix_order_gateway   [label="ERs <- leader"];
+    binary_order_gateway -> sequencer      [label="orders -> leader"];
+    sequencer       -> binary_order_gateway [label="ERs <- leader"];
     sequencer       -> matching_engine [label="sequenced orders"];
     matching_engine -> sequencer       [label="ERs"];
 
     // --- credential / auth control plane (dashed) ---
     fix_order_gateway -> authentication [label="SCRAM auth", style=dashed];
+    binary_order_gateway -> authentication [label="SCRAM auth", style=dashed];
+    drop_copy_gateway -> authentication [label="SCRAM auth", style=dashed];
     admin_service -> authentication [label="credential CRUD (fan-out a + b)", style=dashed];
 
-    // --- WAL fanout (dashed, planned) ---
+    // --- WAL fanout (dashed): the publishers follow the sequencer's WAL; the drop copy gateway
+    //     subscribes to their execution_reports topic, off the order path ---
     sequencer -> mep [label="WAL follower", style=dashed];
+    mep -> drop_copy_gateway [label="execution_reports topic", style=dashed];
+    drop_copy_gateway -> drop_copy_client [label="FIX copies", style=dashed];
 
     // --- HA election control plane (dashed, never on the data path) ---
     sequencer       -> arbiter [label="election control", style=dashed];
@@ -61,4 +75,5 @@ digraph architecture {
     arbiter         -> witness [label="quorum vote", style=dashed];
 
     { rank=same; arbiter; witness; }
+    { rank=same; fix_order_gateway; binary_order_gateway; }
 }
