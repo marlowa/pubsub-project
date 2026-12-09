@@ -5,11 +5,10 @@
 > most of the high availability machinery should move from the applications into the library and the
 > direction agreed for it. This page says, one design area at a time, what the library provides, what
 > an application supplies, and how the pieces built today map onto it. The detail within each design
-> area is designed at the start of the phase of [the recovery plan](../history/recovery_plan.md) that builds
-> it, and agreed before any code is written.
+> area is designed in a document of its own before it is built, and agreed before any code is written.
 >
-> **Built.** The phases of the recovery plan that build this design, phases 3 to 5 and 7 to 10, are all
-> finished. Each section below that begins by describing the venue before those phases describes what
+> **Built.** Every step of section 12 is built. Each section below that begins by describing the venue before
+> this design describes what
 > the design changed, not the venue as it is now; [wal_and_ha.md](wal_and_ha.md) describes the venue as
 > it is now.
 
@@ -146,7 +145,8 @@ outcome of the original if the command was marked as sent again, and a refusal i
 **What it is for.** Every command a client has sent is answered (V6), across a change of leader or a
 lost connection.
 
-**How it is done now.** As this section describes, built in step 6 of phase 9. The library's
+**How it is done now.** As this section describes, built in step 6 of
+[one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md). The library's
 `UnansweredCommands` keeps a copy of every command until its first answer, in a store of fixed size
 (`UnansweredCommandStore`), and sends every copy it holds again, a batch at a time on each connection
 (`PacedResend`), when a new leader announces itself or a connection to an instance is established again.
@@ -202,7 +202,8 @@ trading day and shared by both engines. Question 3 of section 13 gives the reaso
 
 **What it is for.** Losing the leading engine costs a short pause, not the orders on the book.
 
-**How it is done now.** Way B below, built in phase 8: both engines apply every committed command, the
+**How it is done now.** Way B below, built as
+[both_engines_apply_the_wal.md](both_engines_apply_the_wal.md) describes: both engines apply every committed command, the
 follower as a follower of the WAL, and only the leading engine's reports are sent on. On promotion the
 follower catches up over the few records still on their way and keeps every order
 ([both_engines_apply_the_wal.md](both_engines_apply_the_wal.md)).
@@ -317,24 +318,23 @@ machines and a round trip to a second machine to each logon, and would protect n
 | Counters for identifiers | Identifiers from the position in the WAL (section 9) | The identifiers' format |
 | `BookUpdate` replication | Removed, under option B (section 10) | Nothing |
 
-**The order, lowest risk first.** Phases 3 to 9 of [the plan](../history/recovery_plan.md) follow these seven
-steps, one phase for each. The framework fixes that are not about high availability (the timers,
+**The order, lowest risk first.** The work follows these seven steps, each with its own design. The framework fixes that are not about high availability (the timers,
 BUG-0128; the thread registry, BUG-0129; the WAL's helper, BUG-0130; the sequencer's allocations,
 BUG-0131; the memory pools, BUG-0127) are separate and can be done at any point:
 
 1. **Move the lease classes and their messages into the library**, unchanged in behaviour: mostly a
    move, with every high availability scenario as the check.
-2. **Build the library's replicated WAL with one writing thread**, and move the sequencer onto it. This
-   takes in what phase 3 was for: the follower's second writer and its locks go.
+2. **Build the library's replicated WAL with one writing thread**, and move the sequencer onto it. The
+   follower's second writer and its locks go.
 3. **Give the WAL its way of being followed**, on a thread of its own, and move the engine's and the
    publishers' catch-ups onto it. This takes in BUG-0133.
 4. **Make the engine deterministic**: identifiers from the WAL position (BUG-0139), and the engine's own
    decisions turned into commands. Test it by running both engines on the same WAL and comparing every
    report.
 5. **Switch the engine pair to option B**, and remove book replication.
-6. **Move the duplicate check into the WAL** (what phase 7 was for), and the gateways onto the library's
+6. **Move the duplicate check into the WAL**, and the gateways onto the library's
    client side.
-7. **Divide what is left of the sequencer** (what phase 5 was for), which by then is the venue's own
+7. **Divide what is left of the sequencer**, which by then is the venue's own
    business: session binding and where reports go.
 
 ## 13. Decisions needed
@@ -492,34 +492,33 @@ changes only when it accepts, refuses or cancels an order.
 **Agreed 12 October 2026: B.** Way C stays possible as a later step, once B has shown in practice that
 the two engines always produce the same reports.
 
-### Question 5. Should the order of work in section 12 replace phases 3 to 7 of the recovery plan? (Yes or no.)
+### Question 5. Should the order of work in section 12 replace the order agreed before this design? (Yes or no.)
 
-**Background.** [The recovery plan](../history/recovery_plan.md) puts the work that follows phase 2 in this
-order:
+**Background.** The order of work agreed before this design was:
 
-- phase 3: one writing thread for the follower's WAL;
-- phase 4: removing the remaining locks;
-- phase 5: dividing the sequencer into parts;
-- phase 6: dividing the matching engine into parts;
-- phase 7: one check against sequencing a command twice.
+1. one writing thread for the follower's WAL;
+2. removing the remaining locks;
+3. dividing the sequencer into parts;
+4. dividing the matching engine into parts;
+5. one check against sequencing a command twice.
 
 Section 12 proposes a different order, in which the high availability machinery moves into the library
-step by step. Each step of section 12 takes in the purpose of one or more of those phases. For example,
-building the library's replicated WAL with one writing thread does what phase 3 was for, and moving the
-duplicate check into the WAL does what phase 7 was for. Doing phases 3 to 7 as written, and then moving
+step by step. Each step of section 12 takes in the purpose of one or more of those five. For example,
+building the library's replicated WAL with one writing thread does what the first was for, and moving the
+duplicate check into the WAL does what the fifth was for. Doing the five as listed, and then moving
 everything into the library, would change the same code twice.
 
-**What "yes" means.** Section 12's order replaces phases 3 to 7. The locks of phase 4 that have nothing
+**What "yes" means.** Section 12's order replaces the five. The locks of the second that have nothing
 to do with high availability are done separately, at any point: the timers
 ([BUG-0128](../bug_list.md#bug_0128)), the thread registry ([BUG-0129](../bug_list.md#bug_0129)), the
 WAL's helper thread ([BUG-0130](../bug_list.md#bug_0130)) and the sequencer's allocations
 ([BUG-0131](../bug_list.md#bug_0131)).
 
-**What "no" means.** Phases 3 to 7 are done as written, and moving high availability into the library
+**What "no" means.** The five are done as listed, and moving high availability into the library
 is planned afterwards.
 
 **Recommendation: yes.** Section 12's order assumes way B in question 4. If the answer to question 4 is
 A or C, steps 4 and 5 of section 12 change, and the order is revised to match before it replaces the
-phases.
+five.
 
-**Agreed 12 October 2026: yes.** Section 12's order replaces phases 3 to 7 of the recovery plan.
+**Agreed 12 October 2026: yes.** Section 12's order replaces the five.

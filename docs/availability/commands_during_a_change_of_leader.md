@@ -298,8 +298,8 @@ protocol and the `ClOrdID`.
   checked against the log by the same index. Nothing is refused: refusing a command that may be live
   would tell a member it was refused when it was not.
 
-**Decision 2, decided, and replaced by phase 9 of the recovery plan: only commands marked `sent_again`
-were to be checked in this part.** Phase 9 replaced it: the leader checks every command, which meets
+**Decision 2, decided, and since replaced: only commands marked `sent_again` were to be checked in this part.**
+One check against sequencing a command twice replaced it: the leader checks every command, which meets
 R-0119 and fixes [BUG-0114](../bug_list.md#bug_0114)
 ([one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md)).
 

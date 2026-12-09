@@ -1,10 +1,10 @@
-# Phase 6 inventory: every check that reads a Quill log, and what replaces it {#test_events_inventory}
+# Test events inventory: every check that reads a Quill log, and what replaces it {#test_events_inventory}
 
-> **Status: done, and phase 6 is finished.** No check in `scripts/ha_test.py` now reads a Quill log of the
+> **Status: done.** No check in `scripts/ha_test.py` now reads a Quill log of the
 > venue: every one listed here was replaced as its row says. This page is the record of the inventory as it
 > was made on 18 October 2026, and its counts are of that day.
 
-This is step 1 of phase 6 ([test_events.md](test_events.md)): every place `scripts/ha_test.py` reads a Quill log, and
+This is step 1 of [test_events.md](test_events.md): every place `scripts/ha_test.py` reads a Quill log, and
 every phrase a unit test looks for in a captured log, with what each check proves and what replaces it. Andrew reviews it
 before step 3, because it fixes the list of test events.
 
@@ -328,7 +328,7 @@ venue.
 
 ## Unit tests that read a captured log (17)
 
-Decision 6 brings these into the phase. Each checks a class directly, so each is replaced by checking the class's own
+Decision 6 brings these into the work. Each checks a class directly, so each is replaced by checking the class's own
 state, or the event the class sends in step 3, not by a test event connection.
 
 **Moved in step 4** ([test_events.md](test_events.md), section 4.16). `ReplicatedWalTest` also waited, in a helper six of

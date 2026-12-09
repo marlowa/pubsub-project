@@ -1249,8 +1249,8 @@ TEST_F(MatchingEngineStateMachineTest, AVoidAnEarlierProcessWasToldOfIsNotNewToT
     EXPECT_EQ(restarted.learn_void(voiding(11, 3, 3, false)), MatchingEngineStateMachine::VoidLearned::after_applying_some);
 }
 
-// Two state machines given the same commands produce the same reports. Phase 7 depends on this holding
-// for every command, across restarts and changes of leader; here it is checked for the simplest case,
+// Two state machines given the same commands produce the same reports. A deterministic engine depends on this
+// holding for every command, across restarts and changes of leader; here it is checked for the simplest case,
 // one sequence of commands applied live to two fresh books.
 TEST_F(MatchingEngineStateMachineTest, TwoStateMachinesGivenTheSameCommandsProduceTheSameReports) {
     OrderBook second_book;

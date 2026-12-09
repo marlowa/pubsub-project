@@ -1,21 +1,21 @@
-# Phase 4: the replicated WAL in the library, with one writing thread {#replicated_wal_in_the_library}
+# The replicated WAL in the library, with one writing thread {#replicated_wal_in_the_library}
 
-> **Status: agreed, 13 October 2026.** This is the design for phase 4 of
-> [the recovery plan](../history/recovery_plan.md). It follows section 3 of
+> **Status: agreed, 13 October 2026.** This design follows section 3 of
 > [ha_library_boundary.md](ha_library_boundary.md). Andrew agreed it as a whole, with the decisions in
 > section 8. All three steps are built.
 
 Throughout this page, WAL means the write-ahead log, the file of sequenced records on disk. The text
 log each process writes about what it is doing is called the Quill log.
 
-## 1. What phase 4 does
+## 1. What this design does
 
-Phase 4 puts the order path back on the design it was built for: one thread owns the sequencer's WAL
+This design puts the order path back on the design it was built for: one thread owns the sequencer's WAL
 and is the only thread that ever writes it, on the leader and on the follower alike. It also moves the
 replication of the WAL out of `SequencerThread` and into the library, as the replicated WAL that
 [ha_library_boundary.md](ha_library_boundary.md) describes.
 
-It has three steps, done and tested one after the other, in the same way as phase 3:
+It has three steps, done and tested one after the other, in the same way as
+[lease_classes_in_the_library.md](lease_classes_in_the_library.md):
 
 1. **One writing thread, in the sequencer as it is.** The follower writes its leader's records on the
    sequencer's own thread instead of on the reactor's thread. The handler that runs the sequencer's code
@@ -63,7 +63,7 @@ sequencer's own business of sessions, reports and the matching engine:
   each record is kept in a table of epochs, `LogEpochTable`
   ([follower_log_repair.md](follower_log_repair.md)).
 - **Who leads** is decided by the lease classes, now in the library, through `PairLeaseAgent`, which the
-  sequencer owns and calls every tick (phase 3).
+  sequencer owns and calls every tick ([lease_classes_in_the_library.md](lease_classes_in_the_library.md)).
 
 ### 2.2 Two threads write the follower's WAL
 
@@ -138,8 +138,8 @@ thread will usually have gone to sleep in between, so the first hand-over will u
 waking it. The sequencer's reactor spins for 50 milliseconds before it sleeps, so the second hand-over
 should be quick. The round trip may therefore rise by something like 20 to 40 microseconds at the
 measuring load, and by less at higher rates, where the thread does not have time to sleep. That is an
-estimate, not a measurement. The recovery plan records that Andrew has accepted that some of the
-follower's delay may return, provided it is measured.
+estimate, not a measurement. Andrew has accepted that some of the follower's delay may return, provided it is
+measured.
 
 It is measured before and after this step by the method in
 [latency_findings.md](../operations/latency_findings.md), with the same matching engine leading in both
@@ -245,8 +245,9 @@ It is used on one thread only, the application thread that holds it (decision 2)
   application can do then whatever it does today when that happens.
 
 The interface for an application that follows the WAL as a state machine, with a function called for
-each committed command and functions to save and restore its state, is not built in this phase. It
-belongs to phase 5, following the WAL, and phase 7, where the matching engine is the first user.
+each committed command and functions to save and restore its state, is not built in this design. It
+belongs to [following_the_wal.md](following_the_wal.md) and to
+[deterministic_matching_engine.md](deterministic_matching_engine.md), where the matching engine is the first user.
 
 ### 4.3 Each record's number and epoch
 
@@ -321,8 +322,9 @@ ownership of the lease agent, the epoch store and the promise recorder.
 What stays in the sequencer, because it is the venue's business: the held orders and when they go to the
 matching engine; the reports waiting for a commit and where they go; the reports kept while not leading;
 waiting for the matching engine's position after taking the lead; the record of identifiers and the
-check against sequencing a command twice (phase 9 moves that); sessions, resends and undelivered reports;
-the catch-ups of the matching engine and the publishers (phase 5 moves those); and order acceptance.
+check against sequencing a command twice ([one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md)
+moves that); sessions, resends and undelivered reports;
+the catch-ups of the matching engine and the publishers ([following_the_wal.md](following_the_wal.md) moves those); and order acceptance.
 
 ### 5.2 How step 3 is known to be right
 
@@ -332,7 +334,7 @@ the catch-ups of the matching engine and the publishers (phase 5 moves those); a
   before and after.
 - **The order's round trip** is measured before and after this step. No change is expected, because the
   same work is done on the same thread; the measurement confirms it.
-- **The size of `SequencerThread`** falls by the lines that moved, which is the point of the phase, and
+- **The size of `SequencerThread`** falls by the lines that moved, which is the point of the design, and
   the move is checked by reading the diff for anything that changed rather than moved.
 
 **Checked.** `SequencerThread` holds a `ReplicatedWal` and is told of role changes, commits, records
@@ -363,14 +365,14 @@ connections. With the acknowledgement sent on the connection the record arrived 
 
 The step costs nothing that can be measured.
 
-## 6. What phase 4 does not do
+## 6. What this design does not do
 
 - **It does not change any rule** of replication, committing, carrying on alone, repair or leadership.
   Every behaviour the scenarios check is the same after it.
 - **It does not move the ways of following the WAL.** The matching engine's catch-up, the publishers'
   subscription, the answers to resend requests and the record of identifiers still read the WAL on the
-  sequencer's thread, as now ([BUG-0133](../bug_list.md#bug_0133)). Phase 5 gives the WAL its own way of
-  being followed.
+  sequencer's thread, as now ([BUG-0133](../bug_list.md#bug_0133)). [following_the_wal.md](following_the_wal.md) gives the
+  WAL its own way of being followed.
 - **It does not change where the WAL's helper keeps segments ready**
   ([BUG-0130](../bug_list.md#bug_0130)), nor what is reported while the leader runs without a standby
   ([BUG-0134](../bug_list.md#bug_0134)). Both are framework fixes that can be done at any point.
@@ -419,7 +421,7 @@ its own.**
   envelope stays the place the epoch lives, which is the venue's message describing the library's
   business.
 
-**Recommendation: A.** It is the shape the agreed boundary describes, and the cost falls in this phase
+**Recommendation: A.** It is the shape the agreed boundary describes, and the cost falls in this design
 only.
 
 **The reply wanted:** "A" or "B".

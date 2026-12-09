@@ -1,11 +1,10 @@
 # Both matching engines apply the WAL {#both_engines_apply_the_wal}
 
-> **Built.** Phase 8 is finished. Both matching engines apply every committed command from the WAL, the
-> `BookUpdate` copy of the book is removed, and a promoted engine keeps every order. Section 1 describes the
-> venue before this phase, which is what the design changed.
+> **Built.** Both matching engines apply every committed command from the WAL, the `BookUpdate` copy of the book is
+> removed, and a promoted engine keeps every order. Section 1 describes the venue before this design, which is what the
+> design changed.
 
-This is the design for phase 8 of the [recovery plan](../history/recovery_plan.md): both matching engines apply every committed
-command from the WAL themselves, whichever one leads, and only the leading engine's execution reports are sent on to
+In this design both matching engines apply every committed command from the WAL themselves, whichever one leads, and only the leading engine's execution reports are sent on to
 the members. It is way B of [ha_library_boundary.md](ha_library_boundary.md), section 10, agreed on 12 October 2026.
 
 Neither engine waits for the other. The leading engine is sent each command by the sequencer as before, and sends its
@@ -26,7 +25,7 @@ And it removes the reason for `open_orders_on_promotion = "cancel"`: a promoted 
 members were told of, so it keeps every resting order.
 
 Sections 2 to 6 are the design. Section 7 is how it is built and how each step is known to be right, and section 8
-holds the decisions it needs from Andrew. Section 9 says what the phase also has to design, and proposes where.
+holds the decisions it needs from Andrew. Section 9 says what else has to be designed alongside it, and proposes where.
 
 ## 1. How the pair works now
 
@@ -90,7 +89,7 @@ follower asks again from the last command it applied, as every follower of the W
 
 A command is applied by the same code that applies it on the leader (`MatchingEngineStateMachine`), so it changes
 the book, and the open-order region that holds it, as it does on the leader. The engine's decisions are commands in
-the WAL and its identifiers come from positions in the WAL (phase 7), so the follower's book is the leader's after
+the WAL and its identifiers come from positions in the WAL ([deterministic_matching_engine.md](deterministic_matching_engine.md)), so the follower's book is the leader's after
 the same record.
 
 A report record is used only to know what the WAL holds (section 3.2) and, if decision 3 is yes, to compare with the
@@ -146,7 +145,7 @@ a report, and none is sent a report the WAL already holds.
 
 ## 4. Noticing that the two engines differ
 
-The plan leaves open whether the follower compares its output with the leader's while the venue runs. With section 3,
+Nothing before this design decides whether the follower compares its output with the leader's while the venue runs. With section 3,
 the comparison costs almost nothing: when a report record arrives, the follower holds its own report of the same
 command, and compares the two before dropping its own. Two reports are the same if they agree in every field that
 `wal_replay_check` compares when `ha_test.py` runs both engines on a WAL and checks their reports against a replay;
@@ -205,7 +204,8 @@ is for, and renaming it, to `[peer]`, is part of step 3.
    with step 1 alone.
 3. **Removing the copy (section 6).** The code and setting of section 6 go, the environments drop
    `open_orders_on_promotion`, and the scenarios that promote an engine require the orders resting before the
-   promotion to be resting after it. This meets the first and second points of the phase's finish condition.
+   promotion to be resting after it. This meets the first two of the conditions set for this work: both engines apply the WAL, and a promoted engine
+   keeps every order.
 4. **Comparing (section 4).** Made to fail on purpose by a scenario that gives the two engines different identifier
    secrets, so that their order identifiers differ, and requires the follower to report the difference and the
    leader to go on trading. The settings check also has the leader say its peer may not lead, so the scenario
@@ -313,16 +313,17 @@ Section 4.
 
 ### Decision 4. Does the link between the engines stay, for the lease, the role announcements and the settings check? (Yes or no.)
 
-Section 6. The plan's list for phase 8 removes "the connection between the two engines that carries" the book
+Section 6. The list of what this work removes includes "the connection between the two engines that carries" the book
 updates. That connection also carries the lease requests and grants between the pair, because each engine is a voter
 on the other's lease. Removing it would leave each engine's lease with two voters, itself and the arbiter, of which
 it needs both.
 
-**Recommendation: yes**, with only the book updates removed from it, and the plan's list corrected to say so.
+**Recommendation: yes**, with only the book updates removed from it, and the list of what this work removes corrected
+to say so.
 
 **Decided** on 28 October 2026: yes.
 
-### Decision 5. Are voiding a command that crashed an engine, and rejecting the orders held before a halt, designed in a second document within phase 8, after steps 1 to 5? (Yes or no.)
+### Decision 5. Are voiding a command that crashed an engine, and rejecting the orders held before a halt, designed in a second document, after steps 1 to 5? (Yes or no.)
 
 Section 9.
 
@@ -330,9 +331,9 @@ Section 9.
 
 **Decided** on 28 October 2026: yes.
 
-## 9. What else phase 8 designs
+## 9. What else is designed alongside this one
 
-The plan puts two more designs in this phase: voiding a command that crashed both engines
+Two more designs belong with this one: voiding a command that crashed both engines
 ([BUG-0193](../bug_list.md#bug_0193)), and giving every order held while no engine leads a definite rejection through
 the WAL ([BUG-0197](../bug_list.md#bug_0197), parts 1, 3 and 4). Both need the same thing that nothing in the venue
 does yet: a command in the WAL that changes what an earlier command does. An engine applies the WAL in order, so it

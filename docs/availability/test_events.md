@@ -1,10 +1,10 @@
-# Phase 6: test events instead of Quill log wording {#test_events}
+# Test events instead of Quill log wording {#test_events}
 
 **Status: agreed** with Andrew on 18 October 2026 (decisions 1 A, 2 A, 3 yes, 4 yes, 5 B, 6 yes, 7 yes), and
-**built**: phase 6 is finished, and the high availability tests decide whether a scenario passes from test events,
+**built**: the high availability tests decide whether a scenario passes from test events,
 not from the wording of Quill log messages.
 
-## 1. What phase 6 does
+## 1. What this design does
 
 The high availability tests in `scripts/ha_test.py` decide whether a scenario passes by reading the venue's
 Quill logs: they wait for a phrase to appear, count the lines holding a phrase, or read a number out of a line.
@@ -13,7 +13,7 @@ thread happens to write them to the file. 67 messages in the C++ carry a `TEST C
 depends on their exact wording ([BUG-0169](../bug_list.md#bug_0169)). When a test fails, it is often unclear
 whether the venue went wrong or the test misread a log.
 
-Phase 6 makes the tests decide from two things instead:
+This design makes the tests decide from two things instead:
 
 1. **What a member sees.** Wherever a fact can be checked from the messages a member receives (execution
    reports, rejects, resends, logons and logouts), the test checks those messages.
@@ -25,7 +25,7 @@ Phase 6 makes the tests decide from two things instead:
 Quill logs then go back to being written for people. A message no test reads loses its `TEST CONTRACT`
 comment and can be worded for the people who read it.
 
-The phase is finished when no high availability test reads a Quill log to decide whether it passes, the
+The work is finished when no high availability test reads a Quill log to decide whether it passes, the
 scenarios pass, and changing the wording of any Quill message cannot make a test pass or fail.
 
 ## 2. What the tests read now
@@ -47,7 +47,7 @@ more checks than that.
 | H. Connections between components made, lost or refused | 10 | No, except the member's own connection |
 | I. Throttles and logons | 7 | The reject, logout or logon, yes. The limits the gateway applied, no |
 | J. The WAL written in order and undamaged, over the whole run | 2 | Not by a member; but the test can read the WAL files themselves |
-| K. The test's own fault-injection library saying it has begun blocking | 5 | Not a Quill log, but the test matches the library's own line on standard error, which phase 6 replaces with a file the library creates (decision 5) |
+| K. The test's own fault-injection library saying it has begun blocking | 5 | Not a Quill log, but the test matches the library's own line on standard error, which this design replaces with a file the library creates (decision 5) |
 | L. The helper that reads complete lines, used by the counts above | 4 | Goes when its callers go |
 | M. The gateway's progress counts, from a line it logs every few seconds | 4 | Whether the cancellation reports reached the member, yes. That the gateway reports its progress on a clock, and its figures, no |
 | N. The FIX test client's own record of what it received | 2 | It is what the member received; not a Quill log of the venue, so it stays |
@@ -98,7 +98,7 @@ start, and sends its events on it as PDUs. This uses what the framework already 
   reading fails visibly instead of slowing the venue down.
 
 A file written through Quill was considered and is not proposed: Quill writes in the background, so the test
-cannot know when the file holds every event, which is the weakness this phase removes.
+cannot know when the file holds every event, which is the weakness this design removes.
 
 **Order.** Events from one thread reach the test in the order that thread sent them. Events from different
 threads, or different processes, have no order between them, and a test must not assume one. Each thread that
@@ -123,8 +123,8 @@ to its Quill log and carries on: the test has already failed, and the venue does
 that sends an event costs one test of whether the connection exists. Events are sent on role changes,
 hand-overs, catch-ups and connections, which happen rarely. The one kind that could be sent for every order is
 the matching engine's outcome for an order (kind B), which is why decision 2 keeps it to the orders no member
-can see. The order's round trip is measured with the events switched off before and after, as in phases 4
-and 5.
+can see. The order's round trip is measured with the events switched off before and after, as in [replicated_wal_in_the_library.md](replicated_wal_in_the_library.md)
+and [following_the_wal.md](following_the_wal.md).
 
 **Switched on by configuration, not by the build** (Andrew, 18 October 2026). A build with the events compiled in or
 out would mean the tests test a different binary from the one members trade on, and two builds to keep working. So
@@ -136,8 +136,8 @@ figures here.
 ### 3.3 The Python generator
 
 The test harness is written in Python, so it needs to decode the events, and to encode the checkpoint request.
-The DSL compiler, which is itself written in Python, has generators for C++, Java and pybind11 bindings. Phase
-6 adds a fourth, `python/dsl/generator_python.py`, that writes plain Python: nothing to compile, using only the
+The DSL compiler, which is itself written in Python, has generators for C++, Java and pybind11 bindings. This
+design adds a fourth, `python/dsl/generator_python.py`, that writes plain Python: nothing to compile, using only the
 standard library (`struct`, `dataclasses`, `enum`). Andrew chose this on 18 October 2026, over decoding with the
 pybind11 bindings or decoding by hand.
 
@@ -301,7 +301,7 @@ role not reported, a checkpoint not answered, and a wrong component name. Scenar
 look for any event from the follower, failed at that check. All 76 high availability scenarios pass, from fresh WALs, each waiting for the expected sequencer to lead through
 its test events.
 
-**The order's round trip, with no test events configured,** measured as in phase 5, with the secondary matching engine
+**The order's round trip, with no test events configured,** measured as in [following_the_wal.md](following_the_wal.md), with the secondary matching engine
 leading, five runs of 6,000 orders and the first discarded: the medians of four runs were 101.5, 108.3, 108.3 and
 108.4 microseconds with the build before this step, 105.8, 108.4, 108.4 and 108.2 with it, and 108.7, 108.4, 108.2 and
 108.2 with the build before it again. The step does not change the round trip.
@@ -934,7 +934,7 @@ Three lines those scripts read had no comment, and now have one: the binary gate
 gateway writes when it drops a report for a member that has gone. Eight `TEST CONTRACT` comments remain, each naming what
 reads its message.
 
-## 5. What phase 6 does not do
+## 5. What this design does not do
 
 - **No behaviour of the venue changes.** Only what the components tell a test, when one asks.
 - **Prometheus metrics are not used for test results.** Prometheus is optional, so nothing the venue or its
@@ -970,7 +970,7 @@ Recommended: A. **Decided: A** (Andrew, 18 October 2026).
 Generated into the build tree and installed by the release step into `installed/lib/python/`, from where
 `ha_test.py` imports it. Recommended: yes. **Decided: yes** (Andrew, 18 October 2026).
 
-### Decision 4. Is the Java generator checked byte for byte against the C++ code in this phase? (Yes or no.)
+### Decision 4. Is the Java generator checked byte for byte against the C++ code in this design? (Yes or no.)
 
 The test DSL file and C++ program of section 3.3 serve it too, at a small extra cost. Recommended: no, since the
 high availability tests do not use Java. **Decided: yes** (Andrew, 18 October 2026).
@@ -988,11 +988,11 @@ file, and five checks wait for the phrase there.
 
 Recommended: B. **Decided: B** (Andrew, 18 October 2026).
 
-### Decision 6. Are the unit tests that read log wording in this phase too? (Yes or no.)
+### Decision 6. Are the unit tests that read log wording in this design too? (Yes or no.)
 
 `PairLeaseAgentTest` and `ReplicatedWalTest` check 17 phrases between them in the logs they capture, and some of
 the `TEST CONTRACT` comments in `PairLeaseAgent` and `ReplicatedWal` are there for them. Unless they change too,
-rewording those messages would still break a test, and the phase's last step could not pass. They would check the
+rewording those messages would still break a test, and the design's last step could not pass. They would check the
 class's state, or the events it sends, instead. Recommended: yes, added to the inventory in step 1. **Decided: yes** (Andrew, 18 October 2026).
 
 ### Decision 7. Is the design as a whole right to build, in the order of section 4? (Yes or no.)

@@ -1,19 +1,19 @@
 # One check against sequencing a command twice {#one_check_against_sequencing_twice}
 
-> **Built.** Phase 9 is finished: the leading sequencer checks every command, in one check, and the
+> **Built.** The leading sequencer checks every command, in one check, and the
 > gateways' store of unanswered commands is in the library. [BUG-0122](../bug_list.md#bug_0122) and
 > [BUG-0114](../bug_list.md#bug_0114) are fixed.
 
-This is the design of phase 9 of the [recovery plan](../history/recovery_plan.md). It covers:
+This design covers:
 
 - [BUG-0122](../bug_list.md#bug_0122): a command is protected from being sequenced twice only on particular paths, and
   each new way for a command to arrive twice has needed its own mechanism.
 - [BUG-0114](../bug_list.md#bug_0114): an order identifier used earlier in the day is accepted again once its first
   order has ended, which requirement R-0119 forbids.
-- The second half of the phase: moving the gateways' store of unanswered commands, and their sending of those commands
+- Moving the gateways' store of unanswered commands, and their sending of those commands
   again, onto the library's client side ([ha_library_boundary.md](ha_library_boundary.md), section 7).
 
-The rule the phase brings the code up to is principle V7 of [design_principles.md](../design_principles.md), agreed on
+The rule this design brings the code up to is principle V7 of [design_principles.md](../design_principles.md), agreed on
 11 October 2026: the leading sequencer places a command in its WAL at most once, judged by the command's identity, and
 checks every command, in one check, whatever path it arrived by.
 
@@ -248,10 +248,10 @@ hand for a test.
 
 [ha_library_boundary.md](ha_library_boundary.md), section 6, places the check in the library's replicated WAL: the
 library keeps the record and makes the check, and the application supplies how to read a command's identity and what
-to send back. The plan's phase 9 says the same.
+to send back.
 
-Decision 6 asks whether to build it there now, or in the sequencer first and move it in phase 10, when what remains of
-the sequencer is divided. Building it in the library means:
+Decision 6 asks whether to build it there now, or in the sequencer first and move it later, when what remains of the
+sequencer is divided ([dividing_the_sequencer_and_matching_engine.md](../venue/dividing_the_sequencer_and_matching_engine.md)). Building it in the library means:
 
 - `LoggedCommandIdentifiers` and `LoggedCommandIdentifiersBuilder` move into the library, unchanged apart from the
   positions, with their unit tests.
@@ -568,19 +568,19 @@ Section 5. It never refuses anything once the leader checks every command, and c
 
 Section 6.
 
-- **A. In the library's replicated WAL now**, as [ha_library_boundary.md](ha_library_boundary.md), section 6, and the
-  plan place it. More work in step 1, and no second move later.
-- **B. In the sequencer now, moved into the library in phase 10**, when what remains of the sequencer is divided. Less
+- **A. In the library's replicated WAL now**, where [ha_library_boundary.md](ha_library_boundary.md), section 6,
+  places it. More work in step 1, and no second move later.
+- **B. In the sequencer now, moved into the library later**, when what remains of the sequencer is divided. Less
   work now, and the same code moved twice.
 
 **Recommendation: A.**
 
 **Decided** on 2 November 2026: A.
 
-### Decision 7. Are the gateways moved onto the library's client side in this phase, as step 6? (Yes or no.)
+### Decision 7. Are the gateways moved onto the library's client side in this design, as step 6? (Yes or no.)
 
-Section 8, step 6. The plan puts it in phase 9. It changes no behaviour, so it could wait without harm; doing it here
-keeps the store of unanswered commands and the check that makes sending again safe in one phase.
+Section 8, step 6. It changes no behaviour, so it could wait without harm; doing it here keeps the store of unanswered
+commands and the check that makes sending again safe in one design.
 
 **Recommendation: yes.**
 

@@ -3,15 +3,16 @@
 > **Built.** Every step of section 8 is built, and [BUG-0197](../bug_list.md#bug_0197) is fixed. Section 2
 > describes the venue before this design, which is what the design changed.
 
-This is the second design of phase 8 of the [recovery plan](../history/recovery_plan.md), agreed as decision 5 of
-[both_engines_apply_the_wal.md](both_engines_apply_the_wal.md). It covers:
+This design follows from [both_engines_apply_the_wal.md](both_engines_apply_the_wal.md), whose decision 5 agreed it.
+It covers:
 
 - [BUG-0193](../bug_list.md#bug_0193), part 2: a command that crashes both matching engines costs that command, and
   not the venue.
 - [BUG-0197](../bug_list.md#bug_0197), parts 1, 3 and 4: the venue holds members' orders only for as long as a normal
   change of matching engine leader takes; past that it halts, every order it was holding is given a definite
   rejection, and trading resumes when an operator lifts the halt.
-- Where [BUG-0065](../bug_list.md#bug_0065), the operator's means of declaring and lifting a halt, fits in the plan.
+- Which parts of [BUG-0065](../bug_list.md#bug_0065), the operator's means of declaring and lifting a halt, this design
+  builds.
 
 Both bugs need the same thing that nothing in the venue does yet: a command in the WAL that changes what an earlier
 command in the WAL does. Section 3 designs it, under the name this project already uses for it in BUG-0193: **voiding**
@@ -749,7 +750,7 @@ it, which principle V13 rules out. A page in the admin service can be added late
 
 **Decided** on 31 October 2026: A.
 
-### Decision 8. Do the parts of BUG-0065 that section 6.3 lists stay in BUG-0065, to be designed in phase 12, with R-0023 marked partly met until then? (Yes or no.)
+### Decision 8. Do the parts of BUG-0065 that section 6.3 lists stay in BUG-0065, to be designed later, with R-0023 marked partly met until then? (Yes or no.)
 
 Section 6.3. They are telling members who are not trading, halting one instrument, and the table of what each phase
 allows. None is needed for BUG-0193 or BUG-0197.

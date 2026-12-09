@@ -1,17 +1,14 @@
-# Phase 3: the lease classes and the voting service in the library {#lease_classes_in_the_library}
+# The lease classes and the voting service in the library {#lease_classes_in_the_library}
 
-> **Status: agreed, 12 October 2026.** This is the design for phase 3 of
-> [the recovery plan](../history/recovery_plan.md). Andrew agreed it as a whole, with the three decisions in
-> section 9.
+> **Status: agreed, 12 October 2026.** Andrew agreed it as a whole, with the three decisions in section 9.
 >
-> **Built.** Phase 3 is finished: the lease classes, the voting service and the promise recorder are in
-> the library. Andrew reviewed it on 13 October 2026. The arbiter and witness programs themselves,
+> **Built.** The lease classes, the voting service and the promise recorder are in the library. Andrew reviewed it on 13 October 2026. The arbiter and witness programs themselves,
 > `Arbiter`, `ArbiterThread`, `Witness`, `WitnessThread` and their configurations, are applications built on
 > that machinery, in `applications/arbiter` and `applications/witness` ([BUG-0269](../bug_list.md#bug_0269)).
 
-## 1. What phase 3 does
+## 1. What this design does
 
-Phase 3 is the first step in moving the high availability machinery out of the applications and into
+This design is the first step in moving the high availability machinery out of the applications and into
 the library, as set out in [ha_library_boundary.md](ha_library_boundary.md). It has three steps, done
 and tested one after the other:
 
@@ -105,7 +102,7 @@ the comments at the top of `leader_follower.dsl`. The entries for `BackgroundPro
 - The whole build passes `scripts/devsetup.sh --skip-db`, which builds, releases, deploys and runs every
   test.
 - Every high availability scenario in `ha_test.py` is run once before the move, to record which pass,
-  and again after it. The same scenarios pass. At the end of phase 2, 67 of the 72 passed in a Debug
+  and again after it. The same scenarios pass. Before the move, 67 of the 72 passed in a Debug
   install, with the five failures recorded as [BUG-0141](../bug_list.md#bug_0141) to
   [BUG-0145](../bug_list.md#bug_0145); the run before the move establishes the figure for the Release
   install.
@@ -360,7 +357,7 @@ Two further costs follow from every record being written in the background:
   the likely reason. It is recorded as [BUG-0151](../bug_list.md#bug_0151). It is not a cost of step 3:
   the primary led in each of three further starts of each build.
 
-## 7. What phase 3 does not do
+## 7. What this design does not do
 
 - It does not change the lease rules or the timings. The only configuration it adds is the pairs the
   arbiter and the witness vote in (section 5).
@@ -391,9 +388,9 @@ only. Section 6.3 gives the details. The alternative, B, kept the synchronous wr
 under the exception principle F4 allows, and was not chosen because a follower sequencer that stops for
 the length of a slow sync holds up the leader's commits while it waits.
 
-### Decision 2. Should the arbiter and the witness become a voting service of the library within phase 3?
+### Decision 2. Should the arbiter and the witness become a voting service of the library within this design?
 
-**Agreed 12 October 2026: yes.** Sections 4 and 5 give the design; it is step 2 of this phase.
+**Agreed 12 October 2026: yes.** Sections 4 and 5 give the design; it is step 2 of this design.
 
 ### Decision 3. What does the venue keep of the arbiter and the witness? (Choose A or B.)
 
@@ -421,7 +418,7 @@ files.
 - Against: the release, deployment and test scripts, and the process names they look for, all change
   in the same step, which makes it no longer purely a move, and a failure after it harder to place.
 
-**Recommendation: A for phase 3.** It keeps step 2 a move that changes no scripts. Turning the two short
+**Recommendation: A.** It keeps step 2 a move that changes no scripts. Turning the two short
 programs into programs the library provides is then a small separate change that can be made whenever a
 second user of the voting service appears.
 
@@ -430,7 +427,7 @@ second user of the voting service appears.
 ### Decision 4. How are step 3 and BUG-0147 handled? (Choose A, B or C.)
 
 **Agreed 12 October 2026: A.** Step 3 is committed as designed, and
-[BUG-0147](../bug_list.md#bug_0147) is fixed next, before the phase 3 review.
+[BUG-0147](../bug_list.md#bug_0147) is fixed next, before the review of this work.
 
 **Background.** A sequencer whose role is still unknown writes gateway orders into its own WAL, while,
 as a follower, its reactor's thread writes the leader's replicated records into the same WAL; the two

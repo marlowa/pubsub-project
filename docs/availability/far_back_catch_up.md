@@ -150,9 +150,9 @@ engine to send it again:
   (`UndeliveredReportsRequest`);
 - a member that asks for a resend is sent it from the WAL (`SessionReplayRequest`).
 
-What the left-out reports would have said is what the WAL's reports say: the engine is deterministic, and phase 7
+What the left-out reports would have said is what the WAL's reports say: the engine is deterministic ([deterministic_matching_engine.md](deterministic_matching_engine.md)), and `ha_test.py`
 checks it on every scenario by running both engines on the scenario's WAL and comparing their reports with those it
-holds (`run_engines_on_the_wal` in `ha_test.py`). The book the engine builds is the same either way.
+holds (`run_engines_on_the_wal`). The book the engine builds is the same either way.
 
 ### 2.6 The check that runs both engines on a WAL
 
@@ -198,7 +198,7 @@ engine up to the last order released and a publisher up to the last record commi
 record as it is written. `engine_catch_up_from_wal` goes, and so does the path that caught a publisher up on the
 sequencer's thread. `send_logged_orders` goes too: while no engine leads, the sequencer holds every order and reads
 nothing back ([voided_commands.md](voided_commands.md), section 5.1). The build's check that no new code reads the
-WAL on the sequencer's thread (step 5 of phase 5) covers them.
+WAL on the sequencer's thread ([following_the_wal.md](following_the_wal.md), step 5) covers them.
 
 ## 5. The limit on automatic recovery
 
@@ -213,7 +213,7 @@ A follower catching up while the other engine leads is not limited, since member
 it sends the leading sequencer only the reports of commands the WAL does not yet hold every report of: those taken
 while it was catching up.
 
-Phases 7 and 8 keep the follower engine current, so a catch-up from far back happens only when both engines have lost
+Both engines apply the WAL ([both_engines_apply_the_wal.md](both_engines_apply_the_wal.md)), which keeps the follower engine current, so a catch-up from far back happens only when both engines have lost
 their state, and never from further back than the start of the trading day.
 
 ### 5.2 The design
@@ -318,7 +318,7 @@ a catch-up from the start of such a day, at about 100 million commands, takes ab
    fails, because the venue halts and the orders sent after the failover are refused. Both full suites passed on 27
    October 2026: 86 of 86 with the primary engine leading first and 28 of 28 with the secondary first.
 
-Each step ends with both full suites from fresh WALs, as phase 7's steps have.
+Each step ends with both full suites from fresh WALs, as the steps of [deterministic_matching_engine.md](deterministic_matching_engine.md) have.
 
 ## 7. Decisions
 
@@ -338,8 +338,8 @@ Section 5.2: both say that when no engine has led for longer than a stated time,
 Built once, there is one measurement and one limit. Built separately, the venue would have two limits on the same
 situation, and which fired first would depend on their values.
 
-**Decided** on 27 October 2026: yes. The halt and the refusal through `OrderAcceptance` are built in phase 7 with this work; the rejection
-of the orders held before the halt stays in phase 8 with the rest of BUG-0197.
+**Decided** on 27 October 2026: yes. The halt and the refusal through `OrderAcceptance` are built with this work; the rejection
+of the orders held before the halt is designed with the rest of BUG-0197, in [voided_commands.md](voided_commands.md).
 
 ### Decision 3. What is the limit? (Choose one, or give a figure.)
 

@@ -2,13 +2,12 @@
 
 > **Status: the diagnosis and the direction are agreed with Andrew, 11 October 2026.** The design of the
 > boundary between the library and the applications is [ha_library_boundary.md](ha_library_boundary.md),
-> agreed 12 October 2026. Phases 3 to 10 of [the plan for restoring the design](../history/recovery_plan.md)
-> carry it out, and all of them are finished.
+> agreed 12 October 2026, and it is built.
 >
 > **This page is a record of the direction and of why it was chosen.** Section 2 describes the code as it
 > was measured on 11 October 2026, and sections 6 to 8 the questions and the order of work as they stood
-> then. Section 6's first question, whether the matching engine is deterministic, was answered by phase 7
-> ([deterministic_matching_engine.md](deterministic_matching_engine.md)), and the book is no longer
+> then. Section 6's first question, whether the matching engine is deterministic, is answered
+> by [deterministic_matching_engine.md](deterministic_matching_engine.md), and the book is no longer
 > replicated: both engines apply every command from the WAL
 > ([both_engines_apply_the_wal.md](both_engines_apply_the_wal.md)). For the venue as it is now, see
 > [wal_and_ha.md](wal_and_ha.md).
@@ -130,21 +129,25 @@ These are to be settled in the design of the boundary, not here.
    replicated WAL, so the replicated WAL is something an application chooses, not something every
    application pays for.
 
-## 7. What this changes in the plan
+## 7. The order of the work
 
-Phases 3 to 9 of [the plan](../history/recovery_plan.md) move the high availability machinery into the library
-in the order set out in section 12 of [ha_library_boundary.md](ha_library_boundary.md):
+The high availability machinery moves into the library in the order set out in section 12 of
+[ha_library_boundary.md](ha_library_boundary.md):
 
-- **The lease classes are the first and least risky step** (phase 3). They are already independent of
+- **The lease classes are the first and least risky step**
+  ([lease_classes_in_the_library.md](lease_classes_in_the_library.md)). They are already independent of
   the component using them, so moving them into the library is mostly a move.
-- **The replicated WAL leaves the sequencer for the library** (phases 4 and 5), with one writing thread.
-- **The matching engine becomes deterministic, and both engines apply every command from the WAL** (phases 7 and 8).
-- **Dividing the sequencer and the matching engine into parts comes last** (phase 10), because it is
-  easier once most of what is in them has left.
+- **The replicated WAL leaves the sequencer for the library**, with one writing thread
+  ([replicated_wal_in_the_library.md](replicated_wal_in_the_library.md), [following_the_wal.md](following_the_wal.md)).
+- **The matching engine becomes deterministic, and both engines apply every command from the WAL**
+  ([deterministic_matching_engine.md](deterministic_matching_engine.md),
+  [both_engines_apply_the_wal.md](both_engines_apply_the_wal.md)).
+- **Dividing the sequencer and the matching engine into parts comes last**, because it is easier once most of what is
+  in them has left ([dividing_the_sequencer_and_matching_engine.md](../venue/dividing_the_sequencer_and_matching_engine.md)).
 
 ## 8. Next steps
 
 The design of the boundary, [ha_library_boundary.md](ha_library_boundary.md), says what the library
 offers, what an application supplies, how each of the pieces built so far maps onto it, and answers the
-questions in section 6. The work is phase 3 onwards of [the plan](../history/recovery_plan.md), each phase
-starting with its own design, agreed before any code is written.
+questions in section 6. Each piece of work in section 7 starts with its own design, agreed before any code is
+written.

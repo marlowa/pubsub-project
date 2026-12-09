@@ -1,10 +1,9 @@
 # Dividing the sequencer and the matching engine into parts
 
-> **Built.** Phase 10 is finished: every step of the design is built, and Andrew closed the phase on
-> 4 November 2026. [sequencer.md](sequencer.md) and [matching_engine.md](matching_engine.md) describe the
+> **Built.** Every step of the design is built, and Andrew agreed the result on 4 November 2026. [sequencer.md](sequencer.md) and [matching_engine.md](matching_engine.md) describe the
 > parts as they are now.
 
-This is the design for phase 10 of the [recovery plan](../history/recovery_plan.md): dividing what is left of
+This is the design for dividing what is left of
 `SequencerThread` and `MatchingEngineThread` into parts, each with one job and its own state, all still run by the
 same single thread. Behaviour does not change. Section 10 holds its decisions, which Andrew took on 3 November 2026, each as recommended.
 
@@ -55,7 +54,7 @@ A part is a class that:
 This is the pattern the project already uses: `MatchingEngineStateMachine` with `MatchingEngineOutputsInterface`,
 `pubsub_itc_fw::UnansweredCommands` with `UnansweredCommandLinksInterface`, and the replicated WAL with its links and
 events interfaces. The sequencer also already has small parts of this kind: `EngineOrderRouting`, `EngineAbsenceRule`,
-`RecoveryLimitRule`, `TradingHaltState`, `KeptReportStore` and `ReportsHeldForUnknownSessions`. This phase gives the
+`RecoveryLimitRule`, `TradingHaltState`, `KeptReportStore` and `ReportsHeldForUnknownSessions`. This design gives the
 rest of the two programs the same shape.
 
 Every part runs on the thread that owns it. So there are no new threads, no locks, and no change to which thread
@@ -159,8 +158,8 @@ situations, and for each move between them, what causes it and what is done.
 
 Writing them down before moving the code has two purposes. It is the check that the moved code behaves as the old
 code did: each step compares the part's moves with the table. And it is where a combination of values that should
-not happen, or a move nobody intended, is found. Following the plan, each defect found is recorded in the bug list and
-not fixed within this phase, unless it can lose or duplicate an order, in which case it is raised with Andrew first.
+not happen, or a move nobody intended, is found. Each defect found is recorded in the bug list and
+not fixed within this work, unless it can lose or duplicate an order, in which case it is raised with Andrew first.
 
 ### 6.1 The matching engine's role (`EngineRole`)
 
@@ -246,8 +245,8 @@ From then on the instance announces that it follows, but applies no command, kee
 behind. No event makes it ask to follow: each of the three that do (a record out of turn, a sequencer connecting, a
 sequencer saying it now leads) is acted on only by an instance that follows the WAL or is catching up. It catches up
 again only if it is later granted the lead. Nothing is lost, because that catch-up brings every command it lacks, but
-the venue has a standby that cannot take over promptly, and nothing says so, which principle V11 requires. Following
-the plan, it is recorded and not fixed within this phase: it loses and duplicates no order.
+the venue has a standby that cannot take over promptly, and nothing says so, which principle V11 requires. It is
+recorded and not fixed within this work: it loses and duplicates no order.
 
 ### 6.2 Sending reports (`EngineReportSending`)
 
@@ -631,7 +630,7 @@ report after it.
 - **Each part has unit tests** of the decisions it makes (decision 4), as `UnansweredCommandsTest` does: each move
   between its states, and what it asks the thread to do. Each test is made to fail on purpose before it is trusted.
 - **The order's round trip is measured** before the first step that touches the order path and after the last, by the
-  method in [latency_findings.md](../operations/latency_findings.md), as the plan requires of any phase that touches
+  method in [latency_findings.md](../operations/latency_findings.md), as is required of any change that touches
   the order path. This needs the machine in measuring mode, which Andrew switches.
 
 ## 8. What it is expected to cost
@@ -650,7 +649,7 @@ engine first (decision 2, option A).
 
 1. **The states written down**, for both programs, as the code is now (section 6). Documents only.
 
-   **Done** on 3 November 2026: sections 6.1 to 6.16. It found two defects, recorded and not fixed within this phase:
+   **Done** on 3 November 2026: sections 6.1 to 6.16. It found two defects, recorded and not fixed within this work:
    [BUG-0225](../bug_list.md#bug_0225), a matching engine that becomes a follower before it has asked to follow the
    WAL, seen in scenario 24; and [BUG-0226](../bug_list.md#bug_0226), a report held for a gateway with no connection
    for reports counting as forwarded, found by reading the code. It also found two things for the design of the parts
@@ -731,7 +730,7 @@ engine first (decision 2, option A).
    applied, and whether it came as a follower of the WAL. One is a count for the Quill log. Three are kept only so
    that a test that connects late is told where the instance stands: why the region was unusable, why trading is
    halted, and the position the instance resumed leading from. And two serve test hooks. The thread's source and
-   header together went from 3,193 lines before this phase to 2,467. Both full suites pass: 99 of 99 with the primary
+   header together went from 3,193 lines before this work to 2,467. Both full suites pass: 99 of 99 with the primary
    engine first, and 38 of 38 with the secondary engine first.
 
    **The round trip.** The engine after step 6 is measured against the engine built from the code before step 2, the
@@ -893,10 +892,10 @@ engine first (decision 2, option A).
     and the sequencer's record of its new epoch, written with `fsync` on its own thread, waited 3.2 seconds behind it,
     longer than the lease. Run alone three times on the same build, scenario 80 passes each time.
 
-    **What is left of the thread.** `SequencerThread.cpp` is 3,121 lines, from 4,559 before this phase, and its header
+    **What is left of the thread.** `SequencerThread.cpp` is 3,121 lines, from 4,559 before this work, and its header
     717, from 1,205. What remains is what the step meant to leave: the connections, the timers, the decoding of each
     message, the writing of records into the WAL, and the handing of each event to the part it belongs to. Two larger
-    pieces remain that this phase does not move, because other work removes them: the answers to a member's request
+    pieces remain that this work does not move, because other work removes them: the answers to a member's request
     for its reports again (`handle_session_replay_request`, `handle_undelivered_reports_request`), which
     [BUG-0113](../bug_list.md#bug_0113) moves to a recovery service, and replay mode, which step 16 removes. The first
     half of forwarding a report also stays, as step 9's note says, because it writes the report's own record into the

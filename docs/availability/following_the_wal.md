@@ -1,19 +1,18 @@
-# Phase 5: following the WAL, through the library, on a thread of its own {#following_the_wal}
+# Following the WAL, through the library, on a thread of its own {#following_the_wal}
 
-> **Status: agreed, 14 October 2026.** This is the design for phase 5 of
-> [the recovery plan](../history/recovery_plan.md). It follows section 4 of
+> **Status: agreed, 14 October 2026.** This design follows section 4 of
 > [ha_library_boundary.md](ha_library_boundary.md), "Design area: following the WAL". Andrew agreed it
 > as a whole, with the decisions recorded in section 8.
 >
-> **Built.** Phase 5 is finished: the matching engines, the publishers and a follower sequencer that
+> **Built.** The matching engines, the publishers and a follower sequencer that
 > rejoins are all caught up through the library's reading thread. The sections that describe how a
-> component followed the WAL before this phase describe what the design changed, not the venue as it is
+> component followed the WAL before this design describe what the design changed, not the venue as it is
 > now.
 
 Throughout this page, WAL means the write-ahead log, the file of sequenced records on disk. The text
 log each process writes about what it is doing is called the Quill log.
 
-## 1. What phase 5 does
+## 1. What this design does
 
 Several components need every record in the sequencer's WAL after some position, in order: the
 follower sequencer when it rejoins, a matching engine when it starts or is promoted, and the matching
@@ -22,7 +21,7 @@ thread, the thread that sequences every order. While it reads, it sequences noth
 also asks in its own way and is served by its own code, and the publishers' way has defects of its own
 ([BUG-0133](../bug_list.md#bug_0133), [BUG-0153](../bug_list.md#bug_0153)).
 
-Phase 5 gives the library one way to follow the WAL:
+This design gives the library one way to follow the WAL:
 
 - a component that follows the WAL says the position it has reached, and whether it then wants new
   records as they come;
@@ -36,7 +35,9 @@ The follower sequencer's repair, the matching engine's catch-up and the publishe
 all use it, and the sequencer's thread no longer reads its WAL on anyone's behalf, apart from the
 exceptions listed in section 6, each of which already has its own bug and its own plan.
 
-Phase 5 has five steps, each tested before the next starts, in the same way as phases 3 and 4:
+It has five steps, each tested before the next starts, in the same way as
+[lease_classes_in_the_library.md](lease_classes_in_the_library.md) and
+[replicated_wal_in_the_library.md](replicated_wal_in_the_library.md):
 
 1. **Make the stall visible, then build the library's way of following the WAL and test it on its own.**
    First a measurement that shows how long the leading sequencer stops sequencing while it serves a
@@ -56,14 +57,14 @@ Phase 5 has five steps, each tested before the next starts, in the same way as p
 
 | What | Who asks | Where | How far it reads | Removed by |
 |---|---|---|---|---|
-| Repairing a rejoining follower: every record after the last on which the two WALs agree | The follower sequencer, with `LogPositionRequest` | `ReplicatedWal::handle_position_request` | From the segment holding the first record the follower lacks | Phase 5, step 2 |
-| A matching engine's catch-up: every order after the engine's position | A starting or promoted engine, with `MePositionRequest` | `SequencerThread::handle_me_position_request` | From the segment holding the first order the engine lacks | Phase 5, step 3 |
-| Orders a new leader sends the engine after asking how far it got | The sequencer itself, after `EnginePosition` | `SequencerThread::send_logged_orders`, from `handle_engine_position` | The orders the engine lacks | Phase 5, step 3 |
-| Orders that waited in the WAL because the storage for held orders was full | The sequencer itself, as the orders are released | `SequencerThread::send_logged_orders`, from `release_held_orders_through` | The orders that waited | Phase 5, step 3 |
-| A publisher's subscription: every record after the publisher's position | Each publisher, with `WalSubscribeRequest` | `SequencerThread::handle_wal_subscribe_request` | From the first segment of the WAL, whatever the position asked for | Phase 5, step 4 |
-| A member's resend request: that member's execution reports in a range | A gateway, with `SessionReplayRequest` | `SequencerThread::handle_session_replay_request` | Segments from the newest backwards until the range is covered | Not phase 5; [BUG-0113](../bug_list.md#bug_0113) (decision 3) |
-| Reports produced while a member had no connection | The sequencer, when the member's session is bound again | `SequencerThread::handle_undelivered_reports_request` | Segments from the newest backwards | Not phase 5; BUG-0113 (decision 3) |
-| Checking whether the WAL holds a command sent again | The sequencer, when such a command arrives | `ReplicatedWal::holds_command`, from `SequencerThread::command_already_logged` | One record, at the position the record of identifiers gives; the end of the WAL, searched backwards, only when that cannot settle it | Not phase 5; phase 9 ([one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md)) |
+| Repairing a rejoining follower: every record after the last on which the two WALs agree | The follower sequencer, with `LogPositionRequest` | `ReplicatedWal::handle_position_request` | From the segment holding the first record the follower lacks | Step 2 |
+| A matching engine's catch-up: every order after the engine's position | A starting or promoted engine, with `MePositionRequest` | `SequencerThread::handle_me_position_request` | From the segment holding the first order the engine lacks | Step 3 |
+| Orders a new leader sends the engine after asking how far it got | The sequencer itself, after `EnginePosition` | `SequencerThread::send_logged_orders`, from `handle_engine_position` | The orders the engine lacks | Step 3 |
+| Orders that waited in the WAL because the storage for held orders was full | The sequencer itself, as the orders are released | `SequencerThread::send_logged_orders`, from `release_held_orders_through` | The orders that waited | Step 3 |
+| A publisher's subscription: every record after the publisher's position | Each publisher, with `WalSubscribeRequest` | `SequencerThread::handle_wal_subscribe_request` | From the first segment of the WAL, whatever the position asked for | Step 4 |
+| A member's resend request: that member's execution reports in a range | A gateway, with `SessionReplayRequest` | `SequencerThread::handle_session_replay_request` | Segments from the newest backwards until the range is covered | Not this design; [BUG-0113](../bug_list.md#bug_0113) (decision 3) |
+| Reports produced while a member had no connection | The sequencer, when the member's session is bound again | `SequencerThread::handle_undelivered_reports_request` | Segments from the newest backwards | Not this design; BUG-0113 (decision 3) |
+| Checking whether the WAL holds a command sent again | The sequencer, when such a command arrives | `ReplicatedWal::holds_command`, from `SequencerThread::command_already_logged` | One record, at the position the record of identifiers gives; the end of the WAL, searched backwards, only when that cannot settle it | Not this design; [one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md) |
 
 Two other reads are not on the order path: replay mode, a tool run against a WAL with nothing else
 running, and the building of the record of command identifiers, which runs on a thread of its own
@@ -171,7 +172,7 @@ reactor's queue rather than in the WAL. So the reading thread sends a batch of r
 follower's connection can take more, as the publishers' `TopicPublisher` already does. Today the
 reactor tells only the thread that owns a connection when it can take more. The framework gains one
 facility: a request for that notification may name the thread to be told. With the facility below for
-placing the thread, these are the only framework changes phase 5 makes.
+placing the thread, these are the only framework changes this design makes.
 
 When the reading thread reaches the end of the segments it knows of, it opens its cursor again at its
 position, which finds any new segment. Between catch-ups it has no work and blocks on its queue, so it
@@ -386,7 +387,7 @@ order round trip during each is recorded against the longest in the same run wit
 - a matching engine catches up from far back.
 
 Today each is expected to stop sequencing for a time that grows with the number of records read. The
-same measurement is repeated after steps 2, 3 and 4, and the phase is not finished unless the stall has
+same measurement is repeated after steps 2, 3 and 4, and the work is not finished unless the stall has
 gone.
 
 **Then the library.** `WalReadingThread`, the part on the owning thread (`WalFollowerService`),
@@ -580,7 +581,8 @@ the reading back of committed records costing about a fifth of that thread's tim
 halved the checking of checksums and brought that share down to about a sixth. With high availability off a publisher is caught up by the
 reading thread too ([far_back_catch_up.md](far_back_catch_up.md), section 4).
 
-**The order's round trip** was measured as in phase 4, swapping the installed binaries between the build
+**The order's round trip** was measured as in
+[replicated_wal_in_the_library.md](replicated_wal_in_the_library.md), swapping the installed binaries between the build
 before this step and the build with it, each arm on fresh state with five runs of 6,000 orders at 100 a
 second from a load client pinned to processors 0 and 1, the first run discarded. The secondary matching
 engine led in every start, with both builds, so every arm was measured with it leading:
@@ -602,7 +604,7 @@ commit's work for the order path.
 `scripts/check_standards.py` refuses any read of the WAL in the sequencer outside a
 table of permitted uses, in the same way as its table of permitted locks, each entry with its reason:
 replay mode, which runs with nothing else; the resends and undelivered reports, naming BUG-0113; the
-check against sequencing a command twice, `ReplicatedWal::holds_command`, naming phase 9; and the records sent to a publisher after
+check against sequencing a command twice, `ReplicatedWal::holds_command`, naming [one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md); and the records sent to a publisher after
 it has been handed over, read back moments after they were written, through the library's
 `WalHandedOverFollowers`, naming BUG-0171 for its cost. That last read happens inside a library class, so the
 check has to look at what the sequencer constructs, not only at the readers it names. It is made to fail on
@@ -621,7 +623,7 @@ permits, and gives its reason:
 
 - replay mode, which runs with nothing else;
 - resends and requests for undelivered reports ([BUG-0113](../bug_list.md#bug_0113));
-- the duplicate check ([BUG-0122](../bug_list.md#bug_0122), phase 9);
+- the duplicate check ([BUG-0122](../bug_list.md#bug_0122), [one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md));
 - the record of command identifiers, built on a thread of its own on the background cores;
 - records read back for publishers already handed over ([BUG-0171](../bug_list.md#bug_0171));
 - orders counted as deferred while no matching engine is connected
@@ -639,20 +641,21 @@ mention of `WalReader` in a comment was not. An entry naming a function that doe
 matching nothing.
 
 After every step, every high availability scenario must pass, the library's tests must pass, and the
-order's round trip is measured before and after, as in phase 4.
+order's round trip is measured before and after, as in
+[replicated_wal_in_the_library.md](replicated_wal_in_the_library.md).
 
-## 6. What phase 5 does not do
+## 6. What this design does not do
 
 - **Resends and undelivered reports** stay on the sequencer's thread (decision 3). Both read from the
   newest segment backwards and stop as soon as they have what they need, so an ordinary resend reads a
   few segments, measured at 7 milliseconds; one that reaches far back still reads far back. BUG-0113
   keeps them open, for the recovery service it describes.
-- **The duplicate check's reading of the WAL** stays until phase 9 replaces the checks against sequencing
-  a command twice with one check in the library's WAL.
+- **The duplicate check's reading of the WAL** stays until the checks against sequencing a command twice
+  are replaced with one check in the library's WAL ([one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md)).
 - **Replay mode** is unchanged.
 - **Retention** is unchanged: the WAL is still never reclaimed during the day
   ([BUG-0048](../bug_list.md#bug_0048)). The positions that followers report are what retention would
-  one day need, but deciding how long history is kept is not part of this phase.
+  one day need, but deciding how long history is kept is not part of this design.
 - **No rule of replication, committing, carrying on alone or repair changes.**
 
 ## 7. Cost
@@ -725,7 +728,7 @@ lacked what the engine's had.
 
 **Decided: yes**, by Andrew on 14 October 2026.
 
-### Decision 3. Do resends and undelivered reports stay on the sequencer's thread in phase 5? (Yes or no.)
+### Decision 3. Do resends and undelivered reports stay on the sequencer's thread in this design? (Yes or no.)
 
 **Background.** A member's resend request and the reports sent to a member whose session is bound again
 both read the sequencer's WAL on its thread (section 2.1). They are not catch-ups: they look for one
@@ -733,16 +736,16 @@ member's execution reports in a range, and are answered on the gateway's connect
 them, and the answer it describes is a separate recovery service. Both already stop reading as soon as
 they have what they need, so an ordinary resend reads a few segments.
 
-**If yes:** phase 5 leaves them as they are, the build's table of permitted reads names BUG-0113 for
+**If yes:** this design leaves them as they are, the build's table of permitted reads names BUG-0113 for
 them, and they move once, to the recovery service.
 
-**If no:** phase 5 also runs them on the reading thread. The reports sent to a member whose session is
+**If no:** this design also runs them on the reading thread. The reports sent to a member whose session is
 bound again must then be handed over against the member's new reports, in the way of section 3.4 but
 for one member at a time, which is new work; and both move a second time when the recovery service is
 built.
 
-**Recommendation: yes.** They are not part of what phase 5 is for, they are bounded already, and moving
-them twice is the kind of change on top of a change that the plan is meant to avoid.
+**Recommendation: yes.** They are not part of what this design is for, they are bounded already, and moving
+them twice is a change on top of a change, which is to be avoided.
 
 **Decided: yes**, by Andrew on 14 October 2026.
 
@@ -750,7 +753,8 @@ them twice is the kind of change on top of a change that the plan is meant to av
 
 **Background.** Sections 3 and 4 say what is built and how each reader moves, and section 5 says how
 each step is known to be right. Step 1 includes repairing the ThreadSanitizer build (BUG-0150), because
-the new code is the first since phase 2 in which two threads share memory on purpose, and that build is
+the new code is the first since the build began enforcing the framework principles in which two threads share memory
+on purpose, and that build is
 the check made for it.
 
 **Recommendation: yes.**

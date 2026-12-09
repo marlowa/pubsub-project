@@ -5421,7 +5421,7 @@ _SCENARIOS: list[Scenario] = [
 
     # 87 -- the follower's copy of the book across a break in the link between the matching engines.
     #
-    # BUG-0187, and the scenario phase 8 of the recovery plan requires. The link between the two engines is broken while
+    # BUG-0187, and the scenario docs/availability/both_engines_apply_the_wal.md requires. The link between the two engines is broken while
     # the member places five orders and cancels three, then mended, and one more order is placed. The leading engine is
     # then killed, and the follower, promoted, must hold exactly the orders the member
     # was told are open: a cancel of each of them is carried out, and a cancel of each order the member was told is

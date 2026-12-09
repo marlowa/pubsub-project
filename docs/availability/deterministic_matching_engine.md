@@ -1,28 +1,27 @@
 # A deterministic matching engine {#deterministic_matching_engine}
 
-> **Status: decided, 25 October 2026; every step of section 8 built.** This is the design for phase 7 of the
-> [recovery plan](../history/recovery_plan.md). The state machine of section 7.1, the remedies of section 5, `wal_replay_check`,
+> **Status: decided, 25 October 2026; every step of section 8 built.** The state machine of section 7.1, the remedies of section 5, `wal_replay_check`,
 > the identifiers of section 3, every decision of section 4 as a command in the WAL, the handling of a command the
 > engine cannot apply, with its fuzzing, of section 6, and the two checks of the finish condition of section 7.2, are
 > built. Decisions 6, 7 and 8 of section 9, which step 4 needed, were taken on 25 October 2026, and decision 9
 > on 26 October 2026. Andrew answered decisions 1 to 5 of section 9 on
 > 25 October 2026: identifiers are scrambled with FF1, the day key is derived from a secret and the trading date, an
 > identifier is a letter and 16 hexadecimal digits, the leading sequencer measures the absence rule, and cancelling
-> on promotion becomes a command in phase 7.
+> on promotion becomes a command in this design.
 
 ## 1. What this is for
 
-Phase 7 makes the matching engine **deterministic**: given the same commands in the same order, it always
+This design makes the matching engine **deterministic**: given the same commands in the same order, it always
 produces the same book and the same execution reports, byte for byte, whichever machine it runs on, however often
 it has restarted, and whether it led or followed when it applied them.
 
-That is what phase 8 needs. In phase 8 both engines of the pair apply every committed command from the WAL, and the
-follower's book is then the leader's book because the two applied the same commands, not because one was copied to
-the other. If the two engines could reach different books from the same commands, phase 8 would replace one way of
-losing orders with another.
+That is what having both engines apply the WAL needs ([both_engines_apply_the_wal.md](both_engines_apply_the_wal.md)). There both engines of the pair apply every committed
+command from the WAL, and the follower's book is then the leader's book because the two applied the same commands, not
+because one was copied to the other. If the two engines could reach different books from the same commands, that
+design would replace one way of losing orders with another.
 
-Phase 7 changes only the engine and the commands it is given. Phase 8 has the follower engine apply every command
-from the WAL itself ([both_engines_apply_the_wal.md](both_engines_apply_the_wal.md)).
+This design changes only the engine and the commands it is given. Having the follower engine apply every command from
+the WAL itself is the work of [both_engines_apply_the_wal.md](both_engines_apply_the_wal.md).
 
 **Finished when** both engines, run on the same WAL, produce identical reports, and the high availability scenarios
 pass. Section 7 says how that is checked.
@@ -168,7 +167,7 @@ The implementation is `applications/matching_engine/ReportIdentifiers.{hpp,cpp}`
 
 The identifiers change form, from `ME-ORD-1234` and `ME-EXEC-5678` to the 17-character form above. FIX treats both as
 opaque strings, so a conforming member needs no change. Anything that reads the current form must change: the high
-availability scenarios do not, since phase 6 moved them onto test events, but some unit tests and tools compare
+availability scenarios do not, since they decide from test events ([test_events.md](test_events.md)), but some unit tests and tools compare
 identifiers, and step 3 of section 8 finds and changes them.
 
 ## 4. Decisions as commands in the WAL
@@ -253,7 +252,7 @@ cancels its book or halts on its own initiative any more. The decisions that are
   for no halt, because the engine that leads goes on trading; it asks when it is to lead, since it catches up again
   then. While the sequencer keeps every record of the day, the second case cannot arise, and no scenario reaches it
   ([BUG-0209](../bug_list.md#bug_0209)).
-- **The halt that BUG-0197 needs.** [BUG-0197](../bug_list.md#bug_0197) is designed with phase 8, but the commands
+- **The halt that BUG-0197 needs.** [BUG-0197](../bug_list.md#bug_0197) is designed with [both_engines_apply_the_wal.md](both_engines_apply_the_wal.md), but the commands
   here are the ones it uses: after a normal failover's length with no engine leading, the leading sequencer writes a
   halt, and the gateways refuse orders as it says.
 
@@ -317,7 +316,7 @@ cancels its book or halts on its own initiative any more. The decisions that are
 ## 6. A command the engine cannot apply
 
 Once both engines apply every command, a command that reaches a defect in the engine reaches it in both, at the same
-command ([BUG-0193](../bug_list.md#bug_0193)). Phase 7 does the part of BUG-0193's answer that needs only one engine.
+command ([BUG-0193](../bug_list.md#bug_0193)). This design does the part of BUG-0193's answer that needs only one engine.
 
 - **Applying a command either completes or changes nothing.** The engine checks everything a command needs before it
   changes the book, and changes the book only once every check has passed. Where a change has several parts, such as
@@ -350,7 +349,7 @@ run it longer by hand. Its first run found [BUG-0205](../bug_list.md#bug_0205): 
 while it migrated.
 
 A crash that no catch can stop, such as a segmentation fault, still crashes both engines at the same command. Voiding
-such a command, so that it costs that command and not the venue, needs both engines and is designed with phase 8.
+such a command, so that it costs that command and not the venue, needs both engines and is designed in [voided_commands.md](voided_commands.md).
 
 ## 7. Showing that it is deterministic
 
@@ -531,17 +530,17 @@ library later if a second rule of this kind appears.
 
 **Decided 25 October 2026: yes.**
 
-### Decision 5. Should cancelling on promotion become a command now, in phase 7? (Yes or no.)
+### Decision 5. Should cancelling on promotion become a command now, in this design? (Yes or no.)
 
 **Background.** Section 4.2. Every environment sets `open_orders_on_promotion = "cancel"`, so a promoted engine
 cancels its book. Today it does so by itself, and an engine restarted later still holds the cancelled orders, because
-a catch-up sends no reports ([BUG-0199](../bug_list.md#bug_0199), scenario 79). Phase 8 removes cancelling on promotion
-altogether, because a follower that applied every command has the leader's book. Making it a command now fixes
-BUG-0199 in phase 7, at the cost of building something phase 8 removes; leaving it means BUG-0199 stays until phase 8
-is finished.
+a catch-up sends no reports ([BUG-0199](../bug_list.md#bug_0199), scenario 79). Having both engines apply the WAL ([both_engines_apply_the_wal.md](both_engines_apply_the_wal.md)) removes
+cancelling on promotion altogether, because a follower that applied every command has the leader's book. Making it a
+command now fixes BUG-0199 at once, at the cost of building something that work removes; leaving it means BUG-0199
+stays until that work is finished.
 
 **Recommendation: yes.** It is a small change once the cancel command of section 4.1 exists, and it stops the venue
-holding orders its members were told are cancelled from phase 7 on.
+holding orders its members were told are cancelled from now on.
 
 **Decided 25 October 2026: yes.**
 
@@ -556,7 +555,7 @@ yet: it is always, in effect, open.
 
 - **A. The technical event of trading_phases.md, built now.** One WAL record carrying the phase, whether trading is
   halted, the trading day and a reason. Until the start and end of day exist, the phase is always open. The engine
-  applies it; the gateways and the publishers do not yet act on it, which BUG-0197 adds in phase 8. There is one
+  applies it; the gateways and the publishers do not yet act on it, which BUG-0197 adds with both engines applying the WAL. There is one
   message for a halt, now and later.
 - **B. Two commands for the engine alone now**, a halt with its reason and a resume, which the technical event
   replaces when trading_phases.md is built. Smaller now, and replaced later, so that a WAL written before the
