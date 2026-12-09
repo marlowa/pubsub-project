@@ -128,6 +128,19 @@ configuration may not set more. 35 is the longest Financial Instrument Short Nam
 matching engine refuses a new order whose Symbol, OrderQty or Price is longer than it holds, rather
 than storing it cut short.
 
+Every other string field of an order has a length limit of its own, and each of an order's repeating
+groups a largest number of entries, set in the configuration for every member alike, the same in both
+gateways (`fix_common::OrderFieldLimits` in `applications/fix_common/OrderFieldLimits.hpp`). Every
+environment sets: SecurityID 64 bytes, SecurityIDSource 4, Account 32, ExDestination 32, ExecInst 32,
+Text 256, PartyID 64, PartySubID 64 and UnderlyingSecurityID 64; 16 entries in NoPartyIDs, 8 in each
+NoPartySubIDs and 16 in NoUnderlyings. Price and StopPx are held to 24 bytes, the other quantities to
+OrderQty's ceiling, and UnderlyingSymbol to Symbol's ceiling, all fixed. An order that breaks a limit is
+refused with an execution report naming the field, for example "NoPartyIDs has 2500 entries, more than
+the 16 accepted". The gateway refuses to start with limits that would let through an order, or the
+execution report answering it, larger than 32 KiB (`fix_order_limits::max_order_message_bytes`): half
+the 64 KiB in which the venue carries a message, so that no member's order can be too large for the
+venue ([BUG-0324](../bug_list.md#bug_0324), scenario 147).
+
 A member that sends a command under a `ClOrdID` it has already used today is refused. If the first
 command is still waiting for its answer, the gateway refuses the second itself and does not pass it
 on, because an answer to it could not be told from an answer to the first. Otherwise the leading
@@ -284,6 +297,7 @@ file.
 | `[fix_tls] enabled`, `cert`, `key` | The TLS listener and its certificate. A session over TLS reaches a lower rate than one in plain: the gateway decrypts each order, and encrypts and writes each report with a system call of its own. That ceiling has not yet been measured; see [Gathering sends](../framework/gathering_sends.md), section 3.6 |
 | `[cancel_on_disconnect] enabled`, `grace_period` | The defaults, which each comp id may override; see [Gateway High Availability](../availability/gateway_ha.md) |
 | `[fix_limits] max_symbol_length`, `max_order_qty_length` | The longest `Symbol` and `OrderQty` the gateway accepts, 35 and 24 bytes in every environment, and at most `fix_order_limits::max_symbol_length` and `max_order_qty_length` |
+| `[fix_limits] max_text_length` and the other `max_..._length` and `max_..._entries` | The length of each other string field of an order, and the entries of each repeating group, as listed above |
 | `[timeouts] logon_timeout`, `scram_auth_timeout` | How long a logon, and its authentication, may take |
 | `[timeouts] authentication_heartbeat_interval` | How often a heartbeat is sent to each authentication service, 30 seconds; a connection on which nothing arrives for three intervals is closed and made again. See [Authentication Service](authentication_service.md#authentication_heartbeat) |
 | `[fix_capture] enabled`, `file`, `ring_bytes` | FIX capture, off by default |

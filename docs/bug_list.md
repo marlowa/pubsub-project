@@ -3,18 +3,17 @@
 | | |
 |---|---|
 | Bugs recorded | 327 |
-| Open | 49 (21 defects, 28 tasks) |
-| Closed | 278 |
+| Open | 48 (20 defects, 28 tasks) |
+| Closed | 279 |
 | Next id | BUG-0328 |
 
 ## Open bugs by severity
 
-3 high, 32 medium, 14 low.
+2 high, 32 medium, 14 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
-| [BUG-0324](#bug_0324) | high | defect | An order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent |
 | [BUG-0326](#bug_0326) | high | defect | A matching engine that cannot decode a command passes over it without answering it, and so is stopped as not working, and the other engine cannot catch up past it |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
@@ -248,40 +247,6 @@ while it holds fewer records than its peer held, by reading how publisher leader
 scenario that makes it happen. If it cannot, the entry is closed with the reason. If it can, the boundary has to
 cover what the other publisher held, for example by the new leader catching up before it accepts subscriptions, and
 scenario 146 gains a change of publisher leader between the two logons.
-
-### BUG-0324: An order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent {#bug_0324}
-
-| | |
-|---|---|
-| Severity | high |
-| Found | 2026-12-09 |
-| Recorded | 2026-12-09 |
-| How | Reading the code, to check a claim in an outside review of the project that an execution report over 64 KiB is not sent. Shown by a run by hand on 9 December 2026: an order of 92,691 bytes with 2,500 party entries stopped gateway a, which logged "ExpandableSlabAllocator::allocate: size exceeds slab_size". An order of 55,691 bytes with 1,500 entries was sent no report, but for a reason found by the run: the matching engines could not decode it ([BUG-0326](#bug_0326)). An order with 500 entries was answered |
-| Impact | One member's NewOrderSingle can stop a FIX gateway instance, ending the sessions of every member connected to it. A slightly smaller order is accepted and acted on by the matching engine, but the member is never sent its execution report, so it does not know the order is in the book |
-| Description | The FIX gateway puts no limit on how many entries an order's party and underlying repeating groups may have, apart from a 1 MiB arena it decodes them into. The order message it then sends to the sequencers must fit in the framework's 64 KiB outbound slab, and the execution report it writes back must fit in a 64 KiB buffer. Nothing refuses an order that would break either limit |
-
-**Where.** Three limits that do not agree:
-
-- `FixOrderGatewayThread` decodes an order's groups with `FixGroupExtractor` into `group_arena_buffer_`, which grows
-  to `max_group_arena_size`, 1 MiB (`applications/fix_order_gateway/FixOrderGatewayThread.hpp`). A group that does
-  not fit is skipped without the member being told. Nothing else limits an inbound message's length except the
-  16 MiB receive buffer.
-- `ApplicationThread::send_pdu` (`libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp`) takes the
-  encoded message from `outbound_allocator_`, an `ExpandableSlabAllocator` of `outbound_slab_size`, 65,536 bytes by
-  default; the gateway does not change it. `ExpandableSlabAllocator::allocate` throws `PreconditionAssertion` for a
-  request larger than a slab (`ExpandableSlabAllocatorTest` checks this). An exception that reaches the application
-  thread's loop stops the thread and shuts the reactor down as a failure (`ApplicationThread.cpp`, BUG-0278), so the
-  gateway process ends.
-- `FixOrderGatewayThread::encode_report_for_session` doubles its report buffer up to
-  `max_execution_report_buffer_size`, 64 KiB (`applications/fix_session/FixErEncoder.hpp`), and a report that still
-  does not fit is not sent: an Error is logged ("ExecutionReport too large to encode"). A report repeats the order's
-  groups, in FIX's tag=value text, which is longer than the order message's encoding of the same entries, so an order
-  that fits in 64 KiB can have a report that does not. The drop copy gateway has the same limit on its copies.
-
-**What is wanted.** The gateway refuses, with an execution report of its own, any order whose groups have more entries
-than a configured limit, chosen so that both the order message and its report fit with room to spare; and a scenario
-that sends such an order through the raw FIX client and requires the refusal, with the gateway still running. Before
-the fix, the same scenario should be run once to show the gateway stopping, so that the reading above is confirmed.
 
 ### BUG-0323: Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap {#bug_0323}
 
@@ -2190,6 +2155,41 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0324: An order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent {#bug_0324}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | Reading the code, to check a claim in an outside review of the project that an execution report over 64 KiB is not sent. Shown by a run by hand on 9 December 2026: an order of 92,691 bytes with 2,500 party entries stopped gateway a, which logged "ExpandableSlabAllocator::allocate: size exceeds slab_size". An order of 55,691 bytes with 1,500 entries was sent no report, but for a reason found by the run: the matching engines could not decode it ([BUG-0326](#bug_0326)). An order with 500 entries was answered |
+| Impact | One member's NewOrderSingle can stop a FIX gateway instance, ending the sessions of every member connected to it. A slightly smaller order is accepted and acted on by the matching engine, but the member is never sent its execution report, so it does not know the order is in the book |
+| Fixed | 2026-12-09 -- both order gateways limit the length of every string field of an order or a cancel, each field separately, and the entries of each repeating group, all configured for every member alike (`fix_common::OrderFieldLimits`); an order or cancel that breaks a limit is refused with a reply naming the field. A gateway refuses to start with limits that would let through an order, its decoded group entries or its FIX execution report larger than 32 KiB (`fix_order_limits::max_order_message_bytes`). The FIX gateway checks the groups' counts before reading the groups; the binary gateway also refuses a command whose bytes are larger than 32 KiB. Scenario 147 sends an order with 2,500 parties and one with a Text of 300 bytes, each refused, and then an order that is accepted |
+| Description | The FIX gateway puts no limit on how many entries an order's party and underlying repeating groups may have, apart from a 1 MiB arena it decodes them into. The order message it then sends to the sequencers must fit in the framework's 64 KiB outbound slab, and the execution report it writes back must fit in a 64 KiB buffer. Nothing refuses an order that would break either limit |
+
+**Where.** Three limits that do not agree:
+
+- `FixOrderGatewayThread` decodes an order's groups with `FixGroupExtractor` into `group_arena_buffer_`, which grows
+  to `max_group_arena_size`, 1 MiB (`applications/fix_order_gateway/FixOrderGatewayThread.hpp`). A group that does
+  not fit is skipped without the member being told. Nothing else limits an inbound message's length except the
+  16 MiB receive buffer.
+- `ApplicationThread::send_pdu` (`libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp`) takes the
+  encoded message from `outbound_allocator_`, an `ExpandableSlabAllocator` of `outbound_slab_size`, 65,536 bytes by
+  default; the gateway does not change it. `ExpandableSlabAllocator::allocate` throws `PreconditionAssertion` for a
+  request larger than a slab (`ExpandableSlabAllocatorTest` checks this). An exception that reaches the application
+  thread's loop stops the thread and shuts the reactor down as a failure (`ApplicationThread.cpp`, BUG-0278), so the
+  gateway process ends.
+- `FixOrderGatewayThread::encode_report_for_session` doubles its report buffer up to
+  `max_execution_report_buffer_size`, 64 KiB (`applications/fix_session/FixErEncoder.hpp`), and a report that still
+  does not fit is not sent: an Error is logged ("ExecutionReport too large to encode"). A report repeats the order's
+  groups, in FIX's tag=value text, which is longer than the order message's encoding of the same entries, so an order
+  that fits in 64 KiB can have a report that does not. The drop copy gateway has the same limit on its copies.
+
+**What is wanted.** The gateway refuses, with an execution report of its own, any order whose groups have more entries
+than a configured limit, chosen so that both the order message and its report fit with room to spare; and a scenario
+that sends such an order through the raw FIX client and requires the refusal, with the gateway still running. Before
+the fix, the same scenario should be run once to show the gateway stopping, so that the reading above is confirmed.
 
 ### BUG-0318: The FIX gateway sends no heartbeat of its own and no test request to a member that has gone quiet, and answers every heartbeat with one {#bug_0318}
 

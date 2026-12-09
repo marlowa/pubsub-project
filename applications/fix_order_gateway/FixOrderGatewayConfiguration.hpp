@@ -15,6 +15,8 @@
 #include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/WallClock.hpp>
 
+#include "OrderFieldLimits.hpp"
+
 namespace fix_order_gateway {
 
 /**
@@ -317,6 +319,10 @@ struct FixOrderGatewayConfiguration {
     // ClOrdID is NOT here: it is the shared compile-time fix_order_limits::max_cl_ord_id_length.
     int32_t max_symbol_length{32};
     int32_t max_order_qty_length{24};
+
+    /** @brief The limits on the length of each other string field of an order or cancel, and on the entries of each
+     *  repeating group; an order or cancel that breaks one is refused (fix_common::OrderFieldLimits). */
+    fix_common::OrderFieldLimits order_field_limits{};
 
     // The store of commands sent to the sequencers and not yet answered, kept to be sent again after
     // a change of sequencer leader. Used only with high availability on. See pubsub_itc_fw::UnansweredCommands and

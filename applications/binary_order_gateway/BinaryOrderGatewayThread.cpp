@@ -23,6 +23,7 @@
 #include <pubsub_itc_fw/ThreadID.hpp>
 
 #include "CancelRejection.hpp"
+#include "FixOrderLimits.hpp"
 #include "GatewayMetrics.hpp"
 #include "OrderPathMetrics.hpp"
 #include "SessionThrottles.hpp"
@@ -811,7 +812,17 @@ void BinaryOrderGatewayThread::handle_new_order_single(BinarySession& session, c
         return;
     }
 
-    const CommandFieldLimits limits{static_cast<size_t>(config_.max_symbol_length), static_cast<size_t>(config_.max_order_qty_length)};
+    // The member's own bytes are what is passed on, and they may hold more than the fields decoded from them, so their
+    // size is checked as well as each field's (BUG-0324).
+    if (const std::string_view too_large = message_too_large(message); !too_large.empty()) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} NewOrderSingle ClOrdID={} refused: {}",
+                   session.connection_id.get_value(), order.cl_ord_id, too_large);
+        refuse_new_order(session, order, too_large);
+        release_pdu_payload(message);
+        return;
+    }
+    const CommandFieldLimits limits{static_cast<size_t>(config_.max_symbol_length), static_cast<size_t>(config_.max_order_qty_length),
+                                    config_.order_field_limits};
     const std::string_view invalid = check_new_order(order, limits, command_refusal_text_, sizeof(command_refusal_text_));
     if (!invalid.empty()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} NewOrderSingle ClOrdID={} refused: {}",
@@ -886,7 +897,15 @@ void BinaryOrderGatewayThread::handle_order_cancel_request(BinarySession& sessio
         return;
     }
 
-    const CommandFieldLimits limits{static_cast<size_t>(config_.max_symbol_length), static_cast<size_t>(config_.max_order_qty_length)};
+    if (const std::string_view too_large = message_too_large(message); !too_large.empty()) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} OrderCancelRequest ClOrdID={} refused: {}",
+                   session.connection_id.get_value(), request.cl_ord_id, too_large);
+        refuse_cancel(session, request, fix_common::RefusalReason::ValueIncorrect, too_large);
+        release_pdu_payload(message);
+        return;
+    }
+    const CommandFieldLimits limits{static_cast<size_t>(config_.max_symbol_length), static_cast<size_t>(config_.max_order_qty_length),
+                                    config_.order_field_limits};
     const CancelRefusal invalid = check_cancel(request, limits, command_refusal_text_, sizeof(command_refusal_text_));
     if (invalid.refused()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
@@ -939,6 +958,15 @@ void BinaryOrderGatewayThread::handle_order_cancel_request(BinarySession& sessio
         refuse_cancel(session, request, fix_common::RefusalReason::Other, fix_common::identifier_already_used_text);
     }
     release_pdu_payload(message);
+}
+
+std::string_view BinaryOrderGatewayThread::message_too_large(const pubsub_itc_fw::EventMessage& message) {
+    const auto size = static_cast<size_t>(message.payload_size());
+    if (size <= fix_order_limits::max_order_message_bytes) {
+        return {};
+    }
+    return detail::write_reason(command_refusal_text_, sizeof(command_refusal_text_), "the message is {} bytes, more than the {} accepted", size,
+                                fix_order_limits::max_order_message_bytes);
 }
 
 template <typename ViewType> bool BinaryOrderGatewayThread::decode_command(ViewType& view, const pubsub_itc_fw::EventMessage& message) {

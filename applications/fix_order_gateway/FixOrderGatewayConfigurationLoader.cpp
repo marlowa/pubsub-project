@@ -17,6 +17,7 @@
 #include "FixOrderGatewayConfigurationLoader.hpp"
 #include "FixSession.hpp"
 #include "GatewayMetrics.hpp"
+#include "OrderFieldLimitsLoader.hpp"
 #include "OrderPathMetrics.hpp"
 #include <pubsub_itc_fw/PacedResend.hpp>
 
@@ -297,6 +298,8 @@ FixOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& fil
         }
         config.max_symbol_length = max_symbol_length;
         config.max_order_qty_length = max_order_qty_length;
+        config.order_field_limits = fix_common::load_order_field_limits(toml, "FixOrderGatewayConfigurationLoader", "fix_limits",
+                                                                        static_cast<size_t>(max_symbol_length), static_cast<size_t>(max_order_qty_length));
 
         int64_t unanswered_commands = 0;
         int64_t unanswered_bytes = 0;

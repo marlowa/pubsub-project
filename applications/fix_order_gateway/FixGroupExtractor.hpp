@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstddef>
+#include <string_view>
 
 #include <fix_codec/FixField.hpp>
 #include <fix_codec/FixGroupWalker.hpp>
@@ -16,6 +17,9 @@
 // ListView). Included, like FixErEncoder.hpp, after authentication.hpp has defined
 // BytesView -- so this header must be included after FixOrderGatewayThread.hpp.
 #include <fix_orders.hpp>
+
+#include "OrderFieldChecks.hpp"
+#include "OrderFieldLimits.hpp"
 
 namespace fix_order_gateway {
 
@@ -267,6 +271,44 @@ inline void extract_party_ids(int declared, fix_codec::group_iterator& it, const
 }
 
 } // namespaces
+
+/**
+ * @brief The first repeating group of the order in @p reader that has more entries than @p limits allow, found from
+ *        the groups' counts (NoPartyIDs, NoPartySubIDs, NoUnderlyings) before any entry is read.
+ *
+ * Checked before extract_new_order_single_groups, so that the room the extraction takes is never more than the limits
+ * allow for. The message has passed FixMessageValidator, so each count is the number of entries that follow it.
+ *
+ * @return The group over its limit, or an empty FieldOverLimit.
+ */
+[[nodiscard]] inline fix_common::FieldOverLimit first_group_over_limit(const fix_codec::FixMessageReader& reader, const fix_common::OrderFieldLimits& limits) {
+    for (fix_codec::group_iterator it = reader.begin(); it != reader.end(); ++it) {
+        const fix_codec::FixField field = *it;
+        size_t limit = 0;
+        std::string_view fix_name;
+        std::string_view binary_name;
+        if (field.tag == fix_group_tag::no_party_ids) {
+            limit = limits.max_party_entries;
+            fix_name = "NoPartyIDs";
+            binary_name = "no_party_i_ds";
+        } else if (field.tag == fix_group_tag::no_party_sub_ids) {
+            limit = limits.max_party_sub_id_entries;
+            fix_name = "NoPartySubIDs";
+            binary_name = "no_party_sub_i_ds";
+        } else if (field.tag == fix_group_tag::no_underlyings) {
+            limit = limits.max_underlying_entries;
+            fix_name = "NoUnderlyings";
+            binary_name = "no_underlyings";
+        } else {
+            continue;
+        }
+        const int declared = field.as_int(0);
+        if (declared > 0 && static_cast<size_t>(declared) > limit) {
+            return fix_common::FieldOverLimit{fix_name, binary_name, static_cast<size_t>(declared), limit, true};
+        }
+    }
+    return {};
+}
 
 /**
  * @brief Populate the repeating-group fields of @p nos from the framed FIX message.

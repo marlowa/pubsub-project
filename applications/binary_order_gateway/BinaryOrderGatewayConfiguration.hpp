@@ -15,6 +15,8 @@
 #include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/WallClock.hpp>
 
+#include "OrderFieldLimits.hpp"
+
 namespace binary_order_gateway {
 
 /**
@@ -261,6 +263,11 @@ struct BinaryOrderGatewayConfiguration {
      */
     int32_t max_symbol_length{32};
     int32_t max_order_qty_length{24};
+
+    /** @brief The limits on the length of each other string field of an order or cancel, and on the entries of each
+     *  repeating group, the same as the FIX gateway's; an order or cancel that breaks one is refused
+     *  (fix_common::OrderFieldLimits). */
+    fix_common::OrderFieldLimits order_field_limits{};
 
     // No wall clock here, unlike the FIX order gateway. That one stamps SendingTime into the
     // FIX messages it builds; this gateway builds none -- orders pass through as the

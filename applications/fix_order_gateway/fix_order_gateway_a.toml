@@ -174,12 +174,29 @@ file        = "${fix_order_gateway_a_fix_capture_file}"
 ring_bytes  = ${fix_order_gateway_a_fix_capture_ring_bytes}
 
 [fix_limits]
-# Runtime field-length limits for inbound FIX strings (bytes, excluding NUL).
-# Clients sending longer values receive a FIX BusinessReject (MsgType=j).
-# Must be <= the compile-time hard ceilings: cl_ord_id=128, symbol=64, order_qty=32.
-# These limits must be documented in the gateway FIX connectivity specification.
+# The longest Symbol and OrderQty accepted, in bytes. A member sending a longer one is sent a BusinessMessageReject
+# (35=j). Each may be no more than its fixed ceiling in applications/fix_common/FixOrderLimits.hpp: 35 for Symbol and
+# 24 for OrderQty. ClOrdID's limit, 64, is fixed there and not configured.
 max_symbol_length    = ${fix_order_gateway_a_fix_limits_max_symbol_length}
 max_order_qty_length = ${fix_order_gateway_a_fix_limits_max_order_qty_length}
+# The limits on every other string field of an order or a cancel, in bytes, each set for its own field, and on the
+# number of entries in each of an order's repeating groups. An order or cancel that breaks one is refused with a reply
+# naming the field. A limit on entries may be 0, which refuses any order that has the group. The gateway refuses to
+# start with limits that would let through an order, or its execution report, larger than 32 KiB
+# (fix_order_limits::max_order_message_bytes), the most the venue carries with room to spare. Price, StopPx, the other
+# quantities and UnderlyingSymbol have fixed limits (applications/fix_common/OrderFieldLimits.hpp).
+max_security_id_length = ${fix_order_gateway_a_fix_limits_max_security_id_length}
+max_security_id_source_length = ${fix_order_gateway_a_fix_limits_max_security_id_source_length}
+max_account_length   = ${fix_order_gateway_a_fix_limits_max_account_length}
+max_ex_destination_length = ${fix_order_gateway_a_fix_limits_max_ex_destination_length}
+max_exec_inst_length = ${fix_order_gateway_a_fix_limits_max_exec_inst_length}
+max_text_length      = ${fix_order_gateway_a_fix_limits_max_text_length}
+max_party_id_length  = ${fix_order_gateway_a_fix_limits_max_party_id_length}
+max_party_sub_id_length = ${fix_order_gateway_a_fix_limits_max_party_sub_id_length}
+max_underlying_security_id_length = ${fix_order_gateway_a_fix_limits_max_underlying_security_id_length}
+max_party_entries    = ${fix_order_gateway_a_fix_limits_max_party_entries}
+max_party_sub_id_entries = ${fix_order_gateway_a_fix_limits_max_party_sub_id_entries}
+max_underlying_entries = ${fix_order_gateway_a_fix_limits_max_underlying_entries}
 
 [unanswered_commands]
 # The commands this gateway has sent to the sequencers and not yet seen answered, kept so that they

@@ -8,11 +8,11 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 49 open entries, and each is judged below. The figures:
+There are 48 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 5: BUG-0324, BUG-0326, BUG-0128, BUG-0119, BUG-0323; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
+| Breach of a named principle | 4: BUG-0326, BUG-0128, BUG-0119, BUG-0323; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
@@ -67,17 +67,15 @@ evidence for which of them hold, and an explicit decision, recorded, about which
 verified, and are not to be relied on until a scenario verifies each; [BUG-0068](bug_list.md#bug_0068) is the record
 of that.
 
-**The risks accepted.** Every entry open on 9 December 2026 except BUG-0324 and BUG-0326 is accepted as a known risk: the venue is
+**The risks accepted.** Every entry open on 9 December 2026 except BUG-0326 is accepted as a known risk: the venue is
 released with it, and work on it goes on as ordinary work after the recovery plan, in the order this review recommends
 for its area. The table gives, for each, why the venue can be released with it.
 
-**Not accepted: [BUG-0324](bug_list.md#bug_0324).** One member's order with enough repeating-group entries can stop a
-FIX gateway instance, ending the session of every member logged on to it. That is one member taking service away from
-others, which no release should carry knowingly. It is to be confirmed by a scenario and fixed first.
-
 **Not accepted: [BUG-0326](bug_list.md#bug_0326).** One member's order that the matching engines cannot decode stops
 the leading engine and leaves the other unable to take over, so that nothing trades until the venue is restarted. It
-was shown by a run on 9 December 2026, and is to be fixed with BUG-0324.
+was shown by a run on 9 December 2026. The gateways now refuse an order too large for the engines to decode
+([BUG-0324](bug_list.md#bug_0324), closed), so a member can no longer cause it, but the engine's handling of a
+command it cannot decode is still wrong, and is to be fixed first.
 
 | Entry | Why the venue can be released with it |
 |---|---|
@@ -104,7 +102,7 @@ was shown by a run on 9 December 2026, and is to be fixed with BUG-0324.
 | [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
 | [BUG-0089](bug_list.md#bug_0089), [BUG-0046](bug_list.md#bug_0046), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060), [BUG-0047](bug_list.md#bug_0047) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
 | [BUG-0309](bug_list.md#bug_0309) | A member's SequenceReset that moves its numbering back is ignored instead of answered with a Reject; the session is not damaged |
-| [BUG-0327](bug_list.md#bug_0327) | It is the investigation of the whole question; the two cases shown so far, BUG-0324 and BUG-0326, are not accepted and are fixed first |
+| [BUG-0327](bug_list.md#bug_0327) | It is the investigation of the whole question; of the two cases shown so far, BUG-0324 is fixed and BUG-0326 is not accepted and is fixed first |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
@@ -186,7 +184,7 @@ Four entries.
 | [BUG-0209](bug_list.md#bug_0209): no scenario reaches the halt when an engine cannot account for the venue's orders | **Test or tool** | The case cannot be reached while the WAL keeps the whole day: a follower that loses its first segment file is sent every record again, and an instance running alone refuses a WAL with a gap | A scenario, possible once BUG-0048 is done |
 | [BUG-0216](bug_list.md#bug_0216): sending every record to the follower engine adds about 2 microseconds at the median | **Investigation** | One run of each build was compared; the spread between runs of one build is not measured | Measure that spread first; only then decide whether to reduce it |
 
-**Recommended order in this area.** BUG-0326 first, with BUG-0324: one member can stop all matching. Then BUG-0287: a standby that may never become able to take over matters more than
+**Recommended order in this area.** BUG-0326 first: a command the engines cannot decode stops all matching. Then BUG-0287: a standby that may never become able to take over matters more than
 the rest. BUG-0209
 waits on BUG-0048. BUG-0216 is a measurement.
 
@@ -201,11 +199,10 @@ One entry.
 
 ## 5. The gateways and what a member sees
 
-Ten entries.
+Nine entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0324](bug_list.md#bug_0324): an order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent | **Breach** of V6 and V8; and one member's message ends every member's session on that instance | By reading: groups decode into an arena of up to 1 MiB, the order message must fit the 64 KiB outbound slab, whose allocator throws for a larger request and so stops the thread, and the report buffer stops at 64 KiB | Confirm with a scenario, then refuse an order whose groups exceed a configured count |
 | [BUG-0203](bug_list.md#bug_0203): the FIX gateway sometimes refuses a logon as an impostor when two are under way together | **Investigation** | Not reproduced since it was recorded; the cause is unknown | Reproduce with many simultaneous logons, as at the start of the day, and find the shared state |
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
@@ -216,7 +213,7 @@ Ten entries.
 | [BUG-0242](bug_list.md#bug_0242): the venue has no list of the instruments it trades | **New requirement**, needing its own design | Any Symbol up to `fix_order_limits::max_symbol_length`, 35 characters, is accepted; nothing reads SecurityID (48) or SecurityIDSource (22) | A design, discussed with Andrew first: where the list comes from, what identifies an instrument on an order, how the list changes during a day, what options on futures need, and whether one instrument can be halted |
 | [BUG-0325](bug_list.md#bug_0325): a drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked | **Investigation** | By reasoning: the boundary is the leading publisher's newest record when it accepts the subscription; whether a publisher can lead holding fewer records than its peer is not known | Find out whether a publisher can lead while behind; close the entry if not, and if so make the boundary cover what the other publisher held |
 
-**Recommended order in this area.** BUG-0324 first: one member can stop a gateway. BUG-0281 waits on Andrew's decision. BUG-0203 needs a stress test of many simultaneous logons. The new requirements are placed
+**Recommended order in this area.** BUG-0281 waits on Andrew's decision. BUG-0203 needs a stress test of many simultaneous logons. The new requirements are placed
 with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads

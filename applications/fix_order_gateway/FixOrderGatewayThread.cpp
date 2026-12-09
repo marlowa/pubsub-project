@@ -1997,15 +1997,35 @@ void FixOrderGatewayThread::handle_new_order_single(FixSession& session, const P
     // exceeds it) grow to the requirement and retry, so a large group set is never
     // silently dropped. bytes_used reports the true need even when an allocation was
     // refused, so doubling converges.
-    for (;;) {
-        pubsub_itc_fw::BumpAllocator group_arena(group_arena_buffer_.data(), group_arena_buffer_.size());
-        nos.no_underlyings = {};
-        nos.no_party_i_ds = {};
-        extract_new_order_single_groups(reader, group_arena, nos);
-        if (group_arena.bytes_used() <= group_arena_buffer_.size() || group_arena_buffer_.size() >= max_group_arena_size) {
-            break;
+    //
+    // An order with more group entries than the configuration allows is refused before its groups are read, from the
+    // groups' counts, so that reading them never needs more room than the limits allow for. Every field, the groups'
+    // included, is then checked against its limit, so that no order is passed on that is too large for the rest of the
+    // venue to carry (fix_common::OrderFieldLimits, BUG-0324).
+    fix_common::FieldOverLimit over_limit = first_group_over_limit(reader, config_.order_field_limits);
+    if (!over_limit.exists()) {
+        for (;;) {
+            pubsub_itc_fw::BumpAllocator group_arena(group_arena_buffer_.data(), group_arena_buffer_.size());
+            nos.no_underlyings = {};
+            nos.no_party_i_ds = {};
+            extract_new_order_single_groups(reader, group_arena, nos);
+            if (group_arena.bytes_used() <= group_arena_buffer_.size() || group_arena_buffer_.size() >= max_group_arena_size) {
+                break;
+            }
+            group_arena_buffer_.resize(std::max(group_arena.bytes_used(), group_arena_buffer_.size() * 2));
         }
-        group_arena_buffer_.resize(std::max(group_arena.bytes_used(), group_arena_buffer_.size() * 2));
+        over_limit = fix_common::first_new_order_field_over_limit(nos, config_.order_field_limits);
+    }
+    if (over_limit.exists()) {
+        ++orders_refused_;
+        progress_metrics_.count_order_refused();
+        char reason_buffer[fix_common::field_over_limit_text_capacity];
+        const std::string_view reason = fix_common::describe_field_over_limit(over_limit, over_limit.fix_name, reason_buffer, sizeof(reason_buffer));
+        // Info: the member's mistake, which the gateway handles correctly.
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} comp_id='{}' NewOrderSingle ClOrdID={} refused: {}",
+                   session.connection_id.get_value(), session.layer.comp_id(), nos.cl_ord_id, reason);
+        send_reject_execution_report(session, message, std::string(reason));
+        return;
     }
 
     // The originating session's connection id (so the sequencer can route the ER

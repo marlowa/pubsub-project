@@ -162,6 +162,24 @@ messages_waiting_each = 64
 [order_limits]
 max_symbol_length = ${binary_order_gateway_a_order_limits_max_symbol_length}
 max_order_qty_length = ${binary_order_gateway_a_order_limits_max_order_qty_length}
+# The limits on every other string field of an order or a cancel, in bytes, each set for its own field, and on the
+# number of entries in each of an order's repeating groups. An order or cancel that breaks one is refused with a reply
+# naming the field. A limit on entries may be 0, which refuses any order that has the group. The gateway refuses to
+# start with limits that would let through an order, or its execution report, larger than 32 KiB
+# (fix_order_limits::max_order_message_bytes), the most the venue carries with room to spare. Price, StopPx, the other
+# quantities and UnderlyingSymbol have fixed limits (applications/fix_common/OrderFieldLimits.hpp).
+max_security_id_length = ${binary_order_gateway_a_order_limits_max_security_id_length}
+max_security_id_source_length = ${binary_order_gateway_a_order_limits_max_security_id_source_length}
+max_account_length   = ${binary_order_gateway_a_order_limits_max_account_length}
+max_ex_destination_length = ${binary_order_gateway_a_order_limits_max_ex_destination_length}
+max_exec_inst_length = ${binary_order_gateway_a_order_limits_max_exec_inst_length}
+max_text_length      = ${binary_order_gateway_a_order_limits_max_text_length}
+max_party_id_length  = ${binary_order_gateway_a_order_limits_max_party_id_length}
+max_party_sub_id_length = ${binary_order_gateway_a_order_limits_max_party_sub_id_length}
+max_underlying_security_id_length = ${binary_order_gateway_a_order_limits_max_underlying_security_id_length}
+max_party_entries    = ${binary_order_gateway_a_order_limits_max_party_entries}
+max_party_sub_id_entries = ${binary_order_gateway_a_order_limits_max_party_sub_id_entries}
+max_underlying_entries = ${binary_order_gateway_a_order_limits_max_underlying_entries}
 
 [end_of_day]
 # The file of this instance's last trading state, which outlives the day. It is read first at start-up: a

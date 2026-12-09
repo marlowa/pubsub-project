@@ -225,7 +225,7 @@ import deployment_freshness
 import gateway_ports
 import devenv
 import operator_requests
-from fix_raw_client import FixRawClient
+from fix_raw_client import FixRawClient, utc_timestamp
 from toml_parser import read_toml
 from wal_reading import (numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, wal_end_position, wal_entries, wal_problems,
                          wal_record_ids, wal_records_after)
@@ -1656,6 +1656,10 @@ class Scenario(NamedTuple):
     # and the new leader must answer each with the report its WAL holds, marked PossResend. See run_scenario's "answer
     # from the WAL" block.
     assert_answered_from_wal: bool = False
+    # When True, send FIX gateway a orders too large for the venue to carry, which it must refuse with an execution report
+    # while it goes on running, then an order within the limits, which must be accepted. See run_scenario's "orders over
+    # the limits" block and BUG-0324.
+    assert_orders_over_limits_refused: bool = False
     # When True, send the binary gateway orders and cancels it must refuse, and some it must
     # accept, and check each reply. See run_scenario's "binary checks" block and BUG-0100.
     assert_binary_checks: bool = False
@@ -6450,6 +6454,25 @@ _SCENARIOS: list[Scenario] = [
         with_publishers=True,
         with_drop_copy=True,
         drop_copy_check=DropCopyCheck.HEARTBEATS_AND_TEST_REQUESTS,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 147 -- an order too large for the venue to carry is refused by the FIX gateway, which goes on running (BUG-0324).
+    # A member sends an order with 2,500 party entries, which before the limits stopped gateway a, and one whose Text is
+    # longer than its configured limit; each must be refused with an execution report naming the field. An order with two
+    # parties must then be accepted, which shows the gateway and the matching engines still working.
+    Scenario(
+        number=147,
+        short_name="orders_over_the_limits_refused",
+        description="An order with too many party entries, or too long a Text, is refused by the FIX gateway, which goes on running",
+        expected_outcome=(
+            "the order with 2,500 parties is refused with an execution report saying NoPartyIDs has more entries than the 16 "
+            "accepted, the order with a Text of 300 bytes is refused naming Text, and an order with two parties is then accepted"
+        ),
+        assert_orders_over_limits_refused=True,
         skip_baseline_orders=True,
         orders_during_override=0,
         orders_after_override=0,
@@ -16501,6 +16524,44 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # Nothing is killed. A comp id with small limits sends bursts over them, and the replies
         # are matched to the commands by ClOrdID, so a report for some other order cannot be
         # mistaken for the answer to this one.
+        # ── Orders over the limits ────────────────────────────────────────────
+        if scenario.assert_orders_over_limits_refused:
+            log("=== Orders too large for the venue to carry are refused, and the gateway goes on running ===")
+            what = "orders over the limits"
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+            time.sleep(_RAW_CLIENT_SETTLE)
+            run_tag = datetime.now().strftime("%H%M%S")
+            member = logged_on_fix_member(prefix, MEMBER_COMP_ID, what)
+            try:
+                def order_body(cl_ord_id: str, parties: int, text: str = "") -> list[tuple[int, str]]:
+                    body = [(11, cl_ord_id), (55, _REUSE_SYMBOL), (54, "1"), (60, utc_timestamp()), (38, "10"), (40, "2"),
+                            (44, "9.0"), (59, "0")]
+                    if text:
+                        body.append((58, text))
+                    if parties:
+                        body.append((453, str(parties)))
+                        for index in range(parties):
+                            body += [(448, f"PARTY{index:015d}"), (447, "D"), (452, "3")]
+                    return body
+
+                def expect_refused(cl_ord_id: str, parties: int, text: str, reason: str) -> None:
+                    member.send("D", order_body(cl_ord_id, parties, text))
+                    reply = check_fix_status(member, cl_ord_id, "8", what)
+                    if reply.get(58) != reason:
+                        die(f"{what}: {cl_ord_id} was refused with Text {reply.get(58)!r}; expected {reason!r}.")
+                    log(f"  {cl_ord_id}: refused, {reason!r} -- OK")
+
+                expect_refused(f"limits-{run_tag}-parties", 2500, "", "NoPartyIDs has 2500 entries, more than the 16 accepted")
+                expect_refused(f"limits-{run_tag}-text", 0, "T" * 300, "Text exceeds maximum length of 256")
+                within = f"limits-{run_tag}-within"
+                member.send("D", order_body(within, 2))
+                check_fix_status(member, within, "0", what)
+                log(f"  {within}: an order with two parties was accepted, so gateway a and the engines are still working -- OK")
+            finally:
+                member.close()
+
         # ── Answer from the WAL ───────────────────────────────────────────────
         if scenario.assert_answered_from_wal:
             log("=== A command sent again whose report the WAL holds is answered from the WAL ===")

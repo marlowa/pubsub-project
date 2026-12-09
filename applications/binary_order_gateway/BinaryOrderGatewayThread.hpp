@@ -178,6 +178,17 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     template <typename ViewType> [[nodiscard]] bool decode_command(ViewType& view, const pubsub_itc_fw::EventMessage& message);
 
     /**
+     * @brief Why a member's command is too large to pass on, or an empty view if it is not.
+     *
+     * The gateway passes on the member's own bytes, which may hold more than the fields decoded from them, so their size
+     * is checked against fix_order_limits::max_order_message_bytes as well as each field against its limit.
+     *
+     * @param[in] message The PDU.
+     * @return The reason, written into command_refusal_text_, or an empty view.
+     */
+    [[nodiscard]] std::string_view message_too_large(const pubsub_itc_fw::EventMessage& message);
+
+    /**
      * @brief Refuses a command the gateway itself cannot accept now: no sequencer connected, or the
      *        venue not accepting orders.
      * @return The reason, or an empty view if the venue can take the command.

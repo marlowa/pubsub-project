@@ -19,7 +19,25 @@ namespace {
 using pubsub_itc_fw_app::NewOrderSingleView;
 using pubsub_itc_fw_app::OrderCancelRequestView;
 
-const CommandFieldLimits limits{32, 24};
+/// The limits every environment file sets.
+CommandFieldLimits environment_limits() {
+    CommandFieldLimits limits{32, 24, {}};
+    limits.fields.max_security_id_length = 64;
+    limits.fields.max_security_id_source_length = 4;
+    limits.fields.max_account_length = 32;
+    limits.fields.max_ex_destination_length = 32;
+    limits.fields.max_exec_inst_length = 32;
+    limits.fields.max_text_length = 256;
+    limits.fields.max_party_id_length = 64;
+    limits.fields.max_party_sub_id_length = 64;
+    limits.fields.max_underlying_security_id_length = 64;
+    limits.fields.max_party_entries = 16;
+    limits.fields.max_party_sub_id_entries = 8;
+    limits.fields.max_underlying_entries = 16;
+    return limits;
+}
+
+const CommandFieldLimits limits = environment_limits();
 
 /// A new order every check accepts. Each test changes one thing about it.
 NewOrderSingleView valid_order() {
@@ -219,6 +237,35 @@ TEST_F(BinaryCommandChecksTest, AReasonLongerThanTheBufferIsCutShortNotOverrun) 
     const std::string_view reason = check_new_order(order, limits, small_buffer, sizeof(small_buffer));
     EXPECT_EQ(reason, "side is ");
     EXPECT_EQ(reason.data(), small_buffer);
+}
+
+TEST_F(BinaryCommandChecksTest, AnOrderWithTooManyPartiesIsRefusedNamingTheGroup) {
+    NewOrderSingleView order = valid_order();
+    pubsub_itc_fw_app::PartyIDsView parties[17]{};
+    order.no_party_i_ds = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::PartyIDsView>{parties, 17};
+    char buffer[command_refusal_text_capacity];
+    EXPECT_EQ(check_new_order(order, limits, buffer, sizeof(buffer)), "no_party_i_ds has 17 entries, more than the 16 accepted");
+}
+
+TEST_F(BinaryCommandChecksTest, AnOrderWithTooLongATextIsRefused) {
+    NewOrderSingleView order = valid_order();
+    const std::string text(257, 'T');
+    order.has_text = true;
+    order.text = text;
+    char buffer[command_refusal_text_capacity];
+    EXPECT_EQ(check_new_order(order, limits, buffer, sizeof(buffer)), "text exceeds maximum length of 256");
+}
+
+TEST_F(BinaryCommandChecksTest, ACancelWithTooLongAnAccountIsRefusedNamingTheField) {
+    OrderCancelRequestView request = valid_cancel();
+    const std::string account(33, 'A');
+    request.has_account = true;
+    request.account = account;
+    char buffer[command_refusal_text_capacity];
+    const CancelRefusal refusal = check_cancel(request, limits, buffer, sizeof(buffer));
+    EXPECT_EQ(refusal.reason, "account exceeds maximum length of 32");
+    EXPECT_EQ(refusal.field, "account");
+    EXPECT_EQ(refusal.kind, fix_common::RefusalReason::ValueIncorrect);
 }
 
 } // namespaces

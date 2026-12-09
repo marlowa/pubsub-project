@@ -199,6 +199,11 @@ environment:
 accepted, 35 and 24 bytes in every environment, the same as the FIX gateway's `[fix_limits]`, and may
 not be set above `fix_order_limits::max_symbol_length` and `max_order_qty_length`, the most the
 matching engine holds.
+The other limits in `[order_limits]`, on the length of every other string field of an order or a cancel
+and on the entries of each repeating group, are the FIX gateway's, by the same names and with the same
+values ([FIX Order Gateway](fix_order_gateway.md)); the reason given names the field as this protocol does,
+for example "text exceeds maximum length of 256". A command whose message is larger than 32 KiB is refused
+too, because the gateway passes on the member's own bytes.
 `[timeouts] scram_auth_timeout` (10 seconds) is how long the authentication service has to finish
 the exchange before the logon is refused with `AuthenticationTimeout`. `[timeouts]
 authentication_heartbeat_interval` (30 seconds) is how often a heartbeat is sent to each

@@ -14,6 +14,8 @@
 #include <fix_orders.hpp>
 
 #include "FixOrderLimits.hpp"
+#include "OrderFieldChecks.hpp"
+#include "OrderFieldLimits.hpp"
 #include "RequestRefusal.hpp"
 
 namespace binary_order_gateway {
@@ -35,6 +37,9 @@ namespace binary_order_gateway {
  *   hold. The FIX gateway has the same two limits in its own configuration.
  * - **Every quantity and price is a decimal number**, by the FIX codec's own rule
  *   (fix_codec::FixField::is_decimal), since the binary protocol carries them as text as FIX does.
+ * - **Every other field is no longer, and every group has no more entries, than configured**
+ *   (fix_common::OrderFieldLimits), by the same rules as the FIX gateway's, so that no command is
+ *   passed on that is too large for the rest of the venue to carry.
  *
  * Each function returns an empty view when the command passes, and otherwise the reason, written
  * into the caller's buffer. The reason names the field as the binary protocol names it. The checks
@@ -49,6 +54,8 @@ namespace binary_order_gateway {
 struct CommandFieldLimits {
     size_t max_symbol_length{0};
     size_t max_order_qty_length{0};
+    /// The limits on every other field and on the groups, which the FIX gateway shares.
+    fix_common::OrderFieldLimits fields{};
 };
 
 namespace detail {
@@ -129,6 +136,12 @@ inline constexpr size_t command_refusal_text_capacity = 128;
             reason = detail::check_decimal("underlying_qty", underlying.underlying_qty, buffer, capacity);
         }
     }
+    if (reason.empty()) {
+        const fix_common::FieldOverLimit over_limit = fix_common::first_new_order_field_over_limit(order, limits.fields);
+        if (over_limit.exists()) {
+            reason = fix_common::describe_field_over_limit(over_limit, over_limit.binary_name, buffer, capacity);
+        }
+    }
     return reason;
 }
 
@@ -188,6 +201,12 @@ struct CancelRefusal {
         refusal = checked(detail::check_length("order_qty", request.order_qty, limits.max_order_qty_length, buffer, capacity), "order_qty");
         if (!refusal.refused()) {
             refusal = checked(detail::check_decimal("order_qty", request.order_qty, buffer, capacity), "order_qty");
+        }
+    }
+    if (!refusal.refused()) {
+        const fix_common::FieldOverLimit over_limit = fix_common::first_cancel_field_over_limit(request, limits.fields);
+        if (over_limit.exists()) {
+            refusal = checked(fix_common::describe_field_over_limit(over_limit, over_limit.binary_name, buffer, capacity), over_limit.binary_name);
         }
     }
     return refusal;

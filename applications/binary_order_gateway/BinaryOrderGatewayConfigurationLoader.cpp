@@ -20,6 +20,7 @@
 
 #include "FixOrderLimits.hpp"
 #include "GatewayMetrics.hpp"
+#include "OrderFieldLimitsLoader.hpp"
 #include "OrderPathMetrics.hpp"
 #include <pubsub_itc_fw/PacedResend.hpp>
 
@@ -270,6 +271,9 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
                                                     std::to_string(fix_order_limits::max_order_qty_length) + "], got " +
                                                     std::to_string(config.max_order_qty_length));
     }
+    config.order_field_limits =
+        fix_common::load_order_field_limits(toml, "BinaryOrderGatewayConfigurationLoader", "order_limits", static_cast<size_t>(config.max_symbol_length),
+                                            static_cast<size_t>(config.max_order_qty_length));
 
     return std::make_tuple(std::move(config), std::move(logger));
 }
