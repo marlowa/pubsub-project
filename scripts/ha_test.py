@@ -1288,6 +1288,9 @@ class DropCopyCheck(Enum):
     # refused by the FIX gateway, and a trading comp id configured as a drop copy session is refused by the drop copy
     # service.
     GATEWAY_TYPES = "gateway types"
+    # A FIX gateway member and a drop copy client that go quiet are each sent a Heartbeat, then a TestRequest, then a
+    # Logout; neither is sent a Heartbeat in answer to its own.
+    HEARTBEATS_AND_TEST_REQUESTS = "heartbeats and test requests"
 
 
 class Scenario(NamedTuple):
@@ -6429,6 +6432,27 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 145 -- the FIX session layer that the FIX gateway and the drop copy service share keeps watch on a quiet session
+    # as FIXT.1.1 asks (docs/fix/session_layer.md, section 2). A member of FIX gateway a and the drop copy client each log
+    # on with a heartbeat interval of 5 seconds, send one Heartbeat of their own, and then send nothing.
+    Scenario(
+        number=145,
+        short_name="heartbeats_and_test_requests",
+        description="A quiet FIX session is sent a Heartbeat, then a TestRequest, then a Logout, by the FIX gateway and the drop copy service",
+        expected_outcome=(
+            "neither client is sent a Heartbeat in answer to its own; each is sent a Heartbeat once the venue has sent nothing "
+            "for the interval, a TestRequest once it has received nothing for the interval and a fifth, and a Logout saying the "
+            "TestRequest was not answered, a further interval later"
+        ),
+        with_publishers=True,
+        with_drop_copy=True,
+        drop_copy_check=DropCopyCheck.HEARTBEATS_AND_TEST_REQUESTS,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -7419,6 +7443,83 @@ def check_gateway_types(prefix: Path) -> None:
     logged_on_raw_member(prefix, RECOVERY_COMP_ID, MEMBER_PASSWORD, what).close()
     logged_on_drop_copy_client(prefix, 1, what).close()
     log(f"  {RECOVERY_COMP_ID} logged on to the FIX gateway and {DROP_COPY_COMP_ID} to the drop copy service -- OK")
+
+
+# The heartbeat interval the clients of scenario 145 ask for, in seconds. Five rather than less, because the session layer
+# counts in whole seconds and asks with a TestRequest after the interval and a fifth: with an interval below five the
+# TestRequest falls due in the same second as the Heartbeat, and takes its place.
+_QUIET_SESSION_HEARTBEAT_INTERVAL = 5
+
+
+def check_heartbeats_and_test_requests(prefix: Path) -> None:
+    """Scenario 145: a member of FIX gateway a and the drop copy client each log on asking for a heartbeat interval of
+    _QUIET_SESSION_HEARTBEAT_INTERVAL seconds, send one Heartbeat of their own, and then send nothing. Both are watched at
+    once. Each must be sent, of the session's own messages, first a Heartbeat that is not an answer to theirs, then a
+    TestRequest, and last a Logout saying the TestRequest was not answered, sent at least an interval after the
+    TestRequest, with the numbering unbroken throughout."""
+    what = "heartbeats and test requests"
+    interval = float(_QUIET_SESSION_HEARTBEAT_INTERVAL)
+    member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+    member.connect()
+    member.logon(reset_seq_num=True, heartbeat_interval=_QUIET_SESSION_HEARTBEAT_INTERVAL)
+    if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
+        member.close()
+        die(f"{what}: {MEMBER_COMP_ID} could not log on to FIX gateway a")
+    copier = FixRawClient("127.0.0.1", drop_copy_listen_port(prefix), DROP_COPY_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+    copier.set_next_send_seq_num(1)
+    copier.connect()
+    copier.logon(heartbeat_interval=_QUIET_SESSION_HEARTBEAT_INTERVAL)
+    if copier.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT) is None:
+        member.close()
+        copier.close()
+        die(f"{what}: the drop copy client could not log on")
+
+    # Each client's own Heartbeat, then silence. What each is sent from here is noted with the seconds since its Heartbeat.
+    clients = {"the FIX gateway member": member, "the drop copy client": copier}
+    started = {}
+    for name, client in clients.items():
+        client.send("0")
+        started[name] = time.monotonic()
+    seen: dict[str, list[tuple[float, dict[int, str]]]] = {name: [] for name in clients}
+    deadline = time.monotonic() + 5 * interval
+    waiting = set(clients)
+    while waiting and time.monotonic() < deadline:
+        for name in sorted(waiting):
+            for message in clients[name].receive(timeout=0.2):
+                # Only the session's own messages: a member is also sent the trading session's status.
+                if message.get(35) in ("0", "1", "5"):
+                    seen[name].append((time.monotonic() - started[name], message))
+                if message.get(35) == "5":
+                    waiting.discard(name)
+    for client in clients.values():
+        client.close()
+
+    for name, client in clients.items():
+        timeline = [(round(at, 1), message.get(35), message.get(112) or message.get(58) or "") for at, message in seen[name]]
+        log(f"  {name} was sent, by seconds after its own Heartbeat: {timeline}")
+        types = [message.get(35) for _, message in seen[name]]
+        if not types or types[-1] != "5":
+            die(f"{what}: {name} was not logged out within {5 * interval:.0f}s of going quiet; it was sent {timeline}")
+        logout_at, logout = seen[name][-1]
+        if logout.get(58) != "No answer to a TestRequest":
+            die(f"{what}: {name} was logged out with the text {logout.get(58)!r}; it was to say the TestRequest was not answered")
+        if "1" not in types:
+            die(f"{what}: {name} was logged out without first being sent a TestRequest; it was sent {timeline}")
+        test_request_at = seen[name][types.index("1")][0]
+        if "0" not in types or types.index("0") > types.index("1"):
+            die(f"{what}: {name} was not sent a Heartbeat before the TestRequest; it was sent {timeline}")
+        heartbeat_at = seen[name][types.index("0")][0]
+        # The venue's own Heartbeat comes an interval after it last sent anything. One that comes much sooner is an
+        # answer to the client's Heartbeat, which FIXT.1.1 does not ask for.
+        if heartbeat_at < interval / 2:
+            die(f"{what}: {name} was sent a Heartbeat {heartbeat_at:.1f}s after its own, an answer to it; it was sent {timeline}")
+        if logout_at - test_request_at < interval - 1.0:
+            die(f"{what}: {name} was logged out {logout_at - test_request_at:.1f}s after its TestRequest, less than the interval of "
+                f"{interval:.0f}s it had to answer")
+        if client.receive_numbering_faults:
+            die(f"{what}: {name} saw its numbering broken: {client.receive_numbering_faults}")
+        log(f"  {name}: no answer to its Heartbeat, a Heartbeat after {heartbeat_at:.1f}s, a TestRequest after {test_request_at:.1f}s, "
+            f"and a Logout {logout_at - test_request_at:.1f}s after that -- OK")
 
 
 def drop_copy_client_after_a_restart(prefix: Path, next_seq_num: int, timeout: float, what: str) -> FixRawClient:
@@ -13337,6 +13438,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_drop_copy_change_of_leader(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
             elif scenario.drop_copy_check == DropCopyCheck.GATEWAY_TYPES:
                 check_gateway_types(prefix)
+            elif scenario.drop_copy_check == DropCopyCheck.HEARTBEATS_AND_TEST_REQUESTS:
+                check_heartbeats_and_test_requests(prefix)
             else:
                 die(f"scenario {scenario.number} starts the drop copy service but names no drop_copy_check")
 
