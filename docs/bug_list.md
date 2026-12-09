@@ -190,6 +190,17 @@ declare the largest length of a list or a string ([serialisation_dsl.md](framewo
 length can be declared"). Last, tests that send each decoder malformed and oversized input, generated at random, as
 the matching engine's state machine is already tested with random commands.
 
+**The framework's largest message.** The framework itself has three limits on a message, set separately: a thread can
+send at most 65,512 bytes (`ApplicationThreadConfiguration::outbound_slab_size`, 65,536, less the 24-byte header), a
+connection receives at most 262,144 (`ReactorConfiguration::inbound_slab_size`), and a thread decodes into 65,536
+bytes of arena (`inbound_decode_arena_size`). A larger send throws, and the process stops. 64 KiB is small for a
+framework meant to carry more than orders: common messaging systems allow about 1 MB by default. Wanted: one figure
+for the largest message, probably larger, which the sending, receiving and decoding sides all agree on, chosen after
+measuring what larger slabs and arenas cost in memory where a component locks its memory at start-up; and a message
+over it refused, not a stopped process. Data that can be larger still, such as a list of thousands of instruments, is
+sent in parts, each saying which part it is and whether it is the last, as FIX's SecurityList does with
+TotNoRelatedSym (393) and LastFragment (893), so that no one message holds up the others on its connection.
+
 ### BUG-0326: A matching engine that cannot decode a command passes over it without answering it, and so is stopped as not working, and the other engine cannot catch up past it {#bug_0326}
 
 | | |
@@ -622,6 +633,10 @@ An identifier the venue assigns has a fixed width, so the matching engine could 
 4. What the list must say about an instrument for options on futures, whose underlying is itself an instrument.
 5. Whether one instrument can be halted while the rest of the venue trades, and if so how: who declares it, how it
    reaches the matching engines and the gateways, and how members are told. The venue halts only as a whole today.
+6. How the list is sent. It will be far larger than any order, thousands of instruments, so it is to be sent in parts
+   of bounded size, each saying which part it is and whether it is the last, as FIX's SecurityList does with
+   TotNoRelatedSym (393) and LastFragment (893), and kept off the connections that carry orders
+   ([BUG-0327](#bug_0327)).
 
 Related: [BUG-0241](#bug_0241), the length of Symbol; docs/venue/gateway_refusals.md, for the exchange documents cited.
 
