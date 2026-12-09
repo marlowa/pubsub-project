@@ -37,6 +37,6 @@ def test_the_development_environment_gives_dropcopy1_firms_test_and_apm(tmp_path
     """The development environment's one session is written to the file named in the service's configuration."""
     environment = deploy.load_env(ENVIRONMENTS / "dev.toml")
     namespace = deploy.drop_copy_namespace(environment, tmp_path)
-    written = Path(namespace["drop_copy_sessions_file"])
-    assert written == tmp_path / "etc" / "drop_copy" / "drop_copy_sessions.toml"
+    written = Path(namespace["drop_copy_gateway_sessions_file"])
+    assert written == tmp_path / "etc" / "drop_copy_gateway" / "drop_copy_sessions.toml"
     assert tomllib.loads(written.read_text(encoding="utf-8"))["session"] == [{"comp_id": "DROPCOPY1", "firms": ["TEST", "APM"], "comp_ids": []}]

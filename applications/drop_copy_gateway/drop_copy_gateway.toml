@@ -2,8 +2,8 @@
 
 [network]
 # Where the drop copy clients connect, with FIX over TCP.
-listen_host = "${drop_copy_network_listen_host}"
-listen_port = ${drop_copy_network_listen_port}
+listen_host = "${drop_copy_gateway_network_listen_host}"
+listen_port = ${drop_copy_gateway_network_listen_port}
 
 [ha]
 # With high availability on, the service reads the topic from both matching engine publishers, and logs on through
@@ -11,18 +11,18 @@ listen_port = ${drop_copy_network_listen_port}
 enabled = ${ha_enabled}
 
 [authentication_service]
-host           = "${drop_copy_authentication_service_host}"
-port           = ${drop_copy_authentication_service_port}
-secondary_host = "${drop_copy_authentication_service_secondary_host}"
-secondary_port = ${drop_copy_authentication_service_secondary_port}
+host           = "${drop_copy_gateway_authentication_service_host}"
+port           = ${drop_copy_gateway_authentication_service_port}
+secondary_host = "${drop_copy_gateway_authentication_service_secondary_host}"
+secondary_port = ${drop_copy_gateway_authentication_service_secondary_port}
 
 [publishers]
 # The execution_reports topic of each matching engine publisher. The one that leads sends the records; the other
 # answers that it does not lead, until it does.
-primary_host   = "${drop_copy_publishers_primary_host}"
-primary_port   = ${drop_copy_publishers_primary_port}
-secondary_host = "${drop_copy_publishers_secondary_host}"
-secondary_port = ${drop_copy_publishers_secondary_port}
+primary_host   = "${drop_copy_gateway_publishers_primary_host}"
+primary_port   = ${drop_copy_gateway_publishers_primary_port}
+secondary_host = "${drop_copy_gateway_publishers_secondary_host}"
+secondary_port = ${drop_copy_gateway_publishers_secondary_port}
 
 [fix_session]
 # The SenderCompID of every message the service sends.
@@ -35,7 +35,7 @@ authentication_heartbeat_interval = "30s"
 
 [numbering]
 # Where each session's file of numbers for the day is kept, with the file that says the day has started.
-directory = "${drop_copy_numbering_directory}"
+directory = "${drop_copy_gateway_numbering_directory}"
 
 [scope]
 # The file db/export_credentials.py writes with --firm-shares-file, which names each comp id's firm. The sequencer
@@ -43,13 +43,13 @@ directory = "${drop_copy_numbering_directory}"
 firm_file = "${sequencer_firm_shares_file}"
 # The file scripts/deploy.py writes from the environment's [[drop_copy_session]] entries: a [[session]] table for each
 # drop copy session, with the comp id its client logs on with, and the firms and comp ids whose reports it receives.
-sessions_file = "${drop_copy_sessions_file}"
+sessions_file = "${drop_copy_gateway_sessions_file}"
 
 [falling_behind]
 # How many records of the publishers' WAL a logged-on session may be behind before the service writes a Warning naming
 # it. It writes one Info record when the session is back at or under the limit, and nothing in between, however long
 # the session stays behind. The number is also offered for each session as the gauge drop_copy_session_records_behind.
-limit_records = ${drop_copy_falling_behind_limit_records}
+limit_records = ${drop_copy_gateway_falling_behind_limit_records}
 
 [logging]
 applog_level     = "info"
@@ -62,8 +62,8 @@ max_backup_files = 10
 enabled     = ${shared_metrics_enabled}
 application = "${shared_metrics_application}"
 component   = "${component_name}"
-listen_host = "${drop_copy_metrics_listen_host}"
-listen_port = ${drop_copy_metrics_listen_port}
+listen_host = "${drop_copy_gateway_metrics_listen_host}"
+listen_port = ${drop_copy_gateway_metrics_listen_port}
 
 [reactor]
 cpu_pinning_enabled    = true

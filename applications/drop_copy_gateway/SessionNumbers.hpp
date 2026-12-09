@@ -8,7 +8,7 @@
 #include <tuple>
 #include <vector>
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 /**
  * @brief The file of numbers of one drop copy session for one trading day, and what it says.

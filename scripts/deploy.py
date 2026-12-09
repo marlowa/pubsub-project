@@ -174,7 +174,7 @@ def drop_copy_sessions_text(sessions: list[dict]) -> str:
 def drop_copy_sessions_file(install_dir: Path) -> Path:
     """The file of drop copy sessions this script writes and the drop copy service reads, named by [scope] sessions_file
     in its configuration."""
-    return install_dir / "etc" / "drop_copy" / "drop_copy_sessions.toml"
+    return install_dir / "etc" / "drop_copy_gateway" / "drop_copy_sessions.toml"
 
 
 def drop_copy_namespace(env: dict, install_dir: Path) -> dict[str, str]:
@@ -183,11 +183,11 @@ def drop_copy_namespace(env: dict, install_dir: Path) -> dict[str, str]:
 
     The sessions are written to their own file from the environment's [[drop_copy_session]] entries. The directory of the
     files of numbers is made absolute, from the install directory when it is relative, and created. An environment with
-    no [drop_copy] section runs no drop copy service and gets nothing here.
+    no [drop_copy_gateway] section runs no drop copy service and gets nothing here.
     """
-    if "drop_copy" not in env:
+    if "drop_copy_gateway" not in env:
         return {}
-    directory = Path(env["drop_copy"].get("numbering_directory", "var/drop_copy"))
+    directory = Path(env["drop_copy_gateway"].get("numbering_directory", "var/drop_copy_gateway"))
     if not directory.is_absolute():
         directory = install_dir / directory
     directory.mkdir(parents=True, exist_ok=True)
@@ -195,8 +195,8 @@ def drop_copy_namespace(env: dict, install_dir: Path) -> dict[str, str]:
     sessions_file.parent.mkdir(parents=True, exist_ok=True)
     sessions_file.write_text(drop_copy_sessions_text(env.get("drop_copy_session", [])), encoding="utf-8")
     return {
-        "drop_copy_sessions_file": str(sessions_file),
-        "drop_copy_numbering_directory": str(directory),
+        "drop_copy_gateway_sessions_file": str(sessions_file),
+        "drop_copy_gateway_numbering_directory": str(directory),
     }
 
 

@@ -7285,7 +7285,7 @@ def set_installed_drop_copy_session(prefix: Path, *, trading_comp_id_as_a_sessio
 
     With @p trading_comp_id_as_a_session, RECOVERY_COMP_ID, which may use only the order gateways, is configured as a second
     session, so that the drop copy service has a session whose comp id it must refuse for its gateway types alone."""
-    config = prefix / "etc" / "drop_copy" / "drop_copy.toml"
+    config = prefix / "etc" / "drop_copy_gateway" / "drop_copy_gateway.toml"
     if not config.is_file():
         die(f"{config} is not deployed")
     sessions_file = Path(read_toml(config)["scope"]["sessions_file"])
@@ -7299,7 +7299,7 @@ def set_installed_drop_copy_session(prefix: Path, *, trading_comp_id_as_a_sessio
 
 def drop_copy_listen_port(prefix: Path) -> int:
     """The port the deployed drop copy service listens on for its clients."""
-    return int(read_toml(prefix / "etc" / "drop_copy" / "drop_copy.toml")["network"]["listen_port"])
+    return int(read_toml(prefix / "etc" / "drop_copy_gateway" / "drop_copy_gateway.toml")["network"]["listen_port"])
 
 
 def logged_on_drop_copy_client(prefix: Path, next_seq_num: int, what: str) -> FixRawClient:
@@ -7591,7 +7591,7 @@ def check_drop_copy_service_restarted(prefix: Path, args, proc_by_name: dict, ap
     last_before = max(int(copy[34]) for copy in before.values())
     log(f"  the drop copy session was sent a copy of each of the {len(first_ids)} acknowledgements, the last numbered {last_before} -- OK")
 
-    service = proc_by_name.get("drop_copy")
+    service = proc_by_name.get("drop_copy_gateway")
     if service is None or service.poll() is not None:
         die(f"{what}: the drop copy service is not running, so it cannot be killed")
     log(f"  SIGKILL -> drop_copy (PID {service.pid})")
@@ -7610,19 +7610,19 @@ def check_drop_copy_service_restarted(prefix: Path, args, proc_by_name: dict, ap
         die(f"{what}: {refused} were refused while the drop copy service was down; trading was not to depend on it")
     log(f"  the member's {len(accepted)} orders were accepted while the drop copy service was down -- OK")
 
-    launch_entry = next((entry for entry in launch_table if entry[0] == "drop_copy"), None)
+    launch_entry = next((entry for entry in launch_table if entry[0] == "drop_copy_gateway"), None)
     if launch_entry is None:
         die(f"{what}: no launch table entry for drop_copy")
     _, bin_name, config = launch_entry
     log("  Restarting drop_copy ...")
-    new_service = launch_app("drop_copy", bin_name, config, bin_dir, log_dir)
-    proc_by_name["drop_copy"] = new_service
+    new_service = launch_app("drop_copy_gateway", bin_name, config, bin_dir, log_dir)
+    proc_by_name["drop_copy_gateway"] = new_service
     for index, (name, _) in enumerate(app_procs):
-        if name == "drop_copy":
-            app_procs[index] = ("drop_copy", new_service)
+        if name == "drop_copy_gateway":
+            app_procs[index] = ("drop_copy_gateway", new_service)
             break
     else:
-        app_procs.append(("drop_copy", new_service))
+        app_procs.append(("drop_copy_gateway", new_service))
     copier = drop_copy_client_after_a_restart(prefix, next_to_send, 30.0, what)
     if new_service.poll() is not None:
         die(f"{what}: the drop copy service started again exited with status {new_service.returncode}")
@@ -9927,7 +9927,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
     if scenario.with_drop_copy:
         set_installed_drop_copy_session(prefix, trading_comp_id_as_a_session=scenario.drop_copy_check == DropCopyCheck.GATEWAY_TYPES)
-        launch_table.append(("drop_copy", "drop_copy", etc_dir / "drop_copy" / "drop_copy.toml"))
+        launch_table.append(("drop_copy_gateway", "drop_copy_gateway", etc_dir / "drop_copy_gateway" / "drop_copy_gateway.toml"))
 
     if scenario.gateway_b:
         gateway_a_index = next(index for index, entry in enumerate(launch_table)

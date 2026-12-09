@@ -18,7 +18,7 @@
 
 #include "DropCopyConfiguration.hpp"
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 /**
  * @brief Which comp ids' reports each drop copy session receives.

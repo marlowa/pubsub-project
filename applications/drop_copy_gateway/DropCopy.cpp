@@ -25,7 +25,7 @@
 #include <pubsub_itc_fw/ProtocolType.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 DropCopy::DropCopy(DropCopyConfiguration config, std::unique_ptr<pubsub_itc_fw::QuillLogger> logger, DropCopyScope scope, std::vector<SessionNumbers> numbers)
     : config_(std::move(config)), logger_(std::move(logger)) {
@@ -113,7 +113,7 @@ bool file_exists(const std::string& path) {
  * section 9). A session added to the configuration during the day has no file either, and is refused in the same way.
  */
 std::optional<std::vector<SessionNumbers>> open_numbers(const DropCopyConfiguration& config, pubsub_itc_fw::QuillLogger& logger) {
-    const std::string marker = fmt::format("{}/drop_copy.{}.started", config.numbers_directory, config.trading_day);
+    const std::string marker = fmt::format("{}/drop_copy_gateway.{}.started", config.numbers_directory, config.trading_day);
     const bool day_started = file_exists(marker);
     if (!day_started) {
         std::ofstream marker_file(marker);
@@ -141,11 +141,11 @@ std::optional<std::vector<SessionNumbers>> open_numbers(const DropCopyConfigurat
 } // namespaces
 
 int main(int argc, char* argv[]) {
-    if (pubsub_itc_fw::answer_hot_path_thread_count_query(argc, argv, drop_copy::DropCopy::hot_path_thread_count)) {
+    if (pubsub_itc_fw::answer_hot_path_thread_count_query(argc, argv, drop_copy_gateway::DropCopy::hot_path_thread_count)) {
         return 0;
     }
 
-    const std::optional<pubsub_itc_fw::ComponentArguments> arguments = pubsub_itc_fw::parse_component_arguments(argc, argv, "drop_copy", std::cerr);
+    const std::optional<pubsub_itc_fw::ComponentArguments> arguments = pubsub_itc_fw::parse_component_arguments(argc, argv, "drop_copy_gateway", std::cerr);
     if (!arguments.has_value()) {
         return 1;
     }
@@ -159,11 +159,11 @@ int main(int argc, char* argv[]) {
 
     auto logger = std::make_unique<pubsub_itc_fw::QuillLogger>(arguments->log_file, pubsub_itc_fw::FileOpenMode{pubsub_itc_fw::FileOpenMode::Truncate},
                                                                pubsub_itc_fw::FwLogLevel::Info, pubsub_itc_fw::FwLogLevel::Info);
-    pubsub_itc_fw::ApplicationAnnouncer::announce(*logger, "drop_copy");
+    pubsub_itc_fw::ApplicationAnnouncer::announce(*logger, "drop_copy_gateway");
 
-    drop_copy::DropCopyConfiguration config;
+    drop_copy_gateway::DropCopyConfiguration config;
     try {
-        config = drop_copy::DropCopyConfigurationLoader::load(arguments->config_file);
+        config = drop_copy_gateway::DropCopyConfigurationLoader::load(arguments->config_file);
     } catch (const pubsub_itc_fw::ConfigurationException& ex) {
         PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Error, "DropCopy: configuration error: {}", ex.what());
         return 1;
@@ -174,14 +174,14 @@ int main(int argc, char* argv[]) {
     logger->set_syslog_level(config.syslog_level);
 
     std::unordered_map<std::string, std::string> firm_of_comp_id;
-    const auto [firms_read, firm_error] = drop_copy::DropCopyScope::read_firm_file(config.firm_file, firm_of_comp_id);
+    const auto [firms_read, firm_error] = drop_copy_gateway::DropCopyScope::read_firm_file(config.firm_file, firm_of_comp_id);
     if (!firms_read) {
         PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Critical, "DropCopy: {} -- not starting", firm_error);
         return 1;
     }
-    drop_copy::DropCopyScope scope(config.sessions, firm_of_comp_id);
+    drop_copy_gateway::DropCopyScope scope(config.sessions, firm_of_comp_id);
 
-    std::optional<std::vector<drop_copy::SessionNumbers>> numbers = drop_copy::open_numbers(config, *logger);
+    std::optional<std::vector<drop_copy_gateway::SessionNumbers>> numbers = drop_copy_gateway::open_numbers(config, *logger);
     if (!numbers.has_value()) {
         return 1;
     }
@@ -195,7 +195,7 @@ int main(int argc, char* argv[]) {
     }
 
     try {
-        const drop_copy::DropCopy app{config, std::move(logger), std::move(scope), std::move(*numbers)};
+        const drop_copy_gateway::DropCopy app{config, std::move(logger), std::move(scope), std::move(*numbers)};
         return app.run();
     } catch (const std::exception& ex) {
         std::cerr << "DropCopy: fatal exception: " << ex.what() << "\n";

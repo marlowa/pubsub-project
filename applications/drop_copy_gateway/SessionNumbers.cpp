@@ -18,7 +18,7 @@
 
 #include <fmt/format.h>
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 namespace {
 

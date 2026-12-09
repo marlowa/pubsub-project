@@ -27,7 +27,7 @@
 
 #include <InboundSequence.hpp>
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 namespace {
 
@@ -624,7 +624,7 @@ void DropCopyThread::start_feed(Session& session, FeedKind kind, int64_t after_r
         sink = [this, index](const pubsub_itc_fw::TopicRecordView& record) { on_live_record(index, record); };
     }
     ++subscriptions_made_;
-    const std::string subscriber_id = fmt::format("drop_copy.{}.{}.{}", session.config.comp_id, resend ? "resend" : "live", subscriptions_made_);
+    const std::string subscriber_id = fmt::format("drop_copy_gateway.{}.{}.{}", session.config.comp_id, resend ? "resend" : "live", subscriptions_made_);
     feed.channel = std::make_unique<pubsub_itc_fw::TopicSubscriberChannel>(*this, subscriber_id, config_.topic_name, after_record, std::move(sink));
     feed.paused_for_client = false;
     connect_to_service(publisher_service_name(kind, index, Publisher::Primary));

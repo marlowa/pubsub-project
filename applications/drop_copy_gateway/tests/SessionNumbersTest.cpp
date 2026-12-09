@@ -9,7 +9,7 @@
 
 #include "SessionNumbers.hpp"
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 namespace {
 

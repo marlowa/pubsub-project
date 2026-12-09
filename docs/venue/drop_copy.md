@@ -65,7 +65,8 @@ orders or cancels refused, which is exactly the kind of fault a risk system watc
 
 ### 4.1 A separate program, subscribing to the publishers' topics
 
-The drop copy service is a program of its own, `applications/drop_copy`, not a part of the FIX gateway. Its main
+The drop copy service is a program of its own, `drop_copy_gateway`, built from `applications/drop_copy_gateway`, not a part of
+the FIX gateway. Its main
 thread is derived from the framework's `TopicSubscriberThread`, in the way `applications/topic_probe/TopicProbe.cpp`
 is. It connects to both matching engine publishers and subscribes to the `execution_reports` topic. The base class
 already does the work of following whichever publisher leads, and of discarding a record received twice when the
@@ -110,7 +111,7 @@ requests and logout, take outbound numbers too, and they are not in any WAL. So 
 down, not recomputed.
 
 The record of numbers is kept in a file of the drop copy service's own for each session and trading day,
-`<comp id>.<trading day>.numbers`, in the directory its configuration names under `[numbering]` (`var/drop_copy` under
+`<comp id>.<trading day>.numbers`, in the directory its configuration names under `[numbering]` (`var/drop_copy_gateway` under
 the installed directory in development). The service appends one line for each change, before the message the line
 describes is sent:
 
@@ -250,7 +251,7 @@ id.
 
 The drop copy sessions and their scopes are configuration, held in the environment file and not in the database.
 Each is a `[[drop_copy_session]]` entry: the comp id its client logs on with, a list of firms and a list of comp ids,
-at least one of which must name something. `scripts/deploy.py` writes them to `etc/drop_copy/drop_copy_sessions.toml`,
+at least one of which must name something. `scripts/deploy.py` writes them to `etc/drop_copy_gateway/drop_copy_sessions.toml`,
 a `[[session]]` table for each, and stops the deployment if an entry has no comp id or names nothing. The drop copy
 service reads the file at startup, named by `[scope] sessions_file` in its configuration, and refuses to start
 without it; a file with no session gives a service with none. Adding or changing a session means a change to the
@@ -370,7 +371,7 @@ read, so the figure is low until the venue next writes a record.
 5. **The database gains nothing for drop copy** beyond an ordinary comp id row for each session's credential (section
    6.3): which sessions exist is configuration, in the environment file.
 6. **The environment files gain the drop copy service. Built** for development (`environments/dev.toml` and its
-   `[drop_copy]` section).
+   `[drop_copy_gateway]` section).
 7. **The Java test client gains a second QuickFIX/J session**, a drop copy session, whose messages are added to
    `BlotterStore`, so that the page, which reads that store through `GET /api/messages` every second, shows the orders
    of every comp id of the client's firm: for example an order placed by the Python FIX client appears on the page
@@ -402,7 +403,7 @@ read, so the figure is low until the venue next writes a record.
 3. The parser, the serialiser, the message types and the inbound sequence number checks moved into a library, with
    the FIX gateway's tests unchanged and passing (item 3).
 4. The drop copy service: one session, configured by comp ids, from the file of numbers to the resend; then firms
-   as scope, from the exported file. **Built**, in `applications/drop_copy`. `scripts/ha_test.py` scenario 140 checks
+   as scope, from the exported file. **Built**, in `applications/drop_copy_gateway`. `scripts/ha_test.py` scenario 140 checks
    a session's copies, what it is sent after logging on again, and a resend from 1; firms as scope are checked by the
    service's unit tests.
 5. The Java test client's drop copy session, configured by the drop copy service's own file, so that an order placed

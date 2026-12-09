@@ -44,7 +44,7 @@
 #include "FallingBehind.hpp"
 #include "SessionNumbers.hpp"
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 /**
  * @brief The drop copy service's one thread: it accepts the drop copy clients' FIX sessions, authenticates them, and

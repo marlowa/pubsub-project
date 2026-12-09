@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 /**
  * @brief Decides when a drop copy session has fallen too far behind the publisher, and when it has caught up again, so

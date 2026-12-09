@@ -7,7 +7,7 @@
 
 #include "DropCopyConfiguration.hpp"
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 /**
  * @brief Reads the drop copy service's configuration file.

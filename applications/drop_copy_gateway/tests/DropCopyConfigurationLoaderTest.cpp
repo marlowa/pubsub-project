@@ -12,7 +12,7 @@
 #include "DropCopyConfiguration.hpp"
 #include "DropCopyConfigurationLoader.hpp"
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 namespace {
 
@@ -47,7 +47,7 @@ scram_auth_timeout                = "10s"
 authentication_heartbeat_interval = "30s"
 
 [numbering]
-directory = "var/drop_copy"
+directory = "var/drop_copy_gateway"
 
 [scope]
 firm_file = "etc/firm_shares.toml"

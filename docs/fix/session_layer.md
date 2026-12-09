@@ -3,7 +3,7 @@
 This document describes `fix_session::FixSessionLayer`, the class in `applications/fix_session` that carries out the
 FIXT.1.1 session layer for one connection, and the interface `fix_session::SessionLayerOwnerInterface` through which it asks
 the program that uses it for what only that program knows. Two programs use it: the FIX gateway
-(`applications/fix_order_gateway`) and the drop copy service (`applications/drop_copy`). The work is
+(`applications/fix_order_gateway`) and the drop copy service (`applications/drop_copy_gateway`). The work is
 [BUG-0315](../bug_list.md#bug_0315).
 
 [sequence_numbers_and_gaps.md](sequence_numbers_and_gaps.md) explains the session layer itself: sequence numbers,

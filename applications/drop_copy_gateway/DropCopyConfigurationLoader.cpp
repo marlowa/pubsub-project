@@ -14,7 +14,7 @@
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 namespace {
 

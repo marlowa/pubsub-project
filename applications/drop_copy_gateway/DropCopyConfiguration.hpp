@@ -13,7 +13,7 @@
 #include <pubsub_itc_fw/MetricsConfiguration.hpp>
 #include <pubsub_itc_fw/WallClock.hpp>
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 /**
  * @brief One drop copy session: the comp id it logs on with, and which comp ids' reports it receives.

@@ -5,7 +5,7 @@
 
 #include "FallingBehind.hpp"
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 // Under the limit, and at it, nothing is reported.
 TEST(FallingBehindTest, AtOrUnderTheLimitNothingIsReported) {

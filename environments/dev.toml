@@ -194,7 +194,7 @@ components = [
     "fix_order_gateway_b",
     "binary_order_gateway_a",
     "binary_order_gateway_b",
-    "drop_copy",
+    "drop_copy_gateway",
     "admin_service",
     "fix_test_client",
     # Last, so it is scraping a venue that is already up. Nothing depends on the ordering --
@@ -249,7 +249,7 @@ components = [
     "fix_order_gateway_b",
     "binary_order_gateway_a",
     "binary_order_gateway_b",
-    "drop_copy",
+    "drop_copy_gateway",
     "admin_service",
     "fix_test_client",
 ]
@@ -357,10 +357,10 @@ workdir = "etc/binary_order_gateway"
 # The drop copy service: copies of the execution reports, read from the publishers, for the clients
 # that watch a firm's trading (docs/venue/drop_copy.md). One instance, with high availability or
 # without: it keeps no state that another instance would have to take over.
-[components.drop_copy]
-binary  = "bin/drop_copy"
-config  = "etc/drop_copy/drop_copy.toml"
-workdir = "etc/drop_copy"
+[components.drop_copy_gateway]
+binary  = "bin/drop_copy_gateway"
+config  = "etc/drop_copy_gateway/drop_copy_gateway.toml"
+workdir = "etc/drop_copy_gateway"
 ha_only = false
 
 [components.admin_service]
@@ -1288,7 +1288,7 @@ server_port                       = 8082
 # the authentication service ports must match auth_service_a and auth_service_b.
 # numbering_directory, if relative, is taken from the install directory.
 
-[drop_copy]
+[drop_copy_gateway]
 network_listen_host                   = "127.0.0.1"
 network_listen_port                   = 9895
 authentication_service_host           = "127.0.0.1"
@@ -1299,7 +1299,7 @@ publishers_primary_host               = "127.0.0.1"
 publishers_primary_port               = 11041
 publishers_secondary_host             = "127.0.0.1"
 publishers_secondary_port             = 11043
-numbering_directory                   = "var/drop_copy"
+numbering_directory                   = "var/drop_copy_gateway"
 # How many records of the publishers' WAL a logged-on drop copy session may be behind before the
 # service writes a Warning naming it (docs/venue/drop_copy.md, section 7).
 falling_behind_limit_records          = 10000

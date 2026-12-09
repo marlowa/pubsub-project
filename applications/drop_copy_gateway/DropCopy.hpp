@@ -17,7 +17,7 @@
 #include "DropCopyThread.hpp"
 #include "SessionNumbers.hpp"
 
-namespace drop_copy {
+namespace drop_copy_gateway {
 
 /**
  * @brief The drop copy service's process: it listens for the drop copy clients, registers the services the sessions
