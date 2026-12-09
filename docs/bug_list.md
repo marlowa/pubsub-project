@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 324 |
-| Open | 46 (19 defects, 27 tasks) |
+| Bugs recorded | 325 |
+| Open | 47 (20 defects, 27 tasks) |
 | Closed | 278 |
-| Next id | BUG-0325 |
+| Next id | BUG-0326 |
 
 ## Open bugs by severity
 
-2 high, 31 medium, 13 low.
+2 high, 31 medium, 14 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -59,6 +59,7 @@
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0321](#bug_0321) | low | defect | A Debug build stages into `installed/`, replacing the release programs the venue is run from |
+| [BUG-0325](#bug_0325) | low | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
 
 ---
 
@@ -159,6 +160,29 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | Reasoning about the rule that marks copies PossResend, while building the drop copy gateway's two instances. Not shown by a run |
+| Impact | A client could be sent a report a second time without PossResend (97) = Y, and so take a copy it already has for a new report. It needs a client moving from one drop copy gateway instance to the other at the moment the matching engine publishers change leader, and a new leader that holds fewer records than the old one did |
+| Description | Each instance marks the copies of the reports published before a client's logon, taking that moment from the newest record the leading publisher holds when it accepts the client's subscription. If the publisher that leads then holds fewer records than the one the other instance was reading from, the reports between the two were sent by the other instance and are sent again unmarked. Whether a publisher can lead while it holds fewer records than the other is not known |
+
+**Where.** `applications/drop_copy_gateway/ReportsPublishedBeforeLogon.hpp` sets the boundary from the
+`newest_seq_no` of the first `TopicSubscribeAck` after a logon (`DropCopyThread.cpp`, where the acknowledgement is
+handled), and `TopicPublisher` fills that field from the records its matching engine publisher has written or
+recovered. The two publishers each follow the leading sequencer's WAL, and either may be behind the other
+([drop_copy.md](venue/drop_copy.md), section 4.3).
+
+**What is wanted.** First, find out whether a matching engine publisher can take the lead, and accept subscriptions,
+while it holds fewer records than its peer held, by reading how publisher leadership is decided and, if it can, a
+scenario that makes it happen. If it cannot, the entry is closed with the reason. If it can, the boundary has to
+cover what the other publisher held, for example by the new leader catching up before it accepts subscriptions, and
+scenario 146 gains a change of publisher leader between the two logons.
 
 ### BUG-0324: An order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent {#bug_0324}
 
