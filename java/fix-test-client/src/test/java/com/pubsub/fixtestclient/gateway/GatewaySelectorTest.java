@@ -4,6 +4,7 @@
 package com.pubsub.fixtestclient.gateway;
 
 import com.pubsub.fixtestclient.binary.BinaryEngine;
+import com.pubsub.fixtestclient.fix.DropCopyEngine;
 import com.pubsub.fixtestclient.fix.FixEngine;
 import com.pubsub.fixtestclient.fix.LogonMode;
 import com.pubsub.fixtestclient.fix.SessionStatus;
@@ -19,7 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * The selector decides which of the two engines everything after the logon page talks to,
+ * The selector decides which of the three engines everything after the logon page talks to,
  * so what matters is that it answers for the engine that is actually live and that it will
  * not switch a session out from under itself.
  */
@@ -31,18 +32,22 @@ class GatewaySelectorTest {
             new GatewayEndpoint("fix-b", "FIX b", GatewayKind.FIX, "localhost", 9878, 0, LogonMode.STANDARD);
     private static final GatewayEndpoint BINARY_A =
             new GatewayEndpoint("bin-a", "Binary a", GatewayKind.BINARY, "localhost", 9879, 0, LogonMode.STANDARD);
+    private static final GatewayEndpoint DROP_COPY_A =
+            new GatewayEndpoint("drop-copy-a", "Drop copy a", GatewayKind.DROP_COPY, "localhost", 9895, 0, LogonMode.STANDARD);
 
     private FixEngine fixEngine;
     private BinaryEngine binaryEngine;
+    private DropCopyEngine dropCopyEngine;
 
     @BeforeEach
     void setUp() {
         fixEngine = mock(FixEngine.class);
         binaryEngine = mock(BinaryEngine.class);
+        dropCopyEngine = mock(DropCopyEngine.class);
     }
 
     private GatewaySelector selectorOn(GatewayEndpoint initial) {
-        return new GatewaySelector(fixEngine, binaryEngine, initial);
+        return new GatewaySelector(fixEngine, binaryEngine, dropCopyEngine, initial);
     }
 
     @Test
@@ -65,6 +70,15 @@ class GatewaySelectorTest {
 
         assertSame(fixEngine, selector.fix());
         assertSame(binaryEngine, selector.binary());
+        assertSame(dropCopyEngine, selector.dropCopy());
+    }
+
+    @Test
+    void isDropCopyActive_isTrueOnlyForADropCopyEndpoint() {
+        assertTrue(selectorOn(DROP_COPY_A).isDropCopyActive());
+        assertFalse(selectorOn(DROP_COPY_A).isBinaryActive());
+        assertFalse(selectorOn(FIX_A).isDropCopyActive());
+        assertFalse(selectorOn(BINARY_A).isDropCopyActive());
     }
 
     @Test
@@ -72,8 +86,11 @@ class GatewaySelectorTest {
         when(fixEngine.isLoggedOn()).thenReturn(true);
         when(binaryEngine.isLoggedOn()).thenReturn(false);
 
+        when(dropCopyEngine.isLoggedOn()).thenReturn(true);
+
         assertTrue(selectorOn(FIX_A).isLoggedOn());
         assertFalse(selectorOn(BINARY_A).isLoggedOn());
+        assertTrue(selectorOn(DROP_COPY_A).isLoggedOn());
     }
 
     @Test
@@ -81,10 +98,13 @@ class GatewaySelectorTest {
         SessionStatus fixStatus = SessionStatus.disconnected("fix");
         SessionStatus binaryStatus = SessionStatus.disconnected("binary");
         when(fixEngine.getStatus()).thenReturn(fixStatus);
+        SessionStatus dropCopyStatus = SessionStatus.disconnected("drop copy");
         when(binaryEngine.getStatus()).thenReturn(binaryStatus);
+        when(dropCopyEngine.getStatus()).thenReturn(dropCopyStatus);
 
         assertSame(fixStatus, selectorOn(FIX_A).status());
         assertSame(binaryStatus, selectorOn(BINARY_A).status());
+        assertSame(dropCopyStatus, selectorOn(DROP_COPY_A).status());
     }
 
     @Test
@@ -112,5 +132,14 @@ class GatewaySelectorTest {
 
         assertEquals("log out of FIX a before switching", selector.setActive(FIX_B));
         assertEquals(FIX_A, selector.active());
+    }
+
+    @Test
+    void setActive_refusesToLeaveALiveDropCopySession() {
+        when(dropCopyEngine.isLoggedOn()).thenReturn(true);
+        GatewaySelector selector = selectorOn(DROP_COPY_A);
+
+        assertEquals("log out of Drop copy a before switching", selector.setActive(FIX_A));
+        assertEquals(DROP_COPY_A, selector.active());
     }
 }

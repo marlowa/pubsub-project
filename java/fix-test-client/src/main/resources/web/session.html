@@ -147,19 +147,27 @@ function renderGatewayList() {
     });
 }
 
-// The binary gateway has no password, no TLS listener and no session-layer sequence
-// numbers, so its fields are hidden rather than shown-but-ignored: a disabled password box
-// still suggests the protocol has one.
+// The comp ids the form offers by default: a member's for the order gateways, and the drop
+// copy session's for the drop copy service. Typing over either is kept when the gateway changes.
+const DEFAULT_MEMBER_COMP_ID = 'APM001';
+const DEFAULT_DROP_COPY_COMP_ID = 'DROPCOPY1';
+
+// The binary gateway and the drop copy service have no TLS listener, and neither offers a
+// choice of starting sequence number (the binary gateway has none; a drop copy Logon always
+// starts at 1), so those fields are hidden rather than shown-but-ignored.
 function onGatewayChange() {
     const endpoint = selectedEndpoint();
     const binary = endpoint ? endpoint.protocol === 'binary' : false;
+    const dropCopy = endpoint ? endpoint.protocol === 'drop_copy' : false;
     document.querySelectorAll('.fix-only').forEach(row => {
-        row.style.display = binary ? 'none' : '';
+        row.style.display = binary || dropCopy ? 'none' : '';
     });
 
     let note = '';
     if (binary) {
         note = 'Binary gateway: SCRAM authenticated, no TLS listener or sequence numbers';
+    } else if (dropCopy) {
+        note = 'Drop copy: receives a copy of every report on the orders of the sessions it is configured for; sends no orders';
     } else if (endpoint && endpoint.proprietary) {
         note = 'Proprietary dialect: nanosecond timestamps, plaintext only';
     }
@@ -171,14 +179,22 @@ function onGatewayChange() {
     if (target) {
         target.value = binary ? 'BINARY-GATEWAY' : 'GATEWAY';
     }
+    const sender = document.getElementById('sender-comp-id');
+    if (sender) {
+        if (dropCopy && sender.value === DEFAULT_MEMBER_COMP_ID) {
+            sender.value = DEFAULT_DROP_COPY_COMP_ID;
+        } else if (!dropCopy && sender.value === DEFAULT_DROP_COPY_COMP_ID) {
+            sender.value = DEFAULT_MEMBER_COMP_ID;
+        }
+    }
     applyTlsAvailability();
     updateLogonButton();
     updatePortDisplay();
 }
 
 function updateLogonButton() {
-    // Both gateways authenticate, so both need a password; the binary one also needs the
-    // comp id, since it has no other way to know who is connecting.
+    // Every gateway authenticates, so each needs a password; the binary gateway and the drop
+    // copy service also need the comp id, since a missing one would only be refused.
     const button = document.getElementById('logon-btn');
     const password = document.getElementById('password').value;
     const missing = [];
@@ -186,7 +202,8 @@ function updateLogonButton() {
         missing.push('a password');
     }
     const endpoint = selectedEndpoint();
-    if (endpoint && endpoint.protocol === 'binary' && !document.getElementById('sender-comp-id').value.trim()) {
+    if (endpoint && (endpoint.protocol === 'binary' || endpoint.protocol === 'drop_copy')
+            && !document.getElementById('sender-comp-id').value.trim()) {
         missing.push('a SenderCompID');
     }
     button.disabled = missing.length > 0;

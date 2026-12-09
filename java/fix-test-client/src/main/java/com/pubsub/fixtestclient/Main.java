@@ -42,10 +42,12 @@ public class Main {
 
         BlotterStore blotterStore = new BlotterStore();
 
-        // The venue's other front door. One session is live at a time; the selector holds
-        // which, so the handlers do not each have to work it out.
+        // The binary gateway, and the drop copy service, whose session adds a copy of every report on the orders of the
+        // firm's sessions to the blotter, marked COPY. One session is live at a time; the selector holds which, so the
+        // handlers do not each have to work it out.
         BinaryEngine binaryEngine = new BinaryEngine(config, blotterStore);
-        GatewaySelector gateways = new GatewaySelector(fixEngine, binaryEngine, config.defaultGateway());
+        DropCopyEngine dropCopyEngine = new DropCopyEngine(new DropCopyApplication(blotterStore::addCopy), config.outputDir());
+        GatewaySelector gateways = new GatewaySelector(fixEngine, binaryEngine, dropCopyEngine, config.defaultGateway());
         fixApplication.setInboundListener(blotterStore::addInbound);
 
         MessageCapture messageCapture = new MessageCapture(config.outputDir());
@@ -53,14 +55,6 @@ public class Main {
             blotterStore.addInbound(message);
             messageCapture.capture(message);
         });
-
-        // The drop copy session, when the configuration names one: logged on from the start and kept logged on, it adds
-        // a copy of every report on the orders of the firm's sessions to the blotter, marked COPY.
-        DropCopyEngine dropCopyEngine = config.dropCopy().map(settings -> new DropCopyEngine(settings,
-                new DropCopyApplication(settings.password(), blotterStore::addCopy), config.outputDir())).orElse(null);
-        if (dropCopyEngine != null) {
-            dropCopyEngine.start();
-        }
 
         FixSessionBinding sessionBinding = new FixSessionBinding(fixEngine, config);
         FixHelper fixHelper = new FixHelper();

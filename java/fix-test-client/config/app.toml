@@ -22,7 +22,7 @@ trust_store_password = "pubsub_dev"
 #
 #   key        posted back by the logon form; must be unique
 #   label      what the page displays
-#   protocol   "fix" or "binary" -- which engine speaks to it
+#   protocol   "fix", "binary" or "drop_copy" -- which engine speaks to it
 #   tls_port   omit when the endpoint has no TLS listener; the page then disables TLS for it
 #   logon_mode "proprietary" for the nanosecond-timestamp dialect; omit for standard FIX
 
@@ -69,17 +69,23 @@ protocol = "binary"
 host     = "${fix_test_client_binary_order_gateway_b_host}"
 port     = ${fix_test_client_binary_order_gateway_b_port}
 
-# ── The drop copy session ─────────────────────────────────────────────────────
-#
-# Logged on when the client starts and kept logged on. It receives from the venue's drop copy
-# service a copy of every execution report on the orders of the comp ids its session is configured
-# with (docs/venue/drop_copy.md), and the page shows each as a row marked COPY, naming whose order
-# it concerns. An empty comp_id gives the client no drop copy session.
-[drop_copy]
-host     = "${fix_test_client_drop_copy_host}"
-port     = ${fix_test_client_drop_copy_port}
-comp_id  = "${fix_test_client_drop_copy_comp_id}"
-password = "${fix_test_client_drop_copy_password}"
+# The drop copy service: a session logged on here sends no orders, and receives a copy of every
+# execution report on the orders of the sessions its comp id is configured for
+# (docs/venue/drop_copy.md). The Messages page shows each as a row marked COPY, naming whose
+# order it concerns. Each instance has no TLS listener.
+[[gateway]]
+key      = "drop-copy-a"
+label    = "Drop copy a"
+protocol = "drop_copy"
+host     = "${fix_test_client_drop_copy_gateway_host}"
+port     = ${fix_test_client_drop_copy_gateway_port}
+
+[[gateway]]
+key      = "drop-copy-b"
+label    = "Drop copy b"
+protocol = "drop_copy"
+host     = "${fix_test_client_drop_copy_gateway_b_host}"
+port     = ${fix_test_client_drop_copy_gateway_b_port}
 
 [capture]
 output_dir = "output"

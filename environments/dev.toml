@@ -1268,13 +1268,13 @@ binary_order_gateway_port    = 9890
 binary_order_gateway_b_host  = "127.0.0.1"
 binary_order_gateway_b_port  = 9891
 fix_tls_enabled      = true
-# The client's drop copy session, which adds to its page a copy of every report on the orders of the
-# firm's sessions. The comp id must be one of the [[drop_copy_session]] entries below, and the port
-# the drop copy service's network_listen_port. An empty comp id gives the client no drop copy session.
-drop_copy_host      = "127.0.0.1"
-drop_copy_port      = 9895
-drop_copy_comp_id   = "DROPCOPY1"
-drop_copy_password  = "stubpassword"
+# The two instances of the drop copy service, offered on the logon page as Drop copy a and b. The
+# ports must match drop_copy_gateway_a.network_listen_port and drop_copy_gateway_b.network_listen_port
+# above. A drop copy session logs on with a comp id from the [[drop_copy_session]] entries below.
+drop_copy_gateway_host   = "127.0.0.1"
+drop_copy_gateway_port   = 9895
+drop_copy_gateway_b_host = "127.0.0.1"
+drop_copy_gateway_b_port = 9896
 
 # ── Admin service ──────────────────────────────────────────────────────────────
 # auth_service_admin_port must match auth_service_a.admin_listen_port above;

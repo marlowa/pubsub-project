@@ -4,6 +4,7 @@
 package com.pubsub.fixtestclient.web;
 
 import com.pubsub.fixtestclient.Config;
+import com.pubsub.fixtestclient.fix.DropCopySettings;
 import com.pubsub.fixtestclient.fix.FixEngine;
 import com.pubsub.fixtestclient.fix.LogonMode;
 import com.pubsub.fixtestclient.gateway.GatewayEndpoint;
@@ -113,6 +114,10 @@ public class SessionHandler {
             logonBinary(ctx, endpoint);
             return;
         }
+        if (endpoint.kind() == GatewayKind.DROP_COPY) {
+            logonDropCopy(ctx, endpoint);
+            return;
+        }
 
         String senderCompId = ctx.formParam("senderCompId");
         String targetCompId = ctx.formParam("targetCompId");
@@ -173,6 +178,36 @@ public class SessionHandler {
         ctx.json(Map.of("ok", true));
     }
 
+    /**
+     * Logs on to an instance of the drop copy service as a drop copy session.
+     *
+     * Comp id, password and target comp id. No TLS flag, since the service has no TLS listener, and no sequence-number
+     * override, since each Logon starts both directions' numbers again at 1 (see DropCopyEngine).
+     */
+    private void logonDropCopy(Context ctx, GatewayEndpoint endpoint) {
+        String compId = ctx.formParam("senderCompId");
+        String password = ctx.formParam("password");
+        if (compId == null || compId.isBlank()) {
+            ctx.status(400).json(Map.of("ok", false, "error", "SenderCompID is required: the drop copy session's comp id"));
+            return;
+        }
+        if (password == null || password.isEmpty()) {
+            ctx.status(400).json(Map.of("ok", false, "error", "Password is required"));
+            return;
+        }
+        String targetCompId = ctx.formParam("targetCompId");
+        if (targetCompId == null || targetCompId.isBlank()) {
+            targetCompId = config.targetCompId();
+        }
+        String error = gateways.dropCopy().logon(
+                new DropCopySettings(endpoint.host(), endpoint.port(), compId.trim(), password, targetCompId.trim()));
+        if (!error.isEmpty()) {
+            ctx.status(500).json(Map.of("ok", false, "error", error));
+            return;
+        }
+        ctx.json(Map.of("ok", true));
+    }
+
     public void logout(Context ctx) {
         SessionStatus status = gateways.status();
         if (status.loggedOn() && status.logonTime() != null) {
@@ -182,10 +217,10 @@ public class SessionHandler {
                     Instant.now()
             );
         }
-        if (gateways.isBinaryActive()) {
-            gateways.binary().logout();
-        } else {
-            fixEngine.logout();
+        switch (gateways.activeKind()) {
+            case BINARY -> gateways.binary().logout();
+            case DROP_COPY -> gateways.dropCopy().logout();
+            case FIX -> fixEngine.logout();
         }
         ctx.json(Map.of("ok", true));
     }

@@ -22,7 +22,7 @@ by `web/style.css` alone.
 | `MaskingLog` | Wraps QuickFIX/J's log and replaces the value of `Password` (554) with `***` before a message is written |
 | `BinaryEngine` | The session with the binary gateway: a socket, the binary `Logon`, and a thread reading reports. There are no sequence numbers or heartbeats to manage |
 | `GatewaySelector` | Which gateway the one live session uses, so the order form, cancel and blotter follow it |
-| `DropCopyEngine`, `DropCopyApplication` | The drop copy session: a second QuickFIX/J initiator, logged on to the venue's drop copy service when the client starts, which adds each report it receives to the blotter (see below) |
+| `DropCopyEngine`, `DropCopyApplication` | The drop copy session: a QuickFIX/J initiator logged on from the session page to an instance of the venue's drop copy service, which adds each report it receives to the blotter and sends no orders (see below) |
 | `ScriptRunner` | Executes Groovy scripts in a dedicated thread via `GroovyShell`; binds `session`, `fix`, `out` and `sleep` |
 | `Main` | Reads `app.toml`, builds the objects above, and starts Javalin with the routes for the six pages and their API, serving static files from the classpath `/web/` |
 
@@ -161,19 +161,29 @@ capture state, and persists across script runs until the FIX session is logged o
 
 ## The drop copy session
 
-When `[drop_copy] comp_id` is set, the client logs on to the venue's drop copy service
-([drop_copy.md](drop_copy.md)) as that comp id when it starts, and stays logged on, connecting
-again every five seconds after a loss. The service sends it a copy of every execution report on
-the orders of the firms and comp ids its session receives, and the client adds each to the blotter
-as a row whose direction is `COPY`, shown in italics, with the comp id whose order it concerns in
-the OnBehalfOf column. So the page shows the orders of every session of the firm, those placed by
-other programs such as the Python FIX client included, as soon as the venue has answered them. The
-client's own orders appear twice: once as its own report, and once as the copy.
+The session page offers the two instances of the venue's drop copy service
+([drop_copy.md](drop_copy.md)), Drop copy a and Drop copy b, beside the order gateways. Choosing
+one and logging on with a drop copy comp id and its password (`DROPCOPY1` in the development
+environment) makes the client's one live session a drop copy session. The page hides the TLS and
+starting sequence number controls for it: the service has no TLS listener, and each logon starts
+both directions' numbering again at 1.
 
-Each logon asks for both directions' numbering to start again at 1. The drop copy service keeps how
-far through the venue's reports the session has been sent apart from its numbering, so starting
-again sends every report made since the session was last connected, and none twice, and the client
-keeps no store of its numbers. The session sends no orders and is not driven by scripts.
+The service sends the session a copy of every execution report on the orders of the firms and comp
+ids its configuration names, and the client adds each to the blotter as a row whose direction is
+`COPY`, shown in italics, with the comp id whose order it concerns in the OnBehalfOf column. So the
+Messages page shows the orders placed by other programs, such as the Python FIX client, as soon as
+the venue has answered them.
+
+A drop copy session sends no orders. While one is live, the Messages page shows no order entry and
+no cancel, only a note saying why and the blotter, the Raw page's Send stays disabled, and the
+server refuses a new order, a cancel or a raw message with the reason. The status line at the top of
+each page says `LOGGED ON, DROP COPY`. The session is not driven by scripts.
+
+A logon the service refuses, a connection that has not succeeded within ten seconds, and the loss of
+a session that was logged on each end the session, and the session page shows the logon form with
+the reason. Logging on again, to either instance, is sent every report made since the session was
+last connected, and none twice: the service keeps how far through the venue's reports the session
+has been sent apart from its numbering, so the client keeps no store of its numbers.
 
 ## Build and Run
 
@@ -194,11 +204,10 @@ come from the environment file when the venue is deployed.
 | `[server] port` | The web interface's port |
 | `[fix] target_comp_id` | The default `TargetCompID`, `GATEWAY` |
 | `[fix] tls_enabled`, `trust_store_path`, `trust_store_password` | TLS to the FIX gateway, and the trust store holding the gateway's certificate |
-| `[[gateway]]` | One entry per endpoint the logon page offers, in order: `key`, `label`, `protocol` (`fix` or `binary`), `host`, `port`, `tls_port` (omitted where there is no TLS listener) and `logon_mode` (`proprietary`, or omitted for standard) |
+| `[[gateway]]` | One entry per endpoint the logon page offers, in order: `key`, `label`, `protocol` (`fix`, `binary` or `drop_copy`), `host`, `port`, `tls_port` (omitted where there is no TLS listener) and `logon_mode` (`proprietary`, or omitted for standard) |
 | `[capture] output_dir` | Where message captures are written |
 | `[scripts] scripts_dir` | Where scripts are loaded from and saved to |
 | `[web] logo_path` | A PNG to show as the logo in the corner of every page; when it is empty or cannot be read, the bundled `web/logo.png` is shown |
-| `[drop_copy] host`, `port`, `comp_id`, `password` | The drop copy service and the drop copy session's comp id and password. An empty `comp_id` gives the client no drop copy session. `target_comp_id` may be given; it is `[fix] target_comp_id` otherwise |
 
 The development configuration lists both instances of each gateway, because a member may log on to
 either, and a script that moves a session from one instance to the other needs to reach both. A member is

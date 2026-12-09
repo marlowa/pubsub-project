@@ -18,6 +18,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,9 +33,15 @@ class DropCopyApplicationTest {
         return message;
     }
 
+    private static DropCopyApplication preparedWith(String password) {
+        DropCopyApplication application = new DropCopyApplication(message -> { });
+        application.prepareLogon(password);
+        return application;
+    }
+
     @Test
     void theLogonCarriesThePassword() throws FieldNotFound {
-        DropCopyApplication application = new DropCopyApplication("secret", message -> { });
+        DropCopyApplication application = preparedWith("secret");
         Message logon = ofType(MsgType.LOGON);
         application.toAdmin(logon, SESSION);
         assertEquals("secret", logon.getString(Password.FIELD));
@@ -41,7 +49,7 @@ class DropCopyApplicationTest {
 
     @Test
     void noOtherMessageCarriesThePassword() {
-        DropCopyApplication application = new DropCopyApplication("secret", message -> { });
+        DropCopyApplication application = preparedWith("secret");
         Message heartbeat = ofType(MsgType.HEARTBEAT);
         application.toAdmin(heartbeat, SESSION);
         assertFalse(heartbeat.isSetField(Password.FIELD));
@@ -50,7 +58,7 @@ class DropCopyApplicationTest {
     @Test
     void everyApplicationMessageGoesToTheBlotter() {
         List<Message> copies = new ArrayList<>();
-        DropCopyApplication application = new DropCopyApplication("secret", copies::add);
+        DropCopyApplication application = new DropCopyApplication(copies::add);
         Message report = ofType(MsgType.EXECUTION_REPORT);
         application.fromApp(report, SESSION);
         application.toApp(ofType(MsgType.EXECUTION_REPORT), SESSION);
@@ -59,19 +67,35 @@ class DropCopyApplicationTest {
     }
 
     @Test
+    void aForgottenPasswordIsNotSent() {
+        DropCopyApplication application = preparedWith("secret");
+        application.forgetPassword();
+        Message logon = ofType(MsgType.LOGON);
+        application.toAdmin(logon, SESSION);
+        assertFalse(logon.isSetField(Password.FIELD));
+    }
+
+    @Test
     void logonAndLogoutAreTracked() {
-        DropCopyApplication application = new DropCopyApplication("secret", message -> { });
+        DropCopyApplication application = preparedWith("secret");
         application.onCreate(SESSION);
         assertFalse(application.isLoggedOn());
+        assertNull(application.logonTime());
         application.onLogon(SESSION);
         assertTrue(application.isLoggedOn());
+        assertNotNull(application.logonTime());
 
         Message logout = ofType(MsgType.LOGOUT);
         logout.setString(Text.FIELD, "comp id not configured");
         application.fromAdmin(logout, SESSION);
         application.onLogout(SESSION);
         assertFalse(application.isLoggedOn());
+        assertNull(application.logonTime());
         assertEquals("comp id not configured", application.lastLogoutReason());
+
+        // The next logon starts with no reason left over from this one.
+        application.prepareLogon("secret");
+        assertEquals("", application.lastLogoutReason());
     }
 
     @Test
@@ -83,17 +107,56 @@ class DropCopyApplicationTest {
         assertEquals(9895L, sessionSettings.getLong(SESSION, "SocketConnectPort"));
     }
 
+    // Nothing listens on port 1, so in these tests the initiator only tries to connect, and what the service would do is
+    // played by calling the application directly.
+    private static final DropCopySettings NOWHERE = new DropCopySettings("127.0.0.1", 1, "DROPCOPY1", "secret", "GATEWAY");
+
     @Test
-    void theEngineStartsAndStopsWithNoServiceListening() throws ConfigError {
-        // Nothing listens on port 1, so the initiator only tries to connect; starting and stopping must still work, and
-        // the session is not logged on.
-        DropCopySettings settings = new DropCopySettings("127.0.0.1", 1, "DROPCOPY1", "secret", "GATEWAY");
-        DropCopyEngine engine = new DropCopyEngine(settings, new DropCopyApplication("secret", message -> { }),
-                System.getProperty("java.io.tmpdir"));
-        engine.start();
-        engine.start();
-        assertFalse(engine.isLoggedOn());
-        engine.stop();
-        engine.stop();
+    void aLogonIsUnderWayUntilTheServiceAnswersAndEndsOnLogout() {
+        DropCopyEngine engine = new DropCopyEngine(new DropCopyApplication(message -> { }), System.getProperty("java.io.tmpdir"));
+        assertEquals("", engine.logon(NOWHERE));
+        SessionStatus status = engine.getStatus();
+        assertTrue(status.loggingOn());
+        assertFalse(status.loggedOn());
+        assertEquals("DROPCOPY1", status.senderCompId());
+        assertEquals(1, status.port());
+
+        engine.logout();
+        status = engine.getStatus();
+        assertFalse(status.loggingOn());
+        assertFalse(status.loggedOn());
+        assertEquals("", status.lastError());
+    }
+
+    @Test
+    void aRefusedLogonEndsTheAttemptWithTheServicesReason() {
+        DropCopyApplication application = new DropCopyApplication(message -> { });
+        DropCopyEngine engine = new DropCopyEngine(application, System.getProperty("java.io.tmpdir"));
+        engine.logon(NOWHERE);
+        Message logout = ofType(MsgType.LOGOUT);
+        logout.setString(Text.FIELD, "comp id not configured");
+        application.fromAdmin(logout, SESSION);
+
+        SessionStatus status = engine.getStatus();
+        assertFalse(status.loggingOn());
+        assertEquals("The drop copy service refused the logon: comp id not configured", status.lastError());
+        // The attempt is over, so asking again gives the same answer rather than trying again.
+        assertEquals(status.lastError(), engine.getStatus().lastError());
+    }
+
+    @Test
+    void aSessionThatWasLoggedOnAndIsLostEndsWithAReason() {
+        DropCopyApplication application = new DropCopyApplication(message -> { });
+        DropCopyEngine engine = new DropCopyEngine(application, System.getProperty("java.io.tmpdir"));
+        engine.logon(NOWHERE);
+        application.onLogon(SESSION);
+        assertTrue(engine.getStatus().loggedOn());
+        assertTrue(engine.isLoggedOn());
+
+        application.onLogout(SESSION);
+        SessionStatus status = engine.getStatus();
+        assertFalse(status.loggedOn());
+        assertFalse(status.loggingOn());
+        assertEquals("The connection to the drop copy service was lost", status.lastError());
     }
 }

@@ -67,6 +67,9 @@ public class MessagesHandler {
     }
 
     public void send(Context ctx) {
+        if (refusedForDropCopy(ctx)) {
+            return;
+        }
         String clOrdId = ctx.formParam("clOrdId");
         String symbol = ctx.formParam("symbol");
         String sideStr = ctx.formParam("side");
@@ -231,6 +234,9 @@ public class MessagesHandler {
     }
 
     public void cancel(Context ctx) {
+        if (refusedForDropCopy(ctx)) {
+            return;
+        }
         String origClOrdId = ctx.formParam("origClOrdId");
         String symbol = ctx.formParam("symbol");
         String sideStr = ctx.formParam("side");
@@ -278,6 +284,9 @@ public class MessagesHandler {
     }
 
     public void sendRaw(Context ctx) {
+        if (refusedForDropCopy(ctx)) {
+            return;
+        }
         if (gateways.isBinaryActive()) {
             ctx.status(400).json(Map.of("error",
                     "Raw entry is FIX text; the binary gateway takes encoded PDUs. Log on to the FIX gateway to use it."));
@@ -328,6 +337,20 @@ public class MessagesHandler {
         } catch (Exception e) {
             ctx.status(400).json(Map.of("error", e.getMessage()));
         }
+    }
+
+    /**
+     * Refuses to send anything while the live session is a drop copy session, which sends no orders. The Messages page
+     * offers nothing to send then, so this is reached only by a request made some other way.
+     *
+     * @return true when the request was refused, and answered
+     */
+    private boolean refusedForDropCopy(Context ctx) {
+        if (!gateways.isDropCopyActive()) {
+            return false;
+        }
+        ctx.status(400).json(Map.of("error", "A drop copy session sends no orders. Log on to an order gateway to send one."));
+        return true;
     }
 
     public void clear(Context ctx) {

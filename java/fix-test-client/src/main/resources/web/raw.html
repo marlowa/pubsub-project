@@ -29,6 +29,9 @@
             <button onclick="clearForm()">Clear</button>
         </div>
         <div id="raw-result" style="display:none; font-size:13px; padding:6px 10px; border-radius:3px;"></div>
+        <div id="drop-copy-note" style="display:none; color:#555; font-size:13px;">
+            A drop copy session sends no messages of its own. Log on to an order gateway to send one.
+        </div>
     </div>
 </div>
 
@@ -60,16 +63,23 @@ async function doSendRaw() {
     }
 }
 
+// A drop copy session sends nothing, so Send stays disabled while one is the session, and the page says why.
+function setSendEnabled(status) {
+    const dropCopy = status.gateway === 'drop_copy';
+    document.getElementById('btn-send-raw').disabled = dropCopy || !status.loggedOn;
+    document.getElementById('drop-copy-note').style.display = dropCopy ? '' : 'none';
+}
+
 function pageInit() {
     const initial = window._lastSessionStatus;
     if (initial) {
-        document.getElementById('btn-send-raw').disabled = !initial.loggedOn;
+        setSendEnabled(initial);
     }
 
     const originalUpdate = window.updateStatusStrip || function() {};
     window.updateStatusStrip = function(status) {
         originalUpdate(status);
-        document.getElementById('btn-send-raw').disabled = !status.loggedOn;
+        setSendEnabled(status);
     };
 }
 </script>

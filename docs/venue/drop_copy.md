@@ -412,10 +412,11 @@ read, so the figure is low until the venue next writes a record.
    6.3): which sessions exist is configuration, in the environment file.
 6. **The environment files gain the drop copy gateway's two instances. Built** for development (`environments/dev.toml`
    and its `[drop_copy_gateway_a]` and `[drop_copy_gateway_b]` sections).
-7. **The Java test client gains a second QuickFIX/J session**, a drop copy session, whose messages are added to
-   `BlotterStore`, so that the page, which reads that store through `GET /api/messages` every second, shows the orders
-   of every comp id of the client's firm: for example an order placed by the Python FIX client appears on the page
-   once the venue reports it as New, or refuses it. **Built** ([FIX test client](fix_test_client.md)).
+7. **The Java test client can log on as a drop copy session**, to either instance, from its session page. The
+   session's messages are added to `BlotterStore`, so that the Messages page, which reads that store through
+   `GET /api/messages` every second, shows the orders of the comp ids the session is configured for: for example an
+   order placed by the Python FIX client appears on the page once the venue reports it as New, or refuses it. While
+   the session is a drop copy session the page offers no order entry. **Built** ([FIX test client](fix_test_client.md)).
 
 ## 11. Later, each as an entry of its own in the bug list
 
@@ -446,8 +447,8 @@ read, so the figure is low until the venue next writes a record.
    as scope, from the exported file. **Built**, in `applications/drop_copy_gateway`. `scripts/ha_test.py` scenario 140 checks
    a session's copies, what it is sent after logging on again, and a resend from 1; firms as scope are checked by the
    service's unit tests.
-5. The Java test client's drop copy session, configured by the drop copy service's own file, so that an order placed
-   by the Python FIX client can be seen on the Java client's page as soon as the service exists. **Built**.
+5. The Java test client's drop copy session, logged on from its session page, so that an order placed by the Python
+   FIX client can be seen on the Java client's page as soon as the service exists. **Built**.
 6. The sessions' configuration: from the environment file's `[[drop_copy_session]]` entries, written out by
    `scripts/deploy.py` (section 6.3). **Built**. The database holds no list of drop copy sessions.
 7. High availability scenarios: a drop copy session receiving every report under load; the drop copy service

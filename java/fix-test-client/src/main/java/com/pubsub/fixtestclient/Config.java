@@ -4,7 +4,6 @@
 package com.pubsub.fixtestclient;
 
 import com.moandjiezana.toml.Toml;
-import com.pubsub.fixtestclient.fix.DropCopySettings;
 import com.pubsub.fixtestclient.fix.LogonMode;
 import com.pubsub.fixtestclient.gateway.GatewayEndpoint;
 import com.pubsub.fixtestclient.gateway.GatewayKind;
@@ -21,21 +20,15 @@ public record Config(
         /**
          * Every address this client may log on to, in the order the logon page offers them.
          *
-         * Replaces the single host/port per protocol this used to hold. That shape could not
-         * express a second instance of a gateway, so instance b was unreachable from the GUI
-         * however the venue was deployed -- the client simply had nowhere to put its port.
+         * One entry for each instance of each gateway, the drop copy service's included, since a
+         * member may log on to any of them.
          */
         List<GatewayEndpoint> gateways,
         boolean tlsEnabled,
         String targetCompId,
         String trustStorePath,
         String trustStorePassword,
-        String logoPath,
-        /**
-         * The drop copy session this client logs on as well as its trading session, or empty when the configuration
-         * names none ([drop_copy], with an empty comp_id or none at all).
-         */
-        Optional<DropCopySettings> dropCopy
+        String logoPath
 ) {
     /**
      * Copies the endpoint list so that the configuration cannot change under the client.
@@ -59,27 +52,8 @@ public record Config(
                 toml.getString("fix.target_comp_id", "GATEWAY"),
                 toml.getString("fix.trust_store_path", "config/fix_gateway_trust.jks"),
                 toml.getString("fix.trust_store_password", "pubsub_dev"),
-                toml.getString("web.logo_path", ""),
-                loadDropCopy(toml)
+                toml.getString("web.logo_path", "")
         );
-    }
-
-    /**
-     * Reads the [drop_copy] table. A comp id that is absent or empty means the client has no drop copy session, which is
-     * how a configuration for a venue that runs no drop copy service says so.
-     */
-    static Optional<DropCopySettings> loadDropCopy(Toml toml) {
-        String compId = toml.getString("drop_copy.comp_id", "");
-        if (compId.isBlank()) {
-            return Optional.empty();
-        }
-        String host = toml.getString("drop_copy.host", "");
-        long port = toml.getLong("drop_copy.port", 0L);
-        if (host.isBlank() || port <= 0) {
-            throw new IllegalStateException("[drop_copy] names comp id " + compId + " but not the host and port of the drop copy service");
-        }
-        return Optional.of(new DropCopySettings(host, (int) port, compId.trim(), toml.getString("drop_copy.password", ""),
-                toml.getString("drop_copy.target_comp_id", toml.getString("fix.target_comp_id", "GATEWAY"))));
     }
 
     /** @return the endpoint with this key, or empty when the form named one we do not have. */

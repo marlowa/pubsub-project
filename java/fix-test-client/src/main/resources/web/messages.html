@@ -40,6 +40,15 @@
 <div id="content">
     <h1>Messages</h1>
 
+    <!-- Shown instead of the order entry while the session is a drop copy session, which sends no orders. -->
+    <p id="drop-copy-note" style="display:none; color:#555;">
+        This is a drop copy session. It sends no orders: the venue sends it a copy of every execution report on the
+        orders of the sessions it is configured for, whichever gateway those orders were sent through. Each copy is a
+        row marked COPY, and OnBehalfOf names the session whose order it is.
+    </p>
+
+    <!-- Everything that sends an order or a cancel, hidden while the session is a drop copy session. -->
+    <div id="order-entry">
     <form id="nos-form" onsubmit="return false;">
         <!-- Sticky quick-order bar: the everyday fields + an always-visible Send. -->
         <div id="quick-bar">
@@ -157,6 +166,7 @@
         <button id="btn-send-cancel" type="button" onclick="doCancel()" disabled>Send Cancel</button>
     </div>
     <div id="cancel-error" style="color:#c00; margin-bottom:8px; display:none;"></div>
+    </div>
 
     <!-- Blotter -->
     <div style="display:flex; align-items:center; gap:12px; margin-top:16px; margin-bottom:4px;">
@@ -235,10 +245,10 @@ const TERMINAL_ORD_STATUSES = new Set(['2', '4', '8', '3', 'C']);
 // would flash red again each time any new row arrived. Age is therefore kept HERE,
 // outside the DOM, keyed on the row id that the server already assigns.
 //
-// Given the age, the fade needs no timer at all: the cell is painted at the colour
-// its age has already reached and handed a CSS transition lasting only the REMAINING
-// time. The browser animates it, and a rebuild half way through simply repaints at
-// the right colour and carries on.
+// Given the age, a rebuilt cell is painted at the shade its age has already reached,
+// and tickFreshness repaints the cells still fading every half second, so a rebuild
+// half way through a fade carries on from where it was.
+//
 // The fade is deliberately STEPPED rather than continuous: four shades, five seconds
 // each. A smooth interpolation is imperceptible moment to moment -- you notice only
 // that a cell has changed, never that it is changing -- whereas discrete bands let a
@@ -289,16 +299,8 @@ function makeFreshnessCell(row) {
     const td = document.createElement('td');
     td.className = 'freshness';
 
-    // Arrivals only. An OUT row is a message this client sent -- you already know it
-    // happened, because you are the one who did it -- so marking it as newly arrived says
-    // nothing. Red means the venue has told us something.
-    //
-    // The column is still added to every row: it is a table, and a missing cell would
-    // shift every column right of it out of alignment on that row.
-    if (row.direction !== 'IN') {
-        return td;
-    }
-
+    // Every row new to the blotter is marked, whatever its direction: a message this client
+    // sent (OUT), the venue's answer to it (IN), and a copy from the drop copy service (COPY).
     const seenAt = firstSeen.get(row.id);
     // A row with no recorded arrival is one this page has never tracked; treat it as
     // history rather than as brand new.
@@ -595,9 +597,14 @@ async function doClear() {
     renderBlotter([]);
 }
 
-function setOrderControlsEnabled(loggedOn) {
-    document.getElementById('btn-send').disabled        = !loggedOn;
-    document.getElementById('btn-send-cancel').disabled = !loggedOn;
+// A drop copy session sends no orders, so while one is the session the page shows no order entry at all, and says why,
+// rather than showing controls that could only be refused.
+function setOrderControlsEnabled(status) {
+    const dropCopy = status.gateway === 'drop_copy';
+    document.getElementById('order-entry').style.display    = dropCopy ? 'none' : '';
+    document.getElementById('drop-copy-note').style.display = dropCopy ? '' : 'none';
+    document.getElementById('btn-send').disabled        = dropCopy || !status.loggedOn;
+    document.getElementById('btn-send-cancel').disabled = dropCopy || !status.loggedOn;
 }
 
 // ExpireTime only means anything for GTD. Left always-enabled it invites two invalid
@@ -624,13 +631,13 @@ function syncExpireTimeToTimeInForce() {
 function pageInit() {
     const initial = window._lastSessionStatus;
     if (initial) {
-        setOrderControlsEnabled(initial.loggedOn);
+        setOrderControlsEnabled(initial);
     }
 
     const originalUpdate = window.updateStatusStrip || function() {};
     window.updateStatusStrip = function(status) {
         originalUpdate(status);
-        setOrderControlsEnabled(status.loggedOn);
+        setOrderControlsEnabled(status);
     };
 
     document.getElementById('f-tif').addEventListener('change', syncExpireTimeToTimeInForce);

@@ -48,7 +48,16 @@ function updateStatusStrip(status) {
     if (!dot || !text) {
         return;
     }
-    if (status.loggedOn) {
+    if (status.loggedOn && status.gateway === 'drop_copy') {
+        // A drop copy session is told no trading session state, and sends no orders.
+        dot.textContent = '●';
+        dot.style.color = '#090';
+        text.textContent = 'LOGGED ON, DROP COPY   '
+            + status.senderCompId + ' → ' + status.targetCompId
+            + '   out: ' + status.nextOutgoingSeqNum
+            + '   in: '  + status.nextIncomingSeqNum
+            + '   receives copies, sends no orders';
+    } else if (status.loggedOn) {
         dot.textContent = '●';
         dot.style.color = '#090';
         text.textContent = 'LOGGED ON   '

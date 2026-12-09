@@ -13,6 +13,7 @@ import quickfix.field.MsgType;
 import quickfix.field.Password;
 import quickfix.field.Text;
 
+import java.time.Instant;
 import java.util.function.Consumer;
 
 /**
@@ -20,24 +21,38 @@ import java.util.function.Consumer;
  * report and refused cancel the venue copies to it to the blotter.
  *
  * Separate from FixApplication, which is the trading session's: the drop copy session sends no orders, needs no
- * proprietary dialect and is never driven by a script, and it is logged on at the same time as the trading session.
+ * proprietary dialect and is never driven by a script.
  */
 public class DropCopyApplication implements Application {
 
     private static final Logger log = LoggerFactory.getLogger(DropCopyApplication.class);
 
-    private final String password;
     private final Consumer<Message> copies;
+    private volatile String password = "";
     private volatile boolean loggedOn;
+    private volatile Instant logonTime;
     private volatile String lastLogoutReason = "";
 
     /**
-     * @param password the drop copy comp id's password, sent on each Logon
-     * @param copies   where each message the venue copies to the session goes
+     * @param copies where each message the venue copies to the session goes
      */
-    public DropCopyApplication(String password, Consumer<Message> copies) {
-        this.password = password;
+    public DropCopyApplication(Consumer<Message> copies) {
         this.copies = copies;
+    }
+
+    /**
+     * Gets ready for a logon: the password to send on it, and no reason left over from an earlier session's Logout.
+     *
+     * @param logonPassword the drop copy comp id's password
+     */
+    public void prepareLogon(String logonPassword) {
+        password = logonPassword == null ? "" : logonPassword;
+        lastLogoutReason = "";
+    }
+
+    /** Forgets the password, once the session has logged on or the attempt has been given up. */
+    public void forgetPassword() {
+        password = "";
     }
 
     @Override
@@ -48,6 +63,7 @@ public class DropCopyApplication implements Application {
     @Override
     public void onLogon(SessionID sessionId) {
         log.info("Drop copy session logged on: {}", sessionId);
+        logonTime = Instant.now();
         loggedOn = true;
         lastLogoutReason = "";
     }
@@ -56,13 +72,15 @@ public class DropCopyApplication implements Application {
     public void onLogout(SessionID sessionId) {
         log.info("Drop copy session logged out: {}", sessionId);
         loggedOn = false;
+        logonTime = null;
     }
 
     @Override
     public void toAdmin(Message message, SessionID sessionId) {
         try {
-            if (MsgType.LOGON.equals(message.getHeader().getString(MsgType.FIELD)) && password != null && !password.isEmpty()) {
-                message.setField(new Password(password));
+            String logonPassword = password;
+            if (MsgType.LOGON.equals(message.getHeader().getString(MsgType.FIELD)) && !logonPassword.isEmpty()) {
+                message.setField(new Password(logonPassword));
             }
         } catch (FieldNotFound ignored) {
             // Every message QuickFIX/J sends has a MsgType.
@@ -94,6 +112,11 @@ public class DropCopyApplication implements Application {
     /** @return whether the drop copy session is logged on now */
     public boolean isLoggedOn() {
         return loggedOn;
+    }
+
+    /** @return when the session last logged on, or null while it is not logged on */
+    public Instant logonTime() {
+        return logonTime;
     }
 
     /** @return the text of the last Logout the venue sent, or empty */
