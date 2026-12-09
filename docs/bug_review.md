@@ -8,17 +8,17 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 42 open entries, and each is judged below. The figures:
+There are 46 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 2: BUG-0128, BUG-0119; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
+| Breach of a named principle | 4: BUG-0324, BUG-0128, BUG-0119, BUG-0323; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
-| Decision needed from Andrew | 1: BUG-0229 |
+| Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
 | Investigation | 15 |
-| Test or tool | 7 |
+| Test or tool | 8 |
 | Defect that breaks no principle | 1: BUG-0309 |
 
 **The decisions that would unblock the most.**
@@ -103,17 +103,18 @@ requirements to be placed in the order with the rest.
 
 ## 2. The write-ahead log, its retention, the disk, and the trading day
 
-Four entries.
+Five entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0113](bug_list.md#bug_0113): without a recovery service the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it; lowered to medium on 28 November 2026, since the reads no longer hold up orders | **Decided**, its first step built | Since 23 November 2026 both reads are made by the sequencer's reading thread (`ha_test.py` scenarios 131 and 132), and `scripts/check_standards.py` permits neither on the sequencer's thread | The recovery service, with BUG-0048 |
 | [BUG-0048](bug_list.md#bug_0048): nothing removes records from the WAL during the day, so it grows through the whole trading day | **Decided**, and waiting to be built | `Wal::truncate_below` is called by nothing, and nothing reclaims the WAL during the day. Of the positions retention depends on, the matching engine's position is not reported to the sequencer, and members' resends are to be served by the recovery service's own store | The recovery service built; the engine's position reported; and retention anchored to the lower of the follower's acknowledgement and the engine's checkpoint |
+| [BUG-0323](bug_list.md#bug_0323): every WAL record larger than 512 bytes is copied through a buffer allocated from the heap | **Breach** of F5 | `Wal::append` copies the header and payload into a 512-byte stack buffer, or into a `std::vector` for a larger record; an order with party or underlying groups is larger, and `heap_allocation_count.py`'s load sends none | The writer to take header and payload as two pieces, with no copy; then the count rerun with orders that carry groups |
 | [BUG-0175](bug_list.md#bug_0175): while the disk is slow, the leading sequencer's own thread waits in the file system's journal | **Investigation**; a **Breach** of F4 if confirmed | Not reproduced since the WALs moved to a disk of their own mounted with `lazytime`. Finding the call needs the scheduler's events with kernel stacks, which `perf` records without root when attached to one thread (the method recorded under [BUG-0228](bug_list.md#bug_0228)) | Reproduce under a slow disk with that method, then take the call off the thread or show that F4 permits it |
 | [BUG-0264](bug_list.md#bug_0264): under overload the follower sequencer still falls behind its leader | **Investigation** | In an overload of 68,626 orders a second the leader judged its follower too far behind nine times, because its storage for orders waiting on the follower was full, and ran without it for 3,963 ms of a 26.2-second run. The leader's reactor is idle about half the time, so what holds the follower back is not known | Profile the follower in the same overload to find the stage that limits it; then keep it in step at the rate the leader sustains, or state that rate as the venue's ceiling |
 
 **Recommended order in this area.** BUG-0113 and BUG-0048 are the recovery service, decided and to be built.
-BUG-0175 and BUG-0264 are investigations to schedule.
+BUG-0323 is a small change in the WAL's writer. BUG-0175 and BUG-0264 are investigations to schedule.
 
 ## 3. The matching engine
 
@@ -140,10 +141,11 @@ One entry.
 
 ## 5. The gateways and what a member sees
 
-Eight entries.
+Nine entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
+| [BUG-0324](bug_list.md#bug_0324): an order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent | **Breach** of V6 and V8; and one member's message ends every member's session on that instance | By reading: groups decode into an arena of up to 1 MiB, the order message must fit the 64 KiB outbound slab, whose allocator throws for a larger request and so stops the thread, and the report buffer stops at 64 KiB | Confirm with a scenario, then refuse an order whose groups exceed a configured count |
 | [BUG-0203](bug_list.md#bug_0203): the FIX gateway sometimes refuses a logon as an impostor when two are under way together | **Investigation** | Not reproduced since it was recorded; the cause is unknown | Reproduce with many simultaneous logons, as at the start of the day, and find the shared state |
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
@@ -153,7 +155,7 @@ Eight entries.
 | [BUG-0309](bug_list.md#bug_0309): the FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject | **Defect that breaks no principle** | The gateway logs a warning and sends nothing; FIXT.1.1 asks for a session-level Reject | A general session-level Reject, and a ninth rule in scenario 41 |
 | [BUG-0242](bug_list.md#bug_0242): the venue has no list of the instruments it trades | **New requirement**, needing its own design | Any Symbol up to `fix_order_limits::max_symbol_length`, 35 characters, is accepted; nothing reads SecurityID (48) or SecurityIDSource (22) | A design, discussed with Andrew first: where the list comes from, what identifies an instrument on an order, how the list changes during a day, what options on futures need, and whether one instrument can be halted |
 
-**Recommended order in this area.** BUG-0281 waits on Andrew's decision. BUG-0203 needs a stress test of many simultaneous logons. The new requirements are placed
+**Recommended order in this area.** BUG-0324 first: one member can stop a gateway. BUG-0281 waits on Andrew's decision. BUG-0203 needs a stress test of many simultaneous logons. The new requirements are placed
 with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
@@ -177,7 +179,7 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Nine entries.
+Ten entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -188,6 +190,7 @@ Nine entries.
 | [BUG-0305](bug_list.md#bug_0305): whether CMake can run clang-tidy on each file as it is built, in place of `sca.py` | **Investigation** | Andrew's experiments show CMake running clang-tidy on each file, in parallel | Compare its findings, time and output with `ct.sh`'s; keep `sca.py` until then |
 | [BUG-0068](bug_list.md#bug_0068): the specification states behaviour that almost nothing tests | **Investigation**, a record of coverage | `scripts/check_book_requirements.py` reports the figures on every build | Kept open as the record of coverage; worked with BUG-0229 |
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
+| [BUG-0321](bug_list.md#bug_0321): a Debug build stages into `installed/`, replacing the release programs the venue is run from | **Test or tool** | `flavour_suffix()` in `scripts/build.py` gives each instrumented build its own staging directory and has no Debug flavour | Debug added to the flavours |
 | [BUG-0311](bug_list.md#bug_0311): the build reruns only the model configurations that must fail, not the ones that must pass | **Test or tool** | The install step runs `tla_trace_pages.py`, which reruns the counterexamples only; nothing in the build calls `check_pool_free_list_tla.py` | Run the committed passing configurations where the counterexamples are rerun, and give them a requirement of their own |
 | [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | A scheduled run at the committed configuration, recording the fingerprint function |
 
@@ -197,13 +200,14 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Four entries.
+Five entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0069](bug_list.md#bug_0069): the arbiters, the witness and the authentication services report no metrics of their own | **Partly done** | The sequencer registers its metrics, among them `sequencer_running_alone` and the measures of a slow disk. The arbiter, the witness and the authentication service register none of their own | Metrics for the arbiters (which is active, leases granted and refused, statements held) and the witness |
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
 | [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
+| [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
 | [BUG-0047](bug_list.md#bug_0047): disaster recovery is not modelled | **New requirement**, deliberately deferred | Not designed | Nothing until Andrew says |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription

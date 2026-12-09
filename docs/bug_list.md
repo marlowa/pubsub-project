@@ -2,18 +2,19 @@
 
 | | |
 |---|---|
-| Bugs recorded | 320 |
-| Open | 42 (16 defects, 26 tasks) |
+| Bugs recorded | 324 |
+| Open | 46 (19 defects, 27 tasks) |
 | Closed | 278 |
-| Next id | BUG-0321 |
+| Next id | BUG-0325 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 12 low.
+2 high, 31 medium, 13 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
+| [BUG-0324](#bug_0324) | high | defect | An order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
@@ -43,6 +44,8 @@
 | [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
+| [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
+| [BUG-0323](#bug_0323) | medium | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -55,6 +58,7 @@
 | [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
+| [BUG-0321](#bug_0321) | low | defect | A Debug build stages into `installed/`, replacing the release programs the venue is run from |
 
 ---
 
@@ -155,6 +159,100 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0324: An order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent {#bug_0324}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | Reading the code, to check a claim in an outside review of the project that an execution report over 64 KiB is not sent. Not yet shown by a run |
+| Impact | One member's NewOrderSingle can stop a FIX gateway instance, ending the sessions of every member connected to it. A slightly smaller order is accepted and acted on by the matching engine, but the member is never sent its execution report, so it does not know the order is in the book |
+| Description | The FIX gateway puts no limit on how many entries an order's party and underlying repeating groups may have, apart from a 1 MiB arena it decodes them into. The order message it then sends to the sequencers must fit in the framework's 64 KiB outbound slab, and the execution report it writes back must fit in a 64 KiB buffer. Nothing refuses an order that would break either limit |
+
+**Where.** Three limits that do not agree:
+
+- `FixOrderGatewayThread` decodes an order's groups with `FixGroupExtractor` into `group_arena_buffer_`, which grows
+  to `max_group_arena_size`, 1 MiB (`applications/fix_order_gateway/FixOrderGatewayThread.hpp`). A group that does
+  not fit is skipped without the member being told. Nothing else limits an inbound message's length except the
+  16 MiB receive buffer.
+- `ApplicationThread::send_pdu` (`libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp`) takes the
+  encoded message from `outbound_allocator_`, an `ExpandableSlabAllocator` of `outbound_slab_size`, 65,536 bytes by
+  default; the gateway does not change it. `ExpandableSlabAllocator::allocate` throws `PreconditionAssertion` for a
+  request larger than a slab (`ExpandableSlabAllocatorTest` checks this). An exception that reaches the application
+  thread's loop stops the thread and shuts the reactor down as a failure (`ApplicationThread.cpp`, BUG-0278), so the
+  gateway process ends.
+- `FixOrderGatewayThread::encode_report_for_session` doubles its report buffer up to
+  `max_execution_report_buffer_size`, 64 KiB (`applications/fix_session/FixErEncoder.hpp`), and a report that still
+  does not fit is not sent: an Error is logged ("ExecutionReport too large to encode"). A report repeats the order's
+  groups, in FIX's tag=value text, which is longer than the order message's encoding of the same entries, so an order
+  that fits in 64 KiB can have a report that does not. The drop copy gateway has the same limit on its copies.
+
+**What is wanted.** The gateway refuses, with an execution report of its own, any order whose groups have more entries
+than a configured limit, chosen so that both the order message and its report fit with room to spare; and a scenario
+that sends such an order through the raw FIX client and requires the refusal, with the gateway still running. Before
+the fix, the same scenario should be run once to show the gateway stopping, so that the reading above is confirmed.
+
+### BUG-0323: Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap {#bug_0323}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | Reading the code, to check a claim in an outside review of the project that a large WAL record uses `std::vector` |
+| Impact | An order carrying party or underlying groups, or any other record whose header and payload come to more than 512 bytes, costs the sequencer a heap allocation and a release on its order path, against principle F5. `heap_allocation_count.py` does not see it, because its load sends orders without groups |
+| Description | Before writing a record, the WAL copies the record's header and its payload into one buffer. For a record of up to 512 bytes the buffer is on the stack; for a larger one it is a `std::vector` made for that record and freed when the call returns |
+
+**Where.** `Wal::append` in `libraries/pubsub_itc_fw/src/Wal.cpp`: `stack_buffer_size` is 512, and above it
+`heap_buffer.resize(total)`. Every record the sequencer writes passes through it, by `ReplicatedWal::append`.
+
+**What is wanted.** No copy at all: the writer takes the header and the payload as two pieces and writes them one after
+the other, so that no buffer of the record's size is needed. Then `heap_allocation_count.py` run with orders that carry
+groups, to show that nothing is allocated.
+
+### BUG-0322: What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided {#bug_0322}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | An outside review of the project named these as the missing operational parts of its security |
+| Impact | An operator has nothing to follow when a certificate expires or is replaced, nothing says where the venue's secrets may be kept, and what a member is told when no authentication service answers is not specified |
+| Description | The book's security chapter specifies how members and operators authenticate. It says nothing of how the venue is run securely over time: replacing certificates, keeping secrets, a member's logon while the authentication service is unavailable, a changed password for a member already logged on, and what each kind of administrator may do |
+
+**What is to be decided.** Each of these, recorded as a placeholder in the section "Matters not yet decided" of the
+book's security chapter (`docs/book/security/security.tex`):
+
+1. What happens when a certificate the venue uses expires or fails to verify, and how a certificate is replaced: for a
+   member's FIX session over TLS, the operator's connection to the sequencers, and the administration service's
+   connection to the authentication service.
+2. Where the venue's secrets are kept and who may read them: private keys, the database's passwords, and the files of
+   members' credentials that the authentication service is given.
+3. What a member is told, and what the gateway does, when no authentication service answers a logon.
+4. When a changed or reset password takes effect for a member already logged on.
+5. What each administrator role may do, beyond the two the COMPID editor has (`ADMIN` and `VIEWER`), and whether
+   administrators' changes are recorded.
+
+### BUG-0321: A Debug build stages into `installed/`, replacing the release programs the venue is run from {#bug_0321}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-10-11 |
+| Recorded | 2026-12-09 |
+| How | Found auditing `docs/orientation/building.md` on 11 October 2026, after it happened in practice, and written in the audit's notes but not here; an outside review of the project pointed to it on 9 December 2026 |
+| Impact | After `build.py --debug`, `devenv.py`, `perf_run.py` and `ha_test.py` run Debug programs without saying so, so a latency measurement or a test run is of a different build from the one intended |
+| Description | Each instrumented kind of build (coverage, AddressSanitizer, ThreadSanitizer, Valgrind) stages into a directory of its own, such as `installed-coverage/`, so that it cannot replace the release programs. A Debug build is not one of them, so it stages into `installed/`, even when given a build directory of its own |
+
+**Where.** `flavour_suffix()` in `scripts/build.py`, which names the staging directory from the build's flavours and
+has no Debug flavour.
+
+**What is wanted.** Debug added to the flavours, so that a Debug build stages into `installed-debug/`; and the
+scripts that run the venue from `installed/` left as they are.
 
 ### BUG-0314: Nothing checks that a leading matching engine whose follower has died goes on acting on commands {#bug_0314}
 

@@ -216,3 +216,29 @@ and deletes it when the first account is created.
   only from the installed host reserves initial administration for the operator.}
   \uncovered{the COMPID editor's unit tests check that setup refuses a wrong or missing secret and that creating the first account deletes it; no scenario starts the editor and tries setup}
 \end{requirement}
+
+\section{Matters not yet decided}
+\label{sec:security:not_yet_decided}
+
+The sections above specify how members, operators and administrators prove who
+they are. How the venue is kept secure while it runs, from one day to the next,
+is not yet specified. These are the questions to be answered before it can be.
+
+\begin{gap}{BUG-0322}
+  \begin{enumerate}
+    \item What happens when a certificate the venue uses expires or fails to
+      verify, and how a certificate is replaced: for a member's FIX session over
+      TLS, the operator's connection to the sequencers, and the administration
+      service's connection to the authentication service.
+    \item Where the venue's secrets are kept and who may read them: private
+      keys, the database's passwords, and the files of members' credentials that
+      the authentication service is given.
+    \item What a member is told, and what the gateway does, when no
+      authentication service answers a logon.
+    \item When a changed or reset password takes effect for a member who is
+      already logged on.
+    \item What each kind of administrator may do, beyond the two roles the COMPID
+      editor has, \texttt{ADMIN} and \texttt{VIEWER}, and whether administrators'
+      changes are recorded.
+  \end{enumerate}
+\end{gap}

@@ -115,13 +115,7 @@ source and by recording, with `perf`, every time a thread of the running venue w
 for a mutex (`lock-audit-report.txt`). Nothing checks that an order-handling thread does not wait for
 another thread by other means.
 
-**Today: broken in one place.**
-
-| Lock | Where | Taken | Bug |
-|---|---|---|---|
-| The expansion mutex in `ExpandablePoolAllocator` | Every queue between threads | Only when a pool runs out, and then while a new pool is mapped from the operating system | [BUG-0127](bug_list.md#bug_0127) |
-
-One more lock is taken during the trading day, but not for each order.
+**Today: broken in one place**, by a lock taken during the trading day, though not for each order.
 
 `Reactor::timer_registry_mutex_` is taken when an application thread starts or cancels a timer, and
 by the reactor thread when it creates or destroys the timer. It is not accepted as an exception. The
@@ -241,6 +235,11 @@ order-path thread with `scripts/heap_allocation_expectations.toml`, which allows
 `heap_allocation_count.py` found no heap call in 60 seconds on any order-path thread: the sequencers', the matching
 engines' and both gateways'. The count covers the load it applies; a path that load does not reach, such as a resend
 from far back ([BUG-0113](bug_list.md#bug_0113)), is not measured by it.
+
+**Broken by one path that load does not reach.** `Wal::append` copies each record into one buffer before writing it,
+on the stack for a record of up to 512 bytes and from the heap for a larger one. The load's orders carry no party or
+underlying groups and stay under that size; an order that carries them, and any other record over 512 bytes, costs the
+sequencer a heap allocation ([BUG-0323](bug_list.md#bug_0323)).
 
 ### F6. Messages are not copied
 

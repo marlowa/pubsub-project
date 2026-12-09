@@ -14,7 +14,7 @@ been shown to work, what is known to be wrong, and where anyone picking it up sh
   a matching engine, an authentication service, arbiters and a witness. The sequencer, matching
   engine and arbiters each run as a pair of instances.
 - **A Java admin service and FIX test client**, in `java/`.
-- **A functional specification**, `docs/book`, stating 172 requirements.
+- **A functional specification**, `docs/book`, stating 187 requirements.
 - **One list of design principles**, [design_principles.md](design_principles.md), agreed, with
   where each holds and where it is broken today.
 
@@ -37,18 +37,21 @@ been shown to work, what is known to be wrong, and where anyone picking it up sh
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 42 open entries, 1 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 46 open entries, 2 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 
-- **The specification is mostly untested.** 56 of 172 requirements are verified by a scenario, and
+- **The specification is mostly untested.** 56 of 187 requirements are verified by a scenario, and
   one more by a TLA+ model (`scripts/check_book_requirements.py` counts them; [BUG-0068](bug_list.md#bug_0068)). A scenario
   passing has repeatedly been found to say less than it appeared to, so treat untested requirements
   as unverified.
-- **Locks and waits on the order path.** The design is meant to have none. The memory pools take a
-  lock when a pool runs out ([BUG-0127](bug_list.md#bug_0127)), and the reactor takes a lock for its timers
-  ([BUG-0128](bug_list.md#bug_0128)), though not for each order; principle F2 in
-  [design_principles.md](design_principles.md) records each.
+- **Locks and heap allocation on the order path.** The design is meant to have neither. The reactor takes a
+  lock for its timers ([BUG-0128](bug_list.md#bug_0128)), though not for each order, and the WAL copies each record
+  larger than 512 bytes, such as an order with party or underlying groups, through a buffer allocated from the heap
+  ([BUG-0323](bug_list.md#bug_0323)); principles F2 and F5 in [design_principles.md](design_principles.md) record them.
+- **One member's order can stop a FIX gateway.** Nothing limits the size of an order's repeating groups, and an
+  order message too large for the framework's 64 KiB outbound slab stops the gateway, by reading of the code; a
+  smaller one can be accepted without its execution report being sent ([BUG-0324](bug_list.md#bug_0324)).
 - **High availability.** The machinery is in the library, as agreed in
   [ha_in_the_library.md](availability/ha_in_the_library.md) and
   [ha_library_boundary.md](availability/ha_library_boundary.md). A matching engine that stays connected and
