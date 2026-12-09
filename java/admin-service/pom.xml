@@ -220,7 +220,8 @@
                 </executions>
             </plugin>
 
-            <!-- Static analysis: mvn spotbugs:check -->
+            <!-- Static analysis: mvn spotbugs:check. Bound to the package phase, so that every build runs it, the
+                 developer loop's included; a finding fails the build. -->
             <plugin>
                 <groupId>com.github.spotbugs</groupId>
                 <artifactId>spotbugs-maven-plugin</artifactId>
@@ -233,8 +234,8 @@
                 </configuration>
                 <executions>
                     <execution>
-                        <id>spotbugs-verify</id>
-                        <phase>verify</phase>
+                        <id>spotbugs-check</id>
+                        <phase>package</phase>
                         <goals><goal>check</goal></goals>
                     </execution>
                 </executions>
