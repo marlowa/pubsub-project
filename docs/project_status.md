@@ -44,7 +44,7 @@ what is known to be wrong, and where anyone picking it up should start.
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 47 open entries, 2 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 49 open entries, 3 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 
@@ -58,7 +58,10 @@ they are being fixed. The ones most likely to matter first, by design area:
   ([BUG-0323](bug_list.md#bug_0323)); principles F2 and F5 in [design_principles.md](design_principles.md) record them.
 - **One member's order can stop a FIX gateway.** Nothing limits the size of an order's repeating groups, and an
   order message too large for the framework's 64 KiB outbound slab stops the gateway, by reading of the code; a
-  smaller one can be accepted without its execution report being sent ([BUG-0324](bug_list.md#bug_0324)).
+  smaller one can be accepted without its execution report being sent ([BUG-0324](bug_list.md#bug_0324)). A run
+  confirmed it, and found worse: an order with 1,500 party entries, which the matching engines cannot decode, stopped
+  the leading engine and left the other unable to take over ([BUG-0326](bug_list.md#bug_0326)). What every part of
+  the venue should do with a message it cannot decode or act on is to be investigated ([BUG-0327](bug_list.md#bug_0327)).
 - **High availability.** The machinery is in the library, as agreed in
   [ha_in_the_library.md](availability/ha_in_the_library.md) and
   [ha_library_boundary.md](availability/ha_library_boundary.md). A matching engine that stays connected and
@@ -86,7 +89,7 @@ they are being fixed. The ones most likely to matter first, by design area:
 Every open entry of the bug list is judged against the design principles in [bug_review.md](bug_review.md),
 which recommends an order of work for each area of the design. The risks the venue is released with are
 recorded there, in the section "The end of phase 12": every open entry except
-[BUG-0324](bug_list.md#bug_0324), which is to be fixed first. New features, including further pub/sub work
+[BUG-0324](bug_list.md#bug_0324) and [BUG-0326](bug_list.md#bug_0326), which are to be fixed first. New features, including further pub/sub work
 and the order activity recorder, are taken up alongside the bug list. How the design reached its present
 shape is recorded in [the history of restoring the design](history/recovery_plan.md).
 

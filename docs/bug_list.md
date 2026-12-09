@@ -2,19 +2,20 @@
 
 | | |
 |---|---|
-| Bugs recorded | 325 |
-| Open | 47 (20 defects, 27 tasks) |
+| Bugs recorded | 327 |
+| Open | 49 (21 defects, 28 tasks) |
 | Closed | 278 |
-| Next id | BUG-0326 |
+| Next id | BUG-0328 |
 
 ## Open bugs by severity
 
-2 high, 31 medium, 14 low.
+3 high, 32 medium, 14 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
 | [BUG-0324](#bug_0324) | high | defect | An order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent |
+| [BUG-0326](#bug_0326) | high | defect | A matching engine that cannot decode a command passes over it without answering it, and so is stopped as not working, and the other engine cannot catch up past it |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
@@ -46,6 +47,7 @@
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0323](#bug_0323) | medium | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap |
+| [BUG-0327](#bug_0327) | medium | task | What each part of the venue does with a message it cannot decode or act on is not decided, so one member's malformed or oversized message can stop the venue |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -161,6 +163,58 @@ went looking.
 
 ## Open
 
+### BUG-0327: What each part of the venue does with a message it cannot decode or act on is not decided, so one member's malformed or oversized message can stop the venue {#bug_0327}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | Raised by Andrew after BUG-0324 and BUG-0326, which are two cases of it found on the same day |
+| Impact | A message that one component cannot handle can stop that component, and, once it is in the WAL, every component that reads the WAL after it: both matching engines, a sequencer catching up, the publishers. A member that sends one, by mistake or on purpose, can take service away from every other member |
+| Description | A message that fails every time it is handled is often called a poisoned message. In this venue a member's order is written to the WAL before any matching engine sees it, so a failure is repeated by every reader of the WAL, by both engines of a pair, and by every catch-up. The framework has no rule for what a component does when it cannot decode a message, or when handling it throws an exception: some components pass over the message, which leaves its command unanswered, and an exception stops the process (BUG-0278). This entry is the investigation of the whole question; BUG-0324 and BUG-0326 are the cases already shown |
+
+**Where.** Every place a component decodes a message it did not itself produce: the gateways, from members; the
+sequencers, from the gateways and from each other; the matching engines and the publishers, from the WAL; the drop
+copy gateway, from the publishers; and the arbiters and the authentication services. The framework's handling of an
+exception in an application thread is in `ApplicationThread.cpp`.
+
+**What is wanted.** First, a list of every such place, with what it does now when the message cannot be decoded, is
+larger than its buffers allow, or makes its handler throw. Then a rule, decided with Andrew, for what each kind of
+component does instead, so that the venue keeps running: the gateways refuse at the edge anything the rest of the
+venue cannot take; the components behind them, which must act the same on the same WAL, refuse the command with a
+report rather than pass over it or stop; and a check that the largest message each component accepts is no larger than
+what the next one along can take. Part of this is whether the serialisation language should let a message definition
+declare the largest length of a list or a string ([serialisation_dsl.md](framework/serialisation_dsl.md), "No maximum
+length can be declared"). Last, tests that send each decoder malformed and oversized input, generated at random, as
+the matching engine's state machine is already tested with random commands.
+
+### BUG-0326: A matching engine that cannot decode a command passes over it without answering it, and so is stopped as not working, and the other engine cannot catch up past it {#bug_0326}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | A run by hand on 9 December 2026, sending FIX gateway a NewOrderSingles with more and more party entries, to confirm BUG-0324 |
+| Impact | One member's order stopped all matching. The leading matching engine was stopped, and the other engine could not take over. Nothing was traded until the venue was restarted |
+| Description | An order with 1,500 party entries reached both matching engines, and neither could decode it, because its decoded entries need more room than the engine's 64 KiB decode arena has. Each engine logged a Warning and passed over the command without answering it. The leading sequencer saw the leading engine apply none of the commands after it, judged it to have stopped working, and told it that it may not lead, and it stopped. The other engine, catching up so that it could lead, was sent the same record, could not decode it either, did not count it as received, and so found its catch-up incomplete and asked again, every 15 seconds, without end |
+
+**Where.** `MatchingEngineThread::apply_command` (`applications/matching_engine/MatchingEngineThread.cpp`) logs
+"failed to decode NewOrderSingle -- dropping" and produces no report. The thread decodes into
+`decode_arena_buffer()`, sized by `ApplicationThreadConfiguration::inbound_decode_arena_size`, 65,536 bytes by
+default; a decoded party entry (`PartyIDsView`) takes 48 bytes and an underlying entry (`UnderlyingsView`) 72, so
+about 1,300 party entries fill it. The leading sequencer's check that the engine is applying the commands it is sent is
+in `SequencerThread.cpp` ("has applied none of the commands it was sent"); the catch-up's count of records is in
+`EngineCatchUp.cpp`.
+
+**What is wanted.** A command that a matching engine cannot decode is still answered: refused with an execution
+report saying so, produced the same way by both engines so that they stay identical, and counted as applied and as
+received in a catch-up. A command whose fields the engine cannot read well enough to address a report to its member is
+a separate case, to be decided. A scenario, which can be the one BUG-0324 asks for, sends such a command past a gateway
+that does not refuse it, and requires the refusal, the leading engine still leading, and the other engine caught up.
+
 ### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
 
 | | |
@@ -191,7 +245,7 @@ scenario 146 gains a change of publisher leader between the two logons.
 | Severity | high |
 | Found | 2026-12-09 |
 | Recorded | 2026-12-09 |
-| How | Reading the code, to check a claim in an outside review of the project that an execution report over 64 KiB is not sent. Not yet shown by a run |
+| How | Reading the code, to check a claim in an outside review of the project that an execution report over 64 KiB is not sent. Shown by a run by hand on 9 December 2026: an order of 92,691 bytes with 2,500 party entries stopped gateway a, which logged "ExpandableSlabAllocator::allocate: size exceeds slab_size". An order of 55,691 bytes with 1,500 entries was sent no report, but for a reason found by the run: the matching engines could not decode it ([BUG-0326](#bug_0326)). An order with 500 entries was answered |
 | Impact | One member's NewOrderSingle can stop a FIX gateway instance, ending the sessions of every member connected to it. A slightly smaller order is accepted and acted on by the matching engine, but the member is never sent its execution report, so it does not know the order is in the book |
 | Description | The FIX gateway puts no limit on how many entries an order's party and underlying repeating groups may have, apart from a 1 MiB arena it decodes them into. The order message it then sends to the sequencers must fit in the framework's 64 KiB outbound slab, and the execution report it writes back must fit in a 64 KiB buffer. Nothing refuses an order that would break either limit |
 

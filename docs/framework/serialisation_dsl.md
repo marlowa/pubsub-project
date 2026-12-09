@@ -68,6 +68,27 @@ decodes with that field absent. That is what lets an optional field be added at 
 a message while encodings made before it existed are still read, as the records already in a
 write-ahead log are.
 
+### No maximum length can be declared
+
+A `list<T>`, a `string` and a `bytes` field each carry a 4-byte count, and the DSL has no way to
+say how large that count may be. So a message definition does not say how large an encoding of
+the message can be: a message with a list can be any size up to the 4 GiB its count allows.
+
+The generated decoders are safe against a count that does not match the bytes: they never read
+past the end of the message, and a count larger than the remaining bytes can hold makes decoding
+fail. What they cannot do is refuse a message for being larger than its definition intends,
+because the definition does not say.
+
+So the largest message each program will handle is set separately, by each program that encodes,
+sends or receives the message: the size of its slabs for outbound messages, its receive buffer and
+its decode arena. Those limits are set in different places and need not agree. When they do not, a
+message one program accepts can be too large for the next program to send it on, as
+[BUG-0324](../bug_list.md#bug_0324) describes for an order with many repeating-group entries.
+
+Whether the DSL should let a definition declare a maximum, for example a list of at most 100
+entries or a string of at most 64 bytes, so that the generated code refuses a message that breaks
+it and every program agrees on the largest encoding, is not decided.
+
 ### Enums
 
 Enums have an explicit signed underlying type (`i8`, `i16`, `i32`, `i64`, or `char`).

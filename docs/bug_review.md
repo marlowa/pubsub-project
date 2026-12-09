@@ -8,16 +8,16 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 47 open entries, and each is judged below. The figures:
+There are 49 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 4: BUG-0324, BUG-0128, BUG-0119, BUG-0323; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
+| Breach of a named principle | 5: BUG-0324, BUG-0326, BUG-0128, BUG-0119, BUG-0323; and 2 more if their causes prove to be in the venue: BUG-0175 and BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
-| Investigation | 16 |
+| Investigation | 17 |
 | Test or tool | 8 |
 | Defect that breaks no principle | 1: BUG-0309 |
 
@@ -67,13 +67,17 @@ evidence for which of them hold, and an explicit decision, recorded, about which
 verified, and are not to be relied on until a scenario verifies each; [BUG-0068](bug_list.md#bug_0068) is the record
 of that.
 
-**The risks accepted.** Every entry open on 9 December 2026 except BUG-0324 is accepted as a known risk: the venue is
+**The risks accepted.** Every entry open on 9 December 2026 except BUG-0324 and BUG-0326 is accepted as a known risk: the venue is
 released with it, and work on it goes on as ordinary work after the recovery plan, in the order this review recommends
 for its area. The table gives, for each, why the venue can be released with it.
 
 **Not accepted: [BUG-0324](bug_list.md#bug_0324).** One member's order with enough repeating-group entries can stop a
 FIX gateway instance, ending the session of every member logged on to it. That is one member taking service away from
 others, which no release should carry knowingly. It is to be confirmed by a scenario and fixed first.
+
+**Not accepted: [BUG-0326](bug_list.md#bug_0326).** One member's order that the matching engines cannot decode stops
+the leading engine and leaves the other unable to take over, so that nothing trades until the venue is restarted. It
+was shown by a run on 9 December 2026, and is to be fixed with BUG-0324.
 
 | Entry | Why the venue can be released with it |
 |---|---|
@@ -100,6 +104,7 @@ others, which no release should carry knowingly. It is to be confirmed by a scen
 | [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
 | [BUG-0089](bug_list.md#bug_0089), [BUG-0046](bug_list.md#bug_0046), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060), [BUG-0047](bug_list.md#bug_0047) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
 | [BUG-0309](bug_list.md#bug_0309) | A member's SequenceReset that moves its numbering back is ignored instead of answered with a Reject; the session is not damaged |
+| [BUG-0327](bug_list.md#bug_0327) | It is the investigation of the whole question; the two cases shown so far, BUG-0324 and BUG-0326, are not accepted and are fixed first |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
@@ -172,15 +177,16 @@ BUG-0323 is a small change in the WAL's writer. BUG-0175 and BUG-0264 are invest
 
 ## 3. The matching engine
 
-Three entries.
+Four entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
+| [BUG-0326](bug_list.md#bug_0326): a matching engine that cannot decode a command passes over it without answering it, and so is stopped as not working, and the other engine cannot catch up past it | **Breach** of V6 and V11; and one member's message stops all matching | Shown by a run on 9 December 2026: an order with 1,500 party entries needs more than the engine's 64 KiB decode arena; the leading engine was stopped as not working, and the other asked for its catch-up again every 15 seconds without end | Answer such a command with a refusal, produced the same way by both engines, and count it as applied; a scenario |
 | [BUG-0287](bug_list.md#bug_0287): a matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow | **Investigation**; a **Breach** of V11 if confirmed | In two runs of scenario 129 the following engine, restarted with its region damaged and its lease promises forgotten, began replaying the day, asked to lead after its lease period, gave up when its peer held the votes, and then logged nothing more about its catch-up and never followed in the 11 seconds left; in two other runs it finished within its lease period and followed | Reproduce with a longer wait, find the cause from its catch-up and lease state together, and a scenario that makes it ask to lead during its catch-up every time |
 | [BUG-0209](bug_list.md#bug_0209): no scenario reaches the halt when an engine cannot account for the venue's orders | **Test or tool** | The case cannot be reached while the WAL keeps the whole day: a follower that loses its first segment file is sent every record again, and an instance running alone refuses a WAL with a gap | A scenario, possible once BUG-0048 is done |
 | [BUG-0216](bug_list.md#bug_0216): sending every record to the follower engine adds about 2 microseconds at the median | **Investigation** | One run of each build was compared; the spread between runs of one build is not measured | Measure that spread first; only then decide whether to reduce it |
 
-**Recommended order in this area.** BUG-0287 first: a standby that may never become able to take over matters more than
+**Recommended order in this area.** BUG-0326 first, with BUG-0324: one member can stop all matching. Then BUG-0287: a standby that may never become able to take over matters more than
 the rest. BUG-0209
 waits on BUG-0048. BUG-0216 is a measurement.
 
@@ -215,10 +221,11 @@ with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
 
-Seven entries.
+Eight entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
+| [BUG-0327](bug_list.md#bug_0327): what each part of the venue does with a message it cannot decode or act on is not decided | **Investigation** | Two cases shown on 9 December 2026: BUG-0324 in the FIX gateway and BUG-0326 in the matching engines. Some components pass over a message they cannot decode, leaving its command unanswered, and an exception in a handler stops the process | List every place a component decodes a message it did not produce and what it does now; decide a rule with Andrew; tests with malformed and oversized input generated at random |
 | [BUG-0283](bug_list.md#bug_0283): parts of the framework library that the venue runs every day are not reached by any test | **Partly done** | Groups 1 to 3 have tests, each made to fail by breaking the code it tests; the coverage baseline records 11,292 of 12,811 lines run | Group 1's reading of `/sys`, which needs a made-up `/sys` tree; then groups 4 and 5, the failures that change what the venue does |
 | [BUG-0128](bug_list.md#bug_0128): every timer start creates a timer and every cancel destroys one, with a lock and system calls on the reactor thread | **Breach** of F2 and F3 | `Reactor` takes `timer_registry_mutex_`, and there is no way to create a timer apart from starting it | Timers created once and armed and disarmed afterwards; the design the entry asks for |
 | [BUG-0119](bug_list.md#bug_0119): a thread still in a handler when its reactor shuts down uses the destroyed reactor | **Breach** of F8, shutdown is deterministic | Shutdown does not wait for a thread still in a handler, nor refuse to destroy the reactor while one may still run | Decide whether a reactor may ever be destroyed while one of its threads may still run, and make shutdown wait or refuse accordingly |
