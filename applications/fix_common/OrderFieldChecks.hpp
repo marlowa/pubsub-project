@@ -304,7 +304,7 @@ template <typename Cancel> [[nodiscard]] FieldOverLimit first_cancel_field_over_
         pubsub_itc_fw_app::encoded_size(report) + report_fields * fix_order_limits::max_fix_field_overhead + fix_order_limits::max_fix_header_and_trailer_bytes;
 
     const size_t most = fix_order_limits::max_order_message_bytes;
-    const auto refusal = [most](std::string_view what, size_t bytes) {
+    const auto refusal = [](std::string_view what, size_t bytes) {
         return "the largest order these limits allow would make " + std::string(what) + " of " + std::to_string(bytes) + " bytes, more than " +
                std::to_string(most) + "; lower the limits on string lengths or on group entries";
     };

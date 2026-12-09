@@ -28,13 +28,13 @@ using Reason = pubsub_itc_fw_app::FollowerCannotLeadReason;
 // What FollowerReportComparison asks the thread to do.
 struct RecordingLinks : public FollowerReportComparisonLinksInterface {
     void stop_leading_for_good(int64_t command, Reason reason) override {
-        stopped.push_back({command, reason});
+        stopped.emplace_back(command, reason);
     }
     void difference_found() override {
         ++differences;
     }
     void kept_reports_sent(int64_t sent, int64_t reported_through) override {
-        sent_events.push_back({sent, reported_through});
+        sent_events.emplace_back(sent, reported_through);
     }
     std::vector<std::pair<int64_t, Reason>> stopped;
     int64_t differences{0};

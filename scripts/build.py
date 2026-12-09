@@ -8,6 +8,7 @@ Supports normal builds, Valgrind-compatible builds, and Doxygen generation
 
 import signal
 import argparse
+import hashlib
 import subprocess
 import sys
 import traceback
@@ -568,6 +569,48 @@ def run_command(cmd, cwd=None, description=None, env=None, quiet=False, *, stdin
     return process
 
 
+def run_command_to_log(cmd, cwd, description, log_file, *, stdin_text=None):
+    """Run a command and write its complete output to @p log_file."""
+    print(f"\n{'='*60}")
+    print(f"{description}")
+    print(f"{'='*60}")
+    print(f"Running: {' '.join(cmd) if isinstance(cmd, list) else cmd}")
+    sys.stdout.flush()
+
+    log_path = Path(log_file)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("w", encoding="utf-8") as output_file:
+        with subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            stdin=subprocess.PIPE if stdin_text is not None else None,
+            stdout=output_file,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as process:
+            if stdin_text is not None:
+                process.stdin.write(stdin_text)
+                process.stdin.close()
+            process.wait()
+
+    if process.returncode != 0:
+        print(f"\n{'='*60}", file=sys.stderr)
+        if process.returncode < 0:
+            try:
+                sig_name = signal.Signals(-process.returncode).name
+                print(f"ERROR: '{description}' killed by signal {sig_name} ({-process.returncode})", file=sys.stderr)
+            except ValueError:
+                print(f"ERROR: '{description}' killed by signal {-process.returncode}", file=sys.stderr)
+        else:
+            print(f"ERROR: '{description}' failed with exit code {process.returncode}", file=sys.stderr)
+        print(f"Full output is in {log_path}", file=sys.stderr)
+        print(f"{'='*60}", file=sys.stderr)
+        sys.stderr.flush()
+        sys.exit(process.returncode)
+
+    return process
+
+
 def check_environment_variables():
     """Verify required environment variables are set"""
     required_vars = [
@@ -609,11 +652,15 @@ def run_doxygen(source_dir, build_dir=None):
     if build_dir is not None:
         configuration += f"\nOUTPUT_DIRECTORY = {Path(build_dir).resolve() / 'docs'}\n"
 
-    run_command(
+    doxygen_log = (Path(build_dir) if build_dir is not None else source_dir / "build").resolve()
+    doxygen_log /= "doxygen-log.txt"
+    print(f"Doxygen output is being written to {doxygen_log}")
+
+    run_command_to_log(
         ["doxygen", "-"],
-        cwd=source_dir,
-        description="Generating Doxygen documentation",
-        quiet=_is_rhel8(),
+        source_dir,
+        "Generating Doxygen documentation",
+        doxygen_log,
         stdin_text=configuration,
     )
 
@@ -772,16 +819,112 @@ def build_project(build_dir, jobs=None, verbose=False, keep_going=False):
     print("\n✓ Build completed successfully")
 
 
-def build_project_for_args(build_dir, args):
-    """Run the CMake build with clang-tidy's keep-going and duration reporting."""
+def cpp_source_file_hashes(source_dir, build_dir):
+    """Return hashes for project C and C++ source and header files outside the build tree."""
+    result = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        cwd=source_dir,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace").strip()
+        print(f"ERROR: could not list C++ source files for clang-format: {detail}", file=sys.stderr)
+        sys.exit(result.returncode)
+
+    extensions = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"}
+    source_root = source_dir.resolve()
+    build_root = build_dir.resolve()
+    source_hashes = {}
+    for encoded_path in result.stdout.split(b"\0"):
+        if not encoded_path:
+            continue
+        relative_path = Path(os.fsdecode(encoded_path))
+        if relative_path.suffix.lower() not in extensions or "CMakeFiles" in relative_path.parts:
+            continue
+        source_path = (source_root / relative_path).resolve()
+        if not source_path.is_file():
+            continue
+        if build_root != source_root:
+            try:
+                source_path.relative_to(build_root)
+            except ValueError:
+                pass
+            else:
+                continue
+        source_hashes[source_path] = hashlib.sha256(source_path.read_bytes()).digest()
+    return source_hashes
+
+
+def changed_cpp_source_files(original_hashes, current_hashes):
+    """Return existing C++ source and header files whose contents have changed."""
+    return sorted(
+        path for path, original_hash in original_hashes.items()
+        if path in current_hashes and current_hashes[path] != original_hash
+    )
+
+
+def clang_format_executable(source_dir):
+    """Find clang-format using the same overrides as the pre-commit hook."""
+    configured_binary = os.environ.get("CLANG_FORMAT", "").strip()
+    if not configured_binary:
+        result = subprocess.run(
+            ["git", "config", "--get", "clangFormat.binary"],
+            cwd=source_dir,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if result.returncode == 0:
+            configured_binary = result.stdout.strip()
+
+    binary = configured_binary or "clang-format"
+    executable = shutil.which(binary)
+    if executable is None:
+        print(
+            f"ERROR: clang-format ('{binary}') was not found. Install the pinned version with "
+            "'pip install -e python[dev]' or set CLANG_FORMAT.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return executable
+
+
+def format_clang_tidy_modified_files(source_dir, build_dir, original_hashes):
+    """Format only C++ files whose contents changed during the clang-tidy build."""
+    current_hashes = cpp_source_file_hashes(source_dir, build_dir)
+    modified_files = changed_cpp_source_files(original_hashes, current_hashes)
+    if not modified_files:
+        print("NOTE: clang-tidy changed no C++ files; skipping clang-format.")
+        return
+
+    command = [clang_format_executable(source_dir), "--style=file", "-i"]
+    command.extend(str(path) for path in modified_files)
+    file_word = "file" if len(modified_files) == 1 else "files"
+    run_command(
+        command,
+        cwd=source_dir,
+        description=f"Formatting {len(modified_files)} C++ {file_word} changed by clang-tidy",
+    )
+
+
+def build_project_for_args(build_dir, args, source_dir=None):
+    """Run the CMake build, format clang-tidy edits, and report the clang-tidy duration."""
     clang_tidy_requested = clang_tidy_enabled(args)
+    fix_mode = getattr(args, "clang_tidy_fix", None) is not None
+    source_dir = source_dir or Path(__file__).resolve().parent.parent
+    original_hashes = cpp_source_file_hashes(source_dir, build_dir) if fix_mode else None
     keep_going = args.keep_going or clang_tidy_requested
     started_at = time.monotonic() if clang_tidy_requested else None
     if clang_tidy_requested:
         print("NOTE: CMake keep-going is enabled for this clang-tidy run.")
+    build_error = None
     try:
         build_project(build_dir, jobs=args.jobs, verbose=args.verbose, keep_going=keep_going)
     except SystemExit as error:
+        build_error = error
         if started_at is not None:
             elapsed_seconds = time.monotonic() - started_at
             print(
@@ -789,10 +932,27 @@ def build_project_for_args(build_dir, args):
                 f"with exit code {error.code}.",
                 file=sys.stderr,
             )
-        raise
-    if started_at is not None:
-        elapsed_seconds = time.monotonic() - started_at
-        print(f"\n✓ clang-tidy CMake run completed in {elapsed_seconds:.1f} seconds.")
+    else:
+        if started_at is not None:
+            elapsed_seconds = time.monotonic() - started_at
+            print(f"\n✓ clang-tidy CMake run completed in {elapsed_seconds:.1f} seconds.")
+
+    format_error = None
+    if fix_mode:
+        try:
+            format_clang_tidy_modified_files(source_dir, build_dir, original_hashes)
+        except SystemExit as error:
+            format_error = error
+
+    if build_error is not None:
+        if format_error is not None:
+            print(
+                f"ERROR: clang-format also failed with exit code {format_error.code}.",
+                file=sys.stderr,
+            )
+        raise build_error
+    if format_error is not None:
+        raise format_error
 
 
 def test_environment(build_dir):
@@ -1483,7 +1643,7 @@ Examples:
                         debug=args.debug,
                         compiler_options=compiler_options_for_args(args))
 
-        build_project_for_args(build_dir, args)
+        build_project_for_args(build_dir, args, source_dir)
 
         if not skip_cpp_tests:
             run_tests(build_dir, use_tsan=args.tsan, tsan_suppressions=args.tsan_suppressions)

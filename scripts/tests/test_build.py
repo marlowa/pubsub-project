@@ -5,6 +5,7 @@
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -15,6 +16,12 @@ import build
 
 
 SCRIPTS_DIRECTORY = Path(__file__).resolve().parent.parent
+
+
+def _build_tree_temporary_directory():
+    build_directory = SCRIPTS_DIRECTORY.parent / "build"
+    build_directory.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(dir=build_directory)
 
 
 def test_build_help_lists_skip_tla():
@@ -40,6 +47,58 @@ def test_build_help_lists_clang_tidy():
 
     assert "--clang-tidy" in result.stdout
     assert "--clang-tidy-fix CHECK" in result.stdout
+
+
+def test_run_command_to_log_writes_output_to_file(capsys):
+    """A command's output can be captured in a file without filling the main build log."""
+    with _build_tree_temporary_directory() as temporary_directory:
+        log_file = Path(temporary_directory) / "doxygen-log.txt"
+
+        build.run_command_to_log(
+            [sys.executable, "-c", "print('Doxygen detail')"],
+            Path.cwd(),
+            "Generating Doxygen documentation",
+            log_file,
+        )
+
+        assert log_file.read_text(encoding="utf-8") == "Doxygen detail\n"
+        assert "\nDoxygen detail\n" not in capsys.readouterr().out
+
+
+def test_run_command_to_log_reports_log_file_when_command_fails(capsys):
+    """A failed command points to its full output log."""
+    with _build_tree_temporary_directory() as temporary_directory:
+        log_file = Path(temporary_directory) / "doxygen-log.txt"
+
+        with pytest.raises(SystemExit, match="2"):
+            build.run_command_to_log(
+                [sys.executable, "-c", "import sys; print('Doxygen error'); sys.exit(2)"],
+                Path.cwd(),
+                "Generating Doxygen documentation",
+                log_file,
+            )
+
+        assert log_file.read_text(encoding="utf-8") == "Doxygen error\n"
+        assert f"Full output is in {log_file}" in capsys.readouterr().err
+
+
+def test_run_doxygen_uses_the_build_directory_log(monkeypatch, capsys):
+    """Doxygen writes its output to the active build directory's log."""
+    with _build_tree_temporary_directory() as temporary_directory:
+        temporary_path = Path(temporary_directory)
+        source_dir = temporary_path / "source"
+        source_dir.mkdir()
+        (source_dir / "Doxyfile").write_text("PROJECT_NAME = test\n", encoding="utf-8")
+        build_dir = temporary_path / "build"
+        commands = []
+        monkeypatch.setattr(build, "run_command_to_log", lambda *args, **kwargs: commands.append((args, kwargs)))
+
+        build.run_doxygen(source_dir, build_dir)
+
+        assert commands[0][0][0] == ["doxygen", "-"]
+        assert commands[0][0][3] == build_dir.resolve() / "doxygen-log.txt"
+        assert (f"Doxygen output is being written to {build_dir.resolve() / 'doxygen-log.txt'}"
+                in capsys.readouterr().out)
 
 
 @pytest.mark.parametrize(
@@ -356,6 +415,73 @@ def test_clang_tidy_fix_skips_python_script_checks(monkeypatch, capsys):
     assert "skips pylint and Python script --help checks" in capsys.readouterr().out
 
 
+def test_changed_cpp_source_files_returns_only_files_with_changed_contents():
+    """Changed-file detection ignores unchanged and newly added source files."""
+    changed_path = Path("/source/libraries/Changed.cpp")
+    unchanged_path = Path("/source/libraries/Unchanged.hpp")
+    new_path = Path("/source/libraries/New.cpp")
+    original_hashes = {
+        changed_path: b"before",
+        unchanged_path: b"same",
+    }
+    current_hashes = {
+        changed_path: b"after",
+        unchanged_path: b"same",
+        new_path: b"new",
+    }
+
+    assert build.changed_cpp_source_files(original_hashes, current_hashes) == [changed_path]
+
+
+def test_clang_tidy_fix_formats_changed_cpp_files_after_a_failed_build(monkeypatch, capsys):
+    """Fix mode formats only changed C++ files even when CMake reports a failure."""
+    source_dir = Path("/source")
+    build_dir = Path("/build")
+    changed_path = source_dir / "libraries" / "Changed.cpp"
+    unchanged_path = source_dir / "libraries" / "Unchanged.hpp"
+    snapshots = iter(
+        [
+            {changed_path: b"before", unchanged_path: b"same"},
+            {changed_path: b"after", unchanged_path: b"same"},
+        ]
+    )
+    commands = []
+
+    monkeypatch.setattr(build, "cpp_source_file_hashes", lambda *_args: next(snapshots))
+    monkeypatch.setattr(build, "clang_format_executable", lambda _source_dir: "/tools/clang-format")
+    monkeypatch.setattr(
+        build,
+        "run_command",
+        lambda command, **kwargs: commands.append((command, kwargs)),
+    )
+
+    def fail_build(_build_directory, **_kwargs):
+        raise SystemExit(2)
+
+    monkeypatch.setattr(build, "build_project", fail_build)
+    options = build.argparse.Namespace(
+        clang_tidy=False,
+        clang_tidy_fix="readability-duplicate-include",
+        keep_going=False,
+        jobs=4,
+        verbose=False,
+    )
+
+    with pytest.raises(SystemExit, match="2"):
+        build.build_project_for_args(build_dir, options, source_dir)
+
+    assert commands == [
+        (
+            ["/tools/clang-format", "--style=file", "-i", str(changed_path)],
+            {
+                "cwd": source_dir,
+                "description": "Formatting 1 C++ file changed by clang-tidy",
+            },
+        )
+    ]
+    assert "clang-tidy CMake run ended" in capsys.readouterr().err
+
+
 def test_clang_tidy_enables_keep_going_and_reports_elapsed_time_on_failure(monkeypatch, capsys):
     """A failed clang-tidy build continues other targets and reports its total elapsed time."""
     build_arguments = []
@@ -367,6 +493,8 @@ def test_clang_tidy_enables_keep_going_and_reports_elapsed_time_on_failure(monke
         raise SystemExit(2)
 
     monkeypatch.setattr(build, "build_project", fail_build)
+    monkeypatch.setattr(build, "cpp_source_file_hashes", lambda *_args: {})
+    monkeypatch.setattr(build, "format_clang_tidy_modified_files", lambda *_args: None)
     options = build.argparse.Namespace(
         clang_tidy=False,
         clang_tidy_fix="misc-include-cleaner",

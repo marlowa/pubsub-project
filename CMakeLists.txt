@@ -364,16 +364,19 @@ if(DOXYGEN_FOUND AND ENABLE_DOXYGEN)
         VERBATIM
     )
 
+    set(_pubsub_doxygen_log "${CMAKE_BINARY_DIR}/doxygen-log.txt")
     install(CODE "
-        message(STATUS \"Running Doxygen...\")
+        message(STATUS \"Running Doxygen (full output in ${_pubsub_doxygen_log})...\")
         execute_process(
             COMMAND \"${CMAKE_COMMAND}\" --build \"${CMAKE_BINARY_DIR}\" --target doxygen_docs
             RESULT_VARIABLE _doxy_result
+            OUTPUT_FILE \"${_pubsub_doxygen_log}\"
+            ERROR_FILE \"${_pubsub_doxygen_log}\"
         )
         if(NOT _doxy_result EQUAL 0)
             # Fatal, not a warning. A warning here is how a documentation build stayed
             # broken unnoticed: it scrolls past in the middle of the install output.
-            message(FATAL_ERROR \"Doxygen failed with exit code \${_doxy_result}\")
+            message(FATAL_ERROR \"Doxygen failed with exit code \${_doxy_result}; full output is in ${_pubsub_doxygen_log}\")
         endif()
     ")
 

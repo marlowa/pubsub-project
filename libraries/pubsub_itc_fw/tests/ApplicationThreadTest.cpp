@@ -1326,13 +1326,13 @@ class TimerPriorityThread : public ApplicationThread {
 
     void on_timer_event([[maybe_unused]] TimerID id) override {
         std::lock_guard<std::mutex> lock(mutex_);
-        events_.push_back(EventType(EventType::Timer));
+        events_.emplace_back(EventType::Timer);
         done_.fetch_add(1, std::memory_order_release);
     }
 
     void on_itc_message([[maybe_unused]] const EventMessage& message) override {
         std::lock_guard<std::mutex> lock(mutex_);
-        events_.push_back(EventType(EventType::InterthreadCommunication));
+        events_.emplace_back(EventType::InterthreadCommunication);
         done_.fetch_add(1, std::memory_order_release);
     }
 

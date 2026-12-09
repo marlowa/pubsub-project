@@ -47,7 +47,7 @@ struct RecordingLinks : public EngineReportSendingLinksInterface {
         held_events.push_back(count);
     }
     void reports_released(pubsub_itc_fw_app::ReleaseReason reason, int64_t count) override {
-        released_events.push_back({reason, count});
+        released_events.emplace_back(reason, count);
     }
     void reports_discarded(int64_t count) override {
         discarded_events.push_back(count);

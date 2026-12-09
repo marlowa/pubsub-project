@@ -86,7 +86,7 @@ TEST_F(GrowthReportingAllocatorTest, AllocatorTraitsRebindsWithoutANestedRebindS
     // is what says so: without it, the removal would only be discovered by a container.
     using SourceAllocator = GrowthReportingAllocator<int>;
     using ReboundAllocator = std::allocator_traits<SourceAllocator>::rebind_alloc<std::string>;
-    static_assert(std::is_same<ReboundAllocator, GrowthReportingAllocator<std::string>>::value,
+    static_assert(std::is_same_v<ReboundAllocator, GrowthReportingAllocator<std::string>>,
                   "allocator_traits must rebind GrowthReportingAllocator by substituting its value type");
 
     SourceAllocator source(&reporter_);
@@ -127,7 +127,7 @@ TEST_F(GrowthReportingAllocatorTest, AHashMapReportsThroughItAfterTheRebind) {
     // header's example shows -- rebinds through allocator_traits in exactly the same way, and
     // is not used here only because the framework tests do not link a third-party map.
     using MapAllocator = GrowthReportingAllocator<std::pair<const int, int>>;
-    std::unordered_map<int, int, std::hash<int>, std::equal_to<int>, MapAllocator> map(0, std::hash<int>{}, std::equal_to<int>{}, MapAllocator{&reporter_});
+    std::unordered_map<int, int, std::hash<int>, std::equal_to<>, MapAllocator> map(0, std::hash<int>{}, std::equal_to<>{}, MapAllocator{&reporter_});
 
     for (int key = 0; key < 5000; ++key) {
         map.emplace(key, key);

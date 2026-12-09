@@ -85,8 +85,8 @@ TEST(MemoryLockingAllocatorTest, AHashMapLocksItsTableThroughTheRebindAndStillRe
     reporter.on_large_allocation = [&reported](size_t bytes, size_t /*largest*/) { reported = bytes; };
     const size_t before = locked_kilobytes();
     {
-        tsl::robin_map<uint64_t, uint64_t, std::hash<uint64_t>, std::equal_to<uint64_t>, Allocator> map(0, std::hash<uint64_t>{}, std::equal_to<uint64_t>{},
-                                                                                                        Allocator(&reporter, &record));
+        tsl::robin_map<uint64_t, uint64_t, std::hash<uint64_t>, std::equal_to<>, Allocator> map(0, std::hash<uint64_t>{}, std::equal_to<>{},
+                                                                                                Allocator(&reporter, &record));
         map.reserve(100'000);
         EXPECT_EQ(record.error, 0);
         EXPECT_GT(record.locked_bytes, 0U);

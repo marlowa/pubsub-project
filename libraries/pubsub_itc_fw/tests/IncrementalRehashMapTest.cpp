@@ -130,14 +130,14 @@ using CountedMap = IncrementalRehashMap<int, CountedValue>;
 
 /// Migration rate of one slot per operation: the migration then advances in steps a test can
 /// count, and the incoming table can be made to fill before the migration finishes.
-using SteppedMap = IncrementalRehashMap<int, int, std::hash<int>, std::equal_to<int>, 1>;
-using SteppedCountedMap = IncrementalRehashMap<int, CountedValue, std::hash<int>, std::equal_to<int>, 1>;
+using SteppedMap = IncrementalRehashMap<int, int, std::hash<int>, std::equal_to<>, 1>;
+using SteppedCountedMap = IncrementalRehashMap<int, CountedValue, std::hash<int>, std::equal_to<>, 1>;
 
 using ConstantHashMap = IncrementalRehashMap<int, int, ConstantHash>;
 using NarrowHashMap = IncrementalRehashMap<int, int, NarrowHash>;
 /// Colliding keys and a migration that moves one slot per operation, so that a probe chain in the outgoing table is
 /// split by the migration, part moved and part not, which is when the slots the migration leaves behind matter.
-using SteppedNarrowHashMap = IncrementalRehashMap<int, int, NarrowHash, std::equal_to<int>, 1>;
+using SteppedNarrowHashMap = IncrementalRehashMap<int, int, NarrowHash, std::equal_to<>, 1>;
 
 /// Move-assigns through a function, so that a self-move in a test is not visible to the
 /// compiler as one -- gcc diagnoses a literal `x = std::move(x)` and the build is -Werror.
