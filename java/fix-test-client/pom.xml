@@ -278,7 +278,8 @@
                 </executions>
             </plugin>
 
-            <!-- Code coverage: mvn verify produces target/site/jacoco/index.html -->
+            <!-- Code coverage: every build checks it against the limits below; mvn verify also produces
+                 target/site/jacoco/index.html. -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
@@ -294,8 +295,10 @@
                         <goals><goal>report</goal></goals>
                     </execution>
                     <execution>
+                        <!-- Bound to the package phase, after the tests have run, so that every build checks the
+                             coverage, the developer loop's included; coverage below the limits fails the build. -->
                         <id>jacoco-check</id>
-                        <phase>verify</phase>
+                        <phase>package</phase>
                         <goals><goal>check</goal></goals>
                         <configuration>
                             <excludes>

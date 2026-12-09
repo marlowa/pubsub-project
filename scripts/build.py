@@ -1014,8 +1014,8 @@ def check_mvn():
 
 
 def maven_goals(clean: bool, generate_coverage: bool):
-    """Return the Maven goal list. JaCoCo binds its report goal to the verify phase,
-    so a coverage build runs `verify` rather than `package`; otherwise `package`.
+    """Return the Maven goal list. Every build runs `package`, which runs the SpotBugs and JaCoCo checks.
+    JaCoCo's HTML report is bound to the verify phase, so a coverage build runs `verify` instead.
     """
     goal = "verify" if generate_coverage else "package"
     return ["clean", goal] if clean else [goal]
