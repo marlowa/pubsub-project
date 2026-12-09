@@ -42,6 +42,7 @@
 #include "DropCopyConfiguration.hpp"
 #include "DropCopyScope.hpp"
 #include "FallingBehind.hpp"
+#include "ReportsPublishedBeforeLogon.hpp"
 #include "SessionNumbers.hpp"
 
 namespace drop_copy_gateway {
@@ -63,6 +64,12 @@ namespace drop_copy_gateway {
  * Each session's connections to the publishers are made to services of their own, named for the session, because the
  * reactor keeps one connection, and connects it again after a loss, for each service name. The process registers them
  * all at startup (publisher_service_name()).
+ *
+ * Each subscription is a pubsub_itc_fw::TopicSubscriberChannel that this thread drives itself. The thread does not
+ * derive from pubsub_itc_fw::TopicSubscriberThread, because that class holds one subscription for the whole thread, at
+ * one position fixed when the thread is made, and here each session needs its own, starting at its own position and
+ * started and stopped as its client logs on and off (docs/pubsub/pubsub.md, "Subscribing at several positions in one
+ * thread").
  *
  * **The FIX session layer** -- the logon, the checks of each number the client sends, the answers to its heartbeats,
  * test requests, logouts and resend requests, and the numbering of what is sent -- is the class the FIX gateway uses
@@ -177,6 +184,9 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
         FallingBehind falling_behind{0};
         // The same figure, offered to Prometheus.
         pubsub_itc_fw::GaugeHandle records_behind_gauge;
+        // Which copies sent since the client logged on may have been sent already, by the other instance, and so are
+        // marked PossResend.
+        ReportsPublishedBeforeLogon published_before_logon;
     };
 
     // --- clients and sessions ------------------------------------------------------------------------------------
@@ -200,12 +210,15 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
 
     // The session layer of the client logged on for @p session, if one is.
     fix_session::FixSessionLayer* layer_of(const Session& session);
-    // Sends a copy of the report in @p record on the session's next number.
-    bool send_copy(Session& session, fix_session::FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record);
+    // Whether a copy is sent for the first time; for the first time by this instance, of a report published before the
+    // client logged on, which the other instance may have sent, and so marked PossResend = Y; or sent again in answer to a
+    // resend request, and so marked PossDupFlag = Y.
+    enum class CopyKind { New, PossiblySentBefore, SentAgain };
+    // Sends a copy of the report in @p record on the session's next number, as @p kind says, which is New or
+    // PossiblySentBefore.
+    bool send_copy(Session& session, fix_session::FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record, CopyKind kind);
     // Sends a copy of the report in @p record again, on @p seq_num, marked PossDupFlag = Y.
     bool send_copy_again(Session& session, fix_session::FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record, int32_t seq_num);
-    // Whether a copy is sent for the first time, or sent again in answer to a resend request and so marked PossDupFlag = Y.
-    enum class CopyKind { New, SentAgain };
     // The copy of the report in @p record, encoded on @p seq_num; empty if it is not one that can be copied.
     std::string_view encode_copy(const Session& session, const pubsub_itc_fw::TopicRecordView& record, int32_t seq_num, CopyKind kind);
     // Writes one whole FIX message to a client's connection.

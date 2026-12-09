@@ -65,12 +65,29 @@ orders or cancels refused, which is exactly the kind of fault a risk system watc
 
 ### 4.1 A separate program, subscribing to the publishers' topics
 
-The drop copy service is a program of its own, `drop_copy_gateway`, built from `applications/drop_copy_gateway`, not a part of
-the FIX gateway. Its main
-thread is derived from the framework's `TopicSubscriberThread`, in the way `applications/topic_probe/TopicProbe.cpp`
-is. It connects to both matching engine publishers and subscribes to the `execution_reports` topic. The base class
-already does the work of following whichever publisher leads, and of discarding a record received twice when the
-publishers change over.
+The drop copy gateway is a program of its own, `drop_copy_gateway`, built from `applications/drop_copy_gateway`, not a
+part of the FIX gateway. It publishes nothing. It is a subscriber, using the project's own publish and subscribe
+([pubsub.md](../pubsub/pubsub.md)), to the `execution_reports` topic that both matching engine publishers serve. Each
+publisher sends each of its subscribers the topic's records over a TCP connection of that subscriber's own, from a
+position in the publisher's WAL that belongs to that subscriber alone.
+
+**Each drop copy session has a subscription of its own.** While a session's client is logged on, the gateway holds one
+subscription to the topic for that session, on a connection of its own to each publisher of the pair, starting after
+the last record that session has looked at, which its file of numbers records. Sessions log on at different times and
+read at different speeds, so each is at a different place in the WAL, and each subscription is at that session's
+place. A client that reads slowly holds back only its own subscription: the gateway stops reading that subscription's
+connections until the client can take more, and the publisher keeps that subscriber's place as a position in its WAL,
+not as messages held in memory. While a client is not logged on, its session has no subscription; when the client logs
+on again, a new one starts from where the session was.
+
+Each subscription is the framework's `TopicSubscriberChannel`, which `DropCopyThread` drives itself. The channel asks
+each publisher for the records after the session's position, is served by whichever publisher leads while the other
+answers that it does not lead and waits, and discards a record it has already had by its number, so that records that
+arrive from both publishers around a change of leader are copied once. The thread does not derive from the framework's
+`TopicSubscriberThread`, which subscribers such as `applications/topic_probe` use, because that class holds one
+subscription for the whole thread, at one position fixed when the thread is made, and the drop copy gateway needs one
+for each session, each starting at its own position and each started and stopped as its client logs on and off. The
+second subscription a session holds while it answers a resend request (section 4.2) is a channel too.
 
 Reasons:
 
@@ -111,8 +128,8 @@ requests and logout, take outbound numbers too, and they are not in any WAL. So 
 down, not recomputed.
 
 The record of numbers is kept in a file of the drop copy service's own for each session and trading day,
-`<comp id>.<trading day>.numbers`, in the directory its configuration names under `[numbering]` (`var/drop_copy_gateway` under
-the installed directory in development). The service appends one line for each change, before the message the line
+`<comp id>.<trading day>.numbers`, in the directory its configuration names under `[numbering]` (`var/drop_copy_gateway_a` and
+`var/drop_copy_gateway_b` under the installed directory in development, one for each instance). The service appends one line for each change, before the message the line
 describes is sent:
 
 | Line | Meaning |
@@ -149,20 +166,42 @@ A client whose own numbers skip ahead is asked for the messages missing, and ask
 times in all, after which the session is ended with a Logout. A message from a logged-on client that fails the FIX
 checks is answered with a session-level `Reject (3)`.
 
-### 4.3 One process, restarted by its launcher
+### 4.3 Two instances, either of which a client may use
 
-The drop copy service runs as one process. If it stops, `launch.py` starts it again. On starting, it reads its file of
-numbers, subscribes from the first record not yet sent to every session, and carries on; a drop copy session that was
-connected logs on again and finds its numbering where it was.
+There are two instances of the drop copy gateway, `drop_copy_gateway_a` and `drop_copy_gateway_b`, as there are of each
+order gateway. Each listens on a port of its own and serves every drop copy session; both read the one file of
+sessions. A client logs on to either, and if the one it uses stops, it can log on to the other at once rather than wait
+for `launch.py` to start the first again. The two instances do not talk to each other and share no state.
 
-While the service is down, no drop copy session receives anything, and trading carries on. Reports are not lost: they
-are in the WAL, and each session is sent them when it logs on again, the same day.
+Each instance keeps its own file of numbers for each session, in a directory of its own (`var/drop_copy_gateway_a` and
+`var/drop_copy_gateway_b` under the installed directory in development). So each instance numbers a session's messages
+from 1 on the session's first logon to it that day, and a client that moves from one instance to the other starts its
+numbering again, as it would with a different counterparty. If an instance stops, `launch.py` starts it again; on
+starting it reads its files of numbers, and a session that logs on to it again finds its numbering where it was.
 
-A second instance can be added later without sharing the numbering between two processes, as the London Stock
-Exchange does (MIT205, section 3.5). If the drop copy session moves to the second instance, that instance starts its
-outbound numbers 5,000 above the highest the first could have reached, the client sees a gap and asks for what it
-missed, and the reports sent again carry `PossResend (97) = Y`. This is written down so that the first version does
-not rule it out; it is not part of the first version.
+An instance cannot know which reports the other has already sent a session. So when a session logs on, every report
+that was already published by that moment, and that this instance sends it for the first time, is sent with
+`PossResend (97) = Y`: the client may have it already, from the other instance, and can discard any whose `ExecID (17)`
+it has seen. Reports published after the logon cannot have been sent by anybody, and are sent unmarked. Nothing is
+lost, and the client is never left to guess whether a report is new.
+
+The logon starts the session's subscription to the topic, and the publisher that leads accepts it with a
+`TopicSubscribeAck` that says the newest record in its WAL at that moment, counting the records it recovered when it
+started as well as those it has written since. That record is taken as the moment of the logon
+(`ReportsPublishedBeforeLogon.hpp`): the copy of every report numbered at or below it is marked, and of every report
+after it is not. A report published between the logon and the acknowledgement is marked too. That is harmless, because
+the mark only says that the client may have the report already. Until the acknowledgement has come, every copy is
+marked, so that a report published before the logon is never sent unmarked. A later acknowledgement while the session
+stays logged on, from a publisher that has taken the lead, does not move the boundary. A client that logs on before
+any report of its scope has been published is sent every report unmarked. The rule applies to every logon, to either instance, so a client that logs out and on again to
+the same instance is also sent its missed reports marked: the instance does not try to tell the two cases apart.
+
+While both instances are down, no drop copy session receives anything, and trading carries on. Reports are not lost:
+they are in the WAL, and each session is sent them when it logs on again, the same day.
+
+`ha_test.py` scenario 140 checks that the reports a client missed while logged out are marked when it logs on again,
+and scenario 146 that a client moving from instance a to instance b is sent every report, those published before the
+logon marked, with the `ExecID` instance a sent, and a report published afterwards unmarked.
 
 ### 4.4 What is copied: execution reports and refusals of a cancel
 
@@ -208,8 +247,9 @@ member's session receives, and these differences in the header:
 Both are header fields, which the FIX dictionary the venue generates its codec from already has; the encoder of
 execution reports in `applications/fix_session` (`FixErEncoder.hpp`) writes them when it is given the comp id of the
 order, which only the drop copy service does.
-- **`PossResend (97) = Y`** on a report the venue may already have sent, for the same reasons as on a member's own
-  session (R-0122): a report sent again after a change of leader, or after the drop copy service restarted.
+- **`PossResend (97) = Y`** on a report the session may already have been sent: a report the venue sent again after a
+  change of leader, as on a member's own session (R-0122), and every report published before the session logged on,
+  which the other drop copy gateway instance may have sent it (section 4.3).
 - **`PossDupFlag (43) = Y`** on a message sent again in answer to a resend request, as on every FIX session.
 
 **Reports with no member's order behind them.** Every report the matching engine sends names the comp id whose
@@ -347,7 +387,7 @@ read, so the figure is low until the venue next writes a record.
 
 | What fails | What happens |
 |---|---|
-| The drop copy service stops | Trading carries on. Drop copy sessions are disconnected. `launch.py` starts the service again; each session logs on again and is sent what it missed. |
+| One drop copy gateway instance stops | Trading carries on. The sessions logged on to it are disconnected. Each can log on to the other instance at once, which sends it every report published before the logon marked `PossResend` (section 4.3). `launch.py` starts the stopped instance again. |
 | A publisher stops | The service is served by the other publisher; `TopicSubscriberThread` does this already. |
 | Both publishers stop | The service waits. Drop copy sessions stay logged on and receive heartbeats, and nothing else, until a publisher returns. |
 | The file of numbers is lost or damaged | The service does not start, and says why, at Critical, so that the record reaches syslog and an operator. Starting with numbering from 1 would send each client messages numbered below what it expects, which FIX requires it to treat as fatal; the operator decides, for each session, whether to reset its numbers with the client. |
@@ -370,8 +410,8 @@ read, so the figure is low until the venue next writes a record.
    The encoder writes them for a drop copy message (section 5). **Built.**
 5. **The database gains nothing for drop copy** beyond an ordinary comp id row for each session's credential (section
    6.3): which sessions exist is configuration, in the environment file.
-6. **The environment files gain the drop copy service. Built** for development (`environments/dev.toml` and its
-   `[drop_copy_gateway]` section).
+6. **The environment files gain the drop copy gateway's two instances. Built** for development (`environments/dev.toml`
+   and its `[drop_copy_gateway_a]` and `[drop_copy_gateway_b]` sections).
 7. **The Java test client gains a second QuickFIX/J session**, a drop copy session, whose messages are added to
    `BlotterStore`, so that the page, which reads that store through `GET /api/messages` every second, shows the orders
    of every comp id of the client's firm: for example an order placed by the Python FIX client appears on the page

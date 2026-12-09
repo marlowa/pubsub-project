@@ -1,0 +1,83 @@
+# The drop copy service. See docs/venue/drop_copy.md.
+
+[network]
+# Where the drop copy clients connect, with FIX over TCP.
+listen_host = "${drop_copy_gateway_a_network_listen_host}"
+listen_port = ${drop_copy_gateway_a_network_listen_port}
+
+[ha]
+# With high availability on, the service reads the topic from both matching engine publishers, and logs on through
+# either authentication service.
+enabled = ${ha_enabled}
+
+[authentication_service]
+host           = "${drop_copy_gateway_a_authentication_service_host}"
+port           = ${drop_copy_gateway_a_authentication_service_port}
+secondary_host = "${drop_copy_gateway_a_authentication_service_secondary_host}"
+secondary_port = ${drop_copy_gateway_a_authentication_service_secondary_port}
+
+[publishers]
+# The execution_reports topic of each matching engine publisher. The one that leads sends the records; the other
+# answers that it does not lead, until it does.
+primary_host   = "${drop_copy_gateway_a_publishers_primary_host}"
+primary_port   = ${drop_copy_gateway_a_publishers_primary_port}
+secondary_host = "${drop_copy_gateway_a_publishers_secondary_host}"
+secondary_port = ${drop_copy_gateway_a_publishers_secondary_port}
+
+[fix_session]
+# The SenderCompID of every message the service sends.
+sender_comp_id = "GATEWAY"
+
+[timeouts]
+logon_timeout                     = "30s"
+scram_auth_timeout                = "10s"
+authentication_heartbeat_interval = "30s"
+
+[numbering]
+# Where each session's file of numbers for the day is kept, with the file that says the day has started.
+directory = "${drop_copy_gateway_a_numbering_directory}"
+
+[scope]
+# The file db/export_credentials.py writes with --firm-shares-file, which names each comp id's firm. The sequencer
+# reads the same file.
+firm_file = "${sequencer_firm_shares_file}"
+# The file scripts/deploy.py writes from the environment's [[drop_copy_session]] entries: a [[session]] table for each
+# drop copy session, with the comp id its client logs on with, and the firms and comp ids whose reports it receives.
+sessions_file = "${drop_copy_gateway_sessions_file}"
+
+[falling_behind]
+# How many records of the publishers' WAL a logged-on session may be behind before the service writes a Warning naming
+# it. It writes one Info record when the session is back at or under the limit, and nothing in between, however long
+# the session stays behind. The number is also offered for each session as the gauge drop_copy_session_records_behind.
+limit_records = ${drop_copy_gateway_a_falling_behind_limit_records}
+
+[logging]
+applog_level     = "info"
+syslog_level     = "critical"
+mode             = "none"
+max_file_size    = 10240000
+max_backup_files = 10
+
+[metrics]
+enabled     = ${shared_metrics_enabled}
+application = "${shared_metrics_application}"
+component   = "${component_name}"
+listen_host = "${drop_copy_gateway_a_metrics_listen_host}"
+listen_port = ${drop_copy_gateway_a_metrics_listen_port}
+
+[reactor]
+cpu_pinning_enabled    = true
+cpu_pinning_reserve_cpu0   = ${shared_reactor_cpu_pinning_reserve_cpu0}
+cpu_registry_shm_path  = "${shared_reactor_cpu_registry_shm_path}"
+cpu_registry_lock_file = "${shared_reactor_cpu_registry_lock_file}"
+cpu_layout_file = "${shared_reactor_cpu_layout_file}"
+cpu_layout_component = "${component_name}"
+connect_retry_warning_interval = "15m"
+
+[event_queue_pool]
+objects_per_slab = 4096
+initial_slabs    = 1
+
+[command_queue_pool]
+objects_per_slab = 4096
+initial_slabs    = 1

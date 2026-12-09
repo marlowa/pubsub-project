@@ -40,3 +40,21 @@ def test_the_development_environment_gives_dropcopy1_firms_test_and_apm(tmp_path
     written = Path(namespace["drop_copy_gateway_sessions_file"])
     assert written == tmp_path / "etc" / "drop_copy_gateway" / "drop_copy_sessions.toml"
     assert tomllib.loads(written.read_text(encoding="utf-8"))["session"] == [{"comp_id": "DROPCOPY1", "firms": ["TEST", "APM"], "comp_ids": []}]
+
+
+def test_each_instance_has_its_own_directory_of_numbers(tmp_path):
+    """The development environment's two instances each get a directory of numbers of their own, made under the install
+    directory."""
+    environment = deploy.load_env(ENVIRONMENTS / "dev.toml")
+    namespace = deploy.drop_copy_namespace(environment, tmp_path)
+    assert namespace["drop_copy_gateway_a_numbering_directory"] == str(tmp_path / "var" / "drop_copy_gateway_a")
+    assert namespace["drop_copy_gateway_b_numbering_directory"] == str(tmp_path / "var" / "drop_copy_gateway_b")
+    assert (tmp_path / "var" / "drop_copy_gateway_a").is_dir() and (tmp_path / "var" / "drop_copy_gateway_b").is_dir()
+
+
+def test_two_instances_sharing_a_directory_of_numbers_stop_the_deployment(tmp_path):
+    """Each instance keeps its own record of what it sent, so two instances naming one directory would overwrite each
+    other's files; the deployment stops instead."""
+    environment = {"drop_copy_gateway_a": {"numbering_directory": "var/shared"}, "drop_copy_gateway_b": {"numbering_directory": "var/shared"}}
+    with pytest.raises(SystemExit):
+        deploy.drop_copy_namespace(environment, tmp_path)

@@ -161,9 +161,12 @@ end
 #   May differ from the requested cursor if the requested position is before
 #   the publisher's oldest retained WAL record, in which case the publisher
 #   starts from its oldest available record and logs a warning.
+# newest_seq_no: the newest record number in the publisher's WAL when it
+#   answered, of any topic, including the records it recovered at startup.
 # ---------------------------------------------------------------------------
 message TopicSubscribeAck (id=108)
     i64 accepted_from_seq_no
+    i64 newest_seq_no
 end
 
 # ---------------------------------------------------------------------------
@@ -396,7 +399,7 @@ to MEP is required.
 
 On a topic subscriber connection:
 1. Subscriber sends `TopicSubscribeRequest{subscriber_id, topic_name, from_seq_no}`.
-2. MEP validates the cursor and sends `TopicSubscribeAck{accepted_from_seq_no}`.
+2. MEP validates the cursor and sends `TopicSubscribeAck{accepted_from_seq_no, newest_seq_no}`.
 3. MEP starts a delivery cycle: reads records from its WAL matching the topic's pdu_id filter,
    groups them into pages of up to 16, and sends `TopicPage` PDUs.
 4. Each `TopicPage` carries `page_number` (X) and `total_pages` (Y). `total_pages` is

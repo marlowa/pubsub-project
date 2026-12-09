@@ -1291,6 +1291,9 @@ class DropCopyCheck(Enum):
     # A FIX gateway member and a drop copy client that go quiet are each sent a Heartbeat, then a TestRequest, then a
     # Logout; neither is sent a Heartbeat in answer to its own.
     HEARTBEATS_AND_TEST_REQUESTS = "heartbeats and test requests"
+    # A drop copy client moves from instance a to instance b: b sends every report published before the logon, each
+    # marked PossResend, and the reports after it unmarked.
+    MOVED_TO_THE_OTHER_INSTANCE = "moved to the other instance"
 
 
 class Scenario(NamedTuple):
@@ -6453,6 +6456,28 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 146 -- a drop copy client that moves to the other instance of the drop copy gateway is sent every report, those it
+    # may already have been sent marked PossResend (docs/venue/drop_copy.md, section 4.3). The client is sent copies of
+    # five orders by instance a and logs out; the member places three more; the client logs on to instance b, which has
+    # no record of what a sent it. b must send all eight, each marked PossResend (97) = Y, the five a sent with the same
+    # ExecID as before; and a ninth order, placed after the logon, must be copied unmarked.
+    Scenario(
+        number=146,
+        short_name="drop_copy_moved_to_the_other_instance",
+        description="A drop copy client that moves to the other instance is sent every report, those published before its logon marked PossResend",
+        expected_outcome=(
+            "instance b sends the five reports instance a sent and the three made while the client was logged out, each marked "
+            "PossResend, the five with the ExecIDs a sent; the report of an order placed after the logon is sent unmarked"
+        ),
+        with_publishers=True,
+        with_drop_copy=True,
+        drop_copy_check=DropCopyCheck.MOVED_TO_THE_OTHER_INSTANCE,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -7285,7 +7310,7 @@ def set_installed_drop_copy_session(prefix: Path, *, trading_comp_id_as_a_sessio
 
     With @p trading_comp_id_as_a_session, RECOVERY_COMP_ID, which may use only the order gateways, is configured as a second
     session, so that the drop copy service has a session whose comp id it must refuse for its gateway types alone."""
-    config = prefix / "etc" / "drop_copy_gateway" / "drop_copy_gateway.toml"
+    config = drop_copy_config(prefix, "a")
     if not config.is_file():
         die(f"{config} is not deployed")
     sessions_file = Path(read_toml(config)["scope"]["sessions_file"])
@@ -7297,15 +7322,20 @@ def set_installed_drop_copy_session(prefix: Path, *, trading_comp_id_as_a_sessio
         path.unlink()
 
 
-def drop_copy_listen_port(prefix: Path) -> int:
-    """The port the deployed drop copy service listens on for its clients."""
-    return int(read_toml(prefix / "etc" / "drop_copy_gateway" / "drop_copy_gateway.toml")["network"]["listen_port"])
+def drop_copy_config(prefix: Path, instance: str) -> Path:
+    """The deployed configuration of drop copy gateway instance @p instance, "a" or "b"."""
+    return prefix / "etc" / "drop_copy_gateway" / f"drop_copy_gateway_{instance}.toml"
 
 
-def logged_on_drop_copy_client(prefix: Path, next_seq_num: int, what: str) -> FixRawClient:
-    """The drop copy client, logged on to the drop copy service as DROP_COPY_COMP_ID, its first message numbered
-    @p next_seq_num."""
-    client = FixRawClient("127.0.0.1", drop_copy_listen_port(prefix), DROP_COPY_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+def drop_copy_listen_port(prefix: Path, instance: str = "a") -> int:
+    """The port drop copy gateway instance @p instance listens on for its clients."""
+    return int(read_toml(drop_copy_config(prefix, instance))["network"]["listen_port"])
+
+
+def logged_on_drop_copy_client(prefix: Path, next_seq_num: int, what: str, instance: str = "a") -> FixRawClient:
+    """The drop copy client, logged on to drop copy gateway instance @p instance as DROP_COPY_COMP_ID, its first message
+    numbered @p next_seq_num."""
+    client = FixRawClient("127.0.0.1", drop_copy_listen_port(prefix, instance), DROP_COPY_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
     client.set_next_send_seq_num(next_seq_num)
     client.connect()
     client.logon()
@@ -7361,7 +7391,8 @@ def place_new_orders(member, cl_ord_ids: list[str], timeout: float, what: str) -
 
 def check_drop_copy_copies_and_resend(prefix: Path, args) -> None:
     """Scenario 140: the drop copy session is sent a copy of each of the member's acknowledgements, the ones it missed
-    while logged out when it logs on again, numbered on, and all of them again, marked, when it asks for a resend from 1."""
+    while logged out when it logs on again, numbered on and marked PossResend, and all of them again, marked PossDupFlag,
+    when it asks for a resend from 1."""
     what = "drop copy"
     tag = f"copy-{datetime.now().strftime('%H%M%S')}"
     member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
@@ -7386,6 +7417,12 @@ def check_drop_copy_copies_and_resend(prefix: Path, args) -> None:
         die(f"{what}: the copies sent after the second logon were numbered {numbers}; they were to follow {numbered_to}, the number after "
             "the first logon's last message")
     log(f"  the {len(missed_ids)} reports made while the client was logged out were sent when it logged on again, numbered {numbers} -- OK")
+    # Published before the logon, so the other instance may have sent them: each is marked PossResend
+    # (docs/venue/drop_copy.md, section 4.3).
+    unmarked = [cl_ord_id for cl_ord_id, copy in missed.items() if copy.get(97) != "Y"]
+    if unmarked:
+        die(f"{what}: the copies of {unmarked}, published before the client logged on again, were not marked PossResend (97=Y)")
+    log("  each of them was marked PossResend, having been published before the logon -- OK")
 
     copier.send("2", [(7, "1"), (16, "0")])
     again = receive_copies(copier, first_ids + missed_ids, args.recovery_timeout, what, poss_dup=True)
@@ -7399,6 +7436,57 @@ def check_drop_copy_copies_and_resend(prefix: Path, args) -> None:
         die(f"{what}: the drop copy client saw its numbering broken: {copier.receive_numbering_faults}")
     log(f"  a resend from 1 sent all {len(again)} copies again with PossDupFlag=Y and OrigSendingTime, on the numbers they first took, "
         f"with no number missing ({len(leftover)} other message(s) after) -- OK")
+    copier.close()
+    member.close()
+
+
+def check_drop_copy_moved_to_the_other_instance(prefix: Path, args) -> None:
+    """Scenario 146: a drop copy client moves from instance a to instance b, which cannot know what a sent it. b sends
+    every report published before the client logged on to it, marked PossResend (97) = Y, the ones a sent with the
+    ExecIDs a gave them, and a report published after the logon unmarked."""
+    what = "drop copy moved to the other instance"
+    tag = f"moved-{datetime.now().strftime('%H%M%S')}"
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    copier = logged_on_drop_copy_client(prefix, 1, what, "a")
+    first_ids = [f"{tag}-{index}" for index in range(5)]
+    place_new_orders(member, first_ids, args.recovery_timeout, what)
+    from_a = receive_copies(copier, first_ids, args.recovery_timeout, what)
+    log(f"  instance a sent a copy of each of the {len(first_ids)} acknowledgements -- OK")
+    copier.send("5")
+    if copier.receive_until("5", timeout=_RAW_LOGON_TIMEOUT) is None:
+        die(f"{what}: instance a did not answer the client's Logout")
+    copier.close()
+
+    missed_ids = [f"{tag}-missed-{index}" for index in range(3)]
+    place_new_orders(member, missed_ids, args.recovery_timeout, what)
+
+    # Instance b keeps its own numbering: the client starts both directions again at 1, as the Java test client does.
+    copier = FixRawClient("127.0.0.1", drop_copy_listen_port(prefix, "b"), DROP_COPY_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+    copier.connect()
+    copier.logon(reset_seq_num=True)
+    answer = copier.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
+    if answer is None or answer.get(35) != "A":
+        copier.close()
+        die(f"{what}: the drop copy client could not log on to instance b: it was answered with {answer}")
+    from_b = receive_copies(copier, first_ids + missed_ids, args.recovery_timeout, what)
+    unmarked = [cl_ord_id for cl_ord_id, copy in from_b.items() if copy.get(97) != "Y"]
+    if unmarked:
+        die(f"{what}: instance b sent {unmarked} without PossResend (97=Y); each was published before the client logged on to it")
+    different = {cl_ord_id: (from_a[cl_ord_id].get(17), from_b[cl_ord_id].get(17)) for cl_ord_id in first_ids
+                 if from_a[cl_ord_id].get(17) != from_b[cl_ord_id].get(17)}
+    if different:
+        die(f"{what}: instance b's copies of reports instance a sent have other ExecIDs (a, b): {different}")
+    log(f"  instance b sent all {len(from_b)} reports published before the logon, each marked PossResend, the {len(first_ids)} "
+        "instance a sent with the same ExecIDs -- OK")
+
+    after_ids = [f"{tag}-after"]
+    place_new_orders(member, after_ids, args.recovery_timeout, what)
+    after = receive_copies(copier, after_ids, args.recovery_timeout, what)
+    if after[after_ids[0]].get(97) == "Y":
+        die(f"{what}: the copy of {after_ids[0]}, placed after the client logged on to instance b, was marked PossResend")
+    if copier.receive_numbering_faults:
+        die(f"{what}: the drop copy client saw its numbering broken: {copier.receive_numbering_faults}")
+    log("  the report of an order placed after the logon was sent unmarked, with no gap in the numbering -- OK")
     copier.close()
     member.close()
 
@@ -7591,7 +7679,7 @@ def check_drop_copy_service_restarted(prefix: Path, args, proc_by_name: dict, ap
     last_before = max(int(copy[34]) for copy in before.values())
     log(f"  the drop copy session was sent a copy of each of the {len(first_ids)} acknowledgements, the last numbered {last_before} -- OK")
 
-    service = proc_by_name.get("drop_copy_gateway")
+    service = proc_by_name.get("drop_copy_gateway_a")
     if service is None or service.poll() is not None:
         die(f"{what}: the drop copy service is not running, so it cannot be killed")
     log(f"  SIGKILL -> drop_copy (PID {service.pid})")
@@ -7610,19 +7698,19 @@ def check_drop_copy_service_restarted(prefix: Path, args, proc_by_name: dict, ap
         die(f"{what}: {refused} were refused while the drop copy service was down; trading was not to depend on it")
     log(f"  the member's {len(accepted)} orders were accepted while the drop copy service was down -- OK")
 
-    launch_entry = next((entry for entry in launch_table if entry[0] == "drop_copy_gateway"), None)
+    launch_entry = next((entry for entry in launch_table if entry[0] == "drop_copy_gateway_a"), None)
     if launch_entry is None:
         die(f"{what}: no launch table entry for drop_copy")
     _, bin_name, config = launch_entry
     log("  Restarting drop_copy ...")
-    new_service = launch_app("drop_copy_gateway", bin_name, config, bin_dir, log_dir)
-    proc_by_name["drop_copy_gateway"] = new_service
+    new_service = launch_app("drop_copy_gateway_a", bin_name, config, bin_dir, log_dir)
+    proc_by_name["drop_copy_gateway_a"] = new_service
     for index, (name, _) in enumerate(app_procs):
-        if name == "drop_copy_gateway":
-            app_procs[index] = ("drop_copy_gateway", new_service)
+        if name == "drop_copy_gateway_a":
+            app_procs[index] = ("drop_copy_gateway_a", new_service)
             break
     else:
-        app_procs.append(("drop_copy_gateway", new_service))
+        app_procs.append(("drop_copy_gateway_a", new_service))
     copier = drop_copy_client_after_a_restart(prefix, next_to_send, 30.0, what)
     if new_service.poll() is not None:
         die(f"{what}: the drop copy service started again exited with status {new_service.returncode}")
@@ -9927,7 +10015,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
     if scenario.with_drop_copy:
         set_installed_drop_copy_session(prefix, trading_comp_id_as_a_session=scenario.drop_copy_check == DropCopyCheck.GATEWAY_TYPES)
-        launch_table.append(("drop_copy_gateway", "drop_copy_gateway", etc_dir / "drop_copy_gateway" / "drop_copy_gateway.toml"))
+        for instance in ("a", "b"):
+            launch_table.append((f"drop_copy_gateway_{instance}", "drop_copy_gateway", drop_copy_config(prefix, instance)))
 
     if scenario.gateway_b:
         gateway_a_index = next(index for index, entry in enumerate(launch_table)
@@ -13438,6 +13527,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_drop_copy_change_of_leader(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
             elif scenario.drop_copy_check == DropCopyCheck.GATEWAY_TYPES:
                 check_gateway_types(prefix)
+            elif scenario.drop_copy_check == DropCopyCheck.MOVED_TO_THE_OTHER_INSTANCE:
+                check_drop_copy_moved_to_the_other_instance(prefix, args)
             elif scenario.drop_copy_check == DropCopyCheck.HEARTBEATS_AND_TEST_REQUESTS:
                 check_heartbeats_and_test_requests(prefix)
             else:

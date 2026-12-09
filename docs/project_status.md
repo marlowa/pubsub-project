@@ -22,18 +22,26 @@ been shown to work, what is known to be wrong, and where anyone picking it up sh
 
 - **A trading day under load.** `perf_run.py --profile profiles/trading_day.toml` runs a shaped day
   of several million orders with cancels.
-- **Failover and restart of each pair.** `ha_test.py` has 139 scenarios: killing each component,
+- **Failover and restart of each pair.** `ha_test.py` has 145 scenarios: killing each component,
   restarting each in each role, stopping a whole machine, a member's open orders surviving a restart
   of the matching engine and a change of engine leader, a command that crashes both engines being
   voided, orders held while no engine leads, reports held for a gateway surviving the death of
   the sequencer holding them, a follower sequencer that has lost the first file of its WAL being
-  sent every record again, a trading day run by its schedule through a change of the schedule and of leader, a restarted matching engine replaying the day without sending its reports again, a FIX gateway overloaded beyond its limit on unanswered commands, a returning member sent its undelivered reports in order and without holding up other members' orders, a member sent the reports of its cancelled orders before the acknowledgement of an order it sent after them, a FIX member's resend reaching back to the start of its session holding up no other member's orders, and each component refusing the files of another trading day. All 139 pass, and the 54 that also run with the secondary matching engine leading first pass that
-  way too. After each scenario both matching engines are run on its WAL and must give the reports the
+  sent every record again, a trading day run by its schedule through a change of the schedule and of leader, a restarted matching engine replaying the day without sending its reports again, a FIX gateway overloaded beyond its limit on unanswered commands, a returning member sent its undelivered reports in order and without holding up other members' orders, a member sent the reports of its cancelled orders before the acknowledgement of an order it sent after them, a FIX member's resend reaching back to the start of its session holding up no other member's orders, and each component refusing the files of another trading day. Every scenario passed in the release check of version 0.7.0,
+  apart from scenarios 140 to 146, the drop copy gateway's, which are newer and pass when run on their own; the 54 that
+  also run with the secondary matching engine leading first pass that way too. After each scenario both matching engines are run on its WAL and must give the reports the
   WAL holds, with a sequencer that reads their reports more slowly than they send them, so that each
   run depends on the engine pacing its reports ([BUG-0234](bug_list.md#bug_0234)).
 - **The FIX session layer.** Resend requests are answered with the real execution reports, a
   member's numbering continues across a reconnect and a change of gateway, and gaps in what a
   member sends are detected and asked for.
+- **The drop copy gateway.** Two instances, a and b, each send a drop copy client a copy of every
+  execution report of the firms and comp ids it watches, read from the matching engine publishers. A
+  client can log on to either; the reports published before its logon are sent marked `PossResend`,
+  because the other instance may have sent them already ([drop_copy.md](venue/drop_copy.md), section
+  4.3). Scenarios 140 to 146 check the copies, a resend, a burst of orders, a restart of an instance,
+  a change of sequencer leader, the gateway types, the watch kept on a quiet session, and a client
+  moving from a to b.
 
 ## What is known to be wrong
 

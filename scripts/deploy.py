@@ -149,6 +149,10 @@ def unpack_artefact(artefact_path: Path, install_dir: Path) -> None:
 
 # ── Drop copy ─────────────────────────────────────────────────────────────────
 
+# The drop copy gateway's instances, each a section of the environment file and a component of its own.
+DROP_COPY_GATEWAY_INSTANCES = ("drop_copy_gateway_a", "drop_copy_gateway_b")
+
+
 def drop_copy_sessions_text(sessions: list[dict]) -> str:
     """The file of drop copy sessions the drop copy service reads at start, from the environment's [[drop_copy_session]]
     entries: a [[session]] table for each, with the comp id its client logs on with, and the firms and comp ids whose
@@ -178,26 +182,35 @@ def drop_copy_sessions_file(install_dir: Path) -> Path:
 
 
 def drop_copy_namespace(env: dict, install_dir: Path) -> dict[str, str]:
-    """The placeholders of the drop copy service's configuration that are not taken from the environment as they are, and
-    the file of sessions, written.
+    """The placeholders of the drop copy gateways' configurations that are not taken from the environment as they are,
+    and the file of sessions, written.
 
-    The sessions are written to their own file from the environment's [[drop_copy_session]] entries. The directory of the
-    files of numbers is made absolute, from the install directory when it is relative, and created. An environment with
-    no [drop_copy_gateway] section runs no drop copy service and gets nothing here.
+    There are two instances, each with a section of its own in the environment file, [drop_copy_gateway_a] and
+    [drop_copy_gateway_b]. Both read the one file of sessions, written from the environment's [[drop_copy_session]]
+    entries. Each instance's directory of files of numbers is made absolute, from the install directory when it is
+    relative, and created; the two must differ, because each instance keeps its own record of what it sent. An
+    environment with neither section runs no drop copy gateway and gets nothing here.
     """
-    if "drop_copy_gateway" not in env:
+    instances = [name for name in DROP_COPY_GATEWAY_INSTANCES if name in env]
+    if not instances:
         return {}
-    directory = Path(env["drop_copy_gateway"].get("numbering_directory", "var/drop_copy_gateway"))
-    if not directory.is_absolute():
-        directory = install_dir / directory
-    directory.mkdir(parents=True, exist_ok=True)
+    namespace: dict[str, str] = {}
+    directories: dict[Path, str] = {}
+    for name in instances:
+        directory = Path(env[name].get("numbering_directory", f"var/{name}"))
+        if not directory.is_absolute():
+            directory = install_dir / directory
+        if directory in directories:
+            sys.exit(f"error: [{name}] and [{directories[directory]}] name the same numbering_directory, {directory}; "
+                     "each drop copy gateway instance keeps its own record of what it sent")
+        directories[directory] = name
+        directory.mkdir(parents=True, exist_ok=True)
+        namespace[f"{name}_numbering_directory"] = str(directory)
     sessions_file = drop_copy_sessions_file(install_dir)
     sessions_file.parent.mkdir(parents=True, exist_ok=True)
     sessions_file.write_text(drop_copy_sessions_text(env.get("drop_copy_session", [])), encoding="utf-8")
-    return {
-        "drop_copy_gateway_sessions_file": str(sessions_file),
-        "drop_copy_gateway_numbering_directory": str(directory),
-    }
+    namespace["drop_copy_gateway_sessions_file"] = str(sessions_file)
+    return namespace
 
 
 # ── Template expansion ────────────────────────────────────────────────────────

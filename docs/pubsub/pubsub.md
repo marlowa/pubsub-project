@@ -263,6 +263,24 @@ a secondary publisher is watched. Stop with Ctrl-C.
 
 ---
 
+## Subscribing at several positions in one thread: the drop copy gateway
+
+`TopicSubscriberThread` holds one subscription, to one topic, starting at one position given when the thread is made.
+A thread that needs several subscriptions at once, each at its own position in the WAL and each started and stopped on
+its own, drives `TopicSubscriberChannel` directly instead, implementing `TopicSubscriberChannelHost` to send the channel's
+subscribe requests and acks on its connections.
+
+The drop copy gateway (`applications/drop_copy_gateway/DropCopyThread.cpp`, and
+[drop_copy.md](../venue/drop_copy.md), section 4.1) does this. It holds one channel for each drop copy session whose
+client is logged on, starting after the last record that session has looked at, so sessions that logged on at
+different times, or read at different speeds, are each at their own place in the publishers' WAL. Each channel's
+connections to the two publishers are made to services named for that session, because the reactor keeps one
+connection for each service name. The channel does the same work for each session as it does inside
+`TopicSubscriberThread`: it asks each publisher for the records after its position, is served by the one that leads,
+and discards a record it has already had by its number.
+
+---
+
 ## The wire protocol, at a glance
 
 The topic PDUs are defined in the DSL alongside the application messages. A subscriber and a
@@ -271,7 +289,7 @@ publisher exchange:
 | PDU | Direction | Purpose |
 |-----|-----------|---------|
 | `TopicSubscribeRequest` | subscriber → publisher | Names topic, `subscriber_id`, `from_seq_no`, and channel `role` (Data/Control). One is sent on each of the two connections. |
-| `TopicSubscribeAck` | publisher → subscriber | Confirms the subscription and reports `accepted_from_seq_no` — where the stream actually begins (may be clamped forward; see D4). |
+| `TopicSubscribeAck` | publisher → subscriber | Confirms the subscription and reports `accepted_from_seq_no` — where the stream actually begins (may be clamped forward; see D4) — and `newest_seq_no`, the newest record in the publisher's WAL when it accepted the subscription, which the drop copy gateway uses to mark the copies of reports published before a client's logon ([drop_copy.md](../venue/drop_copy.md), section 4.3). |
 | `TopicPage` | publisher → subscriber | A batch of records on the data channel (D3). |
 | `TopicAck` | subscriber → publisher | The periodic report of how far the subscriber has consumed (D6). |
 | `TopicNotLeader` | publisher → subscriber | The endpoint is not the leader; reconnect to the leader (D7). |

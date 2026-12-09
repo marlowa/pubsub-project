@@ -134,9 +134,19 @@ end
 #  if the request predates the publisher's oldest retained
 #  record; in that case delivery starts from the oldest
 #  available record and a warning is logged.
+#
+#  newest_seq_no: the newest record number in the publisher's
+#                 WAL when it answered, of any topic, as in
+#                 TopicPage. Every record numbered at or below
+#                 it was published before the subscription was
+#                 accepted: the drop copy gateway marks the
+#                 copies of those PossResend, because the other
+#                 instance may have sent them
+#                 (docs/venue/drop_copy.md, section 4.3).
 # ------------------------------------------------------------
 message TopicSubscribeAck (id=108, version=1)
     i64 accepted_from_seq_no
+    i64 newest_seq_no
 end
 
 # ------------------------------------------------------------

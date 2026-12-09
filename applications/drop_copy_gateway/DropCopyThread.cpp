@@ -303,6 +303,10 @@ void DropCopyThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage&
         size_t arena_needed = 0;
         if (pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
             feed->channel->on_subscribe_ack(view);
+            if (feed == &session->live) {
+                // Every record the publisher held when it accepted the subscription was published before the logon.
+                session->published_before_logon.note_subscribed(view.newest_seq_no);
+            }
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: session {} subscribed{} on '{}', which leads, after record {}",
                        session->config.comp_id, feed == &session->resend_feed ? " for a resend" : "", id.service_name(), view.accepted_from_seq_no);
         }
@@ -549,8 +553,8 @@ void DropCopyThread::on_client_lost(const pubsub_itc_fw::ConnectionID& id, const
 }
 // --- sending to a client ------------------------------------------------------------------------------------------
 
-bool DropCopyThread::send_copy(Session& session, FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record) {
-    const std::string_view wire = encode_copy(session, record, layer.next_outbound(), CopyKind::New);
+bool DropCopyThread::send_copy(Session& session, FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record, CopyKind kind) {
+    const std::string_view wire = encode_copy(session, record, layer.next_outbound(), kind);
     if (wire.empty()) {
         return false;
     }
@@ -569,6 +573,8 @@ bool DropCopyThread::send_copy_again(Session& session, FixSessionLayer& layer, c
 
 std::string_view DropCopyThread::encode_copy(const Session& session, const pubsub_itc_fw::TopicRecordView& record, int32_t seq_num, CopyKind kind) {
     const bool poss_dup = kind == CopyKind::SentAgain;
+    // Marked PossResend if the report itself was sent again by the venue, or if the other instance may have copied it.
+    const bool poss_resend = record.poss_resend || kind == CopyKind::PossiblySentBefore;
     pubsub_itc_fw::BumpAllocator arena(report_arena_.data(), report_arena_.size());
     pubsub_itc_fw_app::ExecutionReportView view{};
     size_t consumed = 0;
@@ -582,10 +588,10 @@ std::string_view DropCopyThread::encode_copy(const Session& session, const pubsu
     const auto encode = [&]() {
         return cancel_rejection ? fix_session::encode_order_cancel_reject(view, config_.sender_comp_id, session.config.comp_id, seq_num, *config_.wall_clock,
                                                                           report_buffer_.data(), report_buffer_.size(), poss_dup, record.wall_time_ns,
-                                                                          record.poss_resend, record.sender_comp_id)
+                                                                          poss_resend, record.sender_comp_id)
                                 : fix_session::encode_execution_report(view, config_.sender_comp_id, session.config.comp_id, seq_num, *config_.wall_clock,
-                                                                       report_buffer_.data(), report_buffer_.size(), poss_dup, record.wall_time_ns,
-                                                                       record.poss_resend, record.sender_comp_id);
+                                                                       report_buffer_.data(), report_buffer_.size(), poss_dup, record.wall_time_ns, poss_resend,
+                                                                       record.sender_comp_id);
     };
     std::string_view wire = encode();
     while (wire.empty() && report_buffer_.size() < fix_session::max_execution_report_buffer_size) {
@@ -627,6 +633,10 @@ void DropCopyThread::start_feed(Session& session, FeedKind kind, int64_t after_r
     const std::string subscriber_id = fmt::format("drop_copy_gateway.{}.{}.{}", session.config.comp_id, resend ? "resend" : "live", subscriptions_made_);
     feed.channel = std::make_unique<pubsub_itc_fw::TopicSubscriberChannel>(*this, subscriber_id, config_.topic_name, after_record, std::move(sink));
     feed.paused_for_client = false;
+    if (!resend) {
+        // A live subscription starts only when the client logs on.
+        session.published_before_logon.start();
+    }
     connect_to_service(publisher_service_name(kind, index, Publisher::Primary));
     if (config_.ha_enabled) {
         connect_to_service(publisher_service_name(kind, index, Publisher::Secondary));
@@ -678,7 +688,8 @@ void DropCopyThread::on_live_record(size_t session_index, const pubsub_itc_fw::T
     if (layer == nullptr || !layer->is_open()) {
         return;
     }
-    static_cast<void>(send_copy(session, *layer, record));
+    const bool before_logon = session.published_before_logon.published_before_logon(record.seq_no);
+    static_cast<void>(send_copy(session, *layer, record, before_logon ? CopyKind::PossiblySentBefore : CopyKind::New));
 }
 
 void DropCopyThread::on_resend_record(size_t session_index, const pubsub_itc_fw::TopicRecordView& record) {

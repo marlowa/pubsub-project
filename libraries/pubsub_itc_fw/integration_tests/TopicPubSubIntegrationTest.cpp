@@ -172,6 +172,12 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
               },
               std::move(wal_dir), max_lag_records, max_records_per_page, std::move(read_record)) {}
 
+    /// The startup records are written to the WAL as a publisher finds them when it starts, already there, and the
+    /// publisher is told only of the newest, through note_recovered_head(). Call before the reactor runs.
+    void treat_startup_records_as_recovered() {
+        startup_records_are_recovered_ = true;
+    }
+
     // How many TopicAck messages this publisher has received from its subscribers.
     std::atomic<int> acks_received{0};
 
@@ -226,7 +232,14 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
         }
         // Records appended before any subscriber connects (drives gap-on-resubscribe).
         for (int i = 1; i <= startup_records_; ++i) {
-            append_and_notify(i);
+            if (startup_records_are_recovered_) {
+                append_without_notifying(i);
+            } else {
+                append_and_notify(i);
+            }
+        }
+        if (startup_records_are_recovered_ && startup_records_ > 0) {
+            publisher_.note_recovered_head(static_cast<int64_t>(startup_records_));
         }
     }
 
@@ -309,13 +322,19 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
 
     // Append a record (seq_no i, pdu_id NOS) to the WAL and tell the publisher.
     void append_and_notify(int i) {
+        append_without_notifying(i);
+        publisher_.notify_record_appended(static_cast<int64_t>(i), pubsub_itc_fw_app::NewOrderSingle::message_pdu_id);
+    }
+
+    void append_without_notifying(int i) {
         const uint32_t value = static_cast<uint32_t>(i * 100);
         uint8_t payload[sizeof(uint32_t)];
         std::memcpy(payload, &value, sizeof(value));
         wal_.append(static_cast<int64_t>(i), pubsub_itc_fw_app::NewOrderSingle::message_pdu_id, payload, static_cast<int>(sizeof(payload)),
                     static_cast<int64_t>(i) * 1000, 0);
-        publisher_.notify_record_appended(static_cast<int64_t>(i), pubsub_itc_fw_app::NewOrderSingle::message_pdu_id);
     }
+
+    bool startup_records_are_recovered_ = false;
 
     int publish_after_subscribers_;
     std::chrono::milliseconds become_leader_after_{0};
@@ -511,6 +530,9 @@ class DualChannelSubscriberThread : public ApplicationThread, public TopicSubscr
         return data_channel_.accepted_from_seq_no();
     }
 
+    /// The newest record number the publisher's acknowledgement of the data channel's subscription gave; -1 before it.
+    std::atomic<int64_t> ack_newest_seq_no{-1};
+
   protected:
     void on_initial_event() override {
         connect_to_service("publisher_data");
@@ -561,6 +583,7 @@ class DualChannelSubscriberThread : public ApplicationThread, public TopicSubscr
             pubsub_itc_fw::TopicSubscribeAckView view{};
             if (pubsub_itc_fw::decode(view, payload, size, consumed, arena, arena_needed)) {
                 data_channel_.on_subscribe_ack(view);
+                ack_newest_seq_no.store(view.newest_seq_no, std::memory_order_release);
             }
         } else if (message.pdu_id() == pubsub_itc_fw::TopicPage::message_pdu_id) {
             data_channel_.on_page(payload, size, arena);
@@ -1278,10 +1301,52 @@ TEST_F(TopicPubSubTest, GapOnResubscribeClampsTooOldCursor) {
     // The subscriber was told it has a gap: accepted = 7 (not the requested 0), and it
     // received records 8, 9, 10 -- the window, not the full history.
     EXPECT_EQ(subscriber_thread->data_accepted_from_seq_no(), 7);
+    // The acknowledgement also said the newest record the publisher held when it accepted the subscription, before
+    // any page was sent.
+    EXPECT_EQ(subscriber_thread->ack_newest_seq_no.load(std::memory_order_acquire), 10);
     ASSERT_EQ(static_cast<int>(subscriber_thread->received_records.size()), 3);
     EXPECT_EQ(subscriber_thread->received_records[0].seq_no, 8);
     EXPECT_EQ(subscriber_thread->received_records[1].seq_no, 9);
     EXPECT_EQ(subscriber_thread->received_records[2].seq_no, 10);
+
+    subscriber_reactor->shutdown("test complete");
+    publisher_reactor->shutdown("test complete");
+    if (subscriber_reactor_thread.joinable()) {
+        subscriber_reactor_thread.join();
+    }
+    if (publisher_reactor_thread.joinable()) {
+        publisher_reactor_thread.join();
+    }
+}
+
+// Test 7b: a publisher that starts with records already in its WAL, told only of the newest through
+// note_recovered_head(), says so in its acknowledgement of a subscription, as the matching engine publisher does after a
+// restart. The drop copy gateway marks the copies of every record up to that number PossResend
+// (docs/venue/drop_copy.md, section 4.3), so a publisher that said 0 here would let reports go out unmarked.
+TEST_F(TopicPubSubTest, AcknowledgementGivesTheNewestRecoveredRecord) {
+    const ServiceRegistry publisher_registry;
+    auto publisher_reactor = std::make_unique<Reactor>(make_reactor_config(), publisher_registry, logger_->logger);
+    publisher_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2});
+    auto publisher_thread = ApplicationThread::create<TopicPublisherThread>(logger_->logger, *publisher_reactor, wal_dir_, 0, 0,
+                                                                            LagOnControlSubscribeFlag{LagOnControlSubscribeFlag::DoNotLagOnControlSubscribe}, 0,
+                                                                            /*startup_records=*/4);
+    publisher_thread->treat_startup_records_as_recovered();
+    publisher_reactor->register_thread(publisher_thread);
+    ThreadWithJoinTimeout publisher_reactor_thread([&]() { publisher_reactor->run(); });
+    ASSERT_TRUE(wait_for([&]() { return publisher_reactor->is_initialized(); })) << "Publisher reactor did not initialize";
+    const uint16_t listen_port = publisher_reactor->get_inbound_listener_port(0);
+    ASSERT_NE(listen_port, 0U);
+
+    ServiceRegistry subscriber_registry;
+    subscriber_registry.add("publisher_data", NetworkEndpointConfiguration{"127.0.0.1", listen_port}, NetworkEndpointConfiguration{});
+    subscriber_registry.add("publisher_control", NetworkEndpointConfiguration{"127.0.0.1", listen_port}, NetworkEndpointConfiguration{});
+    auto subscriber_reactor = std::make_unique<Reactor>(make_reactor_config(), subscriber_registry, logger_->logger);
+    auto subscriber_thread = ApplicationThread::create<DualChannelSubscriberThread>(logger_->logger, *subscriber_reactor, "recovered", /*expected=*/4);
+    subscriber_reactor->register_thread(subscriber_thread);
+    ThreadWithJoinTimeout subscriber_reactor_thread([&]() { subscriber_reactor->run(); });
+
+    EXPECT_TRUE(wait_for([&]() { return subscriber_thread->all_records_received.load(std::memory_order_acquire); })) << "records not received";
+    EXPECT_EQ(subscriber_thread->ack_newest_seq_no.load(std::memory_order_acquire), 4);
 
     subscriber_reactor->shutdown("test complete");
     publisher_reactor->shutdown("test complete");

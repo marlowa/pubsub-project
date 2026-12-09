@@ -279,6 +279,16 @@ class TopicPublisher {
     }
 
     /**
+     * @brief The newest record already in the WAL when the publisher started, @p seq_no, so that what it tells its
+     *        subscribers is the newest record covers the records it recovered, and not only those appended since.
+     */
+    void note_recovered_head(int64_t seq_no) {
+        if (seq_no > head_seq_no_) {
+            head_seq_no_ = seq_no;
+        }
+    }
+
+    /**
      * @brief A record was appended to the WAL: advance the head, wake idle subscribers,
      *        and drop any subscriber that has fallen out of the retention window.
      *
@@ -377,6 +387,7 @@ class TopicPublisher {
         // NB: the "-1 == from head" convention is deferred; the tests use a concrete cursor.
         pubsub_itc_fw::TopicSubscribeAck ack{};
         ack.accepted_from_seq_no = effective_from;
+        ack.newest_seq_no = head_seq_no_;
         host_.topic_send_subscribe_ack(connection_id, ack);
 
         pump_data(subscriber_id); // send the first record (if any) and arm
@@ -523,8 +534,8 @@ class TopicPublisher {
         page.record_count = static_cast<int16_t>(batch_records_.size());
         page.page_number = 1;
         page.total_pages = 1;
-        // The head is learned from records appended since this publisher started, so a publisher that has appended
-        // nothing yet knows only the records it has read.
+        // The head is the newest record recovered at startup or appended since, if the host told this publisher of
+        // both; a host that told it of neither leaves the records read as the newest known.
         page.newest_seq_no = head_seq_no_ > last_batched_seq_no ? head_seq_no_ : last_batched_seq_no;
         page.records.data = batch_records_.data();
         page.records.size = batch_records_.size();

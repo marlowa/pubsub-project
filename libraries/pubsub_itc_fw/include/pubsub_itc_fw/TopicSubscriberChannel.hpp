@@ -68,8 +68,8 @@ class TopicSubscriberChannel {
     [[nodiscard]] int64_t accepted_from_seq_no() const {
         return accepted_from_seq_no_;
     }
-    /// The newest record number the publisher's WAL held when it sent the last page received, of any topic; 0 before
-    /// the first page. A subscriber is this many records behind the publisher, less last_applied_seq_no().
+    /// The newest record number the publisher's WAL held when it sent the last acknowledgement or page received, of any
+    /// topic; 0 before the first. A subscriber is this many records behind the publisher, less last_applied_seq_no().
     [[nodiscard]] int64_t publisher_newest_seq_no() const {
         return publisher_newest_seq_no_;
     }
@@ -94,6 +94,9 @@ class TopicSubscriberChannel {
     void on_subscribe_ack(const pubsub_itc_fw::TopicSubscribeAckView& view) {
         accepted_from_seq_no_ = view.accepted_from_seq_no;
         subscribe_ack_received_ = true;
+        if (view.newest_seq_no > publisher_newest_seq_no_) {
+            publisher_newest_seq_no_ = view.newest_seq_no;
+        }
     }
 
     /**

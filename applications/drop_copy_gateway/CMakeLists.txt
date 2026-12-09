@@ -52,7 +52,8 @@ install(TARGETS drop_copy_gateway
 )
 
 install(FILES
-        ${CMAKE_CURRENT_SOURCE_DIR}/drop_copy_gateway.toml
+        ${CMAKE_CURRENT_SOURCE_DIR}/drop_copy_gateway_a.toml
+        ${CMAKE_CURRENT_SOURCE_DIR}/drop_copy_gateway_b.toml
         DESTINATION etc/drop_copy_gateway
 )
 
@@ -61,6 +62,7 @@ add_executable(drop_copy_gateway_tests
         tests/DropCopyConfigurationLoaderTest.cpp
         tests/DropCopyScopeTest.cpp
         tests/FallingBehindTest.cpp
+        tests/ReportsPublishedBeforeLogonTest.cpp
         tests/SessionNumbersTest.cpp
 )
 

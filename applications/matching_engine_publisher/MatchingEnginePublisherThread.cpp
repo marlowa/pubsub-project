@@ -142,6 +142,10 @@ void MatchingEnginePublisherThread::on_initial_event() {
     // A publisher wants every record of the day, so one whose WAL is empty asks from the first record.
     follower_client_.emplace(follower_name_, true, recovered_seq > 0 ? recovered_seq : 0, follow_links_);
     if (recovered_seq > 0) {
+        // Each topic tells its subscribers the newest record in the WAL, which includes the records recovered here.
+        orders_publisher_.note_recovered_head(recovered_seq);
+        execution_report_publisher_.note_recovered_head(recovered_seq);
+        technical_events_publisher_.note_recovered_head(recovered_seq);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: WAL open complete: recovered seq_no={} record_count={}", recovered_seq,
                    wal_.record_count());
     } else {
