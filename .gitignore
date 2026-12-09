@@ -30,6 +30,9 @@ docker-deps/
 # Admin service user store — created automatically on first run; contains hashed passwords
 admin_users.toml
 
+# A keyring file used with Liquibase. A keyring holds secrets, so it is never committed, wherever in the tree it is.
+liquibase-keyring.gpg
+
 # Obsidian vault config (editor state; appears wherever docs are opened as a vault)
 .obsidian/
 
