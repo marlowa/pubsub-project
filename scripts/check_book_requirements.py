@@ -54,7 +54,8 @@ def read_requirements(req_path: Path) -> list[dict]:
         elif line == "RATIONALE":
             current["rationale"] = True
         elif line.startswith("COVERS "):
-            current["covers"] = [c.strip() for c in line[7:].split(",") if c.strip()]
+            # A requirement may have several \covers lines; each adds its scenarios.
+            current["covers"] += [c.strip() for c in line[7:].split(",") if c.strip()]
         elif line.startswith("UNCOVERED "):
             current["uncovered"] = line[10:].strip()
     return records

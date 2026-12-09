@@ -12,12 +12,14 @@ accepts and cancels orders and does not match them. Absences of that kind are
 deliberate, and this chapter records which they are, so that a reader can tell
 them from defects.
 
-This chapter currently describes the matching engine publisher and specifies
-the order gateways' cancellation requirements and limits on how quickly a
-member may send orders. It also states the required behavior for instrument
-reference data and the Instrument Reference-data Editor (IRE). That behavior
-is not yet implemented. Requirements for the other applications have not yet
-been added.
+This chapter specifies the order gateways: their two instances, logging on, the
+FIX session, the fields a request to cancel must carry, the answer to a message the
+venue refuses, and limits on how quickly a member may send. It specifies the drop
+copy gateway, and describes the matching engine publisher. It also states the
+required behavior for instrument reference data and the Instrument Reference-data
+Editor (IRE). That behavior is not yet implemented. The life of an order from the
+gateway to the matching engine and back is not yet specified here, and requirements
+for the other applications have not yet been added.
 
 \section{The order gateways}
 \label{sec:order_gateways}
@@ -199,6 +201,125 @@ session separately. The design is in \texttt{docs/venue/gateway\_throttles.md}.
   \covers{ha_test:56}
 \end{requirement}
 
+\subsection{Two instances of each gateway}
+\label{subsec:gateway_instances}
+
+Each order gateway runs as two instances, a and b, and each instance listens at an
+address of its own. A member may log on to either instance. The two instances share no
+state with each other. The sequencer holds each session's numbering
+(\cref{sec:ha:disabled:gateway:durable}), so a member's session is the same session
+whichever instance it is logged on to.
+
+\begin{requirement}{R-0194}{A member can log on to either instance of its gateway}
+  The venue shall run each order gateway as two instances, each at its own address, and
+  either instance shall admit any member permitted to use that gateway. A member whose FIX
+  session moves from one instance to the other shall continue the session's numbering, and
+  shall be able to ask for and be sent the execution reports it missed.
+  \rationale{An instance that stops ends the session of every member logged on to it. With
+  a second instance, a member can log on again at once, instead of waiting until the
+  stopped instance has been started again.
+
+  The member's orders do not belong to the instance it used. The matching engine holds
+  them and the sequencer holds the numbering of the session's messages, so the member
+  continues where it was.}
+  \covers{ha_test:23}
+\end{requirement}
+
+A member using the binary gateway is not sent the reports produced while it had no
+connection; the gap recorded with \reqref{R-0005} describes it.
+
+\subsection{Logging on}
+\label{subsec:gateway_logon}
+
+A gateway admits a member only after the authentication service has accepted the
+comp id's password, by the exchange that \cref{sec:security:compid_authentication}
+specifies. Two further checks decide whether the gateway admits the member: whether the
+comp id may use this kind of gateway, and whether the gateway has room for another
+member.
+
+\begin{requirement}{R-0195}{A gateway admits only the comp ids permitted to use its kind of gateway}
+  Each comp id shall be permitted to use one or both kinds of gateway: the order gateways,
+  which accept orders, and the drop copy gateway, which sends copies of execution reports.
+  A gateway shall refuse the logon of a comp id that is not permitted to use its kind of
+  gateway, and shall say why in its answer.
+  \rationale{A drop copy comp id is sent the execution reports of every comp id of a firm.
+  It is given to a risk desk or a back office, which has no business placing orders. A
+  comp id used for trading has no business receiving the reports of other members'
+  sessions. Holding the permission with the comp id lets the venue give each kind of
+  client exactly the access it needs.}
+  \covers{ha_test:144}
+\end{requirement}
+
+\begin{requirement}{R-0196}{A gateway refuses a member beyond the number it serves}
+  Each gateway instance shall be configured with the largest number of members it serves at
+  once. It shall refuse the logon of a member beyond that number, and shall say in its
+  answer that the limit has been reached. It shall admit a member again once another has
+  left.
+  \rationale{The memory a gateway sets aside and the time it gives each member are planned
+  for a number of members. A member admitted beyond that number would be served at the
+  expense of the members already logged on. A member told why it was refused can log on to
+  the other instance instead.}
+  \covers{ha_test:127}
+\end{requirement}
+
+\subsection{The FIX session}
+\label{subsec:fix_session}
+
+The FIX gateway and the drop copy gateway handle the FIXT.1.1 session in the same code,
+\texttt{fix\_session::FixSessionLayer}. It checks the number on each message a member
+sends, answers resend requests, and keeps watch on a session that goes quiet. The design
+is in \texttt{docs/fix/session\_layer.md}.
+
+\begin{requirement}{R-0197}{The FIX gateway acts on each message's sequence number as FIXT.1.1 requires}
+  The FIX gateway shall check the sequence number of each message a member sends. Where the
+  number is higher than expected, the gateway shall send one ResendRequest for the missing
+  messages, and shall not act on messages beyond the gap until it is filled. Where the number
+  is lower than expected and the message is marked PossDupFlag (43) = Y, the gateway shall
+  discard it and keep the session. Where the number is lower than expected and the message is
+  not marked, the gateway shall end the session with a Logout naming the expected number and
+  the number received. Where a message has no sequence number, the gateway shall answer with a
+  Reject, and shall not count the message.
+  \rationale{The sequence numbers are how both sides of a FIX session know that nothing has
+  been lost or repeated. A message past a gap acted on before the gap is filled would be
+  acted on in a different order from the one the member sent. An unmarked message with a
+  number already used means the two sides disagree about the session, which neither can
+  repair while it continues. Counting a message with no number would make the member's next
+  message look like a gap, and the member would be asked for a message it had already
+  sent.}
+  \covers{ha_test:41}
+\end{requirement}
+
+\begin{gap}{BUG-0309}
+  The FIX gateway ignores a SequenceReset that would move the member's numbering back,
+  instead of answering it with a session-level Reject as FIXT.1.1 requires.
+\end{gap}
+
+\begin{requirement}{R-0198}{A resend sends exactly the messages that carried the numbers asked for}
+  Where a member asks for a range of the messages the venue sent it, the venue shall send
+  again the execution reports that carried those numbers, each marked PossDupFlag (43) = Y,
+  and shall send nothing outside the range.
+  \rationale{A member compares what it is sent again with what it holds. A resend that is
+  numbered correctly but carries other messages, for example the most recent ones, leaves the
+  member holding the wrong report under a number it believes is settled, and nothing in the
+  numbering shows it.}
+  \covers{ha_test:40}
+\end{requirement}
+
+\begin{requirement}{R-0199}{A quiet FIX session is tested and then ended}
+  Where the venue has sent a member nothing for the session's heartbeat interval, it shall
+  send a Heartbeat. Where it has received nothing from the member for the interval and a
+  further fifth of it, it shall send a TestRequest, and where that is not answered within a
+  further interval, it shall end the session with a Logout that says why. It shall not answer
+  a member's Heartbeat with a Heartbeat of its own. This applies to the FIX gateway and to the
+  drop copy gateway.
+  \rationale{A connection can stop carrying messages without either end being told. Without
+  these checks, the venue would go on treating a member as connected, keeping its resting
+  orders in the market under the member's cancel-on-disconnect instruction, after the
+  member has in fact gone. The fifth added to the interval allows for a Heartbeat that is
+  delayed on its way.}
+  \covers{ha_test:145}
+\end{requirement}
+
 \section{Instrument reference data and intraday changes}
 \label{sec:instrument_reference_data}
 
@@ -357,9 +478,10 @@ held for later or combined with another update.
 The matching engine publisher (MEP) follows the sequencer's write-ahead log,
 stores the records in its own log, and serves two topics: \texttt{orders} and
 \texttt{execution\_reports}. The MEP is currently the venue's only publisher.
-\texttt{topic\_probe} is the only implemented subscriber. The Order Activity
-Recorder (OAR) is planned as another subscriber to the execution-report topic,
-but the OAR application has not yet been written.
+The drop copy gateway (\cref{sec:drop_copy_gateway}) subscribes to the
+execution-report topic, and \texttt{topic\_probe} is a diagnostic subscriber.
+The Order Activity Recorder (OAR) is planned as another subscriber to the
+execution-report topic, but the OAR application has not yet been written.
 
 \subsection{What it publishes}
 \label{sec:mep_pubsub}
@@ -381,3 +503,110 @@ rejecting them are described in \cref{sec:pubsub_alternatives}.
 Whether the MEP publishes technical events remains undecided. The venue-level
 requirement and the unresolved choice of how to distribute these events are
 described in \cref{sec:ha:technical_event}.
+
+\section{The drop copy gateway}
+\label{sec:drop_copy_gateway}
+
+A drop copy is a copy of the execution reports of a firm's sessions, sent to a client
+that watches the firm's trading without trading itself: a risk desk, a back office, or
+a clearing member. The drop copy gateway sends these copies over FIX sessions of their
+own. The design is in \texttt{docs/venue/drop\_copy.md}.
+
+The drop copy gateway is a subscriber to the \texttt{execution\_reports} topic that the
+matching engine publishers serve (\cref{sec:matching_engine_publisher}). It holds one
+subscription for each drop copy session whose client is logged on, at that session's own
+position in the publishers' log. It is not on the path an order takes, and it publishes
+nothing. Like the order gateways, it runs as two instances, a and b. Each instance keeps
+its own record of the numbers of the messages it has sent each session.
+
+The drop copy gateway copies execution reports and refusals of requests to cancel. It
+does not copy members' requests, because every request that reaches the matching engine
+produces a report or a refusal, and that is what is copied. It does not copy a
+gateway's own refusals of messages that never reached the sequencer, because they are
+not in the log it reads. A report that names no comp id belongs to no firm and is
+copied to no session.
+
+\begin{requirement}{R-0200}{A drop copy session is sent a copy of every report in its scope}
+  Each drop copy session shall be configured with the firms and the comp ids whose reports
+  it receives. The session shall be sent a copy of every ExecutionReport and every
+  OrderCancelReject that the venue sends to a comp id in that scope, each once, in the
+  order the venue's log holds them.
+  \rationale{A risk desk uses the copies to know the firm's position in the market. A
+  report left out is an order or a fill the desk does not know about, and a report copied
+  twice without a mark is a fill counted twice. The log's order is the order the matching
+  engine acted in, which is the order the desk needs to rebuild each order's state.}
+  \covers{ha_test:140, ha_test:141}
+\end{requirement}
+
+\begin{requirement}{R-0201}{A copy says that it is a copy, and whose order it is}
+  Each copy shall carry the fields of the report the member was sent, and shall in
+  addition carry CopyMsgIndicator (797) = Y and OnBehalfOfCompID (115) set to the comp id
+  whose order it is.
+  \rationale{Software that handles both trading sessions and drop copy sessions has to be
+  able to tell a copy from a report on its own order. A firm has many sessions, and the
+  comp id tells the risk desk which of them placed the order.}
+  \covers{ha_test:140}
+\end{requirement}
+
+\begin{requirement}{R-0202}{A drop copy session is sent what was published while its client was away}
+  When a drop copy client logs on, the instance shall send it every report in its scope
+  that the instance has not yet sent it that day, numbered on from the last message the
+  instance sent the session. This shall hold when the client was logged out, and when the
+  instance itself was stopped and started again.
+  \rationale{A risk desk that disconnects, or whose drop copy gateway instance stops, must
+  not lose sight of the fills made meanwhile. The reports are kept in the publishers' log,
+  so nothing needs to be held for the client while it is away.}
+  \covers{ha_test:140, ha_test:142}
+\end{requirement}
+
+\begin{requirement}{R-0203}{Trading does not depend on the drop copy gateway}
+  The venue shall go on accepting and acting on orders while a drop copy gateway instance
+  is stopped.
+  \rationale{The drop copy is a view of trading, not a part of it. A fault in the view
+  must not stop the market it shows.}
+  \covers{ha_test:142}
+\end{requirement}
+
+\begin{requirement}{R-0204}{A copy the client may already have is marked PossResend}
+  A copy shall be marked PossResend (97) = Y where the client may already have been sent
+  it: every report that had been published when the client logged on to the instance now
+  sending it, and every report the venue sends again after a change of the leading
+  sequencer. A report published after the client logged on, and sent for the first time,
+  shall not be marked.
+  \rationale{The two instances do not know what the other has sent. A client that moves
+  from one to the other is sent, by the second, reports the first may already have sent
+  it. Marking them lets the client discard each copy whose ExecID (17) it has seen,
+  instead of counting a fill twice. Reports published after the logon are left unmarked,
+  so that the client checks only the copies that may be repeats.}
+  \covers{ha_test:140, ha_test:143, ha_test:146}
+\end{requirement}
+
+\begin{gap}{BUG-0325}
+  An instance takes the moment of the logon from the newest record the leading matching
+  engine publisher holds when it accepts the client's subscription. If the publishers have
+  just changed leader, and the new leader holds fewer records than the old one did, a few
+  reports the other instance already sent could be sent again unmarked. Whether a
+  publisher can lead while it holds fewer records than its peer is not known.
+\end{gap}
+
+\begin{requirement}{R-0205}{A drop copy client can ask for messages again}
+  Where a drop copy client asks for a range of the messages it was sent, the instance shall
+  send again each copy that carried a number in the range, marked PossDupFlag (43) = Y and
+  carrying OrigSendingTime (122), and shall cover each number that carried a session
+  message with a gap fill, so that no number in the range is missing.
+  \rationale{A drop copy client checks its numbering as a member does, and asks again
+  for what it is missing. The instance keeps no copy of what it sent: it reads each report
+  again from the publishers' log.}
+  \covers{ha_test:140}
+\end{requirement}
+
+\begin{requirement}{R-0206}{A drop copy session that falls behind is reported}
+  Where a logged-on drop copy session falls further behind the publishers' log than a
+  configured number of records, the instance shall report it once, at Warning, naming the
+  session, and shall report it again, once, when the session has caught up.
+  \rationale{A client that reads slowly falls behind without anything failing. The risk
+  desk is then looking at the market as it was some time ago. An operator needs to know,
+  and one report for each change avoids a report for every page of records.}
+  \uncovered{no scenario makes a drop copy client read slowly enough to fall behind the
+  configured limit}
+\end{requirement}

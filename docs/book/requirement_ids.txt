@@ -196,3 +196,16 @@ R-0190     active    2026-12-06  A process crash is distinguishable from an ordi
 R-0191     active    2026-12-06  A component refuses to start when its locked-memory allowance is too small
 R-0192     active    2026-12-06  Diagnostic artefacts are not required for state reconstruction
 R-0193     active    2026-12-09  A production host's wall clock is synchronised with PTP
+R-0194     active    2026-12-09  A member can log on to either instance of its gateway
+R-0195     active    2026-12-09  A gateway admits only the comp ids permitted to use its kind of gateway
+R-0196     active    2026-12-09  A gateway refuses a member beyond the number it serves
+R-0197     active    2026-12-09  The FIX gateway acts on each message's sequence number as FIXT.1.1 requires
+R-0198     active    2026-12-09  A resend sends exactly the messages that carried the numbers asked for
+R-0199     active    2026-12-09  A quiet FIX session is tested and then ended
+R-0200     active    2026-12-09  A drop copy session is sent a copy of every report in its scope
+R-0201     active    2026-12-09  A copy says that it is a copy, and whose order it is
+R-0202     active    2026-12-09  A drop copy session is sent what was published while its client was away
+R-0203     active    2026-12-09  Trading does not depend on the drop copy gateway
+R-0204     active    2026-12-09  A copy the client may already have is marked PossResend
+R-0205     active    2026-12-09  A drop copy client can ask for messages again
+R-0206     active    2026-12-09  A drop copy session that falls behind is reported
