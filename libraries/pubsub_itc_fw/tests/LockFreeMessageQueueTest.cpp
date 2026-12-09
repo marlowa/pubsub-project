@@ -484,8 +484,8 @@ TEST(LockFreeMessageQueueTest, ProducerConsumerPinnedToSeparateCores) {
     std::atomic<int> produced{0};
     std::atomic<int> consumed{0};
 
-    std::thread producer([&, producer_cpu = producer_cpu] {
-        pin_current_thread_to_cpu(producer_cpu);
+    std::thread producer([&, producer_thread_cpu = producer_cpu] {
+        pin_current_thread_to_cpu(producer_thread_cpu);
 
         while (!start_flag.load(std::memory_order_acquire)) {
             std::this_thread::yield();
@@ -497,8 +497,8 @@ TEST(LockFreeMessageQueueTest, ProducerConsumerPinnedToSeparateCores) {
         }
     });
 
-    std::thread consumer([&, consumer_cpu = consumer_cpu] {
-        pin_current_thread_to_cpu(consumer_cpu);
+    std::thread consumer([&, consumer_thread_cpu = consumer_cpu] {
+        pin_current_thread_to_cpu(consumer_thread_cpu);
 
         start_flag.store(true, std::memory_order_release);
 
@@ -600,8 +600,8 @@ TEST(LockFreeMessageQueueTest, FalseSharingDetection) {
     std::atomic<int> consumed{0};
 
     // Producer pinned to CPU 0
-    std::thread producer([&, producer_cpu = producer_cpu] {
-        pin_current_thread_to_cpu(producer_cpu);
+    std::thread producer([&, producer_thread_cpu = producer_cpu] {
+        pin_current_thread_to_cpu(producer_thread_cpu);
 
         while (!start_flag.load(std::memory_order_acquire)) {
             std::this_thread::yield();
@@ -613,8 +613,8 @@ TEST(LockFreeMessageQueueTest, FalseSharingDetection) {
     });
 
     // Consumer pinned to CPU 1
-    std::thread consumer([&, consumer_cpu = consumer_cpu] {
-        pin_current_thread_to_cpu(consumer_cpu);
+    std::thread consumer([&, consumer_thread_cpu = consumer_cpu] {
+        pin_current_thread_to_cpu(consumer_thread_cpu);
 
         start_flag.store(true, std::memory_order_release);
 

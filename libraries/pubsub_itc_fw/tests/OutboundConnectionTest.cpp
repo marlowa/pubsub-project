@@ -509,11 +509,11 @@ class OutboundConnectionManagerTest : public ::testing::Test {
         if (listen_fd == -1)
             return 0;
 
-        accept_thread_ = std::thread([this, listen_fd = listen_fd]() {
+        accept_thread_ = std::thread([this, listener_file_descriptor = listen_fd]() {
             sockaddr_in peer{};
             socklen_t length = sizeof(peer);
-            peer_fd_ = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &length);
-            ::close(listen_fd);
+            peer_fd_ = ::accept(listener_file_descriptor, reinterpret_cast<sockaddr*>(&peer), &length);
+            ::close(listener_file_descriptor);
             accepted_.store(true, std::memory_order_release);
         });
 

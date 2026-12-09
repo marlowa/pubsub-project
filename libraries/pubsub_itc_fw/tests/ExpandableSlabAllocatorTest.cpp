@@ -401,7 +401,7 @@ TEST_F(ExpandableSlabAllocatorTest, ConcurrentDeallocationsFromManySlabs) {
     threads.reserve(slab_count);
 
     for (auto [slab_id, ptr] : allocations) {
-        threads.emplace_back([&alloc, slab_id = slab_id, ptr = ptr]() { alloc.deallocate(slab_id, ptr); });
+        threads.emplace_back([&alloc, worker_slab_id = slab_id, worker_pointer = ptr]() { alloc.deallocate(worker_slab_id, worker_pointer); });
     }
 
     for (auto& th : threads) {
@@ -838,7 +838,7 @@ TEST_F(ExpandableSlabAllocatorTest, DestroyedSlabIdThrowsOnDeallocateCrossThread
 
     // Free slab 0 chunk from a background thread to exercise the cross-thread
     // deallocate path. Slab 0 is enqueued.
-    std::thread t([&allocator, id0 = id0, ptr0 = ptr0]() { allocator.deallocate(id0, ptr0); });
+    std::thread t([&allocator, slab_zero_id = id0, slab_zero_pointer = ptr0]() { allocator.deallocate(slab_zero_id, slab_zero_pointer); });
     t.join();
 
     // Drain 1: pops slab 0, defers it. Chains slab 2.
@@ -966,7 +966,7 @@ TEST_F(ExpandableSlabAllocatorTest, NoStarvationUnderSustainedLoad) {
         workers.reserve(allocations.size());
 
         for (auto& [id, ptr] : allocations) {
-            workers.emplace_back([&allocator, id = id, ptr = ptr]() { allocator.deallocate(id, ptr); });
+            workers.emplace_back([&allocator, worker_slab_id = id, worker_pointer = ptr]() { allocator.deallocate(worker_slab_id, worker_pointer); });
         }
 
         for (auto& t : workers) {
