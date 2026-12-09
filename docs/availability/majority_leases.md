@@ -310,7 +310,8 @@ A follower takes over roughly one lease period plus one renewal interval after i
 old leader must run out, and so must the arbiter's. With these values, `ha_test.py` scenario 1 measures a sequencer
 failover of about five and a half seconds, including the new leader's first orders.
 
-The drift allowance covers clocks running at slightly different rates, which PTP keeps to microseconds, and the moment
+The drift allowance covers clocks running at slightly different rates, which PTP keeps to microseconds in production
+([time_synchronisation.md](../operations/time_synchronisation.md)), and the moment
 between a leader checking its lease and what it then sends leaving the machine. Each machine measures elapsed time on its
 own steady clock, so a difference between two clocks' readings does not matter; only a difference in their rates does.
 

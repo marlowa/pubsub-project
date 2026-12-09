@@ -383,10 +383,8 @@ Each entry is a decision. Where what it describes is not built, the entry says s
   region halts, no instance leads without a majority of voters, and a sequencer whose write-ahead
   log is damaged in the middle stops rather than read past the damage ([BUG-0106](bug_list.md#bug_0106)).
 
-- **PTP (IEEE 1588), not NTP** for cross-machine clock synchronisation. PTP keeps machines' clocks
-  within microseconds of each other, which the leases' drift allowance (250 ms in the development
-  environment) assumes with a wide margin, and which makes timestamps taken on different machines
-  comparable.
+- **PTP (IEEE 1588), not NTP** for cross-machine clock synchronisation, provided by the site; see
+  [time_synchronisation.md](operations/time_synchronisation.md).
 
 - **`CLOCK_MONOTONIC` for local interval measurement.** `CLOCK_MONOTONIC_RAW` was considered and rejected: unaffected by NTP/PTP slewing is a disadvantage for interval timers on long-running processes.
 

@@ -125,7 +125,10 @@ venue at several points on its path. The scope identifies the point, such as
 \texttt{order\_in}, \texttt{order\_out}, \texttt{er\_in}, or \texttt{er\_out}. These
 readings start from the same gateway ingress time. Subtracting readings at consecutive
 points gives the time spent between those points; a reading by itself describes how far
-along the path the order has travelled, not the duration of a separate operation.
+along the path the order has travelled, not the duration of a separate operation. The
+ingress time is read from the gateway machine's wall clock and each later point subtracts it
+from its own machine's wall clock, so a measurement that crosses machines is only as
+comparable as the machines' clocks (requirement R-0193).
 
 \paragraph{Order-book and memory-pool state.}
 Order-book gauges report the number of entries, occupied slots, whether the book is being

@@ -195,3 +195,4 @@ R-0189     active    2026-12-06  Invalid configuration is rejected before a comp
 R-0190     active    2026-12-06  A process crash is distinguishable from an ordinary shutdown
 R-0191     active    2026-12-06  A component refuses to start when its locked-memory allowance is too small
 R-0192     active    2026-12-06  Diagnostic artefacts are not required for state reconstruction
+R-0193     active    2026-12-09  A production host's wall clock is synchronised with PTP

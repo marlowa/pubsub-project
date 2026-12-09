@@ -63,7 +63,8 @@ and must wait as a restarted voter does.
   timing, so those checks assume that every message arrives within the tick it was sent in, and that
   a leader asks for renewal in every tick. Weak fairness is assumed for every step the design takes,
   and for restarts and link recoveries.
-- **Clock drift is not modelled.** The design shortens each lease by the largest drift allowed.
+- **Clock drift is not modelled.** The model has one clock. The code shortens each lease by the drift allowance
+  ([time_synchronisation.md](../../operations/time_synchronisation.md)).
 - **A candidate sends its request again** (`CandidateResends`). An instance asking to lead that has
   not yet been granted a second vote sends its request again to each voter, at the same epoch, at
   most once in each tick, until a voter grants it or it gives up. The code does the same every

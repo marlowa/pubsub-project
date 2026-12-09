@@ -512,13 +512,8 @@ restarted process read back the expiry times of the promises it wrote to disk.
 
 **Timestamps that cross machines** -- `TransactTime` on execution reports, and the time the
 sequencer stamps on each record -- come from the wall clock. Auditors expect timestamps taken on
-different machines to agree, so the wall clocks must be synchronised closely.
-
-**The intended synchronisation is PTP (IEEE 1588), not NTP.** PTP keeps clocks on a correctly built
-local network within a microsecond of one another; NTP's accuracy is in milliseconds. PTP needs
-network cards that timestamp packets in hardware, a grandmaster clock disciplined by GPS, and
-switches that act as boundary or transparent clocks. That is standard infrastructure at a real
-exchange. The venue relies on it being present and does not implement PTP itself.
+different machines to agree, so the wall clocks must be synchronised closely: in production, with
+PTP, as [time_synchronisation.md](../operations/time_synchronisation.md) states.
 
 ---
 

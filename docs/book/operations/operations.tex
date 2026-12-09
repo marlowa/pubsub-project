@@ -315,6 +315,21 @@ The exact production figure is configuration-dependent. The process limit is
 per process, not per pair. A container, service manager or login session that
 starts a venue process must configure the limit for that process.
 
+\begin{requirement}{R-0193}{A production host's wall clock is synchronised with PTP}
+  In production, the wall clock of every machine a venue component runs on shall be
+  synchronised with the Precision Time Protocol (IEEE 1588), from a grandmaster clock
+  provided by the site, through network cards that timestamp packets in hardware and
+  switches that act as boundary or transparent clocks. The venue does not implement PTP.
+  \rationale{Timestamps taken on different machines, such as \texttt{TransactTime} and the
+  time stamped on each WAL record, measurements that subtract one machine's time from
+  another's, and the schedule of R-0167 are only correct if the machines' clocks agree.
+  Leases do not depend on it: each machine measures them on its own steady clock, and the
+  drift allowance covers a difference in rate, which is what lets development machines
+  without PTP run the venue. \texttt{docs/operations/time\_synchronisation.md} explains
+  each of these.}
+  \uncovered{nothing checks a host's clock, and no monitoring yet watches its offset}
+\end{requirement}
+
 \subsection{Configuration contracts}
 \label{subsec:operations:configuration}
 

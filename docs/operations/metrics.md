@@ -549,6 +549,10 @@ writes it into the envelope's `gateway_ingress_ns` field, the sequencer passes i
 matching engine and keeps a copy to put back on the report, and the matching engine sends it
 back with the report it produces.
 
+The starting time is read from the gateway machine's wall clock, and each later point subtracts it from the wall clock
+of the machine it runs on, so a figure is only as accurate as the agreement between those machines' clocks: in
+production they are synchronised with PTP ([time_synchronisation.md](time_synchronisation.md)).
+
 Read it as differences and not as values. One point's figure on its own only says how far
 along the journey that point sits, which is a fact about the venue's shape rather than about
 its speed.
