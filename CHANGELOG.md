@@ -11,7 +11,7 @@ change in any release.
 
 ## [0.7.0] - 2026-12-06
 
-New features are still frozen while the design is restored under `docs/recovery_plan.md`, and phase 12, returning
+New features are still frozen while the design is restored under `docs/history/recovery_plan.md`, and phase 12, returning
 to the bug list, is under way. Forty entries were closed in this release and twenty-seven recorded, which leaves 39
 open. The record of commands was rebuilt because the bug list needed it: once it was full, the venue stopped
 trading. `docs/history/releases/v0.7.0.md` gives the highlights and what to change when upgrading.
@@ -123,7 +123,7 @@ trading. `docs/history/releases/v0.7.0.md` gives the highlights and what to chan
 
 ## [0.6.0] - 2026-11-21
 
-New features are frozen while the design is restored, phase by phase, under `docs/recovery_plan.md`. Phases 1 to 11
+New features are frozen while the design is restored, phase by phase, under `docs/history/recovery_plan.md`. Phases 1 to 11
 of that plan are finished, and phase 12, returning to the bug list, is under way. The trading day was built during
 phase 12, because the bug list needed it: a venue whose open orders were never cancelled at the end of the day, and
 whose files from one day were taken as a restart on the next, broke two of the design principles. The entries below
@@ -257,7 +257,7 @@ upgrading.
 
 ## [0.5.0] - 2026-11-01
 
-New features are frozen while the design is restored, phase by phase, under `docs/recovery_plan.md`.
+New features are frozen while the design is restored, phase by phase, under `docs/history/recovery_plan.md`.
 Phases 1 to 7 of that plan are finished, and phase 8, in which both matching engines apply the WAL, is
 under way: its first design is built, and the first three of the five steps of its second design,
 `docs/availability/voided_commands.md`, are built. The entries below describe the venue as it now is.
@@ -265,7 +265,7 @@ under way: its first design is built, and the first three of the five steps of i
 
 ### Added
 
-- **The plan for restoring the design**, `docs/recovery_plan.md`, and one list of design
+- **The plan for restoring the design**, `docs/history/recovery_plan.md`, and one list of design
   principles, `docs/design_principles.md`, that every change is judged against. The plan moves the
   high availability machinery out of the sequencer and the matching engine and into the library,
   one reviewed phase at a time, and returns to the bug list only after that.

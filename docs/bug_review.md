@@ -1,6 +1,6 @@
-# Phase 12: the open bugs judged against the principles {#bug_review}
+# The open bugs judged against the principles {#bug_review}
 
-This is the working record of phase 12 of the [recovery plan](recovery_plan.md). Every entry in the
+Every entry in the
 [bug list](bug_list.md) that is open is judged here against the design principles in
 [design_principles.md](design_principles.md) and against the code as it is now. The review fixes nothing
 itself: what it gives is a judgement for each open entry, with the evidence for it, and an order of work
@@ -52,6 +52,60 @@ There are 47 open entries, and each is judged below. The figures:
    (shutdown), BUG-0273 (the matching engine's held reports, closed 3 December) and BUG-0131's remainder (closed 28 November).
 5. BUG-0121 (start-up time), then the recovery service with BUG-0048 and BUG-0113, the largest piece of work.
 6. Then the new requirements, the investigations and the tests and tools, in the order Andrew chooses.
+
+## The end of phase 12: the guarantees, the evidence, and the risks accepted
+
+Phase 12 of restoring the design was to finish when there was an agreed set of the guarantees the venue gives,
+evidence for which of them hold, and an explicit decision, recorded, about which remaining risks are accepted
+([the history of restoring the design](history/recovery_plan.md), phase 12). This section is that record. An empty bug list was never the aim.
+
+**The guarantees** are the requirements of the functional specification in `docs/book`: 201 requirements on
+9 December 2026.
+
+**The evidence.** 67 of the requirements are verified by an `ha_test.py` scenario, and one more by a TLA+ model.
+`scripts/check_book_requirements.py` counts them every time the book is built. The other 133 are stated and not yet
+verified, and are not to be relied on until a scenario verifies each; [BUG-0068](bug_list.md#bug_0068) is the record
+of that.
+
+**The risks accepted.** Every entry open on 9 December 2026 except BUG-0324 is accepted as a known risk: the venue is
+released with it, and work on it goes on as ordinary work after the recovery plan, in the order this review recommends
+for its area. The table gives, for each, why the venue can be released with it.
+
+**Not accepted: [BUG-0324](bug_list.md#bug_0324).** One member's order with enough repeating-group entries can stop a
+FIX gateway instance, ending the session of every member logged on to it. That is one member taking service away from
+others, which no release should carry knowingly. It is to be confirmed by a scenario and fixed first.
+
+| Entry | Why the venue can be released with it |
+|---|---|
+| [BUG-0068](bug_list.md#bug_0068) | It is the record of which requirements are verified, kept open on purpose; the evidence above states the position |
+| [BUG-0229](bug_list.md#bug_0229) | The specification is being extended area by area; what it does not yet say is listed in `docs/book/functional_coverage_map.md` |
+| [BUG-0128](bug_list.md#bug_0128) | It costs time on the reactor thread when a timer is started or cancelled; nothing is lost or wrong because of it |
+| [BUG-0119](bug_list.md#bug_0119) | It can crash a component only while the component is shutting down |
+| [BUG-0323](bug_list.md#bug_0323) | It costs a heap allocation for each WAL record over 512 bytes, which ordinary orders and reports are not |
+| [BUG-0175](bug_list.md#bug_0175) | It happens only while the disk is slow to sync: orders wait for as long as the disk does, and none is lost |
+| [BUG-0287](bug_list.md#bug_0287) | It affects a standby matching engine that asks to lead while still catching up; the leading engine goes on trading, so it is a loss of resilience, not of service |
+| [BUG-0184](bug_list.md#bug_0184) | It is a test that fails about one run in five; whether the fault is in the test or the reactor is not known, and no run of the venue has shown the fault |
+| [BUG-0203](bug_list.md#bug_0203) | A member refused this way can log on again at once, and it has not been seen since it was recorded |
+| [BUG-0121](bug_list.md#bug_0121) | A quick restart of a sequencer changes which one leads; trading goes on under the other |
+| [BUG-0134](bug_list.md#bug_0134) | Running without a standby is reported, though not as often as wanted; trading is not affected |
+| [BUG-0135](bug_list.md#bug_0135) | It needs a power failure on the leader's machine while the leader is already running alone, two faults at once |
+| [BUG-0136](bug_list.md#bug_0136) | It asks a question about recovery after the case of BUG-0135; it is not a fault in what runs |
+| [BUG-0222](bug_list.md#bug_0222) | It is the operator's procedure for the same double fault as BUG-0135 |
+| [BUG-0264](bug_list.md#bug_0264) | Under overload the leader runs alone for part of the time, which is a loss of resilience, not of service |
+| [BUG-0314](bug_list.md#bug_0314) | It is a property no model checks yet; no run has shown the leading engine stop acting on commands |
+| [BUG-0113](bug_list.md#bug_0113), [BUG-0048](bug_list.md#bug_0048) | The WAL grows through the day and is archived at the end of it, so its size is bounded by one day's trading. The recovery service that reclaims it during the day is decided, and is the largest piece of work after the plan |
+| [BUG-0209](bug_list.md#bug_0209) | A missing scenario, possible once BUG-0048 is done |
+| [BUG-0216](bug_list.md#bug_0216) | A cost of a few microseconds at the median, within the venue's measured latency |
+| [BUG-0291](bug_list.md#bug_0291) | About one order in a thousand is delayed while another member is sent 100,000 reports at once; nothing is lost |
+| [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
+| [BUG-0089](bug_list.md#bug_0089), [BUG-0046](bug_list.md#bug_0046), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060), [BUG-0047](bug_list.md#bug_0047) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
+| [BUG-0309](bug_list.md#bug_0309) | A member's SequenceReset that moves its numbering back is ignored instead of answered with a Reject; the session is not damaged |
+| [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
+| [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
+| [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
+| [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0305](bug_list.md#bug_0305), [BUG-0321](bug_list.md#bug_0321), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312) | Each is in a test, a script, a model check or the build, not in the venue |
+| [BUG-0069](bug_list.md#bug_0069) | The arbiters, the witness and the authentication services report no metrics; their state is in their logs and test events |
+| [BUG-0322](bug_list.md#bug_0322) | The security matters it lists are to be decided before a production deployment, which this release is not |
 
 ## How each entry is judged
 

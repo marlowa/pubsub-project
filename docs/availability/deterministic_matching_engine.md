@@ -1,7 +1,7 @@
 # A deterministic matching engine {#deterministic_matching_engine}
 
 > **Status: decided, 25 October 2026; every step of section 8 built.** This is the design for phase 7 of the
-> [recovery plan](../recovery_plan.md). The state machine of section 7.1, the remedies of section 5, `wal_replay_check`,
+> [recovery plan](../history/recovery_plan.md). The state machine of section 7.1, the remedies of section 5, `wal_replay_check`,
 > the identifiers of section 3, every decision of section 4 as a command in the WAL, the handling of a command the
 > engine cannot apply, with its fuzzing, of section 6, and the two checks of the finish condition of section 7.2, are
 > built. Decisions 6, 7 and 8 of section 9, which step 4 needed, were taken on 25 October 2026, and decision 9

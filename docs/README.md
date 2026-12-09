@@ -9,7 +9,7 @@ project stands, what is wrong with it, and what the design must keep to.
 - **[Project status](project_status.md)** — new features frozen while the design is restored: what works, what does not, and where to start
 - **[Roadmap](roadmap.md)** — the slicing plan: what is done, and the features that wait until the design is restored
 - **[Bug List](bug_list.md)** — every known defect, numbered, ranked by severity
-- **[Restoring the design](recovery_plan.md)** — what is wrong with the design, and the plan, phase by phase, to put it right
+- **[Restoring the design](history/recovery_plan.md)** — the record of the work, from October to December 2026, that restored the design: what was wrong, and the twelve phases that put it right
 - **[Design principles](design_principles.md)** — the one list of the principles the design rests on: where each is enforced, what tests it, and where it is broken today
 
 > **Deploying to a new machine?** The filesystem holding the sequencer's log must be mounted

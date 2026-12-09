@@ -2,9 +2,7 @@
 
 ## Slices
 
-Each slice leaves the system in a working state. Slices 1–8 and 10 are complete. The order of work
-is now set by [the plan for restoring the design](recovery_plan.md): new features, slice 11 among
-them, wait until it is finished.
+Each slice leaves the system in a working state. Slices 1–8 and 10 are complete.
 
 | # | Description | Status |
 |---|-------------|--------|

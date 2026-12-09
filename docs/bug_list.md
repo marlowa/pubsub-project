@@ -4674,7 +4674,7 @@ capacity, not to the orders open, and rewrites most of the region, as the table 
 | How | Andrew's observation, while the end of day ([BUG-0137](#bug_0137)) was being built; agreed that day to be done after BUG-0137 is closed |
 | Impact | The library holds two programs as well as the machinery they are built on, so the line between the framework and the applications built on it is not where it should be |
 
-**What happens.** Phase 3 of [recovery_plan.md](recovery_plan.md) moved the lease classes and the voting service into the
+**What happens.** Phase 3 of [recovery_plan.md](history/recovery_plan.md) moved the lease classes and the voting service into the
 library ([lease_classes_in_the_library.md](availability/lease_classes_in_the_library.md)). With the voting logic it
 moved the arbiter and witness programs themselves: `Arbiter`, `ArbiterThread`, `ArbiterConfiguration`,
 `ArbiterConfigurationLoader`, `ArbiterPeerContact`, `Witness`, `WitnessThread`, `WitnessConfiguration` and
@@ -7152,7 +7152,7 @@ which R-0126 waits on.
 | How | Discussing with Andrew whether to close [BUG-0010](#bug_0010), which named it among the failures both instances of a pair share |
 | Impact | One malformed or unexpected command stops the venue: both engines crash applying it, each restarts, catches up, applies it again and crashes again, until its launcher gives up |
 
-**Why it will happen.** Phases 7 and 8 of the [recovery plan](recovery_plan.md) make the two engines deterministic
+**Why it will happen.** Phases 7 and 8 of the [recovery plan](history/recovery_plan.md) make the two engines deterministic
 and have both apply every command from the WAL. That is what lets a promoted engine keep the members' resting
 orders. It also means a command that reaches a defect in the engine reaches it in both, at the same command. The
 standby gives no protection against it, by design.
@@ -8131,7 +8131,7 @@ step 5, the whole check takes 295 nanoseconds at the median
 **Decided.** The wider rule is principle V7 in `docs/design_principles.md`, agreed with Andrew on
 11 October 2026, so this is now work the code must be brought up to, not an idea parked for later. It
 is to be designed together with BUG-0114, and scheduled within the plan for restoring the design
-(`docs/recovery_plan.md`), not started on its own.
+(`docs/history/recovery_plan.md`), not started on its own.
 
 ### BUG-0114: An order identifier used earlier in the day is accepted again once its first order has ended {#bug_0114}
 
@@ -8259,7 +8259,7 @@ recovery cancels the orders resting on the book, each reported to its member.
 **What it needs.** The technical event, steps 3 to 5 of [trading_phases.md](venue/trading_phases.md): the
 message, the table of what each phase allows, and their implementation. A way to declare and lift a halt
 ([BUG-0065](#bug_0065)). And rejecting a command through the WAL, which phases 7 and 8 of the
-[recovery plan](recovery_plan.md) build for BUG-0193. Parts 1, 3 and 4 are designed in
+[recovery plan](history/recovery_plan.md) build for BUG-0193. Parts 1, 3 and 4 are designed in
 [voided_commands.md](availability/voided_commands.md), sections 5 and 6.
 
 **How it was fixed.** Part 2, with the limit on automatic recovery, as one rule
@@ -8890,7 +8890,7 @@ alone (00:52:04), in one of two runs; the other failed as [BUG-0176](#bug_0176) 
 
 **What was wanted.** Both engines start alike, whichever is configured as primary: in an unknown role, catching up
 from the WAL when the first sequencer connects, and saying what role they have only once it is settled. It had been
-decided with Andrew on 24 October 2026 to do this in phase 8 of the [recovery plan](recovery_plan.md); on 27 October
+decided with Andrew on 24 October 2026 to do this in phase 8 of the [recovery plan](history/recovery_plan.md); on 27 October
 2026 he asked for it to be fixed before phase 7 is closed.
 
 **What was done.** Four changes.
@@ -9107,7 +9107,7 @@ any order an engine removes by its own decision and not on a member's command, s
 after a long absence (R-0117).
 
 **What is wanted.** The book an engine leads with is the one the members were told of. Phase 7 of the
-[recovery plan](recovery_plan.md) makes the decisions an engine takes alone into commands in the WAL, which every
+[recovery plan](history/recovery_plan.md) makes the decisions an engine takes alone into commands in the WAL, which every
 engine applies, and phase 8 removes the cancelling of the book on promotion.
 
 **How to reproduce.** `ha_test.py --scenario 79`, which takes scenario 78's steps with the venue set to cancel the
@@ -9383,7 +9383,7 @@ dropped because the client had disconnected, and gap fills. The matching engine'
 from its counter, `orders_processed_total`, in both.
 
 **What is wanted.** The same as for the high availability tests in phase 6 of the
-[recovery plan](recovery_plan.md): the scripts learn what happened from test events, or from counters a component
+[recovery plan](history/recovery_plan.md): the scripts learn what happened from test events, or from counters a component
 publishes, and not from the wording of Quill messages. Readiness is "some sequencer leads", whichever it is. A
 profiled run must not add work for each order to the processes it profiles, so per-order facts come from counters,
 not per-order test events.
@@ -9552,7 +9552,7 @@ primary leads at the start.
 
 **What is wanted.** An engine that does not lead catches up before it acts as leader, whatever role it was in, so
 being caught up at some earlier moment is never taken for being current. Phase 8 of the
-[recovery plan](recovery_plan.md) makes both engines start the way the configured primary does now, which would put
+[recovery plan](history/recovery_plan.md) makes both engines start the way the configured primary does now, which would put
 both on this path, so phase 8 must not rely on it.
 
 **How to reproduce.** `ha_test.py --scenario 78`. It kills `matching_engine_primary`, deletes its record of the
@@ -9897,7 +9897,7 @@ failures this entry names are not independent, and each has a home of its own:
   development machine, the kernel killing one engine freed memory for the other, which separate machines would not
   do. Reserving the memory when the engine starts removes the cause.
 - **A command that reaches a defect in the matching engine** crashes both engines at the same command once both
-  apply every command, which phases 7 and 8 of the [recovery plan](recovery_plan.md) build. Limiting what such a command
+  apply every command, which phases 7 and 8 of the [recovery plan](history/recovery_plan.md) build. Limiting what such a command
   costs is [BUG-0193](#bug_0193), designed in those phases.
 - **A shared dependency or a shared mistake**, such as one disk serving both machines, or the same wrong
   configuration on both, is a matter of deployment practice and of start-up checks, and has no entry of its own.
@@ -11087,7 +11087,7 @@ at the same moment is `sequencer_wal.with-damaged-secondary-20261012`, both besi
 directories. The logs are in `tmp/bug0147`: scenarios 1 and 12 of the Release run, and scenarios 49 and
 72 of the Debug run.
 
-**Where it belongs.** Phase 4 of [the recovery plan](recovery_plan.md) replaces the follower's two
+**Where it belongs.** Phase 4 of [the recovery plan](history/recovery_plan.md) replaces the follower's two
 writing threads with one, which removes the conditions BUG-0123's lock was added for. This entry is
 evidence that the lock did not close them, and is to be checked again when phase 4 is done.
 

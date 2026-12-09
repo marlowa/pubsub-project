@@ -1,7 +1,7 @@
 # Design principles {#design_principles}
 
 > **Status: agreed with Andrew, 11 October 2026.** Every principle on this page was agreed one at a
-> time, in phase 1 of [the plan for restoring the design](recovery_plan.md). Where a principle is broken
+> time ([the history of restoring the design](history/recovery_plan.md), phase 1). Where a principle is broken
 > today, the entry says so and names the bug that records it.
 
 ## What this page is for
@@ -109,7 +109,7 @@ compare-and-swap in the pool allocators, and single-writer state under F1.
 **What checks it.** `scripts/check_standards.py` refuses any lock in venue code that its table
 `_PERMITTED_LOCKS` does not list. Each entry names the lock or function it permits and gives the
 reason: start-up or shutdown only, a thread that handles no orders, an error path, or a breach naming
-its bug and the phase of [the plan](recovery_plan.md) that removes it. An entry covering a whole file is
+the bug that records it. An entry covering a whole file is
 refused, and so is an entry that no longer matches a lock. The locks were first found by a search of the
 source and by recording, with `perf`, every time a thread of the running venue went to sleep waiting
 for a mutex (`lock-audit-report.txt`). Nothing checks that an order-handling thread does not wait for

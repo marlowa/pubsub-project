@@ -100,8 +100,8 @@ class MatchingEngineOutputsInterface {
  * the state machine changes the book and produces the execution reports, and it does nothing else. It
  * reads no clock, opens no connection and keeps no timer: the caller supplies the time, and the
  * results go to a MatchingEngineOutputsInterface. That is what lets it be tested on its own, and it is
- * what phase 7 of the recovery plan needs in order to show that the engine is deterministic
- * (docs/availability/deterministic_matching_engine.md, section 7.1).
+ * what shows that the engine is deterministic (docs/availability/deterministic_matching_engine.md,
+ * section 7.1).
  *
  * It does not own the book. The book is a region of mapped memory whose opening, recovery and
  * liveness mark belong to the engine's start-up and timers, so MatchingEngineThread owns it and the

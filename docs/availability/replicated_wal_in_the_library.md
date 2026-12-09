@@ -1,7 +1,7 @@
 # Phase 4: the replicated WAL in the library, with one writing thread {#replicated_wal_in_the_library}
 
 > **Status: agreed, 13 October 2026.** This is the design for phase 4 of
-> [the recovery plan](../recovery_plan.md). It follows section 3 of
+> [the recovery plan](../history/recovery_plan.md). It follows section 3 of
 > [ha_library_boundary.md](ha_library_boundary.md). Andrew agreed it as a whole, with the decisions in
 > section 8. All three steps are built.
 

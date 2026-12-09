@@ -7,7 +7,7 @@ receiver wrong without either instance knowing.
 
 This document lists every message that travels between the two instances of a pair outside the WAL, says what each
 carries, and says whether a lost, late or repeated copy can leave the receiver wrong without its knowing. It is the
-check asked for by phase 11 of the [recovery plan](../recovery_plan.md).
+check asked for by phase 11 of the [recovery plan](../history/recovery_plan.md).
 
 The pairs are the two sequencers, the two matching engines, the two matching engine publishers, the two arbiters, the
 two FIX gateways and the two authentication services. Each was checked by reading the code that handles messages on its

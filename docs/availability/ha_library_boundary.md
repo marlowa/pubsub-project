@@ -5,7 +5,7 @@
 > most of the high availability machinery should move from the applications into the library and the
 > direction agreed for it. This page says, one design area at a time, what the library provides, what
 > an application supplies, and how the pieces built today map onto it. The detail within each design
-> area is designed at the start of the phase of [the recovery plan](../recovery_plan.md) that builds
+> area is designed at the start of the phase of [the recovery plan](../history/recovery_plan.md) that builds
 > it, and agreed before any code is written.
 >
 > **Built.** The phases of the recovery plan that build this design, phases 3 to 5 and 7 to 10, are all
@@ -317,7 +317,7 @@ machines and a round trip to a second machine to each logon, and would protect n
 | Counters for identifiers | Identifiers from the position in the WAL (section 9) | The identifiers' format |
 | `BookUpdate` replication | Removed, under option B (section 10) | Nothing |
 
-**The order, lowest risk first.** Phases 3 to 9 of [the plan](../recovery_plan.md) follow these seven
+**The order, lowest risk first.** Phases 3 to 9 of [the plan](../history/recovery_plan.md) follow these seven
 steps, one phase for each. The framework fixes that are not about high availability (the timers,
 BUG-0128; the thread registry, BUG-0129; the WAL's helper, BUG-0130; the sequencer's allocations,
 BUG-0131; the memory pools, BUG-0127) are separate and can be done at any point:
@@ -494,7 +494,7 @@ the two engines always produce the same reports.
 
 ### Question 5. Should the order of work in section 12 replace phases 3 to 7 of the recovery plan? (Yes or no.)
 
-**Background.** [The recovery plan](../recovery_plan.md) puts the work that follows phase 2 in this
+**Background.** [The recovery plan](../history/recovery_plan.md) puts the work that follows phase 2 in this
 order:
 
 - phase 3: one writing thread for the follower's WAL;

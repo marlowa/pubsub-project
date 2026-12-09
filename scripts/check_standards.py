@@ -1144,8 +1144,8 @@ def check_doxygen_blank_line(path: Path, lines: list[str], _stripped: list[str])
 # std::call_once. Every lock in venue code must appear in _PERMITTED_LOCKS below, which says why it
 # is allowed. Most entries are allowed for good: code that runs only at start-up or shutdown, on a
 # thread that handles no orders, or on an error path. The rest are breaches of F2, each naming the
-# bug that records it and the phase of docs/recovery_plan.md that removes it; when that work is
-# done, its entry is deleted, and the check then fails if the lock is still there.
+# bug that records it; when the bug is fixed, its entry is deleted, and the check then fails if the
+# lock is still there.
 #
 # Each entry names what it permits. In a .cpp file, a name of the form Class::function permits every
 # lock in that function. Any other name, in a .cpp or a .hpp file, permits a line holding a lock that
@@ -1174,7 +1174,7 @@ _ERROR_PATH = 'taken only on an error path'
 # Each entry: (path relative to the project root, where, why). For a .cpp file, `where` is the
 # function holding the lock, as Class::function. For a header, `where` is a name that appears on
 # the line, or '*' for every lock in the file. `why` is one of the three reasons above, or, for a
-# breach, a sentence naming the bug and the phase of docs/recovery_plan.md that removes it.
+# breach, a sentence naming the bug that records it.
 _PERMITTED_LOCKS = [
     # The reactor's registry of threads: filled at start-up and emptied at shutdown.
     ('libraries/pubsub_itc_fw/include/pubsub_itc_fw/Reactor.hpp', 'thread_registry_mutex_', _START_UP_AND_SHUTDOWN),

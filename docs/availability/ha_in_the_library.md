@@ -2,7 +2,7 @@
 
 > **Status: the diagnosis and the direction are agreed with Andrew, 11 October 2026.** The design of the
 > boundary between the library and the applications is [ha_library_boundary.md](ha_library_boundary.md),
-> agreed 12 October 2026. Phases 3 to 10 of [the plan for restoring the design](../recovery_plan.md)
+> agreed 12 October 2026. Phases 3 to 10 of [the plan for restoring the design](../history/recovery_plan.md)
 > carry it out, and all of them are finished.
 >
 > **This page is a record of the direction and of why it was chosen.** Section 2 describes the code as it
@@ -132,7 +132,7 @@ These are to be settled in the design of the boundary, not here.
 
 ## 7. What this changes in the plan
 
-Phases 3 to 9 of [the plan](../recovery_plan.md) move the high availability machinery into the library
+Phases 3 to 9 of [the plan](../history/recovery_plan.md) move the high availability machinery into the library
 in the order set out in section 12 of [ha_library_boundary.md](ha_library_boundary.md):
 
 - **The lease classes are the first and least risky step** (phase 3). They are already independent of
@@ -146,5 +146,5 @@ in the order set out in section 12 of [ha_library_boundary.md](ha_library_bounda
 
 The design of the boundary, [ha_library_boundary.md](ha_library_boundary.md), says what the library
 offers, what an application supplies, how each of the pieces built so far maps onto it, and answers the
-questions in section 6. The work is phase 3 onwards of [the plan](../recovery_plan.md), each phase
+questions in section 6. The work is phase 3 onwards of [the plan](../history/recovery_plan.md), each phase
 starting with its own design, agreed before any code is written.

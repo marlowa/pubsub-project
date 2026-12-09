@@ -30,8 +30,8 @@ namespace pubsub_itc_fw {
  * AddressSanitizer and coverage builds, and the release build has neither the member nor the call.
  *
  * **A known breach is counted, not refused.** Where a second thread is already known to touch the
- * state, and a bug records it with the phase of docs/recovery_plan.md that removes it, the code that
- * owns the state calls mark_known_breach() with that bug and phase, before the state is first used.
+ * state, and a bug in docs/bug_list.md records it, the code that owns the state calls
+ * mark_known_breach() naming that bug, before the state is first used.
  * check() then lets the second thread through and counts each time it does, so that the program goes
  * on running and the breach can be seen happening. The owner of the state reads the count with
  * known_breach_count(), logs one warning when it first becomes non-zero, and publishes it as a
@@ -56,18 +56,17 @@ class ThreadConfinementCheck {
      * @brief Says that a second thread is known to touch this state, and that it is to be counted
      *        rather than refused.
      *
-     * @param[in] bug_and_phase The bug that records the breach and the phase that removes it, for
-     *            example "BUG-0124, removed in phase 4". Must outlive this object; a string
-     *            literal does.
+     * @param[in] bug The bug that records the breach, for example "BUG-0124". Must outlive this
+     *            object; a string literal does.
      *
      * Called by the code that owns the state, before the state is first used.
      */
-    void mark_known_breach(const char* bug_and_phase) {
-        known_breach_ = bug_and_phase;
+    void mark_known_breach(const char* bug) {
+        known_breach_ = bug;
     }
 
     /**
-     * @return The bug and phase given to mark_known_breach(), or nullptr if there is none.
+     * @return The bug given to mark_known_breach(), or nullptr if there is none.
      */
     [[nodiscard]] const char* known_breach() const {
         return known_breach_;

@@ -40,9 +40,9 @@ def test_full_addresses_and_links_within_the_notes_are_left_alone():
 
 def test_a_title_after_the_target_is_kept():
     """A title in quotes after the link's target stays where it is."""
-    text, faults = rewrite('[plan](../../recovery_plan.md "The plan")')
+    text, faults = rewrite('[plan](../../design_principles.md "The plan")')
     assert not faults
-    assert text == '[plan](https://github.com/owner/name/blob/v1.2.3/docs/recovery_plan.md "The plan")'
+    assert text == '[plan](https://github.com/owner/name/blob/v1.2.3/docs/design_principles.md "The plan")'
 
 
 def test_a_link_to_a_file_missing_at_the_tag_is_reported_and_not_rewritten():

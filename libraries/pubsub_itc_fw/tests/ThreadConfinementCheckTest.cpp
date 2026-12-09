@@ -60,17 +60,17 @@ TEST(ThreadConfinementCheckTest, ARefusalNamesWhatWasTouched) {
 
 TEST(ThreadConfinementCheckTest, UnderAKnownBreachASecondThreadIsCountedNotRefused) {
     ThreadConfinementCheck confinement("the state under test");
-    confinement.mark_known_breach("a known breach, removed in a later phase");
+    confinement.mark_known_breach("a known breach recorded in the bug list");
     confinement.check();
     EXPECT_FALSE(refused_on_another_thread(confinement));
     EXPECT_FALSE(refused_on_another_thread(confinement));
     EXPECT_EQ(confinement.known_breach_count(), 2);
-    EXPECT_STREQ(confinement.known_breach(), "a known breach, removed in a later phase");
+    EXPECT_STREQ(confinement.known_breach(), "a known breach recorded in the bug list");
 }
 
 TEST(ThreadConfinementCheckTest, UnderAKnownBreachTheOwnerIsNotCounted) {
     ThreadConfinementCheck confinement("the state under test");
-    confinement.mark_known_breach("a known breach, removed in a later phase");
+    confinement.mark_known_breach("a known breach recorded in the bug list");
     confinement.check();
     confinement.check();
     confinement.check();

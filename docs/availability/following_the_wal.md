@@ -1,7 +1,7 @@
 # Phase 5: following the WAL, through the library, on a thread of its own {#following_the_wal}
 
 > **Status: agreed, 14 October 2026.** This is the design for phase 5 of
-> [the recovery plan](../recovery_plan.md). It follows section 4 of
+> [the recovery plan](../history/recovery_plan.md). It follows section 4 of
 > [ha_library_boundary.md](ha_library_boundary.md), "Design area: following the WAL". Andrew agreed it
 > as a whole, with the decisions recorded in section 8.
 >

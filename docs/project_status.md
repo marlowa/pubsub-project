@@ -1,9 +1,8 @@
 # Project status {#project_status}
 
-The version is 0.7.0. New features are frozen while the design is restored, phase by phase, under
-[the plan for restoring the design](recovery_plan.md). Phases 1 to 11 of that plan are finished, and
-phase 12, working through the bug list, is under way. This page says what the project is, what has
-been shown to work, what is known to be wrong, and where anyone picking it up should start.
+The version is 0.7.0. The design rests on the principles in [design_principles.md](design_principles.md),
+which the build enforces where it can. This page says what the project is, what has been shown to work,
+what is known to be wrong, and where anyone picking it up should start.
 
 ## What exists
 
@@ -84,23 +83,12 @@ they are being fixed. The ones most likely to matter first, by design area:
 
 ## What comes next
 
-The order is set by [the plan for restoring the design](recovery_plan.md), and each phase ends with a
-review at which Andrew decides whether the next starts. Phases 1 to 11 are finished; the plan's
-"Already done" section says what each one delivered. Together they wrote down and agreed the design
-principles, made the build enforce the ones about locks and threads, moved the high availability
-machinery from the sequencer and the matching engine into the library, made the matching engine
-deterministic with both engines applying the WAL, put the check against sequencing a command twice in
-one place, divided the sequencer and the matching engine into parts with one job each, and checked the
-models and documents against the principles.
-
-Phase 12, returning to the bug list, is under way. Every open entry has been judged against the
-principles in [bug_review.md](bug_review.md), and the entries are being fixed in the order agreed there:
-first the breaches of a principle whose remedy is small, then those that need a short design first.
-The phase is finished when there is an agreed set of the guarantees the venue gives, evidence for which
-of them hold, and a recorded decision about which remaining risks are accepted.
-
-New features, including further pub/sub work and the order activity recorder, wait until the plan is finished.
-The trading day and its phases are already built, as described above.
+Every open entry of the bug list is judged against the design principles in [bug_review.md](bug_review.md),
+which recommends an order of work for each area of the design. The risks the venue is released with are
+recorded there, in the section "The end of phase 12": every open entry except
+[BUG-0324](bug_list.md#bug_0324), which is to be fixed first. New features, including further pub/sub work
+and the order activity recorder, are taken up alongside the bug list. How the design reached its present
+shape is recorded in [the history of restoring the design](history/recovery_plan.md).
 
 ## Where to start
 

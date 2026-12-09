@@ -4,7 +4,7 @@
 > gateways' store of unanswered commands is in the library. [BUG-0122](../bug_list.md#bug_0122) and
 > [BUG-0114](../bug_list.md#bug_0114) are fixed.
 
-This is the design of phase 9 of the [recovery plan](../recovery_plan.md). It covers:
+This is the design of phase 9 of the [recovery plan](../history/recovery_plan.md). It covers:
 
 - [BUG-0122](../bug_list.md#bug_0122): a command is protected from being sequenced twice only on particular paths, and
   each new way for a command to arrive twice has needed its own mechanism.
