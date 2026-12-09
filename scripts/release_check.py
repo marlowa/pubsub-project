@@ -537,6 +537,8 @@ def report(results: list[StageResult]) -> int:
         print("      Do not tag a GitHub release on a partial run.")
     print("Remember: the Rocky image has RHEL8's gcc and Python 3.12, but it is not the RHEL8 host;")
     print("build on the host itself before a release is trusted.")
+    print("The GitHub release's description is not the notes file itself, whose relative links do not work on the release")
+    print("page: after tagging, scripts/release_notes_for_github.py <version> <output> writes the copy to give it.")
     return 0
 
 
