@@ -27,13 +27,13 @@ constexpr Clock::duration drift_allowance = milliseconds{250};
 
 // What KeptReports asks the thread to do.
 struct RecordingLinks : public KeptReportsLinksInterface {
-    void forward_kept_report(int64_t execution_report_seq_no, const uint8_t*, size_t) override {
+    void forward_kept_report(int64_t execution_report_seq_no, const uint8_t* /*bytes*/, size_t /*size*/) override {
         forwarded.push_back(execution_report_seq_no);
     }
     void kept_reports_lost(int64_t total) override {
         lost = total;
     }
-    void kept_reports_forwarded(int64_t discarded, int64_t count, int64_t) override {
+    void kept_reports_forwarded(int64_t discarded, int64_t count, int64_t /*bytes*/) override {
         discarded_as_forwarded = discarded;
         forwarded_count = count;
     }

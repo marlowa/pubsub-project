@@ -159,7 +159,7 @@ std::string try_decode_outbound_framed(const uint8_t* data, int available, int64
 
 EVP_PKEY* generate_outbound_ec_key() {
     EVP_PKEY_CTX* context = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr);
-    if (!context) {
+    if (context == nullptr) {
         return nullptr;
     }
     if (EVP_PKEY_keygen_init(context) <= 0) {
@@ -178,7 +178,7 @@ EVP_PKEY* generate_outbound_ec_key() {
 
 void add_outbound_basic_constraints(X509* x509, bool is_ca) {
     X509_EXTENSION* extension = X509V3_EXT_conf_nid(nullptr, nullptr, NID_basic_constraints, is_ca ? "critical,CA:TRUE" : "critical,CA:FALSE");
-    if (extension) {
+    if (extension != nullptr) {
         X509_add_ext(x509, extension, -1);
         X509_EXTENSION_free(extension);
     }
@@ -186,7 +186,7 @@ void add_outbound_basic_constraints(X509* x509, bool is_ca) {
 
 X509* create_outbound_self_signed_cert(EVP_PKEY* key, const char* cn, long serial) {
     X509* x509 = X509_new();
-    if (!x509) {
+    if (x509 == nullptr) {
         return nullptr;
     }
     X509_set_version(x509, 2);
@@ -207,7 +207,7 @@ X509* create_outbound_self_signed_cert(EVP_PKEY* key, const char* cn, long seria
 
 X509* create_outbound_signed_cert(EVP_PKEY* subject_key, const char* cn, long serial, X509* issuer_cert, EVP_PKEY* issuer_key) {
     X509* x509 = X509_new();
-    if (!x509) {
+    if (x509 == nullptr) {
         return nullptr;
     }
     X509_set_version(x509, 2);
@@ -228,7 +228,7 @@ X509* create_outbound_signed_cert(EVP_PKEY* subject_key, const char* cn, long se
 
 bool write_outbound_cert_pem(const std::string& path, X509* cert) {
     FILE* f = fopen(path.c_str(), "w");
-    if (!f) {
+    if (f == nullptr) {
         return false;
     }
     const int result = PEM_write_X509(f, cert);
@@ -238,7 +238,7 @@ bool write_outbound_cert_pem(const std::string& path, X509* cert) {
 
 bool write_outbound_key_pem(const std::string& path, EVP_PKEY* key) {
     FILE* f = fopen(path.c_str(), "w");
-    if (!f) {
+    if (f == nullptr) {
         return false;
     }
     const int result = PEM_write_PrivateKey(f, key, nullptr, nullptr, 0, nullptr, nullptr);
@@ -286,18 +286,20 @@ class TlsOutboundCertDirectory {
         directory_ = pubsub_itc_fw::tests_common::make_scratch_directory("tls_outbound_test");
 
         EVP_PKEY* ca_key = generate_outbound_ec_key();
-        X509* ca_cert = ca_key ? create_outbound_self_signed_cert(ca_key, "Outbound Test CA", 1) : nullptr;
+        X509* ca_cert = (ca_key != nullptr) ? create_outbound_self_signed_cert(ca_key, "Outbound Test CA", 1) : nullptr;
 
         EVP_PKEY* server_key = generate_outbound_ec_key();
-        X509* server_cert = (server_key && ca_cert) ? create_outbound_signed_cert(server_key, "Outbound Test Server", 2, ca_cert, ca_key) : nullptr;
+        X509* server_cert =
+            ((server_key != nullptr) && (ca_cert != nullptr)) ? create_outbound_signed_cert(server_key, "Outbound Test Server", 2, ca_cert, ca_key) : nullptr;
 
         EVP_PKEY* client_key = generate_outbound_ec_key();
-        X509* client_cert = (client_key && ca_cert) ? create_outbound_signed_cert(client_key, "Outbound Test Client", 3, ca_cert, ca_key) : nullptr;
+        X509* client_cert =
+            ((client_key != nullptr) && (ca_cert != nullptr)) ? create_outbound_signed_cert(client_key, "Outbound Test Client", 3, ca_cert, ca_key) : nullptr;
 
         EVP_PKEY* second_ca_key = generate_outbound_ec_key();
-        X509* second_ca_cert = second_ca_key ? create_outbound_self_signed_cert(second_ca_key, "Outbound Second CA", 10) : nullptr;
+        X509* second_ca_cert = (second_ca_key != nullptr) ? create_outbound_self_signed_cert(second_ca_key, "Outbound Second CA", 10) : nullptr;
 
-        if (ca_cert && server_cert && client_cert && second_ca_cert) {
+        if ((ca_cert != nullptr) && (server_cert != nullptr) && (client_cert != nullptr) && (second_ca_cert != nullptr)) {
             ca_cert_path = directory_ + "/ca.crt";
             server_cert_path = directory_ + "/server.crt";
             server_key_path = directory_ + "/server.key";
@@ -310,28 +312,28 @@ class TlsOutboundCertDirectory {
                     write_outbound_key_pem(client_key_path, client_key) && write_outbound_cert_pem(second_ca_cert_path, second_ca_cert);
         }
 
-        if (second_ca_cert) {
+        if (second_ca_cert != nullptr) {
             X509_free(second_ca_cert);
         }
-        if (second_ca_key) {
+        if (second_ca_key != nullptr) {
             EVP_PKEY_free(second_ca_key);
         }
-        if (client_cert) {
+        if (client_cert != nullptr) {
             X509_free(client_cert);
         }
-        if (client_key) {
+        if (client_key != nullptr) {
             EVP_PKEY_free(client_key);
         }
-        if (server_cert) {
+        if (server_cert != nullptr) {
             X509_free(server_cert);
         }
-        if (server_key) {
+        if (server_key != nullptr) {
             EVP_PKEY_free(server_key);
         }
-        if (ca_cert) {
+        if (ca_cert != nullptr) {
             X509_free(ca_cert);
         }
-        if (ca_key) {
+        if (ca_key != nullptr) {
             EVP_PKEY_free(ca_key);
         }
     }
@@ -360,7 +362,7 @@ class BlockingTlsServer {
         if (listen_fd_ != -1) {
             ::close(listen_fd_);
         }
-        if (context_) {
+        if (context_ != nullptr) {
             SSL_CTX_free(context_);
         }
     }
@@ -375,7 +377,7 @@ class BlockingTlsServer {
     BlockingTlsServer(const std::string& server_cert_path, const std::string& server_key_path, const std::string& ca_path = {},
                       bool require_client_cert = false) {
         context_ = SSL_CTX_new(TLS_server_method());
-        if (!context_) {
+        if (context_ == nullptr) {
             return;
         }
 
@@ -447,7 +449,7 @@ class BlockingTlsServer {
         ::setsockopt(client_fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
         ssl_ = SSL_new(context_);
-        if (!ssl_) {
+        if (ssl_ == nullptr) {
             ::close(client_fd_);
             client_fd_ = -1;
             return false;
@@ -468,7 +470,7 @@ class BlockingTlsServer {
      * @return The decoded payload string, or empty string on error.
      */
     [[nodiscard]] std::string recv_framed() {
-        if (!ssl_) {
+        if (ssl_ == nullptr) {
             return {};
         }
         uint32_t length_be = 0;
@@ -488,7 +490,7 @@ class BlockingTlsServer {
      * @return true on success.
      */
     bool send_framed(const std::string& payload) {
-        if (!ssl_) {
+        if (ssl_ == nullptr) {
             return false;
         }
         const uint32_t length_be = htonl(static_cast<uint32_t>(payload.size()));
@@ -525,7 +527,7 @@ class BlockingTlsServer {
      * @brief Closes the client connection with a TLS close_notify.
      */
     void close_client() {
-        if (ssl_) {
+        if (ssl_ != nullptr) {
             SSL_shutdown(ssl_);
             SSL_free(ssl_);
             ssl_ = nullptr;
@@ -636,7 +638,7 @@ class TlsOutboundConnectorThread : public ApplicationThread {
         send_raw(connection_id, frame.data(), static_cast<uint32_t>(frame.size()));
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("server disconnected");
     }
@@ -701,7 +703,7 @@ class TlsOutboundPassiveConnectorThread : public ApplicationThread {
         connection_established.store(true, std::memory_order_release);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("server disconnected");
     }
@@ -741,7 +743,7 @@ class TlsOutboundLargeSendConnectorThread : public ApplicationThread {
         send_raw(connection_id, frame.data(), static_cast<uint32_t>(frame.size()));
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("server disconnected");
     }
@@ -799,7 +801,7 @@ class TlsOutboundIntegrationTest : public ::testing::Test {
         current_reactor_ = &reactor;
     }
 
-    bool wait_for(std::function<bool()> pred, int timeout_ms = 5000) {
+    bool wait_for(const std::function<bool()>& pred, int timeout_ms = 5000) {
         reactor_died_ = false;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!pred()) {
@@ -852,11 +854,12 @@ TEST_F(TlsOutboundIntegrationTest, OutboundTlsHandshakeAndRoundTrip) {
     auto connector = ApplicationThread::create<TlsOutboundConnectorThread>(logger_->logger, *reactor);
     reactor->register_thread(connector);
 
+    std::string server_received;
     std::thread server_thread([&]() {
         if (!server.accept_client()) {
             return;
         }
-        const std::string request = server.recv_framed();
+        server_received = server.recv_framed();
         server.send_framed(outbound_response_payload);
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         server.close_client();
@@ -878,6 +881,7 @@ TEST_F(TlsOutboundIntegrationTest, OutboundTlsHandshakeAndRoundTrip) {
     if (server_thread.joinable()) {
         server_thread.join();
     }
+    EXPECT_EQ(server_received, outbound_request_payload) << "the server did not receive the request the connector sent";
     shutdown_and_join(*reactor, reactor_thread);
 }
 
@@ -900,11 +904,12 @@ TEST_F(TlsOutboundIntegrationTest, OutboundMutualTls) {
     auto connector = ApplicationThread::create<TlsOutboundConnectorThread>(logger_->logger, *reactor);
     reactor->register_thread(connector);
 
+    std::string server_received;
     std::thread server_thread([&]() {
         if (!server.accept_client()) {
             return;
         }
-        const std::string request = server.recv_framed();
+        server_received = server.recv_framed();
         server.send_framed(outbound_response_payload);
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         server.close_client();
@@ -926,6 +931,7 @@ TEST_F(TlsOutboundIntegrationTest, OutboundMutualTls) {
     if (server_thread.joinable()) {
         server_thread.join();
     }
+    EXPECT_EQ(server_received, outbound_request_payload) << "the server did not receive the request the connector sent";
     shutdown_and_join(*reactor, reactor_thread);
 }
 

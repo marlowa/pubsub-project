@@ -69,12 +69,12 @@ class RetryCountingThread : public ApplicationThread {
     void on_initial_event() override {
         connect_to_service(service_name_);
     }
-    void on_connection_established(ConnectionID) override {}
-    void on_connection_failed(const std::string&) override {
+    void on_connection_established(ConnectionID /*id*/) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {
         failed_count.fetch_add(1, std::memory_order_release);
         // deliberately do NOT shut down so the reactor exercises the retry path
     }
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
     void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
 
   private:
@@ -188,11 +188,11 @@ class ConnectingThread : public ApplicationThread {
             connect_now("peer");
         }
     }
-    void on_connection_established(ConnectionID) override {
+    void on_connection_established(ConnectionID /*id*/) override {
         established.fetch_add(1);
     }
-    void on_connection_failed(const std::string&) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
@@ -232,8 +232,8 @@ class ReconnectingThread : public ApplicationThread {
         connection_to_close.store(id.get_value());
         established.fetch_add(1);
     }
-    void on_connection_failed(const std::string&) override {}
-    void on_connection_lost(const ConnectionID&, const std::string& reason) override {
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& reason) override {
         last_loss_reason = reason;
         lost.fetch_add(1);
     }
@@ -256,11 +256,11 @@ class AcceptingThread : public ApplicationThread {
     std::atomic<int> accepted{0};
 
   protected:
-    void on_connection_established(ConnectionID) override {
+    void on_connection_established(ConnectionID /*id*/) override {
         accepted.fetch_add(1);
     }
-    void on_connection_failed(const std::string&) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }

@@ -224,7 +224,7 @@ class BackpressureListenerThread : public ApplicationThread {
         connection_established.store(true, std::memory_order_release);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
     }
 
@@ -302,7 +302,7 @@ class RawBytesBackpressureIntegrationTest : public ::testing::Test {
         current_reactor_ = &reactor;
     }
 
-    bool wait_for(std::function<bool()> pred, int timeout_ms = 5000) {
+    bool wait_for(const std::function<bool()>& pred, int timeout_ms = 5000) {
         reactor_died_ = false;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!pred()) {

@@ -13,7 +13,7 @@ bool build_table() {
     for (uint32_t i = 0; i < 256; ++i) {
         uint32_t c = i;
         for (int k = 0; k < 8; ++k) {
-            c = (c & 1U) ? (0xEDB88320U ^ (c >> 1)) : (c >> 1);
+            c = ((c & 1U) != 0U) ? (0xEDB88320U ^ (c >> 1)) : (c >> 1);
         }
         crc32_table[i] = c;
     }

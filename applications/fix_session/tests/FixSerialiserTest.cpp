@@ -24,7 +24,7 @@ namespace tag = fix_codec::tag;
 namespace {
 
 TEST(FixSerialiserTest, SerialisesAllRejectReferenceFields) {
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     const FixSerialiser serialiser("GATEWAY", "CLIENT", clock);
 
     FixMessage reject{};
@@ -38,7 +38,7 @@ TEST(FixSerialiserTest, SerialisesAllRejectReferenceFields) {
     const std::string wire = serialiser.serialise(reject, 3);
 
     // A well-framed message: BodyLength and Checksum account for the new fields.
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire;
     EXPECT_EQ(reader.msg_type(), "3");
 

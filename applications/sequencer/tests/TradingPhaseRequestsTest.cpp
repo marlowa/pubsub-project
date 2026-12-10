@@ -98,7 +98,7 @@ struct RecordingLinks : public TradingPhaseRequestsLinksInterface {
         ++next;
         return true;
     }
-    void answer(const pubsub_itc_fw::ConnectionID&, const pubsub_itc_fw_app::TradingPhaseAnswer& reply) override {
+    void answer(const pubsub_itc_fw::ConnectionID& /*connection*/, const pubsub_itc_fw_app::TradingPhaseAnswer& reply) override {
         answers.push_back(reply.outcome);
         last_answer = reply;
     }
@@ -106,7 +106,7 @@ struct RecordingLinks : public TradingPhaseRequestsLinksInterface {
         stopped_at.push_back(end_seq_no);
     }
     std::vector<int64_t> stopped_at;
-    void answer(const pubsub_itc_fw::ConnectionID&, const pubsub_itc_fw_app::TradingScheduleAnswer& reply) override {
+    void answer(const pubsub_itc_fw::ConnectionID& /*connection*/, const pubsub_itc_fw_app::TradingScheduleAnswer& reply) override {
         schedule_answers.push_back(reply.outcome);
         last_schedule_answer = reply;
     }

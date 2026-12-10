@@ -47,7 +47,7 @@ TEST(MemoryLockingAllocatorTest, WhatItAllocatesIsLockedAndCountedAndFreeingItUn
 
 TEST(MemoryLockingAllocatorTest, WithNoRecordNothingIsLocked) {
     const size_t before = locked_kilobytes();
-    std::vector<uint8_t, MemoryLockingAllocator<uint8_t>> block(one_mebibyte, 0, MemoryLockingAllocator<uint8_t>());
+    const std::vector<uint8_t, MemoryLockingAllocator<uint8_t>> block(one_mebibyte, 0, MemoryLockingAllocator<uint8_t>());
     EXPECT_EQ(locked_kilobytes(), before);
 }
 
@@ -72,7 +72,7 @@ TEST(MemoryLockingAllocatorTest, OnlyTheFirstFailureIsKept) {
     MemoryLockRecord record;
     record.error = EAGAIN;
     const LockedMemoryLimitLowered limit(64 * 1024);
-    std::vector<uint8_t, MemoryLockingAllocator<uint8_t>> block(one_mebibyte, 0, MemoryLockingAllocator<uint8_t>(nullptr, &record));
+    const std::vector<uint8_t, MemoryLockingAllocator<uint8_t>> block(one_mebibyte, 0, MemoryLockingAllocator<uint8_t>(nullptr, &record));
     EXPECT_EQ(record.error, EAGAIN);
 }
 

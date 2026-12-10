@@ -88,13 +88,14 @@ struct RecordingLinks : public HaltAndVoidRequestsLinksInterface {
     void send_voids(const pubsub_itc_fw::ConnectionID& connection) override {
         voids_sent_to.push_back(connection.get_value());
     }
-    void decline_void(const pubsub_itc_fw::ConnectionID&, int64_t, pubsub_itc_fw_app::VoidDeclinedReason reason) override {
+    void decline_void(const pubsub_itc_fw::ConnectionID& /*connection*/, int64_t /*seq_no*/, pubsub_itc_fw_app::VoidDeclinedReason reason) override {
         declined.push_back(reason);
     }
     [[nodiscard]] bool command_record_nearly_full() const override {
         return record_nearly_full;
     }
-    void answer_operator(const pubsub_itc_fw::ConnectionID&, pubsub_itc_fw_app::OperatorHaltOutcome outcome, int64_t seq_no, const std::string&) override {
+    void answer_operator(const pubsub_itc_fw::ConnectionID& /*connection*/, pubsub_itc_fw_app::OperatorHaltOutcome outcome, int64_t seq_no,
+                         const std::string& /*explanation*/) override {
         answers.push_back(outcome);
         answer_seq_nos.push_back(seq_no);
     }

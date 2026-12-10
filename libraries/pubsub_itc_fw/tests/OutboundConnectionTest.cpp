@@ -132,11 +132,13 @@ using pubsub_itc_fw::tests_common::make_allocator_config;
 using pubsub_itc_fw::tests_common::make_queue_config;
 namespace pubsub_itc_fw::tests {
 
+namespace {
+
 /*
  * Creates a POSIX listening socket on 127.0.0.1:0.
  * Returns {fd, port}. The caller owns the fd and must ::close() it.
  */
-static std::pair<int, uint16_t> make_listener() {
+std::pair<int, uint16_t> make_listener() {
     const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd == -1) {
         return {-1, 0};
@@ -163,6 +165,8 @@ static std::pair<int, uint16_t> make_listener() {
     ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &length);
     return {fd, ntohs(bound.sin_port)};
 }
+
+} // un-named namespace
 
 // Application thread that tracks connection outcomes
 class OutboundTestThread : public ApplicationThread {
@@ -203,7 +207,7 @@ class OutboundTestThread : public ApplicationThread {
         shutdown("connection failed");
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("connection lost");
     }
@@ -225,7 +229,7 @@ class OutboundConnectionTest : public ::testing::Test {
         logger_.reset();
     }
 
-    static bool wait_for(std::function<bool()> pred, int timeout_ms = 5000) {
+    static bool wait_for(const std::function<bool()>& pred, int timeout_ms = 5000) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!pred()) {
             if (std::chrono::steady_clock::now() > deadline) {
@@ -333,7 +337,7 @@ TEST_F(OutboundConnectionTest, UnknownServiceFailsFast) {
     configuration.shutdown_timeout_ = std::chrono::milliseconds(1000);
     configuration.connect_timeout = std::chrono::milliseconds(2000);
 
-    ServiceRegistry registry; // empty -- "no_such_service" is unregistered
+    const ServiceRegistry registry; // empty -- "no_such_service" is unregistered
 
     auto reactor = std::make_unique<Reactor>(configuration, registry, logger_->logger);
     auto thread = ApplicationThread::create<OutboundTestThread>(logger_->logger, *reactor, "no_such_service");
@@ -372,7 +376,7 @@ class OutboundConnectionPreconditionTest : public ::testing::Test {
 
     std::unique_ptr<OutboundConnection> make_connection() {
         auto connector = std::make_unique<TcpConnector>();
-        ServiceEndpoints endpoints{NetworkEndpointConfiguration{"127.0.0.1", 9999}, NetworkEndpointConfiguration{}, std::nullopt};
+        const ServiceEndpoints endpoints{NetworkEndpointConfiguration{"127.0.0.1", 9999}, NetworkEndpointConfiguration{}, std::nullopt};
         return std::make_unique<OutboundConnection>(ConnectionID{1}, ThreadID{1}, "dummy_service", endpoints, std::move(connector), *allocator_, *thread_,
                                                     logger_->logger);
     }
@@ -385,7 +389,7 @@ class OutboundConnectionPreconditionTest : public ::testing::Test {
 };
 
 TEST_F(OutboundConnectionPreconditionTest, ConstructorRejectsNullConnector) {
-    ServiceEndpoints endpoints{NetworkEndpointConfiguration{"127.0.0.1", 9999}, NetworkEndpointConfiguration{}, std::nullopt};
+    const ServiceEndpoints endpoints{NetworkEndpointConfiguration{"127.0.0.1", 9999}, NetworkEndpointConfiguration{}, std::nullopt};
     EXPECT_THROW(OutboundConnection(ConnectionID{1}, ThreadID{1}, "dummy_service", endpoints, nullptr, *allocator_, *thread_, logger_->logger),
                  PreconditionAssertion);
 }
@@ -423,7 +427,7 @@ TEST_F(OutboundConnectionPreconditionTest, ConstructorThrowsPubSubItcExceptionOn
     // failure the caller did not cause), not a PreconditionAssertion.
     TlsClientConfiguration tls_config;
     tls_config.ca_path = "/nonexistent_directory_zzz/bad_ca.pem";
-    ServiceEndpoints endpoints{NetworkEndpointConfiguration{"127.0.0.1", 9999}, NetworkEndpointConfiguration{}, tls_config};
+    const ServiceEndpoints endpoints{NetworkEndpointConfiguration{"127.0.0.1", 9999}, NetworkEndpointConfiguration{}, tls_config};
     auto connector = std::make_unique<TcpConnector>();
 
     EXPECT_THROW(OutboundConnection(ConnectionID{1}, ThreadID{1}, "dummy_service", endpoints, std::move(connector), *allocator_, *thread_, logger_->logger),
@@ -494,8 +498,9 @@ class OutboundConnectionManagerTest : public ::testing::Test {
     }
 
     void TearDown() override {
-        if (accept_thread_.joinable())
+        if (accept_thread_.joinable()) {
             accept_thread_.join();
+        }
         outbound_allocator_.reset();
         stub_thread_.reset();
         reactor_.reset();
@@ -506,8 +511,9 @@ class OutboundConnectionManagerTest : public ::testing::Test {
     // Returns the listen port. The accepted peer fd is stored in peer_fd_.
     uint16_t start_listener_and_accept() {
         auto [listen_fd, port] = make_listener();
-        if (listen_fd == -1)
+        if (listen_fd == -1) {
             return 0;
+        }
 
         accept_thread_ = std::thread([this, listener_file_descriptor = listen_fd]() {
             sockaddr_in peer{};
@@ -537,8 +543,9 @@ class OutboundConnectionManagerTest : public ::testing::Test {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         OutboundConnection* connection = manager.find_by_id(id);
-        if (connection == nullptr || !connection->is_connecting())
+        if (connection == nullptr || !connection->is_connecting()) {
             return nullptr;
+        }
 
         manager.on_connect_ready(*connection);
 
@@ -589,8 +596,9 @@ TEST_F(OutboundConnectionManagerTest, TeardownWithPendingSendFreesChunk) {
     const ConnectionID connection_id{42};
     OutboundConnection* connection = establish(port, connection_id);
 
-    if (accept_thread_.joinable())
+    if (accept_thread_.joinable()) {
         accept_thread_.join();
+    }
     if (peer_fd_ != -1) {
         ::close(peer_fd_);
         peer_fd_ = -1;
@@ -639,8 +647,9 @@ TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItI
     const ConnectionID connection_id{43};
     OutboundConnection* connection = establish(port, connection_id);
 
-    if (accept_thread_.joinable())
+    if (accept_thread_.joinable()) {
         accept_thread_.join();
+    }
 
     ASSERT_NE(connection, nullptr) << "Failed to establish outbound connection";
     ASSERT_TRUE(connection->is_established());
@@ -774,8 +783,9 @@ TEST_F(OutboundConnectionManagerTest, ProcessCommitRawBytesReturnsTrueForKnownId
     const ConnectionID connection_id{55};
     OutboundConnection* connection = establish(port, connection_id);
 
-    if (accept_thread_.joinable())
+    if (accept_thread_.joinable()) {
         accept_thread_.join();
+    }
     if (peer_fd_ != -1) {
         ::close(peer_fd_);
         peer_fd_ = -1;
@@ -798,8 +808,9 @@ TEST_F(OutboundConnectionManagerTest, ProcessDisconnectCommandTeardownsConnectio
     const ConnectionID connection_id{60};
     OutboundConnection* connection = establish(port, connection_id);
 
-    if (accept_thread_.joinable())
+    if (accept_thread_.joinable()) {
         accept_thread_.join();
+    }
     if (peer_fd_ != -1) {
         ::close(peer_fd_);
         peer_fd_ = -1;
@@ -820,8 +831,9 @@ TEST_F(OutboundConnectionManagerTest, OnDataReadyParseErrorTeardownsConnection) 
     const ConnectionID connection_id{65};
     OutboundConnection* connection = establish(port, connection_id);
 
-    if (accept_thread_.joinable())
+    if (accept_thread_.joinable()) {
         accept_thread_.join();
+    }
     ASSERT_NE(connection, nullptr);
     ASSERT_NE(peer_fd_, -1);
 
@@ -868,8 +880,9 @@ TEST_F(OutboundConnectionManagerTest, OnWriteReadySendErrorTeardownsConnection) 
     const ConnectionID connection_id{66};
     OutboundConnection* connection = establish(port, connection_id);
 
-    if (accept_thread_.joinable())
+    if (accept_thread_.joinable()) {
         accept_thread_.join();
+    }
     ASSERT_NE(connection, nullptr);
     ASSERT_NE(peer_fd_, -1);
 

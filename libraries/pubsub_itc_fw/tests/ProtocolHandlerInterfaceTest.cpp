@@ -22,7 +22,8 @@ class StubProtocolHandler : public ProtocolHandlerInterface {
         return {true, "", false};
     }
 
-    std::tuple<bool, std::string> send_prebuilt(ExpandableSlabAllocator*, SlabHandle, void*, uint32_t) override {
+    std::tuple<bool, std::string> send_prebuilt(ExpandableSlabAllocator* /*allocator*/, SlabHandle /*slab_id*/, void* /*chunk_ptr*/,
+                                                uint32_t /*total_bytes*/) override {
         return {true, ""};
     }
 
@@ -46,13 +47,13 @@ TEST(ProtocolHandlerInterfaceTest, DefaultCommitBytesReturnsFalse) {
 }
 
 TEST(ProtocolHandlerInterfaceTest, DefaultIsReadsPausedReturnsFalse) {
-    StubProtocolHandler handler;
+    const StubProtocolHandler handler;
 
     EXPECT_FALSE(handler.is_reads_paused());
 }
 
 TEST(ProtocolHandlerInterfaceTest, DefaultIsHandshakeCompleteReturnsTrue) {
-    StubProtocolHandler handler;
+    const StubProtocolHandler handler;
 
     EXPECT_TRUE(handler.is_handshake_complete());
 }

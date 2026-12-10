@@ -60,7 +60,7 @@ struct RecordingLinks : public OrderReleaseLinksInterface {
     void send_engine_orders_after(int64_t after) override {
         engine_sent_after.push_back(after);
     }
-    void release_message(pubsub_itc_fw::SlabHandle, const uint8_t*) override {
+    void release_message(pubsub_itc_fw::SlabHandle /*slab_id*/, const uint8_t* /*buffer*/) override {
         ++messages_released;
     }
     void pause_reading(const pubsub_itc_fw::ConnectionID& connection) override {
@@ -72,7 +72,7 @@ struct RecordingLinks : public OrderReleaseLinksInterface {
     void released_position_moved(int64_t released_through) override {
         released.push_back(released_through);
     }
-    void ask_engine_position(const pubsub_itc_fw::ConnectionID&, int64_t request_id) override {
+    void ask_engine_position(const pubsub_itc_fw::ConnectionID& /*connection*/, int64_t request_id) override {
         asks.push_back(request_id);
     }
     void held_orders_full(int64_t first_seq_no) override {

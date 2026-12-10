@@ -55,7 +55,7 @@ TEST_F(ExpandableSlabAllocatorTest, ConstructionZeroSizeThrows) {
 }
 
 TEST_F(ExpandableSlabAllocatorTest, ConstructionCreatesOneSlab) {
-    ExpandableSlabAllocator alloc{large_slab};
+    const ExpandableSlabAllocator alloc{large_slab};
     EXPECT_EQ(alloc.slab_count(), 1);
     EXPECT_EQ(alloc.slab_size(), large_slab);
 }
@@ -355,8 +355,8 @@ TEST_F(ExpandableSlabAllocatorTest, ConcurrentDeallocationsAreSafe) {
     threads.reserve(thread_count);
 
     for (int t = 0; t < thread_count; ++t) {
-        int start = t * chunks_per_thread;
-        int end = start + chunks_per_thread;
+        const int start = t * chunks_per_thread;
+        const int end = start + chunks_per_thread;
         threads.emplace_back([&alloc, &allocations, start, end]() {
             for (int i = start; i < end; ++i) {
                 alloc.deallocate(allocations[i].first, allocations[i].second);
@@ -499,8 +499,9 @@ TEST_F(ExpandableSlabAllocatorTest, RepeatedSingleChunkAllocDeallocOfCurrentSlab
         std::thread deallocator([&]() {
             while (!stop.load(std::memory_order_acquire)) {
                 void* ptr = slot.exchange(nullptr, std::memory_order_acq_rel);
-                if (ptr == nullptr)
+                if (ptr == nullptr) {
                     continue;
+                }
                 const SlabHandle slab_id = slot_slab_id.load(std::memory_order_acquire);
                 alloc.deallocate(slab_id, ptr);
             }
@@ -609,14 +610,14 @@ class WorkQueue {
     }
 
     void close() {
-        std::lock_guard<std::mutex> lock(mutex_);
+        const std::lock_guard<std::mutex> lock(mutex_);
         closed_ = true;
         cv_not_empty_.notify_all();
         cv_not_full_.notify_all();
     }
 
     size_t size_unsafe() const {
-        std::lock_guard<std::mutex> lock(mutex_);
+        const std::lock_guard<std::mutex> lock(mutex_);
         return items_.size();
     }
 
@@ -667,7 +668,7 @@ TEST_F(ExpandableSlabAllocatorTest, ConcurrentAllocateAndDeallocateMakesProgress
             }
         } catch (const std::exception& ex) {
             {
-                std::lock_guard<std::mutex> lock(reactor_exception_message_mutex);
+                const std::lock_guard<std::mutex> lock(reactor_exception_message_mutex);
                 reactor_exception_message = ex.what();
             }
             reactor_threw.store(true, std::memory_order_release);
@@ -717,7 +718,7 @@ TEST_F(ExpandableSlabAllocatorTest, ConcurrentAllocateAndDeallocateMakesProgress
     // which indicates the lock-free queue got into a state where the consumer
     // could not make progress -- exactly the bug we are trying to reproduce.
     if (reactor_threw.load(std::memory_order_acquire)) {
-        std::lock_guard<std::mutex> lock(reactor_exception_message_mutex);
+        const std::lock_guard<std::mutex> lock(reactor_exception_message_mutex);
         FAIL() << "Reactor threw during stress test. Allocations completed: " << allocations_completed.load(std::memory_order_relaxed)
                << ", deallocations completed: " << deallocations_completed.load(std::memory_order_relaxed) << ". Exception: " << reactor_exception_message;
     }
@@ -767,7 +768,7 @@ TEST_F(ExpandableSlabAllocatorTest, ConcurrentSmallSlabHighChurn) {
             }
         } catch (const std::exception& ex) {
             {
-                std::lock_guard<std::mutex> lock(reactor_exception_message_mutex);
+                const std::lock_guard<std::mutex> lock(reactor_exception_message_mutex);
                 reactor_exception_message = ex.what();
             }
             reactor_threw.store(true, std::memory_order_release);
@@ -806,7 +807,7 @@ TEST_F(ExpandableSlabAllocatorTest, ConcurrentSmallSlabHighChurn) {
     }
 
     if (reactor_threw.load(std::memory_order_acquire)) {
-        std::lock_guard<std::mutex> lock(reactor_exception_message_mutex);
+        const std::lock_guard<std::mutex> lock(reactor_exception_message_mutex);
         FAIL() << "Reactor threw during stress test. Allocations completed: " << allocations_completed.load(std::memory_order_relaxed)
                << ", deallocations completed: " << deallocations_completed.load(std::memory_order_relaxed) << ". Exception: " << reactor_exception_message;
     }
@@ -1076,7 +1077,7 @@ TEST_F(ExpandableSlabAllocatorTest, DeallocateInvalidSlabIdThrows) {
 }
 
 TEST_F(ExpandableSlabAllocatorTest, SlabSizeAccessor) {
-    ExpandableSlabAllocator allocator(large_slab);
+    const ExpandableSlabAllocator allocator(large_slab);
     EXPECT_EQ(allocator.slab_size(), large_slab);
 }
 
@@ -1189,7 +1190,7 @@ TEST_F(ExpandableSlabAllocatorTest, SlabSlotsAreRecycledSoConsumptionIsBoundedBy
     };
 
     std::vector<Measurement> measurements;
-    for (int depth : {1, 8, 64, 256}) {
+    for (const int depth : {1, 8, 64, 256}) {
         measurements.push_back(measure(depth, 200'000));
     }
     for (const auto& m : measurements) {

@@ -30,12 +30,12 @@ class TcpAcceptorImpl {
     TcpAcceptorImpl(const TcpAcceptorImpl&) = delete;
     TcpAcceptorImpl& operator=(const TcpAcceptorImpl&) = delete;
 
-    TcpAcceptorImpl(TcpAcceptorImpl&& other) : local_address_(std::move(other.local_address_)), listening_socket_(std::move(other.listening_socket_)) {}
+    TcpAcceptorImpl(TcpAcceptorImpl&& other) : local_address_(other.local_address_), listening_socket_(std::move(other.listening_socket_)) {}
 
     TcpAcceptorImpl& operator=(TcpAcceptorImpl&& other) {
         if (this != &other) {
             close_listening_socket();
-            local_address_ = std::move(other.local_address_);
+            local_address_ = other.local_address_;
             listening_socket_ = std::move(other.listening_socket_);
         }
         return *this;

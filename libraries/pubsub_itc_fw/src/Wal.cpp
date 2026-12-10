@@ -147,7 +147,7 @@ void Wal::append(int64_t seq_no, int16_t pdu_id, const uint8_t* payload, int siz
     std::vector<uint8_t> heap_buffer;
 
     const size_t total = wal_entry_header_size + static_cast<size_t>(size);
-    uint8_t* payload_buffer;
+    uint8_t* payload_buffer = nullptr;
     if (total <= stack_buffer_size) {
         payload_buffer = stack_buffer;
     } else {

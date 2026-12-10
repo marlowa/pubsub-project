@@ -705,7 +705,7 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     }
 
     FixSession* session_ptr = find_session_by_conn_id(envelope.gateway_session_connection_id);
-    if (!session_ptr) {
+    if (session_ptr == nullptr) {
         // Expected after a client disconnect: in-flight ERs and cancel ACKs
         // arrive for sessions that are already gone.
         ++execution_reports_dropped_;
@@ -953,7 +953,7 @@ void FixOrderGatewayThread::handle_authentication_challenge(const pubsub_itc_fw:
 
     // Correlate back to the FIX session using request_id == connection_id.
     FixSession* session_ptr = find_session_by_conn_id(static_cast<int32_t>(view.request_id));
-    if (!session_ptr || !session_ptr->auth_pending) {
+    if ((session_ptr == nullptr) || !session_ptr->auth_pending) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "FixOrderGatewayThread: AuthenticationChallenge request_id={} -- no matching pending session -- dropping", view.request_id);
         return;
@@ -1005,7 +1005,7 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     release_pdu_payload(message);
 
     FixSession* session_ptr = find_session_by_conn_id(static_cast<int32_t>(view.request_id));
-    if (!session_ptr || !session_ptr->auth_pending) {
+    if ((session_ptr == nullptr) || !session_ptr->auth_pending) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "FixOrderGatewayThread: AuthenticationResult request_id={} -- no matching pending session -- dropping", view.request_id);
         return;
@@ -1247,8 +1247,8 @@ void FixOrderGatewayThread::start_resend(FixSession& session, int32_t begin_seq_
                session.layer.resend_end(),
                fix_common::seq_num_ranges::count_in(session.report_seq_nums, session.layer.resend_position(), session.layer.resend_end()),
                session.layer.next_outbound());
-    report(pubsub_itc_fw_app::ResendRequested{session.layer.comp_id(), session.connection_id.get_value(), begin_seq_no, end_seq_no,
-                                              static_cast<int64_t>(session.replay_request_id), session.layer.next_outbound()});
+    report(pubsub_itc_fw_app::ResendRequested{session.layer.comp_id(), session.connection_id.get_value(), begin_seq_no, end_seq_no, session.replay_request_id,
+                                              session.layer.next_outbound()});
 }
 
 void FixOrderGatewayThread::send_replay_request(FixSession& session) {
@@ -1311,8 +1311,7 @@ void FixOrderGatewayThread::send_waiting_replay_requests_again(int32_t new_epoch
                    "(request_id={}, replacing request_id={})",
                    session.connection_id.get_value(), session.layer.comp_id(), new_epoch, session.layer.resend_position(), session.layer.resend_end(),
                    session.replay_request_id, previous_request_id);
-        report(
-            pubsub_itc_fw_app::ReplayAskedAgain{session.layer.comp_id(), session.connection_id.get_value(), static_cast<int64_t>(session.replay_request_id)});
+        report(pubsub_itc_fw_app::ReplayAskedAgain{session.layer.comp_id(), session.connection_id.get_value(), session.replay_request_id});
     }
 }
 

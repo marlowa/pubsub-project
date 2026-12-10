@@ -427,7 +427,7 @@ class Pair {
 
     bool deliver_leases(int i, int peer) {
         bool delivered = false;
-        LeaseOutbox sent = std::move(lease_outboxes_[i]);
+        const LeaseOutbox sent = std::move(lease_outboxes_[i]);
         lease_outboxes_[i] = LeaseOutbox{};
         for (const LeaseRequest& request : sent.to_peer) {
             delivered = true;
@@ -436,7 +436,7 @@ class Pair {
             }
             const Encoded encoded = encode_message(request);
             EXPECT_TRUE(wals_[peer]->handle_message(ConnectionID{}, encoded.pdu_id, encoded.bytes.data(), encoded.bytes.size(), now_));
-            LeaseOutbox answers = std::move(lease_outboxes_[peer]);
+            const LeaseOutbox answers = std::move(lease_outboxes_[peer]);
             lease_outboxes_[peer] = LeaseOutbox{};
             lease_outboxes_[peer].to_peer = answers.to_peer;
             lease_outboxes_[peer].to_third_voter = answers.to_third_voter;

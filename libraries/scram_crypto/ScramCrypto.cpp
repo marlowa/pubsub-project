@@ -35,8 +35,8 @@ std::vector<uint8_t> sha256(const uint8_t* data, size_t data_size) {
 
 std::vector<uint8_t> pbkdf2_sha256(std::string_view password, const uint8_t* salt, size_t salt_size, int32_t iterations) {
     std::vector<uint8_t> result(32);
-    if (!PKCS5_PBKDF2_HMAC(password.data(), static_cast<int>(password.size()), salt, static_cast<int>(salt_size), iterations, EVP_sha256(), 32,
-                           result.data())) {
+    if (PKCS5_PBKDF2_HMAC(password.data(), static_cast<int>(password.size()), salt, static_cast<int>(salt_size), iterations, EVP_sha256(), 32, result.data()) ==
+        0) {
         throw std::runtime_error("pbkdf2_sha256: OpenSSL PKCS5_PBKDF2_HMAC failed");
     }
     return result;

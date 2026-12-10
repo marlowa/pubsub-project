@@ -78,14 +78,17 @@
 
 namespace pubsub_itc_fw::tests {
 
+namespace {
+
 /*
  * Creates a listening TCP socket on 127.0.0.1:0.
  * Returns {fd, port}. Caller owns fd and must ::close() it.
  */
-static std::pair<int, uint16_t> make_ipv4_listener() {
+std::pair<int, uint16_t> make_ipv4_listener() {
     const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd == -1)
+    if (fd == -1) {
         return {-1, 0};
+    }
     const int one = 1;
     ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
     sockaddr_in address{};
@@ -111,10 +114,11 @@ static std::pair<int, uint16_t> make_ipv4_listener() {
  * Returns {fd, port}. Caller owns fd and must ::close() it.
  * Returns {-1, 0} if IPv6 is not available.
  */
-static std::pair<int, uint16_t> make_ipv6_listener() {
+std::pair<int, uint16_t> make_ipv6_listener() {
     const int fd = ::socket(AF_INET6, SOCK_STREAM, 0);
-    if (fd == -1)
+    if (fd == -1) {
         return {-1, 0};
+    }
     const int one = 1;
     ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
     // Restrict to IPv6 only so we get a pure IPv6 address back.
@@ -136,6 +140,8 @@ static std::pair<int, uint16_t> make_ipv6_listener() {
     ::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &length);
     return {fd, ntohs(bound.sin6_port)};
 }
+
+} // un-named namespace
 
 // Test fixture
 class TcpSocketTest : public ::testing::Test {
@@ -321,7 +327,7 @@ TEST_F(TcpSocketTest, SendEmptyData) {
     auto [socket, error] = TcpSocket::create(AF_INET);
     ASSERT_NE(socket, nullptr) << error;
 
-    SimpleSpan<const uint8_t> empty_span{};
+    const SimpleSpan<const uint8_t> empty_span{};
     auto [bytes_sent, send_error] = socket->send(empty_span);
     EXPECT_EQ(bytes_sent, 0);
     EXPECT_TRUE(send_error.empty());
@@ -344,7 +350,7 @@ TEST_F(TcpSocketTest, ReceiveEmptyBuffer) {
     auto [socket, error] = TcpSocket::create(AF_INET);
     ASSERT_NE(socket, nullptr) << error;
 
-    SimpleSpan<uint8_t> empty_span{};
+    const SimpleSpan<uint8_t> empty_span{};
     auto [bytes_recv, recv_error] = socket->receive(empty_span);
     EXPECT_EQ(bytes_recv, 0);
     EXPECT_TRUE(recv_error.empty());

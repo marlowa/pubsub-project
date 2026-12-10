@@ -75,13 +75,13 @@ class StreamingSenderThread : public ApplicationThread {
         send_next(); // sends record 1 and arms the writable notification
     }
 
-    void on_connection_writable(ConnectionID) override {
+    void on_connection_writable(ConnectionID /*id*/) override {
         writable_callbacks.fetch_add(1, std::memory_order_acq_rel);
         send_next();
     }
 
-    void on_framework_pdu_message(const EventMessage&) override {}
-    void on_itc_message(const EventMessage&) override {}
+    void on_framework_pdu_message(const EventMessage& /*message*/) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     void send_next() {
@@ -138,7 +138,7 @@ class SlowReceiverThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     int expected_count_;
@@ -162,12 +162,12 @@ class ConnectionOwnerThread : public ApplicationThread {
                                                                    static_cast<int>(sizeof(connection_value_))));
     }
 
-    void on_connection_writable(ConnectionID) override {
+    void on_connection_writable(ConnectionID /*id*/) override {
         writable_callbacks.fetch_add(1, std::memory_order_acq_rel);
     }
 
-    void on_framework_pdu_message(const EventMessage&) override {}
-    void on_itc_message(const EventMessage&) override {}
+    void on_framework_pdu_message(const EventMessage& /*message*/) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     int connection_value_{0};
@@ -192,12 +192,12 @@ class PacingThread : public ApplicationThread {
         send_next();
     }
 
-    void on_connection_writable(ConnectionID) override {
+    void on_connection_writable(ConnectionID /*id*/) override {
         writable_callbacks.fetch_add(1, std::memory_order_acq_rel);
         send_next();
     }
 
-    void on_framework_pdu_message(const EventMessage&) override {}
+    void on_framework_pdu_message(const EventMessage& /*message*/) override {}
 
   private:
     void send_next() {
@@ -226,7 +226,7 @@ class WritableNotificationTest : public ::testing::Test {
         logger_.reset();
     }
 
-    static bool wait_for(std::function<bool()> pred, int timeout_ms = 5000) {
+    static bool wait_for(const std::function<bool()>& pred, int timeout_ms = 5000) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!pred()) {
             if (std::chrono::steady_clock::now() > deadline) {

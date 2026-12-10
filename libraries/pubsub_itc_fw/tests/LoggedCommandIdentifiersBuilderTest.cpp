@@ -97,7 +97,7 @@ TEST_F(LoggedCommandIdentifiersBuilderTest, TheBuiltRecordHoldsEveryCommandInThe
     LoggedCommandIdentifiersBuilder builder;
     builder.start(10'000, segments(), identity_);
     ASSERT_TRUE(wait_until_finished(builder));
-    LoggedCommandIdentifiers record = builder.take();
+    const LoggedCommandIdentifiers record = builder.take();
 
     EXPECT_EQ(record.size(), 300U);
     for (int number = 1; number <= 300; ++number) {

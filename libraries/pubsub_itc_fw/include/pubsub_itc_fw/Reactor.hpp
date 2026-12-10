@@ -221,7 +221,7 @@ class Reactor : public ThreadLookupInterface {
      *
      * @param[in] thread A shared pointer to the application thread.
      */
-    void register_thread(std::shared_ptr<ApplicationThread> thread);
+    void register_thread(const std::shared_ptr<ApplicationThread>& thread);
 
     /**
      * @brief Registers a TCP listener that accepts inbound connections.
@@ -526,7 +526,7 @@ class Reactor : public ThreadLookupInterface {
     int poll_for_work(std::array<epoll_event, 64>& events, int64_t spin_ns, int32_t quiet_spins);
 
     void event_loop();
-    bool wait_for_all_threads(std::function<bool(const ApplicationThread&)> predicate, const std::string& phase_name);
+    bool wait_for_all_threads(const std::function<bool(const ApplicationThread&)>& predicate, const std::string& phase_name);
     void broadcast_reactor_event(EventType::EventTypeTag tag);
 
     /**

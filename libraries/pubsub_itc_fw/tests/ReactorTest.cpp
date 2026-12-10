@@ -99,9 +99,9 @@ class ReactorTestEnv : public ::testing::Environment {
 };
 
 // Register this environment ONLY for this translation unit
-static ::testing::Environment* const reactor_env = ::testing::AddGlobalTestEnvironment(new ReactorTestEnv());
+::testing::Environment* const reactor_env = ::testing::AddGlobalTestEnvironment(new ReactorTestEnv());
 
-static ReactorTestEnv* env() {
+ReactorTestEnv* env() {
     return static_cast<ReactorTestEnv*>(reactor_env);
 }
 

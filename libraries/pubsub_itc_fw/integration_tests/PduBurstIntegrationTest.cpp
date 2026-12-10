@@ -221,15 +221,15 @@ class SenderThread : public ApplicationThread {
         send_burst();
     }
 
-    void on_connection_failed(const std::string&) override {
+    void on_connection_failed(const std::string& /*reason*/) override {
         connection_failed.store(true, std::memory_order_release);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
-    void on_framework_pdu_message(const EventMessage&) override {}
-    void on_itc_message(const EventMessage&) override {}
-    void on_timer_event(pubsub_itc_fw::TimerID) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
+    void on_framework_pdu_message(const EventMessage& /*message*/) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
+    void on_timer_event(pubsub_itc_fw::TimerID /*id*/) override {}
 
   private:
     void send_burst() {
@@ -355,8 +355,8 @@ class ReceiverThread : public ApplicationThread {
         release_pdu_payload(message);
     }
 
-    void on_connection_established(ConnectionID) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
+    void on_connection_established(ConnectionID /*id*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
 
     /*
      * Used by test 2 only. Raw bytes that arrive on the receiver's second
@@ -435,7 +435,7 @@ class FrameworkPduBurstIntegrationTest : public ::testing::Test {
         receiver_reactor_ = &receiver;
     }
 
-    bool wait_for(std::function<bool()> pred, int timeout_ms = 5000) {
+    bool wait_for(const std::function<bool()>& pred, int timeout_ms = 5000) {
         reactor_died_ = false;
         died_reactor_name_.clear();
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
@@ -812,11 +812,11 @@ class SoakSenderThread : public ApplicationThread {
         burst_timer_ = schedule_timer(std::chrono::microseconds(1000), TimerType(TimerType::Recurring));
     }
 
-    void on_connection_failed(const std::string&) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
-    void on_framework_pdu_message(const EventMessage&) override {}
-    void on_itc_message(const EventMessage&) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
+    void on_framework_pdu_message(const EventMessage& /*message*/) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
     void on_timer_event(pubsub_itc_fw::TimerID id) override {
         if (id != burst_timer_ || bursts_done_ >= soak_burst_count) {
@@ -893,11 +893,11 @@ class SoakReceiverThread : public ApplicationThread {
         release_pdu_payload(message);
     }
 
-    void on_connection_established(ConnectionID) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
-    void on_itc_message(const EventMessage&) override {}
-    void on_timer_event(pubsub_itc_fw::TimerID) override {}
+    void on_connection_established(ConnectionID /*id*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
+    void on_timer_event(pubsub_itc_fw::TimerID /*id*/) override {}
 
   private:
     int64_t expected_seq_no_{1};
@@ -1132,7 +1132,7 @@ class AllSourcesThread : public ApplicationThread {
         release_pdu_payload(message);
     }
 
-    void on_itc_message(const EventMessage&) override {
+    void on_itc_message(const EventMessage& /*message*/) override {
         messages_from_threads.fetch_add(1, std::memory_order_release);
 
         // Answering with a request to the reactor is what puts this test's load on the command
@@ -1142,11 +1142,11 @@ class AllSourcesThread : public ApplicationThread {
         }
     }
 
-    void on_timer_event(pubsub_itc_fw::TimerID) override {}
+    void on_timer_event(pubsub_itc_fw::TimerID /*id*/) override {}
 
-    void on_connection_established(ConnectionID) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
+    void on_connection_established(ConnectionID /*id*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
 };
 
 /**
@@ -1174,7 +1174,7 @@ class HeartbeatThread : public ApplicationThread {
         ready.store(true, std::memory_order_release);
     }
 
-    void on_timer_event(pubsub_itc_fw::TimerID) override {
+    void on_timer_event(pubsub_itc_fw::TimerID /*id*/) override {
         heartbeats.fetch_add(1, std::memory_order_release);
     }
 
@@ -1182,10 +1182,10 @@ class HeartbeatThread : public ApplicationThread {
         release_pdu_payload(message);
     }
 
-    void on_connection_established(ConnectionID) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
-    void on_itc_message(const EventMessage&) override {}
+    void on_connection_established(ConnectionID /*id*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // Disabled because it fails, and it fails because it has found something. See BUG-0094 in
@@ -1398,13 +1398,13 @@ class PerClientCountingThread : public ApplicationThread {
         }
     }
 
-    void on_connection_established(ConnectionID) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
+    void on_connection_established(ConnectionID /*id*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message(const EventMessage&) override {}
-    void on_timer_event(pubsub_itc_fw::TimerID) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
+    void on_timer_event(pubsub_itc_fw::TimerID /*id*/) override {}
 
   private:
     mutable std::mutex mutex_;

@@ -33,7 +33,7 @@ namespace {
  * Creates a POSIX listening socket on 127.0.0.1:0 and returns the fd
  * and the OS-assigned port. The caller is responsible for ::close(fd).
  */
-static std::pair<int, uint16_t> make_listener() {
+std::pair<int, uint16_t> make_listener() {
     const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd == -1) {
         return {-1, 0};
@@ -66,7 +66,7 @@ class TcpConnectorTest : public ::testing::Test {};
 // Initial state
 
 TEST_F(TcpConnectorTest, DefaultStateIsNotConnecting) {
-    TcpConnector connector;
+    const TcpConnector connector;
     EXPECT_FALSE(connector.is_connecting());
     EXPECT_EQ(connector.get_fd(), -1);
 }
@@ -217,7 +217,7 @@ TEST_F(TcpConnectorTest, CancelDuringConnectResetsState) {
 
 TEST_F(TcpConnectorTest, MoveConstructedConnectorIsValid) {
     TcpConnector original;
-    TcpConnector moved(std::move(original));
+    const TcpConnector moved(std::move(original));
 
     EXPECT_FALSE(moved.is_connecting());
     EXPECT_EQ(moved.get_fd(), -1);

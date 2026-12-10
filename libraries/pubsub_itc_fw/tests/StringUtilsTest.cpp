@@ -179,9 +179,10 @@ TEST_F(StringUtilsTest, HexDumpNoControlCharacters) {
 
     const std::string out = StringUtils::hex_dump(data, sizeof(data));
 
-    for (char c : out) {
-        if (c == '\n')
+    for (const char c : out) {
+        if (c == '\n') {
             continue;
+        }
 
         EXPECT_GE(static_cast<unsigned char>(c), 32) << "Found control character: " << static_cast<int>(c);
 

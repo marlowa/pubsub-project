@@ -116,7 +116,7 @@ void ServingWalFollowers::serve_engine(const pubsub_itc_fw::ConnectionID& connec
     // that it can tell that none is missing and which reports the WAL holds.
     const int converter = serving.kind == EngineKind::caught_up_to_follow ? converters_.publisher : converters_.engine;
     const std::optional<pubsub_itc_fw::WalFollowStart> started = serving.started;
-    engine_servings_[connection.get_value()] = std::move(serving);
+    engine_servings_[connection.get_value()] = serving;
     service_->serve(connection, after_seq_no, pubsub_itc_fw::FollowerLimit::LastReleased, converter, pubsub_itc_fw::CaughtUpMessage::DoNotSend, started);
 }
 

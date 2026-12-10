@@ -52,7 +52,7 @@ class TlsStateTest : public ::testing::Test {
 // Default construction
 
 TEST_F(TlsStateTest, DefaultConstructedIsEmpty) {
-    TlsState state;
+    const TlsState state;
     EXPECT_EQ(state.ssl, nullptr);
     EXPECT_EQ(state.rbio, nullptr);
     EXPECT_EQ(state.wbio, nullptr);
@@ -95,7 +95,7 @@ TEST_F(TlsStateTest, DestructorWithOnlyWbioSet) {
 }
 
 TEST_F(TlsStateTest, DestructorEmptyStateIsNoop) {
-    { TlsState state; }
+    { const TlsState state; }
 }
 
 // Move constructor
@@ -113,7 +113,7 @@ TEST_F(TlsStateTest, MoveConstructorTransfersFields) {
     BIO* expected_rbio = source.rbio;
     BIO* expected_wbio = source.wbio;
 
-    TlsState dest(std::move(source));
+    const TlsState dest(std::move(source));
 
     EXPECT_EQ(dest.ssl, expected_ssl);
     EXPECT_EQ(dest.rbio, expected_rbio);
@@ -130,7 +130,7 @@ TEST_F(TlsStateTest, MoveConstructorNullsOutSource) {
     source.wbio = BIO_new(BIO_s_mem());
     source.pending_outbound_offset = 5;
 
-    TlsState dest(std::move(source));
+    const TlsState dest(std::move(source));
 
     EXPECT_EQ(source.ssl, nullptr);
     EXPECT_EQ(source.rbio, nullptr);
@@ -141,7 +141,7 @@ TEST_F(TlsStateTest, MoveConstructorNullsOutSource) {
 
 TEST_F(TlsStateTest, MoveConstructorFromEmptyState) {
     TlsState source;
-    TlsState dest(std::move(source));
+    const TlsState dest(std::move(source));
     EXPECT_EQ(dest.ssl, nullptr);
     EXPECT_EQ(dest.rbio, nullptr);
     EXPECT_EQ(dest.wbio, nullptr);
@@ -228,7 +228,7 @@ TEST_F(TlsStateTest, MoveAssignmentSelfAssignmentIsNoop) {
 // has_pending_outbound and clear_pending_outbound
 
 TEST_F(TlsStateTest, HasPendingOutboundFalseWhenEmpty) {
-    TlsState state;
+    const TlsState state;
     EXPECT_FALSE(state.has_pending_outbound());
 }
 

@@ -81,7 +81,6 @@ using matching_engine::CommandSource;
 using matching_engine::MatchingEngineOutputsInterface;
 using matching_engine::MatchingEngineStateMachine;
 using matching_engine::OrderBook;
-using matching_engine::OrderEntry;
 using matching_engine::ReportIdentifiers;
 using matching_engine::ReportIsRepeat;
 

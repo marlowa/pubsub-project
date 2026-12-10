@@ -51,7 +51,7 @@ struct CapturedRecord {
 
 Wal::ReplayCallback capture(std::vector<CapturedRecord>& out) {
     return [&out](int64_t seq_no, int16_t pdu_id, const uint8_t* payload, size_t size, int64_t wall_time_ns, int32_t leader_epoch) {
-        const auto* p = static_cast<const uint8_t*>(payload);
+        const auto* p = payload;
         out.push_back({seq_no, pdu_id, {p, p + size}, wall_time_ns, leader_epoch});
     };
 }
@@ -90,7 +90,7 @@ class WalClassTest : public ::testing::Test {
 // Construction and initial state
 
 TEST_F(WalClassTest, NotOpenByDefault) {
-    Wal wal;
+    const Wal wal;
     EXPECT_FALSE(wal.is_open());
 }
 

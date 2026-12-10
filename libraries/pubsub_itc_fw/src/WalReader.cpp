@@ -142,14 +142,14 @@ WalPosition WalReader::replay(const std::string& directory, WalPosition from, co
     std::vector<uint64_t> seg_nums;
     {
         DIR* dp = ::opendir(directory.c_str());
-        if (!dp) {
+        if (dp == nullptr) {
             if (errno == ENOENT) {
                 // Directory doesn't exist yet -- nothing to replay.
                 return from;
             }
             throw PubSubItcException("WalReader: opendir(" + directory + "): " + std::strerror(errno));
         }
-        struct dirent* de;
+        struct dirent* de = nullptr;
         while ((de = ::readdir(dp)) != nullptr) {
             uint64_t n = 0;
             if (std::sscanf(de->d_name, "wal_%06" SCNu64 ".log", &n) == 1) {

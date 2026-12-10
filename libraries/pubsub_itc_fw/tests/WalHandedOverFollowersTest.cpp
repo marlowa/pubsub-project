@@ -108,7 +108,7 @@ class WalHandedOverFollowersTest : public ::testing::Test {
 
     // Sends every record as one message of sent_type, except those listed as damaged or passed over. Each record
     // converted is added to converted_, so that a test can see how many times each record was read.
-    WalRecordConverter converter(std::vector<int64_t> damaged = {}, std::vector<int64_t> passed_over = {}) {
+    WalRecordConverter converter(const std::vector<int64_t>& damaged = {}, const std::vector<int64_t>& passed_over = {}) {
         return [this, damaged, passed_over](int64_t seq_no, const WalEntryContents& entry, std::vector<uint8_t>& out) -> ConvertedRecord {
             converted_.push_back(seq_no);
             for (const int64_t number : damaged) {

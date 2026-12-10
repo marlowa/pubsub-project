@@ -262,7 +262,7 @@ class PairLeaseAgentTest : public ::testing::Test {
             delivered = false;
             for (int i = 0; i < 2; ++i) {
                 const int peer = 1 - i;
-                Outbox sent = outboxes_[i];
+                const Outbox sent = outboxes_[i];
                 outboxes_[i] = Outbox{};
                 outboxes_[i].connected_to_peer = sent.connected_to_peer;
                 outboxes_[i].connected_to_third_voter = sent.connected_to_third_voter;
@@ -745,7 +745,7 @@ TEST_F(PairLeaseAgentTest, ALeaderRestartedWithItsRecordButNoEpochKeepsTheLead) 
     ASSERT_TRUE(agents_[0]->acting(now_));
     // Move the lead to the secondary and back, so that the epoch is well above the one a restarted
     // instance with no epoch asks for, and that request is refused as behind.
-    for (int j : {0, 1}) {
+    for (const int j : {0, 1}) {
         outboxes_[j].connected_to_peer = false;
         outboxes_[j].connected_to_third_voter = false;
         for (int i = 0; i < 80 && !agents_[1 - j]->acting(now_); ++i) {
@@ -1217,7 +1217,7 @@ TEST(BackgroundPromiseRecorderTest, WriterHasNameAndInheritsAffinity) {
     cpu_set_t caller_affinity{};
     ASSERT_EQ(pthread_getaffinity_np(pthread_self(), sizeof(caller_affinity), &caller_affinity), 0);
 
-    pubsub_itc_fw::BackgroundPromiseRecorder recorder(store, "mePromiseRec");
+    const pubsub_itc_fw::BackgroundPromiseRecorder recorder(store, "mePromiseRec");
 
     cpu_set_t writer_affinity{};
     ASSERT_EQ(pthread_getaffinity_np(recorder.writer_pthread_id(), sizeof(writer_affinity), &writer_affinity), 0);

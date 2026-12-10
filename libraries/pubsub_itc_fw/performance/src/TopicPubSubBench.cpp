@@ -198,7 +198,7 @@ class BenchPublisherThread : public ApplicationThread, public TopicPublisherHost
         publisher_.on_connection_writable(id);
     }
 
-    void on_connection_lost(const ConnectionID& id, const std::string&) override {
+    void on_connection_lost(const ConnectionID& id, const std::string& /*reason*/) override {
         publisher_.on_connection_lost(id);
     }
 
@@ -232,7 +232,7 @@ class BenchPublisherThread : public ApplicationThread, public TopicPublisherHost
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     void publish_next_ping() {
@@ -308,7 +308,7 @@ class BenchSubscriberThread : public ApplicationThread, public TopicSubscriberCh
         shutdown("connection failed: " + reason);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
 
     void on_framework_pdu_message(const EventMessage& message) override {
         const uint8_t* payload = message.payload();
@@ -328,7 +328,7 @@ class BenchSubscriberThread : public ApplicationThread, public TopicSubscriberCh
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     void on_record(int64_t /*seq_no*/, const uint8_t* payload, size_t size) {

@@ -323,7 +323,6 @@ void MatchingEngineThread::on_connection_established(pubsub_itc_fw::ConnectionID
         return;
     }
     const std::string_view service = id.service_name();
-    const std::string order_inbound_service = "inbound:" + std::to_string(config_.listen_port);
     const std::string peer_inbound_service = "inbound:" + std::to_string(config_.peer_listen_port);
 
     if (service == "sequencer_execution_report") {
@@ -1616,7 +1615,7 @@ void MatchingEngineThread::keep_report(const pubsub_itc_fw_app::ExecutionReport&
 }
 
 void MatchingEngineThread::send_kept_reports_after(int64_t reported_through) {
-    static_cast<void>(report_comparison_.take_reports_after(reported_through, [this](HeldEngineReport&& kept) { report_sending_.hold(std::move(kept)); }));
+    static_cast<void>(report_comparison_.take_reports_after(reported_through, [this](const HeldEngineReport& kept) { report_sending_.hold(kept); }));
     if (!stopped_sending_reports_by_test_) {
         report_sending_.send_held_on_the_connections_up(epoch_);
     }

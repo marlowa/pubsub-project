@@ -117,13 +117,13 @@ class BurstSender : public ApplicationThread {
         }
     }
 
-    void on_connection_failed(const std::string&) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
     void on_timer_event(TimerID id) override {
         if (id == timer_) {
             send_up_to(next_ + per_tick_ - 1);
@@ -241,10 +241,10 @@ class PausingReceiver : public ApplicationThread {
         }
     }
 
-    void on_connection_failed(const std::string&) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
-    void on_itc_message(const EventMessage&) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     void pause(size_t index) {

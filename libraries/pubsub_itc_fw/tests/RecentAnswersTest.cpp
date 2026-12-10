@@ -38,7 +38,7 @@ TEST(RecentAnswersTest, ACommandWhosePlaceALaterCommandTookIsNotKnown) {
 }
 
 TEST(RecentAnswersTest, ACommandFromBeforeTheTableStartedNotingIsNotKnown) {
-    RecentAnswers answers(8, 100);
+    const RecentAnswers answers(8, 100);
     EXPECT_EQ(answers.lookup(99).kind, RecentAnswers::Kind::not_known);
     EXPECT_EQ(answers.lookup(100).kind, RecentAnswers::Kind::none_yet);
 }

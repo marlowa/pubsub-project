@@ -67,7 +67,7 @@ class WalTest : public ::testing::Test {
 // WalWriter: construction and basic state
 
 TEST_F(WalTest, NotOpenByDefault) {
-    WalWriter w;
+    const WalWriter w;
     EXPECT_FALSE(w.is_open());
 }
 
@@ -407,7 +407,8 @@ TEST_F(WalTest, ReplayIsDeterministic) {
             w.append(i, &v, sizeof(v));
         }
     }
-    std::vector<Captured> first, second;
+    std::vector<Captured> first;
+    std::vector<Captured> second;
     const WalPosition end1 = WalReader::replay(dir_, {0, 0}, capture(first));
     const WalPosition end2 = WalReader::replay(dir_, {0, 0}, capture(second));
     ASSERT_EQ(first.size(), second.size());

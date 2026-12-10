@@ -44,7 +44,7 @@ ReplicatedWal::ReplicatedWal(ReplicatedWalConfiguration configuration, QuillLogg
     , epoch_recording_(configuration_.wal_directory + "/epoch.state", configuration_.trading_day, configuration_.owner_name, logger)
     , epoch_recorded_before_asking_(epoch_recording_, configuration_.lease.period, configuration_.owner_name, logger)
     , promise_store_(configuration_.wal_directory + "/lease_promise.state", LeasePromiseStore::current_boot_id(), configuration_.trading_day)
-    , promises_elsewhere_(std::move(promises_elsewhere)) {
+    , promises_elsewhere_(promises_elsewhere) {
     epoch_recording_.measure_into(configuration_.epoch_record_milliseconds, configuration_.lease_left_when_leading_milliseconds);
 }
 

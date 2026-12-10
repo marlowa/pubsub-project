@@ -118,7 +118,7 @@ TEST(MessagesWaitingLimitTest, TwoThreadsNeverLeaveReadingStoppedWithNothingWait
             // puts it on the thread's queue: counted after, the thread could take it first and leave the count one short.
             const bool stop = limit.message_queued();
             queued.fetch_add(1, std::memory_order_seq_cst);
-            int64_t seen = limit.waiting();
+            const int64_t seen = limit.waiting();
             int64_t most = most_waiting.load();
             while (seen > most && !most_waiting.compare_exchange_weak(most, seen)) {}
             if (stop) {

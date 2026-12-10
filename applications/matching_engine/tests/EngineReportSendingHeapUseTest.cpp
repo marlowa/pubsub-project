@@ -99,27 +99,27 @@ void operator delete[](void* memory) {
     std::free(memory);
 }
 
-void operator delete(void* memory, size_t) {
+void operator delete(void* memory, size_t /*size*/) {
     std::free(memory);
 }
 
-void operator delete[](void* memory, size_t) {
+void operator delete[](void* memory, size_t /*size*/) {
     std::free(memory);
 }
 
-void operator delete(void* memory, std::align_val_t) {
+void operator delete(void* memory, std::align_val_t /*alignment*/) {
     std::free(memory);
 }
 
-void operator delete[](void* memory, std::align_val_t) {
+void operator delete[](void* memory, std::align_val_t /*alignment*/) {
     std::free(memory);
 }
 
-void operator delete(void* memory, size_t, std::align_val_t) {
+void operator delete(void* memory, size_t /*size*/, std::align_val_t /*alignment*/) {
     std::free(memory);
 }
 
-void operator delete[](void* memory, size_t, std::align_val_t) {
+void operator delete[](void* memory, size_t /*size*/, std::align_val_t /*alignment*/) {
     std::free(memory);
 }
 
@@ -129,10 +129,10 @@ namespace {
 
 // Does nothing, so that the only allocations counted are EngineReportSending's own.
 struct SilentLinks : public EngineReportSendingLinksInterface {
-    void send_report(const pubsub_itc_fw::ConnectionID&, int64_t, const pubsub_itc_fw_app::WalRecord&) override {}
-    void reports_held(int64_t) override {}
-    void reports_released(pubsub_itc_fw_app::ReleaseReason, int64_t) override {}
-    void reports_discarded(int64_t) override {}
+    void send_report(const pubsub_itc_fw::ConnectionID& /*connection*/, int64_t /*seq_no*/, const pubsub_itc_fw_app::WalRecord& /*envelope*/) override {}
+    void reports_held(int64_t /*count*/) override {}
+    void reports_released(pubsub_itc_fw_app::ReleaseReason /*reason*/, int64_t /*count*/) override {}
+    void reports_discarded(int64_t /*count*/) override {}
 };
 
 } // namespaces

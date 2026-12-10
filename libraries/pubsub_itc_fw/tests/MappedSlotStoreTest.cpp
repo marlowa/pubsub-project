@@ -691,7 +691,7 @@ TEST_F(MappedSlotStoreTest, APathThatCannotBeOpenedIsReported) {
 TEST_F(MappedSlotStoreTest, AFileOfNoLengthIsTakenOver) {
     // A file left behind at zero length holds nothing, so it is a new store and not one
     // whose header has to agree with what is being asked for.
-    { std::ofstream out(path_, std::ios::binary); }
+    { const std::ofstream out(path_, std::ios::binary); }
     MappedSlotStore store;
     EXPECT_FALSE(store.open(path_, record_size, slot_count));
     EXPECT_NE(store.acquire(), MappedSlotStore::no_slot);

@@ -172,7 +172,7 @@ void print_record(const std::string& topic_name, int64_t seq_no, int16_t pdu_id,
 // topic name) pointing at that topic's port, so one probe can watch several topics at once.
 class ProbeThread : public pubsub_itc_fw::TopicSubscriberThread {
   public:
-    ProbeThread(ConstructorToken token, pubsub_itc_fw::QuillLogger& logger, pubsub_itc_fw::Reactor& reactor, std::string topic_name,
+    ProbeThread(ConstructorToken token, pubsub_itc_fw::QuillLogger& logger, pubsub_itc_fw::Reactor& reactor, const std::string& topic_name,
                 pubsub_itc_fw::ThreadID thread_id, int64_t from_seq_no)
         : TopicSubscriberThread(token, logger, reactor, "ProbeThread-" + topic_name, thread_id, make_queue_config(), make_allocator_config(),
                                 pubsub_itc_fw::ApplicationThreadConfiguration{}, {topic_name} /* service name = topic name */,

@@ -52,7 +52,7 @@ class NumaTopology {
 
             std::vector<int> node_cpus;
             for (int cpu = 0; cpu < numa_num_configured_cpus(); ++cpu) {
-                if (numa_bitmask_isbitset(cpus, cpu)) {
+                if (numa_bitmask_isbitset(cpus, cpu) != 0) {
                     node_cpus.push_back(cpu);
                 }
             }

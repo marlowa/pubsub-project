@@ -40,10 +40,11 @@ struct RecordingLinks : public ReportForwardingLinksInterface {
         sent.push_back(Sent{connection.get_value(), execution_report_seq_no,
                             std::string(reinterpret_cast<const char*>(envelope.payload.data), envelope.payload.size), false});
     }
-    void send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no, const uint8_t*, size_t) override {
+    void send_encoded_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no, const uint8_t* /*bytes*/,
+                             size_t /*size*/) override {
         sent.push_back(Sent{connection.get_value(), execution_report_seq_no, "", true});
     }
-    void acknowledgement_sent(const pubsub_itc_fw_app::WalRecord&) override {
+    void acknowledgement_sent(const pubsub_itc_fw_app::WalRecord& /*envelope*/) override {
         ++acknowledgements;
     }
     [[nodiscard]] bool leading() const override {
@@ -59,28 +60,28 @@ struct RecordingLinks : public ReportForwardingLinksInterface {
         const auto it = destinations.find(std::string(identity.comp_id_view()));
         return it == destinations.end() ? nullptr : &it->second;
     }
-    void report_forwarded(const fix_common::SessionIdentity&) override {
+    void report_forwarded(const fix_common::SessionIdentity& /*identity*/) override {
         ++forwarded;
     }
-    void report_dropped_unbound(const fix_common::SessionIdentity&, int64_t execution_report_seq_no) override {
+    void report_dropped_unbound(const fix_common::SessionIdentity& /*identity*/, int64_t execution_report_seq_no) override {
         dropped_unbound.push_back(execution_report_seq_no);
     }
-    void reports_held(const fix_common::SessionIdentity&, int32_t) override {
+    void reports_held(const fix_common::SessionIdentity& /*identity*/, int32_t /*gateways_not_announced*/) override {
         ++held_events;
     }
-    void held_reports_released(std::string_view, int16_t, int64_t sent_count, int64_t dropped) override {
+    void held_reports_released(std::string_view /*comp_id*/, int16_t /*protocol*/, int64_t sent_count, int64_t dropped) override {
         released.emplace_back(sent_count, dropped);
     }
-    void report_dropped_gateway_not_connected(int16_t, int16_t, int64_t execution_report_seq_no) override {
+    void report_dropped_gateway_not_connected(int16_t /*protocol*/, int16_t /*instance*/, int64_t execution_report_seq_no) override {
         dropped_no_gateway.push_back(execution_report_seq_no);
     }
-    void reports_held_for_gateway(int16_t, int16_t, int64_t) override {
+    void reports_held_for_gateway(int16_t /*protocol*/, int16_t /*instance*/, int64_t /*execution_report_seq_no*/) override {
         ++held_for_gateway_events;
     }
-    void reports_sent_to_gateway(int16_t, int16_t, int64_t sent_count, int64_t dropped) override {
+    void reports_sent_to_gateway(int16_t /*protocol*/, int16_t /*instance*/, int64_t sent_count, int64_t dropped) override {
         sent_to_gateway.emplace_back(sent_count, dropped);
     }
-    void held_reports_dropped(int64_t) override {}
+    void held_reports_dropped(int64_t /*total*/) override {}
     void release_report_chunk(pubsub_itc_fw::SlabHandle slab, const uint8_t* chunk) override {
         released_chunks.emplace_back(slab, chunk);
     }
@@ -141,7 +142,7 @@ class ReportForwardingTest : public ::testing::Test {
 
 TEST_F(ReportForwardingTest, AReportToAConnectedGatewayIsSentAndAnAcknowledgementTimed) {
     member_connected();
-    pubsub_itc_fw_app::WalRecord envelope{};
+    const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 1, 5, envelope, true, std::nullopt);
     ASSERT_EQ(links_.sent.size(), 1U);
     EXPECT_EQ(links_.sent[0].connection, 31);
@@ -149,7 +150,7 @@ TEST_F(ReportForwardingTest, AReportToAConnectedGatewayIsSentAndAnAcknowledgemen
 }
 
 TEST_F(ReportForwardingTest, AReportForAGatewayWithNoConnectionIsHeldAndSentWhenTheConnectionIsMade) {
-    pubsub_itc_fw_app::WalRecord envelope{};
+    const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 1, 5, envelope, false, std::nullopt);
     forwarding_->send_to_gateway(fix, 1, 6, envelope, false, std::nullopt);
     EXPECT_TRUE(links_.sent.empty());
@@ -164,14 +165,14 @@ TEST_F(ReportForwardingTest, AReportForAGatewayWithNoConnectionIsHeldAndSentWhen
 
 TEST_F(ReportForwardingTest, AFollowerDropsAReportForAGatewayWithNoConnection) {
     links_.is_leading = false;
-    pubsub_itc_fw_app::WalRecord envelope{};
+    const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 1, 5, envelope, false, std::nullopt);
     EXPECT_EQ(links_.dropped_no_gateway, (std::vector<int64_t>{5}));
     EXPECT_EQ(forwarding_->held_for_gateway(fix, 1), 0U);
 }
 
 TEST_F(ReportForwardingTest, AReportForAGatewayNotConfiguredIsDropped) {
-    pubsub_itc_fw_app::WalRecord envelope{};
+    const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 9, 5, envelope, false, std::nullopt);
     EXPECT_EQ(links_.dropped_no_gateway, (std::vector<int64_t>{5}));
 }
@@ -305,7 +306,7 @@ TEST_F(ReportForwardingTest, HowFarReportsAreForwardedStopsBeforeTheOldestWaitin
 TEST_F(ReportForwardingTest, AReportHeldForAGatewayHoldsBackHowFarReportsAreForwardedUntilItIsSent) {
     // BUG-0226: a report held for a gateway with no connection for reports has not been forwarded.
     forwarding_->report_seen(EngineReportPosition{3, 10});
-    pubsub_itc_fw_app::WalRecord envelope{};
+    const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 1, 5, envelope, false, EngineReportPosition{3, 8});
     forwarding_->send_to_gateway(fix, 1, 6, envelope, false, EngineReportPosition{3, 9});
     ASSERT_EQ(forwarding_->held_for_gateway(fix, 1), 2U);
@@ -317,7 +318,7 @@ TEST_F(ReportForwardingTest, AReportHeldForAGatewayHoldsBackHowFarReportsAreForw
 
 TEST_F(ReportForwardingTest, AReportSentAgainFromTheWalAndHeldForAGatewayHoldsNothingBack) {
     forwarding_->report_seen(EngineReportPosition{3, 10});
-    pubsub_itc_fw_app::WalRecord envelope{};
+    const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 1, 0, envelope, false, std::nullopt);
     ASSERT_EQ(forwarding_->held_for_gateway(fix, 1), 1U);
     EXPECT_EQ(forwarding_->forwarded_through()->number, 10);
@@ -325,7 +326,7 @@ TEST_F(ReportForwardingTest, AReportSentAgainFromTheWalAndHeldForAGatewayHoldsNo
 
 TEST_F(ReportForwardingTest, StoppingLeadingForgetsTheOldestReportHeldForAGateway) {
     forwarding_->report_seen(EngineReportPosition{3, 10});
-    pubsub_itc_fw_app::WalRecord envelope{};
+    const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 1, 5, envelope, false, EngineReportPosition{3, 8});
     forwarding_->stopped_leading();
     EXPECT_EQ(forwarding_->forwarded_through()->number, 10);
@@ -333,7 +334,7 @@ TEST_F(ReportForwardingTest, StoppingLeadingForgetsTheOldestReportHeldForAGatewa
 
 TEST_F(ReportForwardingTest, StoppingLeadingDiscardsEveryHeldReport) {
     EXPECT_TRUE(forwarding_->hold_for_unannounced_session(pending("AWAY", 5, "r5")));
-    pubsub_itc_fw_app::WalRecord envelope{};
+    const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 1, 6, envelope, false, std::nullopt);
     forwarding_->stopped_leading();
     EXPECT_EQ(forwarding_->held_for_sessions(), 0U);

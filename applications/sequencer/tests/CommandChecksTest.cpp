@@ -38,11 +38,11 @@ struct RecordingLinks : public CommandChecksLinksInterface {
         }
         return pubsub_itc_fw::CommandLookup{std::nullopt, record_full};
     }
-    bool answer_from_wal(const pubsub_itc_fw_app::WalRecordView&, const pubsub_itc_fw::CommandInWal& command) override {
+    bool answer_from_wal(const pubsub_itc_fw_app::WalRecordView& /*inbound*/, const pubsub_itc_fw::CommandInWal& command) override {
         answered.push_back(command.record_id);
         return report_held;
     }
-    void refuse(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView&, int64_t first_seq_no) override {
+    void refuse(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& /*inbound*/, int64_t first_seq_no) override {
         refused_on.push_back(came_by.get_value());
         refused_first.push_back(first_seq_no);
     }
@@ -53,7 +53,7 @@ struct RecordingLinks : public CommandChecksLinksInterface {
         second_cancels_refused_on.push_back(came_by.get_value());
         second_cancels_refused.emplace_back(inbound.cl_ord_id);
     }
-    void refuse_record_full(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView&) override {
+    void refuse_record_full(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& /*inbound*/) override {
         refused_record_full_on.push_back(came_by.get_value());
     }
     int64_t discard_command_search() override {

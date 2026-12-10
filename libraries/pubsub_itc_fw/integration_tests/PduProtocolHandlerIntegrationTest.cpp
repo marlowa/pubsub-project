@@ -157,7 +157,7 @@ class PduProtocolHandlerConnectorThread : public ApplicationThread {
         shutdown("connection failed: " + reason);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("connection lost");
     }
@@ -210,7 +210,7 @@ class PduProtocolHandlerListenerThread : public ApplicationThread {
         connection_established.store(true, std::memory_order_release);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("peer disconnected");
     }
@@ -272,7 +272,7 @@ class LargeResponseListenerThread : public ApplicationThread {
         connection_established.store(true, std::memory_order_release);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("peer disconnected");
     }
@@ -355,7 +355,7 @@ class SmallQueryConnectorThread : public ApplicationThread {
         shutdown("connection failed: " + reason);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("connection lost");
     }
@@ -401,7 +401,7 @@ class PduProtocolHandlerIntegrationTest : public ::testing::Test {
         logger_.reset();
     }
 
-    static bool wait_for(std::function<bool()> pred, int timeout_ms = 10'000) {
+    static bool wait_for(const std::function<bool()>& pred, int timeout_ms = 10'000) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!pred()) {
             if (std::chrono::steady_clock::now() > deadline) {
@@ -674,7 +674,7 @@ class DisconnectingListenerThread : public ApplicationThread {
         connection_established.store(true, std::memory_order_release);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("disconnected");
     }
@@ -804,7 +804,7 @@ class DoubleSendConnectorThread : public ApplicationThread {
         shutdown("connection failed: " + reason);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("connection lost");
     }

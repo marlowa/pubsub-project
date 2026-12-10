@@ -127,7 +127,7 @@ class FixSessionLayerTest : public ::testing::Test {
     }
 
     // A message from the far side. The fields' values must outlive the call, as string literals do.
-    FixSessionLayer::Disposition receive(std::string_view type, std::string_view seq_num, std::vector<std::pair<int, std::string_view>> fields = {}) {
+    FixSessionLayer::Disposition receive(std::string_view type, std::string_view seq_num, const std::vector<std::pair<int, std::string_view>>& fields = {}) {
         ParsedFixMessage message;
         message.set(Tag::MsgType, type);
         if (!seq_num.empty()) {

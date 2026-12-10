@@ -48,7 +48,7 @@ class TradingDayOfFileTest : public ::testing::Test {
     }
 
     [[nodiscard]] std::string read_raw() const {
-        std::ifstream in(path_, std::ios::binary);
+        const std::ifstream in(path_, std::ios::binary);
         std::stringstream contents;
         contents << in.rdbuf();
         return contents.str();

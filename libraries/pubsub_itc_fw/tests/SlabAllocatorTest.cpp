@@ -43,7 +43,7 @@ TEST_F(SlabAllocatorTest, ContainsReturnsTrueForAllocatedPtr) {
 }
 
 TEST_F(SlabAllocatorTest, ContainsReturnsFalseForForeignPtr) {
-    SlabAllocator slab(slab_size, 0, queue_);
+    const SlabAllocator slab(slab_size, 0, queue_);
     int local = 0;
     EXPECT_FALSE(slab.contains(&local));
 }
@@ -65,7 +65,7 @@ TEST_F(SlabAllocatorTest, EmptySlabQueueNotifiedWhenLastChunkFreed) {
     slab.deallocate(ptr);
 
     int slab_id = -1;
-    DequeueResult result = queue_.try_dequeue(slab_id);
+    const DequeueResult result = queue_.try_dequeue(slab_id);
     EXPECT_EQ(result, DequeueResult::GotItem);
     EXPECT_EQ(slab_id, 5);
 }
@@ -143,7 +143,7 @@ TEST_F(SlabAllocatorTest, ResetAllowsReuse) {
 
     // Drain notification
     int slab_id = -1;
-    [[maybe_unused]] DequeueResult drain_result = queue_.try_dequeue(slab_id);
+    [[maybe_unused]] const DequeueResult drain_result = queue_.try_dequeue(slab_id);
 
     slab.reset();
     EXPECT_TRUE(slab.is_empty());
@@ -164,18 +164,18 @@ TEST_F(SlabAllocatorTest, DeallocateNullptrThrows) {
 }
 
 TEST_F(SlabAllocatorTest, SlabIdIsCorrect) {
-    SlabAllocator slab(slab_size, 99, queue_);
+    const SlabAllocator slab(slab_size, 99, queue_);
     EXPECT_EQ(slab.slab_id(), 99);
 }
 
 TEST_F(SlabAllocatorTest, CapacityMatchesSlabSize) {
-    SlabAllocator slab(slab_size, 0, queue_);
+    const SlabAllocator slab(slab_size, 0, queue_);
     EXPECT_EQ(slab.capacity(), slab_size);
 }
 
 TEST_F(SlabAllocatorTest, QueueNodeReturnsNode) {
     SlabAllocator slab(slab_size, 7, queue_);
-    EmptySlabQueueNode& node = slab.queue_node();
+    const EmptySlabQueueNode& node = slab.queue_node();
     // The node's slab_id is set during construction.
     EXPECT_EQ(node.slab_id, 7);
 }
@@ -333,7 +333,7 @@ TEST_F(SlabAllocatorTest, RepeatedResetAndReuse) {
         // does not enqueue. The drain is a no-op but kept for the case where
         // a future test variant stops it being current.
         int slab_id = -1;
-        [[maybe_unused]] DequeueResult drain = queue_.try_dequeue(slab_id);
+        [[maybe_unused]] const DequeueResult drain = queue_.try_dequeue(slab_id);
 
         slab.reset();
 
@@ -396,7 +396,7 @@ TEST_F(SlabAllocatorTest, ConcurrentDeallocationsAcrossMultipleSlabs) {
 
     while (drained < num_slabs) {
         int slab_id = -1;
-        DequeueResult result = queue_.try_dequeue(slab_id);
+        const DequeueResult result = queue_.try_dequeue(slab_id);
         if (result == DequeueResult::GotItem) {
             ASSERT_GE(slab_id, 0);
             ASSERT_LT(slab_id, num_slabs);

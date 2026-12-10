@@ -60,7 +60,7 @@ TEST(TcpAcceptorTest, MoveConstructorTransfersOwnership) {
     ASSERT_NE(original_fd, -1);
 
     // Move-construct.
-    TcpAcceptor moved(std::move(*original));
+    const TcpAcceptor moved(std::move(*original));
 
     // The moved-into acceptor owns the fd.
     EXPECT_EQ(moved.get_listening_file_descriptor(), original_fd);

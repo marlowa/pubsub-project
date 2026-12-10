@@ -70,7 +70,7 @@ ApplicationThread::~ApplicationThread() {
     }
 }
 
-ApplicationThread::ApplicationThread(ConstructorToken, QuillLogger& logger, Reactor& reactor, std::string thread_name, ThreadID thread_id,
+ApplicationThread::ApplicationThread(ConstructorToken /*token*/, QuillLogger& logger, Reactor& reactor, std::string thread_name, ThreadID thread_id,
                                      const QueueConfiguration& queue_config, const AllocatorConfiguration& allocator_config,
                                      const ApplicationThreadConfiguration& thread_config)
     : logger_(logger)
@@ -866,7 +866,7 @@ void ApplicationThread::on_timer_id_event(TimerID id) {
     on_timer_event(id);
 }
 
-void ApplicationThread::on_connection_established(ConnectionID) {}
+void ApplicationThread::on_connection_established(ConnectionID /*id*/) {}
 
 void ApplicationThread::set_lifecycle_state(ThreadLifecycleState::Tag new_tag) {
     auto old_tag = lifecycle_state_.load(std::memory_order_acquire);

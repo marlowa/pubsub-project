@@ -97,8 +97,8 @@ TEST_F(MirroredBufferTest, EnforcesOneByteGapFullBufferLogic) {
 
 TEST_F(MirroredBufferTest, ThrowsOnInvalidRequestedCapacity) {
     // Adversarial: Negative or zero capacity
-    EXPECT_THROW(MirroredBuffer buffer(-1), PreconditionAssertion);
-    EXPECT_THROW(MirroredBuffer buffer(0), PreconditionAssertion);
+    EXPECT_THROW(const MirroredBuffer buffer(-1), PreconditionAssertion);
+    EXPECT_THROW(const MirroredBuffer buffer(0), PreconditionAssertion);
 }
 
 TEST_F(MirroredBufferTest, ThrowsOnInvalidPointerAdvancement) {
@@ -221,7 +221,7 @@ TEST_F(MirroredBufferTest, ConcurrentProducerConsumerStress) {
     // Consumer Thread
     std::thread consumer([&]() {
         while (consumed_count < total_bytes) {
-            int64_t avail = buffer.bytes_available();
+            const int64_t avail = buffer.bytes_available();
             if (avail > 0) {
                 buffer.advance_tail(1);
                 consumed_count.fetch_add(1);
@@ -257,8 +257,9 @@ TEST_F(MirroredBufferTest, ExposeStaleHeadVisibilityRace) {
 
             // Wait for consumer to process
             while (ready_to_read.load(std::memory_order_acquire)) {
-                if (stop.load())
+                if (stop.load()) {
                     return;
+                }
             }
         }
         stop.store(true);
@@ -269,7 +270,7 @@ TEST_F(MirroredBufferTest, ExposeStaleHeadVisibilityRace) {
         try {
             while (!stop.load()) {
                 if (ready_to_read.load(std::memory_order_acquire)) {
-                    int64_t size = payload_size.load(std::memory_order_acquire);
+                    const int64_t size = payload_size.load(std::memory_order_acquire);
                     buffer.advance_tail(size);
                     ready_to_read.store(false, std::memory_order_release);
                 }
@@ -307,8 +308,9 @@ TEST_F(MirroredBufferTest, TheVandalRaceTest) {
                 std::atomic_signal_fence(std::memory_order_seq_cst);
             }
             buffer.advance_head(1);
-            if (stop.load())
+            if (stop.load()) {
                 break;
+            }
         }
         stop.store(true);
     });
@@ -347,8 +349,9 @@ TEST_F(MirroredBufferTest, VigorouslyAdversarialRace) {
     std::thread polluter([&]() {
         std::vector<int> junk(1024 * 1024, 0); // 4MB of junk
         while (!stop.load()) {
-            for (auto& v : junk)
+            for (auto& v : junk) {
                 v++;
+            }
             std::this_thread::yield();
         }
     });
@@ -378,7 +381,7 @@ TEST_F(MirroredBufferTest, VigorouslyAdversarialRace) {
                 // value of head_ that is older than what the producer just set.
                 // However, the PduBurst test failed because head_ appeared
                 // BEHIND the tail (or smaller than expected).
-                int64_t avail = buffer.bytes_available();
+                const int64_t avail = buffer.bytes_available();
                 if (avail > 0) {
                     // Try to consume everything the buffer says it has.
                     // This is where the non-atomic check fails.
@@ -450,11 +453,11 @@ TEST_F(MirroredBufferTest, SideChannelVisibilityFailure) {
 
         try {
             while (!stop.load()) {
-                int64_t total_produced = side_channel_head.load(std::memory_order_seq_cst);
+                const int64_t total_produced = side_channel_head.load(std::memory_order_seq_cst);
 
                 if (total_produced > total_bytes_consumed) {
                     // Calculate how many NEW bytes the side-channel says are ready
-                    int64_t to_consume = total_produced - total_bytes_consumed;
+                    const int64_t to_consume = total_produced - total_bytes_consumed;
 
                     // MECHANICAL CHECK:
                     // advance_tail(to_consume) calls bytes_available().
@@ -527,7 +530,7 @@ TEST_F(MirroredBufferTest, EventMessageHoldsSharedOwnershipOfMirroredBuffer) {
     // Build a RawSocketCommunication event that points into the buffer and
     // shares ownership of it. This is what RawBytesProtocolHandler::on_data_ready
     // does in production.
-    EventMessage event =
+    const EventMessage event =
         EventMessage::create_raw_socket_message(ConnectionID{}, buffer->read_ptr(), static_cast<int>(buffer->bytes_available()), buffer->tail(), buffer);
 
     EXPECT_EQ(buffer.use_count(), 2L) << "EventMessage must hold a second reference to the buffer";

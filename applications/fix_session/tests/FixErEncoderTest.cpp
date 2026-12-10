@@ -38,7 +38,10 @@ namespace {
 // days_from_civil is Howard Hinnant's algorithm: days since 1970-01-01 for any Gregorian
 // date, using only integer arithmetic, so the whole thing folds at compile time.
 constexpr int64_t days_from_civil(int64_t year, int64_t month, int64_t day) {
-    year -= month <= 2;
+    // The year is counted from March, so January and February belong to the year before.
+    if (month <= 2) {
+        year -= 1;
+    }
     const int64_t era = (year >= 0 ? year : year - 399) / 400;
     const int64_t year_of_era = year - era * 400;
     const int64_t day_of_year = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
@@ -77,12 +80,12 @@ TEST(FixErEncoderTest, EncodesAValidExecutionReport) {
     view.has_order_qty = true;
     view.order_qty = "100";
 
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire; // BodyLength and Checksum are correct
     EXPECT_EQ(reader.msg_type(), "8");
     EXPECT_EQ(reader.find(tag::ClOrdID).as_string_view(), "ORDER-1");
@@ -123,12 +126,12 @@ TEST(FixErEncoderTest, EchoesTimeInForceAndExpiryForAGoodTillDateOrder) {
     // A Monday: an ordinary expiry with nothing a venue might want to "correct".
     view.expire_time = utc_nanos(2026, 8, 10, 17, 0, 0);
 
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire;
     EXPECT_EQ(reader.find(tag::TimeInForce).as_char(), '6'); // GoodTillDate
     EXPECT_EQ(reader.find(tag::ExpireTime).as_string_view(), "20260810-17:00:00");
@@ -155,12 +158,12 @@ TEST(FixErEncoderTest, ExpiryOnANonTradingDayIsEmittedUnchanged) {
     // 2026-08-15 12:00:00 UTC -- a Saturday.
     view.expire_time = utc_nanos(2026, 8, 15, 12, 0, 0); // a Saturday -- see the static_assert
 
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire;
     EXPECT_EQ(reader.find(tag::ExpireTime).as_string_view(), "20260815-12:00:00") << "the expiry was moved off the weekend -- the venue must never adjust it";
 }
@@ -178,12 +181,12 @@ TEST(FixErEncoderTest, AnOrderWithNoExpiryEmitsNoExpiryField) {
     view.leaves_qty = "100";
     view.cum_qty = "0";
 
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire;
     EXPECT_TRUE(reader.find(tag::ExpireTime).empty());
     EXPECT_TRUE(reader.find(tag::TimeInForce).empty());
@@ -208,11 +211,11 @@ TEST(FixErEncoderTest, ARejectedOrderCarriesTheEnginesText) {
     view.has_text = true;
     view.text = "Venue could not process the order";
 
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
     ASSERT_FALSE(wire.empty());
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire;
     EXPECT_EQ(reader.find(tag::Text).as_string_view(), "Venue could not process the order");
 
@@ -220,7 +223,7 @@ TEST(FixErEncoderTest, ARejectedOrderCarriesTheEnginesText) {
     view.text = {};
     char second_buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view without = encode_execution_report(view, "GATEWAY", "CLIENT", 6, clock, second_buffer, sizeof(second_buffer));
-    fix_codec::FixMessageReader second_reader(without);
+    const fix_codec::FixMessageReader second_reader(without);
     ASSERT_TRUE(second_reader.is_valid()) << without;
     EXPECT_TRUE(second_reader.find(tag::Text).empty());
 }
@@ -270,12 +273,12 @@ TEST(FixErEncoderTest, ACancelledOrderIsNotTakenForARefusedCancel) {
 }
 
 TEST(FixErEncoderTest, TheEnginesRefusalOfACancelIsEncodedAsAnOrderCancelReject) {
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_order_cancel_reject(engine_refusal_of_a_cancel(), "GATEWAY", "CLIENT", 9, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire;
     EXPECT_EQ(reader.msg_type(), "9");
     EXPECT_EQ(reader.find(tag::OrderID).as_string_view(), "NONE");
@@ -296,25 +299,25 @@ TEST(FixErEncoderTest, ARefusalForAnyOtherReasonIsReportedAsOtherWithTheEnginesT
     view.has_text = true;
     view.text = "a reason of the engine's";
 
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_order_cancel_reject(view, "GATEWAY", "CLIENT", 9, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire;
     EXPECT_EQ(reader.find(tag::CxlRejReason).as_string_view(), "99");
     EXPECT_EQ(reader.find(tag::Text).as_string_view(), "a reason of the engine's");
 }
 
 TEST(FixErEncoderTest, ARefusedCancelThatIsResentCarriesTheResendFlags) {
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_order_cancel_reject(engine_refusal_of_a_cancel(), "GATEWAY", "CLIENT", 9, clock, buffer, sizeof(buffer),
                                                              /*poss_dup=*/true, utc_nanos(2026, 8, 10, 9, 30, 0), /*poss_resend=*/true);
 
     ASSERT_FALSE(wire.empty());
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire;
     EXPECT_EQ(reader.find(tag::PossDupFlag).as_char(), 'Y');
     EXPECT_EQ(reader.find(tag::OrigSendingTime).as_string_view(), "20260810-09:30:00");
@@ -323,12 +326,12 @@ TEST(FixErEncoderTest, ARefusedCancelThatIsResentCarriesTheResendFlags) {
 
 // A report to the member whose order it answers carries neither of the fields that mark a copy.
 TEST(FixErEncoderTest, AReportToTheMemberIsNotMarkedAsACopy) {
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view wire = encode_execution_report(engine_refusal_of_a_cancel(), "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
 
     ASSERT_FALSE(wire.empty());
-    fix_codec::FixMessageReader reader(wire);
+    const fix_codec::FixMessageReader reader(wire);
     ASSERT_TRUE(reader.is_valid()) << wire;
     EXPECT_TRUE(reader.find(tag::OnBehalfOfCompID).empty());
     EXPECT_TRUE(reader.find(tag::CopyMsgIndicator).empty());
@@ -337,12 +340,12 @@ TEST(FixErEncoderTest, AReportToTheMemberIsNotMarkedAsACopy) {
 // A copy sent to a drop copy session names the comp id whose order it answers, and says it is a copy, on an execution
 // report and on a refused cancel alike (docs/venue/drop_copy.md, section 5).
 TEST(FixErEncoderTest, ACopyForADropCopySessionNamesTheMembersCompIdAndSaysItIsACopy) {
-    pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
     char buffer[fix_session::execution_report_initial_buffer_size];
     const std::string_view report = encode_execution_report(engine_refusal_of_a_cancel(), "DROPCOPY", "FIRMA-DC", 12, clock, buffer, sizeof(buffer),
                                                             /*poss_dup=*/false, 0, /*poss_resend=*/true, "FIRMA-1");
     ASSERT_FALSE(report.empty());
-    fix_codec::FixMessageReader report_reader(report);
+    const fix_codec::FixMessageReader report_reader(report);
     ASSERT_TRUE(report_reader.is_valid()) << report;
     EXPECT_EQ(report_reader.msg_type(), "8");
     EXPECT_EQ(report_reader.find(tag::TargetCompID).as_string_view(), "FIRMA-DC");
@@ -354,7 +357,7 @@ TEST(FixErEncoderTest, ACopyForADropCopySessionNamesTheMembersCompIdAndSaysItIsA
     const std::string_view reject = encode_order_cancel_reject(engine_refusal_of_a_cancel(), "DROPCOPY", "FIRMA-DC", 13, clock, reject_buffer,
                                                                sizeof(reject_buffer), /*poss_dup=*/false, 0, /*poss_resend=*/false, "FIRMA-1");
     ASSERT_FALSE(reject.empty());
-    fix_codec::FixMessageReader reject_reader(reject);
+    const fix_codec::FixMessageReader reject_reader(reject);
     ASSERT_TRUE(reject_reader.is_valid()) << reject;
     EXPECT_EQ(reject_reader.msg_type(), "9");
     EXPECT_EQ(reject_reader.find(tag::OnBehalfOfCompID).as_string_view(), "FIRMA-1");

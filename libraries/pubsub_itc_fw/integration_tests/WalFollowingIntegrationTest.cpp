@@ -767,7 +767,7 @@ void the_reading_thread_reads_the_application_value(int64_t ceiling, int64_t exp
     // No records after the first: the committed position stays commit_lag records behind the last written.
     auto owner = ApplicationThread::create<OwnerThread>(logger.logger, *owner_reactor, directory, positions, initial_records, 0, commit_lag);
     owner->value_from_wal.store(true, std::memory_order_release);
-    WalApplicationValueReader reader = [ceiling](int64_t seq_no, const WalEntryContents& /*entry*/) -> std::optional<int64_t> {
+    const WalApplicationValueReader reader = [ceiling](int64_t seq_no, const WalEntryContents& /*entry*/) -> std::optional<int64_t> {
         if (seq_no % 7 != 0 || seq_no > ceiling) {
             return std::nullopt;
         }

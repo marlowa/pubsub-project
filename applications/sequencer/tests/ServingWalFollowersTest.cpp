@@ -36,14 +36,14 @@ struct RecordingLinks : public ServingWalFollowersLinksInterface {
     void send_to_reading_thread(std::unique_ptr<pubsub_itc_fw::WalReadingCommand> command) override {
         commands.push_back(*command);
     }
-    void send_declined(const ConnectionID& to, const pubsub_itc_fw::WalFollowDeclined&) override {
+    void send_declined(const ConnectionID& to, const pubsub_itc_fw::WalFollowDeclined& /*declined*/) override {
         declined.push_back(to.get_value());
     }
     void send_caught_up(const ConnectionID& to, const pubsub_itc_fw::WalFollowCaughtUp& message) override {
         caught_up.push_back(to.get_value());
         caught_up_request_numbers.push_back(message.request_number);
     }
-    void send_leader_changed(const ConnectionID&, const pubsub_itc_fw::WalLeaderChanged&) override {}
+    void send_leader_changed(const ConnectionID& /*to*/, const pubsub_itc_fw::WalLeaderChanged& /*changed*/) override {}
     [[nodiscard]] ConnectionID peer_connection() const override {
         return peer;
     }
@@ -68,13 +68,13 @@ struct RecordingLinks : public ServingWalFollowersLinksInterface {
     void peer_catch_up_stopped() override {
         ++peer_stops;
     }
-    void engine_catch_up_progress(const ConnectionID& connection, int64_t) override {
+    void engine_catch_up_progress(const ConnectionID& connection, int64_t /*sent_through*/) override {
         progress.push_back(connection.get_value());
     }
     void engine_catch_up_ended(const ConnectionID& connection) override {
         catch_up_ended.push_back(connection.get_value());
     }
-    void engine_handed_over(const ConnectionID& connection, int64_t, int64_t, bool answers_catch_up_request) override {
+    void engine_handed_over(const ConnectionID& connection, int64_t /*through*/, int64_t /*records_sent*/, bool answers_catch_up_request) override {
         handed_over.push_back(connection.get_value());
         handed_over_answered.push_back(answers_catch_up_request);
     }
@@ -105,7 +105,7 @@ struct RecordingLinks : public ServingWalFollowersLinksInterface {
 };
 
 struct NoRecordsSent : public pubsub_itc_fw::WalHandedOverFollowersLinksInterface {
-    void send_record(const ConnectionID&, int16_t, int64_t, const uint8_t*, size_t) override {}
+    void send_record(const ConnectionID& /*follower*/, int16_t /*pdu_id*/, int64_t /*seq_no*/, const uint8_t* /*bytes*/, size_t /*size*/) override {}
 };
 
 // The reading thread's report that it has sent @p connection every record through @p reached_seq_no, for the

@@ -130,7 +130,7 @@ class RoundRobinSender : public ApplicationThread {
         connections_established.fetch_add(1);
     }
 
-    void on_connection_lost(const ConnectionID& id, const std::string&) override {
+    void on_connection_lost(const ConnectionID& id, const std::string& /*reason*/) override {
         live_.erase(std::remove_if(live_.begin(), live_.end(), [&id](const ConnectionID& live) { return live.get_value() == id.get_value(); }), live_.end());
         connections_lost.fetch_add(1);
     }
@@ -167,12 +167,12 @@ class RoundRobinSender : public ApplicationThread {
         }
     }
 
-    void on_connection_failed(const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     size_t expected_connections_;
@@ -207,19 +207,19 @@ class PacedSender : public ApplicationThread {
             send_next();
         }
     }
-    void on_connection_writable(ConnectionID) override {
+    void on_connection_writable(ConnectionID /*id*/) override {
         send_next();
     }
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connections_lost.fetch_add(1);
     }
-    void on_connection_failed(const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message(const EventMessage&) override {}
-    void on_timer_event(TimerID) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
+    void on_timer_event(TimerID /*id*/) override {}
 
   private:
     void send_next() {
@@ -280,14 +280,14 @@ class TickCounter : public ApplicationThread {
         }
         last_tick_ = now;
     }
-    void on_connection_established(ConnectionID) override {}
-    void on_connection_failed(const std::string&) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
+    void on_connection_established(ConnectionID /*id*/) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     TimerID timer_{};
@@ -348,7 +348,7 @@ class Receiver : public ApplicationThread {
         established.store(true);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         lost.store(true);
     }
 
@@ -384,9 +384,9 @@ class Receiver : public ApplicationThread {
         }
     }
 
-    void on_connection_failed(const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
-    void on_itc_message(const EventMessage&) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     void stop() {

@@ -309,7 +309,7 @@ TEST_F(PduFramerParserTest, SendZeroSizeThrows) {
 }
 
 TEST_F(PduFramerParserTest, NoPendingDataInitially) {
-    PduFramer framer(stream_);
+    const PduFramer framer(stream_);
     EXPECT_FALSE(framer.has_pending_data());
 }
 
@@ -595,7 +595,7 @@ TEST_F(PduFramerParserTest, RoundTripFramerToParser) {
 
     // Feed the framer's output into the parser's receive buffer.
     StubStream parser_stream;
-    for (uint8_t b : wire.sent_bytes) {
+    for (const uint8_t b : wire.sent_bytes) {
         parser_stream.receive_bytes.push_back(b);
     }
     parser_stream.recv_eagain = true;

@@ -269,7 +269,7 @@ TEST(QuillLoggerIsolationTest, TwoLoggersDoNotCrossTalk) {
 
 TEST(QuillLoggerIsolationTest, LevelChangeOnOneLoggerDoesNotAffectOther) {
     QuillLogger logger1(FwLogLevel::Info, nullptr);
-    QuillLogger logger2(FwLogLevel::Debug, nullptr);
+    const QuillLogger logger2(FwLogLevel::Debug, nullptr);
 
     logger1.set_log_level(FwLogLevel::Error);
 
@@ -359,7 +359,7 @@ TEST(QuillLoggerRollingTest, SizeBasedRollingConstructorDoesNotThrow) {
     configuration.max_backup_files = 3;
     const std::string dir = pubsub_itc_fw::tests_common::make_scratch_directory("quill_size_rolling");
     const std::string path = dir + "/log.txt";
-    EXPECT_NO_THROW({ QuillLogger logger(path, FileOpenMode{FileOpenMode::Truncate}, FwLogLevel::Info, FwLogLevel::Critical, configuration); });
+    EXPECT_NO_THROW({ const QuillLogger logger(path, FileOpenMode{FileOpenMode::Truncate}, FwLogLevel::Info, FwLogLevel::Critical, configuration); });
     pubsub_itc_fw::tests_common::remove_scratch_directory(dir);
 }
 
@@ -367,7 +367,7 @@ TEST(QuillLoggerRollingTest, DailyRollingConstructorDoesNotThrow) {
     const RollingLogfileConfiguration configuration = RollingLogfileConfiguration::daily("00:00");
     const std::string dir = pubsub_itc_fw::tests_common::make_scratch_directory("quill_daily_rolling");
     const std::string path = dir + "/log.txt";
-    EXPECT_NO_THROW({ QuillLogger logger(path, FileOpenMode{FileOpenMode::Truncate}, FwLogLevel::Info, FwLogLevel::Critical, configuration); });
+    EXPECT_NO_THROW({ const QuillLogger logger(path, FileOpenMode{FileOpenMode::Truncate}, FwLogLevel::Info, FwLogLevel::Critical, configuration); });
     pubsub_itc_fw::tests_common::remove_scratch_directory(dir);
 }
 

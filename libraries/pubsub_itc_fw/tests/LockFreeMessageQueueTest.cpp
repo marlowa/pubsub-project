@@ -915,7 +915,7 @@ TEST(LockFreeMessageQueueTest, ThroughputBenchmark) {
 
     auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
 
-    double messages_per_sec = (total * 1000.0) / duration_ms;
+    const double messages_per_sec = (total * 1000.0) / duration_ms;
 
     // Assert a reasonable minimum throughput.
     // This threshold is intentionally conservative.
@@ -1225,7 +1225,7 @@ TEST(LockFreeMessageQueueTest, QueueDepthHistogramTest) {
     // Verify the queue never accumulated an unbounded backlog.
     // The histogram records depth values as bucket keys -- the largest
     // non-zero bucket must not exceed the pool capacity.
-    int max_observed_depth = 0;
+    const int max_observed_depth = 0;
     for (int d = max_depth_limit; d >= 0; --d) {
         // Re-record a probe sample at depth 0 to ensure at least one
         // bucket exists, then check the histogram via dump output.
@@ -1425,7 +1425,7 @@ class MockReactor {
         if (!handled_work) {
             epoll_event events[1];
             // Simulating a standard non-zero timeout blocking call when idle
-            int nfds = epoll_wait(epoll_fd_, events, 1, 50); // 50ms block
+            const int nfds = epoll_wait(epoll_fd_, events, 1, 50); // 50ms block
             if (nfds > 0) {
                 // Process socket data here...
                 handled_work = true;

@@ -71,7 +71,7 @@ class PduParserTestStream : public ByteStreamInterface {
 
     void feed_message(int16_t pdu_id, const std::vector<uint8_t>& payload) {
         feed_header_only(pdu_id, 1, static_cast<uint32_t>(payload.size()));
-        for (uint8_t b : payload) {
+        for (const uint8_t b : payload) {
             receive_bytes.push_back(b);
         }
     }
@@ -222,7 +222,7 @@ TEST_F(PduParserErrorTest, EagainDuringPayloadResumesOnNextCall) {
     EXPECT_TRUE(thread_->get_queue().empty());
 
     // Second call: payload arrives -> complete frame dispatched -> {true, ""}
-    for (uint8_t b : payload) {
+    for (const uint8_t b : payload) {
         stream_.receive_bytes.push_back(b);
     }
 

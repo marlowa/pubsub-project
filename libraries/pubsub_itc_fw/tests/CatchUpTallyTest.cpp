@@ -45,7 +45,7 @@ TEST(CatchUpTallyTest, GapsInTheNumbersAreOrdinaryBecauseTheStreamIsFiltered) {
 TEST(CatchUpTallyTest, NothingToCatchUpOnIsCompleteRatherThanSuspicious) {
     // The component was already current. That is the common case after a clean restart and must
     // not read as a failure.
-    CatchUpTally tally(100);
+    const CatchUpTally tally(100);
     EXPECT_TRUE(tally.complete_with(0, 100));
     EXPECT_EQ(tally.received(), 0);
 }
@@ -53,7 +53,7 @@ TEST(CatchUpTallyTest, NothingToCatchUpOnIsCompleteRatherThanSuspicious) {
 TEST(CatchUpTallyTest, AComponentHoldingNothingIsPlacedAtTheHeadAndSentNothing) {
     // A negative position is an instance saying it has applied nothing of this venue's record.
     // The authority answers by placing it at the head rather than replaying history at it.
-    CatchUpTally tally(-1);
+    const CatchUpTally tally(-1);
     EXPECT_TRUE(tally.complete_with(0, 6320));
     EXPECT_EQ(tally.received(), 0);
 }
@@ -105,7 +105,7 @@ TEST(CatchUpTallyTest, ARecordAtOrBeforeThePresentedPositionIsRefused) {
 TEST(CatchUpTallyTest, AHeadBehindThePresentedPositionIsAContradictionNotASuccess) {
     // The component holds records the authority does not. Nothing is missing from the range,
     // because the range runs backwards -- and a check that only counted would pass it.
-    CatchUpTally tally(100);
+    const CatchUpTally tally(100);
     EXPECT_FALSE(tally.complete_with(0, 99));
 
     const std::string why = tally.describe_shortfall(0, 99);

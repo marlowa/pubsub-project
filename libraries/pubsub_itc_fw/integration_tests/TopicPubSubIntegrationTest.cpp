@@ -254,7 +254,7 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
         }
     }
 
-    void on_connection_lost(const ConnectionID& id, const std::string&) override {
+    void on_connection_lost(const ConnectionID& id, const std::string& /*reason*/) override {
         publisher_.on_connection_lost(id);
     }
 
@@ -301,7 +301,7 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     // Once publish_after_subscribers_ subscribers are connected, append the live
@@ -420,7 +420,7 @@ class ChannelSubscriberThread : public ApplicationThread, public TopicSubscriber
         shutdown("connection failed: " + reason);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("connection lost");
     }
@@ -451,7 +451,7 @@ class ChannelSubscriberThread : public ApplicationThread, public TopicSubscriber
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     int expected_record_count_;
@@ -485,7 +485,7 @@ class DualChannelSubscriberThread : public ApplicationThread, public TopicSubscr
     // makes the subscriber receive records but never ack (a slow/stalled consumer, for
     // the lag policy).
     DualChannelSubscriberThread(
-        ConstructorToken token, QuillLogger& logger, Reactor& reactor, std::string subscriber_id, int expected_record_count,
+        ConstructorToken token, QuillLogger& logger, Reactor& reactor, const std::string& subscriber_id, int expected_record_count,
         DisconnectDataWhenDoneFlag disconnect_data_when_done = DisconnectDataWhenDoneFlag{DisconnectDataWhenDoneFlag::DoNotDisconnectDataWhenDone},
         SuppressAckFlag suppress_ack = SuppressAckFlag{SuppressAckFlag::DoNotSuppressAck}, int64_t subscriber_from_seq_no = 0)
         : ApplicationThread(token, logger, reactor, "DualChannelSubscriberThread", ThreadID{1}, make_queue_config(), make_allocator_config("DualSubPool"),
@@ -553,7 +553,7 @@ class DualChannelSubscriberThread : public ApplicationThread, public TopicSubscr
         shutdown("connection failed: " + reason);
     }
 
-    void on_connection_lost(const ConnectionID& id, const std::string&) override {
+    void on_connection_lost(const ConnectionID& id, const std::string& /*reason*/) override {
         if (id == control_connection_id_) {
             control_channel_lost.store(true, std::memory_order_release);
         } else if (id == data_connection_id_) {
@@ -590,7 +590,7 @@ class DualChannelSubscriberThread : public ApplicationThread, public TopicSubscr
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     int expected_record_count_;
@@ -732,7 +732,7 @@ class TopicPubSubTest : public ::testing::Test {
         logger_.reset();
     }
 
-    static bool wait_for(std::function<bool()> pred, int timeout_ms = 5000) {
+    static bool wait_for(const std::function<bool()>& pred, int timeout_ms = 5000) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!pred()) {
             if (std::chrono::steady_clock::now() > deadline) {
@@ -1626,7 +1626,7 @@ TEST_F(TopicPubSubTest, ASubscriberReceivesWhoEachRecordConcernsFromThePublisher
     // Record 1 concerns FIRM-100 through gateway protocol 1; record 2 concerns FIRM-200 through gateway protocol 2, and
     // may repeat one already sent; record 3 concerns no member's session.
     std::vector<std::string> comp_ids(record_count + 1);
-    TopicPublisher::RecordReader read_record = [&comp_ids](const WalEntryContents& entry, PublishedRecordContents& contents) {
+    const TopicPublisher::RecordReader read_record = [&comp_ids](const WalEntryContents& entry, PublishedRecordContents& contents) {
         uint32_t value{};
         std::memcpy(&value, entry.bytes, sizeof(value));
         const size_t record = value / 100;

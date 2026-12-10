@@ -99,27 +99,27 @@ void operator delete[](void* memory) {
     std::free(memory);
 }
 
-void operator delete(void* memory, size_t) {
+void operator delete(void* memory, size_t /*size*/) {
     std::free(memory);
 }
 
-void operator delete[](void* memory, size_t) {
+void operator delete[](void* memory, size_t /*size*/) {
     std::free(memory);
 }
 
-void operator delete(void* memory, std::align_val_t) {
+void operator delete(void* memory, std::align_val_t /*alignment*/) {
     std::free(memory);
 }
 
-void operator delete[](void* memory, std::align_val_t) {
+void operator delete[](void* memory, std::align_val_t /*alignment*/) {
     std::free(memory);
 }
 
-void operator delete(void* memory, size_t, std::align_val_t) {
+void operator delete(void* memory, size_t /*size*/, std::align_val_t /*alignment*/) {
     std::free(memory);
 }
 
-void operator delete[](void* memory, size_t, std::align_val_t) {
+void operator delete[](void* memory, size_t /*size*/, std::align_val_t /*alignment*/) {
     std::free(memory);
 }
 

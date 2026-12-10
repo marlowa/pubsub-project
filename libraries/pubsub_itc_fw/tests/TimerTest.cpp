@@ -108,13 +108,15 @@ class TimerTest : public ::testing::Test {
         reactor_thread_ = std::thread([this] { reactor_->run(); });
     }
 
-    bool wait_for(std::function<bool()> pred, int timeout_ms = wait_milliseconds) {
+    bool wait_for(const std::function<bool()>& pred, int timeout_ms = wait_milliseconds) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!pred()) {
-            if (reactor_->is_finished())
+            if (reactor_->is_finished()) {
                 return false;
-            if (std::chrono::steady_clock::now() > deadline)
+            }
+            if (std::chrono::steady_clock::now() > deadline) {
                 return false;
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         return true;
@@ -145,12 +147,12 @@ class OneOffTimerThread : public ApplicationThread {
     }
 
     void on_timer_event(TimerID id) override {
-        std::lock_guard lock(ids_mutex);
+        const std::lock_guard lock(ids_mutex);
         fired_ids.push_back(id);
         fire_count.fetch_add(1, std::memory_order_release);
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // Starts a one-off timer of no interval in on_app_ready_event: a timer that is already due, as a caller arming a timer
@@ -168,11 +170,11 @@ class ZeroIntervalTimerThread : public ApplicationThread {
         static_cast<void>(start_one_off_timer(std::chrono::microseconds{0}));
     }
 
-    void on_timer_event(TimerID) override {
+    void on_timer_event(TimerID /*id*/) override {
         fire_count.fetch_add(1, std::memory_order_release);
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // A one-off timer of no interval fires, once and at once. A timerfd given a time of zero is disarmed, so such a timer
@@ -208,7 +210,7 @@ TEST_F(TimerTest, OneOffTimerDeliversCorrectIdToCallback) {
     reactor_->shutdown("test complete");
     reactor_thread_.join();
 
-    std::lock_guard lock(t->ids_mutex);
+    const std::lock_guard lock(t->ids_mutex);
     ASSERT_EQ(t->fired_ids.size(), 1u);
     EXPECT_EQ(t->fired_ids[0], t->one_off_id);
     EXPECT_TRUE(t->one_off_id.is_valid());
@@ -241,7 +243,7 @@ class RecurringTimerThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 TEST_F(TimerTest, RecurringTimerFiresMultipleTimes) {
@@ -287,11 +289,11 @@ class CancelBeforeExpiryThread : public ApplicationThread {
         ready.store(true, std::memory_order_release);
     }
 
-    void on_timer_event(TimerID) override {
+    void on_timer_event(TimerID /*id*/) override {
         fire_count.fetch_add(1, std::memory_order_release);
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // Starts and cancels many timers, one after another, so that the reactor deletes many timer descriptors while another
@@ -315,11 +317,11 @@ class ManyCancelledTimersThread : public ApplicationThread {
         start_one_off_timer(interval);
     }
 
-    void on_timer_event(TimerID) override {
+    void on_timer_event(TimerID /*id*/) override {
         done.store(true, std::memory_order_release);
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // docs/bug_list.md, BUG-0295: a cancelled timer's descriptor must be closed once only. Closed twice, the second close can
@@ -390,7 +392,7 @@ class CancelUnsetTimerThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 TEST_F(TimerTest, CancellingUnsetTimerIsHarmless) {
@@ -430,7 +432,7 @@ class TwoTimersThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 TEST_F(TimerTest, TwoIndependentTimersEachFireOnce) {
@@ -474,7 +476,7 @@ class RescheduleTimerThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 TEST_F(TimerTest, RescheduledTimerFiresTwice) {
@@ -515,7 +517,7 @@ class ManyTimersThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     TimerID ids_[timer_count]{};
@@ -565,7 +567,7 @@ class CancelOneOfTwoThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 TEST_F(TimerTest, CancellingOneTimerLeavesTheOtherRunning) {
@@ -618,7 +620,7 @@ class SlowHandlerThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // RearmingOneOffThread -- re-arms a one-off from its own callback a fixed number of
@@ -654,7 +656,7 @@ class RearmingOneOffThread : public ApplicationThread {
         armings.fetch_add(1, std::memory_order_release);
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     TimerID current_id_{};
@@ -736,7 +738,7 @@ class FloodedThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {
+    void on_itc_message(const EventMessage& /*message*/) override {
         const auto until = std::chrono::steady_clock::now() + flood_message_cost;
         while (std::chrono::steady_clock::now() < until) {}
         messages_handled.fetch_add(1, std::memory_order_acq_rel);
@@ -769,7 +771,7 @@ TEST_F(TimerTest, AnOrdinaryTimerDoesNotRunWhileAThreadThatPrioritisesDataIsFloo
     auto thread = ApplicationThread::create<FloodedThread>(logger_->logger, *reactor_, false);
     reactor_->register_thread(thread);
     start_reactor();
-    ASSERT_TRUE(flood(thread, [this](std::function<bool()> pred, int timeout_ms) { return wait_for(std::move(pred), timeout_ms); }));
+    ASSERT_TRUE(flood(thread, [this](const std::function<bool()>& pred, int timeout_ms) { return wait_for(pred, timeout_ms); }));
     EXPECT_EQ(thread->timer_runs_during_the_flood.load(), 0);
 }
 
@@ -779,7 +781,7 @@ TEST_F(TimerTest, ATimerCheckedBetweenMessagesRunsWhileTheThreadIsFlooded) {
     auto thread = ApplicationThread::create<FloodedThread>(logger_->logger, *reactor_, true);
     reactor_->register_thread(thread);
     start_reactor();
-    ASSERT_TRUE(flood(thread, [this](std::function<bool()> pred, int timeout_ms) { return wait_for(std::move(pred), timeout_ms); }));
+    ASSERT_TRUE(flood(thread, [this](const std::function<bool()>& pred, int timeout_ms) { return wait_for(pred, timeout_ms); }));
     EXPECT_GE(thread->timer_runs_during_the_flood.load(), 15);
 }
 

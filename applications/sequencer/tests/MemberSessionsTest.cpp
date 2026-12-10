@@ -27,13 +27,13 @@ struct RecordingLinks : public MemberSessionsLinksInterface {
     void reports_dropped_unbound(int64_t total) override {
         gauge = total;
     }
-    void report_dropped(const fix_common::SessionIdentity&, int64_t execution_report_seq_no) override {
+    void report_dropped(const fix_common::SessionIdentity& /*identity*/, int64_t execution_report_seq_no) override {
         dropped_events.push_back(execution_report_seq_no);
     }
-    void session_announced_again(const fix_common::SessionIdentity&, const fix_common::SessionDestination&) override {
+    void session_announced_again(const fix_common::SessionIdentity& /*identity*/, const fix_common::SessionDestination& /*destination*/) override {
         ++announced_again;
     }
-    void session_unbound(const fix_common::SessionIdentity&, int16_t, int32_t) override {
+    void session_unbound(const fix_common::SessionIdentity& /*identity*/, int16_t /*instance*/, int32_t /*connection*/) override {
         ++unbound_events;
     }
     int64_t gauge{0};

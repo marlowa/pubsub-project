@@ -90,7 +90,7 @@ int CountedValue::moves = 0;
 /// Every key lands in one bucket, so every probe chain is as long as the map is full. The
 /// worst case for open addressing, and the case where a mishandled tombstone shows up.
 struct ConstantHash {
-    size_t operator()(int) const {
+    size_t operator()(int /*key*/) const {
         return 0;
     }
 };
@@ -162,7 +162,7 @@ class IncrementalRehashMapTest : public ::testing::Test {
 };
 
 TEST_F(IncrementalRehashMapTest, EmptyMapHasNoEntriesAndAllocatesNothing) {
-    IntMap map;
+    const IntMap map;
     EXPECT_EQ(map.size(), 0u);
     EXPECT_TRUE(map.empty());
     EXPECT_EQ(map.capacity(), 0u);
@@ -359,7 +359,7 @@ TEST_F(IncrementalRehashMapTest, MoveConstructionTransfersTheEntries) {
     for (int key = 0; key < 100; ++key) {
         source.emplace(key, key);
     }
-    IntMap moved(std::move(source));
+    const IntMap moved(std::move(source));
     EXPECT_EQ(moved.size(), 100u);
     EXPECT_EQ(moved.find(50)->second, 50);
 }

@@ -67,7 +67,7 @@ bool contains(const std::string& haystack, const std::string& needle) {
 // text because the exposition format's spelling of a number is prometheus-cpp's business,
 // not this class's, and asserting on it would tie these tests to that library's formatting.
 double rendered_value(const std::string& exposition, const std::string& metric_name) {
-    size_t position = exposition.find("\n" + metric_name + "{");
+    const size_t position = exposition.find("\n" + metric_name + "{");
     if (position == std::string::npos) {
         return -1.0;
     }

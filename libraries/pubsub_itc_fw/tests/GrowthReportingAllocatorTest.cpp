@@ -89,16 +89,16 @@ TEST_F(GrowthReportingAllocatorTest, AllocatorTraitsRebindsWithoutANestedRebindS
     static_assert(std::is_same_v<ReboundAllocator, GrowthReportingAllocator<std::string>>,
                   "allocator_traits must rebind GrowthReportingAllocator by substituting its value type");
 
-    SourceAllocator source(&reporter_);
-    ReboundAllocator rebound(source);
+    const SourceAllocator source(&reporter_);
+    const ReboundAllocator rebound(source);
     EXPECT_EQ(rebound.reporter(), &reporter_) << "the reporter was lost when the allocator was rebound";
 }
 
 TEST_F(GrowthReportingAllocatorTest, TwoAllocatorsAreEqualWhenTheyReportToTheSamePlace) {
-    GrowthReportingAllocator<int> first(&reporter_);
-    GrowthReportingAllocator<int> second(&reporter_);
+    const GrowthReportingAllocator<int> first(&reporter_);
+    const GrowthReportingAllocator<int> second(&reporter_);
     AllocationGrowthReporter other_reporter;
-    GrowthReportingAllocator<int> third(&other_reporter);
+    const GrowthReportingAllocator<int> third(&other_reporter);
 
     EXPECT_TRUE(first == second);
     EXPECT_FALSE(first != second);
@@ -106,7 +106,7 @@ TEST_F(GrowthReportingAllocatorTest, TwoAllocatorsAreEqualWhenTheyReportToTheSam
 
     // Equality survives a rebind, which is what lets a container compare the allocator it was
     // given against the one its internal storage holds.
-    GrowthReportingAllocator<std::string> rebound(first);
+    const GrowthReportingAllocator<std::string> rebound(first);
     EXPECT_TRUE(first == rebound);
 }
 

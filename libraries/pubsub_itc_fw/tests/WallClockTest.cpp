@@ -19,7 +19,7 @@ int64_t system_now_ns() {
 } // namespaces
 
 TEST(WallClockTest, SystemWallClockReturnsCurrentTime) {
-    SystemWallClock clock;
+    const SystemWallClock clock;
 
     const int64_t before = system_now_ns();
     const int64_t sampled = clock.now_ns();
@@ -30,7 +30,7 @@ TEST(WallClockTest, SystemWallClockReturnsCurrentTime) {
 }
 
 TEST(WallClockTest, SystemWallClockIsNonDecreasing) {
-    SystemWallClock clock;
+    const SystemWallClock clock;
 
     const int64_t first = clock.now_ns();
     const int64_t second = clock.now_ns();
@@ -39,14 +39,14 @@ TEST(WallClockTest, SystemWallClockIsNonDecreasing) {
 }
 
 TEST(WallClockTest, ReplayClockDefaultsToZero) {
-    ReplayClock clock;
+    const ReplayClock clock;
 
     EXPECT_EQ(clock.now_ns(), 0);
 }
 
 TEST(WallClockTest, ReplayClockReturnsInitialValue) {
     const int64_t initial = 1'234'567'890'123'456'789;
-    ReplayClock clock(initial);
+    const ReplayClock clock(initial);
 
     EXPECT_EQ(clock.now_ns(), initial);
 }
@@ -62,7 +62,7 @@ TEST(WallClockTest, ReplayClockSetTimeAdvancesTheClock) {
 }
 
 TEST(WallClockTest, ReplayClockIsUsableThroughTheBaseInterface) {
-    ReplayClock concrete(500);
+    const ReplayClock concrete(500);
     const WallClock& base = concrete;
 
     EXPECT_EQ(base.now_ns(), 500);

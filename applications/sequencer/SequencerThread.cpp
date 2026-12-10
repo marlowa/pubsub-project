@@ -289,8 +289,7 @@ void SequencerThread::on_initial_event() {
         promises_elsewhere.emplace(
             pubsub_itc_fw::PromisesKeptElsewhere{&*background_promise_recorder_, lease_promise_store_->load(), lease_promise_store_->load_statement()});
     }
-    replicated_wal_.emplace(std::move(wal_configuration), get_logger(), replication_links_, lease_links_, replicated_wal_events_,
-                            std::move(promises_elsewhere));
+    replicated_wal_.emplace(std::move(wal_configuration), get_logger(), replication_links_, lease_links_, replicated_wal_events_, promises_elsewhere);
     // Only when a test started this instance (docs/availability/test_events.md).
     if (config_.test_events.enabled) {
         test_events_.emplace(test_event_links_, config_.test_events.component, static_cast<int64_t>(config_.instance_id), "SequencerThread");
@@ -690,7 +689,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     // Arbiter PDUs: the active arbiter's answers to this sequencer's lease requests, and either arbiter's confirmation that it
     // holds this sequencer's statement about its peer.
     if (connection_id == arbiter_primary_connection_id_ || connection_id == arbiter_secondary_connection_id_) {
-        const auto pdu_id = static_cast<int16_t>(message.pdu_id());
+        const auto pdu_id = message.pdu_id();
         const bool lease_answer = pdu_id == pubsub_itc_fw::LeaseGrant::message_pdu_id || pdu_id == pubsub_itc_fw::LeaseRefusal::message_pdu_id ||
                                   pdu_id == pubsub_itc_fw::StatementHeld::message_pdu_id;
         if (lease_answer && replicated_wal_.has_value()) {
@@ -1851,7 +1850,7 @@ void SequencerThread::SequencerReplicatedWalEvents::granted_lease_to_peer(std::c
 }
 
 void SequencerThread::handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
-    const auto pdu_id = static_cast<int16_t>(message.pdu_id());
+    const auto pdu_id = message.pdu_id();
 
     if (replicated_wal_.has_value() && replicated_wal_->handle_message(connection_id, pdu_id, message.payload(), static_cast<size_t>(message.payload_size()),
                                                                        std::chrono::steady_clock::now())) {
@@ -3800,7 +3799,7 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "SequencerThread: SessionReplayRequest id={} comp_id='{}' declined -- this instance is {}, and only the leader answers", view.request_id,
                    identity.comp_id_view(), pubsub_itc_fw_app::to_string(role_));
-        report(pubsub_itc_fw_app::ReplayDeclined{static_cast<int64_t>(view.request_id), identity.comp_id_view()});
+        report(pubsub_itc_fw_app::ReplayDeclined{view.request_id, identity.comp_id_view()});
         return;
     }
 

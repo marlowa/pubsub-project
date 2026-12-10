@@ -1140,8 +1140,8 @@ TEST_F(ExpandablePoolAllocatorTest, ConcurrentInvalidFreeCallbackRace) {
     std::atomic<int> total_callback_invocations{0};
 
     // Replace the fixture callback with one that measures concurrency.
-    std::function<void(void*, void*)> concurrency_measuring_callback = [&](void*, void*) {
-        int concurrent = callback_in_progress.fetch_add(1, std::memory_order_acq_rel) + 1;
+    const std::function<void(void*, void*)> concurrency_measuring_callback = [&](void*, void*) {
+        const int concurrent = callback_in_progress.fetch_add(1, std::memory_order_acq_rel) + 1;
 
         // Record the highest concurrency we have ever seen.
         int observed_peak = peak_concurrency.load(std::memory_order_relaxed);

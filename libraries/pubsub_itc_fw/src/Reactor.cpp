@@ -497,7 +497,7 @@ void Reactor::abort_if_thread_abandoned() const {
     std::abort();
 }
 
-void Reactor::register_thread(std::shared_ptr<ApplicationThread> thread) {
+void Reactor::register_thread(const std::shared_ptr<ApplicationThread>& thread) {
     if (lifecycle_.load(std::memory_order_acquire) != ReactorLifecycleState::NotStarted) {
         throw PreconditionAssertion("register_thread() called after Reactor has started running", __FILE__, __LINE__);
     }
@@ -550,7 +550,7 @@ void Reactor::cancel_all_timer_fds_for_thread(ThreadID owner_thread_id) {
     thread_timer_ids_.erase(it_thread);
 }
 
-bool Reactor::wait_for_all_threads(std::function<bool(const ApplicationThread&)> predicate, const std::string& phase_name) {
+bool Reactor::wait_for_all_threads(const std::function<bool(const ApplicationThread&)>& predicate, const std::string& phase_name) {
     std::vector<std::shared_ptr<ApplicationThread>> thread_snapshots;
     {
         const std::lock_guard<std::mutex> lock(thread_registry_mutex_);
@@ -1449,7 +1449,6 @@ size_t Reactor::process_control_commands(size_t max_commands) {
                 outbound_manager_.write_gathered_sends();
                 inbound_manager_.write_gathered_sends();
                 const ConnectionID cid = command.connection_id_;
-                const std::string reason = "disconnect requested by application thread";
                 if (!outbound_manager_.process_disconnect_command(cid)) {
                     if (!inbound_manager_.process_disconnect_command(cid)) {
                         PUBSUB_LOG(logger_, FwLogLevel::Warning, "Reactor::process_control_commands: unknown connection id {} for Disconnect", cid.get_value());
@@ -1623,12 +1622,12 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
             if (connection != nullptr) {
                 const uint32_t event = events[i].events;
 
-                if ((event & EPOLLERR) && connection->is_established()) {
+                if (((event & EPOLLERR) != 0U) && connection->is_established()) {
                     // Error on an established connection. The manager tears it down AND schedules
                     // the reconnect: doing the first here and leaving the second to be remembered
                     // is what left a service disconnected for the life of the process (BUG-0078).
                     outbound_manager_.handle_socket_error(*connection);
-                } else if (connection->is_connecting() && ((event & EPOLLOUT) || (event & EPOLLERR))) {
+                } else if (connection->is_connecting() && (((event & EPOLLOUT) != 0U) || ((event & EPOLLERR) != 0U))) {
                     // EPOLLOUT signals connect completion (success or failure).
                     // EPOLLERR on a connecting socket (e.g. ECONNREFUSED) also
                     // surfaces here -- delegate to on_connect_ready which calls
@@ -1646,19 +1645,19 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
                     // outbound ciphertext. EPOLLERR is routed through on_data_ready
                     // so that recv() returns the socket error and on_data_ready tears
                     // down the connection via the normal TLS error path.
-                    if ((event & EPOLLOUT) && connection->has_pending_send()) {
+                    if (((event & EPOLLOUT) != 0U) && connection->has_pending_send()) {
                         outbound_manager_.on_write_ready(*connection);
                         if (outbound_manager_.find_by_fd(fd) == nullptr) {
                             continue;
                         }
                     }
-                    if (event & (EPOLLIN | EPOLLERR)) {
+                    if ((event & (EPOLLIN | EPOLLERR)) != 0U) {
                         const int64_t readable_at_ns = HighResolutionClock::now().time_since_epoch().count();
                         outbound_manager_.on_data_ready(*connection);
                         observe_receive_path(readable_at_ns);
                     }
                 } else if (connection->is_established()) {
-                    if ((event & EPOLLOUT) && connection->has_sends_to_write()) {
+                    if (((event & EPOLLOUT) != 0U) && connection->has_sends_to_write()) {
                         outbound_manager_.on_write_ready(*connection);
                         // on_write_ready() may have invoked the disconnect handler
                         // synchronously, destroying this connection. Check whether
@@ -1673,7 +1672,7 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
                             continue; // LCOV_EXCL_LINE
                         }
                     }
-                    if (event & EPOLLIN) {
+                    if ((event & EPOLLIN) != 0U) {
                         const int64_t readable_at_ns = HighResolutionClock::now().time_since_epoch().count();
                         outbound_manager_.on_data_ready(*connection);
                         observe_receive_path(readable_at_ns);
@@ -1689,7 +1688,7 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
             if (connection != nullptr) {
                 const uint32_t event = events[i].events;
 
-                if (event & EPOLLERR) {
+                if ((event & EPOLLERR) != 0U) {
                     int error = 0;
                     socklen_t length = sizeof(error);
                     ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length);
@@ -1697,7 +1696,7 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
                         fmt::format("socket error on inbound connection from '{}': {}", connection->peer_description(), StringUtils::get_error_string(error));
                     inbound_manager_.teardown_connection(connection->id(), reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
                 } else {
-                    if ((event & EPOLLOUT) && connection->has_sends_to_write()) {
+                    if (((event & EPOLLOUT) != 0U) && connection->has_sends_to_write()) {
                         inbound_manager_.on_write_ready(*connection);
                         // on_write_ready() may have invoked the disconnect handler
                         // synchronously, destroying this connection. Check whether
@@ -1706,7 +1705,7 @@ void Reactor::dispatch_events(int nfds, epoll_event* events) {
                             continue;
                         }
                     }
-                    if (event & EPOLLIN) {
+                    if ((event & EPOLLIN) != 0U) {
                         const int64_t readable_at_ns = HighResolutionClock::now().time_since_epoch().count();
                         inbound_manager_.on_data_ready(*connection);
                         observe_receive_path(readable_at_ns);

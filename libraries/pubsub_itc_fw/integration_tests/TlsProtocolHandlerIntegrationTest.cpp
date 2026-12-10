@@ -140,7 +140,7 @@ std::string try_decode_tls_framed(const uint8_t* data, int available, int64_t& b
 
 EVP_PKEY* generate_ec_key() {
     EVP_PKEY_CTX* context = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr);
-    if (!context) {
+    if (context == nullptr) {
         return nullptr;
     }
     if (EVP_PKEY_keygen_init(context) <= 0) {
@@ -161,7 +161,7 @@ EVP_PKEY* generate_ec_key() {
 // used as a trust anchor. Without it, SSL_connect fails with unknown_ca.
 void add_basic_constraints(X509* x509, bool is_ca) {
     X509_EXTENSION* extension = X509V3_EXT_conf_nid(nullptr, nullptr, NID_basic_constraints, is_ca ? "critical,CA:TRUE" : "critical,CA:FALSE");
-    if (extension) {
+    if (extension != nullptr) {
         X509_add_ext(x509, extension, -1);
         X509_EXTENSION_free(extension);
     }
@@ -169,7 +169,7 @@ void add_basic_constraints(X509* x509, bool is_ca) {
 
 X509* create_self_signed_cert(EVP_PKEY* key, const char* cn, long serial) {
     X509* x509 = X509_new();
-    if (!x509) {
+    if (x509 == nullptr) {
         return nullptr;
     }
     X509_set_version(x509, 2);
@@ -190,7 +190,7 @@ X509* create_self_signed_cert(EVP_PKEY* key, const char* cn, long serial) {
 
 X509* create_signed_cert(EVP_PKEY* subject_key, const char* cn, long serial, X509* issuer_cert, EVP_PKEY* issuer_key) {
     X509* x509 = X509_new();
-    if (!x509) {
+    if (x509 == nullptr) {
         return nullptr;
     }
     X509_set_version(x509, 2);
@@ -211,7 +211,7 @@ X509* create_signed_cert(EVP_PKEY* subject_key, const char* cn, long serial, X50
 
 bool write_cert_pem(const std::string& path, X509* cert) {
     FILE* f = fopen(path.c_str(), "w");
-    if (!f) {
+    if (f == nullptr) {
         return false;
     }
     const int result = PEM_write_X509(f, cert);
@@ -221,7 +221,7 @@ bool write_cert_pem(const std::string& path, X509* cert) {
 
 bool write_key_pem(const std::string& path, EVP_PKEY* key) {
     FILE* f = fopen(path.c_str(), "w");
-    if (!f) {
+    if (f == nullptr) {
         return false;
     }
     const int result = PEM_write_PrivateKey(f, key, nullptr, nullptr, 0, nullptr, nullptr);
@@ -266,15 +266,15 @@ class TlsCertDirectory {
         directory_ = pubsub_itc_fw::tests_common::make_scratch_directory("tls_test");
 
         EVP_PKEY* ca_key = generate_ec_key();
-        X509* ca_cert = ca_key ? create_self_signed_cert(ca_key, "Test CA", 1) : nullptr;
+        X509* ca_cert = (ca_key != nullptr) ? create_self_signed_cert(ca_key, "Test CA", 1) : nullptr;
 
         EVP_PKEY* server_key = generate_ec_key();
-        X509* server_cert = (server_key && ca_cert) ? create_signed_cert(server_key, "Test Server", 2, ca_cert, ca_key) : nullptr;
+        X509* server_cert = ((server_key != nullptr) && (ca_cert != nullptr)) ? create_signed_cert(server_key, "Test Server", 2, ca_cert, ca_key) : nullptr;
 
         EVP_PKEY* client_key = generate_ec_key();
-        X509* client_cert = (client_key && ca_cert) ? create_signed_cert(client_key, "Test Client", 3, ca_cert, ca_key) : nullptr;
+        X509* client_cert = ((client_key != nullptr) && (ca_cert != nullptr)) ? create_signed_cert(client_key, "Test Client", 3, ca_cert, ca_key) : nullptr;
 
-        if (ca_cert && server_cert && client_cert) {
+        if ((ca_cert != nullptr) && (server_cert != nullptr) && (client_cert != nullptr)) {
             ca_cert_path = directory_ + "/ca.crt";
             server_cert_path = directory_ + "/server.crt";
             server_key_path = directory_ + "/server.key";
@@ -285,22 +285,22 @@ class TlsCertDirectory {
                     write_cert_pem(client_cert_path, client_cert) && write_key_pem(client_key_path, client_key);
         }
 
-        if (client_cert) {
+        if (client_cert != nullptr) {
             X509_free(client_cert);
         }
-        if (client_key) {
+        if (client_key != nullptr) {
             EVP_PKEY_free(client_key);
         }
-        if (server_cert) {
+        if (server_cert != nullptr) {
             X509_free(server_cert);
         }
-        if (server_key) {
+        if (server_key != nullptr) {
             EVP_PKEY_free(server_key);
         }
-        if (ca_cert) {
+        if (ca_cert != nullptr) {
             X509_free(ca_cert);
         }
-        if (ca_key) {
+        if (ca_key != nullptr) {
             EVP_PKEY_free(ca_key);
         }
     }
@@ -339,7 +339,7 @@ struct TlsClientConnection {
     }
 
     void disconnect() {
-        if (ssl) {
+        if (ssl != nullptr) {
             SSL_shutdown(ssl);
             SSL_free(ssl);
             ssl = nullptr;
@@ -348,7 +348,7 @@ struct TlsClientConnection {
             ::close(fd);
             fd = -1;
         }
-        if (context) {
+        if (context != nullptr) {
             SSL_CTX_free(context);
             context = nullptr;
         }
@@ -379,7 +379,7 @@ TlsClientConnection connect_tls(uint16_t port, const std::string& ca_path, const
     TlsClientConnection connection;
 
     connection.context = SSL_CTX_new(TLS_client_method());
-    if (!connection.context) {
+    if (connection.context == nullptr) {
         return connection;
     }
 
@@ -412,7 +412,7 @@ TlsClientConnection connect_tls(uint16_t port, const std::string& ca_path, const
     }
 
     connection.ssl = SSL_new(connection.context);
-    if (!connection.ssl) {
+    if (connection.ssl == nullptr) {
         return connection;
     }
 
@@ -502,7 +502,7 @@ class TlsListenerThread : public ApplicationThread {
         connection_established.store(true, std::memory_order_release);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("peer disconnected");
     }
@@ -567,7 +567,7 @@ class TlsPassiveListenerThread : public ApplicationThread {
         connection_established.store(true, std::memory_order_release);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("connection lost");
     }
@@ -609,7 +609,7 @@ class TlsBackpressureServerThread : public ApplicationThread {
         connection_established.store(true, std::memory_order_release);
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connection_lost.store(true, std::memory_order_release);
         shutdown("connection lost");
     }
@@ -662,7 +662,7 @@ class TlsProtocolHandlerIntegrationTest : public ::testing::Test {
         current_reactor_ = &reactor;
     }
 
-    bool wait_for(std::function<bool()> pred, int timeout_ms = 5000) {
+    bool wait_for(const std::function<bool()>& pred, int timeout_ms = 5000) {
         reactor_died_ = false;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!pred()) {
@@ -911,7 +911,7 @@ TEST_F(TlsProtocolHandlerIntegrationTest, HandshakeFailure) {
 
     std::thread client_thread([&]() {
         SSL_CTX* context = SSL_CTX_new(TLS_client_method());
-        if (!context) {
+        if (context == nullptr) {
             client_thread_done.store(true, std::memory_order_release);
             return;
         }
@@ -936,7 +936,7 @@ TEST_F(TlsProtocolHandlerIntegrationTest, HandshakeFailure) {
         address.sin_addr.s_addr = inet_addr("127.0.0.1");
         if (::connect(socket_fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
             SSL* ssl = SSL_new(context);
-            if (ssl) {
+            if (ssl != nullptr) {
                 SSL_set_fd(ssl, socket_fd);
                 if (SSL_connect(ssl) != 1) {
                     ssl_connect_failed.store(true, std::memory_order_release);

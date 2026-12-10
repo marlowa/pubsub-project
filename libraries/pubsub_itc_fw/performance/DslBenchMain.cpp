@@ -46,8 +46,10 @@ template <typename OwningMessage, typename ViewMessage> void benchmark_message(c
     alignas(64) std::array<uint8_t, 4096> decode_arena_storage{};
     BumpAllocator decode_arena(decode_arena_storage.data(), decode_arena_storage.size());
 
-    long long min_enc, max_enc;
-    long long min_dec, max_dec;
+    long long min_enc = 0;
+    long long max_enc = 0;
+    long long min_dec = 0;
+    long long max_dec = 0;
 
     auto avg_enc = measure_avg_ns([&] { static_cast<void>(encode(message, buffer, sizeof(buffer), written, bytes_needed)); }, iterations, min_enc, max_enc);
 

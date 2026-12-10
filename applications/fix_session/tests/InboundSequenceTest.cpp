@@ -41,7 +41,7 @@ TEST(InboundSequenceTest, ANumberBelowTheOneExpectedNotMarkedIsTooLow) {
 
 // A message with no MsgSeqNum, or one that is not a positive number, cannot be placed.
 TEST(InboundSequenceTest, AMessageWithNoReadableNumberIsUnnumbered) {
-    ParsedFixMessage missing;
+    const ParsedFixMessage missing;
     EXPECT_EQ(classify_inbound_sequence(5, missing), InboundSequence::Unnumbered);
     ParsedFixMessage not_a_number;
     not_a_number.set(Tag::MsgSeqNum, "five");
@@ -78,7 +78,7 @@ TEST(InboundSequenceTest, ASequenceResetIsAGapFillOnlyWhenItSaysSo) {
     ParsedFixMessage reset;
     reset.set(Tag::GapFillFlag, "N");
     EXPECT_FALSE(is_gap_fill(reset));
-    ParsedFixMessage no_flag;
+    const ParsedFixMessage no_flag;
     EXPECT_FALSE(is_gap_fill(no_flag));
 }
 

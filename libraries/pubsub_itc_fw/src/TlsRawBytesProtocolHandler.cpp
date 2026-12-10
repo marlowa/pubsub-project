@@ -194,7 +194,7 @@ std::tuple<bool, std::string, bool> TlsRawBytesProtocolHandler::drain_plaintext(
 std::tuple<bool, std::string> TlsRawBytesProtocolHandler::flush_wbio() {
     // Drain all bytes from the write BIO into the outbound buffer.
     uint8_t temp_buffer[encrypted_read_buffer_size];
-    int bytes_drained;
+    int bytes_drained = 0;
     size_t total_drained = 0;
     while ((bytes_drained = BIO_read(tls_state_.wbio, temp_buffer, sizeof(temp_buffer))) > 0) {
         tls_state_.pending_outbound.insert(tls_state_.pending_outbound.end(), temp_buffer, temp_buffer + bytes_drained);

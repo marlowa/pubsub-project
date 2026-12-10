@@ -103,7 +103,7 @@ struct TomlConfiguration::Impl {
         }
         const size_t num_start = (!str.empty() && str[0] == '-') ? 1 : 0;
         size_t num_end = num_start;
-        while (num_end < str.size() && std::isdigit(static_cast<unsigned char>(str[num_end]))) {
+        while (num_end < str.size() && (std::isdigit(static_cast<unsigned char>(str[num_end])) != 0)) {
             ++num_end;
         }
 
@@ -194,11 +194,11 @@ struct TomlConfiguration::Impl {
      */
     std::tuple<bool, std::string> get_duration_string(std::string_view key, std::string& duration_str) const {
         const auto* node = find_node(key);
-        if (!node) {
+        if (node == nullptr) {
             return {false, fmt::format("required key '{}' not found in configuration", key)};
         }
         const auto* v = node->as_string();
-        if (!v) {
+        if (v == nullptr) {
             return {false, fmt::format("key '{}' has wrong type "
                                        "(expected duration string e.g. \"30s\")",
                                        key)};
@@ -246,77 +246,77 @@ std::tuple<bool, std::string> TomlConfiguration::load_string(std::string_view to
 
 void TomlConfiguration::set(std::string_view key, const std::string& value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, value);
     }
 }
 
 void TomlConfiguration::set(std::string_view key, bool value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, value);
     }
 }
 
 void TomlConfiguration::set(std::string_view key, int32_t value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, static_cast<int64_t>(value));
     }
 }
 
 void TomlConfiguration::set(std::string_view key, int64_t value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, value);
     }
 }
 
 void TomlConfiguration::set(std::string_view key, double value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, value);
     }
 }
 
 void TomlConfiguration::set(std::string_view key, std::chrono::nanoseconds value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, Impl::format_duration(value.count(), suffix_ns));
     }
 }
 
 void TomlConfiguration::set(std::string_view key, std::chrono::microseconds value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, Impl::format_duration(value.count(), suffix_us));
     }
 }
 
 void TomlConfiguration::set(std::string_view key, std::chrono::milliseconds value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, Impl::format_duration(value.count(), suffix_ms));
     }
 }
 
 void TomlConfiguration::set(std::string_view key, std::chrono::seconds value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, Impl::format_duration(value.count(), suffix_s));
     }
 }
 
 void TomlConfiguration::set(std::string_view key, std::chrono::minutes value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, Impl::format_duration(value.count(), suffix_m));
     }
 }
 
 void TomlConfiguration::set(std::string_view key, std::chrono::hours value) {
     auto [parent, leaf] = impl_->navigate_to_parent(key);
-    if (parent) {
+    if (parent != nullptr) {
         parent->insert_or_assign(leaf, Impl::format_duration(value.count(), suffix_h));
     }
 }
@@ -325,11 +325,11 @@ void TomlConfiguration::set(std::string_view key, std::chrono::hours value) {
 
 size_t TomlConfiguration::array_size(std::string_view key) const {
     const auto* node = impl_->find_node(key);
-    if (!node) {
+    if (node == nullptr) {
         return 0;
     }
     const auto* array = node->as_array();
-    if (!array) {
+    if (array == nullptr) {
         return 0;
     }
     return array->size();
@@ -357,11 +357,11 @@ std::string wrong_type_error(std::string_view key, std::string_view expected_typ
 
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, std::string& value) const {
     const auto* node = impl_->find_node(key);
-    if (!node) {
+    if (node == nullptr) {
         return {false, not_found_error(key)};
     }
     const auto* v = node->as_string();
-    if (!v) {
+    if (v == nullptr) {
         return {false, wrong_type_error(key, "string")};
     }
     value = v->get();
@@ -370,11 +370,11 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, bool& value) const {
     const auto* node = impl_->find_node(key);
-    if (!node) {
+    if (node == nullptr) {
         return {false, not_found_error(key)};
     }
     const auto* v = node->as_boolean();
-    if (!v) {
+    if (v == nullptr) {
         return {false, wrong_type_error(key, "boolean")};
     }
     value = v->get();
@@ -383,11 +383,11 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, int32_t& value) const {
     const auto* node = impl_->find_node(key);
-    if (!node) {
+    if (node == nullptr) {
         return {false, not_found_error(key)};
     }
     const auto* v = node->as_integer();
-    if (!v) {
+    if (v == nullptr) {
         return {false, wrong_type_error(key, "integer")};
     }
     const int64_t raw = v->get();
@@ -400,11 +400,11 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, int64_t& value) const {
     const auto* node = impl_->find_node(key);
-    if (!node) {
+    if (node == nullptr) {
         return {false, not_found_error(key)};
     }
     const auto* v = node->as_integer();
-    if (!v) {
+    if (v == nullptr) {
         return {false, wrong_type_error(key, "integer")};
     }
     value = v->get();
@@ -413,11 +413,11 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, double& value) const {
     const auto* node = impl_->find_node(key);
-    if (!node) {
+    if (node == nullptr) {
         return {false, not_found_error(key)};
     }
     const auto* v = node->as_floating_point();
-    if (!v) {
+    if (v == nullptr) {
         return {false, wrong_type_error(key, "floating point")};
     }
     value = v->get();
@@ -426,11 +426,11 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, std::vector<double>& value) const {
     const auto* node = impl_->find_node(key);
-    if (!node) {
+    if (node == nullptr) {
         return {false, not_found_error(key)};
     }
     const auto* array = node->as_array();
-    if (!array) {
+    if (array == nullptr) {
         return {false, wrong_type_error(key, "array of numbers")};
     }
 
@@ -459,11 +459,11 @@ std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view k
 
 std::tuple<bool, std::string> TomlConfiguration::get_required(std::string_view key, std::vector<std::string>& value) const {
     const auto* node = impl_->find_node(key);
-    if (!node) {
+    if (node == nullptr) {
         return {false, not_found_error(key)};
     }
     const auto* array = node->as_array();
-    if (!array) {
+    if (array == nullptr) {
         return {false, wrong_type_error(key, "array of strings")};
     }
     std::vector<std::string> parsed;

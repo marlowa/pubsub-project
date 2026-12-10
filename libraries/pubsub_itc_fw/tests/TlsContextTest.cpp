@@ -36,8 +36,9 @@ namespace {
 
 EVP_PKEY* generate_ec_key() {
     EVP_PKEY_CTX* context = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr);
-    if (!context)
+    if (context == nullptr) {
         return nullptr;
+    }
     if (EVP_PKEY_keygen_init(context) <= 0 || EVP_PKEY_CTX_set_ec_paramgen_curve_nid(context, NID_X9_62_prime256v1) <= 0) {
         EVP_PKEY_CTX_free(context);
         return nullptr;
@@ -50,7 +51,7 @@ EVP_PKEY* generate_ec_key() {
 
 void add_basic_constraints(X509* x509, bool is_ca) {
     X509_EXTENSION* ext = X509V3_EXT_conf_nid(nullptr, nullptr, NID_basic_constraints, is_ca ? "critical,CA:TRUE" : "critical,CA:FALSE");
-    if (ext) {
+    if (ext != nullptr) {
         X509_add_ext(x509, ext, -1);
         X509_EXTENSION_free(ext);
     }
@@ -58,8 +59,9 @@ void add_basic_constraints(X509* x509, bool is_ca) {
 
 X509* make_self_signed(EVP_PKEY* key, const char* cn) {
     X509* x = X509_new();
-    if (!x)
+    if (x == nullptr) {
         return nullptr;
+    }
     X509_set_version(x, 2);
     ASN1_INTEGER_set(X509_get_serialNumber(x), 1);
     X509_gmtime_adj(X509_get_notBefore(x), 0);
@@ -78,8 +80,9 @@ X509* make_self_signed(EVP_PKEY* key, const char* cn) {
 
 X509* make_signed(EVP_PKEY* subject_key, const char* cn, X509* ca_cert, EVP_PKEY* ca_key) {
     X509* x = X509_new();
-    if (!x)
+    if (x == nullptr) {
         return nullptr;
+    }
     X509_set_version(x, 2);
     ASN1_INTEGER_set(X509_get_serialNumber(x), 2);
     X509_gmtime_adj(X509_get_notBefore(x), 0);
@@ -98,8 +101,9 @@ X509* make_signed(EVP_PKEY* subject_key, const char* cn, X509* ca_cert, EVP_PKEY
 
 bool write_pem_cert(const std::string& path, X509* cert) {
     FILE* f = std::fopen(path.c_str(), "w");
-    if (!f)
+    if (f == nullptr) {
         return false;
+    }
     const int ok = PEM_write_X509(f, cert);
     std::fclose(f);
     return ok == 1;
@@ -107,8 +111,9 @@ bool write_pem_cert(const std::string& path, X509* cert) {
 
 bool write_pem_key(const std::string& path, EVP_PKEY* key) {
     FILE* f = std::fopen(path.c_str(), "w");
-    if (!f)
+    if (f == nullptr) {
         return false;
+    }
     const int ok = PEM_write_PrivateKey(f, key, nullptr, nullptr, 0, nullptr, nullptr);
     std::fclose(f);
     return ok == 1;
@@ -124,14 +129,14 @@ class TlsContextTest : public ::testing::Test {
         dir_ = pubsub_itc_fw::tests_common::make_scratch_directory("tls_ctx_test");
 
         EVP_PKEY* ca_key = generate_ec_key();
-        X509* ca_cert = ca_key ? make_self_signed(ca_key, "Test CA") : nullptr;
+        X509* ca_cert = (ca_key != nullptr) ? make_self_signed(ca_key, "Test CA") : nullptr;
 
         EVP_PKEY* server_key = generate_ec_key();
-        X509* server_cert = (server_key && ca_cert) ? make_signed(server_key, "Test Server", ca_cert, ca_key) : nullptr;
+        X509* server_cert = ((server_key != nullptr) && (ca_cert != nullptr)) ? make_signed(server_key, "Test Server", ca_cert, ca_key) : nullptr;
 
         EVP_PKEY* other_key = generate_ec_key();
 
-        bool ok = ca_cert && server_cert && other_key;
+        bool ok = (ca_cert != nullptr) && (server_cert != nullptr) && (other_key != nullptr);
         if (ok) {
             ca_cert_path_ = dir_ + "/ca.crt";
             server_cert_path_ = dir_ + "/server.crt";
@@ -142,16 +147,21 @@ class TlsContextTest : public ::testing::Test {
                  write_pem_key(other_key_path_, other_key);
         }
 
-        if (ca_cert)
+        if (ca_cert != nullptr) {
             X509_free(ca_cert);
-        if (server_cert)
+        }
+        if (server_cert != nullptr) {
             X509_free(server_cert);
-        if (ca_key)
+        }
+        if (ca_key != nullptr) {
             EVP_PKEY_free(ca_key);
-        if (server_key)
+        }
+        if (server_key != nullptr) {
             EVP_PKEY_free(server_key);
-        if (other_key)
+        }
+        if (other_key != nullptr) {
             EVP_PKEY_free(other_key);
+        }
 
         ASSERT_TRUE(ok) << "Certificate generation failed";
         valid_ = ok;

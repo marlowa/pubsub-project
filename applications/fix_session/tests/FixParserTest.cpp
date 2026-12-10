@@ -16,7 +16,6 @@
 #include <fix_codec/fix_dictionary.hpp>
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 
-using pubsub_itc_fw::tests_common::LoggerWithSink;
 // Tests of FixParser, which drives fix_codec::FixMessageReader over a stream of bytes. They check what the programs
 // that use it depend on:
 // the consumed-byte count returned by feed(), which complete messages are

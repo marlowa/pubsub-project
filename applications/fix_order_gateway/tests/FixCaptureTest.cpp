@@ -14,7 +14,6 @@
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 
 using fix_order_gateway::FixCapture;
-using pubsub_itc_fw::tests_common::LoggerWithSink;
 
 namespace {
 

@@ -20,7 +20,7 @@ std::pair<bool, std::string> ask(std::vector<std::string> arguments) {
     for (std::string& argument : arguments) {
         values.push_back(argument.data());
     }
-    std::ostringstream captured;
+    const std::ostringstream captured;
     std::streambuf* const original = std::cout.rdbuf(captured.rdbuf());
     const bool answered = pubsub_itc_fw::answer_hot_path_thread_count_query(static_cast<int>(values.size()), values.data(), 3);
     std::cout.rdbuf(original);

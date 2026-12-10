@@ -123,7 +123,7 @@ class Sender : public ApplicationThread {
             send_batch();
         }
     }
-    void on_connection_writable(ConnectionID) override {
+    void on_connection_writable(ConnectionID /*id*/) override {
         send_batch();
     }
     void on_timer_event(TimerID id) override {
@@ -142,15 +142,15 @@ class Sender : public ApplicationThread {
         send_pdu(connection_, pubsub_itc_fw::WalAck::message_pdu_id, message.seq_no, message);
         sent.fetch_add(1);
     }
-    void on_connection_lost(const ConnectionID&, const std::string&) override {
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {
         connections_lost.fetch_add(1);
     }
-    void on_connection_failed(const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     void send_batch() {
@@ -293,10 +293,10 @@ class Receiver : public ApplicationThread {
         }
     }
 
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_connection_failed(const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
-    void on_itc_message(const EventMessage&) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     std::vector<int64_t> limits_;
@@ -341,14 +341,14 @@ class TickCounter : public ApplicationThread {
         }
         last_ = now;
     }
-    void on_connection_established(ConnectionID) override {}
-    void on_connection_failed(const std::string&) override {}
-    void on_connection_lost(const ConnectionID&, const std::string&) override {}
-    void on_raw_socket_message(const EventMessage&) override {}
+    void on_connection_established(ConnectionID /*id*/) override {}
+    void on_connection_failed(const std::string& /*reason*/) override {}
+    void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
+    void on_raw_socket_message(const EventMessage& /*message*/) override {}
     void on_framework_pdu_message(const EventMessage& message) override {
         release_pdu_payload(message);
     }
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 
   private:
     TimerID timer_{};
