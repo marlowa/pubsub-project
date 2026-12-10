@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 328 |
+| Bugs recorded | 329 |
 | Open | 48 (20 defects, 28 tasks) |
-| Closed | 280 |
-| Next id | BUG-0329 |
+| Closed | 281 |
+| Next id | BUG-0330 |
 
 ## Open bugs by severity
 
-1 high, 32 medium, 15 low.
+1 high, 31 medium, 16 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -45,7 +45,6 @@
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0323](#bug_0323) | medium | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap |
-| [BUG-0327](#bug_0327) | medium | task | What each part of the venue does with a message it cannot decode or act on is not decided, so one member's malformed or oversized message can stop the venue |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -61,6 +60,7 @@
 | [BUG-0321](#bug_0321) | low | defect | A Debug build stages into `installed/`, replacing the release programs the venue is run from |
 | [BUG-0325](#bug_0325) | low | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
 | [BUG-0328](#bug_0328) | low | defect | The Java decoders make an array as long as whatever count a message says, before reading any entry |
+| [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
 
 ---
 
@@ -162,6 +162,29 @@ went looking.
 
 ## Open
 
+### BUG-0329: A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself {#bug_0329}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-10 |
+| Recorded | 2026-12-10 |
+| How | Left open when BUG-0327 was closed, at Andrew's request |
+| Impact | The largest length of each field a member sends is checked by each order gateway separately, from its own configuration, after the generated decoder has read the field. A decoder used without such a check reads a list or a string of any length up to the largest message |
+| Description | In the serialisation language a `list`, a `string` and a `bytes` field each carry a four-byte count, and a message definition has no way to say how large that count may be. So the generated code cannot refuse a field longer than the definition intends, and every program that reads a message must make its own check, as the order gateways do with `fix_common::OrderFieldLimits` |
+
+**Where.** The serialisation language and its generators, under `python/dsl/`; the section "No maximum length can
+be declared" of [serialisation_dsl.md](framework/serialisation_dsl.md); and the gateways' own checks,
+`applications/fix_common/OrderFieldChecks.hpp`.
+
+**What is wanted.** A decision with Andrew on whether a definition may declare a largest length, for example a list
+of at most 100 entries or a string of at most 64 bytes, so that the generated decoder refuses a message that breaks
+it and every program agrees on the largest encoding of each message. If it is wanted, a design that says how the
+declared limits sit beside the gateways' configured limits, which differ from field to field and are set by each
+venue ([BUG-0324](#bug_0324)), and whether a limit declared in a definition can be changed without changing the wire
+format.
+
 ### BUG-0328: The Java decoders make an array as long as whatever count a message says, before reading any entry {#bug_0328}
 
 | | |
@@ -179,80 +202,6 @@ went looking.
 **What is wanted.** The Java decoder refuses a list whose count is negative, or larger than the bytes left in the
 message could hold, before it makes the array, as the C++ decoders do with the bytes remaining; and a test like
 `applications/binary_order_gateway/tests/DecodersRandomInputTest.cpp` for the Java decoders.
-
-### BUG-0327: What each part of the venue does with a message it cannot decode or act on is not decided, so one member's malformed or oversized message can stop the venue {#bug_0327}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-12-09 |
-| Recorded | 2026-12-09 |
-| How | Raised by Andrew after BUG-0324 and BUG-0326, which are two cases of it found on the same day |
-| Impact | A message that one component cannot handle can stop that component, and, once it is in the WAL, every component that reads the WAL after it: both matching engines, a sequencer catching up, the publishers. A member that sends one, by mistake or on purpose, can take service away from every other member |
-| Description | A message that fails every time it is handled is often called a poisoned message. In this venue a member's order is written to the WAL before any matching engine sees it, so a failure is repeated by every reader of the WAL, by both engines of a pair, and by every catch-up. The framework has no rule for what a component does when it cannot decode a message, or when handling it throws an exception: some components pass over the message, which leaves its command unanswered, and an exception stops the process (BUG-0278). This entry is the investigation of the whole question; BUG-0324 and BUG-0326 are the cases already shown |
-
-**Where.** Every place a component decodes a message it did not itself produce: the gateways, from members; the
-sequencers, from the gateways and from each other; the matching engines and the publishers, from the WAL; the drop
-copy gateway, from the publishers; and the arbiters and the authentication services. The framework's handling of an
-exception in an application thread is in `ApplicationThread.cpp`.
-
-**What is wanted.** First, a list of every such place, with what it does now when the message cannot be decoded, is
-larger than its buffers allow, or makes its handler throw. That list is
-[messages_that_cannot_be_decoded.md](venue/messages_that_cannot_be_decoded.md).
-
-**Decided with Andrew, 10 December 2026.**
-
-- A message from another part of the venue that cannot be decoded is logged at Error, everywhere.
-- A WAL record whose `WalRecord` envelope does not decode stays as it is: the sequencer serves no follower past it,
-  logs it at Error, sets the gauge `sequencer_wal_damaged_record`, and a person deals with it. The envelope is checked
-  against its checksum when it is read, so one that still does not decode means the venue's own record cannot be
-  trusted.
-- A WAL record whose envelope decodes, but whose contents do not, is counted as read by every reader, logged at
-  Error, and passed over, so that no reader stops at it. The matching engine does this ([BUG-0326](#bug_0326)), and
-  the drop copy gateway does not copy such a report.
-- Where the component that cannot decode a command can still tell who sent it, it answers with a refusal rather than
-  dropping it. Where it cannot, it logs at Error, and the existing time limits answer.
-- A message too large to send is refused to the code that tried to send it, which logs at Error, rather than
-  stopping the process.
-- An exception while handling a message goes on stopping the component, except where the code is written to know
-  what one message has changed, as the matching engine's application of a command is.
-- The framework's largest message is 1 MiB, chosen after measuring what it costs (below).
-
-**Built.** The engine refuses a command it cannot decode ([BUG-0326](#bug_0326)); every message from another part of
-the venue that cannot be decoded is logged at Error, and the FIX gateway counts a command as answered when the report
-answering it does not decode; and the framework has one largest message, checked against its buffers at start, with a
-send over it refused to its caller. What each component now does is in
-[messages_that_cannot_be_decoded.md](venue/messages_that_cannot_be_decoded.md).
-
-**Tests with random input.** Three tests give damaged and random input to the code that reads what a member sends.
-`applications/binary_order_gateway/tests/DecodersRandomInputTest.cpp` gives 50,000 damaged encodings of each message a
-member sends on the binary protocol, and of the `WalRecord` envelope, to the generated decoders;
-`applications/fix_order_gateway/tests/FixInputRandomTest.cpp` gives 20,000 damaged FIX orders to the FIX gateway's
-parser, group checks and group extraction; and `PduParserErrorTest.RandomFramesNeverMakeTheParserMisbehave` gives
-random frames to the framework's framing parser. All pass in the ordinary build and under the address sanitizer
-(`build-asan`, built with `-DENABLE_ASAN=ON`). They found one defect, fixed: an entry of a list whose fields are all
-optional is read from no bytes once the input has ended, so a binary order ending with a count of 4,294,967,295
-underlyings was read entry by entry for about 5 seconds on the binary gateway's thread, stopping every member on that
-gateway. The generated decoders, and the generated code that skips a list, now stop once an entry has been read from
-no bytes (`_emit_stop_after_entry_from_no_bytes` in `python/dsl/generator_cpp.py`), and the same order is read in
-under a millisecond. The Java decoders have a defect of the same kind, recorded as [BUG-0328](#bug_0328).
-
-**Still wanted.** A decision on whether the
-serialisation language should let a message definition declare the largest length of a list or a string
-([serialisation_dsl.md](framework/serialisation_dsl.md), "No maximum length can be declared"), so that a decoder
-refuses an over-long field itself rather than each gateway checking it.
-
-**The framework's largest message.** One figure, `ReactorConfiguration::largest_message_bytes`, 1 MiB by default,
-for each process. The three buffers a message passes through, each thread's outbound slab and decode arena and the
-reactor's inbound slab, are 2 MiB, and each is checked against the largest message when the process starts. A send
-over it is refused to its caller, which logs at Error, and a received message over it closes that connection as a
-protocol error. Measured on 10 December 2026 under a load of 20,000 orders, against the earlier 64 KiB limit: each
-process held about 2 MB more memory for each thread that decodes messages, a sequencer about 4 MB, almost all of it
-the decode arena, which is written in full at start; no buffer is held for each connection. Data that can be larger
-still, such as a list of thousands of instruments, is sent in parts, each saying which part it is and whether it is
-the last, as FIX's SecurityList does with TotNoRelatedSym (393) and LastFragment (893), so that no one message holds up
-the others on its connection.
 
 ### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
 
@@ -2184,6 +2133,79 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0327: What each part of the venue does with a message it cannot decode or act on is not decided, so one member's malformed or oversized message can stop the venue {#bug_0327}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | Raised by Andrew after BUG-0324 and BUG-0326, which are two cases of it found on the same day |
+| Impact | A message that one component cannot handle can stop that component, and, once it is in the WAL, every component that reads the WAL after it: both matching engines, a sequencer catching up, the publishers. A member that sends one, by mistake or on purpose, can take service away from every other member |
+| Fixed | 2026-12-10 -- every decision made with Andrew on 10 December 2026 is built. A member's command that a matching engine cannot decode is refused with an execution report ([BUG-0326](#bug_0326)). Every message from another part of the venue that cannot be decoded is logged at Error, and the FIX gateway counts a command as answered when the report answering it does not decode. The framework has one largest message, `ReactorConfiguration::largest_message_bytes`, 1 MiB, checked against its buffers when each process starts, and a send over it is refused to its caller instead of stopping the process. Tests with damaged and random input pass for the decoders of every message a member sends, the FIX gateway's reading of an order, and the framing parser, in the ordinary build and under the address sanitizer; they found a stall of about 5 seconds on the binary gateway's thread, fixed in the code generator. What each component does is in [messages_that_cannot_be_decoded.md](venue/messages_that_cannot_be_decoded.md). Whether a message definition should declare the largest length of a list or a string is [BUG-0329](#bug_0329) |
+| Description | A message that fails every time it is handled is often called a poisoned message. In this venue a member's order is written to the WAL before any matching engine sees it, so a failure is repeated by every reader of the WAL, by both engines of a pair, and by every catch-up. The framework has no rule for what a component does when it cannot decode a message, or when handling it throws an exception: some components pass over the message, which leaves its command unanswered, and an exception stops the process (BUG-0278). This entry is the investigation of the whole question; BUG-0324 and BUG-0326 are the cases already shown |
+
+**Where.** Every place a component decodes a message it did not itself produce: the gateways, from members; the
+sequencers, from the gateways and from each other; the matching engines and the publishers, from the WAL; the drop
+copy gateway, from the publishers; and the arbiters and the authentication services. The framework's handling of an
+exception in an application thread is in `ApplicationThread.cpp`.
+
+**What is wanted.** First, a list of every such place, with what it does now when the message cannot be decoded, is
+larger than its buffers allow, or makes its handler throw. That list is
+[messages_that_cannot_be_decoded.md](venue/messages_that_cannot_be_decoded.md).
+
+**Decided with Andrew, 10 December 2026.**
+
+- A message from another part of the venue that cannot be decoded is logged at Error, everywhere.
+- A WAL record whose `WalRecord` envelope does not decode stays as it is: the sequencer serves no follower past it,
+  logs it at Error, sets the gauge `sequencer_wal_damaged_record`, and a person deals with it. The envelope is checked
+  against its checksum when it is read, so one that still does not decode means the venue's own record cannot be
+  trusted.
+- A WAL record whose envelope decodes, but whose contents do not, is counted as read by every reader, logged at
+  Error, and passed over, so that no reader stops at it. The matching engine does this ([BUG-0326](#bug_0326)), and
+  the drop copy gateway does not copy such a report.
+- Where the component that cannot decode a command can still tell who sent it, it answers with a refusal rather than
+  dropping it. Where it cannot, it logs at Error, and the existing time limits answer.
+- A message too large to send is refused to the code that tried to send it, which logs at Error, rather than
+  stopping the process.
+- An exception while handling a message goes on stopping the component, except where the code is written to know
+  what one message has changed, as the matching engine's application of a command is.
+- The framework's largest message is 1 MiB, chosen after measuring what it costs (below).
+
+**Built.** The engine refuses a command it cannot decode ([BUG-0326](#bug_0326)); every message from another part of
+the venue that cannot be decoded is logged at Error, and the FIX gateway counts a command as answered when the report
+answering it does not decode; and the framework has one largest message, checked against its buffers at start, with a
+send over it refused to its caller. What each component now does is in
+[messages_that_cannot_be_decoded.md](venue/messages_that_cannot_be_decoded.md).
+
+**Tests with random input.** Three tests give damaged and random input to the code that reads what a member sends.
+`applications/binary_order_gateway/tests/DecodersRandomInputTest.cpp` gives 50,000 damaged encodings of each message a
+member sends on the binary protocol, and of the `WalRecord` envelope, to the generated decoders;
+`applications/fix_order_gateway/tests/FixInputRandomTest.cpp` gives 20,000 damaged FIX orders to the FIX gateway's
+parser, group checks and group extraction; and `PduParserErrorTest.RandomFramesNeverMakeTheParserMisbehave` gives
+random frames to the framework's framing parser. All pass in the ordinary build and under the address sanitizer
+(`build-asan`, built with `-DENABLE_ASAN=ON`). They found one defect, fixed: an entry of a list whose fields are all
+optional is read from no bytes once the input has ended, so a binary order ending with a count of 4,294,967,295
+underlyings was read entry by entry for about 5 seconds on the binary gateway's thread, stopping every member on that
+gateway. The generated decoders, and the generated code that skips a list, now stop once an entry has been read from
+no bytes (`_emit_stop_after_entry_from_no_bytes` in `python/dsl/generator_cpp.py`), and the same order is read in
+under a millisecond. The Java decoders have a defect of the same kind, recorded as [BUG-0328](#bug_0328).
+
+**Left for another entry.** Whether the serialisation language should let a message definition declare the largest
+length of a list or a string is [BUG-0329](#bug_0329).
+
+**The framework's largest message.** One figure, `ReactorConfiguration::largest_message_bytes`, 1 MiB by default,
+for each process. The three buffers a message passes through, each thread's outbound slab and decode arena and the
+reactor's inbound slab, are 2 MiB, and each is checked against the largest message when the process starts. A send
+over it is refused to its caller, which logs at Error, and a received message over it closes that connection as a
+protocol error. Measured on 10 December 2026 under a load of 20,000 orders, against the earlier 64 KiB limit: each
+process held about 2 MB more memory for each thread that decodes messages, a sequencer about 4 MB, almost all of it
+the decode arena, which is written in full at start; no buffer is held for each connection. Data that can be larger
+still, such as a list of thousands of instruments, is sent in parts, each saying which part it is and whether it is
+the last, as FIX's SecurityList does with TotNoRelatedSym (393) and LastFragment (893), so that no one message holds up
+the others on its connection.
 
 ### BUG-0326: A matching engine that cannot decode a command passes over it without answering it, and so is stopped as not working, and the other engine cannot catch up past it {#bug_0326}
 

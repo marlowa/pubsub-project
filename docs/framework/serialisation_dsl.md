@@ -93,7 +93,7 @@ size of an order ([BUG-0324](../bug_list.md#bug_0324)), is set by that applicati
 
 Whether the DSL should let a definition declare a maximum, for example a list of at most 100
 entries or a string of at most 64 bytes, so that the generated code refuses a message that breaks
-it and every program agrees on the largest encoding, is not decided.
+it and every program agrees on the largest encoding, is not decided ([BUG-0329](../bug_list.md#bug_0329)).
 
 ### Enums
 

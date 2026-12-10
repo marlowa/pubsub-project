@@ -2,9 +2,7 @@
 
 This document lists every place a component of the venue reads a message that it did not produce itself, and says
 what the component does when the message cannot be decoded, is larger than the component can take, or makes the code
-handling it throw an exception. It is the first step of [BUG-0327](../bug_list.md#bug_0327), which asks for a rule for
-what each kind of component does in those cases. The rule is not yet decided; this document records the present
-behaviour, so that the rule can be decided from the facts.
+handling it throw an exception, following the rule decided for [BUG-0327](../bug_list.md#bug_0327).
 
 Each statement here comes from reading the code. Where a consequence has also been shown by a run, the run is named.
 
@@ -134,6 +132,6 @@ the code that tried to send it instead of stopping the process.
 
 ## See also
 
-- [BUG-0327](../bug_list.md#bug_0327), which this document is the first step of
+- [BUG-0327](../bug_list.md#bug_0327), where the rule was decided
 - [gateway_refusals.md](gateway_refusals.md), for what a member is told about a message the venue will not process
 - [drop_copy.md](drop_copy.md), for the drop copy gateway

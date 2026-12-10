@@ -59,8 +59,10 @@ they are being fixed. The ones most likely to matter first, by design area:
 - **Messages that cannot be decoded.** The gateways refuse any order too large for the venue to carry, with limits
   on each field's length and each group's entries ([BUG-0324](bug_list.md#bug_0324), closed). A matching engine that
   cannot decode a member's command refuses it with an execution report, and goes on to the next command
-  ([BUG-0326](bug_list.md#bug_0326), closed). What every other part of the venue should do with a message it cannot
-  decode or act on is to be investigated ([BUG-0327](bug_list.md#bug_0327)).
+  ([BUG-0326](bug_list.md#bug_0326), closed). Every other part of the venue logs a message from another
+  part that it cannot decode at Error, and each process has one largest message, 1 MiB, with a send over it refused
+  ([BUG-0327](bug_list.md#bug_0327), closed). Whether a message definition should declare how long a list or a string
+  may be is still to decide ([BUG-0329](bug_list.md#bug_0329)).
 - **High availability.** The machinery is in the library, as agreed in
   [ha_in_the_library.md](availability/ha_in_the_library.md) and
   [ha_library_boundary.md](availability/ha_library_boundary.md). A matching engine that stays connected and
