@@ -3,7 +3,11 @@
 
 #include "FixOrderGatewayThread.hpp"
 #include "CancelRejection.hpp"
+#include "FixCapture.hpp"
 #include "FixGroupExtractor.hpp"
+#include "FixOrderGatewayConfiguration.hpp"
+#include "FixRejections.hpp"
+#include "FixSession.hpp"
 #include "GatewayMetrics.hpp"
 #include "OrderPathMetrics.hpp"
 #include "ScramClientProof.hpp"
@@ -13,25 +17,62 @@
 #include "ThrottledCommand.hpp"
 
 #include <openssl/rand.h>
+#include <time.h>
 
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <initializer_list>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 
+#include <AuthenticationServiceLink.hpp>
+#include <FixOrderLimits.hpp>
+#include <GatewayIds.hpp>
+#include <GatewayRefusal.hpp>
+#include <OrderFieldChecks.hpp>
+#include <RefusedCommand.hpp>
+#include <RequestRefusal.hpp>
+#include <ResendSummary.hpp>
+#include <SentAgainEnvelope.hpp>
+#include <SeqNumRanges.hpp>
+#include <TradingSession.hpp>
+
+#include <fix_codec/FixMessageReader.hpp>
+#include <fix_codec/FixReject.hpp>
+#include <fix_codec/fix_dictionary.hpp>
+
+#include <authentication.hpp>
+#include <fix_order_gateway_test_events.hpp>
+#include <fix_orders.hpp>
+#include <leader_follower.hpp>
+#include <test_events.hpp>
+
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorControlCommand.hpp>
 #include <pubsub_itc_fw/StringUtils.hpp>
+#include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 
 namespace fix_order_gateway {

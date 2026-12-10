@@ -40,12 +40,9 @@ liquibase-keyring.gpg
 # (build/generated_dsl/fix_orders.{dsl,hpp}) -- never the source tree -- so there is
 # nothing to ignore here. See CMakeLists.txt / docs/fix/pdu_generation.md.
 
-# clang-tidy output, regenerated on every scripts/sca.py run. The summaries are a snapshot
-# of one run against one tree, so a committed copy would be stale the next time anyone ran
-# it. Note clang-summary-prev.txt is deliberately NOT here: it is a baseline kept by hand to
-# diff against, not something the run produces.
-clang-output.txt
-clang-summary-byfile.txt
+# We used to suppress clang tidy output here but not any more.
+# It is useful to call upon the files from AI which can do a deep analysis on fixes.
+# Note that the files still have to be copied manually into sca-results when taking a baseline.
 
 # The venue book: build artefacts. The sources include docs/book/**.tex,
 # references.bib, the .sty and requirement_ids.txt; the files below are

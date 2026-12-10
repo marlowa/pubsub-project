@@ -1,12 +1,11 @@
-check summary has 50 categories and is as follows:-
+check summary has 48 categories and is as follows:-
+      1 [hicpp-deprecated-headers,modernize-deprecated-headers]
       1 [hicpp-vararg]
       1 [llvm-else-after-return,readability-else-after-return]
       1 [misc-const-correctness]
-      1 [readability-simplify-boolean-expr]
       2 [cppcoreguidelines-avoid-const-or-ref-data-members]
       2 [cppcoreguidelines-pro-type-static-cast-downcast]
       2 [performance-no-int-to-ptr]
-      2 [readability-container-data-pointer]
       2 [readability-inconsistent-declaration-parameter-name]
       3 [bugprone-narrowing-conversions,cppcoreguidelines-narrowing-conversions]
       3 [performance-inefficient-string-concatenation]
@@ -15,7 +14,6 @@ check summary has 50 categories and is as follows:-
       4 [cppcoreguidelines-prefer-member-initializer]
       4 [google-readability-function-size,hicpp-function-size,readability-function-size]
       4 [misc-no-recursion]
-      4 [readability-avoid-nested-conditional-operator]
       4 [readability-suspicious-call-argument]
       5 [cppcoreguidelines-rvalue-reference-param-not-moved]
       6 [readability-make-member-function-const]
@@ -48,4 +46,4 @@ check summary has 50 categories and is as follows:-
     444 [misc-non-private-member-variables-in-classes]
     542 [cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes]
     980 [readability-function-cognitive-complexity]
-   2933 [misc-include-cleaner]
+   2568 [misc-include-cleaner]
