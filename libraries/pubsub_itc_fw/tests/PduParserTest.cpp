@@ -179,6 +179,20 @@ TEST_F(PduParserErrorTest, OversizedPayloadReturnsError) {
     EXPECT_TRUE(thread_->get_queue().empty());
 }
 
+TEST_F(PduParserErrorTest, PayloadLargerThanTheLargestMessageReturnsError) {
+    // The slab could hold it; the largest message this process accepts is what refuses it.
+    const size_t over_the_limit = thread_->largest_message_bytes() + 1;
+    ExpandableSlabAllocator large_slab{over_the_limit * 2};
+    PduParser parser(stream_, *thread_, large_slab, logger_->logger, nullptr, ConnectionID{});
+    stream_.feed_header_only(10, 1, static_cast<uint32_t>(over_the_limit));
+
+    auto [ok, error] = parser.receive();
+
+    EXPECT_FALSE(ok);
+    EXPECT_NE(error.find("largest_message_bytes"), std::string::npos) << error;
+    EXPECT_TRUE(thread_->get_queue().empty());
+}
+
 TEST_F(PduParserErrorTest, DisconnectDuringPayloadCallsHandlerAndReturnsFalse) {
     bool disconnected = false;
     PduParser parser(stream_, *thread_, slab_, logger_->logger, [&disconnected]() { disconnected = true; }, ConnectionID{});

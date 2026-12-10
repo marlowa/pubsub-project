@@ -41,7 +41,7 @@ absorbs slack; consumers do not positively-ack every message.
 > record* -- `topic_pubsub_bench` measured ~120 K records/sec regardless of payload size (the cost
 > was the round-trip, not bandwidth). `TopicPublisher::pump_data` now batches up to
 > `max_records_per_page` records (default 256) into a single `TopicPage` per writable, bounded by
-> an encoded-payload budget kept well under the 64 KiB outbound slab / decode arena. Still one page
+> an encoded-payload budget kept well under the largest message the framework carries. Still one page
 > per writable, so it stays socket-paced; the round-trip is just amortised over the batch. Measured
 > lift: ~120 K -> ~5.7 M records/sec (~47x), ~8.2 us -> ~0.18 us per record. When only one record is
 > available (the live 1-at-a-time path) a page carries one, so batching never adds latency. The

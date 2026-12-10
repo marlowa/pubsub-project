@@ -138,8 +138,8 @@ OrderQty's ceiling, and UnderlyingSymbol to Symbol's ceiling, all fixed. An orde
 refused with an execution report naming the field, for example "NoPartyIDs has 2500 entries, more than
 the 16 accepted". The gateway refuses to start with limits that would let through an order, or the
 execution report answering it, larger than 32 KiB (`fix_order_limits::max_order_message_bytes`): half
-the 64 KiB in which the venue carries a message, so that no member's order can be too large for the
-venue ([BUG-0324](../bug_list.md#bug_0324), scenario 147).
+the 64 KiB buffer the gateway writes a FIX execution report into, the smallest space the venue carries
+an order in, so that no member's order can be too large for the venue ([BUG-0324](../bug_list.md#bug_0324), scenario 147).
 
 A member that sends a command under a `ClOrdID` it has already used today is refused. If the first
 command is still waiting for its answer, the gateway refuses the second itself and does not pass it

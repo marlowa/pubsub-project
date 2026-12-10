@@ -563,8 +563,26 @@ class ApplicationThread {
      * @param[in] connection_id The ConnectionID of the raw-bytes connection.
      * @param[in] data    Pointer to the bytes to send. Must not be nullptr.
      * @param[in] size    Number of bytes to send. Must be > 0.
+     * @return true if the bytes were handed to the reactor to send; false if @p size is larger than
+     *         ReactorConfiguration::largest_message_bytes, in which case nothing is sent and the
+     *         refusal has been logged at Error.
      */
-    void send_raw(const ConnectionID& connection_id, const void* data, uint32_t size);
+    bool send_raw(const ConnectionID& connection_id, const void* data, uint32_t size);
+
+    /**
+     * @brief The largest message payload, in bytes, this thread sends or receives.
+     * @return ReactorConfiguration::largest_message_bytes of the reactor this thread belongs to.
+     */
+    [[nodiscard]] size_t largest_message_bytes() const {
+        return largest_message_bytes_;
+    }
+
+    /**
+     * @brief How many sends this thread has refused because the message was larger than largest_message_bytes().
+     */
+    [[nodiscard]] int64_t sends_refused_as_too_large() const {
+        return sends_refused_as_too_large_;
+    }
 
     /**
      * @brief Requests a one-shot on_connection_writable() callback for a connection.
@@ -862,9 +880,13 @@ class ApplicationThread {
      *                     which of two histograms records how long the request waited for the
      *                     reactor, so that the routine sends are not averaged in with the waited
      *                     ones. See SendLatencyClass.
+     * @return true if the message was handed to the reactor to send; false if its payload is larger
+     *         than ReactorConfiguration::largest_message_bytes, in which case nothing is sent and the
+     *         refusal has been logged at Error. A caller that owes someone an answer for the message
+     *         checks this; any other caller may leave it, because the refusal is already recorded.
      */
     template <typename MessageType>
-    void send_pdu(const ConnectionID& connection_id, int16_t pdu_id, int64_t seq_no, const MessageType& message,
+    bool send_pdu(const ConnectionID& connection_id, int16_t pdu_id, int64_t seq_no, const MessageType& message,
                   SendLatencyClass latency_class = SendLatencyClass{SendLatencyClass::Routine}) {
         // Pass 1: measure payload size. encode() with out_size=0 sets bytes_needed
         // without writing anything. The call cannot fail on the measuring pass
@@ -873,6 +895,9 @@ class ApplicationThread {
         size_t bytes_written = 0;
         size_t bytes_needed = 0;
         [[maybe_unused]] const bool ok = encode(message, nullptr, 0, bytes_written, bytes_needed);
+        if (refuse_if_too_large("send_pdu", pdu_id, bytes_needed)) {
+            return false;
+        }
 
         const size_t frame_size = sizeof(PduHeader) + bytes_needed;
         auto [slab_id, chunk] = outbound_allocator_.allocate(frame_size);
@@ -900,6 +925,7 @@ class ApplicationThread {
         // send_pdu is instantiated in translation units that only have a forward
         // declaration of Reactor.
         enqueue_send_pdu_command(connection_id, slab_id, chunk, static_cast<uint32_t>(bytes_written), latency_class);
+        return true;
     }
 
     /**
@@ -922,13 +948,20 @@ class ApplicationThread {
      * The bytes must be a complete, valid encoding of pdu_id; nothing here checks
      * that. The caller owns @p payload only until this returns, as the bytes are
      * copied into the slab.
+     *
+     * @return true if the message was handed to the reactor to send; false if @p size is larger than
+     *         ReactorConfiguration::largest_message_bytes, in which case nothing is sent and the
+     *         refusal has been logged at Error.
      */
-    void send_pdu_payload(const ConnectionID& connection_id, int16_t pdu_id, int64_t seq_no, const void* payload, size_t size) {
+    bool send_pdu_payload(const ConnectionID& connection_id, int16_t pdu_id, int64_t seq_no, const void* payload, size_t size) {
         if (payload == nullptr) {
             throw PreconditionAssertion("send_pdu_payload: payload must not be nullptr", __FILE__, __LINE__);
         }
         if (size == 0) {
             throw PreconditionAssertion("send_pdu_payload: size must be greater than zero", __FILE__, __LINE__);
+        }
+        if (refuse_if_too_large("send_pdu_payload", pdu_id, size)) {
+            return false;
         }
 
         const size_t frame_size = sizeof(PduHeader) + size;
@@ -946,6 +979,7 @@ class ApplicationThread {
         std::memcpy(static_cast<uint8_t*>(chunk) + sizeof(PduHeader), payload, size);
 
         enqueue_send_pdu_command(connection_id, slab_id, chunk, static_cast<uint32_t>(size));
+        return true;
     }
 
   protected:
@@ -1054,6 +1088,11 @@ class ApplicationThread {
 
     ExpandableSlabAllocator outbound_allocator_;
 
+    // The reactor's largest_message_bytes, copied at construction so that the send templates can read it without
+    // Reactor being a complete type where they are instantiated. Sends larger than this are refused and counted.
+    size_t largest_message_bytes_{0};
+    int64_t sends_refused_as_too_large_{0};
+
     // eventfd used to wake the ApplicationThread immediately when a message is
     // enqueued.  Producers write 1 via enqueue(); run_internal() blocks on this
     // fd via epoll_wait instead of polling with BackoffWithYield.
@@ -1092,6 +1131,10 @@ class ApplicationThread {
     // Called when a timer's queued event arrives. A timer checked between messages runs only if at least half its
     // interval has passed since it last ran; any other timer runs.
     void run_queued_timer(TimerID id);
+
+    // Returns true, having logged at Error and counted the refusal, if a payload of payload_bytes is larger than
+    // largest_message_bytes_. Names the function refusing and, for a PDU, its pdu_id; send_raw passes no pdu_id.
+    bool refuse_if_too_large(const char* function_name, std::optional<int16_t> pdu_id, size_t payload_bytes);
 
     // Non-template helper for send_pdu. Defined in ApplicationThread.cpp where
     // Reactor is fully defined, avoiding incomplete-type errors in translation

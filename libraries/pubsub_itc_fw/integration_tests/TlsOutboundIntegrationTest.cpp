@@ -126,6 +126,10 @@ static constexpr int outbound_small_send_buffer_bytes = 16'384;
 // The whole frame must fit one outbound slab chunk: payload plus length prefix.
 static constexpr size_t outbound_large_slab_bytes = 4 * 1024 * 1024;
 
+// The largest message the reactor sending the large payload accepts: the payload and the few bytes of length
+// prefix framed around it.
+static constexpr size_t outbound_largest_message_bytes = outbound_large_payload_bytes + 1024;
+
 // Framing helpers
 
 namespace {
@@ -591,12 +595,15 @@ ReactorConfiguration make_outbound_reactor_config() {
 ReactorConfiguration make_outbound_partial_send_reactor_config() {
     ReactorConfiguration configuration = make_outbound_reactor_config();
     configuration.socket_send_buffer_size = outbound_small_send_buffer_bytes;
+    configuration.largest_message_bytes = outbound_largest_message_bytes;
+    configuration.inbound_slab_size = outbound_large_slab_bytes;
     return configuration;
 }
 
 ApplicationThreadConfiguration make_large_send_thread_config() {
     ApplicationThreadConfiguration configuration{};
     configuration.outbound_slab_size = outbound_large_slab_bytes;
+    configuration.inbound_decode_arena_size = outbound_largest_message_bytes;
     return configuration;
 }
 

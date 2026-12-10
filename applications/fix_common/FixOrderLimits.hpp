@@ -33,11 +33,11 @@ inline constexpr size_t max_price_length = 24;
 
 // The largest an order may be, in bytes, in each of the forms the venue carries it in: the order message the gateway
 // sends to the sequencers, the space its decoded group entries take in the matching engine, and the execution report
-// written as FIX that answers it. Each of those is carried in space of 64 KiB: a framework outbound slab (65,536 bytes,
-// 24 of them the PDU header), the matching engine's decode arena, and the FIX gateway's report buffer
-// (max_execution_report_buffer_size). Half of that leaves room for the envelope the order travels in and for anything
-// the measurement leaves out. A gateway refuses at start-up a configuration of field and group limits that would let
-// through a larger order (fix_common::largest_order_problem in OrderFieldLimits.hpp).
+// written as FIX that answers it. The smallest space any of those is carried in is the FIX gateway's report buffer of
+// 64 KiB (max_execution_report_buffer_size); the framework carries any message up to 1 MiB
+// (ReactorConfiguration::largest_message_bytes), and the matching engine's decode arena holds 2 MiB. Half of 64 KiB
+// leaves room for the envelope the order travels in and for anything the measurement leaves out. A gateway refuses at start-up a configuration of field and
+// group limits that would let through a larger order (fix_common::largest_order_problem in OrderFieldLimits.hpp).
 inline constexpr size_t max_order_message_bytes = 32 * 1024;
 
 // Used to bound, without writing it, the size of an execution report written as FIX from its size in the binary

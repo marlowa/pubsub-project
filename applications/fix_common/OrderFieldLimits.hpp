@@ -14,8 +14,8 @@ namespace fix_common {
  *
  * Every message a gateway accepts is sent on to the sequencers, written to the WAL, decoded by both matching engines,
  * and answered by an execution report that repeats the order's fields and groups. Each of those steps works in space of
- * a fixed size: the framework's 64 KiB slabs for an outbound message, the matching engine's 64 KiB decode arena, and the
- * 64 KiB buffer a FIX execution report is written into. Nothing in the message definitions limits how large an order
+ * a fixed size: the framework's largest message of 1 MiB, the matching engine's 2 MiB decode arena, and the 64 KiB
+ * buffer a FIX execution report is written into, which is the smallest of them. Nothing in the message definitions limits how large an order
  * can be (docs/framework/serialisation_dsl.md, "No maximum length can be declared"), so the gateways do: each string
  * field has a limit of its own, configured, because what is a sensible length differs from field to field; and each
  * group has a configured largest number of entries.

@@ -295,12 +295,14 @@ handler.) There are two kinds of instance, with different owning threads:
 
 | Instance | Owning thread (calls `allocate()`) | Slab size set by |
 |----------|-----------------------------------|------------------|
-| The reactor's inbound allocator, one per process | Reactor thread | `ReactorConfiguration::inbound_slab_size` (default 262,144 bytes) |
-| Each `ApplicationThread`'s outbound allocator | That application thread | `ApplicationThreadConfiguration::outbound_slab_size` (default 65,536 bytes) |
+| The reactor's inbound allocator, one per process | Reactor thread | `ReactorConfiguration::inbound_slab_size` (default 2 MiB) |
+| Each `ApplicationThread`'s outbound allocator | That application thread | `ApplicationThreadConfiguration::outbound_slab_size` (default 2 MiB) |
 
 A single allocation may not be larger than the slab size; asking for more throws
-`PreconditionAssertion`. For an outbound allocator this makes the slab size an upper bound on
-the size of one outbound PDU frame, header included.
+`PreconditionAssertion`. A message never reaches that check in practice: every slab is checked
+when the process starts to hold the largest message, `ReactorConfiguration::largest_message_bytes`
+(1 MiB by default), and a larger message is refused before anything is allocated, by the parser on
+receipt and by `ApplicationThread::send_pdu`, `send_pdu_payload` and `send_raw` on sending.
 
 **Return value.** `allocate(size)` returns `std::tuple<SlabHandle, void*>`, and the caller
 passes both back to `deallocate(handle, ptr)`. `EventMessage` carries the handle alongside the

@@ -190,25 +190,40 @@ struct ReactorConfiguration {
     int32_t quiet_spins_between_polls{64};
 
     /**
+     * @brief The largest message payload, in bytes, that this process sends or receives.
+     *
+     * One figure for the whole process, so that every part of it agrees on what fits. A PDU
+     * whose payload is larger is refused on receipt: the parser reports a protocol error and
+     * the reactor closes that connection, leaving every other connection alone. A send whose
+     * payload is larger is refused to the code that asked for it (ApplicationThread::send_pdu,
+     * send_pdu_payload and send_raw return false and log at Error), and nothing is sent.
+     *
+     * The three buffers a message passes through are checked against it when the process
+     * starts, and the process refuses to start if one is too small: the inbound slab here, and
+     * each thread's outbound slab and decode arena (ApplicationThreadConfiguration). See
+     * docs/venue/messages_that_cannot_be_decoded.md.
+     *
+     * Default: 1,048,576 bytes (1 MiB). Raising it from 64 KiB to 1 MiB, with the three
+     * buffers at 2 MiB, was measured to cost each process about 2 MB of memory per thread that
+     * decodes messages, almost all of it the decode arena, which is written in full at start.
+     */
+    size_t largest_message_bytes{1024 * 1024};
+
+    /**
      * @brief Size in bytes of each slab used by the reactor's inbound PDU slab allocator.
      *
      * The inbound allocator receives payload bytes directly from the socket into
-     * slab-allocated chunks (zero-copy). This is a hard upper bound on the size of
-     * any single inbound PDU payload.
+     * slab-allocated chunks (zero-copy), so a slab must hold the largest payload this
+     * process receives. The reactor refuses to start if this is smaller than
+     * largest_message_bytes.
      *
-     * It also sets how much payload this process may receive in its lifetime, because
-     * the allocator issues a slab id per slab and never reuses one: the id directory
-     * holds 262,144 entries, so the budget is that many slabs' worth of bytes. At 64 KB
-     * it was 16 GiB, which a gateway can consume inside one trading day.
+     * A slab stays mapped while even one of its chunks is outstanding, so the most memory
+     * a slow reader can hold on to rises with this value.
      *
-     * 256 KB rather than something larger because a slab stays mapped while even one of
-     * its chunks is outstanding, so the worst-case retention -- one live chunk holding a
-     * whole slab -- rises with this value. 256 KB keeps that four times lower than 1 MB
-     * while giving four times the budget of 64 KB.
-     *
-     * Default: 262144 bytes (256 KB).
+     * Default: 2,097,152 bytes (2 MiB), twice largest_message_bytes, so that a slab holds
+     * at least one largest message with room for others beside it.
      */
-    size_t inbound_slab_size{262'144};
+    size_t inbound_slab_size{2 * 1024 * 1024};
 
     /**
      * @brief Size in bytes of the SO_SNDBUF socket option applied to each

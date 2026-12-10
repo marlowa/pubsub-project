@@ -21,17 +21,28 @@ next message, and whether anyone is left waiting for an answer that will never c
 
 ## 2. The limits on a message's size
 
-Four limits apply to a message as it travels through the venue. They are not one figure.
+Two limits apply to a message as it travels through the venue: the largest order a gateway accepts, and the largest
+message any component sends or receives. Three buffers are sized to hold the largest message, and each component checks
+them against it when it starts.
 
 | Limit | Size | Where it is set | What happens to a message over it |
 |---|---|---|---|
 | The largest order a gateway accepts | 32 KiB, for the order, its decoded groups, and the FIX report answering it | `fix_order_limits::max_order_message_bytes` in `applications/fix_common/FixOrderLimits.hpp` | The gateway refuses the order with a reply to the member. A gateway refuses to start with limits that would allow a larger one ([BUG-0324](../bug_list.md#bug_0324)) |
-| The largest message a component can send | 64 KiB, including the 24-byte PDU header | `ApplicationThreadConfiguration::outbound_slab_size` | `ExpandableSlabAllocator::allocate` throws `PreconditionAssertion`, and the thread, and so the process, stops. Shown by a run on 9 December 2026, before BUG-0324's limits: an order of 92,691 bytes stopped FIX gateway a |
-| The largest message a component can receive | 256 KiB | `ReactorConfiguration::inbound_slab_size` | `PduParser` reports a protocol error, and the connection is closed |
-| The space a component decodes a message's lists into | 64 KiB, unless a component sets its own | `ApplicationThreadConfiguration::inbound_decode_arena_size` | The decode fails, and the component does what section 4 says for that message |
+| The largest message a component sends or receives | 1 MiB, not counting the 24-byte PDU header | `ReactorConfiguration::largest_message_bytes`, one figure for each process | A send is refused to the code that asked for it: `send_pdu`, `send_pdu_payload` and `send_raw` return false, log at Error and send nothing. A received message is a protocol error: `PduParser` reports it, and that connection is closed |
 
-Because the gateways refuse any order over 32 KiB, no member's order can reach the other three limits today. A
-message the venue produces itself, such as a report or a WAL record, is not checked against them anywhere.
+| Buffer | Size | Where it is set | Checked when the component starts |
+|---|---|---|---|
+| Each thread's outbound slab, which a message is encoded into to be sent | 2 MiB | `ApplicationThreadConfiguration::outbound_slab_size` | It must hold the PDU header and the largest message, or the thread is not constructed |
+| The reactor's inbound slab, which a message is received into | 2 MiB | `ReactorConfiguration::inbound_slab_size` | It must hold the largest message, or the reactor is not constructed |
+| Each thread's decode arena, which a message's lists are decoded into | 2 MiB | `ApplicationThreadConfiguration::inbound_decode_arena_size` | It must be at least the largest message, or the thread is not constructed. A message whose lists need more fails to decode, and the component does what section 4 says for that message |
+
+Raising the largest message from 64 KiB to 1 MiB, with the three buffers at 2 MiB, was measured on 10 December 2026
+under a load of 20,000 orders: each process held about 2 MB more memory for each thread that decodes messages, almost
+all of it the decode arena, which is written in full at start. A sequencer, with two such threads, held about 4 MB more.
+No buffer is held for each connection: the FIX gateway's buffer for each FIX session is 16 MiB already
+(`raw_buffer_capacity`), and the binary gateway receives every connection into the reactor's inbound slab.
+
+Because the gateways refuse any order over 32 KiB, no member's order comes near the largest message.
 
 ## 3. At the edge: what members send
 
@@ -111,20 +122,15 @@ happens to an exception thrown while handling one message, in every component ex
 A message that makes a handler throw every time it is handled therefore stops the component every time the
 component meets it. If the message is in the WAL, a restarted component meets it again.
 
-The framework itself throws in two places a message can reach:
-
-- Sending a message over 64 KiB, as section 2 says.
-- Reading a WAL whose entry is not valid and is followed by valid entries (`WalCursor`), which means the WAL is
-  damaged and reading past the entry would skip records.
+The framework itself throws in one place a message can reach: reading a WAL whose entry is not valid and is followed
+by valid entries (`WalCursor`), which means the WAL is damaged and reading past the entry would skip records.
 
 ## 6. The rule
 
 The rule is decided, and recorded in [BUG-0327](../bug_list.md#bug_0327). Every message from another part of the venue
-that cannot be decoded is logged at Error, as this document describes. Two parts of the rule are not yet built:
-
-- One largest size for a message, which the four limits of section 2 agree with, checked when each component starts.
-  The figure is to be chosen after measuring what 1 MiB costs in memory.
-- A message too large to send is refused to the code that tried to send it, instead of stopping the process.
+that cannot be decoded is logged at Error, as this document describes. Every component has one largest message,
+1 MiB, which the buffers of section 2 are checked against when it starts, and a message too large to send is refused to
+the code that tried to send it instead of stopping the process.
 
 ## See also
 

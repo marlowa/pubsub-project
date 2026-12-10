@@ -125,6 +125,13 @@ Reactor::Reactor(const ReactorConfiguration& reactor_configuration, const Servic
     , inbound_manager_(epoll_fd_, config_, inbound_slab_allocator_, *this, logger_)
     , outbound_manager_(epoll_fd_, config_, inbound_slab_allocator_, service_registry_, *this, logger_)
     , metrics_endpoint_(reactor_configuration.metrics_configuration) {
+    // A payload is received whole into one chunk of the inbound slab, so a slab smaller than the largest message would
+    // close the connection of every peer that sent one. Refused here, when the process starts, rather than found then.
+    if (config_.largest_message_bytes == 0 || config_.inbound_slab_size < config_.largest_message_bytes) {
+        throw PreconditionAssertion(fmt::format("Reactor: inbound_slab_size of {} bytes cannot hold a message of largest_message_bytes, {} bytes",
+                                                config_.inbound_slab_size, config_.largest_message_bytes),
+                                    __FILE__, __LINE__);
+    }
     outbound_manager_.watch_whether_the_day_has_ended(day_has_ended_);
     spin_before_block_ns_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(config_.spin_before_block).count(), std::memory_order_relaxed);
     sends_started_this_pass_.reserve(commands_per_pass);

@@ -28,20 +28,18 @@ struct ApplicationThreadConfiguration {
      * enqueues a SendPdu command to the reactor. The reactor deallocates the chunk
      * once the send is complete.
      *
-     * This value is a hard upper bound on the size of any single outbound PDU frame
-     * (sizeof(PduHeader) + payload). An attempt to allocate a frame larger than this
-     * value will throw PreconditionAssertion. This constraint is intentional: it
-     * encourages application designers to decompose large responses into multiple
-     * focused messages rather than sending unbounded lists in a single PDU, which
-     * would cause latency spikes and unpredictable memory pressure.
+     * A slab must hold the largest frame this thread sends: sizeof(PduHeader) plus
+     * ReactorConfiguration::largest_message_bytes. The thread refuses to be constructed
+     * if it is smaller. A send larger than largest_message_bytes is refused to its caller
+     * before anything is allocated, so it never reaches the allocator.
      *
      * The allocator grows automatically by chaining new slabs of this size when the
      * current slab is exhausted, so overall throughput is not limited -- only the
      * size of any individual PDU frame.
      *
-     * Default: 65536 bytes (64 KB).
+     * Default: 2,097,152 bytes (2 MiB).
      */
-    size_t outbound_slab_size{65'536};
+    size_t outbound_slab_size{2 * 1024 * 1024};
 
     /**
      * @brief Size in bytes of the decode arena buffer owned by this thread.
@@ -51,14 +49,18 @@ struct ApplicationThreadConfiguration {
      * and reused for every inbound PDU -- there is no heap allocation on the
      * message handling path.
      *
-     * This value must be at least as large as the maximum arena bytes required
-     * by any inbound PDU type this thread will receive, which is bounded by
-     * the reactor's inbound_slab_size. The two values should be kept consistent:
-     * set this to the same value as ReactorConfiguration::inbound_slab_size.
+     * It must be at least ReactorConfiguration::largest_message_bytes, and the thread
+     * refuses to be constructed if it is smaller. A decoded message can take more room than
+     * its encoded bytes, because each repeating group entry is held as a view, so the default
+     * is twice the largest message. A message that needs more than this fails to decode, and
+     * the decoder reports how much space it needed.
      *
-     * Default: 65536 bytes (64 KB).
+     * The buffer is written in full when the thread is constructed, so all of it is in
+     * memory from the start.
+     *
+     * Default: 2,097,152 bytes (2 MiB).
      */
-    size_t inbound_decode_arena_size{65'536};
+    size_t inbound_decode_arena_size{2 * 1024 * 1024};
 
     /**
      * @brief Scope label for this thread's metrics, or empty to record none.

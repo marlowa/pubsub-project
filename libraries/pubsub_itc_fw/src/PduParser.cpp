@@ -88,6 +88,13 @@ std::tuple<bool, std::string> PduParser::receive() {
                 return {false, "PduParser: zero-length payload is not permitted"};
             }
 
+            // A payload larger than the largest message this process accepts is a protocol error on this connection. The
+            // reactor closes the connection and goes on serving every other one.
+            if (current_payload_size_ > target_thread_.largest_message_bytes()) {
+                return {false, fmt::format("PduParser: inbound PDU payload of {} bytes exceeds largest_message_bytes, {} bytes", current_payload_size_,
+                                           target_thread_.largest_message_bytes())};
+            }
+
             // Guard against payloads that exceed the inbound slab size before
             // calling allocate() -- whose precondition is size <= slab_size().
             // Violating that precondition would throw PreconditionAssertion and

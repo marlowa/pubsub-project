@@ -89,6 +89,21 @@ ApplicationThread::ApplicationThread(ConstructorToken /*token*/, QuillLogger& lo
         throw PreconditionAssertion("ThreadID of zero is reserved for the reactor", __FILE__, __LINE__);
     }
 
+    // Each buffer a message passes through must hold the largest message, or the first such message would stop the
+    // process or fail to decode in the middle of the day. Refused here, when the process starts, rather than found then.
+    largest_message_bytes_ = reactor_.largest_message_bytes();
+    if (thread_config.outbound_slab_size < sizeof(PduHeader) + largest_message_bytes_) {
+        throw PreconditionAssertion(fmt::format("ApplicationThread {}: outbound_slab_size of {} bytes cannot hold a frame of the PDU header and a "
+                                                "message of largest_message_bytes, {} bytes",
+                                                thread_name_, thread_config.outbound_slab_size, largest_message_bytes_),
+                                    __FILE__, __LINE__);
+    }
+    if (thread_config.inbound_decode_arena_size < largest_message_bytes_) {
+        throw PreconditionAssertion(fmt::format("ApplicationThread {}: inbound_decode_arena_size of {} bytes is smaller than largest_message_bytes, {} bytes",
+                                                thread_name_, thread_config.inbound_decode_arena_size, largest_message_bytes_),
+                                    __FILE__, __LINE__);
+    }
+
     // Registered here rather than in the initialiser list because the handle is a value: it
     // default-constructs unbound, so there is nothing to initialise until the scope is known
     // to be non-empty. An unnamed thread records nothing, which is what keeps two threads in
@@ -454,7 +469,22 @@ void ApplicationThread::request_writable_notification_for_connection_owned_elsew
     reactor_.enqueue_control_command(command);
 }
 
-void ApplicationThread::send_raw(const ConnectionID& connection_id, const void* data, uint32_t size) {
+bool ApplicationThread::refuse_if_too_large(const char* function_name, std::optional<int16_t> pdu_id, size_t payload_bytes) {
+    if (payload_bytes <= largest_message_bytes_) {
+        return false;
+    }
+    ++sends_refused_as_too_large_;
+    if (pdu_id.has_value()) {
+        PUBSUB_LOG(logger_, FwLogLevel::Error, "ApplicationThread {}: {} refused a message of pdu_id {} of {} bytes, larger than largest_message_bytes, {}",
+                   thread_name_, function_name, *pdu_id, payload_bytes, largest_message_bytes_);
+    } else {
+        PUBSUB_LOG(logger_, FwLogLevel::Error, "ApplicationThread {}: {} refused {} bytes, more than largest_message_bytes, {}", thread_name_, function_name,
+                   payload_bytes, largest_message_bytes_);
+    }
+    return true;
+}
+
+bool ApplicationThread::send_raw(const ConnectionID& connection_id, const void* data, uint32_t size) {
     if (active_connection_ids_.find(connection_id) == active_connection_ids_.end()) {
         throw PreconditionAssertion(fmt::format("ApplicationThread::send_raw: ConnectionID {} "
                                                 "does not belong to this thread",
@@ -468,6 +498,9 @@ void ApplicationThread::send_raw(const ConnectionID& connection_id, const void* 
     if (size == 0) {
         throw PreconditionAssertion("ApplicationThread::send_raw: size must be greater than zero", __FILE__, __LINE__);
     }
+    if (refuse_if_too_large("send_raw", std::nullopt, size)) {
+        return false;
+    }
 
     auto [slab_id, chunk] = outbound_allocator_.allocate(size);
     std::memcpy(chunk, data, size);
@@ -479,6 +512,7 @@ void ApplicationThread::send_raw(const ConnectionID& connection_id, const void* 
     command.raw_chunk_ptr_ = chunk;
     command.raw_byte_count_ = size;
     reactor_.enqueue_control_command(command);
+    return true;
 }
 
 // Note: reason is used in the logging macros, but we have to neutralise those macros for clang-tidy

@@ -349,6 +349,14 @@ class Reactor : public ThreadLookupInterface {
     }
 
     /**
+     * @brief The largest message payload, in bytes, this process sends or receives.
+     * @return ReactorConfiguration::largest_message_bytes, as the reactor was configured.
+     */
+    size_t largest_message_bytes() const {
+        return config_.largest_message_bytes;
+    }
+
+    /**
      * @brief Returns the inbound slab allocator.
      *
      * ApplicationThreads use this to deallocate inbound PDU payload chunks

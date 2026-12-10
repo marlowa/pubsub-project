@@ -89,6 +89,10 @@ static constexpr size_t outbound_slab_size = 4 * 1024 * 1024;
 // receiving side.
 static constexpr size_t inbound_decode_arena_size = 3 * 1024 * 1024;
 
+// The largest message every reactor in this test accepts: above the 2 MB string, and no larger than the
+// decode arena, which each thread is refused construction without.
+static constexpr size_t largest_message_bytes = inbound_decode_arena_size;
+
 // SO_SNDBUF value applied to the sending socket to guarantee blocking.
 // The kernel doubles this value internally, giving an effective buffer of
 // 2 * small_send_buffer_size bytes -- well below the 2 MB payload.
@@ -111,6 +115,7 @@ ApplicationThreadConfiguration make_connector_thread_config() {
 
 ApplicationThreadConfiguration make_listener_thread_config() {
     ApplicationThreadConfiguration configuration{};
+    configuration.outbound_slab_size = outbound_slab_size;
     configuration.inbound_decode_arena_size = inbound_decode_arena_size;
     return configuration;
 }
@@ -385,6 +390,7 @@ class SmallQueryConnectorThread : public ApplicationThread {
   private:
     static ApplicationThreadConfiguration make_small_query_connector_thread_config() {
         ApplicationThreadConfiguration configuration{};
+        configuration.outbound_slab_size = outbound_slab_size;
         configuration.inbound_decode_arena_size = inbound_decode_arena_size;
         return configuration;
     }
@@ -422,6 +428,7 @@ class PduProtocolHandlerIntegrationTest : public ::testing::Test {
         // Must accommodate the 2 MB DataResponse payload received in
         // LargeResponseForcesPartialSend.
         configuration.inbound_slab_size = outbound_slab_size;
+        configuration.largest_message_bytes = largest_message_bytes;
         return configuration;
     }
 
@@ -433,6 +440,7 @@ class PduProtocolHandlerIntegrationTest : public ::testing::Test {
         configuration.shutdown_timeout_ = std::chrono::milliseconds(2000);
         configuration.connect_timeout = std::chrono::milliseconds(2000);
         configuration.inbound_slab_size = outbound_slab_size;
+        configuration.largest_message_bytes = largest_message_bytes;
         return configuration;
     }
 
@@ -445,6 +453,7 @@ class PduProtocolHandlerIntegrationTest : public ::testing::Test {
         configuration.shutdown_timeout_ = std::chrono::milliseconds(2000);
         configuration.connect_timeout = std::chrono::milliseconds(2000);
         configuration.inbound_slab_size = outbound_slab_size;
+        configuration.largest_message_bytes = largest_message_bytes;
         configuration.socket_send_buffer_size = small_send_buffer_size;
         return configuration;
     }
@@ -458,6 +467,7 @@ class PduProtocolHandlerIntegrationTest : public ::testing::Test {
         configuration.shutdown_timeout_ = std::chrono::milliseconds(2000);
         configuration.connect_timeout = std::chrono::milliseconds(2000);
         configuration.inbound_slab_size = outbound_slab_size;
+        configuration.largest_message_bytes = largest_message_bytes;
         configuration.socket_send_buffer_size = small_send_buffer_size;
         return configuration;
     }
@@ -661,7 +671,7 @@ class DisconnectingListenerThread : public ApplicationThread {
   public:
     DisconnectingListenerThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
         : ApplicationThread(token, logger, reactor, "DisconnectingListenerThread", ThreadID{2}, make_queue_config(),
-                            make_allocator_config("DisconnectingListenerPool"), ApplicationThreadConfiguration{}) {}
+                            make_allocator_config("DisconnectingListenerPool"), make_listener_thread_config()) {}
 
     std::atomic<bool> connection_established{false};
     std::atomic<bool> connection_lost{false};

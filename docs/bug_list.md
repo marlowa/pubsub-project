@@ -198,26 +198,30 @@ larger than its buffers allow, or makes its handler throw. That list is
   stopping the process.
 - An exception while handling a message goes on stopping the component, except where the code is written to know
   what one message has changed, as the matching engine's application of a command is.
-- The framework's largest message is not 64 KiB. The figure is to be chosen after measuring what 1 MiB costs in
-  locked memory in the sequencer and the matching engine, and in the gateways' buffers for each connection. Then a rule, decided with Andrew, for what each kind of
-component does instead, so that the venue keeps running: the gateways refuse at the edge anything the rest of the
-venue cannot take; the components behind them, which must act the same on the same WAL, refuse the command with a
-report rather than pass over it or stop; and a check that the largest message each component accepts is no larger than
-what the next one along can take. Part of this is whether the serialisation language should let a message definition
-declare the largest length of a list or a string ([serialisation_dsl.md](framework/serialisation_dsl.md), "No maximum
-length can be declared"). Last, tests that send each decoder malformed and oversized input, generated at random, as
-the matching engine's state machine is already tested with random commands.
+- The framework's largest message is 1 MiB, chosen after measuring what it costs (below).
 
-**The framework's largest message.** The framework itself has three limits on a message, set separately: a thread can
-send at most 65,512 bytes (`ApplicationThreadConfiguration::outbound_slab_size`, 65,536, less the 24-byte header), a
-connection receives at most 262,144 (`ReactorConfiguration::inbound_slab_size`), and a thread decodes into 65,536
-bytes of arena (`inbound_decode_arena_size`). A larger send throws, and the process stops. 64 KiB is small for a
-framework meant to carry more than orders: common messaging systems allow about 1 MB by default. Wanted: one figure
-for the largest message, probably larger, which the sending, receiving and decoding sides all agree on, chosen after
-measuring what larger slabs and arenas cost in memory where a component locks its memory at start-up; and a message
-over it refused, not a stopped process. Data that can be larger still, such as a list of thousands of instruments, is
-sent in parts, each saying which part it is and whether it is the last, as FIX's SecurityList does with
-TotNoRelatedSym (393) and LastFragment (893), so that no one message holds up the others on its connection.
+**Built.** The engine refuses a command it cannot decode ([BUG-0326](#bug_0326)); every message from another part of
+the venue that cannot be decoded is logged at Error, and the FIX gateway counts a command as answered when the report
+answering it does not decode; and the framework has one largest message, checked against its buffers at start, with a
+send over it refused to its caller. What each component now does is in
+[messages_that_cannot_be_decoded.md](venue/messages_that_cannot_be_decoded.md).
+
+**Still wanted.** Two things. First, tests that send each decoder malformed and oversized input, generated at random,
+as the matching engine's state machine is already tested with random commands. Second, a decision on whether the
+serialisation language should let a message definition declare the largest length of a list or a string
+([serialisation_dsl.md](framework/serialisation_dsl.md), "No maximum length can be declared"), so that a decoder
+refuses an over-long field itself rather than each gateway checking it.
+
+**The framework's largest message.** One figure, `ReactorConfiguration::largest_message_bytes`, 1 MiB by default,
+for each process. The three buffers a message passes through, each thread's outbound slab and decode arena and the
+reactor's inbound slab, are 2 MiB, and each is checked against the largest message when the process starts. A send
+over it is refused to its caller, which logs at Error, and a received message over it closes that connection as a
+protocol error. Measured on 10 December 2026 under a load of 20,000 orders, against the earlier 64 KiB limit: each
+process held about 2 MB more memory for each thread that decodes messages, a sequencer about 4 MB, almost all of it
+the decode arena, which is written in full at start; no buffer is held for each connection. Data that can be larger
+still, such as a list of thousands of instruments, is sent in parts, each saying which part it is and whether it is
+the last, as FIX's SecurityList does with TotNoRelatedSym (393) and LastFragment (893), so that no one message holds up
+the others on its connection.
 
 ### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
 

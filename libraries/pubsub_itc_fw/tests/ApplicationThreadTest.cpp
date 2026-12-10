@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <pthread.h>
 
@@ -194,6 +195,24 @@ class SpinningTestThread : public ApplicationThread {
         ApplicationThreadConfiguration configuration;
         configuration.spin_before_block = spin;
         return configuration;
+    }
+};
+
+// A thread constructed with a configuration the test chooses, for the checks made on the buffer sizes.
+class ConfiguredTestThread : public ApplicationThread {
+  public:
+    ~ConfiguredTestThread() override = default;
+
+    ConfiguredTestThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, const std::string& name, ThreadID id,
+                         const QueueConfiguration& queue_config, const AllocatorConfiguration& allocator_config,
+                         const ApplicationThreadConfiguration& thread_config)
+        : ApplicationThread(token, logger, reactor, name, id, queue_config, allocator_config, thread_config) {}
+
+    void on_itc_message([[maybe_unused]] const EventMessage& message) override {}
+
+    // send_pdu_payload is for the thread itself to call; this lets a test call it from outside.
+    bool send_payload_for_test(const std::vector<uint8_t>& payload) {
+        return send_pdu_payload(ConnectionID{}, 1, 0, payload.data(), payload.size());
     }
 };
 
@@ -1627,4 +1646,63 @@ TEST_F(ApplicationThreadTest, AThreadWithNoPollingWindowNeverPolls) {
     EXPECT_EQ(thread->spins_caught(), 0U);
     EXPECT_GT(thread->waits_blocked(), 0U) << "a thread that never polls must block instead";
     thread->shutdown("done");
+}
+
+TEST_F(ApplicationThreadTest, AThreadTakesTheLargestMessageFromItsReactor) {
+    auto thread = ApplicationThread::create<TestThread>(logger_with_sink_.logger, *reactor_, "LargestMessageTest", ThreadID(125), make_queue_config(),
+                                                        make_allocator_config());
+    EXPECT_EQ(thread->largest_message_bytes(), reactor_configuration_.largest_message_bytes);
+    EXPECT_EQ(thread->largest_message_bytes(), size_t{1024 * 1024});
+}
+
+TEST_F(ApplicationThreadTest, AnOutboundSlabThatCannotHoldTheLargestMessageIsRefused) {
+    ApplicationThreadConfiguration configuration;
+    // Exactly the largest message, with no room for the PDU header in front of it.
+    configuration.outbound_slab_size = reactor_configuration_.largest_message_bytes;
+    try {
+        static_cast<void>(ApplicationThread::create<ConfiguredTestThread>(logger_with_sink_.logger, *reactor_, "SmallSlabTest", ThreadID(126),
+                                                                          make_queue_config(), make_allocator_config(), configuration));
+        FAIL() << "a thread whose outbound slab cannot hold the largest message was constructed";
+    } catch (const PreconditionAssertion& refusal) {
+        EXPECT_NE(std::string(refusal.what()).find("outbound_slab_size"), std::string::npos) << refusal.what();
+    }
+}
+
+TEST_F(ApplicationThreadTest, ADecodeArenaSmallerThanTheLargestMessageIsRefused) {
+    ApplicationThreadConfiguration configuration;
+    configuration.inbound_decode_arena_size = reactor_configuration_.largest_message_bytes - 1;
+    try {
+        static_cast<void>(ApplicationThread::create<ConfiguredTestThread>(logger_with_sink_.logger, *reactor_, "SmallArenaTest", ThreadID(127),
+                                                                          make_queue_config(), make_allocator_config(), configuration));
+        FAIL() << "a thread whose decode arena is smaller than the largest message was constructed";
+    } catch (const PreconditionAssertion& refusal) {
+        EXPECT_NE(std::string(refusal.what()).find("inbound_decode_arena_size"), std::string::npos) << refusal.what();
+    }
+}
+
+TEST_F(ApplicationThreadTest, ASendLargerThanTheLargestMessageIsRefusedToItsCaller) {
+    auto thread = ApplicationThread::create<ConfiguredTestThread>(logger_with_sink_.logger, *reactor_, "TooLargeSendTest", ThreadID(128), make_queue_config(),
+                                                                  make_allocator_config(), ApplicationThreadConfiguration{});
+    // One byte over the limit. The refusal comes before anything is allocated or handed to the reactor, so the
+    // connection need not exist.
+    const std::vector<uint8_t> payload(thread->largest_message_bytes() + 1, 0x5a);
+
+    EXPECT_FALSE(thread->send_payload_for_test(payload));
+    EXPECT_EQ(thread->sends_refused_as_too_large(), 1);
+
+    EXPECT_FALSE(thread->send_payload_for_test(payload));
+    EXPECT_EQ(thread->sends_refused_as_too_large(), 2);
+}
+
+TEST(ReactorLargestMessageTest, AnInboundSlabThatCannotHoldTheLargestMessageIsRefused) {
+    LoggerWithSink logger_with_sink;
+    ServiceRegistry registry;
+    ReactorConfiguration configuration;
+    configuration.inbound_slab_size = configuration.largest_message_bytes - 1;
+    try {
+        Reactor reactor(configuration, registry, logger_with_sink.logger);
+        FAIL() << "a reactor whose inbound slab cannot hold the largest message was constructed";
+    } catch (const PreconditionAssertion& refusal) {
+        EXPECT_NE(std::string(refusal.what()).find("inbound_slab_size"), std::string::npos) << refusal.what();
+    }
 }
