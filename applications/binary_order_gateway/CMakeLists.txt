@@ -94,6 +94,7 @@ install(TARGETS binary_load_client
 # ── Unit tests ────────────────────────────────────────────────────────────────
 add_executable(binary_order_gateway_tests
         tests/BinaryCommandChecksTest.cpp
+        tests/DecodersRandomInputTest.cpp
         tests/BinaryProtocolTest.cpp
         tests/BinaryRejectionsTest.cpp
 )

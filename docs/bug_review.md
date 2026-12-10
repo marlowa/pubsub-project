@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 47 open entries, and each is judged below. The figures:
+There are 48 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 47 open entries, and each is judged below. The figures:
 | New requirement | 10 |
 | Investigation | 17 |
 | Test or tool | 8 |
-| Defect that breaks no principle | 1: BUG-0309 |
+| Defect that breaks no principle | 2: BUG-0309, BUG-0328 |
 
 **The decisions that would unblock the most.**
 
@@ -96,7 +96,8 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
 | [BUG-0089](bug_list.md#bug_0089), [BUG-0046](bug_list.md#bug_0046), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060), [BUG-0047](bug_list.md#bug_0047) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
 | [BUG-0309](bug_list.md#bug_0309) | A member's SequenceReset that moves its numbering back is ignored instead of answered with a Reject; the session is not damaged |
-| [BUG-0327](bug_list.md#bug_0327) | It is the investigation of the whole question; the two cases shown so far, BUG-0324 and BUG-0326, are fixed |
+| [BUG-0327](bug_list.md#bug_0327) | Every decision made for it is built, and the tests with random input pass; only whether message definitions should declare maximum lengths remains |
+| [BUG-0328](bug_list.md#bug_0328) | Only the operator tools decode in Java, and only replies the venue itself sends |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
@@ -215,7 +216,8 @@ Eight entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0327](bug_list.md#bug_0327): what each part of the venue does with a message it cannot decode or act on is not decided | **Investigation** | Two cases shown on 9 December 2026, both fixed: BUG-0324 in the FIX gateway and BUG-0326 in the matching engines. Some components pass over a message they cannot decode, leaving its command unanswered, and an exception in a handler stops the process | List every place a component decodes a message it did not produce and what it does now; decide a rule with Andrew; tests with malformed and oversized input generated at random |
+| [BUG-0327](bug_list.md#bug_0327): what each part of the venue does with a message it cannot decode or act on is not decided | **Investigation** | Every decision made with Andrew on 10 December 2026 is built: Error for every undecodable message between components, the engine refusing a command it cannot decode, one largest message of 1 MiB with a send over it refused. Tests with random input pass in the ordinary build and under the address sanitizer, after fixing the one defect they found | Decide whether message definitions should declare the largest length of a list or a string |
+| [BUG-0328](bug_list.md#bug_0328): the Java decoders make an array as long as whatever count a message says, before reading any entry | **Defect that breaks no principle** | By reading the Java generator; only the operator tools decode in Java, and only replies the venue sends | Refuse a count the bytes left could not hold before making the array, and a test with random input |
 | [BUG-0283](bug_list.md#bug_0283): parts of the framework library that the venue runs every day are not reached by any test | **Partly done** | Groups 1 to 3 have tests, each made to fail by breaking the code it tests; the coverage baseline records 11,292 of 12,811 lines run | Group 1's reading of `/sys`, which needs a made-up `/sys` tree; then groups 4 and 5, the failures that change what the venue does |
 | [BUG-0128](bug_list.md#bug_0128): every timer start creates a timer and every cancel destroys one, with a lock and system calls on the reactor thread | **Breach** of F2 and F3 | `Reactor` takes `timer_registry_mutex_`, and there is no way to create a timer apart from starting it | Timers created once and armed and disarmed afterwards; the design the entry asks for |
 | [BUG-0119](bug_list.md#bug_0119): a thread still in a handler when its reactor shuts down uses the destroyed reactor | **Breach** of F8, shutdown is deterministic | Shutdown does not wait for a thread still in a handler, nor refuse to destroy the reactor while one may still run | Decide whether a reactor may ever be destroyed while one of its threads may still run, and make shutdown wait or refuse accordingly |

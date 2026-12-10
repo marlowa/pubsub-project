@@ -13,9 +13,12 @@
 #include <cerrno>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
+#include <random>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <arpa/inet.h>
@@ -191,6 +194,83 @@ TEST_F(PduParserErrorTest, PayloadLargerThanTheLargestMessageReturnsError) {
     EXPECT_FALSE(ok);
     EXPECT_NE(error.find("largest_message_bytes"), std::string::npos) << error;
     EXPECT_TRUE(thread_->get_queue().empty());
+}
+
+TEST_F(PduParserErrorTest, RandomFramesNeverMakeTheParserMisbehave) {
+    // A member's binary connection is read by this parser, so its headers are whatever the member sends. Each case is a
+    // run of frames, each either valid, a header with random fields under a valid or random canary, or bytes that were
+    // never a frame. The parser must not throw; it either reads every frame or stops with an error; and it delivers no
+    // more messages than there were valid frames before the first damaged one. The seed is fixed so that a failure can
+    // be repeated.
+    std::mt19937_64 generator(20'261'210);
+    auto number_up_to = [&generator](uint64_t largest) { return std::uniform_int_distribution<uint64_t>(0, largest)(generator); };
+
+    for (int case_number = 0; case_number < 2000; ++case_number) {
+        PduParserTestStream stream;
+        size_t valid_frames_before_damage = 0;
+        bool damaged = false;
+        for (uint64_t frame = number_up_to(3) + 1; frame > 0; --frame) {
+            const uint64_t kind = number_up_to(3);
+            if (kind == 0) {
+                std::vector<uint8_t> payload(number_up_to(64) + 1);
+                for (auto& byte : payload) {
+                    byte = static_cast<uint8_t>(number_up_to(255));
+                }
+                stream.feed_message(static_cast<int16_t>(number_up_to(2000)), payload);
+                valid_frames_before_damage += damaged ? 0 : 1;
+                continue;
+            }
+            damaged = true;
+            if (kind == 1) {
+                PduHeader header{};
+                header.byte_count = static_cast<uint32_t>(generator());
+                header.pdu_id = static_cast<int16_t>(generator());
+                header.version = static_cast<int8_t>(generator());
+                header.seq_no = static_cast<int64_t>(generator());
+                header.canary = number_up_to(1) == 0 ? htonl(pdu_canary_value) : static_cast<uint32_t>(generator());
+                const auto* bytes = reinterpret_cast<const uint8_t*>(&header);
+                for (size_t index = 0; index < sizeof(PduHeader); ++index) {
+                    stream.receive_bytes.push_back(bytes[index]);
+                }
+            }
+            for (uint64_t extra = number_up_to(40); extra > 0; --extra) {
+                stream.receive_bytes.push_back(static_cast<uint8_t>(number_up_to(255)));
+            }
+        }
+
+        PduParser parser(stream, *thread_, slab_, logger_->logger, nullptr, ConnectionID{});
+        size_t delivered = 0;
+        for (int attempt = 0; attempt < 100 && !stream.receive_bytes.empty(); ++attempt) {
+            bool ok = false;
+            try {
+                std::tie(ok, std::ignore) = parser.receive();
+            } catch (const std::exception& error) {
+                FAIL() << "case " << case_number << ": receive threw " << error.what();
+            }
+            while (auto message = thread_->get_queue().dequeue()) {
+                ++delivered;
+                // The parser allocated from the test's own slab, so the payload goes back to it.
+                slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
+            }
+            if (!ok) {
+                break;
+            }
+        }
+        while (auto message = thread_->get_queue().dequeue()) {
+            ++delivered;
+            // The parser allocated from the test's own slab, so the payload goes back to it.
+            slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
+        }
+        if (!damaged) {
+            EXPECT_EQ(delivered, valid_frames_before_damage) << "case " << case_number;
+        }
+        // A damaged header can still describe a frame that happens to be readable, so after damage only an upper bound
+        // holds: no more frames than the bytes could contain.
+        EXPECT_LE(delivered, valid_frames_before_damage + 4) << "case " << case_number;
+        if (HasFailure()) {
+            FAIL() << "stopped at case " << case_number << " so that the first failure can be repeated";
+        }
+    }
 }
 
 TEST_F(PduParserErrorTest, DisconnectDuringPayloadCallsHandlerAndReturnsFalse) {

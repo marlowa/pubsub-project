@@ -51,6 +51,7 @@ add_executable(fix_order_gateway_tests
         tests/FixCaptureTest.cpp
         tests/FixRejectionsTest.cpp
         tests/FixGroupLimitsTest.cpp
+        tests/FixInputRandomTest.cpp
         tests/GatewayMetricsTest.cpp
         tests/OrderPathMetricsTest.cpp
         tests/PoolMetricsReporterTest.cpp

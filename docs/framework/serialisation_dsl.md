@@ -76,14 +76,20 @@ the message can be: a message with a list can be any size up to the 4 GiB its co
 
 The generated decoders are safe against a count that does not match the bytes: they never read
 past the end of the message, and a count larger than the remaining bytes can hold makes decoding
-fail. What they cannot do is refuse a message for being larger than its definition intends,
+fail. It fails quickly, even for an element made only of optional fields, which is read from no
+bytes once the message has ended: the decoder stops at the first element read from no bytes once its
+arena is exhausted, because every later element would be read the same way, and the code that skips
+a list stops there too. Without that, a count of 4,294,967,295 at the end of a message would be read
+element by element for seconds. `applications/binary_order_gateway/tests/DecodersRandomInputTest.cpp`
+gives the decoders damaged and random input, and checks this. What they cannot do is refuse a message for being larger than its definition intends,
 because the definition does not say.
 
-So the largest message each program will handle is set separately, by each program that encodes,
-sends or receives the message: the size of its slabs for outbound messages, its receive buffer and
-its decode arena. Those limits are set in different places and need not agree. When they do not, a
-message one program accepts can be too large for the next program to send it on, as
-[BUG-0324](../bug_list.md#bug_0324) describes for an order with many repeating-group entries.
+So the largest message is set by the framework instead, one figure for each process:
+`ReactorConfiguration::largest_message_bytes`, 1 MiB by default. The slabs a message is sent and
+received through, and the arena it is decoded into, are checked against it when the process
+starts; a send over it is refused to its caller, and a received message over it closes the
+connection. A limit on an application's own messages, such as the order gateways' limit on the
+size of an order ([BUG-0324](../bug_list.md#bug_0324)), is set by that application.
 
 Whether the DSL should let a definition declare a maximum, for example a list of at most 100
 entries or a string of at most 64 bytes, so that the generated code refuses a message that breaks

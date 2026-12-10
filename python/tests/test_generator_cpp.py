@@ -138,6 +138,17 @@ def test_a_list_of_messages_is_a_list_of_views_decoded_one_message_at_a_time() -
     assert "if (!decode_Child(element_kids, read_cursor, bytes_remaining, decode_arena, arena_bytes_needed)) return false;" in code
 
 
+def test_a_list_of_messages_stops_once_an_entry_is_read_from_no_bytes() -> None:
+    """An entry of only optional fields reads from no bytes once the input has ended, and so does every entry after
+    it. The decoder, once its arena is exhausted, and the skipping code stop there, rather than loop over a count of up
+    to 4,294,967,295 that the input cannot hold."""
+    code = generate_cpp(LIST_OF_MESSAGES)
+    assert "const std::size_t bytes_before_element_kids = bytes_remaining;" in code
+    assert "if (arena_exhausted && bytes_before_element_kids == 0) break;" in code
+    assert "if (!skip_Child(read_cursor, bytes_remaining)) return false;" in code
+    assert "if (bytes_before_element_i == 0) break;" in code
+
+
 def test_a_list_of_lists_is_a_list_view_of_list_views() -> None:
     """A list of lists of integers is a ListView whose elements are ListViews, and the space for the inner lists is
     taken from the decode arena."""

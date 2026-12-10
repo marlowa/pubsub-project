@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 327 |
-| Open | 47 (19 defects, 28 tasks) |
+| Bugs recorded | 328 |
+| Open | 48 (20 defects, 28 tasks) |
 | Closed | 280 |
-| Next id | BUG-0328 |
+| Next id | BUG-0329 |
 
 ## Open bugs by severity
 
-1 high, 32 medium, 14 low.
+1 high, 32 medium, 15 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -60,6 +60,7 @@
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0321](#bug_0321) | low | defect | A Debug build stages into `installed/`, replacing the release programs the venue is run from |
 | [BUG-0325](#bug_0325) | low | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
+| [BUG-0328](#bug_0328) | low | defect | The Java decoders make an array as long as whatever count a message says, before reading any entry |
 
 ---
 
@@ -161,6 +162,24 @@ went looking.
 
 ## Open
 
+### BUG-0328: The Java decoders make an array as long as whatever count a message says, before reading any entry {#bug_0328}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-10 |
+| Recorded | 2026-12-10 |
+| How | Found while writing the C++ decoders' tests with random input for BUG-0327, by reading the Java generator. Not shown by a run |
+| Impact | A Java program decoding a damaged message throws, or tries to allocate gigabytes, instead of refusing the message. Only the operator tools decode in Java, and only replies the venue itself sends, so no member's bytes reach these decoders |
+| Description | For each list, the generated Java decoder reads the count from the message and makes an array of that length at once. A negative count throws NegativeArraySizeException, and a count of two thousand million asks for an array of that many entries, which can exhaust the memory of the Java program before a single entry is read |
+
+**Where.** `python/dsl/generator_java.py`, `_emit_decode_list`, which writes `new Type[count]` straight after
+`buf.getInt()`.
+
+**What is wanted.** The Java decoder refuses a list whose count is negative, or larger than the bytes left in the
+message could hold, before it makes the array, as the C++ decoders do with the bytes remaining; and a test like
+`applications/binary_order_gateway/tests/DecodersRandomInputTest.cpp` for the Java decoders.
+
 ### BUG-0327: What each part of the venue does with a message it cannot decode or act on is not decided, so one member's malformed or oversized message can stop the venue {#bug_0327}
 
 | | |
@@ -206,8 +225,20 @@ answering it does not decode; and the framework has one largest message, checked
 send over it refused to its caller. What each component now does is in
 [messages_that_cannot_be_decoded.md](venue/messages_that_cannot_be_decoded.md).
 
-**Still wanted.** Two things. First, tests that send each decoder malformed and oversized input, generated at random,
-as the matching engine's state machine is already tested with random commands. Second, a decision on whether the
+**Tests with random input.** Three tests give damaged and random input to the code that reads what a member sends.
+`applications/binary_order_gateway/tests/DecodersRandomInputTest.cpp` gives 50,000 damaged encodings of each message a
+member sends on the binary protocol, and of the `WalRecord` envelope, to the generated decoders;
+`applications/fix_order_gateway/tests/FixInputRandomTest.cpp` gives 20,000 damaged FIX orders to the FIX gateway's
+parser, group checks and group extraction; and `PduParserErrorTest.RandomFramesNeverMakeTheParserMisbehave` gives
+random frames to the framework's framing parser. All pass in the ordinary build and under the address sanitizer
+(`build-asan`, built with `-DENABLE_ASAN=ON`). They found one defect, fixed: an entry of a list whose fields are all
+optional is read from no bytes once the input has ended, so a binary order ending with a count of 4,294,967,295
+underlyings was read entry by entry for about 5 seconds on the binary gateway's thread, stopping every member on that
+gateway. The generated decoders, and the generated code that skips a list, now stop once an entry has been read from
+no bytes (`_emit_stop_after_entry_from_no_bytes` in `python/dsl/generator_cpp.py`), and the same order is read in
+under a millisecond. The Java decoders have a defect of the same kind, recorded as [BUG-0328](#bug_0328).
+
+**Still wanted.** A decision on whether the
 serialisation language should let a message definition declare the largest length of a list or a string
 ([serialisation_dsl.md](framework/serialisation_dsl.md), "No maximum length can be declared"), so that a decoder
 refuses an over-long field itself rather than each gateway checking it.

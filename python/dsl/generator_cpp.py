@@ -1193,6 +1193,7 @@ class CppGenerator:
         self._write(f"{inner_indent}    if ({expr}.data == nullptr) arena_exhausted = true;")
         self._write(f"{inner_indent}    {element_cpp} dummy_{suffix}{{}};")
         self._write(f"{inner_indent}    for (std::size_t {loop_var} = 0; {loop_var} < {expr}.size; ++{loop_var}) {{")
+        self._write(f"{inner_indent}        const std::size_t bytes_before_element_{suffix} = bytes_remaining;")
         self._write(f"{inner_indent}        {element_cpp}& element_{suffix} = arena_exhausted ? dummy_{suffix} : {expr}.data[{loop_var}];")
         self._write(f"{inner_indent}        element_{suffix} = {element_cpp}{{}};")
         if isinstance(element_type, ReferenceType):
@@ -1200,8 +1201,21 @@ class CppGenerator:
                         "bytes_remaining, decode_arena, arena_bytes_needed)) return false;")
         else:
             self._emit_decode_list(element_type, f"element_{suffix}", f"{suffix}_{loop_var}", nesting.inner(" " * 12))
+        self._emit_stop_after_entry_from_no_bytes(inner_indent + "        ", f"bytes_before_element_{suffix}", "arena_exhausted && ")
         self._write(f"{inner_indent}    }}")
         self._write(f"{inner_indent}}}")
+
+    def _emit_stop_after_entry_from_no_bytes(self, indent: str, bytes_before: str, condition_prefix: str):
+        """Writes the check that ends a list's loop once an entry has been read from no bytes at all.
+
+        An optional field missing because the input has ended reads as absent, so an entry made only of optional fields
+        is read from no bytes once the input is used up, and so is every entry after it, the same way. A count written
+        by a careless or hostile sender, up to 4,294,967,295, would otherwise be looped over entry by entry long after
+        the input ended: seconds of a thread's time for one message of a few bytes. Stopping gives the result the full
+        loop would have given. In a decoder the check applies only once the arena is exhausted, which means the decode
+        fails anyway, and adds nothing to arena_bytes_needed, because an entry read from no bytes holds no list; while
+        the arena holds the entries, the loop is bounded by the arena's size and each entry is still written."""
+        self._write(f"{indent}if ({condition_prefix}{bytes_before} == 0) break;")
 
     # ------------------------------------------------------------------
     # skip
@@ -1312,7 +1326,9 @@ class CppGenerator:
             self._write(f"{inner_indent}}}")
         elif isinstance(element_type, ReferenceType):
             self._write(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < {count_var}; ++{loop_var}) {{")
+            self._write(f"{inner_indent}    const std::size_t bytes_before_element_{loop_var} = bytes_remaining;")
             self._write(f"{inner_indent}    if (!skip_{element_type.name}(read_cursor, bytes_remaining)) return false;")
+            self._emit_stop_after_entry_from_no_bytes(inner_indent + "    ", f"bytes_before_element_{loop_var}", "")
             self._write(f"{inner_indent}}}")
         elif isinstance(element_type, ListType):
             self._write(f"{inner_indent}for (std::size_t {loop_var} = 0; {loop_var} < {count_var}; ++{loop_var}) {{")
