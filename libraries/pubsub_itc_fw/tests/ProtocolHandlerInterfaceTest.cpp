@@ -26,7 +26,7 @@ class StubProtocolHandler : public ProtocolHandlerInterface {
         return {true, ""};
     }
 
-    bool has_pending_send() const override {
+    [[nodiscard]] bool has_pending_send() const override {
         return false;
     }
 

@@ -261,7 +261,7 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
     void on_framework_pdu_message(const EventMessage& message) override {
         const ConnectionID connection_id = message.connection_id();
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;
@@ -327,7 +327,7 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
     }
 
     void append_without_notifying(int i) {
-        const uint32_t value = static_cast<uint32_t>(i * 100);
+        const auto value = static_cast<uint32_t>(i * 100);
         uint8_t payload[sizeof(uint32_t)];
         std::memcpy(payload, &value, sizeof(value));
         wal_.append(static_cast<int64_t>(i), pubsub_itc_fw_app::NewOrderSingle::message_pdu_id, payload, static_cast<int>(sizeof(payload)),
@@ -427,7 +427,7 @@ class ChannelSubscriberThread : public ApplicationThread, public TopicSubscriber
 
     void on_framework_pdu_message(const EventMessage& message) override {
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;
@@ -564,7 +564,7 @@ class DualChannelSubscriberThread : public ApplicationThread, public TopicSubscr
     void on_framework_pdu_message(const EventMessage& message) override {
         const ConnectionID connection_id = message.connection_id();
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;
@@ -758,7 +758,7 @@ class TopicPubSubTest : public ::testing::Test {
         std::vector<uint8_t> buffer(wal_entry_header_size + sizeof(uint32_t));
         const int64_t wall_time_ns = static_cast<int64_t>(i) * 1000;
         const int16_t pdu_id = pubsub_itc_fw_app::NewOrderSingle::message_pdu_id;
-        const uint32_t payload = static_cast<uint32_t>(i * 100);
+        const auto payload = static_cast<uint32_t>(i * 100);
         write_wal_entry_header(buffer.data(), wall_time_ns, 0, pdu_id);
         std::memcpy(buffer.data() + wal_entry_header_size, &payload, sizeof(payload));
         return buffer;

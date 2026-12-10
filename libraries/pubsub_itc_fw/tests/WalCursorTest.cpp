@@ -50,7 +50,7 @@ class WalCursorTest : public ::testing::Test {
         WalWriter writer;
         writer.open(dir_, seg_size, {0, 0});
         for (int i = 1; i <= count; ++i) {
-            const uint32_t payload = static_cast<uint32_t>(i * 100);
+            const auto payload = static_cast<uint32_t>(i * 100);
             writer.append(static_cast<int64_t>(i), &payload, sizeof(payload));
         }
     }
@@ -181,14 +181,14 @@ TEST_F(WalCursorTest, ACursorOpenedAgainAtItsPositionReadsSegmentsWrittenSince) 
     WalWriter writer;
     writer.open(dir_, small_segment_size, {0, 0});
     for (int i = 1; i <= 3; ++i) {
-        const uint32_t payload = static_cast<uint32_t>(i * 100);
+        const auto payload = static_cast<uint32_t>(i * 100);
         writer.append(static_cast<int64_t>(i), &payload, sizeof(payload));
     }
     WalCursor cursor;
     cursor.open(dir_, {0, 0});
     ASSERT_EQ(drain(cursor).size(), 3U);
     for (int i = 4; i <= 9; ++i) {
-        const uint32_t payload = static_cast<uint32_t>(i * 100);
+        const auto payload = static_cast<uint32_t>(i * 100);
         writer.append(static_cast<int64_t>(i), &payload, sizeof(payload));
     }
     WalCursor again;

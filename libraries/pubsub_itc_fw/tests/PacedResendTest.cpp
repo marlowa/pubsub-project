@@ -17,6 +17,9 @@ using pubsub_itc_fw::UnansweredSnapshot;
 namespace {
 
 std::vector<uint8_t> envelope_for(const std::string& cl_ord_id) {
+    // Written out with the type: in braces, {first, last} would read as a vector holding two elements, even though
+    // the compiler builds it from the range.
+    // NOLINTNEXTLINE(modernize-return-braced-init-list)
     return std::vector<uint8_t>(cl_ord_id.begin(), cl_ord_id.end());
 }
 
@@ -27,7 +30,7 @@ void keep(UnansweredCommandStore& store, const std::string& cl_ord_id) {
 
 std::string command_text(const UnansweredSnapshot& snapshot, size_t index) {
     const auto [bytes, size] = snapshot.command(index);
-    return std::string(reinterpret_cast<const char*>(bytes), size);
+    return {reinterpret_cast<const char*>(bytes), size};
 }
 
 } // namespaces

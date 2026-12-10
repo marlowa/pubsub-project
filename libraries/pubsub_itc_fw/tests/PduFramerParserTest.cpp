@@ -216,7 +216,7 @@ TEST_F(PduFramerParserTest, SendWritesHeaderAndPayload) {
     ASSERT_EQ(stream_.sent_bytes.size(), sizeof(PduHeader) + sizeof(payload));
 
     // Verify header fields in network byte order.
-    const PduHeader* header = reinterpret_cast<const PduHeader*>(stream_.sent_bytes.data());
+    const auto* header = reinterpret_cast<const PduHeader*>(stream_.sent_bytes.data());
     EXPECT_EQ(ntohl(header->byte_count), static_cast<uint32_t>(sizeof(payload)));
     EXPECT_EQ(static_cast<int16_t>(ntohs(static_cast<uint16_t>(header->pdu_id))), 100);
     EXPECT_EQ(header->version, 1);
@@ -321,7 +321,7 @@ namespace {
 
 std::vector<uint8_t> make_prebuilt_frame(int16_t pdu_id, int8_t version, const uint8_t* payload, uint32_t payload_size) {
     std::vector<uint8_t> frame(sizeof(PduHeader) + payload_size);
-    PduHeader* header = reinterpret_cast<PduHeader*>(frame.data());
+    auto* header = reinterpret_cast<PduHeader*>(frame.data());
     header->byte_count = htonl(payload_size);
     header->pdu_id = htons(static_cast<uint16_t>(pdu_id));
     header->version = version;

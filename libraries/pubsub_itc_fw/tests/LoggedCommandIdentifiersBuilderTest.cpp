@@ -47,7 +47,7 @@ class LoggedCommandIdentifiersBuilderTest : public ::testing::Test {
         wal_->append(last_seq_no_, pdu_id, bytes.data(), static_cast<int>(bytes.size()), last_seq_no_, 0);
     }
 
-    std::vector<LoggedCommandIdentifiersBuilder::Segment> segments() const {
+    [[nodiscard]] std::vector<LoggedCommandIdentifiersBuilder::Segment> segments() const {
         std::vector<LoggedCommandIdentifiersBuilder::Segment> result;
         for (const uint64_t segment : wal_->segments_on_disk()) {
             result.push_back(LoggedCommandIdentifiersBuilder::Segment{segment, wal_->segment_path(segment)});
@@ -67,7 +67,7 @@ class LoggedCommandIdentifiersBuilderTest : public ::testing::Test {
     }
 
     // The bytes of the record at @p position, as a WalCursor opened there reads them.
-    std::string record_at(WalPosition position) const {
+    [[nodiscard]] std::string record_at(WalPosition position) const {
         WalCursor cursor;
         cursor.open(dir_, position);
         int64_t record_id = 0;

@@ -64,7 +64,7 @@ class CpuLayoutTest : public ::testing::Test {
     }
 
     // A path inside the fixture's directory that deliberately has no file behind it.
-    std::string absent_path() const {
+    [[nodiscard]] std::string absent_path() const {
         return (directory_ / "not_generated_yet.toml").string();
     }
 

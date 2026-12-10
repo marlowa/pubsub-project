@@ -46,7 +46,7 @@ class RecordingLinks : public WalHandedOverFollowersLinksInterface {
     std::vector<std::vector<uint8_t>> contents;
 
     /// The bytes and type of the message sent to @p connection as record @p seq_no; fails the test if there was none.
-    std::pair<int16_t, std::vector<uint8_t>> message_sent(int connection, int64_t seq_no) const {
+    [[nodiscard]] std::pair<int16_t, std::vector<uint8_t>> message_sent(int connection, int64_t seq_no) const {
         for (size_t i = 0; i < sent.size(); ++i) {
             if (sent[i].first == connection && sent[i].second == seq_no) {
                 return {pdu_ids[i], contents[i]};
@@ -56,7 +56,7 @@ class RecordingLinks : public WalHandedOverFollowersLinksInterface {
         return {};
     }
 
-    std::vector<int64_t> sent_to(int connection) const {
+    [[nodiscard]] std::vector<int64_t> sent_to(int connection) const {
         std::vector<int64_t> numbers;
         for (const auto& [to, seq_no] : sent) {
             if (to == connection) {
@@ -91,7 +91,7 @@ class WalHandedOverFollowersTest : public ::testing::Test {
     }
 
     // The position just after record @p seq_no, found by reading the WAL from its start.
-    WalPosition position_after(int64_t seq_no) const {
+    [[nodiscard]] WalPosition position_after(int64_t seq_no) const {
         WalCursor cursor;
         cursor.open(directory_, WalPosition{});
         int64_t record_id = 0;
@@ -136,13 +136,13 @@ class WalHandedOverFollowersTest : public ::testing::Test {
     }
 
     // Whether the message sent to @p connection as record @p seq_no was the copy kept in memory.
-    bool sent_from_memory(int connection, int64_t seq_no, size_t size = 200) const {
+    [[nodiscard]] bool sent_from_memory(int connection, int64_t seq_no, size_t size = 200) const {
         const auto [pdu_id, bytes] = links_.message_sent(connection, seq_no);
         return pdu_id == kept_type && bytes == std::vector<uint8_t>(size, static_cast<uint8_t>(seq_no));
     }
 
     // Whether the message sent to @p connection as record @p seq_no was read from the WAL and converted.
-    bool sent_from_wal(int connection, int64_t seq_no) const {
+    [[nodiscard]] bool sent_from_wal(int connection, int64_t seq_no) const {
         const auto [pdu_id, bytes] = links_.message_sent(connection, seq_no);
         return pdu_id == sent_type && bytes == std::vector<uint8_t>(200, wal_fill);
     }

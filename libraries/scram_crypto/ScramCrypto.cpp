@@ -18,12 +18,18 @@ std::vector<uint8_t> hmac_sha256(const uint8_t* key, size_t key_size, const uint
     if (HMAC(EVP_sha256(), key, static_cast<int>(key_size), data, data_size, result, &length) == nullptr) {
         throw std::runtime_error("hmac_sha256: OpenSSL HMAC failed");
     }
+    // Written out with the type: in braces, {first, last} would read as a vector holding two elements, even though
+    // the compiler builds it from the range.
+    // NOLINTNEXTLINE(modernize-return-braced-init-list)
     return std::vector<uint8_t>(result, result + 32);
 }
 
 std::vector<uint8_t> sha256(const uint8_t* data, size_t data_size) {
     unsigned char result[32];
     SHA256(data, data_size, result);
+    // Written out with the type: in braces, {first, last} would read as a vector holding two elements, even though
+    // the compiler builds it from the range.
+    // NOLINTNEXTLINE(modernize-return-braced-init-list)
     return std::vector<uint8_t>(result, result + 32);
 }
 

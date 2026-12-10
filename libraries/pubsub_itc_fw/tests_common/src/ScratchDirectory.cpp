@@ -20,7 +20,7 @@ namespace {
 // disagree about where they are writing.
 std::filesystem::path resolve_base() {
     if (const char* configured = std::getenv("PUBSUB_TEST_SCRATCH_DIR"); configured != nullptr && *configured != '\0') {
-        return std::filesystem::path(configured);
+        return {configured};
     }
     if (const char* build_dir = std::getenv("PUBSUB_BUILD_DIR"); build_dir != nullptr && *build_dir != '\0') {
         return std::filesystem::path(build_dir) / "test_scratch";
@@ -53,7 +53,7 @@ std::string make_scratch_directory(const std::string& name) {
     if (::mkdtemp(buffer.data()) == nullptr) {
         throw std::runtime_error("make_scratch_directory: mkdtemp(" + tmpl + ") failed");
     }
-    return std::string(buffer.data());
+    return {buffer.data()};
 }
 
 void remove_scratch_directory(const std::string& path) {

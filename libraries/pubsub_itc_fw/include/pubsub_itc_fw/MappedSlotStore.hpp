@@ -141,15 +141,15 @@ class MappedSlotStore {
     [[nodiscard]] SlotIndex acquire();
 
     /// The record's bytes. payload_size() of them.
-    [[nodiscard]] uint8_t* payload(SlotIndex slot);
-    [[nodiscard]] const uint8_t* payload(SlotIndex slot) const;
+    [[nodiscard]] uint8_t* payload(SlotIndex slot_index);
+    [[nodiscard]] const uint8_t* payload(SlotIndex slot_index) const;
 
     /// Make the slot live, stamped with the sequence number the record belongs to.
     /// Call after the payload is written and before publish().
-    void commit(SlotIndex slot, int64_t seq_no);
+    void commit(SlotIndex slot_index, int64_t seq_no);
 
     /// Return a live slot to the free list.
-    void release(SlotIndex slot);
+    void release(SlotIndex slot_index);
 
     /// Say that everything at or below @p seq_no is settled. Read back by whoever opens
     /// the store next, which trusts no slot stamped above it.
@@ -186,14 +186,14 @@ class MappedSlotStore {
     /// The value last given to set_owner_value() for @p index, or zero if none ever was. An @p index not
     /// below owner_value_count is refused with a PreconditionAssertion.
     [[nodiscard]] int64_t owner_value(size_t index) const;
-    [[nodiscard]] bool is_live(SlotIndex slot) const;
-    [[nodiscard]] int64_t slot_seq_no(SlotIndex slot) const;
+    [[nodiscard]] bool is_live(SlotIndex slot_index) const;
+    [[nodiscard]] int64_t slot_seq_no(SlotIndex slot_index) const;
 
     /// Live, and stamped at or below the published position. Slots above it were written
     /// by work that had not finished and are for whoever produced them to produce again.
     /// Sequence numbers are counted from one; a slot stamped zero is not recoverable,
     /// because a new store publishes zero and would otherwise trust it.
-    [[nodiscard]] bool is_recoverable(SlotIndex slot) const;
+    [[nodiscard]] bool is_recoverable(SlotIndex slot_index) const;
 
     /// Rebuild the free list from every slot that is not recoverable, and return how many
     /// are. Call once after opening an existing store and before acquiring anything.

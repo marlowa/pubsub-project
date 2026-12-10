@@ -11,7 +11,7 @@
 
 namespace pubsub_itc_fw {
 
-PduFramer::PduFramer(ByteStreamInterface& stream) : stream_(stream), active_frame_ptr_{nullptr}, frame_size_{0}, send_offset_{0} {}
+PduFramer::PduFramer(ByteStreamInterface& stream) : stream_(stream) {}
 
 std::tuple<bool, std::string> PduFramer::send(int16_t pdu_id, int8_t version, int64_t seq_no, const uint8_t* payload, uint32_t size) {
     if (payload == nullptr) {

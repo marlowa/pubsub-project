@@ -270,27 +270,27 @@ MappedSlotStore::SlotIndex MappedSlotStore::acquire() {
     return head;
 }
 
-uint8_t* MappedSlotStore::payload(SlotIndex index) {
-    return reinterpret_cast<uint8_t*>(slot(index)) + sizeof(SlotHeader);
+uint8_t* MappedSlotStore::payload(SlotIndex slot_index) {
+    return reinterpret_cast<uint8_t*>(slot(slot_index)) + sizeof(SlotHeader);
 }
 
-const uint8_t* MappedSlotStore::payload(SlotIndex index) const {
-    return reinterpret_cast<const uint8_t*>(slot(index)) + sizeof(SlotHeader);
+const uint8_t* MappedSlotStore::payload(SlotIndex slot_index) const {
+    return reinterpret_cast<const uint8_t*>(slot(slot_index)) + sizeof(SlotHeader);
 }
 
-void MappedSlotStore::commit(SlotIndex index, int64_t seq_no) {
-    SlotHeader* s = slot(index);
+void MappedSlotStore::commit(SlotIndex slot_index, int64_t seq_no) {
+    SlotHeader* s = slot(slot_index);
     s->seq_no = seq_no;
     // Release: whoever sees this slot live also sees the record and the sequence number.
     s->state.store(slot_live, std::memory_order_release);
 }
 
-void MappedSlotStore::release(SlotIndex index) {
+void MappedSlotStore::release(SlotIndex slot_index) {
     Header* store_header = header();
-    SlotHeader* s = slot(index);
+    SlotHeader* s = slot(slot_index);
     s->state.store(slot_free, std::memory_order_release);
     s->next_free = store_header->free_head.load(std::memory_order_relaxed);
-    store_header->free_head.store(index, std::memory_order_relaxed);
+    store_header->free_head.store(slot_index, std::memory_order_relaxed);
 }
 
 void MappedSlotStore::set_owner_value(size_t index, int64_t value) {
@@ -322,17 +322,17 @@ int64_t MappedSlotStore::published() const {
     return header()->published.load(std::memory_order_acquire);
 }
 
-bool MappedSlotStore::is_live(SlotIndex index) const {
-    return slot(index)->state.load(std::memory_order_acquire) == slot_live;
+bool MappedSlotStore::is_live(SlotIndex slot_index) const {
+    return slot(slot_index)->state.load(std::memory_order_acquire) == slot_live;
 }
 
-int64_t MappedSlotStore::slot_seq_no(SlotIndex index) const {
-    return slot(index)->seq_no;
+int64_t MappedSlotStore::slot_seq_no(SlotIndex slot_index) const {
+    return slot(slot_index)->seq_no;
 }
 
-bool MappedSlotStore::is_recoverable(SlotIndex index) const {
-    const int64_t stamp = slot_seq_no(index);
-    return is_live(index) && stamp > 0 && stamp <= published();
+bool MappedSlotStore::is_recoverable(SlotIndex slot_index) const {
+    const int64_t stamp = slot_seq_no(slot_index);
+    return is_live(slot_index) && stamp > 0 && stamp <= published();
 }
 
 MappedSlotStore::SlotIndex MappedSlotStore::rebuild_free_list() {

@@ -68,7 +68,7 @@ class WalClassTest : public ::testing::Test {
         std::filesystem::remove_all(dir_);
     }
 
-    std::string snapshot_path() const {
+    [[nodiscard]] std::string snapshot_path() const {
         return dir_ + "/snapshot.bin";
     }
 
@@ -220,7 +220,7 @@ TEST_F(WalClassTest, MultipleRecordsReplayedInOrder) {
         Wal wal;
         wal.open(dir_, segment_size);
         for (int i = 1; i <= 4; ++i) {
-            const uint8_t payload = static_cast<uint8_t>(i * 10);
+            const auto payload = static_cast<uint8_t>(i * 10);
             wal.append(static_cast<int64_t>(i), static_cast<int16_t>(1000 + i), &payload, 1, static_cast<int64_t>(i) * 100, 0);
         }
     }
@@ -646,7 +646,7 @@ TEST_F(WalClassTest, TruncateBelowDeletesConsumedSegmentsAndKeepsTheRest) {
         wal.open(dir_, small_segment);
         for (int i = 1; i <= 10; ++i) {
             uint8_t payload[sizeof(uint32_t)];
-            const uint32_t value = static_cast<uint32_t>(i * 100);
+            const auto value = static_cast<uint32_t>(i * 100);
             std::memcpy(payload, &value, sizeof(value));
             wal.append(i, 1, payload, static_cast<int>(sizeof(payload)), static_cast<int64_t>(i) * 1000, 0);
         }

@@ -556,7 +556,7 @@ class OutboundConnectionManagerTest : public ::testing::Test {
     };
 
     Frame make_frame(size_t payload_size) {
-        const uint32_t total = static_cast<uint32_t>(sizeof(PduHeader) + payload_size);
+        const auto total = static_cast<uint32_t>(sizeof(PduHeader) + payload_size);
         auto [slab_id, chunk] = outbound_allocator_->allocate(total);
         auto* header = static_cast<PduHeader*>(chunk);
         header->byte_count = htonl(static_cast<uint32_t>(payload_size));

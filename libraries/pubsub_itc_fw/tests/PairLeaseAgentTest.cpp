@@ -108,7 +108,7 @@ struct KeptPromises : public pubsub_itc_fw::LeasePromiseRecorderInterface {
         return true;
     }
 
-    std::optional<pubsub_itc_fw::LeasePromiseStore::Record> as_record() const {
+    [[nodiscard]] std::optional<pubsub_itc_fw::LeasePromiseStore::Record> as_record() const {
         if (!recorded_anything) {
             return std::nullopt;
         }
@@ -231,7 +231,7 @@ class PairLeaseAgentTest : public ::testing::Test {
     }
 
     // How many times instance i's agent reported change.
-    int reported(int i, pubsub_itc_fw::LeaseChange change) const {
+    [[nodiscard]] int reported(int i, pubsub_itc_fw::LeaseChange change) const {
         return static_cast<int>(std::count(event_links_[i].lease_changes.begin(), event_links_[i].lease_changes.end(), change));
     }
 

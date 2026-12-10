@@ -45,7 +45,7 @@ std::string why_locking_failed(int error) {
         case EPERM:
             return "the process may not lock memory: its limit on locked memory is zero (EPERM)";
         default:
-            return std::string(std::strerror(error));
+            return {std::strerror(error)};
     }
 }
 

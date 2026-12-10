@@ -105,7 +105,7 @@ TEST_F(WalTest, ANewSegmentHasItsBlocksAlreadyAllocated) {
 
     struct stat info {};
     ASSERT_EQ(::stat((dir_ + "/wal_000000.log").c_str(), &info), 0);
-    const blkcnt_t needed = static_cast<blkcnt_t>(segment_size / 512);
+    const auto needed = static_cast<blkcnt_t>(segment_size / 512);
     EXPECT_GE(info.st_blocks, needed) << "the segment is sparse: " << info.st_blocks << " blocks allocated of " << needed
                                       << " the file claims. Appending to it will allocate on the writing thread.";
 }
@@ -198,7 +198,7 @@ TEST_F(WalTest, MultipleRecordsReplayedInOrder) {
         WalWriter w;
         w.open(dir_, segment_size, {0, 0});
         for (int i = 0; i < N; ++i) {
-            const uint32_t v = static_cast<uint32_t>(i * 100);
+            const auto v = static_cast<uint32_t>(i * 100);
             w.append(static_cast<int64_t>(i), &v, sizeof(v));
         }
     }
@@ -258,7 +258,7 @@ TEST_F(WalTest, ResumeWritingFromReplayPosition) {
         WalWriter w;
         w.open(dir_, segment_size, {0, 0});
         for (int i = 1; i <= 3; ++i) {
-            const uint32_t v = static_cast<uint32_t>(i);
+            const auto v = static_cast<uint32_t>(i);
             w.append(i, &v, sizeof(v));
         }
     }
@@ -267,7 +267,7 @@ TEST_F(WalTest, ResumeWritingFromReplayPosition) {
         WalWriter w;
         w.open(dir_, segment_size, mid);
         for (int i = 4; i <= 5; ++i) {
-            const uint32_t v = static_cast<uint32_t>(i);
+            const auto v = static_cast<uint32_t>(i);
             w.append(i, &v, sizeof(v));
         }
     }
@@ -301,7 +301,7 @@ TEST_F(WalTest, SegmentRolloverAllRecordsReplayed) {
         WalWriter w;
         w.open(dir_, small_segment_size, {0, 0});
         for (int i = 1; i <= N; ++i) {
-            const uint32_t v = static_cast<uint32_t>(i);
+            const auto v = static_cast<uint32_t>(i);
             w.append(i, &v, sizeof(v));
         }
     }
@@ -333,7 +333,7 @@ TEST_F(WalTest, ReplayFromAnchorSkipsEarlierRecords) {
         WalWriter w;
         w.open(dir_, segment_size, {0, 0});
         for (int i = 1; i <= 5; ++i) {
-            const uint32_t v = static_cast<uint32_t>(i);
+            const auto v = static_cast<uint32_t>(i);
             w.append(i, &v, sizeof(v));
             if (i == 3) {
                 anchor = w.current_position();
@@ -403,7 +403,7 @@ TEST_F(WalTest, ReplayIsDeterministic) {
         WalWriter w;
         w.open(dir_, segment_size, {0, 0});
         for (int i = 1; i <= 5; ++i) {
-            const uint32_t v = static_cast<uint32_t>(i);
+            const auto v = static_cast<uint32_t>(i);
             w.append(i, &v, sizeof(v));
         }
     }
@@ -766,7 +766,7 @@ void write_records(const std::string& dir, size_t segment_bytes, int count) {
     WalWriter writer;
     writer.open(dir, segment_bytes, {0, 0});
     for (int id = 1; id <= count; ++id) {
-        const uint32_t value = static_cast<uint32_t>(id);
+        const auto value = static_cast<uint32_t>(id);
         writer.append(id, &value, sizeof(value));
     }
 }

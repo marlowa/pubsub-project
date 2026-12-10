@@ -70,13 +70,13 @@ class TestEventChannel {
     bool on_connection_established(const ConnectionID& connection);
 
     /**
-     * @brief Notes that @p connection has gone, if it was the connection to the test, after which nothing more is
+     * @brief Notes that @p lost has gone, if it was the connection to the test, after which nothing more is
      *        sent; otherwise reports it to the test as lost (ConnectionChanged), with @p reason, when the connection
      *        to the test is up, and forgets it if it was remembered.
      * @return Whether it was the connection to the test. The owner says so in its Quill log: the test has failed
      *         by now, and the component carries on.
      */
-    bool on_connection_lost(const ConnectionID& connection, std::string_view reason = {});
+    bool on_connection_lost(const ConnectionID& lost, std::string_view reason = {});
 
     /**
      * @brief Answers a checkpoint request that arrived on the connection to the test.

@@ -37,6 +37,9 @@ std::string hex_from_bytes(const std::vector<uint8_t>& bytes) {
 }
 
 std::vector<uint8_t> bytes_from_text(std::string_view text) {
+    // Written out with the type: in braces, {first, last} would read as a vector holding two elements, even though
+    // the compiler builds it from the range.
+    // NOLINTNEXTLINE(modernize-return-braced-init-list)
     return std::vector<uint8_t>(text.begin(), text.end());
 }
 

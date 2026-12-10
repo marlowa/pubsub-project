@@ -184,7 +184,7 @@ struct TomlConfiguration::Impl {
      * Looks up a node by dotted key path using toml::at_path.
      * Returns nullptr if not found.
      */
-    const toml::node* find_node(std::string_view key) const {
+    [[nodiscard]] const toml::node* find_node(std::string_view key) const {
         return toml::at_path(table, key).node();
     }
 

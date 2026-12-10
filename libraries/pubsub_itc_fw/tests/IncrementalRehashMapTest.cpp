@@ -72,10 +72,7 @@ struct CountedValue {
         ++moves;
     }
 
-    CountedValue& operator=(const CountedValue& other) {
-        payload = other.payload;
-        return *this;
-    }
+    CountedValue& operator=(const CountedValue& other) = default;
 
     CountedValue& operator=(CountedValue&& other) {
         payload = other.payload;
@@ -510,7 +507,7 @@ TEST_F(IncrementalRehashMapTest, EraseMidMigrationRemovesFromEitherTable) {
     const int inserted = fill_until_migrating(map);
     ASSERT_TRUE(map.is_migrating());
 
-    size_t expected_size = static_cast<size_t>(inserted);
+    auto expected_size = static_cast<size_t>(inserted);
     for (int key = 0; key < inserted; key += 2) {
         EXPECT_EQ(map.erase(key), 1u) << "entry " << key << " could not be erased mid-migration";
         --expected_size;

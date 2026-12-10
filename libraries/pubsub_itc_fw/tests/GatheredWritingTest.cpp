@@ -82,7 +82,7 @@ class BudgetedStream : public ByteStreamInterface {
     std::tuple<int, std::string> receive(SimpleSpan<uint8_t> /*buffer*/) override {
         return {-EAGAIN, ""};
     }
-    std::tuple<std::unique_ptr<InetAddress>, std::string> get_peer_address() const override {
+    [[nodiscard]] std::tuple<std::unique_ptr<InetAddress>, std::string> get_peer_address() const override {
         return {nullptr, "not a network stream"};
     }
     void close() override {}

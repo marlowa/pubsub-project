@@ -308,7 +308,7 @@ class FollowerThread : public ApplicationThread, public WalFollowerClientLinksIn
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
         size_t consumed = 0;
         size_t arena_needed = 0;
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         if (message.pdu_id() == WalAck::message_pdu_id) {
             WalAckView record{};
             if (!decode(record, message.payload(), size, consumed, arena, arena_needed) || record.seq_no != message.seq_no()) {

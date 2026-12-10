@@ -167,7 +167,7 @@ class PduProtocolHandlerTest : public ::testing::Test {
     };
 
     PrebuiltFrame make_frame(ExpandableSlabAllocator& allocator, size_t payload_size) {
-        const uint32_t total = static_cast<uint32_t>(sizeof(PduHeader) + payload_size);
+        const auto total = static_cast<uint32_t>(sizeof(PduHeader) + payload_size);
         auto [slab_id, chunk] = allocator.allocate(total);
 
         auto* header = static_cast<PduHeader*>(chunk);

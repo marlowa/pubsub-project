@@ -29,7 +29,7 @@ using Buffer = std::array<char, pubsub_itc_fw::CommandIdentityInterface::max_ide
 std::string identity(std::string_view comp_id, int16_t protocol, std::string_view cl_ord_id) {
     Buffer buffer{};
     const size_t size = sequencer::write_command_identity(comp_id, protocol, cl_ord_id, buffer.data(), buffer.size());
-    return std::string(buffer.data(), size);
+    return {buffer.data(), size};
 }
 
 // A WAL record's bytes as the leader writes a member's command: a WalRecord envelope.
@@ -63,7 +63,7 @@ std::string identity_of_record(const std::vector<uint8_t>& bytes, int16_t pdu_id
     std::vector<uint8_t> scratch(pubsub_itc_fw::CommandIdentityInterface::scratch_size);
     Buffer buffer{};
     const size_t size = reader.identity_of(pubsub_itc_fw::WalEntryContents{1, 0, pdu_id, bytes.data(), bytes.size()}, scratch.data(), buffer.data()).size;
-    return std::string(buffer.data(), size);
+    return {buffer.data(), size};
 }
 
 // What identity_of() finds in a record: the command's identity, and for a cancel the identity of the order it names.

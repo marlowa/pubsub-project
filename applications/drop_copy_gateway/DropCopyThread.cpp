@@ -861,7 +861,7 @@ void DropCopyThread::handle_authentication_result(const pubsub_itc_fw::EventMess
     }
     const int64_t request_id = view.request_id;
     const bool granted = view.outcome == pubsub_itc_fw_app::AuthenticationOutcome::Granted;
-    const int32_t outcome = static_cast<int32_t>(view.outcome);
+    const auto outcome = static_cast<int32_t>(view.outcome);
     const std::vector<uint8_t> signature(view.server_signature.data, view.server_signature.data + view.server_signature.size);
     // Read before the payload is released: the list's names are views into it.
     const bool permitted_here = std::find(view.gateway_types.begin(), view.gateway_types.end(), std::string_view("drop_copy")) != view.gateway_types.end();

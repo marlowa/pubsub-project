@@ -315,21 +315,21 @@ class Pair {
 
     // The connection between the two opens, and each is told.
     void connect() {
-        for (int i = 0; i < 2; ++i) {
-            peer_outboxes_[i].connected = up_[0] && up_[1];
+        for (PeerOutbox& outbox : peer_outboxes_) {
+            outbox.connected = up_[0] && up_[1];
         }
         if (up_[0] && up_[1]) {
-            for (int i = 0; i < 2; ++i) {
-                wals_[i]->on_peer_connection_established(now_);
+            for (const std::unique_ptr<ReplicatedWal>& wal : wals_) {
+                wal->on_peer_connection_established(now_);
             }
         }
     }
 
     // The connection between the two closes: what was on its way is lost, and each is told.
     void disconnect() {
-        for (int i = 0; i < 2; ++i) {
-            peer_outboxes_[i].connected = false;
-            peer_outboxes_[i].messages.clear();
+        for (PeerOutbox& outbox : peer_outboxes_) {
+            outbox.connected = false;
+            outbox.messages.clear();
         }
         for (int i = 0; i < 2; ++i) {
             if (up_[i]) {

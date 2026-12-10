@@ -259,6 +259,8 @@ TimerID ApplicationThread::start_recurring_timer_checked_between_messages(std::c
 bool ApplicationThread::run_timers_due_between_messages(int64_t now_ns) {
     bool any_ran = false;
     // By index, and with the id copied out, because a handler may start or cancel a timer, which changes the list.
+    // A range-based loop would go on reading the list's old storage after a new timer made the list move.
+    // NOLINTNEXTLINE(modernize-loop-convert)
     for (size_t index = 0; index < timers_checked_between_messages_.size(); ++index) {
         TimerCheckedBetweenMessages& timer = timers_checked_between_messages_[index];
         if (now_ns - timer.last_ran_ns < timer.interval_ns) {

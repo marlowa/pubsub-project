@@ -94,7 +94,7 @@ struct Log {
         }
     }
 
-    bool holds(int64_t command) const {
+    [[nodiscard]] bool holds(int64_t command) const {
         return held.count(command) != 0;
     }
 };
@@ -138,19 +138,19 @@ class PairSimulation {
     }
 
     /// How many requests an instance refused because the promise of its vote was not yet on disk.
-    int refusals_while_recording() const {
+    [[nodiscard]] int refusals_while_recording() const {
         return refusals_while_recording_;
     }
 
-    int steps_with_a_leader() const {
+    [[nodiscard]] int steps_with_a_leader() const {
         return steps_with_a_leader_;
     }
 
-    int elections() const {
+    [[nodiscard]] int elections() const {
         return elections_;
     }
 
-    bool last_step_had_leader() const {
+    [[nodiscard]] bool last_step_had_leader() const {
         return last_step_had_leader_;
     }
 
@@ -160,7 +160,7 @@ class PairSimulation {
         kept_down_[instance_index] = true;
     }
 
-    int acting_instance() const {
+    [[nodiscard]] int acting_instance() const {
         for (int i = 0; i < 2; ++i) {
             if (acting(i)) {
                 return i + 1;
@@ -170,12 +170,12 @@ class PairSimulation {
     }
 
     /// Commands the engine acted on that the peer of the acting leader did not hold at the time.
-    int64_t commands_acted_on_without_the_peer() const {
+    [[nodiscard]] int64_t commands_acted_on_without_the_peer() const {
         return commands_acted_on_without_the_peer_;
     }
 
     /// Times an instance began acting as leader after the other had had the engine act on commands.
-    int changes_of_leader_after_acting() const {
+    [[nodiscard]] int changes_of_leader_after_acting() const {
         return changes_of_leader_after_acting_;
     }
 
@@ -193,12 +193,12 @@ class PairSimulation {
         int64_t echoed{0};                          ///< on a grant: the statement number the voter recorded
     };
 
-    bool acting(int i) const {
+    [[nodiscard]] bool acting(int i) const {
         return instances_[i].has_value() && instances_[i]->acting(now_);
     }
 
     // The arbiter's clock, which may run ahead of the instances' clocks.
-    Clock::time_point arbiter_now() const {
+    [[nodiscard]] Clock::time_point arbiter_now() const {
         const auto elapsed = now_.time_since_epoch();
         const auto gain = elapsed * options_.arbiter_clock_gain_per_lease.count() / lease_period.count();
         return now_ + std::chrono::duration_cast<Clock::duration>(gain);
@@ -232,11 +232,11 @@ class PairSimulation {
         return 2;
     }
 
-    bool link_up(int64_t a, int64_t b) const {
+    [[nodiscard]] bool link_up(int64_t a, int64_t b) const {
         return now_ >= link_down_until_[link_of(a, b)];
     }
 
-    bool running(int64_t id) const {
+    [[nodiscard]] bool running(int64_t id) const {
         if (id == arbiter_id) {
             return arbiter_.has_value();
         }
