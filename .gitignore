@@ -45,7 +45,6 @@ liquibase-keyring.gpg
 # it. Note clang-summary-prev.txt is deliberately NOT here: it is a baseline kept by hand to
 # diff against, not something the run produces.
 clang-output.txt
-clang-summary.txt
 clang-summary-byfile.txt
 
 # The venue book: build artefacts. The sources include docs/book/**.tex,
