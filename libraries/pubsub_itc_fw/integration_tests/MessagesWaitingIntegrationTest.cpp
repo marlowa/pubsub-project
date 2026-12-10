@@ -159,7 +159,7 @@ class Sender : public ApplicationThread {
         pubsub_itc_fw::WalAck message{};
         for (; next < end; ++next) {
             message.seq_no = next + 1;
-            send_pdu(connection_, pubsub_itc_fw::WalAck::message_pdu_id, static_cast<int64_t>(next + 1), message);
+            send_pdu(connection_, pubsub_itc_fw::WalAck::message_pdu_id, static_cast<int64_t>(next) + 1, message);
         }
         sent.store(next);
         if (next < count_) {

@@ -132,6 +132,8 @@ TEST_F(TlsStateTest, MoveConstructorNullsOutSource) {
 
     const TlsState dest(std::move(source));
 
+    // The test is about what a move leaves behind, so the moved-from state is read on purpose.
+    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved)
     EXPECT_EQ(source.ssl, nullptr);
     EXPECT_EQ(source.rbio, nullptr);
     EXPECT_EQ(source.wbio, nullptr);
@@ -173,6 +175,8 @@ TEST_F(TlsStateTest, MoveAssignmentNullsOutSource) {
     TlsState dest;
     dest = std::move(source);
 
+    // The test is about what a move leaves behind, so the moved-from state is read on purpose.
+    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved)
     EXPECT_EQ(source.ssl, nullptr);
     EXPECT_EQ(source.rbio, nullptr);
     EXPECT_EQ(source.wbio, nullptr);
@@ -192,6 +196,8 @@ TEST_F(TlsStateTest, MoveAssignmentFreesExistingDestinationSsl) {
     dest = std::move(source);
 
     EXPECT_EQ(dest.ssl, expected_ssl);
+    // The test is about what a move leaves behind, so the moved-from state is read on purpose.
+    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved)
     EXPECT_EQ(source.ssl, nullptr);
 }
 
@@ -209,6 +215,8 @@ TEST_F(TlsStateTest, MoveAssignmentFreesExistingDestinationBios) {
     dest = std::move(source);
 
     EXPECT_EQ(dest.ssl, expected_ssl);
+    // The test is about what a move leaves behind, so the moved-from state is read on purpose.
+    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved)
     EXPECT_EQ(source.ssl, nullptr);
 }
 

@@ -130,7 +130,8 @@ TEST_F(ThreadWithJoinTimeoutTest, MoveAssignmentTransfersOwnership) {
 
     t2 = std::move(t1);
 
-    // NOLINTNEXTLINE(bugprone-use-after-move)
+    // The test is about what a move leaves behind, so the moved-from thread is read on purpose.
+    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved)
     EXPECT_FALSE(t1.joinable());
     EXPECT_TRUE(t2.joinable());
 

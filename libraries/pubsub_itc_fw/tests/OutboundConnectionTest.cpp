@@ -292,7 +292,7 @@ TEST_F(OutboundConnectionTest, SecondaryEndpointRetry) {
         temporary_address.sin_family = AF_INET;
         temporary_address.sin_port = 0;
         temporary_address.sin_addr.s_addr = inet_addr("127.0.0.1");
-        ::bind(tmp_fd, reinterpret_cast<sockaddr*>(&temporary_address), sizeof(temporary_address));
+        ASSERT_EQ(::bind(tmp_fd, reinterpret_cast<sockaddr*>(&temporary_address), sizeof(temporary_address)), 0);
         sockaddr_in bound{};
         socklen_t length = sizeof(bound);
         ::getsockname(tmp_fd, reinterpret_cast<sockaddr*>(&bound), &length);

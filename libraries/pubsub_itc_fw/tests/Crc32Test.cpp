@@ -40,8 +40,11 @@ TEST(Crc32Test, IncrementalFeedMatchesCompute) {
     const char part2[] = "world!";
 
     char combined[14];
+    // The thirteen bytes are checksummed as bytes, with their length given, so no terminating zero is needed.
+    // NOLINTBEGIN(bugprone-not-null-terminated-result)
     std::memcpy(combined, part1, 7);
     std::memcpy(combined + 7, part2, 6);
+    // NOLINTEND(bugprone-not-null-terminated-result)
 
     Crc32 crc;
     crc.feed(part1, 7);

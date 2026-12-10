@@ -141,6 +141,8 @@ TEST(GatheredWritingTest, TheDefaultGatheredSendTakesAPrefixAndStopsAtTheFirstPi
     class SendOnly : public BudgetedStream {
       public:
         std::tuple<int64_t, std::string> send_gathered(const SimpleSpan<const uint8_t>* parts, size_t count) override {
+            // The interface's own version is the one under test, so it is called by name, past BudgetedStream.
+            // NOLINTNEXTLINE(bugprone-parent-virtual-call)
             return ByteStreamInterface::send_gathered(parts, count);
         }
         std::tuple<int, std::string> send(SimpleSpan<const uint8_t> data) override {

@@ -237,6 +237,7 @@ TEST(SingleWriterHistogramTest, AScrapeRunningAlongsideTheWriterSeesNoCountFallA
     EXPECT_EQ(static_cast<int64_t>(final_metric.histogram.sample_count), values_to_record);
     // 0 to 99 sums to 4950, and each appears values_to_record / 100 times. Every partial sum is a
     // whole number well inside the range a double holds exactly, so the sum must be exact too.
+    // NOLINTNEXTLINE(bugprone-integer-division)
     EXPECT_EQ(final_metric.histogram.sample_sum, 4950.0 * static_cast<double>(values_to_record / 100));
 }
 

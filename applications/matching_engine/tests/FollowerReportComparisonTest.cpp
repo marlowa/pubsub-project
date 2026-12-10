@@ -97,6 +97,8 @@ class FollowerReportComparisonTest : public ::testing::Test {
     void keep_report_of(int64_t produced_by, int64_t answers, const std::string& text) {
         comparison_->keep(produced_by, answers, fix_common::SessionIdentity{}, text.size(), [&text](uint8_t* destination, size_t room) -> size_t {
             EXPECT_GE(room, text.size());
+            // The report is copied as bytes with its length given, not as a C string, so it has no terminating zero.
+            // NOLINTNEXTLINE(bugprone-not-null-terminated-result)
             std::memcpy(destination, text.data(), text.size());
             return text.size();
         });

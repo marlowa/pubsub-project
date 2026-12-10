@@ -172,6 +172,8 @@ TEST_F(FixedCapacityRingBufferTest, ARefusedMoveLeavesTheValueWhereItWas) {
 
     std::string refused("a string long enough that moving it would take its storage");
     EXPECT_FALSE(buffer.push_back(std::move(refused)));
+    // The test is about what a refused move leaves in the value, so the value is read after std::move.
+    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved)
     EXPECT_EQ(refused, "a string long enough that moving it would take its storage");
 }
 
@@ -363,7 +365,7 @@ TEST_F(FixedCapacityRingBufferTest, MovingPassesTheElementsAndTheStorageToTheNew
     EXPECT_EQ(destination.size(), 2U);
     EXPECT_EQ(destination.front().payload, 1);
     // The buffer moved from holds nothing, and refuses an element, having no storage to put it in.
-    // NOLINTNEXTLINE(bugprone-use-after-move)
+    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved)
     EXPECT_EQ(source.capacity(), 0U);
     EXPECT_TRUE(source.empty());
     EXPECT_FALSE(source.emplace_back(3));

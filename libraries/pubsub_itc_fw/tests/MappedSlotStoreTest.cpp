@@ -564,7 +564,9 @@ TEST_F(MappedSlotStoreTest, AStoreThatIsNotIntactIsNotReportedAsOnlyItsCapacityD
             ADD_FAILURE() << what << ": expected a refusal";
         } catch (const StoreCapacityDiffersException&) {
             ADD_FAILURE() << what << ": reported as only the capacity differing";
-        } catch (const PubSubItcException&) {}
+        } catch (const PubSubItcException&) { // NOLINT(bugprone-empty-catch)
+            // Refused as damaged, which is what the test expects.
+        }
     };
     {
         MappedSlotStore store;

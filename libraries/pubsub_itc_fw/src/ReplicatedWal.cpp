@@ -235,6 +235,11 @@ void ReplicatedWal::advance_commit() {
         return;
     }
     int64_t through = committed_through_;
+    // Three cases, tested in this order. While the follower is in step, a record is committed once the follower has
+    // acknowledged it. When the follower is not in step but the lease lets this instance act alone, everything written
+    // is committed. When neither holds, only what the follower has already acknowledged is committed. The first and
+    // third cases give the same answer for different reasons, and the first must be tested before the second.
+    // NOLINTNEXTLINE(bugprone-branch-clone)
     if (waits_for_follower()) {
         through = std::max(through, peer_acked_through_);
     } else if (may_commit_without_follower()) {

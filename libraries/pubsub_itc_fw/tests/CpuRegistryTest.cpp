@@ -202,7 +202,7 @@ TEST_F(CpuRegistryTest, MoveConstructionLeavesSourceInert) {
 
     // The moved-from registry has no mapping, so it records nothing and reports
     // no collision rather than dereferencing a null layout.
-    const auto [source_accepted, source_message] = source.record_assignment({CpuId{2}}); // NOLINT(bugprone-use-after-move)
+    const auto [source_accepted, source_message] = source.record_assignment({CpuId{2}}); // NOLINT(bugprone-use-after-move,hicpp-invalid-access-moved)
     EXPECT_TRUE(source_accepted) << source_message;
 
     const auto [moved_accepted, moved_message] = moved.record_assignment({CpuId{2}});

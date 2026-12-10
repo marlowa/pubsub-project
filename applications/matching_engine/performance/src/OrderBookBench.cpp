@@ -254,6 +254,8 @@ void bench_after_eviction(const std::string& path, const std::vector<OrderKey>& 
         fmt::print("  the kernel would not drop it, so this is a warm cache and says nothing\n");
     }
     fmt::print("  warm() over the whole region: {} ns ({:.1f} ms)\n", warm_ns, static_cast<double>(warm_ns) / 1e6);
+    // The region is counted in whole pages, so the division by the page size is meant to round down.
+    // NOLINTNEXTLINE(bugprone-integer-division)
     fmt::print("  which is {:.0f} ns a page over {} pages\n", static_cast<double>(warm_ns) / static_cast<double>((order_count * sizeof(OrderEntry)) / 4096),
                (order_count * sizeof(OrderEntry)) / 4096);
     ::unlink(path.c_str());
