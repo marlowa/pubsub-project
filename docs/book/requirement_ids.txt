@@ -209,3 +209,7 @@ R-0203     active    2026-12-09  Trading does not depend on the drop copy gatewa
 R-0204     active    2026-12-09  A copy the client may already have is marked PossResend
 R-0205     active    2026-12-09  A drop copy client can ask for messages again
 R-0206     active    2026-12-09  A drop copy session that falls behind is reported
+R-0207     active    2026-12-10  A report is copied by the comp id the venue authenticated
+R-0208     active    2026-12-10  Only a configured drop copy session may log on, on one connection
+R-0209     active    2026-12-10  A drop copy session sends no orders
+R-0210     active    2026-12-10  A lost file of message numbers stops the drop copy gateway

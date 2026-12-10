@@ -14,10 +14,11 @@ them from defects.
 
 This chapter specifies the order gateways: their two instances, logging on, the
 FIX session, the fields a request to cancel must carry, the answer to a message the
-venue refuses, and limits on how quickly a member may send. It specifies the drop
-copy gateway, and describes the matching engine publisher. It also states the
-required behavior for instrument reference data and the Instrument Reference-data
-Editor (IRE). That behavior is not yet implemented. The life of an order from the
+venue refuses, and limits on how quickly a member may send. It then specifies the
+drop copy gateway, which sends firms copies of the reports on their orders. It states
+the required behaviour for instrument reference data and the Instrument Reference-data
+Editor (IRE), which is not yet implemented, and describes the matching engine
+publisher. The life of an order from the
 gateway to the matching engine and back is not yet specified here, and requirements
 for the other applications have not yet been added.
 
@@ -320,6 +321,192 @@ is in \texttt{docs/fix/session\_layer.md}.
   \covers{ha_test:145}
 \end{requirement}
 
+\section{The drop copy gateway}
+\label{sec:drop_copy_gateway}
+
+A drop copy is a copy of the execution reports of a firm's sessions, sent to a client
+that watches the firm's trading without trading itself: a risk desk, a back office, or
+a clearing member. The drop copy gateway sends these copies over FIX sessions of their
+own. The design is in \texttt{docs/venue/drop\_copy.md}.
+
+The drop copy gateway is a subscriber to the \texttt{execution\_reports} topic that the
+matching engine publishers serve (\cref{sec:matching_engine_publisher}). It holds one
+subscription for each drop copy session whose client is logged on, at that session's own
+position in the publishers' log. It is not on the path an order takes, and it publishes
+nothing. Like the order gateways, it runs as two instances, a and b. Each instance keeps
+its own record of the numbers of the messages it has sent each session.
+
+\subsection{What is copied, and to whom}
+
+The drop copy gateway copies execution reports and refusals of requests to cancel. It
+does not copy members' requests, because every request that reaches the matching engine
+produces a report or a refusal, and that is what is copied. It does not copy a
+gateway's own refusals of messages that never reached the sequencer, because they are
+not in the log it reads. A report that names no comp id belongs to no firm and is
+copied to no session.
+
+Each drop copy session has a scope: a list of firms, a list of comp ids, or both. A firm
+in the list brings in every comp id that belongs to it. The firm of each comp id comes
+from the file of credentials that \texttt{db/export\_credentials.py} writes from the
+database at the start of each day. Several sessions may have the same scope, or scopes
+that overlap. Each is sent its own copies, with its own numbering, so that a firm can
+send the same copies to two of its machines, or to its back office and its risk system.
+
+The sessions and their scopes are held in the environment file, as
+\texttt{[[drop\_copy\_session]]} entries. \texttt{scripts/deploy.py} writes them to
+\texttt{etc/drop\_copy\_gateway/drop\_copy\_sessions.toml}, and stops the deployment if
+an entry has no comp id, or names no firm and no comp id. The drop copy gateway reads
+that file when it starts, and does not start without it. A change to a session or its
+scope takes effect at the next deployment, not during the day.
+
+\begin{requirement}{R-0200}{A drop copy session is sent a copy of every report in its scope}
+  Each drop copy session shall be configured with the firms and the comp ids whose reports
+  it receives. The session shall be sent a copy of every ExecutionReport and every
+  OrderCancelReject that the venue sends to a comp id in that scope, each once, in the
+  order the venue's log holds them.
+  \rationale{A risk desk uses the copies to know the firm's position in the market. A
+  report left out is an order or a fill the desk does not know about, and a report copied
+  twice without a mark is a fill counted twice. The log's order is the order the matching
+  engine acted in, which is the order the desk needs to rebuild each order's state.}
+  \covers{ha_test:140, ha_test:141}
+\end{requirement}
+
+\begin{requirement}{R-0201}{A copy says that it is a copy, and whose order it is}
+  Each copy shall carry the fields of the report the member was sent, and shall in
+  addition carry CopyMsgIndicator (797) = Y and OnBehalfOfCompID (115) set to the comp id
+  whose order it is.
+  \rationale{Software that handles both trading sessions and drop copy sessions has to be
+  able to tell a copy from a report on its own order. A firm has many sessions, and the
+  comp id tells the risk desk which of them placed the order.}
+  \covers{ha_test:140}
+\end{requirement}
+
+\begin{requirement}{R-0207}{A report is copied by the comp id the venue authenticated}
+  The drop copy gateway shall decide which sessions are sent a copy of a report from the
+  comp id the venue authenticated when the member's session logged on, and from nothing
+  else. A comp id that belongs to no firm shall be copied only to a session whose scope
+  names that comp id.
+  \rationale{A member fills in fields such as Account (1) and the party identifiers
+  itself, and can put anything there. A copy decided by those fields would let one firm be
+  sent another firm's reports.}
+  \uncovered{no scenario places an order from a comp id outside a drop copy session's
+  scope and checks that it is not copied}
+\end{requirement}
+
+\subsection{Logging on}
+
+A drop copy client logs on with a comp id and a password. The drop copy gateway checks
+the password through the authentication service, as the order gateways do, and admits
+the comp id only if it is permitted to use the drop copy gateway
+(\reqref{R-0195}). The development environment has one drop copy session,
+\texttt{DROPCOPY1}, with the password \texttt{stubpassword}, whose scope is the firms
+TEST and APM. That comp id is permitted to use the drop copy gateway alone, so an order
+gateway refuses its logon.
+
+\begin{requirement}{R-0208}{Only a configured drop copy session may log on, on one connection}
+  The drop copy gateway shall refuse the logon of a comp id that is not one of its
+  configured sessions. It shall also refuse the logon of a session that is already logged
+  on, or logging on, on another connection. Each refusal shall be a Logout whose Text (58)
+  says why.
+  \rationale{A comp id with no scope has nothing to be sent. Two connections for one
+  session would each be sent the same copies with the same numbers, and the client could
+  not tell which connection's numbering to follow.}
+  \uncovered{no scenario logs on a comp id that is not a configured drop copy session, or
+  logs on one session twice}
+\end{requirement}
+
+\begin{requirement}{R-0209}{A drop copy session sends no orders}
+  The drop copy gateway shall answer each application message a drop copy client sends,
+  such as a NewOrderSingle (D), with a BusinessMessageReject (j) whose
+  BusinessRejectReason (380) is 3, unsupported message type. It shall pass nothing it
+  receives from the client to the venue.
+  \rationale{A drop copy session watches a firm's trading and takes no part in it. A risk
+  desk's software that sends an order down its drop copy session by mistake is told so
+  at once, and the order goes nowhere.}
+  \uncovered{no scenario sends an application message on a drop copy session}
+\end{requirement}
+
+\subsection{Catching up and asking again}
+
+\begin{requirement}{R-0202}{A drop copy session is sent what was published while its client was away}
+  When a drop copy client logs on, the instance shall send it every report in its scope
+  that the instance has not yet sent it that day, numbered on from the last message the
+  instance sent the session. This shall hold when the client was logged out, and when the
+  instance itself was stopped and started again.
+  \rationale{A risk desk that disconnects, or whose drop copy gateway instance stops, must
+  not lose sight of the fills made meanwhile. The reports are kept in the publishers' log,
+  so nothing needs to be held for the client while it is away.}
+  \covers{ha_test:140, ha_test:142}
+\end{requirement}
+
+\begin{requirement}{R-0204}{A copy the client may already have is marked PossResend}
+  A copy shall be marked PossResend (97) = Y where the client may already have been sent
+  it: every report that had been published when the client logged on to the instance now
+  sending it, and every report the venue sends again after a change of the leading
+  sequencer. A report published after the client logged on, and sent for the first time,
+  shall not be marked.
+  \rationale{The two instances do not know what the other has sent. A client that moves
+  from one to the other is sent, by the second, reports the first may already have sent
+  it. Marking them lets the client discard each copy whose ExecID (17) it has seen,
+  instead of counting a fill twice. Reports published after the logon are left unmarked,
+  so that the client checks only the copies that may be repeats.}
+  \covers{ha_test:140, ha_test:143, ha_test:146}
+\end{requirement}
+
+\begin{gap}{BUG-0325}
+  An instance takes the moment of the logon from the newest record the leading matching
+  engine publisher holds when it accepts the client's subscription. If the publishers have
+  just changed leader, and the new leader holds fewer records than the old one did, a few
+  reports the other instance already sent could be sent again unmarked. Whether a
+  publisher can lead while it holds fewer records than its peer is not known.
+\end{gap}
+
+\begin{requirement}{R-0205}{A drop copy client can ask for messages again}
+  Where a drop copy client asks for a range of the messages it was sent, the instance shall
+  send again each copy that carried a number in the range, marked PossDupFlag (43) = Y and
+  carrying OrigSendingTime (122), and shall cover each number that carried a session
+  message with a gap fill, so that no number in the range is missing.
+  \rationale{A drop copy client checks its numbering as a member does, and asks again
+  for what it is missing. The instance keeps no copy of what it sent: it reads each report
+  again from the publishers' log.}
+  \covers{ha_test:140}
+\end{requirement}
+
+\subsection{Failure and falling behind}
+
+\begin{requirement}{R-0203}{Trading does not depend on the drop copy gateway}
+  The venue shall go on accepting and acting on orders while a drop copy gateway instance
+  is stopped.
+  \rationale{The drop copy is a view of trading, not a part of it. A fault in the view
+  must not stop the market it shows.}
+  \covers{ha_test:142}
+\end{requirement}
+
+\begin{requirement}{R-0210}{A lost file of message numbers stops the drop copy gateway}
+  The drop copy gateway shall keep, for each session, a file of the numbers of the
+  messages it has sent the session and expects from it that trading day. Where an instance
+  starts after the first start of the day, and a session's file is missing or cannot be
+  opened, the instance shall not start, and shall say why at Critical. A session added to
+  the configuration during the day has no file, and so is refused in the same way.
+  \rationale{An instance that numbered from 1 again would send a client messages numbered
+  below those it has already been sent, and FIX requires the client to treat that as a
+  fatal error. Whether to reset a session's numbers is a decision to make with the firm,
+  so it is left to an operator. A Critical record reaches syslog, and so reaches an
+  operator.}
+  \uncovered{no scenario removes a session's file of numbers before starting an instance}
+\end{requirement}
+
+\begin{requirement}{R-0206}{A drop copy session that falls behind is reported}
+  Where a logged-on drop copy session falls further behind the publishers' log than a
+  configured number of records, the instance shall report it once, at Warning, naming the
+  session, and shall report it again, once, when the session has caught up.
+  \rationale{A client that reads slowly falls behind without anything failing. The risk
+  desk is then looking at the market as it was some time ago. An operator needs to know,
+  and one report for each change avoids a report for every page of records.}
+  \uncovered{no scenario makes a drop copy client read slowly enough to fall behind the
+  configured limit}
+\end{requirement}
+
 \section{Instrument reference data and intraday changes}
 \label{sec:instrument_reference_data}
 
@@ -503,110 +690,3 @@ rejecting them are described in \cref{sec:pubsub_alternatives}.
 Whether the MEP publishes technical events remains undecided. The venue-level
 requirement and the unresolved choice of how to distribute these events are
 described in \cref{sec:ha:technical_event}.
-
-\section{The drop copy gateway}
-\label{sec:drop_copy_gateway}
-
-A drop copy is a copy of the execution reports of a firm's sessions, sent to a client
-that watches the firm's trading without trading itself: a risk desk, a back office, or
-a clearing member. The drop copy gateway sends these copies over FIX sessions of their
-own. The design is in \texttt{docs/venue/drop\_copy.md}.
-
-The drop copy gateway is a subscriber to the \texttt{execution\_reports} topic that the
-matching engine publishers serve (\cref{sec:matching_engine_publisher}). It holds one
-subscription for each drop copy session whose client is logged on, at that session's own
-position in the publishers' log. It is not on the path an order takes, and it publishes
-nothing. Like the order gateways, it runs as two instances, a and b. Each instance keeps
-its own record of the numbers of the messages it has sent each session.
-
-The drop copy gateway copies execution reports and refusals of requests to cancel. It
-does not copy members' requests, because every request that reaches the matching engine
-produces a report or a refusal, and that is what is copied. It does not copy a
-gateway's own refusals of messages that never reached the sequencer, because they are
-not in the log it reads. A report that names no comp id belongs to no firm and is
-copied to no session.
-
-\begin{requirement}{R-0200}{A drop copy session is sent a copy of every report in its scope}
-  Each drop copy session shall be configured with the firms and the comp ids whose reports
-  it receives. The session shall be sent a copy of every ExecutionReport and every
-  OrderCancelReject that the venue sends to a comp id in that scope, each once, in the
-  order the venue's log holds them.
-  \rationale{A risk desk uses the copies to know the firm's position in the market. A
-  report left out is an order or a fill the desk does not know about, and a report copied
-  twice without a mark is a fill counted twice. The log's order is the order the matching
-  engine acted in, which is the order the desk needs to rebuild each order's state.}
-  \covers{ha_test:140, ha_test:141}
-\end{requirement}
-
-\begin{requirement}{R-0201}{A copy says that it is a copy, and whose order it is}
-  Each copy shall carry the fields of the report the member was sent, and shall in
-  addition carry CopyMsgIndicator (797) = Y and OnBehalfOfCompID (115) set to the comp id
-  whose order it is.
-  \rationale{Software that handles both trading sessions and drop copy sessions has to be
-  able to tell a copy from a report on its own order. A firm has many sessions, and the
-  comp id tells the risk desk which of them placed the order.}
-  \covers{ha_test:140}
-\end{requirement}
-
-\begin{requirement}{R-0202}{A drop copy session is sent what was published while its client was away}
-  When a drop copy client logs on, the instance shall send it every report in its scope
-  that the instance has not yet sent it that day, numbered on from the last message the
-  instance sent the session. This shall hold when the client was logged out, and when the
-  instance itself was stopped and started again.
-  \rationale{A risk desk that disconnects, or whose drop copy gateway instance stops, must
-  not lose sight of the fills made meanwhile. The reports are kept in the publishers' log,
-  so nothing needs to be held for the client while it is away.}
-  \covers{ha_test:140, ha_test:142}
-\end{requirement}
-
-\begin{requirement}{R-0203}{Trading does not depend on the drop copy gateway}
-  The venue shall go on accepting and acting on orders while a drop copy gateway instance
-  is stopped.
-  \rationale{The drop copy is a view of trading, not a part of it. A fault in the view
-  must not stop the market it shows.}
-  \covers{ha_test:142}
-\end{requirement}
-
-\begin{requirement}{R-0204}{A copy the client may already have is marked PossResend}
-  A copy shall be marked PossResend (97) = Y where the client may already have been sent
-  it: every report that had been published when the client logged on to the instance now
-  sending it, and every report the venue sends again after a change of the leading
-  sequencer. A report published after the client logged on, and sent for the first time,
-  shall not be marked.
-  \rationale{The two instances do not know what the other has sent. A client that moves
-  from one to the other is sent, by the second, reports the first may already have sent
-  it. Marking them lets the client discard each copy whose ExecID (17) it has seen,
-  instead of counting a fill twice. Reports published after the logon are left unmarked,
-  so that the client checks only the copies that may be repeats.}
-  \covers{ha_test:140, ha_test:143, ha_test:146}
-\end{requirement}
-
-\begin{gap}{BUG-0325}
-  An instance takes the moment of the logon from the newest record the leading matching
-  engine publisher holds when it accepts the client's subscription. If the publishers have
-  just changed leader, and the new leader holds fewer records than the old one did, a few
-  reports the other instance already sent could be sent again unmarked. Whether a
-  publisher can lead while it holds fewer records than its peer is not known.
-\end{gap}
-
-\begin{requirement}{R-0205}{A drop copy client can ask for messages again}
-  Where a drop copy client asks for a range of the messages it was sent, the instance shall
-  send again each copy that carried a number in the range, marked PossDupFlag (43) = Y and
-  carrying OrigSendingTime (122), and shall cover each number that carried a session
-  message with a gap fill, so that no number in the range is missing.
-  \rationale{A drop copy client checks its numbering as a member does, and asks again
-  for what it is missing. The instance keeps no copy of what it sent: it reads each report
-  again from the publishers' log.}
-  \covers{ha_test:140}
-\end{requirement}
-
-\begin{requirement}{R-0206}{A drop copy session that falls behind is reported}
-  Where a logged-on drop copy session falls further behind the publishers' log than a
-  configured number of records, the instance shall report it once, at Warning, naming the
-  session, and shall report it again, once, when the session has caught up.
-  \rationale{A client that reads slowly falls behind without anything failing. The risk
-  desk is then looking at the market as it was some time ago. An operator needs to know,
-  and one report for each change avoids a report for every page of records.}
-  \uncovered{no scenario makes a drop copy client read slowly enough to fall behind the
-  configured limit}
-\end{requirement}
