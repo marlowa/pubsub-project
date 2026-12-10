@@ -1,0 +1,132 @@
+# Messages that cannot be decoded {#venue_messages_that_cannot_be_decoded}
+
+This document lists every place a component of the venue reads a message that it did not produce itself, and says
+what the component does when the message cannot be decoded, is larger than the component can take, or makes the code
+handling it throw an exception. It is the first step of [BUG-0327](../bug_list.md#bug_0327), which asks for a rule for
+what each kind of component does in those cases. The rule is not yet decided; this document records the present
+behaviour, so that the rule can be decided from the facts.
+
+Each statement here comes from reading the code. Where a consequence has also been shown by a run, the run is named.
+
+## 1. Why this matters
+
+A message that fails every time it is handled is often called a poisoned message. In this venue the danger is
+greater than in most systems, because a member's order is written to the WAL before any matching engine sees it.
+Every component that reads the WAL meets the same record: both matching engines, the follower sequencer, a sequencer
+catching up, both matching engine publishers, and, through the publishers, the drop copy gateway. If one of them
+stops on the record, or waits for ever at it, it does so every time it reads the WAL again.
+
+So the question for each place is not only whether the message is lost. It is whether the component goes on to the
+next message, and whether anyone is left waiting for an answer that will never come.
+
+## 2. The limits on a message's size
+
+Four limits apply to a message as it travels through the venue. They are not one figure.
+
+| Limit | Size | Where it is set | What happens to a message over it |
+|---|---|---|---|
+| The largest order a gateway accepts | 32 KiB, for the order, its decoded groups, and the FIX report answering it | `fix_order_limits::max_order_message_bytes` in `applications/fix_common/FixOrderLimits.hpp` | The gateway refuses the order with a reply to the member. A gateway refuses to start with limits that would allow a larger one ([BUG-0324](../bug_list.md#bug_0324)) |
+| The largest message a component can send | 64 KiB, including the 24-byte PDU header | `ApplicationThreadConfiguration::outbound_slab_size` | `ExpandableSlabAllocator::allocate` throws `PreconditionAssertion`, and the thread, and so the process, stops. Shown by a run on 9 December 2026, before BUG-0324's limits: an order of 92,691 bytes stopped FIX gateway a |
+| The largest message a component can receive | 256 KiB | `ReactorConfiguration::inbound_slab_size` | `PduParser` reports a protocol error, and the connection is closed |
+| The space a component decodes a message's lists into | 64 KiB, unless a component sets its own | `ApplicationThreadConfiguration::inbound_decode_arena_size` | The decode fails, and the component does what section 4 says for that message |
+
+Because the gateways refuse any order over 32 KiB, no member's order can reach the other three limits today. A
+message the venue produces itself, such as a report or a WAL record, is not checked against them anywhere.
+
+## 3. At the edge: what members send
+
+| Component | What it reads | What it does with a message it cannot read |
+|---|---|---|
+| FIX gateway and drop copy gateway, the FIX session layer (`FixParser.cpp`) | FIX messages from members and drop copy clients | A message whose checksum fails, or that is not framed as FIX, is discarded at Info, without a reply, as FIX requires. A well-framed message with no MsgType is discarded as garbled in the same way |
+| FIX gateway (`FixOrderGatewayThread.cpp`) | NewOrderSingle and OrderCancelRequest | A field over its length limit, a group with too many entries, or a field the message definition does not allow, is refused with a reply naming the field ([gateway_refusals.md](gateway_refusals.md)) |
+| Binary gateway (`BinaryOrderGatewayThread.cpp`) | Binary NewOrderSingle and OrderCancelRequest | A command over 32 KiB is refused with a reply. A command that cannot be decoded, or has no ClOrdID, is dropped at Info with no reply, because a refusal must name the order by its ClOrdID |
+| Binary gateway | Logon | Refused with a logon reply saying it could not be decoded, logged at Warning, and the connection closed |
+| Binary gateway | TradingSessionStatusRequest | Dropped at Info |
+
+The edge refuses or discards what it cannot read, and goes on to the next message. A member is never able to send a
+message that stops a gateway, within the limits of section 2.
+
+## 4. Inside the venue: messages between components
+
+These messages are written only by the venue's own software, so one that cannot be decoded means a defect in the
+software or damage on the way. Almost every such place logs the failure and drops the message. What matters is what
+the drop leaves behind.
+
+### 4.1 Places where a dropped message leaves something waiting
+
+| Component | Message | What is left behind |
+|---|---|---|
+| Sequencer | A command from a gateway (`SequencerThread::on_framework_pdu_message`, logged at Warning) | The command is never sequenced and never answered. The gateway keeps it among the commands waiting for an answer |
+| FIX gateway and binary gateway | An execution report from the sequencer, or its envelope (logged at Warning) | The member is never sent the report, and the command it answers stays among those waiting for an answer |
+| FIX gateway and binary gateway | OrderAcceptance and CommandRefused from the sequencer (Warning) | The gateway does not learn whether the venue accepts orders, or that a command was refused, so the member is not told |
+| FIX gateway | SessionReplayRecord, and a replayed record that is not an execution report (Warning) | That report is not replayed to the member after its session is bound again |
+| FIX gateway, binary gateway, drop copy gateway | AuthenticationChallenge and AuthenticationResult (Error) | The logon waiting for it is refused when its time limit runs out, with "Authentication service timeout" in the FIX gateway and the drop copy gateway, and "authentication service did not respond" in the binary gateway |
+| Authentication service | AuthenticationRequest, AuthenticationProof, and the credential changes from the administration service (Error) | No answer is sent; the gateway's logon, or the administrator's change, waits for its time limit |
+| Sequencer | The operator's requests: halt, firm share change, trading phase, trading schedule, trading state query (Warning) | The operator's tool is not answered |
+| Drop copy gateway | An execution report read from the publishers' topic (`DropCopyThread::encode_copy`, Error) | That report is not copied to the drop copy session; the session's numbering is not affected, and the next report is copied |
+
+### 4.2 Places where a dropped message may stop progress
+
+| Component | Message | What happens |
+|---|---|---|
+| Matching engine publisher | A WAL record sent by the sequencer it follows (`MatchingEnginePublisherThread::handle_wal_record_from_sequencer`, Warning) | The record is dropped. The record after it then does not follow the last one held, so the publisher asks again from the dropped record, is sent it again, and drops it again. Reading the code, the publisher never gets past the record, and so publishes nothing after it, and the drop copy gateway copies nothing after it. Not shown by a run |
+| Matching engine publisher | A TechnicalEvent in the WAL (Warning) | The trading phase it enters is not recorded; the publisher goes on |
+| Sequencer, reading its own WAL at start (`VenueStateFromTheWal.cpp`, Error) | TradingSchedule, FirmShareChanged, SessionEnded, SessionEndWithdrawn, CancelSessionOrders, TechnicalEvent | The sequencer goes on, without the state the record holds: for example, a cancel on disconnect is not kept, or the trading phase is not known |
+| Follower sequencer | A replicated record that is not a WalRecord (Warning) | The record is kept in the WAL, because replication copies its bytes, but the follower's view of the venue's state does not include it |
+
+### 4.3 Places where the message is lost and nothing waits for it
+
+The leases and statements between the arbiters, the witness, the sequencers, the matching engines and the
+publishers (`LeaseRequest`, `LeaseGrant`, `LeaseRefusal`, `StatementHeld`, `StatementFromAnotherPair`,
+`RoleAnnouncement`, `ArbiterStateRecord`); the queries and answers between a sequencer and the engines
+(`EnginePosition`, `EnginePositionQuery`, `AppliedThroughQuery`, `AppliedThrough`, `EngineSettings`,
+`WalFollowCaughtUp`, `VoidDeclined`); the session announcements between the gateways and the sequencer
+(`SessionBound`, `SessionUnbound`, `SessionsAnnounced`, `SessionSequenceUpdate`, `SessionReplayRequest`,
+`UndeliveredReportsRequest`); and the topic subscription messages (`TopicSubscribeRequest`, `TopicAck`,
+`TopicSubscribeAck`). Each is dropped at Warning, or at Error inside `ReplicatedWal`. Leases are asked for again on a timer, and
+positions and announcements are sent again when they change, so a lost one of those delays the work it belongs to.
+Whether every message in this group is sent again has not been checked one by one.
+
+### 4.4 The matching engine
+
+A member's command that the engine cannot decode is refused with an execution report, and counts as acted on; one
+of the venue's own commands is passed over at Error and counts as acted on; and a WAL record whose envelope cannot be
+decoded, or whose kind no engine applies, is counted during a catch-up ([BUG-0326](../bug_list.md#bug_0326)). Both
+engines of a pair do this alike, so they stay in step.
+
+## 5. Exceptions while handling a message
+
+`ApplicationThread::run` catches any exception that reaches it, logs it at Error, and shuts the reactor down, so
+the process stops and reports that it stopped for a failure ([BUG-0278](../bug_list.md#bug_0278)). That is what
+happens to an exception thrown while handling one message, in every component except these:
+
+- The matching engine catches an exception while applying a member's command, refuses the command if it changed
+  nothing, and goes on (`MatchingEngineStateMachine::after_failure`).
+- The sequencer catches an exception while reading its own WAL back to find a command or the report answering it,
+  and goes on as if the WAL held no such record.
+
+A message that makes a handler throw every time it is handled therefore stops the component every time the
+component meets it. If the message is in the WAL, a restarted component meets it again.
+
+The framework itself throws in two places a message can reach:
+
+- Sending a message over 64 KiB, as section 2 says.
+- Reading a WAL whose entry is not valid and is followed by valid entries (`WalCursor`), which means the WAL is
+  damaged and reading past the entry would skip records.
+
+## 6. What the rule has to settle
+
+- Whether a message between components that cannot be decoded is logged at Warning or at Error. The log level rule
+  in `coding-rules-for-ai-chatbots.txt` says both are for the venue's own faults; most places use Warning.
+- What a component does with a WAL record it cannot decode, so that every reader of the WAL treats it alike and none
+  stops at it. The matching engine's answer is in section 4.4; the publishers' is in section 4.2.
+- What the places in section 4.1 do, so that a command or a logon is answered rather than left to wait.
+- One largest size for a message, which the four limits of section 2 agree with, checked when each component starts.
+- Whether sending a message that is too large stops the process, or is refused to the code that tried to send it.
+- Whether an exception while handling one message stops the component, or is caught for that message alone.
+
+## See also
+
+- [BUG-0327](../bug_list.md#bug_0327), which this document is the first step of
+- [gateway_refusals.md](gateway_refusals.md), for what a member is told about a message the venue will not process
+- [drop_copy.md](drop_copy.md), for the drop copy gateway

@@ -14,7 +14,8 @@ the order flow. The clickable [architecture map](../orientation/architecture.md)
 - [dividing_the_sequencer_and_matching_engine.md](dividing_the_sequencer_and_matching_engine.md) — The design for dividing the sequencer and the matching engine into parts, each with one job and its own state (built)
 - [arbiter.md](arbiter.md) — The third party that settles leadership when the peers cannot
 - [witness.md](witness.md) — The quorum witness
-- [drop_copy.md](drop_copy.md) — The design, not built, for a read-only FIX session that receives a copy of the execution reports and cancel refusals for a firm's comp ids
+- [drop_copy.md](drop_copy.md) — The drop copy gateway: a read-only FIX session that receives a copy of the execution reports and cancel refusals for a firm's comp ids
+- [messages_that_cannot_be_decoded.md](messages_that_cannot_be_decoded.md) — Every place a component reads a message it did not produce, and what it does when the message cannot be decoded, is too large, or makes its handler throw
 - [authentication_service.md](authentication_service.md) — Credential checking for member logons
 - [admin_service.md](admin_service.md) — The Java administration service
 - [fix_test_client.md](fix_test_client.md) — The web client used to drive the venue by hand or by script, through either gateway
