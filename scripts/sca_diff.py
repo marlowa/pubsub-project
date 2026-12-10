@@ -64,7 +64,7 @@ def read_summary_file(s_filename):
             continue
         tokens = line.split('|')
         if len(tokens) != 2:
-            message = f'Error in file {filename}, line {line_number} needs to have exactly two tokens separated by pipe.'
+            message = f'Error in file {s_filename}, line {line_number} needs to have exactly two tokens separated by pipe.'
             logging.error(message)
             raise ScaError(message)
         filename = tokens[0]
@@ -77,7 +77,12 @@ def read_summary_file(s_filename):
                 print(f'{s_filename}:{line_number} parsing error for category {category_and_score}')
                 continue
             category = tokens[0]
-            score = tokens[1]
+            try:
+                score = int(tokens[1])
+            except ValueError as exception:
+                message = f'Error in file {s_filename}, line {line_number} has an invalid count for {category}.'
+                logging.error(message)
+                raise ScaError(message) from exception
             file_summary[category] = score
         summary_data[filename] = file_summary
     return summary_data
@@ -129,9 +134,9 @@ def main():
     """Main entrypoint for running as standalone script."""
     parser = argparse.ArgumentParser(description='Analyses two clang-tidy by-file summary reports to show the difference in issues found.')
     parser.add_argument('--previous', action='store', required=True, type=argparse.FileType('r'),
-                        help='The name of the file that contains the previous report.')
+                        help='The name of the file that contains the previous by-file report.')
     parser.add_argument('--current', action='store', required=True, type=argparse.FileType('r'),
-                        help='The name of the file that contains the current report.')
+                        help='The name of the file that contains the current by-file report.')
     parser.add_argument('--verbose', action='store_true', help='Verbose output, includes it showing checks that have not changed.')
     args = parser.parse_args()
     reporter = Reporter(previous=args.previous, current=args.current, verbose=args.verbose)
