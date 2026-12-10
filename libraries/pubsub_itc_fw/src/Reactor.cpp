@@ -1320,7 +1320,12 @@ void Reactor::event_loop() {
             record_look_for_work();
             // While a stop for the end of day waits, the loop looks again every few milliseconds, so that it notices
             // everything has been written even when nothing else wakes it.
-            const int wait_ms = (spin_ns > 0 || commands_left) ? 0 : (end_of_day_stop_asked_.load(std::memory_order_acquire) ? 10 : -1);
+            int wait_ms = -1;
+            if (spin_ns > 0 || commands_left) {
+                wait_ms = 0;
+            } else if (end_of_day_stop_asked_.load(std::memory_order_acquire)) {
+                wait_ms = 10;
+            }
             nfds = ::epoll_wait(epoll_fd_, events.data(), static_cast<int>(events.size()), wait_ms);
             if (nfds == 0 && commands_left) {
                 static_cast<void>(process_control_commands(commands_per_pass));

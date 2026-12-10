@@ -3272,7 +3272,13 @@ void SequencerThread::consider_withdrawal(const pubsub_itc_fw_app::EnginePositio
 
 int64_t SequencerThread::following_engine_instance() const {
     const int64_t leader = engine_routing_.announced_leader();
-    return leader == 1 ? 2 : (leader == 2 ? 1 : 0);
+    if (leader == 1) {
+        return 2;
+    }
+    if (leader == 2) {
+        return 1;
+    }
+    return 0;
 }
 
 void SequencerThread::judge_following_engine() {

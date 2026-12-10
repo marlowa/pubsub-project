@@ -157,10 +157,12 @@ void FollowerReportComparison::report_difference(int64_t command, pubsub_itc_fw_
                    command);
         return;
     }
-    const char* const what = reason == pubsub_itc_fw_app::FollowerCannotLeadReason::ReportDiffers ? "the leader's report of it differs from this instance's"
-                             : reason == pubsub_itc_fw_app::FollowerCannotLeadReason::ReportNotProduced
-                                 ? "the leader sent a report of it that this instance did not produce"
-                                 : "this instance produced a report of it that the leader did not send";
+    const char* what = "this instance produced a report of it that the leader did not send";
+    if (reason == pubsub_itc_fw_app::FollowerCannotLeadReason::ReportDiffers) {
+        what = "the leader's report of it differs from this instance's";
+    } else if (reason == pubsub_itc_fw_app::FollowerCannotLeadReason::ReportNotProduced) {
+        what = "the leader sent a report of it that this instance did not produce";
+    }
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
                "FollowerReportComparison: following the WAL, command {}: {}. The two engines did not apply the same command alike, so this instance's book "
                "may differ from the one the members were told of",

@@ -65,7 +65,7 @@ EngineReportPacing::Connection& EngineReportPacing::find_or_add(const pubsub_itc
     }
     // A connection for reports goes to one of the two sequencers, so a free entry exists unless a connection was replaced
     // without being reported lost; then the entry with fewer reports outstanding is reused.
-    Connection* free_entry = &connections_[0];
+    Connection* free_entry = connections_.data();
     for (Connection& entry : connections_) {
         if (!entry.id.is_valid()) {
             free_entry = &entry;

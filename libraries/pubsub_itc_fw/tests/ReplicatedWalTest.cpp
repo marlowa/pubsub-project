@@ -498,7 +498,7 @@ class Pair {
     }
 
     bool step_until(int i, ReplicaRole role, int limit = 200) {
-        for (int n = 0; n < limit && !(up_[i] && wals_[i]->role() == role); ++n) {
+        for (int n = 0; n < limit && (!up_[i] || wals_[i]->role() != role); ++n) {
             step();
         }
         return up_[i] && wals_[i]->role() == role;
