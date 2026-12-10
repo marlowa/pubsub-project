@@ -32,6 +32,7 @@
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
 #include <ReportIdentifiers.hpp>
+#include <UnreadableCommand.hpp>
 
 namespace matching_engine::tests {
 
@@ -43,9 +44,11 @@ struct RecordedReport {
     std::string exec_id;
     pubsub_itc_fw_app::ExecType exec_type{};
     pubsub_itc_fw_app::OrdStatus ord_status{};
+    bool has_cl_ord_id{false};
     std::string cl_ord_id;
     std::string orig_cl_ord_id;
     std::string symbol;
+    pubsub_itc_fw_app::Side side{};
     std::string order_qty;
     std::string price;
     bool has_time_in_force{false};
@@ -84,9 +87,11 @@ class RecordingOutputs : public MatchingEngineOutputsInterface {
         recorded.exec_id = std::string(report.exec_id);
         recorded.exec_type = report.exec_type;
         recorded.ord_status = report.ord_status;
+        recorded.has_cl_ord_id = report.has_cl_ord_id;
         recorded.cl_ord_id = std::string(report.cl_ord_id);
         recorded.orig_cl_ord_id = report.has_orig_cl_ord_id ? std::string(report.orig_cl_ord_id) : std::string();
         recorded.symbol = std::string(report.symbol);
+        recorded.side = report.side;
         recorded.order_qty = report.has_order_qty ? std::string(report.order_qty) : std::string();
         recorded.price = report.has_price ? std::string(report.price) : std::string();
         recorded.has_time_in_force = report.has_time_in_force;
@@ -1419,6 +1424,146 @@ TEST_F(MatchingEngineStateMachineTest, NoCommandIsAppliedWhileACancelHasPiecesLe
     EXPECT_THROW(static_cast<void>(machine_.continue_cancel()), pubsub_itc_fw::PreconditionAssertion) << "nothing is under way";
     machine_.apply_new_order(new_order("ORD-E"), 7, taken_at, trading_day, member, CommandSource::live);
     EXPECT_TRUE(book_.contains(OrderKey::make(member, "ORD-E")));
+}
+
+// A member's command the engine could not decode is answered with a refusal and counts as acted on, so that the engine
+// goes on to the next command rather than passing over it unanswered (docs/bug_list.md, BUG-0326).
+UnreadableCommand order_too_large_to_decode() {
+    UnreadableCommand command{};
+    command.kind = UnreadableCommand::Kind::new_order;
+    command.cause = UnreadableCommand::Cause::too_many_group_entries;
+    command.cl_ord_id = "ORD-1";
+    command.symbol = "VOD.L";
+    command.side = pubsub_itc_fw_app::Side::Sell;
+    command.order_qty = "250";
+    return command;
+}
+
+TEST_F(MatchingEngineStateMachineTest, RefusesAnOrderTooLargeToDecodeAndGoesOnToTheNext) {
+    machine_.refuse_unreadable_command(order_too_large_to_decode(), 1, taken_at, trading_day, member, CommandSource::live);
+
+    ASSERT_EQ(outputs_.reports.size(), 1U);
+    const RecordedReport& refusal = outputs_.reports[0];
+    EXPECT_EQ(refusal.exec_type, pubsub_itc_fw_app::ExecType::Rejected);
+    EXPECT_EQ(refusal.ord_status, pubsub_itc_fw_app::OrdStatus::Rejected);
+    EXPECT_EQ(refusal.ord_rej_reason, pubsub_itc_fw_app::OrdRejReason::Other);
+    EXPECT_EQ(refusal.text, "Venue could not process the order: it has more repeating group entries than the venue can hold");
+    EXPECT_EQ(refusal.cl_ord_id, "ORD-1");
+    EXPECT_EQ(refusal.symbol, "VOD.L");
+    EXPECT_EQ(refusal.side, pubsub_itc_fw_app::Side::Sell);
+    EXPECT_EQ(refusal.order_qty, "250");
+    EXPECT_TRUE(refusal.orig_cl_ord_id.empty()) << "a refused new order is sent as an ExecutionReport, not an OrderCancelReject";
+    EXPECT_EQ(refusal.exec_id, exec_id_of(1, 0)) << "made from the sequence number alone, so that both engines refuse it alike";
+    EXPECT_EQ(refusal.transact_time, taken_at);
+    EXPECT_EQ(refusal.comp_id, "MEMBER-A");
+    EXPECT_EQ(refusal.repeat, ReportIsRepeat::no);
+    EXPECT_EQ(book_.size(), 0U);
+    EXPECT_EQ(machine_.highest_applied(), 1) << "the command was acted on, by refusing it";
+    logger_.flush();
+    EXPECT_TRUE(std::any_of(log_.begin(), log_.end(), [](const std::string& line) {
+        return line.find("NOS seq=1") != std::string::npos && line.find("could not be decoded") != std::string::npos;
+    }));
+
+    machine_.apply_new_order(new_order("ORD-2"), 2, taken_at, trading_day, member, CommandSource::live);
+    ASSERT_EQ(outputs_.reports.size(), 2U);
+    EXPECT_EQ(outputs_.reports[1].exec_type, pubsub_itc_fw_app::ExecType::New);
+    EXPECT_EQ(book_.size(), 1U);
+}
+
+TEST_F(MatchingEngineStateMachineTest, RefusesADamagedOrderWithOnlyTheClOrdIdOfItsEnvelope) {
+    UnreadableCommand command{};
+    command.kind = UnreadableCommand::Kind::new_order;
+    command.cause = UnreadableCommand::Cause::damaged;
+    command.cl_ord_id = "ORD-1";
+    machine_.refuse_unreadable_command(command, 1, taken_at, trading_day, member, CommandSource::live);
+
+    ASSERT_EQ(outputs_.reports.size(), 1U);
+    const RecordedReport& refusal = outputs_.reports[0];
+    EXPECT_EQ(refusal.text, "Venue could not read the order");
+    EXPECT_EQ(refusal.cl_ord_id, "ORD-1");
+    EXPECT_EQ(refusal.symbol, "[N/A]");
+    EXPECT_EQ(refusal.side, pubsub_itc_fw_app::Side::Undisclosed);
+    EXPECT_TRUE(refusal.order_qty.empty());
+    EXPECT_EQ(machine_.highest_applied(), 1);
+}
+
+TEST_F(MatchingEngineStateMachineTest, RefusesAnOrderWithNoClOrdIdWithoutOne) {
+    UnreadableCommand command{};
+    command.kind = UnreadableCommand::Kind::new_order;
+    command.cause = UnreadableCommand::Cause::damaged;
+    machine_.refuse_unreadable_command(command, 1, taken_at, trading_day, member, CommandSource::live);
+
+    ASSERT_EQ(outputs_.reports.size(), 1U);
+    EXPECT_FALSE(outputs_.reports[0].has_cl_ord_id);
+}
+
+TEST_F(MatchingEngineStateMachineTest, RefusesADamagedCancelAsAnOrderCancelRejectAndLeavesTheOrder) {
+    machine_.apply_new_order(new_order("ORD-1"), 1, taken_at, trading_day, member, CommandSource::live);
+    UnreadableCommand command{};
+    command.kind = UnreadableCommand::Kind::cancel;
+    command.cause = UnreadableCommand::Cause::damaged;
+    command.cl_ord_id = "CXL-1";
+    command.orig_cl_ord_id = "ORD-1";
+    machine_.refuse_unreadable_command(command, 2, taken_at, trading_day, member, CommandSource::live);
+
+    ASSERT_EQ(outputs_.reports.size(), 2U);
+    const RecordedReport& refusal = outputs_.reports[1];
+    EXPECT_EQ(refusal.exec_type, pubsub_itc_fw_app::ExecType::Rejected);
+    EXPECT_EQ(refusal.text, "Venue could not read the cancel. The order is unchanged");
+    EXPECT_EQ(refusal.cl_ord_id, "CXL-1");
+    EXPECT_EQ(refusal.orig_cl_ord_id, "ORD-1");
+    EXPECT_TRUE(book_.contains(OrderKey::make(member, "ORD-1")));
+    EXPECT_EQ(machine_.highest_applied(), 2);
+}
+
+TEST_F(MatchingEngineStateMachineTest, ACancelWhoseEnvelopeNamesNoOrderIsStillRefusedAsAnOrderCancelReject) {
+    UnreadableCommand command{};
+    command.kind = UnreadableCommand::Kind::cancel;
+    command.cause = UnreadableCommand::Cause::damaged;
+    machine_.refuse_unreadable_command(command, 1, taken_at, trading_day, member, CommandSource::live);
+
+    ASSERT_EQ(outputs_.reports.size(), 1U);
+    EXPECT_EQ(outputs_.reports[0].orig_cl_ord_id, "NONE") << "an OrderCancelReject must name an order";
+}
+
+TEST_F(MatchingEngineStateMachineTest, ACatchUpRefusesAnUnreadableCommandOnceAsAPossibleRepeatAndPublishes) {
+    machine_.refuse_unreadable_command(order_too_large_to_decode(), 8, taken_at, trading_day, member, CommandSource::catch_up);
+
+    ASSERT_EQ(outputs_.reports.size(), 1U);
+    EXPECT_EQ(outputs_.reports[0].repeat, ReportIsRepeat::yes);
+    EXPECT_EQ(book_.published(), 8);
+    EXPECT_EQ(machine_.highest_applied(), 8);
+
+    machine_.refuse_unreadable_command(order_too_large_to_decode(), 8, taken_at, trading_day, member, CommandSource::catch_up);
+    EXPECT_EQ(outputs_.reports.size(), 1U) << "a command already acted on is not refused again";
+}
+
+TEST_F(MatchingEngineStateMachineTest, ALiveRefusalOfAnUnreadableCommandIsNotPublished) {
+    machine_.refuse_unreadable_command(order_too_large_to_decode(), 3, taken_at, trading_day, member, CommandSource::live);
+
+    EXPECT_EQ(book_.published(), 0) << "a refusal changes nothing, and is left above the published position, as every live refusal is";
+}
+
+TEST_F(MatchingEngineStateMachineTest, PassesOverAnUnreadableVenueCommandAndGoesOnToTheNext) {
+    machine_.pass_over_unreadable_command(1, pubsub_itc_fw_app::CancelBook::message_pdu_id, CommandSource::live);
+
+    EXPECT_TRUE(outputs_.reports.empty()) << "no member sent it, so nobody is refused";
+    EXPECT_EQ(machine_.highest_applied(), 1);
+    logger_.flush();
+    EXPECT_TRUE(std::any_of(log_.begin(), log_.end(), [](const std::string& line) {
+        return line.find("own command seq=1") != std::string::npos && line.find("passed over") != std::string::npos;
+    }));
+
+    machine_.apply_new_order(new_order("ORD-1"), 2, taken_at, trading_day, member, CommandSource::live);
+    ASSERT_EQ(outputs_.reports.size(), 1U);
+    EXPECT_EQ(outputs_.reports[0].exec_type, pubsub_itc_fw_app::ExecType::New);
+}
+
+TEST_F(MatchingEngineStateMachineTest, ACatchUpPassesOverAnUnreadableVenueCommandAndPublishes) {
+    machine_.pass_over_unreadable_command(5, pubsub_itc_fw_app::CancelBook::message_pdu_id, CommandSource::catch_up);
+
+    EXPECT_EQ(book_.published(), 5);
+    EXPECT_EQ(machine_.highest_applied(), 5);
 }
 
 } // un-named namespace

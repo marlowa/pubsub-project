@@ -3,18 +3,17 @@
 | | |
 |---|---|
 | Bugs recorded | 327 |
-| Open | 48 (20 defects, 28 tasks) |
-| Closed | 279 |
+| Open | 47 (19 defects, 28 tasks) |
+| Closed | 280 |
 | Next id | BUG-0328 |
 
 ## Open bugs by severity
 
-2 high, 32 medium, 14 low.
+1 high, 32 medium, 14 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
-| [BUG-0326](#bug_0326) | high | defect | A matching engine that cannot decode a command passes over it without answering it, and so is stopped as not working, and the other engine cannot catch up past it |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
@@ -199,31 +198,6 @@ measuring what larger slabs and arenas cost in memory where a component locks it
 over it refused, not a stopped process. Data that can be larger still, such as a list of thousands of instruments, is
 sent in parts, each saying which part it is and whether it is the last, as FIX's SecurityList does with
 TotNoRelatedSym (393) and LastFragment (893), so that no one message holds up the others on its connection.
-
-### BUG-0326: A matching engine that cannot decode a command passes over it without answering it, and so is stopped as not working, and the other engine cannot catch up past it {#bug_0326}
-
-| | |
-|---|---|
-| Severity | high |
-| Found | 2026-12-09 |
-| Recorded | 2026-12-09 |
-| How | A run by hand on 9 December 2026, sending FIX gateway a NewOrderSingles with more and more party entries, to confirm BUG-0324 |
-| Impact | One member's order stopped all matching. The leading matching engine was stopped, and the other engine could not take over. Nothing was traded until the venue was restarted |
-| Description | An order with 1,500 party entries reached both matching engines, and neither could decode it, because its decoded entries need more room than the engine's 64 KiB decode arena has. Each engine logged a Warning and passed over the command without answering it. The leading sequencer saw the leading engine apply none of the commands after it, judged it to have stopped working, and told it that it may not lead, and it stopped. The other engine, catching up so that it could lead, was sent the same record, could not decode it either, did not count it as received, and so found its catch-up incomplete and asked again, every 15 seconds, without end |
-
-**Where.** `MatchingEngineThread::apply_command` (`applications/matching_engine/MatchingEngineThread.cpp`) logs
-"failed to decode NewOrderSingle -- dropping" and produces no report. The thread decodes into
-`decode_arena_buffer()`, sized by `ApplicationThreadConfiguration::inbound_decode_arena_size`, 65,536 bytes by
-default; a decoded party entry (`PartyIDsView`) takes 48 bytes and an underlying entry (`UnderlyingsView`) 72, so
-about 1,300 party entries fill it. The leading sequencer's check that the engine is applying the commands it is sent is
-in `SequencerThread.cpp` ("has applied none of the commands it was sent"); the catch-up's count of records is in
-`EngineCatchUp.cpp`.
-
-**What is wanted.** A command that a matching engine cannot decode is still answered: refused with an execution
-report saying so, produced the same way by both engines so that they stay identical, and counted as applied and as
-received in a catch-up. A command whose fields the engine cannot read well enough to address a report to its member is
-a separate case, to be decided. A scenario, which can be the one BUG-0324 asks for, sends such a command past a gateway
-that does not refuse it, and requires the refusal, the leading engine still leading, and the other engine caught up.
 
 ### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
 
@@ -2155,6 +2129,32 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0326: A matching engine that cannot decode a command passes over it without answering it, and so is stopped as not working, and the other engine cannot catch up past it {#bug_0326}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | A run by hand on 9 December 2026, sending FIX gateway a NewOrderSingles with more and more party entries, to confirm BUG-0324 |
+| Impact | One member's order stopped all matching. The leading matching engine was stopped, and the other engine could not take over. Nothing was traded until the venue was restarted |
+| Fixed | 2026-12-10 -- a member's new order or cancel that a matching engine cannot decode is refused, not passed over (`MatchingEngineStateMachine::refuse_unreadable_command`). The refusal is an execution report, Rejected, whose ExecID is made from the command's sequence number, so both engines refuse it alike; it counts as acted on, and during a catch-up as a record received, so the leading engine goes on applying and the other engine's catch-up can finish. It carries the ClOrdID and OrigClOrdID from the WAL record's envelope, which the gateway writes apart from the order. Where the order did not fit the engine's decoding buffer it also carries the Symbol, Side and OrderQty, which the decoder reads before the groups; where the order's bytes are damaged it carries Symbol "[N/A]" and Side Undisclosed instead (`UnreadableCommand.hpp`). A refused cancel names OrigClOrdID "NONE" when the envelope has none, so that it is still sent as an OrderCancelReject. One of the venue's own commands that cannot be decoded is passed over at Error and counted as acted on, and a WAL record whose envelope cannot be decoded, or whose kind no engine applies, is counted during a catch-up. The gateways have refused an order too large for the engine since BUG-0324, and refuse to start with limits that would allow one, so no scenario can send one past a gateway: unit tests in `MatchingEngineStateMachineTest.cpp` and `UnreadableCommandTest.cpp` cover the refusal, and check with the real decoder that an order with 1,500 party entries fails to decode with its other fields filled in |
+| Description | An order with 1,500 party entries reached both matching engines, and neither could decode it, because its decoded entries need more room than the engine's 64 KiB decode arena has. Each engine logged a Warning and passed over the command without answering it. The leading sequencer saw the leading engine apply none of the commands after it, judged it to have stopped working, and told it that it may not lead, and it stopped. The other engine, catching up so that it could lead, was sent the same record, could not decode it either, did not count it as received, and so found its catch-up incomplete and asked again, every 15 seconds, without end |
+
+**Where.** `MatchingEngineThread::apply_command` (`applications/matching_engine/MatchingEngineThread.cpp`) logs
+"failed to decode NewOrderSingle -- dropping" and produces no report. The thread decodes into
+`decode_arena_buffer()`, sized by `ApplicationThreadConfiguration::inbound_decode_arena_size`, 65,536 bytes by
+default; a decoded party entry (`PartyIDsView`) takes 48 bytes and an underlying entry (`UnderlyingsView`) 72, so
+about 1,300 party entries fill it. The leading sequencer's check that the engine is applying the commands it is sent is
+in `SequencerThread.cpp` ("has applied none of the commands it was sent"); the catch-up's count of records is in
+`EngineCatchUp.cpp`.
+
+**What is wanted.** A command that a matching engine cannot decode is still answered: refused with an execution
+report saying so, produced the same way by both engines so that they stay identical, and counted as applied and as
+received in a catch-up. A command whose fields the engine cannot read well enough to address a report to its member is
+a separate case, to be decided. A scenario, which can be the one BUG-0324 asks for, sends such a command past a gateway
+that does not refuse it, and requires the refusal, the leading engine still leading, and the other engine caught up.
 
 ### BUG-0324: An order with enough repeating-group entries stops the FIX gateway, and a smaller one is accepted without its execution report being sent {#bug_0324}
 

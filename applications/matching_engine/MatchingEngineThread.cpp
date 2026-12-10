@@ -635,7 +635,14 @@ void MatchingEngineThread::on_framework_pdu_message(const pubsub_itc_fw::EventMe
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::WalRecordView envelope{};
     if (!pubsub_itc_fw_app::decode(envelope, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode order envelope -- dropping");
+        // Only the venue's own software writes a WAL record, so this is its fault, or the record's damage, and is an Error.
+        // During a catch-up the record is counted as offered all the same: the sequencer counted it among the records it
+        // sent, and a catch-up is complete only when the two counts agree (R-0101).
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
+                   "MatchingEngineThread: the envelope of the WAL record at seq={} could not be decoded -- passed over", message.seq_no());
+        if (role_.role() == MeRole::Reconciling) {
+            catch_up_.record_offered(message.seq_no());
+        }
         release_pdu_payload(message);
         return;
     }
@@ -718,7 +725,12 @@ void MatchingEngineThread::on_framework_pdu_message(const pubsub_itc_fw::EventMe
             catch_up_.record_offered(message.seq_no());
         }
     } else {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: unsupported envelope inner pdu_id {} -- dropping", inner_pdu_id);
+        // Counted during a catch-up for the same reason as a record whose envelope could not be decoded.
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
+                   "MatchingEngineThread: the WAL record at seq={} holds pdu_id {}, which no engine applies -- passed over", message.seq_no(), inner_pdu_id);
+        if (role_.role() == MeRole::Reconciling) {
+            catch_up_.record_offered(message.seq_no());
+        }
     }
 
     release_pdu_payload(message);
@@ -735,8 +747,9 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
 
     if (inner_pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle)) {
         pubsub_itc_fw_app::NewOrderSingleView view{};
+        const size_t arena_bytes_available = arena.bytes_remaining();
         if (!pubsub_itc_fw_app::decode(view, envelope.payload.data, envelope.payload.size, bytes_consumed, arena, arena_bytes_needed)) {
-            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode NewOrderSingle -- dropping");
+            refuse_unreadable_command(message, envelope, unreadable_new_order(envelope, view, cause_of_failure(arena_bytes_needed, arena_bytes_available)));
         } else {
             // Before the matching work rather than after it, so the stage this closes is the
             // journey to here and the stage it opens is what this component does. New orders
@@ -764,7 +777,7 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
     } else if (inner_pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest)) {
         pubsub_itc_fw_app::OrderCancelRequestView view{};
         if (!pubsub_itc_fw_app::decode(view, envelope.payload.data, envelope.payload.size, bytes_consumed, arena, arena_bytes_needed)) {
-            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode OrderCancelRequest -- dropping");
+            refuse_unreadable_command(message, envelope, unreadable_cancel(envelope));
         } else {
             const CommandSource source = command_source_for(message.seq_no());
             state_machine_.apply_cancel(view, message.seq_no(), envelope.wall_time_ns, envelope.has_trading_date ? envelope.trading_date : 0,
@@ -774,7 +787,7 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
     } else if (inner_pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::CancelBook::message_pdu_id)) {
         pubsub_itc_fw_app::CancelBookView view{};
         if (!pubsub_itc_fw_app::decode(view, envelope.payload.data, envelope.payload.size, bytes_consumed, arena, arena_bytes_needed)) {
-            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode CancelBook -- dropping");
+            state_machine_.pass_over_unreadable_command(message.seq_no(), inner_pdu_id, command_source_for(message.seq_no()));
         } else {
             const CommandSource source = command_source_for(message.seq_no());
             apply_cancel_book_command(view, message.seq_no(), envelope.wall_time_ns, envelope.has_trading_date ? envelope.trading_date : 0, source);
@@ -783,7 +796,7 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
     } else if (inner_pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::TechnicalEvent::message_pdu_id)) {
         pubsub_itc_fw_app::TechnicalEventView view{};
         if (!pubsub_itc_fw_app::decode(view, envelope.payload.data, envelope.payload.size, bytes_consumed, arena, arena_bytes_needed)) {
-            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode TechnicalEvent -- dropping");
+            state_machine_.pass_over_unreadable_command(message.seq_no(), inner_pdu_id, command_source_for(message.seq_no()));
         } else {
             const CommandSource source = command_source_for(message.seq_no());
             apply_technical_event_command(view, message.seq_no(), envelope.wall_time_ns, envelope.has_trading_date ? envelope.trading_date : 0, source);
@@ -792,7 +805,7 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
     } else if (inner_pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::CancelSessionOrders::message_pdu_id)) {
         pubsub_itc_fw_app::CancelSessionOrdersView view{};
         if (!pubsub_itc_fw_app::decode(view, envelope.payload.data, envelope.payload.size, bytes_consumed, arena, arena_bytes_needed)) {
-            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode CancelSessionOrders -- dropping");
+            state_machine_.pass_over_unreadable_command(message.seq_no(), inner_pdu_id, command_source_for(message.seq_no()));
         } else {
             const CommandSource source = command_source_for(message.seq_no());
             const fix_common::SessionIdentity session = fix_common::SessionIdentity::make(view.comp_id, view.gateway_protocol_id);
@@ -806,7 +819,7 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
     } else if (inner_pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::VoidCommands::message_pdu_id)) {
         pubsub_itc_fw_app::VoidCommandsView view{};
         if (!pubsub_itc_fw_app::decode(view, envelope.payload.data, envelope.payload.size, bytes_consumed, arena, arena_bytes_needed)) {
-            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode VoidCommands -- dropping");
+            state_machine_.pass_over_unreadable_command(message.seq_no(), inner_pdu_id, command_source_for(message.seq_no()));
         } else {
             const CommandSource source = command_source_for(message.seq_no());
             apply_void_commands_command(view, message.seq_no(), source);
@@ -822,6 +835,13 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
 static_assert(static_cast<int64_t>(MatchingEngineStateMachine::orders_per_piece * MatchingEngineStateMachine::sends_per_order_cancelled) <=
                   EngineReportPacing::pause_at_reports,
               "a piece of a cancel must send no more than the reports at which pacing pauses");
+
+void MatchingEngineThread::refuse_unreadable_command(const pubsub_itc_fw::EventMessage& message, const pubsub_itc_fw_app::WalRecordView& envelope,
+                                                     const UnreadableCommand& command) {
+    const CommandSource source = command_source_for(message.seq_no());
+    state_machine_.refuse_unreadable_command(command, message.seq_no(), envelope.wall_time_ns, envelope.has_trading_date ? envelope.trading_date : 0,
+                                             session_identity_from(envelope), source);
+}
 
 void MatchingEngineThread::after_applying_a_command() {
     if (!state_machine_.cancel_under_way()) {

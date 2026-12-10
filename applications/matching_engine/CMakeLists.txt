@@ -121,6 +121,7 @@ add_executable(matching_engine_tests
         tests/MatchingEngineStateMachineTest.cpp
         tests/MatchingEngineStateMachineFuzzTest.cpp
         tests/ReportIdentifiersTest.cpp
+        tests/UnreadableCommandTest.cpp
         tests/EngineReportSendingTest.cpp
         tests/EngineReportSendingHeapUseTest.cpp
         tests/CancelInPiecesTest.cpp

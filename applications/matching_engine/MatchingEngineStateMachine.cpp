@@ -176,6 +176,101 @@ void MatchingEngineStateMachine::apply_cancel(const pubsub_itc_fw_app::OrderCanc
     }
 }
 
+void MatchingEngineStateMachine::refuse_unreadable_command(const UnreadableCommand& command, int64_t sequence_number, int64_t transact_time,
+                                                           int32_t trading_date, const fix_common::SessionIdentity& session, CommandSource source) {
+    refuse_while_a_cancel_is_under_way(command.kind == UnreadableCommand::Kind::new_order ? "NewOrderSingle" : "OrderCancelRequest", sequence_number);
+    begin_command();
+    try {
+        refuse_unreadable_command_unguarded(command, sequence_number, transact_time, trading_date, session, source);
+    } catch (const std::exception& error) {
+        after_failure(sequence_number, source, error.what(), [&](ReportIdentifiers::Buffer& exec_id_buffer) {
+            send_unreadable_refusal(command, sequence_number, transact_time, session, source == CommandSource::live ? ReportIsRepeat::no : ReportIsRepeat::yes,
+                                    exec_id_buffer);
+        });
+    }
+}
+
+void MatchingEngineStateMachine::refuse_unreadable_command_unguarded(const UnreadableCommand& command, int64_t sequence_number, int64_t transact_time,
+                                                                     int32_t trading_date, const fix_common::SessionIdentity& session, CommandSource source) {
+    const bool live = source == CommandSource::live;
+    const ReportIsRepeat repeat = live ? ReportIsRepeat::no : ReportIsRepeat::yes;
+    if (!live && applied_before(sequence_number)) {
+        return;
+    }
+    if (!ReportIdentifiers::fits(sequence_number, 0)) {
+        refuse_to_name(sequence_number);
+        return;
+    }
+    identifiers_.use_trading_date(trading_date);
+    // A live command at or below the position already acted on is reported by sequence_goes_backwards. It is refused all
+    // the same, because its member must be answered, but it does not move the published position.
+    const bool out_of_sequence = live && sequence_goes_backwards(sequence_number);
+    // Error, not Info: a member cannot cause this. A gateway refuses an order too large for the venue to carry, so a
+    // command that reaches the engine and cannot be decoded means a gateway or a sequencer is at fault, or the WAL record
+    // has been damaged.
+    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
+               "MatchingEngineStateMachine: {} seq={} from comp_id='{}' ClOrdID='{}' could not be decoded: {} -- refused to its member{}",
+               command.kind == UnreadableCommand::Kind::new_order ? "NOS" : "OCR", sequence_number, session.comp_id_view(), command.cl_ord_id,
+               command.cause == UnreadableCommand::Cause::too_many_group_entries ? "its repeating groups need more space than the engine decodes them into"
+                                                                                 : "its bytes do not make a command of its kind",
+               live ? "" : " -- during catch-up, reported as a possible repeat");
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    send_unreadable_refusal(command, sequence_number, transact_time, session, repeat, exec_id_buffer);
+    if (!out_of_sequence) {
+        publish_after_refusal(sequence_number, source);
+    }
+}
+
+void MatchingEngineStateMachine::send_unreadable_refusal(const UnreadableCommand& command, int64_t sequence_number, int64_t transact_time,
+                                                         const fix_common::SessionIdentity& session, ReportIsRepeat repeat,
+                                                         ReportIdentifiers::Buffer& exec_id_buffer) {
+    const bool is_cancel = command.kind == UnreadableCommand::Kind::cancel;
+    pubsub_itc_fw_app::ExecutionReport execution_report{};
+    execution_report.order_id = "NONE";
+    execution_report.exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
+    execution_report.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
+    execution_report.ord_status = pubsub_itc_fw_app::OrdStatus::Rejected;
+    execution_report.symbol = command.symbol;
+    execution_report.side = command.side;
+    execution_report.leaves_qty = "0";
+    execution_report.cum_qty = "0";
+    execution_report.avg_px = "0.00";
+    execution_report.transact_time = transact_time;
+    execution_report.has_cl_ord_id = !command.cl_ord_id.empty();
+    execution_report.cl_ord_id = command.cl_ord_id;
+    if (is_cancel) {
+        // Carried so the gateways send the report to the member as an OrderCancelReject, which must name the order.
+        execution_report.has_orig_cl_ord_id = true;
+        execution_report.orig_cl_ord_id = command.orig_cl_ord_id.empty() ? std::string_view{"NONE"} : command.orig_cl_ord_id;
+    }
+    execution_report.has_order_qty = !command.order_qty.empty();
+    execution_report.order_qty = command.order_qty;
+    execution_report.has_ord_rej_reason = true;
+    execution_report.ord_rej_reason = pubsub_itc_fw_app::OrdRejReason::Other;
+    execution_report.has_text = true;
+    if (command.cause == UnreadableCommand::Cause::too_many_group_entries) {
+        execution_report.text = "Venue could not process the order: it has more repeating group entries than the venue can hold";
+    } else {
+        execution_report.text = is_cancel ? "Venue could not read the cancel. The order is unchanged" : "Venue could not read the order";
+    }
+    send_report(execution_report, sequence_number, session, repeat);
+}
+
+void MatchingEngineStateMachine::pass_over_unreadable_command(int64_t sequence_number, int16_t pdu_id, CommandSource source) {
+    const bool live = source == CommandSource::live;
+    if (!live && applied_before(sequence_number)) {
+        return;
+    }
+    if (live && sequence_goes_backwards(sequence_number)) {
+        return;
+    }
+    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
+               "MatchingEngineStateMachine: the venue's own command seq={} (pdu_id {}) could not be decoded -- passed over without being applied, so the "
+               "venue software that wrote it, or the WAL record, is at fault",
+               sequence_number, pdu_id);
+    publish_after_refusal(sequence_number, source);
+}
+
 void MatchingEngineStateMachine::begin_command() {
     reports_for_command_ = 0;
     book_changed_by_command_ = false;

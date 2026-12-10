@@ -49,6 +49,7 @@
 #include "OrderEntry.hpp"
 #include "OrderKey.hpp"
 #include "PeerSettingsCheck.hpp"
+#include "UnreadableCommand.hpp"
 #include <pubsub_itc_fw/BackgroundPromiseRecorder.hpp>
 #include <pubsub_itc_fw/EpochRecording.hpp>
 #include <pubsub_itc_fw/HeldStatementFromAnotherPair.hpp>
@@ -697,6 +698,11 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // the region that the command is being applied before it applies it, and that none is once it has applied it and
     // sent its reports, so that a process that dies applying it is known to have done so (DiedApplyingCheck).
     void apply_command(const pubsub_itc_fw::EventMessage& message, const pubsub_itc_fw_app::WalRecordView& envelope, pubsub_itc_fw::BumpAllocator& arena);
+
+    // Refuses a member's command that apply_command could not decode, counting it as offered during a catch-up as any
+    // other command is, so that the catch-up can finish.
+    void refuse_unreadable_command(const pubsub_itc_fw::EventMessage& message, const pubsub_itc_fw_app::WalRecordView& envelope,
+                                   const UnreadableCommand& command);
 
     // Aborts the process if a test named this order's ClOrdID in [test_events] die_applying_cl_ord_id, and the order is
     // about to be applied rather than voided or passed over (docs/availability/voided_commands.md, section 8, step 2).

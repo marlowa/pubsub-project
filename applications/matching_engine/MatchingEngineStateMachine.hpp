@@ -20,6 +20,7 @@
 #include "OrderEntry.hpp"
 #include "ReportIdentifiers.hpp"
 #include "SessionIdentity.hpp"
+#include "UnreadableCommand.hpp"
 #include "VoidedCommandList.hpp"
 
 namespace matching_engine {
@@ -174,6 +175,38 @@ class MatchingEngineStateMachine {
      */
     void apply_cancel(const pubsub_itc_fw_app::OrderCancelRequestView& view, int64_t sequence_number, int64_t transact_time, int32_t trading_date,
                       const fix_common::SessionIdentity& session, CommandSource source);
+
+    /**
+     * @brief Refuses a member's new order or cancel whose WAL record the engine could not decode.
+     *
+     * The command changes nothing on the book. It is answered with a refusal carrying what the engine can trust of it
+     * (UnreadableCommand.hpp), and it counts as acted on, as any other refusal does, so that the engine goes on to the
+     * commands after it. A refused cancel carries an OrigClOrdID, "NONE" where the envelope has none, so that each
+     * gateway sends it to the member as an OrderCancelReject. A catch-up does not refuse again a command it has
+     * already acted on, and marks its refusal as a possible repeat, as it does every report.
+     *
+     * @param[in] command         What the engine can trust of the command.
+     * @param[in] sequence_number Its sequence number.
+     * @param[in] transact_time   The time the sequencer took it, from its WAL record, written on the refusal.
+     * @param[in] trading_date    The trading date its WAL record carries, as the number yyyymmdd.
+     * @param[in] session         The session that sent it, from its WAL record.
+     * @param[in] source          Whether it is applied live or during a catch-up.
+     */
+    void refuse_unreadable_command(const UnreadableCommand& command, int64_t sequence_number, int64_t transact_time, int32_t trading_date,
+                                   const fix_common::SessionIdentity& session, CommandSource source);
+
+    /**
+     * @brief Passes over one of the venue's own commands, such as a CancelBook, whose WAL record the engine could not
+     * decode.
+     *
+     * No member sent it, so there is nobody to refuse it to. It counts as acted on, so that the engine goes on to the
+     * commands after it, and it is reported at Error, because only the venue's own software writes such a command.
+     *
+     * @param[in] sequence_number Its sequence number.
+     * @param[in] pdu_id          The kind of command its envelope says it is, for the report.
+     * @param[in] source          Whether it is applied live or during a catch-up.
+     */
+    void pass_over_unreadable_command(int64_t sequence_number, int16_t pdu_id, CommandSource source);
 
     /// What a CancelBook command did.
     struct BookCancelledByCommand {
@@ -549,6 +582,23 @@ class MatchingEngineStateMachine {
      */
     void refuse_cancel_without_time(const pubsub_itc_fw_app::OrderCancelRequestView& view, int64_t sequence_number, int64_t transact_time,
                                     const fix_common::SessionIdentity& session, ReportIsRepeat repeat);
+
+    // The work of refuse_unreadable_command, which catches what it throws.
+    void refuse_unreadable_command_unguarded(const UnreadableCommand& command, int64_t sequence_number, int64_t transact_time, int32_t trading_date,
+                                             const fix_common::SessionIdentity& session, CommandSource source);
+
+    /**
+     * @brief Sends the refusal of a command the engine could not decode.
+     *
+     * @param[in] command         What the engine can trust of the command.
+     * @param[in] sequence_number Its sequence number, from which the refusal's ExecID is made.
+     * @param[in] transact_time   The time it carried.
+     * @param[in] session         The session that sent it.
+     * @param[in] repeat          Whether the refusal may repeat one an earlier engine sent.
+     * @param[out] exec_id_buffer Holds the refusal's ExecID while it is sent.
+     */
+    void send_unreadable_refusal(const UnreadableCommand& command, int64_t sequence_number, int64_t transact_time, const fix_common::SessionIdentity& session,
+                                 ReportIsRepeat repeat, ReportIdentifiers::Buffer& exec_id_buffer);
 
     /**
      * @brief Refuses a new order whose sequence number is not above the last the engine acted on.

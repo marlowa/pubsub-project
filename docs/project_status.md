@@ -44,11 +44,11 @@ what is known to be wrong, and where anyone picking it up should start.
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 48 open entries, 2 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 47 open entries, 1 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 
-- **The specification is mostly untested.** 67 of 201 requirements are verified by a scenario, and
+- **The specification is mostly untested.** 68 of 205 requirements are verified by a scenario, and
   one more by a TLA+ model (`scripts/check_book_requirements.py` counts them; [BUG-0068](bug_list.md#bug_0068)). A scenario
   passing has repeatedly been found to say less than it appeared to, so treat untested requirements
   as unverified.
@@ -56,12 +56,11 @@ they are being fixed. The ones most likely to matter first, by design area:
   lock for its timers ([BUG-0128](bug_list.md#bug_0128)), though not for each order, and the WAL copies each record
   larger than 512 bytes, such as an order with party or underlying groups, through a buffer allocated from the heap
   ([BUG-0323](bug_list.md#bug_0323)); principles F2 and F5 in [design_principles.md](design_principles.md) record them.
-- **A command the matching engines cannot decode stops all matching.** An order with 1,500 party entries, too
-  large for the engines' decode arena, stopped the leading engine and left the other unable to take over
-  ([BUG-0326](bug_list.md#bug_0326)). The gateways now refuse any order too large for the venue to carry, with limits
-  on each field's length and each group's entries ([BUG-0324](bug_list.md#bug_0324), closed), so a member can no longer
-  send one; what every part of the venue should do with a message it cannot decode or act on is to be investigated
-  ([BUG-0327](bug_list.md#bug_0327)).
+- **Messages that cannot be decoded.** The gateways refuse any order too large for the venue to carry, with limits
+  on each field's length and each group's entries ([BUG-0324](bug_list.md#bug_0324), closed). A matching engine that
+  cannot decode a member's command refuses it with an execution report, and goes on to the next command
+  ([BUG-0326](bug_list.md#bug_0326), closed). What every other part of the venue should do with a message it cannot
+  decode or act on is to be investigated ([BUG-0327](bug_list.md#bug_0327)).
 - **High availability.** The machinery is in the library, as agreed in
   [ha_in_the_library.md](availability/ha_in_the_library.md) and
   [ha_library_boundary.md](availability/ha_library_boundary.md). A matching engine that stays connected and
@@ -88,8 +87,7 @@ they are being fixed. The ones most likely to matter first, by design area:
 
 Every open entry of the bug list is judged against the design principles in [bug_review.md](bug_review.md),
 which recommends an order of work for each area of the design. The risks the venue is released with are
-recorded there, in the section "The end of phase 12": every open entry except
-[BUG-0326](bug_list.md#bug_0326), which is to be fixed first. New features, including further pub/sub work
+recorded there, in the section "The end of phase 12": every open entry. New features, including further pub/sub work
 and the order activity recorder, are taken up alongside the bug list. How the design reached its present
 shape is recorded in [the history of restoring the design](history/recovery_plan.md).
 
