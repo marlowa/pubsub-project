@@ -185,8 +185,13 @@ larger than its buffers allow, or makes its handler throw. That list is
 **Decided with Andrew, 10 December 2026.**
 
 - A message from another part of the venue that cannot be decoded is logged at Error, everywhere.
-- Every reader of the WAL counts a record it cannot decode as read, logs it at Error, and goes on, so that no reader
-  stops at it. The matching engine does this already ([BUG-0326](#bug_0326)); the matching engine publisher does not.
+- A WAL record whose `WalRecord` envelope does not decode stays as it is: the sequencer serves no follower past it,
+  logs it at Error, sets the gauge `sequencer_wal_damaged_record`, and a person deals with it. The envelope is checked
+  against its checksum when it is read, so one that still does not decode means the venue's own record cannot be
+  trusted.
+- A WAL record whose envelope decodes, but whose contents do not, is counted as read by every reader, logged at
+  Error, and passed over, so that no reader stops at it. The matching engine does this ([BUG-0326](#bug_0326)), and
+  the drop copy gateway does not copy such a report.
 - Where the component that cannot decode a command can still tell who sent it, it answers with a refusal rather than
   dropping it. Where it cannot, it logs at Error, and the existing time limits answer.
 - A message too large to send is refused to the code that tried to send it, which logs at Error, rather than
