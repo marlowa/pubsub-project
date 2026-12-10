@@ -180,7 +180,21 @@ exception in an application thread is in `ApplicationThread.cpp`.
 
 **What is wanted.** First, a list of every such place, with what it does now when the message cannot be decoded, is
 larger than its buffers allow, or makes its handler throw. That list is
-[messages_that_cannot_be_decoded.md](venue/messages_that_cannot_be_decoded.md). Then a rule, decided with Andrew, for what each kind of
+[messages_that_cannot_be_decoded.md](venue/messages_that_cannot_be_decoded.md).
+
+**Decided with Andrew, 10 December 2026.**
+
+- A message from another part of the venue that cannot be decoded is logged at Error, everywhere.
+- Every reader of the WAL counts a record it cannot decode as read, logs it at Error, and goes on, so that no reader
+  stops at it. The matching engine does this already ([BUG-0326](#bug_0326)); the matching engine publisher does not.
+- Where the component that cannot decode a command can still tell who sent it, it answers with a refusal rather than
+  dropping it. Where it cannot, it logs at Error, and the existing time limits answer.
+- A message too large to send is refused to the code that tried to send it, which logs at Error, rather than
+  stopping the process.
+- An exception while handling a message goes on stopping the component, except where the code is written to know
+  what one message has changed, as the matching engine's application of a command is.
+- The framework's largest message is not 64 KiB. The figure is to be chosen after measuring what 1 MiB costs in
+  locked memory in the sequencer and the matching engine, and in the gateways' buffers for each connection. Then a rule, decided with Andrew, for what each kind of
 component does instead, so that the venue keeps running: the gateways refuse at the edge anything the rest of the
 venue cannot take; the components behind them, which must act the same on the same WAL, refuse the command with a
 report rather than pass over it or stop; and a check that the largest message each component accepts is no larger than
