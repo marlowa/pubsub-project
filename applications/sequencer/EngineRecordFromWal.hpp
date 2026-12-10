@@ -18,7 +18,7 @@ namespace sequencer {
 enum class EngineRecordFromWal : int8_t {
     ForEngine,    ///< An order or a cancel: the message for the engine has been built.
     NotForEngine, ///< Some other record, an execution report for instance: the engine is not sent it.
-    NotDecodable  ///< A WalRecord envelope that did not decode: not sent, and worth a Warning.
+    NotDecodable  ///< A WalRecord envelope that did not decode: not sent, and worth an Error.
 };
 
 /**

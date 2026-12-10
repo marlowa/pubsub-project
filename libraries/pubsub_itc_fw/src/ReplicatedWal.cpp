@@ -401,7 +401,7 @@ bool ReplicatedWal::dispatch_message(const ConnectionID& from, int16_t pdu_id, c
     size_t consumed = 0;
     size_t needed = 0;
     const auto refuse = [this](const char* what) {
-        PUBSUB_LOG(logger_, FwLogLevel::Warning, "{}: failed to decode {} -- dropping", configuration_.owner_name, what);
+        PUBSUB_LOG(logger_, FwLogLevel::Error, "{}: failed to decode {} -- dropping", configuration_.owner_name, what);
         return true;
     };
     if (pdu_id == ReplicatedRecord::message_pdu_id) {

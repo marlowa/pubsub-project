@@ -435,7 +435,7 @@ void BinaryOrderGatewayThread::handle_logon(BinarySession& session, const pubsub
     release_pdu_payload(message);
 
     if (!decoded) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: failed to decode Logon on connection {} -- disconnecting",
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: failed to decode Logon on connection {} -- disconnecting",
                    session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::MissingCompId, "Logon could not be decoded");
         return;
@@ -1024,7 +1024,7 @@ void BinaryOrderGatewayThread::handle_order_acceptance(const pubsub_itc_fw::Even
     size_t arena_bytes_needed = 0;
     pubsub_itc_fw_app::OrderAcceptanceView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: failed to decode OrderAcceptance -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: failed to decode OrderAcceptance -- dropping");
         return;
     }
     // A higher epoch than any before means a new sequencer instance leads. The commands still held
@@ -1354,7 +1354,7 @@ void BinaryOrderGatewayThread::handle_command_refused(const pubsub_itc_fw::Event
 
     pubsub_itc_fw_app::CommandRefusedView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: failed to decode CommandRefused -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: failed to decode CommandRefused -- dropping");
         return;
     }
 
@@ -1432,7 +1432,7 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
     // a field.
     pubsub_itc_fw_app::WalRecordView envelope{};
     if (!pubsub_itc_fw_app::decode(envelope, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: failed to decode the ER envelope -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: failed to decode the ER envelope -- dropping");
         release_pdu_payload(message);
         return;
     }
@@ -1483,7 +1483,7 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
     } else {
         // Relay it regardless: the client is the report's audience, and a gateway that
         // cannot read a message still has no business withholding it.
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "BinaryOrderGatewayThread: ER seq={} could not be decoded for its metrics -- relaying it without measuring it", envelope.seq_no);
     }
 

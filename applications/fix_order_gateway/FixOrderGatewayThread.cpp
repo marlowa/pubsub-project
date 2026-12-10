@@ -689,7 +689,7 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     // inside the DD-derived PDU. Unwrap the envelope, then decode the inner ER.
     pubsub_itc_fw_app::WalRecordView envelope{};
     if (!pubsub_itc_fw_app::decode(envelope, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: failed to decode WalRecord envelope -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "FixOrderGatewayThread: failed to decode WalRecord envelope -- dropping");
         release_pdu_payload(message);
         return;
     }
@@ -702,7 +702,19 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
 
     pubsub_itc_fw_app::ExecutionReportView view{};
     if (!pubsub_itc_fw_app::decode(view, envelope.payload.data, envelope.payload.size, bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: failed to decode ExecutionReport -- dropping");
+        // The envelope names the command the report answers, so the command is counted as answered: the venue has acted
+        // on it, and its copy must not hold a place in the store for the rest of the day. The member is sent nothing,
+        // because the report could have been an acknowledgement, a fill or a cancel, and anything the gateway sent in its
+        // place could contradict what the venue did. The Error names the command, so that an operator can tell the member
+        // (docs/venue/messages_that_cannot_be_decoded.md).
+        if (unanswered_commands_.has_value() && envelope.has_sender_comp_id && envelope.has_cl_ord_id) {
+            static_cast<void>(unanswered_commands_->answered(envelope.sender_comp_id, envelope.cl_ord_id));
+        }
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
+                   "FixOrderGatewayThread: the execution report at seq={} for comp_id='{}' ClOrdID={} could not be decoded -- the command is counted as "
+                   "answered, and the member is sent nothing",
+                   envelope.seq_no, envelope.has_sender_comp_id ? envelope.sender_comp_id : std::string_view{"(none)"},
+                   envelope.has_cl_ord_id ? envelope.cl_ord_id : std::string_view{"(none)"});
         release_pdu_payload(message);
         return;
     }
@@ -1365,7 +1377,7 @@ void FixOrderGatewayThread::handle_command_refused(const pubsub_itc_fw::EventMes
 
     pubsub_itc_fw_app::CommandRefusedView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: failed to decode CommandRefused -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "FixOrderGatewayThread: failed to decode CommandRefused -- dropping");
         return;
     }
 
@@ -1435,7 +1447,7 @@ void FixOrderGatewayThread::handle_order_acceptance(const pubsub_itc_fw::EventMe
 
     pubsub_itc_fw_app::OrderAcceptanceView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: failed to decode OrderAcceptance -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "FixOrderGatewayThread: failed to decode OrderAcceptance -- dropping");
         return;
     }
 
@@ -1613,7 +1625,7 @@ void FixOrderGatewayThread::handle_session_bound_ack(const pubsub_itc_fw::EventM
 
     pubsub_itc_fw_app::SessionBoundAckView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: failed to decode SessionBoundAck -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "FixOrderGatewayThread: failed to decode SessionBoundAck -- dropping");
         return;
     }
     FixSession* session = find_session_by_comp_id(view.comp_id);
@@ -1689,7 +1701,7 @@ void FixOrderGatewayThread::handle_session_replay_record(const pubsub_itc_fw::Ev
 
     pubsub_itc_fw_app::SessionReplayRecordView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: failed to decode SessionReplayRecord -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "FixOrderGatewayThread: failed to decode SessionReplayRecord -- dropping");
         return;
     }
 
@@ -1707,7 +1719,7 @@ void FixOrderGatewayThread::handle_session_replay_record(const pubsub_itc_fw::Ev
     size_t report_consumed = 0;
     size_t report_needed = 0;
     if (!pubsub_itc_fw_app::decode(report, view.payload.data, view.payload.size, report_consumed, arena, report_needed)) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: replayed record seq={} did not decode as an ExecutionReport",
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "FixOrderGatewayThread: replayed record seq={} did not decode as an ExecutionReport",
                    view.seq_no);
         return;
     }
@@ -1740,7 +1752,7 @@ void FixOrderGatewayThread::handle_session_replay_complete(const pubsub_itc_fw::
 
     pubsub_itc_fw_app::SessionReplayCompleteView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: failed to decode SessionReplayComplete -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "FixOrderGatewayThread: failed to decode SessionReplayComplete -- dropping");
         return;
     }
 

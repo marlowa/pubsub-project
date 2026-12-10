@@ -276,7 +276,7 @@ void ArbiterThread::handle_statement_from_another_pair(const pubsub_itc_fw::Even
     size_t bytes_consumed = 0;
     pubsub_itc_fw::StatementFromAnotherPairView view{};
     if (!pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: failed to decode a StatementFromAnotherPair -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode a StatementFromAnotherPair -- dropping");
         return;
     }
     if (!votes_in(view.pair_id) || !votes_in(view.maker_pair_id)) {
@@ -426,7 +426,7 @@ void ArbiterThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn
     size_t bytes_consumed = 0;
     pubsub_itc_fw::LeaseRequestView request{};
     if (!pubsub_itc_fw::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: failed to decode LeaseRequest from peer -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode LeaseRequest from peer -- dropping");
         return;
     }
     if (request.pair_id != config_.own_pair.pair_id) {
@@ -447,7 +447,7 @@ void ArbiterThread::handle_lease_grant(const pubsub_itc_fw::EventMessage& messag
     size_t bytes_consumed = 0;
     pubsub_itc_fw::LeaseGrantView grant{};
     if (!pubsub_itc_fw::decode(grant, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: failed to decode LeaseGrant -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode LeaseGrant -- dropping");
         return;
     }
     act_on(pool_lease_->on_grant(grant.voter_instance_id, grant.epoch, grant.request_id, grant.echoed_statement_number, std::chrono::steady_clock::now()));
@@ -461,7 +461,7 @@ void ArbiterThread::handle_lease_refusal(const pubsub_itc_fw::EventMessage& mess
     size_t bytes_consumed = 0;
     pubsub_itc_fw::LeaseRefusalView refusal{};
     if (!pubsub_itc_fw::decode(refusal, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: failed to decode LeaseRefusal -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode LeaseRefusal -- dropping");
         return;
     }
     act_on(pool_lease_->on_refusal(refusal.voter_instance_id, refusal.highest_epoch, refusal.request_id, refusal.reason, std::chrono::steady_clock::now()));
@@ -475,7 +475,7 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
     size_t bytes_consumed = 0;
     pubsub_itc_fw::LeaseRequestView request{};
     if (!pubsub_itc_fw::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: failed to decode a component's LeaseRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode a component's LeaseRequest -- dropping");
         return;
     }
     if (!votes_in(request.pair_id)) {
@@ -701,7 +701,7 @@ void ArbiterThread::handle_arbiter_heartbeat(const pubsub_itc_fw::EventMessage& 
     size_t bytes_consumed = 0;
     pubsub_itc_fw::ArbiterHeartbeatView heartbeat{};
     if (!pubsub_itc_fw::decode(heartbeat, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: failed to decode ArbiterHeartbeat -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode ArbiterHeartbeat -- dropping");
         return;
     }
     peer_contact_->on_heartbeat(heartbeat.sent_at_nanoseconds, heartbeat.echoed_nanoseconds, std::chrono::steady_clock::now());
@@ -748,7 +748,7 @@ void ArbiterThread::handle_arbiter_state_record(const pubsub_itc_fw::EventMessag
     size_t bytes_consumed = 0;
     pubsub_itc_fw::ArbiterStateRecordView record{};
     if (!pubsub_itc_fw::decode(record, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: failed to decode ArbiterStateRecord -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode ArbiterStateRecord -- dropping");
         return;
     }
     component_voters_.learn_epoch(record.pair_id, record.epoch);

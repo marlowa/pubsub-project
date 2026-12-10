@@ -1119,7 +1119,7 @@ void MatchingEngineThread::handle_statement_from_sequencer(const pubsub_itc_fw::
     size_t bytes_consumed = 0;
     pubsub_itc_fw::StatementFromAnotherPairView view{};
     if (!pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode a StatementFromAnotherPair -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode a StatementFromAnotherPair -- dropping");
         return;
     }
     if (view.pair_id != fix_common::pair_id_of(pubsub_itc_fw_app::ComponentGroup::matching_engine) ||
@@ -1165,7 +1165,7 @@ void MatchingEngineThread::handle_sequencer_role_announcement(const pubsub_itc_f
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::RoleAnnouncementView announcement{};
     if (!pubsub_itc_fw_app::decode(announcement, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode a sequencer's RoleAnnouncement -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode a sequencer's RoleAnnouncement -- dropping");
         return;
     }
     const pubsub_itc_fw::ConnectionID& connection = message.connection_id();
@@ -1504,7 +1504,7 @@ void MatchingEngineThread::handle_lease_request(const pubsub_itc_fw::ConnectionI
     size_t bytes_consumed = 0;
     pubsub_itc_fw::LeaseRequestView request{};
     if (!pubsub_itc_fw::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode LeaseRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode LeaseRequest -- dropping");
         return;
     }
     if (fix_common::group_of(request.pair_id) != pubsub_itc_fw_app::ComponentGroup::matching_engine || !lease_agent_.has_value()) {
@@ -1526,7 +1526,7 @@ void MatchingEngineThread::handle_lease_grant(const pubsub_itc_fw::EventMessage&
     size_t bytes_consumed = 0;
     pubsub_itc_fw::LeaseGrantView grant{};
     if (!pubsub_itc_fw::decode(grant, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode LeaseGrant -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode LeaseGrant -- dropping");
         return;
     }
     if (fix_common::group_of(grant.pair_id) != pubsub_itc_fw_app::ComponentGroup::matching_engine || !lease_agent_.has_value()) {
@@ -1543,7 +1543,7 @@ void MatchingEngineThread::handle_statement_held(const pubsub_itc_fw::EventMessa
     size_t bytes_consumed = 0;
     pubsub_itc_fw::StatementHeldView held{};
     if (!pubsub_itc_fw::decode(held, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode StatementHeld -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode StatementHeld -- dropping");
         return;
     }
     if (fix_common::group_of(held.pair_id) != pubsub_itc_fw_app::ComponentGroup::matching_engine || !lease_agent_.has_value()) {
@@ -1562,7 +1562,7 @@ void MatchingEngineThread::handle_lease_refusal(const pubsub_itc_fw::EventMessag
     size_t bytes_consumed = 0;
     pubsub_itc_fw::LeaseRefusalView refusal{};
     if (!pubsub_itc_fw::decode(refusal, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode LeaseRefusal -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode LeaseRefusal -- dropping");
         return;
     }
     if (fix_common::group_of(refusal.pair_id) != pubsub_itc_fw_app::ComponentGroup::matching_engine || !lease_agent_.has_value()) {
@@ -1956,7 +1956,7 @@ void MatchingEngineThread::handle_engine_settings(const pubsub_itc_fw::EventMess
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::EngineSettingsView settings{};
     if (!pubsub_itc_fw_app::decode(settings, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode EngineSettings -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode EngineSettings -- dropping");
         return;
     }
     if (peer_settings_check_.has_value()) {
@@ -1972,7 +1972,7 @@ void MatchingEngineThread::handle_engine_position_query(const pubsub_itc_fw::Eve
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::EnginePositionQueryView query{};
     if (!pubsub_itc_fw_app::decode(query, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode EnginePositionQuery -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode EnginePositionQuery -- dropping");
         return;
     }
 
@@ -2029,7 +2029,7 @@ void MatchingEngineThread::handle_follow_started(const pubsub_itc_fw::EventMessa
     size_t bytes_consumed = 0;
     pubsub_itc_fw::WalFollowStartedView started{};
     if (!pubsub_itc_fw::decode(started, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode WalFollowStarted -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode WalFollowStarted -- dropping");
         return;
     }
     if (!catch_up_.started(message.connection_id(), started, role_.role() == MeRole::Reconciling)) {
@@ -2052,7 +2052,7 @@ void MatchingEngineThread::handle_caught_up(const pubsub_itc_fw::EventMessage& m
     pubsub_itc_fw::WalFollowCaughtUpView ack{};
 
     if (!pubsub_itc_fw::decode(ack, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode WalFollowCaughtUp -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode WalFollowCaughtUp -- dropping");
         return;
     }
 
@@ -2351,7 +2351,7 @@ void MatchingEngineThread::handle_applied_through_query(const pubsub_itc_fw::Eve
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::AppliedThroughQueryView query{};
     if (!pubsub_itc_fw_app::decode(query, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode AppliedThroughQuery -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode AppliedThroughQuery -- dropping");
         return;
     }
     const pubsub_itc_fw_app::AppliedThrough answer{static_cast<int64_t>(config_.instance_id), state_machine_.highest_applied()};
@@ -2368,7 +2368,7 @@ void MatchingEngineThread::handle_applied_through(const pubsub_itc_fw::EventMess
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::AppliedThroughView answer{};
     if (!pubsub_itc_fw_app::decode(answer, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode AppliedThrough -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode AppliedThrough -- dropping");
         return;
     }
     died_applying_check_.peer_answered(answer.highest_applied);
@@ -2381,7 +2381,7 @@ void MatchingEngineThread::handle_void_declined(const pubsub_itc_fw::EventMessag
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::VoidDeclinedView declined{};
     if (!pubsub_itc_fw_app::decode(declined, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MatchingEngineThread: failed to decode VoidDeclined -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode VoidDeclined -- dropping");
         return;
     }
     died_applying_check_.declined(declined.seq_no, declined.reason);

@@ -415,7 +415,7 @@ void MatchingEnginePublisherThread::handle_lease_request(const pubsub_itc_fw::Co
     size_t consumed = 0;
     pubsub_itc_fw::LeaseRequestView request{};
     if (!pubsub_itc_fw::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode LeaseRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode LeaseRequest -- dropping");
         return;
     }
     if (fix_common::group_of(request.pair_id) != pubsub_itc_fw_app::ComponentGroup::matching_engine_publisher || !lease_agent_.has_value()) {
@@ -437,7 +437,7 @@ void MatchingEnginePublisherThread::handle_lease_grant(const pubsub_itc_fw::Even
     size_t consumed = 0;
     pubsub_itc_fw::LeaseGrantView grant{};
     if (!pubsub_itc_fw::decode(grant, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode LeaseGrant -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode LeaseGrant -- dropping");
         return;
     }
     if (fix_common::group_of(grant.pair_id) != pubsub_itc_fw_app::ComponentGroup::matching_engine_publisher || !lease_agent_.has_value()) {
@@ -454,7 +454,7 @@ void MatchingEnginePublisherThread::handle_lease_refusal(const pubsub_itc_fw::Ev
     size_t consumed = 0;
     pubsub_itc_fw::LeaseRefusalView refusal{};
     if (!pubsub_itc_fw::decode(refusal, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode LeaseRefusal -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode LeaseRefusal -- dropping");
         return;
     }
     if (fix_common::group_of(refusal.pair_id) != pubsub_itc_fw_app::ComponentGroup::matching_engine_publisher || !lease_agent_.has_value()) {
@@ -489,7 +489,7 @@ void MatchingEnginePublisherThread::handle_follow_started(const pubsub_itc_fw::C
     size_t consumed = 0;
     pubsub_itc_fw::WalFollowStartedView started{};
     if (!pubsub_itc_fw::decode(started, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode WalFollowStarted -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode WalFollowStarted -- dropping");
         return;
     }
     follower_client_->on_started(connection_id, started);
@@ -506,7 +506,7 @@ void MatchingEnginePublisherThread::handle_follow_caught_up(const pubsub_itc_fw:
     size_t consumed = 0;
     pubsub_itc_fw::WalFollowCaughtUpView caught_up{};
     if (!pubsub_itc_fw::decode(caught_up, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode WalFollowCaughtUp -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode WalFollowCaughtUp -- dropping");
         return;
     }
     const pubsub_itc_fw::WalFollowerClient::CaughtUpVerdict verdict = follower_client_->on_caught_up(connection_id, caught_up);
@@ -535,7 +535,7 @@ void MatchingEnginePublisherThread::handle_leader_changed(const pubsub_itc_fw::C
     size_t consumed = 0;
     pubsub_itc_fw::WalLeaderChangedView changed{};
     if (!pubsub_itc_fw::decode(changed, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode WalLeaderChanged -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode WalLeaderChanged -- dropping");
         return;
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
@@ -552,7 +552,7 @@ void MatchingEnginePublisherThread::handle_held_request(const pubsub_itc_fw::Con
     size_t consumed = 0;
     pubsub_itc_fw::WalHeldRequestView request{};
     if (!pubsub_itc_fw::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode WalHeldRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode WalHeldRequest -- dropping");
         return;
     }
     // The client says -1 before it holds anything; the reply says zero, as the message defines.
@@ -576,7 +576,7 @@ void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsu
     size_t consumed = 0;
     pubsub_itc_fw_app::WalRecordView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode WalRecord from sequencer -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode WalRecord from sequencer -- dropping");
         return;
     }
 
@@ -626,7 +626,7 @@ void MatchingEnginePublisherThread::note_technical_event(int64_t seq_no, const u
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::TechnicalEventView event{};
     if (!pubsub_itc_fw_app::decode(event, bytes, size, bytes_consumed, allocator, arena_bytes_needed)) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: the TechnicalEvent at seq={} did not decode -- its phase is not recorded",
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: the TechnicalEvent at seq={} did not decode -- its phase is not recorded",
                    seq_no);
         return;
     }
@@ -664,7 +664,7 @@ void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_
     size_t consumed = 0;
     pubsub_itc_fw::TopicSubscribeRequestView view{};
     if (!pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode TopicSubscribeRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode TopicSubscribeRequest -- dropping");
         return;
     }
 
@@ -706,7 +706,7 @@ void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::Connec
     size_t consumed = 0;
     pubsub_itc_fw::TopicAckView view{};
     if (!pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "MepThread: failed to decode TopicAck -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode TopicAck -- dropping");
         return;
     }
 

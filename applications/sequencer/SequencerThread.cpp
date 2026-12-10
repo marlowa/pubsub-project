@@ -839,7 +839,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         size_t bytes_consumed = 0;
         pubsub_itc_fw_app::WalRecordView inbound{};
         if (!pubsub_itc_fw_app::decode(inbound, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode order envelope -- dropping");
+            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode order envelope -- dropping");
             release_pdu_payload(message);
             return;
         }
@@ -1074,7 +1074,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // payload is forwarded opaque.
     pubsub_itc_fw_app::WalRecordView inbound{};
     if (!pubsub_itc_fw_app::decode(inbound, bytes, size, bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode ER envelope -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode ER envelope -- dropping");
         return false;
     }
     if (inbound.pdu_id != static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport)) {
@@ -1083,7 +1083,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     }
     pubsub_itc_fw_app::ExecutionReportView view{};
     if (!pubsub_itc_fw_app::decode(view, inbound.payload.data, inbound.payload.size, bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode ExecutionReport -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode ExecutionReport -- dropping");
         return false;
     }
 
@@ -1713,7 +1713,7 @@ void SequencerThread::SequencerReplicatedWalEvents::written_as_follower(int64_t 
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::WalRecordView view{};
     if (!pubsub_itc_fw_app::decode(view, entry.bytes, entry.size, bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(owner_.get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: a replicated record did not decode as a WalRecord");
+        PUBSUB_LOG_STR(owner_.get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: a replicated record did not decode as a WalRecord");
         return;
     }
     owner_.kept_reports_.leader_record_written(entry.wall_time_ns, view.has_reports_forwarded_through_epoch && view.has_reports_forwarded_through_number
@@ -2563,7 +2563,7 @@ void SequencerThread::handle_halt_request(const pubsub_itc_fw::ConnectionID& con
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::HaltRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode HaltRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode HaltRequest -- dropping");
         return;
     }
     halts_.engine_halt_request(connection_id, request.instance_id, request.epoch, request.reason);
@@ -2625,7 +2625,7 @@ void SequencerThread::handle_operator_halt_request(const pubsub_itc_fw::Connecti
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::OperatorHaltRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "SequencerThread: operator connection {} sent an OperatorHaltRequest that did not decode -- ignored", connection_id.get_value());
         return;
     }
@@ -2642,7 +2642,7 @@ void SequencerThread::handle_firm_share_change_request(const pubsub_itc_fw::Conn
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::FirmShareChangeRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "SequencerThread: operator connection {} sent a FirmShareChangeRequest that did not decode -- ignored", connection_id.get_value());
         return;
     }
@@ -2732,7 +2732,7 @@ void SequencerThread::handle_trading_phase_request(const pubsub_itc_fw::Connecti
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::TradingPhaseRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "SequencerThread: operator connection {} sent a TradingPhaseRequest that did not decode -- ignored", connection_id.get_value());
         return;
     }
@@ -2748,7 +2748,7 @@ void SequencerThread::handle_trading_schedule_request(const pubsub_itc_fw::Conne
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::TradingScheduleRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "SequencerThread: operator connection {} sent a TradingScheduleRequest that did not decode -- ignored", connection_id.get_value());
         return;
     }
@@ -2763,7 +2763,7 @@ void SequencerThread::handle_trading_state_query(const pubsub_itc_fw::Connection
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::TradingStateQueryView query{};
     if (!pubsub_itc_fw_app::decode(query, payload, size, bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
                    "SequencerThread: operator connection {} sent a TradingStateQuery that did not decode -- ignored", connection_id.get_value());
         return;
     }
@@ -2824,7 +2824,7 @@ void SequencerThread::handle_void_request(const pubsub_itc_fw::ConnectionID& con
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::VoidRequestView request{};
     if (!pubsub_itc_fw_app::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode VoidRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode VoidRequest -- dropping");
         return;
     }
     halts_.void_request(connection_id, request.instance_id, request.seq_no);
@@ -3081,7 +3081,7 @@ void SequencerThread::handle_engine_position(const pubsub_itc_fw::ConnectionID& 
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::EnginePositionView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode EnginePosition -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode EnginePosition -- dropping");
         return;
     }
     for (int64_t instance = 1; instance <= 2; ++instance) {
@@ -3472,7 +3472,7 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
     pubsub_itc_fw_app::SessionBoundView view{};
 
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode SessionBound -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode SessionBound -- dropping");
         return;
     }
     if (view.comp_id.empty()) {
@@ -3586,7 +3586,7 @@ void SequencerThread::handle_session_unbound(const pubsub_itc_fw::EventMessage& 
     pubsub_itc_fw_app::SessionUnboundView view{};
 
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode SessionUnbound -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode SessionUnbound -- dropping");
         return;
     }
     if (view.comp_id.empty()) {
@@ -3616,7 +3616,7 @@ void SequencerThread::handle_undelivered_reports_request(const pubsub_itc_fw::Ev
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::UndeliveredReportsRequestView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode UndeliveredReportsRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode UndeliveredReportsRequest -- dropping");
         return;
     }
     const fix_common::SessionIdentity identity = fix_common::SessionIdentity::make(view.comp_id, view.gateway_protocol_id);
@@ -3760,7 +3760,7 @@ void SequencerThread::handle_sessions_announced(const pubsub_itc_fw::ConnectionI
     size_t bytes_consumed = 0;
     pubsub_itc_fw_app::SessionsAnnouncedView view{};
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode SessionsAnnounced -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode SessionsAnnounced -- dropping");
         return;
     }
     reports_.sessions_announced(view.gateway_protocol_id, view.gateway_instance_id, connection_id, view.sessions_announced);
@@ -3775,7 +3775,7 @@ void SequencerThread::handle_session_sequence_update(const pubsub_itc_fw::EventM
     pubsub_itc_fw_app::SessionSequenceUpdateView view{};
 
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode SessionSequenceUpdate -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode SessionSequenceUpdate -- dropping");
         return;
     }
     if (view.comp_id.empty()) {
@@ -3801,7 +3801,7 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
     pubsub_itc_fw_app::SessionReplayRequestView view{};
 
     if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode SessionReplayRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode SessionReplayRequest -- dropping");
         return;
     }
 
@@ -3983,7 +3983,7 @@ void SequencerThread::handle_publisher_follow_request(const pubsub_itc_fw::Conne
     size_t bytes_consumed = 0;
     pubsub_itc_fw::WalFollowRequestView view{};
     if (!pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode a publisher's WalFollowRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode a publisher's WalFollowRequest -- dropping");
         return;
     }
     // A publisher asks both sequencers, since it cannot tell which leads. Only the leader serves it: if both
@@ -4001,7 +4001,7 @@ void SequencerThread::handle_publisher_held_reply(const pubsub_itc_fw::Connectio
     size_t bytes_consumed = 0;
     pubsub_itc_fw::WalHeldReplyView view{};
     if (!pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode a publisher's WalHeldReply -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode a publisher's WalHeldReply -- dropping");
         return;
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "SequencerThread: the publisher on connection {} holds every record up to {}",
@@ -4020,7 +4020,7 @@ void SequencerThread::handle_role_announcement(const pubsub_itc_fw::ConnectionID
     pubsub_itc_fw_app::RoleAnnouncementView announcement{};
 
     if (!pubsub_itc_fw_app::decode(announcement, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode RoleAnnouncement -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode RoleAnnouncement -- dropping");
         return;
     }
 
@@ -4087,7 +4087,7 @@ void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionI
     size_t bytes_consumed = 0;
     pubsub_itc_fw::WalFollowRequestView view{};
     if (!pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: failed to decode WalFollowRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode WalFollowRequest -- dropping");
         return;
     }
     const int64_t last_seq_no = view.last_seq_no;
@@ -4211,7 +4211,7 @@ bool SequencerThread::stream_wal_record_to_me(const pubsub_itc_fw::ConnectionID&
     pubsub_itc_fw_app::WalRecord envelope{};
     const EngineRecordFromWal found = engine_record_from_wal(pdu_id, pdu_payload, pdu_size, decode_arena_buffer(), envelope);
     if (found == EngineRecordFromWal::NotDecodable) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: catch-up -- failed to decode envelope seq={} -- skipping", record_id);
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: catch-up -- failed to decode envelope seq={} -- skipping", record_id);
         return false;
     }
     if (found != EngineRecordFromWal::ForEngine) {

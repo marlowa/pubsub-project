@@ -110,7 +110,7 @@ void WitnessThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn
     pubsub_itc_fw::LeaseRequestView request{};
 
     if (!pubsub_itc_fw::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "WitnessThread: failed to decode LeaseRequest -- dropping");
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "WitnessThread: failed to decode LeaseRequest -- dropping");
         return;
     }
     if (request.pair_id != config_.voting_pair.pair_id) {
