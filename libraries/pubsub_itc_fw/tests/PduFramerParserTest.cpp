@@ -220,10 +220,10 @@ TEST_F(PduFramerParserTest, SendWritesHeaderAndPayload) {
     EXPECT_EQ(ntohl(header->byte_count), static_cast<uint32_t>(sizeof(payload)));
     EXPECT_EQ(static_cast<int16_t>(ntohs(static_cast<uint16_t>(header->pdu_id))), 100);
     EXPECT_EQ(header->version, 1);
-    EXPECT_EQ(header->filler_a, 0u);
+    EXPECT_EQ(header->filler_a, 0U);
     EXPECT_EQ(static_cast<int64_t>(be64toh(static_cast<uint64_t>(header->seq_no))), 0);
     EXPECT_EQ(ntohl(header->canary), pdu_canary_value);
-    EXPECT_EQ(header->filler_b, 0u);
+    EXPECT_EQ(header->filler_b, 0U);
 
     // Verify payload bytes.
     const uint8_t* sent_payload = stream_.sent_bytes.data() + sizeof(PduHeader);
@@ -242,7 +242,7 @@ TEST_F(PduFramerParserTest, PartialWriteLeavesPendingData) {
 
     EXPECT_TRUE(ok);
     EXPECT_TRUE(framer.has_pending_data());
-    EXPECT_EQ(stream_.sent_bytes.size(), 4u);
+    EXPECT_EQ(stream_.sent_bytes.size(), 4U);
 }
 
 TEST_F(PduFramerParserTest, ContinueSendCompletesPartialWrite) {
@@ -376,7 +376,7 @@ TEST_F(PduFramerParserTest, SendPrebuiltPartialWriteLeavesPendingData) {
 
     EXPECT_TRUE(ok);
     EXPECT_TRUE(framer.has_pending_data());
-    EXPECT_EQ(stream_.sent_bytes.size(), 4u);
+    EXPECT_EQ(stream_.sent_bytes.size(), 4U);
 }
 
 TEST_F(PduFramerParserTest, SendPrebuiltContinueSendCompletesPartialWrite) {

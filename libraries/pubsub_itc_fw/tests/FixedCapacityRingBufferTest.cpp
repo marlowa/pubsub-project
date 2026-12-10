@@ -103,9 +103,9 @@ TEST_F(FixedCapacityRingBufferTest, IsEmptyWhenCreatedWithTheCapacityItWasGiven)
     const FixedCapacityRingBuffer<int> buffer(5);
     EXPECT_TRUE(buffer.empty());
     EXPECT_FALSE(buffer.full());
-    EXPECT_EQ(buffer.size(), 0u);
-    EXPECT_EQ(buffer.capacity(), 5u);
-    EXPECT_EQ(buffer.allocated_bytes(), 5u * sizeof(int));
+    EXPECT_EQ(buffer.size(), 0U);
+    EXPECT_EQ(buffer.capacity(), 5U);
+    EXPECT_EQ(buffer.allocated_bytes(), 5U * sizeof(int));
 }
 
 TEST_F(FixedCapacityRingBufferTest, ACapacityOfZeroIsRefused) {
@@ -117,7 +117,7 @@ TEST_F(FixedCapacityRingBufferTest, ElementsLeaveInTheOrderTheyArrived) {
     ASSERT_TRUE(buffer.push_back(10));
     ASSERT_TRUE(buffer.push_back(20));
     ASSERT_TRUE(buffer.push_back(30));
-    EXPECT_EQ(buffer.size(), 3u);
+    EXPECT_EQ(buffer.size(), 3U);
 
     EXPECT_EQ(buffer.front(), 10);
     buffer.pop_front();
@@ -137,7 +137,7 @@ TEST_F(FixedCapacityRingBufferTest, AddingToAFullBufferFailsAndChangesNothing) {
 
     EXPECT_FALSE(buffer.push_back(4));
     EXPECT_FALSE(buffer.emplace_back(5));
-    EXPECT_EQ(buffer.size(), 3u);
+    EXPECT_EQ(buffer.size(), 3U);
     EXPECT_TRUE(buffer.full());
 
     // Nothing was overwritten: the original three come out, in order.
@@ -266,7 +266,7 @@ TEST_F(FixedCapacityRingBufferTest, ElementsStillHeldAreDestroyedWithTheBuffer) 
         for (int value = 3; value < 6; ++value) {
             ASSERT_TRUE(buffer.emplace_back(value));
         }
-        ASSERT_EQ(buffer.size(), 4u);
+        ASSERT_EQ(buffer.size(), 4U);
         ASSERT_EQ(CountedElement::live_count(), 4);
     }
     EXPECT_EQ(CountedElement::live_count(), 0);
@@ -277,7 +277,7 @@ TEST_F(FixedCapacityRingBufferTest, AConstructorThatThrowsLeavesTheBufferUnchang
     FixedCapacityRingBuffer<ThrowingElement> buffer(2);
     ASSERT_TRUE(buffer.emplace_back(1));
     EXPECT_THROW((void)buffer.emplace_back(-1), std::runtime_error);
-    EXPECT_EQ(buffer.size(), 1u);
+    EXPECT_EQ(buffer.size(), 1U);
     EXPECT_EQ(buffer.front().payload, 1);
     ASSERT_TRUE(buffer.emplace_back(2));
     EXPECT_TRUE(buffer.full());
@@ -291,7 +291,7 @@ TEST_F(FixedCapacityRingBufferTest, AnOverAlignedElementTypeIsStoredCorrectlyAli
         }
         ASSERT_TRUE(buffer.emplace_back(value));
         const auto address = reinterpret_cast<std::uintptr_t>(&buffer.front());
-        ASSERT_EQ(address % alignof(OverAlignedElement), 0u) << "after " << value << " additions";
+        ASSERT_EQ(address % alignof(OverAlignedElement), 0U) << "after " << value << " additions";
     }
 }
 
@@ -302,9 +302,9 @@ TEST_F(FixedCapacityRingBufferTest, TheStorageIsReportedOnceWhenTheBufferIsCreat
     reporter.on_large_allocation = [&reported_sizes](size_t bytes, size_t) { reported_sizes.push_back(bytes); };
 
     FixedCapacityRingBuffer<int64_t> buffer(1000, &reporter);
-    ASSERT_EQ(reported_sizes.size(), 1u);
-    EXPECT_EQ(reported_sizes[0], 1000u * sizeof(int64_t));
-    EXPECT_EQ(reporter.largest_allocation_bytes.load(), 1000u * sizeof(int64_t));
+    ASSERT_EQ(reported_sizes.size(), 1U);
+    EXPECT_EQ(reported_sizes[0], 1000U * sizeof(int64_t));
+    EXPECT_EQ(reporter.largest_allocation_bytes.load(), 1000U * sizeof(int64_t));
 
     // Adding and removing elements, full and refusing, and wrapping: none of it is reported,
     // because none of it allocates.
@@ -315,7 +315,7 @@ TEST_F(FixedCapacityRingBufferTest, TheStorageIsReportedOnceWhenTheBufferIsCreat
         }
         ASSERT_TRUE(buffer.push_back(value));
     }
-    EXPECT_EQ(reported_sizes.size(), 1u);
+    EXPECT_EQ(reported_sizes.size(), 1U);
 }
 
 TEST_F(FixedCapacityRingBufferTest, StorageBelowTheReportersThresholdIsNotReported) {
@@ -344,7 +344,7 @@ TEST_F(FixedCapacityRingBufferTest, AskingForTheFrontOfAnEmptyBufferIsRefused) {
 TEST_F(FixedCapacityRingBufferTest, RemovingTheFrontOfAnEmptyBufferIsRefused) {
     FixedCapacityRingBuffer<int> buffer(2);
     EXPECT_THROW(buffer.pop_front(), PreconditionAssertion);
-    EXPECT_EQ(buffer.size(), 0u);
+    EXPECT_EQ(buffer.size(), 0U);
 
     ASSERT_TRUE(buffer.push_back(1));
     buffer.pop_front();
@@ -359,12 +359,12 @@ TEST_F(FixedCapacityRingBufferTest, MovingPassesTheElementsAndTheStorageToTheNew
 
     FixedCapacityRingBuffer<CountedElement> destination(std::move(source));
     EXPECT_EQ(CountedElement::constructions, constructions_before_move) << "moving the buffer moved its elements one by one";
-    EXPECT_EQ(destination.capacity(), 3u);
-    EXPECT_EQ(destination.size(), 2u);
+    EXPECT_EQ(destination.capacity(), 3U);
+    EXPECT_EQ(destination.size(), 2U);
     EXPECT_EQ(destination.front().payload, 1);
     // The buffer moved from holds nothing, and refuses an element, having no storage to put it in.
     // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_EQ(source.capacity(), 0u);
+    EXPECT_EQ(source.capacity(), 0U);
     EXPECT_TRUE(source.empty());
     EXPECT_FALSE(source.emplace_back(3));
 }
@@ -380,11 +380,11 @@ TEST_F(FixedCapacityRingBufferTest, MoveAssignmentDestroysWhatTheTargetHeld) {
 
         move_assign(target, source);
         EXPECT_EQ(CountedElement::live_count(), 1);
-        EXPECT_EQ(target.capacity(), 4u);
+        EXPECT_EQ(target.capacity(), 4U);
         EXPECT_EQ(target.front().payload, 20);
 
         move_assign(target, target);
-        EXPECT_EQ(target.size(), 1u) << "a buffer assigned to itself lost its elements";
+        EXPECT_EQ(target.size(), 1U) << "a buffer assigned to itself lost its elements";
         EXPECT_EQ(target.front().payload, 20);
     }
     EXPECT_EQ(CountedElement::live_count(), 0);

@@ -141,7 +141,7 @@ TEST(OrderPathMetricsTest, ReadsItsOwnBucketBounds) {
     load_with_buckets(configuration, "[1000, 10000, 100000]");
     const std::vector<double> buckets = order_path_metrics::load_order_path_elapsed_buckets(configuration);
 
-    ASSERT_EQ(buckets.size(), 3u);
+    ASSERT_EQ(buckets.size(), 3U);
     EXPECT_DOUBLE_EQ(buckets.front(), 1000.0);
     EXPECT_DOUBLE_EQ(buckets.back(), 100000.0);
 }

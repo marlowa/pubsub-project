@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
@@ -396,7 +397,7 @@ std::vector<uint64_t> Wal::segment_numbers() const {
             continue;
         }
         char* parsed_end = nullptr;
-        const unsigned long long number = std::strtoull(name.c_str() + 4, &parsed_end, 10);
+        const uint64_t number = std::strtoull(name.c_str() + 4, &parsed_end, 10);
         if (parsed_end == name.c_str() + 10) {
             numbers.push_back(number);
         }

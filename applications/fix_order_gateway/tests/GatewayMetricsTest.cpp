@@ -30,7 +30,7 @@ TEST(GatewayMetricsTest, ReadsAscendingIntegerBounds) {
     load_with_buckets(configuration, "[10000, 25000, 50000, 100000]");
     const std::vector<double> buckets = gateway_metrics::load_order_round_trip_buckets(configuration);
 
-    ASSERT_EQ(buckets.size(), 4u);
+    ASSERT_EQ(buckets.size(), 4U);
     EXPECT_DOUBLE_EQ(buckets.front(), 10000.0);
     EXPECT_DOUBLE_EQ(buckets.back(), 100000.0);
 }
@@ -104,7 +104,7 @@ TEST(GatewayMetricsTest, TheDecodeAndForwardLoaderReadsItsOwnKey) {
     ASSERT_TRUE(ok) << error;
 
     const std::vector<double> buckets = gateway_metrics::load_order_ingress_to_forward_buckets(configuration);
-    ASSERT_EQ(buckets.size(), 3u);
+    ASSERT_EQ(buckets.size(), 3U);
     EXPECT_DOUBLE_EQ(buckets.front(), 100.0);
     EXPECT_DOUBLE_EQ(buckets.back(), 500.0);
 }

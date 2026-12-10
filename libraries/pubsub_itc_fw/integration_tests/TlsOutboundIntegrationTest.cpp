@@ -184,7 +184,7 @@ void add_outbound_basic_constraints(X509* x509, bool is_ca) {
     }
 }
 
-X509* create_outbound_self_signed_cert(EVP_PKEY* key, const char* cn, long serial) {
+X509* create_outbound_self_signed_cert(EVP_PKEY* key, const char* cn, int64_t serial) {
     X509* x509 = X509_new();
     if (x509 == nullptr) {
         return nullptr;
@@ -205,7 +205,7 @@ X509* create_outbound_self_signed_cert(EVP_PKEY* key, const char* cn, long seria
     return x509;
 }
 
-X509* create_outbound_signed_cert(EVP_PKEY* subject_key, const char* cn, long serial, X509* issuer_cert, EVP_PKEY* issuer_key) {
+X509* create_outbound_signed_cert(EVP_PKEY* subject_key, const char* cn, int64_t serial, X509* issuer_cert, EVP_PKEY* issuer_key) {
     X509* x509 = X509_new();
     if (x509 == nullptr) {
         return nullptr;

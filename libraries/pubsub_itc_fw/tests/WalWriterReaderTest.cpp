@@ -119,22 +119,22 @@ TEST_F(WalTest, CurrentPositionZeroAfterFreshOpen) {
     WalWriter w;
     w.open(dir_, segment_size, {0, 0});
     const WalPosition position = w.current_position();
-    EXPECT_EQ(position.segment, 0u);
-    EXPECT_EQ(position.offset, 0u);
+    EXPECT_EQ(position.segment, 0U);
+    EXPECT_EQ(position.offset, 0U);
 }
 
 TEST_F(WalTest, AppendAdvancesOffset) {
     WalWriter w;
     w.open(dir_, segment_size, {0, 0});
-    const uint32_t payload = 0xDEADBEEFu;
+    const uint32_t payload = 0xDEADBEEFU;
     w.append(1, &payload, sizeof(payload));
-    EXPECT_GT(w.current_position().offset, 0u);
+    EXPECT_GT(w.current_position().offset, 0U);
 }
 
 TEST_F(WalTest, TwoAppendsAdvanceOffsetFurther) {
     WalWriter w;
     w.open(dir_, segment_size, {0, 0});
-    const uint32_t payload = 1u;
+    const uint32_t payload = 1U;
     w.append(1, &payload, sizeof(payload));
     const size_t after_one = w.current_position().offset;
     w.append(2, &payload, sizeof(payload));
@@ -144,7 +144,7 @@ TEST_F(WalTest, TwoAppendsAdvanceOffsetFurther) {
 TEST_F(WalTest, OversizedPayloadThrows) {
     WalWriter w;
     w.open(dir_, segment_size, {0, 0});
-    std::vector<uint8_t> big(segment_size + 1, 0xFFu);
+    std::vector<uint8_t> big(segment_size + 1, 0xFFU);
     EXPECT_THROW(w.append(1, big.data(), big.size()), pubsub_itc_fw::PreconditionAssertion);
 }
 
@@ -167,17 +167,17 @@ TEST_F(WalTest, ReplayEmptyDirectoryReturnsFrom) {
 TEST_F(WalTest, ReplayNullCallbackDoesNotCrash) {
     WalWriter w;
     w.open(dir_, segment_size, {0, 0});
-    const uint32_t payload = 42u;
+    const uint32_t payload = 42U;
     w.append(1, &payload, sizeof(payload));
     WalPosition end{};
     EXPECT_NO_THROW(end = WalReader::replay(dir_, {0, 0}, nullptr));
-    EXPECT_GT(end.offset, 0u);
+    EXPECT_GT(end.offset, 0U);
 }
 
 // Round-trip: write then replay
 
 TEST_F(WalTest, SingleRecordRoundTrip) {
-    const uint32_t val = 0xCAFEBABEu;
+    const uint32_t val = 0xCAFEBABEU;
     {
         WalWriter w;
         w.open(dir_, segment_size, {0, 0});
@@ -185,11 +185,11 @@ TEST_F(WalTest, SingleRecordRoundTrip) {
     }
     std::vector<Captured> entries;
     const WalPosition end = WalReader::replay(dir_, {0, 0}, capture(entries));
-    ASSERT_EQ(entries.size(), 1u);
+    ASSERT_EQ(entries.size(), 1U);
     EXPECT_EQ(entries[0].id, 99);
     ASSERT_EQ(entries[0].data.size(), sizeof(val));
     EXPECT_EQ(std::memcmp(entries[0].data.data(), &val, sizeof(val)), 0);
-    EXPECT_GT(end.offset, 0u);
+    EXPECT_GT(end.offset, 0U);
 }
 
 TEST_F(WalTest, MultipleRecordsReplayedInOrder) {
@@ -211,8 +211,8 @@ TEST_F(WalTest, MultipleRecordsReplayedInOrder) {
         std::memcpy(&v, entries[i].data.data(), sizeof(v));
         EXPECT_EQ(v, static_cast<uint32_t>(i * 100));
     }
-    EXPECT_EQ(end.segment, 0u);
-    EXPECT_GT(end.offset, 0u);
+    EXPECT_EQ(end.segment, 0U);
+    EXPECT_GT(end.offset, 0U);
 }
 
 TEST_F(WalTest, VariablePayloadSizesRoundTrip) {
@@ -235,13 +235,13 @@ TEST_F(WalTest, VariablePayloadSizesRoundTrip) {
     for (size_t i = 0; i < payloads.size(); ++i) {
         EXPECT_EQ(entries[i].data, payloads[i]);
     }
-    EXPECT_GT(end.offset, 0u);
+    EXPECT_GT(end.offset, 0U);
 }
 
 TEST_F(WalTest, ReplayReturnsEndPositionMatchingWriter) {
     WalWriter w;
     w.open(dir_, segment_size, {0, 0});
-    const uint32_t payload = 1u;
+    const uint32_t payload = 1U;
     w.append(1, &payload, sizeof(payload));
     w.append(2, &payload, sizeof(payload));
     const WalPosition writer_position = w.current_position();
@@ -273,7 +273,7 @@ TEST_F(WalTest, ResumeWritingFromReplayPosition) {
     }
     std::vector<Captured> entries;
     const WalPosition final_end = WalReader::replay(dir_, {0, 0}, capture(entries));
-    ASSERT_EQ(entries.size(), 5u);
+    ASSERT_EQ(entries.size(), 5U);
     for (int i = 0; i < 5; ++i) {
         EXPECT_EQ(entries[i].id, i + 1);
     }
@@ -287,7 +287,7 @@ TEST_F(WalTest, SegmentRolloverCreatesSecondFile) {
     // Writing a 5th entry forces creation of wal_000001.log.
     WalWriter w;
     w.open(dir_, small_segment_size, {0, 0});
-    const uint32_t v = 0u;
+    const uint32_t v = 0U;
     for (int i = 0; i < 5; ++i) {
         w.append(i, &v, sizeof(v));
     }
@@ -311,17 +311,17 @@ TEST_F(WalTest, SegmentRolloverAllRecordsReplayed) {
     for (int i = 0; i < N; ++i) {
         EXPECT_EQ(entries[i].id, i + 1);
     }
-    EXPECT_EQ(end.segment, 1u);
+    EXPECT_EQ(end.segment, 1U);
 }
 
 TEST_F(WalTest, SegmentRolloverWriterPositionIsOnSecondSegment) {
     WalWriter w;
     w.open(dir_, small_segment_size, {0, 0});
-    const uint32_t v = 0u;
+    const uint32_t v = 0U;
     for (int i = 0; i < 5; ++i) {
         w.append(i, &v, sizeof(v));
     }
-    EXPECT_EQ(w.current_position().segment, 1u);
+    EXPECT_EQ(w.current_position().segment, 1U);
 }
 
 // Replay from a non-zero anchor
@@ -342,7 +342,7 @@ TEST_F(WalTest, ReplayFromAnchorSkipsEarlierRecords) {
     }
     std::vector<Captured> entries;
     const WalPosition end = WalReader::replay(dir_, anchor, capture(entries));
-    ASSERT_EQ(entries.size(), 2u);
+    ASSERT_EQ(entries.size(), 2U);
     EXPECT_EQ(entries[0].id, 4);
     EXPECT_EQ(entries[1].id, 5);
     EXPECT_GT(end.offset, anchor.offset);
@@ -351,13 +351,13 @@ TEST_F(WalTest, ReplayFromAnchorSkipsEarlierRecords) {
 TEST_F(WalTest, ReplayFromEndPositionYieldsNoEntries) {
     WalWriter w;
     w.open(dir_, segment_size, {0, 0});
-    const uint32_t v = 1u;
+    const uint32_t v = 1U;
     w.append(1, &v, sizeof(v));
     const WalPosition end = w.current_position();
 
     std::vector<Captured> entries;
     const WalPosition end2 = WalReader::replay(dir_, end, capture(entries));
-    EXPECT_EQ(entries.size(), 0u);
+    EXPECT_EQ(entries.size(), 0U);
     EXPECT_EQ(end2.segment, end.segment);
     EXPECT_EQ(end2.offset, end.offset);
 }
@@ -371,10 +371,10 @@ TEST_F(WalTest, CrcCorruptionStopsReplay) {
     {
         WalWriter w;
         w.open(dir_, segment_size, {0, 0});
-        const uint32_t v1 = 0xAAAAAAAAu;
+        const uint32_t v1 = 0xAAAAAAAAU;
         w.append(1, &v1, sizeof(v1));
         position_after_first = w.current_position();
-        const uint32_t v2 = 0xBBBBBBBBu;
+        const uint32_t v2 = 0xBBBBBBBBU;
         w.append(2, &v2, sizeof(v2));
     }
 
@@ -384,13 +384,13 @@ TEST_F(WalTest, CrcCorruptionStopsReplay) {
     const int fd = ::open(seg0.c_str(), O_RDWR);
     ASSERT_GE(fd, 0);
     const off_t corrupt_at = static_cast<off_t>(position_after_first.offset) + 24;
-    uint8_t flipped = 0xFFu;
+    uint8_t flipped = 0xFFU;
     ASSERT_EQ(::pwrite(fd, &flipped, 1, corrupt_at), 1);
     ::close(fd);
 
     std::vector<Captured> entries;
     const WalPosition end = WalReader::replay(dir_, {0, 0}, capture(entries));
-    ASSERT_EQ(entries.size(), 1u);
+    ASSERT_EQ(entries.size(), 1U);
     EXPECT_EQ(entries[0].id, 1);
     EXPECT_EQ(end.segment, position_after_first.segment);
     EXPECT_EQ(end.offset, position_after_first.offset);
@@ -451,7 +451,7 @@ TEST_F(WalTest, RollingOverAdoptsThePreparedSegmentRatherThanMakingOne) {
     // Only the first segment should ever be made by the writer: nothing can prepare that one.
     EXPECT_EQ(w.segments_filled_inline(), 1U);
 
-    const std::vector<uint8_t> payload(16, 0xABu);
+    const std::vector<uint8_t> payload(16, 0xABU);
     while (w.current_position().segment == 0) {
         w.append(1, payload.data(), payload.size());
     }
@@ -492,7 +492,7 @@ TEST_F(WalTest, WithPreparationOffTheWriterStillProducesAllocatedSegments) {
     w.disable_preparation();
     w.open(dir_, small_segment_size, {0, 0});
 
-    const std::vector<uint8_t> payload(16, 0xCDu);
+    const std::vector<uint8_t> payload(16, 0xCDU);
     while (w.current_position().segment < 3) {
         w.append(1, payload.data(), payload.size());
     }
@@ -516,7 +516,7 @@ TEST_F(WalTest, AnUnusedPreparedSegmentReadsAsEmptyAndIsResumedInto) {
         WalWriter w;
         w.open(dir_, small_segment_size, {0, 0});
         ASSERT_TRUE(w.wait_until_prepared(std::chrono::seconds{5}));
-        const std::vector<uint8_t> payload(16, 0x5Au);
+        const std::vector<uint8_t> payload(16, 0x5AU);
         w.append(7, payload.data(), payload.size());
     }
 
@@ -530,7 +530,7 @@ TEST_F(WalTest, AnUnusedPreparedSegmentReadsAsEmptyAndIsResumedInto) {
     // Resuming from where replay left off must work, and must find the records already there.
     WalWriter again;
     again.open(dir_, small_segment_size, end);
-    const std::vector<uint8_t> more(16, 0x77u);
+    const std::vector<uint8_t> more(16, 0x77U);
     again.append(8, more.data(), more.size());
 
     std::vector<int64_t> after;
@@ -559,7 +559,7 @@ TEST_F(WalTest, AShortSegmentFoundAtOpenIsCompletedAndAppendsPastItsOldEndSuccee
         WalWriter w;
         w.set_warning_sink([&warnings](const std::string& message) { warnings.push_back(message); });
         w.open(dir_, big_segment, {0, 0});
-        const std::vector<uint8_t> payload(200, 0x11u);
+        const std::vector<uint8_t> payload(200, 0x11U);
         for (int i = 0; i < 100; ++i) {
             w.append(i, payload.data(), payload.size());
         }
@@ -595,7 +595,7 @@ TEST_F(WalTest, ManyRollsTakeReadySegmentsAndMakeNoneOnTheWritingThread) {
     std::vector<std::string> warnings;
     w.set_warning_sink([&warnings](const std::string& message) { warnings.push_back(message); });
     w.open(dir_, small_segment_size, {0, 0});
-    const std::vector<uint8_t> payload(16, 0xABu);
+    const std::vector<uint8_t> payload(16, 0xABU);
     for (int roll = 1; roll <= 20; ++roll) {
         ASSERT_TRUE(w.wait_until_prepared(std::chrono::seconds{5}));
         while (w.current_position().segment < static_cast<uint64_t>(roll)) {
@@ -618,7 +618,7 @@ TEST_F(WalTest, WhenTheHelperIsSlowTheWriterMakesTheSegmentItselfWithoutWaiting)
         w.delay_helper_for_tests(std::chrono::milliseconds{3000});
         w.set_warning_sink([&warnings](const std::string& message) { warnings.push_back(message); });
         w.open(dir_, small_segment_size, {0, 0});
-        const std::vector<uint8_t> payload(16, 0xCDu);
+        const std::vector<uint8_t> payload(16, 0xCDU);
         while (w.current_position().segment < 5) {
             w.append(1, payload.data(), payload.size());
             ++appended;
@@ -684,7 +684,7 @@ TEST_F(WalTest, ASegmentTheHelperMadeReadyAfterTheWriterPassedItIsFreedAndTheHel
     std::string warnings;
     w.set_warning_sink([&warnings](const std::string& warning) { warnings += warning + "\n"; });
     w.open(dir_, small_segment_size, {0, 0});
-    const std::vector<uint8_t> payload(16, 0x42u);
+    const std::vector<uint8_t> payload(16, 0x42U);
     const auto roll_to = [&](uint64_t segment) {
         while (w.current_position().segment < segment) {
             w.append(1, payload.data(), payload.size());

@@ -1067,7 +1067,7 @@ TEST_F(ReactorTest, PollingReactorFindsACommandWithoutBeingWoken) {
     EXPECT_TRUE(became_true_within([&] { return thread->distinct_timers_fired() == 1; }, std::chrono::milliseconds(1000)))
         << "the timer never fired while the reactor was polling, so the polling loop is not "
            "finding commands by itself -- and no wakeup was sent, because it said it was polling";
-    EXPECT_EQ(thread->timers_scheduled(), 1u);
+    EXPECT_EQ(thread->timers_scheduled(), 1U);
 }
 
 TEST_F(ReactorTest, SleepingReactorIsStillWokenByACommand) {
@@ -1088,7 +1088,7 @@ TEST_F(ReactorTest, SleepingReactorIsStillWokenByACommand) {
 
     EXPECT_TRUE(became_true_within([&] { return thread->distinct_timers_fired() == 1; }, std::chrono::milliseconds(3000)))
         << "the timer never fired, so the wakeup did not reach a sleeping reactor";
-    EXPECT_EQ(thread->timers_scheduled(), 1u);
+    EXPECT_EQ(thread->timers_scheduled(), 1U);
 }
 
 TEST_F(ReactorTest, NoCommandIsLostWhileTheReactorKeepsEnteringAndLeavingItsPollingLoop) {
@@ -1110,7 +1110,7 @@ TEST_F(ReactorTest, NoCommandIsLostWhileTheReactorKeepsEnteringAndLeavingItsPoll
 
     EXPECT_TRUE(became_true_within([&] { return thread->distinct_timers_fired() == 64; }, std::chrono::milliseconds(5000)))
         << "only " << thread->distinct_timers_fired() << " of 64 timers fired, so a command was lost crossing to the reactor";
-    EXPECT_EQ(thread->timers_scheduled(), 64u);
+    EXPECT_EQ(thread->timers_scheduled(), 64U);
 }
 
 /*

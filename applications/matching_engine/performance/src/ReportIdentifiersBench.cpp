@@ -25,7 +25,7 @@
 #include "ReportIdentifiers.hpp"
 
 int main(int argc, char** argv) {
-    const long count = argc > 1 ? std::atol(argv[1]) : 10'000'000;
+    const int64_t count = argc > 1 ? std::atol(argv[1]) : 10'000'000;
     if (count < 1'000'000) {
         fmt::print(stderr, "usage: report_identifiers_bench [identifiers, at least 1000000]\n");
         return 2;
@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
     // Summed so that the compiler cannot drop the work.
     uint64_t checksum = 0;
     const auto start = Clock::now();
-    for (long n = 0; n < count; ++n) {
+    for (int64_t n = 0; n < count; ++n) {
         const auto before = Clock::now();
         const std::string_view exec_id = identifiers.exec_id(buffer, n + 1, 0);
         const auto after = Clock::now();

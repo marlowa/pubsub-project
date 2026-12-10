@@ -215,7 +215,7 @@ TEST_F(StringUtilsTest, HexDumpLargeBufferSanity) {
     const std::string out = StringUtils::hex_dump(data.data(), data.size());
 
     EXPECT_TRUE(StringUtils::starts_with(out, "1024 bytes\n"));
-    EXPECT_GT(out.size(), 1024u);
+    EXPECT_GT(out.size(), 1024U);
 }
 
 } // namespaces

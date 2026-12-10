@@ -46,18 +46,18 @@ namespace tag = fix_codec::tag;
 
 namespace {
 
-template <typename Function> long long measure_avg_ns(Function&& function, int iterations, long long& min_ns, long long& max_ns) {
+template <typename Function> int64_t measure_avg_ns(Function&& function, int iterations, int64_t& min_ns, int64_t& max_ns) {
     for (int warmup = 0; warmup < 1000; ++warmup) {
         function();
     }
-    min_ns = std::numeric_limits<long long>::max();
+    min_ns = std::numeric_limits<int64_t>::max();
     max_ns = 0;
-    long long total = 0;
+    int64_t total = 0;
     for (int iteration = 0; iteration < iterations; ++iteration) {
         const auto start = std::chrono::high_resolution_clock::now();
         function();
         const auto end = std::chrono::high_resolution_clock::now();
-        const long long elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+        const int64_t elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
         total += elapsed;
         min_ns = std::min(min_ns, elapsed);
         max_ns = std::max(max_ns, elapsed);
@@ -113,7 +113,7 @@ std::string_view build_new_order_single(char* buffer, size_t capacity) {
     return writer.finish();
 }
 
-void report(const char* name, long long avg_ns, long long min_ns, long long max_ns) {
+void report(const char* name, int64_t avg_ns, int64_t min_ns, int64_t max_ns) {
     const double per_second = avg_ns > 0 ? 1e9 / static_cast<double>(avg_ns) : 0.0;
     fmt::print("{:<16} avg {:5} ns   min {:5} ns   max {:6} ns   {:10.0f} message(s) per second\n", name, avg_ns, min_ns, max_ns, per_second);
 }
@@ -168,11 +168,11 @@ int main(int argc, char** argv) {
 
     if (per_iteration_mode) {
         const int iterations = 2'000'000;
-        long long min_ns = 0;
-        long long max_ns = 0;
-        const long long parse_avg = measure_avg_ns(parse, iterations, min_ns, max_ns);
+        int64_t min_ns = 0;
+        int64_t max_ns = 0;
+        const int64_t parse_avg = measure_avg_ns(parse, iterations, min_ns, max_ns);
         report("parse", parse_avg, min_ns, max_ns);
-        const long long validate_avg = measure_avg_ns(parse_and_validate, iterations, min_ns, max_ns);
+        const int64_t validate_avg = measure_avg_ns(parse_and_validate, iterations, min_ns, max_ns);
         report("parse+validate", validate_avg, min_ns, max_ns);
     } else {
         const int batch_size = 20'000;

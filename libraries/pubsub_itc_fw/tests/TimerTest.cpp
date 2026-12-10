@@ -211,7 +211,7 @@ TEST_F(TimerTest, OneOffTimerDeliversCorrectIdToCallback) {
     reactor_thread_.join();
 
     const std::lock_guard lock(t->ids_mutex);
-    ASSERT_EQ(t->fired_ids.size(), 1u);
+    ASSERT_EQ(t->fired_ids.size(), 1U);
     EXPECT_EQ(t->fired_ids[0], t->one_off_id);
     EXPECT_TRUE(t->one_off_id.is_valid());
 }

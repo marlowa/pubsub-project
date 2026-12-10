@@ -270,9 +270,9 @@ int main(int argc, char** argv) {
     std::string wal_directory;
     std::string work_directory;
     std::string secret_file;
-    long region_capacity = 0;
+    int64_t region_capacity = 0;
     int64_t engine_reports_after = -1;
-    long engine_runs = 0;
+    int64_t engine_runs = 0;
     for (int index = 1; index + 1 < argc; index += 2) {
         const std::string_view option = argv[index];
         if (option == "--wal") {

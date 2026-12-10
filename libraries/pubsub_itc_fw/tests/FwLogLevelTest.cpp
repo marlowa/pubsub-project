@@ -22,8 +22,8 @@ TEST(FwLogLevelTest, AsStringForEachLevel) {
 }
 
 TEST(FwLogLevelTest, AsStringIsAlwaysEightCharacters) {
-    EXPECT_EQ(FwLogLevel{FwLogLevel::Info}.as_string().size(), 8u);
-    EXPECT_EQ(FwLogLevel{FwLogLevel::Critical}.as_string().size(), 8u);
+    EXPECT_EQ(FwLogLevel{FwLogLevel::Info}.as_string().size(), 8U);
+    EXPECT_EQ(FwLogLevel{FwLogLevel::Critical}.as_string().size(), 8U);
 }
 
 TEST(FwLogLevelTest, AsStringReturnsUnknownForOutOfRangeTag) {

@@ -65,7 +65,7 @@ constexpr size_t offset_slot_next_free = 4;
 constexpr size_t offset_slot_seq_no = 8;
 
 constexpr size_t stride_for(uint32_t payload_size) {
-    return (slot_header_size + payload_size + 7u) & ~static_cast<size_t>(7u);
+    return (slot_header_size + payload_size + 7U) & ~static_cast<size_t>(7U);
 }
 
 constexpr size_t slot_offset(SlotIndex index, uint32_t payload_size = record_size) {
@@ -77,7 +77,7 @@ constexpr size_t slot_offset(SlotIndex index, uint32_t payload_size = record_siz
 std::vector<uint8_t> pattern(uint8_t seed, uint32_t size = record_size) {
     std::vector<uint8_t> bytes(size);
     for (uint32_t i = 0; i < size; ++i) {
-        bytes[i] = static_cast<uint8_t>(seed * 31u + i);
+        bytes[i] = static_cast<uint8_t>(seed * 31U + i);
     }
     return bytes;
 }
@@ -192,7 +192,7 @@ TEST_F(MappedSlotStoreTest, ARecordSurvivesTheStoreBeingClosedAndOpenedAgain) {
     MappedSlotStore store;
     ASSERT_TRUE(store.open(path_, record_size, slot_count));
     EXPECT_EQ(store.published(), 100);
-    EXPECT_EQ(store.rebuild_free_list(), 1u);
+    EXPECT_EQ(store.rebuild_free_list(), 1U);
     EXPECT_TRUE(store.is_live(written));
     EXPECT_TRUE(store.is_recoverable(written));
     EXPECT_EQ(store.slot_seq_no(written), 100);
@@ -265,7 +265,7 @@ TEST_F(MappedSlotStoreTest, AReleasedRecordIsNotRecoveredAfterReopening) {
 
     MappedSlotStore store;
     ASSERT_TRUE(store.open(path_, record_size, slot_count));
-    EXPECT_EQ(store.rebuild_free_list(), 1u);
+    EXPECT_EQ(store.rebuild_free_list(), 1U);
     EXPECT_TRUE(store.is_recoverable(kept));
     EXPECT_FALSE(store.is_recoverable(dropped));
 }
@@ -345,7 +345,7 @@ TEST_F(MappedSlotStoreTest, ARecordAboveThePublishedPositionIsNotRecovered) {
     EXPECT_TRUE(store.is_recoverable(settled));
 
     // and the slot it used goes back into circulation
-    EXPECT_EQ(store.rebuild_free_list(), 1u);
+    EXPECT_EQ(store.rebuild_free_list(), 1U);
     EXPECT_FALSE(store.is_live(unfinished));
 }
 
@@ -364,7 +364,7 @@ TEST_F(MappedSlotStoreTest, ARecordStampedZeroIsNotRecovered) {
     EXPECT_EQ(store.published(), 0);
     EXPECT_TRUE(store.is_live(0));
     EXPECT_FALSE(store.is_recoverable(0));
-    EXPECT_EQ(store.rebuild_free_list(), 0u);
+    EXPECT_EQ(store.rebuild_free_list(), 0U);
 }
 
 TEST_F(MappedSlotStoreTest, ASlotTakenButNeverCommittedIsReclaimed) {
@@ -379,7 +379,7 @@ TEST_F(MappedSlotStoreTest, ASlotTakenButNeverCommittedIsReclaimed) {
 
     MappedSlotStore store;
     ASSERT_TRUE(store.open(path_, record_size, slot_count));
-    EXPECT_EQ(store.rebuild_free_list(), 0u);
+    EXPECT_EQ(store.rebuild_free_list(), 0U);
 
     std::set<SlotIndex> seen;
     for (SlotIndex i = 0; i < slot_count; ++i) {
@@ -395,9 +395,9 @@ TEST_F(MappedSlotStoreTest, RebuildingHandsSlotsBackInAscendingOrder) {
     ASSERT_FALSE(store.open(path_, record_size, slot_count));
     store_one(store, 1, 10); // slot 0
     store_one(store, 2, 11); // slot 1
-    ASSERT_EQ(store.rebuild_free_list(), 2u);
-    EXPECT_EQ(store.acquire(), 2u);
-    EXPECT_EQ(store.acquire(), 3u);
+    ASSERT_EQ(store.rebuild_free_list(), 2U);
+    EXPECT_EQ(store.acquire(), 2U);
+    EXPECT_EQ(store.acquire(), 3U);
 }
 
 TEST_F(MappedSlotStoreTest, ANonsenseFreeListIsRepairedByRebuilding) {
@@ -408,12 +408,12 @@ TEST_F(MappedSlotStoreTest, ANonsenseFreeListIsRepairedByRebuilding) {
         ASSERT_FALSE(store.open(path_, record_size, slot_count));
         store_one(store, 1, 10);
     }
-    write_at<uint32_t>(offset_free_head, 0xDEADBEEFu);
-    write_at<uint32_t>(slot_offset(4) + offset_slot_next_free, 4u); // a slot pointing at itself
+    write_at<uint32_t>(offset_free_head, 0xDEADBEEFU);
+    write_at<uint32_t>(slot_offset(4) + offset_slot_next_free, 4U); // a slot pointing at itself
 
     MappedSlotStore store;
     ASSERT_TRUE(store.open(path_, record_size, slot_count));
-    EXPECT_EQ(store.rebuild_free_list(), 1u);
+    EXPECT_EQ(store.rebuild_free_list(), 1U);
 
     std::set<SlotIndex> seen;
     for (SlotIndex i = 0; i + 1 < slot_count; ++i) {
@@ -432,12 +432,12 @@ TEST_F(MappedSlotStoreTest, ASlotWithAnUnrecognisedStateIsNotRecovered) {
         store_one(store, 1, 10);
         store_one(store, 2, 11);
     }
-    write_at<uint32_t>(slot_offset(1) + offset_slot_state, 0x5A5A5A5Au);
+    write_at<uint32_t>(slot_offset(1) + offset_slot_state, 0x5A5A5A5AU);
 
     MappedSlotStore store;
     ASSERT_TRUE(store.open(path_, record_size, slot_count));
     EXPECT_FALSE(store.is_live(1));
-    EXPECT_EQ(store.rebuild_free_list(), 1u);
+    EXPECT_EQ(store.rebuild_free_list(), 1U);
 }
 
 TEST_F(MappedSlotStoreTest, ARecordStampedInTheFutureIsNotRecovered) {
@@ -452,7 +452,7 @@ TEST_F(MappedSlotStoreTest, ARecordStampedInTheFutureIsNotRecovered) {
     ASSERT_TRUE(store.open(path_, record_size, slot_count));
     EXPECT_TRUE(store.is_live(0));
     EXPECT_FALSE(store.is_recoverable(0));
-    EXPECT_EQ(store.rebuild_free_list(), 0u);
+    EXPECT_EQ(store.rebuild_free_list(), 0U);
 }
 
 TEST_F(MappedSlotStoreTest, ANegativeStampIsNotRecovered) {
@@ -573,9 +573,9 @@ TEST_F(MappedSlotStoreTest, AStoreThatIsNotIntactIsNotReportedAsOnlyItsCapacityD
     expect_not_capacity_differs(record_size + 8, slot_count * 2, 1, "a different record size");
     expect_not_capacity_differs(record_size, slot_count * 2, 2, "a different record format");
 
-    write_at<uint32_t>(offset_version, 99u);
+    write_at<uint32_t>(offset_version, 99U);
     expect_not_capacity_differs(record_size, slot_count * 2, 1, "a different version");
-    write_at<uint32_t>(offset_magic, 0u);
+    write_at<uint32_t>(offset_magic, 0U);
     expect_not_capacity_differs(record_size, slot_count * 2, 1, "a damaged header");
 }
 
@@ -602,7 +602,7 @@ TEST_F(MappedSlotStoreTest, AStoreWrittenByAnEarlierVersionIsRefused) {
         MappedSlotStore store;
         ASSERT_FALSE(store.open(path_, record_size, slot_count));
     }
-    write_at<uint32_t>(offset_version, 99u);
+    write_at<uint32_t>(offset_version, 99U);
 
     MappedSlotStore store;
     EXPECT_THROW(store.open(path_, record_size, slot_count), PubSubItcException);
@@ -651,7 +651,7 @@ TEST_F(MappedSlotStoreTest, AStoreWhoseHeaderWasDamagedIsRefusedRatherThanEmptie
         store_one(store, 1, 10);
         store.publish(10);
     }
-    write_at<uint32_t>(offset_magic, 0xDEADBEEFu);
+    write_at<uint32_t>(offset_magic, 0xDEADBEEFU);
 
     MappedSlotStore store;
     EXPECT_THROW(static_cast<void>(store.open(path_, record_size, slot_count)), PubSubItcException);
@@ -710,8 +710,8 @@ TEST_F(MappedSlotStoreTest, APathThatCannotBeGivenALengthIsReported) {
 TEST_F(MappedSlotStoreTest, AStoreTooLargeToMapIsReported) {
     // Half a gigabyte a record and a thousand million of them: the file can be given
     // that length but no address space can hold it.
-    constexpr uint32_t huge_record = 1u << 29;
-    constexpr SlotIndex huge_count = 1u << 30;
+    constexpr uint32_t huge_record = 1U << 29;
+    constexpr SlotIndex huge_count = 1U << 30;
     MappedSlotStore store;
     EXPECT_THROW(store.open(path_, huge_record, huge_count), PubSubItcException);
     EXPECT_FALSE(store.is_open());
@@ -740,10 +740,10 @@ TEST_F(MappedSlotStoreTest, AStoreOfOneSlotWorks) {
     MappedSlotStore store;
     ASSERT_FALSE(store.open(path_, record_size, 1));
     const SlotIndex index = store_one(store, 1, 5);
-    EXPECT_EQ(index, 0u);
+    EXPECT_EQ(index, 0U);
     EXPECT_EQ(store.acquire(), MappedSlotStore::no_slot);
     store.release(index);
-    EXPECT_EQ(store.acquire(), 0u);
+    EXPECT_EQ(store.acquire(), 0U);
 }
 
 TEST_F(MappedSlotStoreTest, ARecordLargerThanAPageRoundTrips) {
@@ -756,7 +756,7 @@ TEST_F(MappedSlotStoreTest, ARecordLargerThanAPageRoundTrips) {
     }
     MappedSlotStore store;
     ASSERT_TRUE(store.open(path_, big, 4));
-    ASSERT_EQ(store.rebuild_free_list(), 2u);
+    ASSERT_EQ(store.rebuild_free_list(), 2U);
     expect_payload(store, 0, 1);
     expect_payload(store, 1, 2);
 }
@@ -859,10 +859,10 @@ TEST_F(MappedSlotStoreTest, LayoutStillAgreesWithTheStore) {
     EXPECT_EQ(read_at<uint32_t>(offset_payload_size), record_size);
     EXPECT_EQ(read_at<uint32_t>(offset_slot_count), slot_count);
     EXPECT_EQ(read_at<int64_t>(offset_published), 4242);
-    EXPECT_EQ(read_at<uint32_t>(offset_magic), 0x534C4F54u);
-    EXPECT_EQ(read_at<uint32_t>(offset_version), 5u);
-    EXPECT_EQ(read_at<uint32_t>(offset_payload_format), 7u);
-    EXPECT_EQ(read_at<uint32_t>(slot_offset(1) + offset_slot_state), 1u);
+    EXPECT_EQ(read_at<uint32_t>(offset_magic), 0x534C4F54U);
+    EXPECT_EQ(read_at<uint32_t>(offset_version), 5U);
+    EXPECT_EQ(read_at<uint32_t>(offset_payload_format), 7U);
+    EXPECT_EQ(read_at<uint32_t>(slot_offset(1) + offset_slot_state), 1U);
     EXPECT_EQ(read_at<int64_t>(slot_offset(1) + offset_slot_seq_no), 4242);
 
     EXPECT_EQ(read_at<int64_t>(offset_owner_values), 1'234'567'890'123'456'789LL);

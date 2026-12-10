@@ -662,7 +662,7 @@ TEST_F(TomlConfigurationTest, ArrayOfStringsReadsInOrder) {
     std::vector<std::string> comp_ids;
     auto [got, read_error] = config.get_required("test_events.report_orders_of", comp_ids);
     EXPECT_TRUE(got) << read_error;
-    ASSERT_EQ(comp_ids.size(), 2u);
+    ASSERT_EQ(comp_ids.size(), 2U);
     EXPECT_EQ(comp_ids[0], "INJECT-TEST");
     EXPECT_EQ(comp_ids[1], "CLIENT");
 }
@@ -710,7 +710,7 @@ TEST_F(TomlConfigurationTest, ArrayOfIntegersReadsAsDoubles) {
     std::vector<double> buckets;
     auto [got, read_error] = config.get_required("metrics.order_round_trip_buckets", buckets);
     EXPECT_TRUE(got) << read_error;
-    ASSERT_EQ(buckets.size(), 3u);
+    ASSERT_EQ(buckets.size(), 3U);
     EXPECT_DOUBLE_EQ(buckets[0], 10000.0);
     EXPECT_DOUBLE_EQ(buckets[1], 25000.0);
     EXPECT_DOUBLE_EQ(buckets[2], 50000.0);
@@ -726,7 +726,7 @@ TEST_F(TomlConfigurationTest, ArrayOfNumbersAcceptsMixedIntegerAndFloat) {
     std::vector<double> bounds;
     auto [got, read_error] = config.get_required("metrics.bounds", bounds);
     EXPECT_TRUE(got) << read_error;
-    ASSERT_EQ(bounds.size(), 4u);
+    ASSERT_EQ(bounds.size(), 4U);
     EXPECT_DOUBLE_EQ(bounds[1], 2.5);
     EXPECT_DOUBLE_EQ(bounds[3], 4.75);
 }
@@ -785,7 +785,7 @@ TEST_F(TomlConfigurationTest, ArrayOfNumbersLeavesTheTargetUntouchedOnFailure) {
     std::vector<double> bounds{99.0};
     auto [got, read_error] = config.get_required("metrics.bounds", bounds);
     EXPECT_FALSE(got);
-    ASSERT_EQ(bounds.size(), 1u);
+    ASSERT_EQ(bounds.size(), 1U);
     EXPECT_DOUBLE_EQ(bounds[0], 99.0);
 }
 

@@ -89,8 +89,8 @@ TEST(FixGroupLimitsTest, GroupsAtTheirLimitsPass) {
 TEST(FixGroupLimitsTest, TooManyPartiesAreFoundFromTheCount) {
     const fix_common::FieldOverLimit over = check(new_order(2500, 0, 0));
     EXPECT_EQ(over.fix_name, "NoPartyIDs");
-    EXPECT_EQ(over.found, 2500u);
-    EXPECT_EQ(over.limit, 16u);
+    EXPECT_EQ(over.found, 2500U);
+    EXPECT_EQ(over.limit, 16U);
     EXPECT_TRUE(over.is_group);
 }
 

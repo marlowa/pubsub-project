@@ -264,7 +264,7 @@ int main(int argc, char** argv) {
     program.add_argument("--port").scan<'i', int>().default_value(0).help(
         "the topic's port, for one topic only; 0 (default) uses the primary publisher's deployed port for each topic");
     program.add_argument("--from-seq-no")
-        .scan<'i', long long>()
+        .scan<'i', int64_t>()
         .default_value(0LL)
         .help("start cursor; 0 (default) replays retained history then streams live; a higher value starts nearer the head");
 
@@ -277,7 +277,7 @@ int main(int argc, char** argv) {
 
     const auto host = program.get<std::string>("--host");
     const int port = program.get<int>("--port");
-    const auto from_seq_no = static_cast<int64_t>(program.get<long long>("--from-seq-no"));
+    const auto from_seq_no = program.get<int64_t>("--from-seq-no");
 
     const std::vector<std::string> topics = resolve_topics(program.get<std::string>("--topics"));
     if (topics.empty()) {

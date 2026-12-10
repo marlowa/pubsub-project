@@ -299,7 +299,7 @@ TEST_F(OutboundConnectionTest, SecondaryEndpointRetry) {
         refused_port = ntohs(bound.sin_port);
         ::close(tmp_fd);
     }
-    ASSERT_NE(refused_port, 0u);
+    ASSERT_NE(refused_port, 0U);
 
     ReactorConfiguration configuration{};
     configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
@@ -454,7 +454,7 @@ TEST_F(OutboundConnectionPreconditionTest, SetAndClearPendingSend) {
     EXPECT_EQ(connection->current_allocator(), nullptr);
     EXPECT_EQ(connection->current_slab_id(), invalid_slab_handle);
     EXPECT_EQ(connection->current_chunk_ptr(), nullptr);
-    EXPECT_EQ(connection->current_total_bytes(), 0u);
+    EXPECT_EQ(connection->current_total_bytes(), 0U);
 }
 
 TEST_F(OutboundConnectionPreconditionTest, SetPendingSendRejectsNullAllocator) {
@@ -591,7 +591,7 @@ class OutboundConnectionManagerTest : public ::testing::Test {
 // OutboundConnectionManager::teardown_connection).
 TEST_F(OutboundConnectionManagerTest, TeardownWithPendingSendFreesChunk) {
     const uint16_t port = start_listener_and_accept();
-    ASSERT_NE(port, 0u) << "Failed to start listener";
+    ASSERT_NE(port, 0U) << "Failed to start listener";
 
     const ConnectionID connection_id{42};
     OutboundConnection* connection = establish(port, connection_id);
@@ -642,7 +642,7 @@ TEST_F(OutboundConnectionManagerTest, TeardownWithPendingSendFreesChunk) {
 //      to write. on_write_ready() must have started the second send itself.
 TEST_F(OutboundConnectionManagerTest, ASendThatWaitsIsStartedWhenTheOneBeforeItIsWritten) {
     const uint16_t port = start_listener_and_accept();
-    ASSERT_NE(port, 0u) << "Failed to start listener";
+    ASSERT_NE(port, 0U) << "Failed to start listener";
 
     const ConnectionID connection_id{43};
     OutboundConnection* connection = establish(port, connection_id);
@@ -778,7 +778,7 @@ TEST_F(OutboundConnectionManagerTest, ProcessCommitRawBytesReturnsFalseForUnknow
 
 TEST_F(OutboundConnectionManagerTest, ProcessCommitRawBytesReturnsTrueForKnownId) {
     const uint16_t port = start_listener_and_accept();
-    ASSERT_NE(port, 0u);
+    ASSERT_NE(port, 0U);
 
     const ConnectionID connection_id{55};
     OutboundConnection* connection = establish(port, connection_id);
@@ -803,7 +803,7 @@ TEST_F(OutboundConnectionManagerTest, FindByIdReturnsNullForUnknownId) {
 
 TEST_F(OutboundConnectionManagerTest, ProcessDisconnectCommandTeardownsConnection) {
     const uint16_t port = start_listener_and_accept();
-    ASSERT_NE(port, 0u);
+    ASSERT_NE(port, 0U);
 
     const ConnectionID connection_id{60};
     OutboundConnection* connection = establish(port, connection_id);
@@ -826,7 +826,7 @@ TEST_F(OutboundConnectionManagerTest, ProcessDisconnectCommandTeardownsConnectio
 
 TEST_F(OutboundConnectionManagerTest, OnDataReadyParseErrorTeardownsConnection) {
     const uint16_t port = start_listener_and_accept();
-    ASSERT_NE(port, 0u);
+    ASSERT_NE(port, 0U);
 
     const ConnectionID connection_id{65};
     OutboundConnection* connection = establish(port, connection_id);
@@ -842,7 +842,7 @@ TEST_F(OutboundConnectionManagerTest, OnDataReadyParseErrorTeardownsConnection) 
     PduHeader bad_header{};
     bad_header.byte_count = htonl(4);
     bad_header.pdu_id = htons(static_cast<uint16_t>(99));
-    bad_header.canary = htonl(0xDEADBEEFu); // wrong canary
+    bad_header.canary = htonl(0xDEADBEEFU); // wrong canary
     bad_header.filler_b = 0;
     const ssize_t written = ::write(peer_fd_, reinterpret_cast<const char*>(&bad_header), sizeof(bad_header));
     ASSERT_EQ(written, static_cast<ssize_t>(sizeof(bad_header)));
@@ -875,7 +875,7 @@ TEST_F(OutboundConnectionManagerTest, OnDataReadyParseErrorTeardownsConnection) 
 // send() return EPIPE with no dependence on anyone else's timing.
 TEST_F(OutboundConnectionManagerTest, OnWriteReadySendErrorTeardownsConnection) {
     const uint16_t port = start_listener_and_accept();
-    ASSERT_NE(port, 0u);
+    ASSERT_NE(port, 0U);
 
     const ConnectionID connection_id{66};
     OutboundConnection* connection = establish(port, connection_id);

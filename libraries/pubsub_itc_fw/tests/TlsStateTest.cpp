@@ -58,7 +58,7 @@ TEST_F(TlsStateTest, DefaultConstructedIsEmpty) {
     EXPECT_EQ(state.wbio, nullptr);
     EXPECT_EQ(state.handshake_phase, TlsState::HandshakePhase::Pending);
     EXPECT_TRUE(state.pending_outbound.empty());
-    EXPECT_EQ(state.pending_outbound_offset, 0u);
+    EXPECT_EQ(state.pending_outbound_offset, 0U);
 }
 
 // Destructor: else branch - ssl==nullptr, BIOs allocated independently
@@ -120,7 +120,7 @@ TEST_F(TlsStateTest, MoveConstructorTransfersFields) {
     EXPECT_EQ(dest.wbio, expected_wbio);
     EXPECT_EQ(dest.handshake_phase, TlsState::HandshakePhase::Complete);
     EXPECT_EQ(dest.pending_outbound, (std::vector<uint8_t>{0x01, 0x02, 0x03}));
-    EXPECT_EQ(dest.pending_outbound_offset, 1u);
+    EXPECT_EQ(dest.pending_outbound_offset, 1U);
 }
 
 TEST_F(TlsStateTest, MoveConstructorNullsOutSource) {
@@ -135,7 +135,7 @@ TEST_F(TlsStateTest, MoveConstructorNullsOutSource) {
     EXPECT_EQ(source.ssl, nullptr);
     EXPECT_EQ(source.rbio, nullptr);
     EXPECT_EQ(source.wbio, nullptr);
-    EXPECT_EQ(source.pending_outbound_offset, 0u);
+    EXPECT_EQ(source.pending_outbound_offset, 0U);
     // dest's destructor will free ssl (and the BIOs via SSL_free).
 }
 
@@ -176,7 +176,7 @@ TEST_F(TlsStateTest, MoveAssignmentNullsOutSource) {
     EXPECT_EQ(source.ssl, nullptr);
     EXPECT_EQ(source.rbio, nullptr);
     EXPECT_EQ(source.wbio, nullptr);
-    EXPECT_EQ(source.pending_outbound_offset, 0u);
+    EXPECT_EQ(source.pending_outbound_offset, 0U);
 }
 
 TEST_F(TlsStateTest, MoveAssignmentFreesExistingDestinationSsl) {
@@ -252,7 +252,7 @@ TEST_F(TlsStateTest, ClearPendingOutboundResetsBuffer) {
     state.pending_outbound_offset = 1;
     state.clear_pending_outbound();
     EXPECT_TRUE(state.pending_outbound.empty());
-    EXPECT_EQ(state.pending_outbound_offset, 0u);
+    EXPECT_EQ(state.pending_outbound_offset, 0U);
     EXPECT_FALSE(state.has_pending_outbound());
 }
 

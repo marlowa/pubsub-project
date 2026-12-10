@@ -94,7 +94,7 @@ std::set<uint16_t> parse_ports(const char* text) {
     while (!remaining.empty()) {
         const size_t comma = remaining.find(',');
         const std::string port_text(remaining.substr(0, comma));
-        const long port = std::strtol(port_text.c_str(), nullptr, 10);
+        const int64_t port = std::strtol(port_text.c_str(), nullptr, 10);
         if (port > 0 && port <= 65'535) {
             ports.insert(static_cast<uint16_t>(port));
         }

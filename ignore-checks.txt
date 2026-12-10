@@ -56,3 +56,7 @@ llvm-header-guard
 cppcoreguidelines-noexcept-move-operations
 hicpp-noexcept-move
 performance-noexcept-move-constructor
+
+# A data member is given its initial value where it is declared, as in "TimerID timer_{};", even when the type would
+# set the same value without it. The braces show the reader that the member has a value, so they are not redundant.
+readability-redundant-member-init

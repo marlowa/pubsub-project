@@ -109,7 +109,7 @@ TEST_F(WalClassTest, FreshOpenReturnsZero) {
 TEST_F(WalClassTest, FreshOpenHasZeroRecordCount) {
     Wal wal;
     wal.open(dir_, segment_size);
-    EXPECT_EQ(wal.record_count(), 0u);
+    EXPECT_EQ(wal.record_count(), 0U);
 }
 
 TEST_F(WalClassTest, FreshOpenHasZeroLastSeqNo) {
@@ -131,7 +131,7 @@ TEST_F(WalClassTest, SingleRecordReplaySeqNo) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records));
-    ASSERT_EQ(records.size(), 1u);
+    ASSERT_EQ(records.size(), 1U);
     EXPECT_EQ(records[0].seq_no, 42);
 }
 
@@ -146,7 +146,7 @@ TEST_F(WalClassTest, SingleRecordReplayPduId) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records));
-    ASSERT_EQ(records.size(), 1u);
+    ASSERT_EQ(records.size(), 1U);
     EXPECT_EQ(records[0].pdu_id, 1001);
 }
 
@@ -161,7 +161,7 @@ TEST_F(WalClassTest, SingleRecordReplayPayload) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records));
-    ASSERT_EQ(records.size(), 1u);
+    ASSERT_EQ(records.size(), 1U);
     EXPECT_EQ(records[0].payload, expected);
 }
 
@@ -176,7 +176,7 @@ TEST_F(WalClassTest, SingleRecordReplayWallTimeNs) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records));
-    ASSERT_EQ(records.size(), 1u);
+    ASSERT_EQ(records.size(), 1U);
     EXPECT_EQ(records[0].wall_time_ns, 1'234'567'890LL);
 }
 
@@ -209,7 +209,7 @@ TEST_F(WalClassTest, RecordCountAfterReplay) {
 
     Wal wal;
     wal.open(dir_, segment_size, nullptr);
-    EXPECT_EQ(wal.record_count(), 5u);
+    EXPECT_EQ(wal.record_count(), 5U);
     EXPECT_EQ(wal.last_seq_no(), 5);
 }
 
@@ -228,7 +228,7 @@ TEST_F(WalClassTest, MultipleRecordsReplayedInOrder) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records));
-    ASSERT_EQ(records.size(), 4u);
+    ASSERT_EQ(records.size(), 4U);
     for (int i = 0; i < 4; ++i) {
         EXPECT_EQ(records[static_cast<size_t>(i)].seq_no, i + 1) << "index " << i;
         EXPECT_EQ(records[static_cast<size_t>(i)].pdu_id, 1000 + i + 1) << "index " << i;
@@ -248,7 +248,7 @@ TEST_F(WalClassTest, NullCallbackDoesNotCrash) {
 
     Wal wal;
     EXPECT_NO_THROW(wal.open(dir_, segment_size, nullptr));
-    EXPECT_EQ(wal.record_count(), 1u);
+    EXPECT_EQ(wal.record_count(), 1U);
 }
 
 // Snapshot: creation
@@ -283,7 +283,7 @@ TEST_F(WalClassTest, UseSnapshotSkipsPreSnapshotRecords) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records), WalOpenMode{WalOpenMode::UseSnapshot});
-    ASSERT_EQ(records.size(), 2u);
+    ASSERT_EQ(records.size(), 2U);
     EXPECT_EQ(records[0].seq_no, 4);
     EXPECT_EQ(records[1].seq_no, 5);
 }
@@ -301,7 +301,7 @@ TEST_F(WalClassTest, UseSnapshotRestoresCountersFromSnapshot) {
 
     Wal wal;
     wal.open(dir_, segment_size, nullptr, WalOpenMode{WalOpenMode::UseSnapshot});
-    EXPECT_EQ(wal.record_count(), 3u);
+    EXPECT_EQ(wal.record_count(), 3U);
     EXPECT_EQ(wal.last_seq_no(), 3);
 }
 
@@ -319,7 +319,7 @@ TEST_F(WalClassTest, UseSnapshotWithNoSnapshotFileReplaysAll) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records), WalOpenMode{WalOpenMode::UseSnapshot});
-    EXPECT_EQ(records.size(), 3u);
+    EXPECT_EQ(records.size(), 3U);
 }
 
 // Snapshot: IgnoreSnapshot replay semantics
@@ -341,7 +341,7 @@ TEST_F(WalClassTest, IgnoreSnapshotReplaysAllRecords) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records), WalOpenMode{WalOpenMode::IgnoreSnapshot});
-    ASSERT_EQ(records.size(), 5u);
+    ASSERT_EQ(records.size(), 5U);
     for (int i = 0; i < 5; ++i) {
         EXPECT_EQ(records[static_cast<size_t>(i)].seq_no, i + 1) << "index " << i;
     }
@@ -368,7 +368,7 @@ TEST_F(WalClassTest, CorruptedSnapshotFallsBackToFullReplay) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records), WalOpenMode{WalOpenMode::UseSnapshot});
-    EXPECT_EQ(records.size(), 5u);
+    EXPECT_EQ(records.size(), 5U);
 }
 
 // BUG-0183: a sequencer restarted on a WAL whose last written segment holds records and is shorter than the segment size
@@ -378,7 +378,7 @@ TEST_F(WalClassTest, ARestartOnAShortLastSegmentKeepsItsRecordsAndAppendsPastIts
     constexpr size_t larger_segment_size = 64 * 1024;
     constexpr int records_before_restart = 500;
     constexpr int records_after_restart = 200;
-    const std::vector<uint8_t> payload(200, 0x22u);
+    const std::vector<uint8_t> payload(200, 0x22U);
     WalPosition end_of_records{};
     {
         Wal wal;
@@ -442,7 +442,7 @@ TEST_F(WalClassTest, ResumeWritingAfterReopenNoGap) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records));
-    ASSERT_EQ(records.size(), 5u);
+    ASSERT_EQ(records.size(), 5U);
     for (int i = 0; i < 5; ++i) {
         EXPECT_EQ(records[static_cast<size_t>(i)].seq_no, i + 1) << "index " << i;
     }
@@ -538,7 +538,7 @@ TEST_F(WalClassTest, SnapshotThenReopenWorks) {
     Wal wal;
     const int64_t last = wal.open(dir_, small_segment, capture(records), WalOpenMode{WalOpenMode::UseSnapshot});
     EXPECT_EQ(last, 5);
-    ASSERT_EQ(records.size(), 1u);
+    ASSERT_EQ(records.size(), 1U);
     EXPECT_EQ(records[0].seq_no, 5);
 }
 
@@ -565,7 +565,7 @@ TEST_F(WalClassTest, TruncatedSnapshotFallsBackToFullReplay) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records), WalOpenMode{WalOpenMode::UseSnapshot});
-    EXPECT_EQ(records.size(), 3u) << "Truncated snapshot must be ignored; all records replayed";
+    EXPECT_EQ(records.size(), 3U) << "Truncated snapshot must be ignored; all records replayed";
 }
 
 TEST_F(WalClassTest, WrongMagicSnapshotFallsBackToFullReplay) {
@@ -590,7 +590,7 @@ TEST_F(WalClassTest, WrongMagicSnapshotFallsBackToFullReplay) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records), WalOpenMode{WalOpenMode::UseSnapshot});
-    EXPECT_EQ(records.size(), 3u) << "Wrong magic must be ignored; all records replayed";
+    EXPECT_EQ(records.size(), 3U) << "Wrong magic must be ignored; all records replayed";
 }
 
 TEST_F(WalClassTest, WrongVersionSnapshotFallsBackToFullReplay) {
@@ -615,7 +615,7 @@ TEST_F(WalClassTest, WrongVersionSnapshotFallsBackToFullReplay) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records), WalOpenMode{WalOpenMode::UseSnapshot});
-    EXPECT_EQ(records.size(), 3u) << "Wrong version must be ignored; all records replayed";
+    EXPECT_EQ(records.size(), 3U) << "Wrong version must be ignored; all records replayed";
 }
 
 // Malformed WAL entry: payload too small to contain the Wal header prefix
@@ -634,8 +634,8 @@ TEST_F(WalClassTest, MalformedWalEntryIsSkipped) {
     std::vector<CapturedRecord> records;
     Wal wal;
     wal.open(dir_, segment_size, capture(records));
-    EXPECT_EQ(records.size(), 0u) << "Malformed entry must be silently skipped";
-    EXPECT_EQ(wal.record_count(), 0u);
+    EXPECT_EQ(records.size(), 0U) << "Malformed entry must be silently skipped";
+    EXPECT_EQ(wal.record_count(), 0U);
 }
 
 TEST_F(WalClassTest, TruncateBelowDeletesConsumedSegmentsAndKeepsTheRest) {

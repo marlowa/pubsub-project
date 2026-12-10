@@ -69,7 +69,7 @@ using matching_engine::OrderKeyHash;
 using Clock = std::chrono::steady_clock;
 
 // The process's resident memory in kilobytes, as the kernel reports it, or -1 if it cannot be read.
-long resident_kilobytes() {
+int64_t resident_kilobytes() {
     std::ifstream status("/proc/self/status");
     std::string line;
     while (std::getline(status, line)) {
@@ -81,7 +81,7 @@ long resident_kilobytes() {
 }
 
 // A distinct identity for the order numbered n, spread over a thousand members as a real day's orders are.
-OrderKey key_for(long n) {
+OrderKey key_for(int64_t n) {
     const auto session = fix_common::SessionIdentity::make("MEMBER" + std::to_string(n % 1000), 1);
     return OrderKey::make(session, "CLORDID-" + std::to_string(n));
 }
@@ -100,15 +100,15 @@ int usage() {
     return 2;
 }
 
-int measure_map(long orders) {
+int measure_map(int64_t orders) {
     pubsub_itc_fw::IncrementalRehashMap<OrderKey, OrderBook::SlotIndex, OrderKeyHash> map;
-    const long before = resident_kilobytes();
+    const int64_t before = resident_kilobytes();
     map.reserve(static_cast<size_t>(orders));
-    const long reserved = resident_kilobytes();
-    for (long n = 0; n < orders; ++n) {
+    const int64_t reserved = resident_kilobytes();
+    for (int64_t n = 0; n < orders; ++n) {
         map.emplace(key_for(n), static_cast<OrderBook::SlotIndex>(n));
     }
-    const long filled = resident_kilobytes();
+    const int64_t filled = resident_kilobytes();
     fmt::print("map: {} orders in {} slots; resident memory {} kB before, {} kB once reserved, {} kB once filled; the map took {} kB\n", orders, map.capacity(),
                before, reserved, filled, filled - before);
     return 0;
@@ -125,12 +125,12 @@ int measure_create(const std::string& region, OrderBook::SlotIndex records) {
     return 0;
 }
 
-int fill(const std::string& region, OrderBook::SlotIndex records, long orders) {
+int fill(const std::string& region, OrderBook::SlotIndex records, int64_t orders) {
     OrderBook book;
     book.open(region, records, static_cast<size_t>(orders));
     const auto start = Clock::now();
     OrderEntry entry{};
-    for (long n = 0; n < orders; ++n) {
+    for (int64_t n = 0; n < orders; ++n) {
         entry.placed_at_seq_no = n;
         if (!book.add(key_for(n), entry, n + 1)) {
             fmt::print(stderr, "fill: the region was full after {} orders\n", n);
@@ -142,7 +142,7 @@ int fill(const std::string& region, OrderBook::SlotIndex records, long orders) {
     return 0;
 }
 
-int measure_recover(const std::string& region, OrderBook::SlotIndex records, long orders) {
+int measure_recover(const std::string& region, OrderBook::SlotIndex records, int64_t orders) {
     OrderBook book;
     const auto start = Clock::now();
     book.open(region, records, static_cast<size_t>(orders));
@@ -153,13 +153,13 @@ int measure_recover(const std::string& region, OrderBook::SlotIndex records, lon
     return 0;
 }
 
-int measure_visit_in_order(const std::string& region, OrderBook::SlotIndex records, long orders) {
+int measure_visit_in_order(const std::string& region, OrderBook::SlotIndex records, int64_t orders) {
     OrderBook book;
     book.open(region, records, static_cast<size_t>(orders));
     const OrderBook::Recovery found = book.recover();
     int64_t previous = -1;
-    long visited = 0;
-    long out_of_order = 0;
+    int64_t visited = 0;
+    int64_t out_of_order = 0;
     const auto start = Clock::now();
     book.for_each_in_order_placed([&](const OrderEntry& entry) {
         if (entry.placed_at_seq_no <= previous) {
@@ -171,15 +171,15 @@ int measure_visit_in_order(const std::string& region, OrderBook::SlotIndex recor
     const double took = seconds_since(start);
     // The list is freed before the visit returns, so the resident memory afterwards does not show it; its size is
     // what it is made of, one pair for each open order.
-    const auto list_megabytes = static_cast<long>(static_cast<size_t>(visited) * sizeof(std::pair<int64_t, OrderBook::SlotIndex>) / (1024 * 1024));
+    const auto list_megabytes = static_cast<int64_t>(static_cast<size_t>(visited) * sizeof(std::pair<int64_t, OrderBook::SlotIndex>) / (1024 * 1024));
     fmt::print("visit-in-order: {} open orders visited in the order placed in {:.3f} s; {} out of order; the list sorted took {} MB while it lasted\n", visited,
                took, out_of_order, list_megabytes);
     return found.orders == static_cast<size_t>(visited) && out_of_order == 0 ? 0 : 1;
 }
 
-int measure_sort(long orders) {
+int measure_sort(int64_t orders) {
     std::vector<std::pair<int64_t, OrderBook::SlotIndex>> placed(static_cast<size_t>(orders));
-    for (long n = 0; n < orders; ++n) {
+    for (int64_t n = 0; n < orders; ++n) {
         placed[static_cast<size_t>(n)] = {n + 1, static_cast<OrderBook::SlotIndex>(n)};
     }
     // A fixed seed, so that a run can be repeated exactly.
@@ -189,7 +189,7 @@ int measure_sort(long orders) {
     std::sort(placed.begin(), placed.end());
     const double took = seconds_since(start);
     const bool sorted = std::is_sorted(placed.begin(), placed.end());
-    fmt::print("sort: {} pairs of 16 bytes ({} MB) sorted in {:.3f} s; {}\n", orders, static_cast<long>(placed.size() * sizeof(placed[0]) / (1024 * 1024)),
+    fmt::print("sort: {} pairs of 16 bytes ({} MB) sorted in {:.3f} s; {}\n", orders, static_cast<int64_t>(placed.size() * sizeof(placed[0]) / (1024 * 1024)),
                took, sorted ? "sorted" : "NOT SORTED");
     return sorted ? 0 : 1;
 }
@@ -218,7 +218,7 @@ int main(int argc, char** argv) {
     if (argc != 5) {
         return usage();
     }
-    const long orders = std::atol(argv[4]);
+    const int64_t orders = std::atol(argv[4]);
     if (mode == "fill") {
         return fill(region, records, orders);
     }

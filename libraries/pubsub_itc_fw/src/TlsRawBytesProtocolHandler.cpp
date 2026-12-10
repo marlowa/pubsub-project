@@ -37,6 +37,8 @@ namespace {
 std::string collect_openssl_errors() {
     std::string result;
     std::array<char, 256> buffer{};
+    // OpenSSL reports its error codes as unsigned long, so the variable that holds one has that type.
+    // NOLINTNEXTLINE(google-runtime-int)
     unsigned long code{0};
     while ((code = ERR_get_error()) != 0) {
         ERR_error_string_n(code, buffer.data(), buffer.size());

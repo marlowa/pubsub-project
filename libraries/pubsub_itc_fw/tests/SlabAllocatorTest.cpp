@@ -187,8 +187,8 @@ TEST_F(SlabAllocatorTest, AllocationsAreAligned) {
     void* ptr1 = slab.allocate(1);
     void* ptr2 = slab.allocate(1);
 
-    EXPECT_EQ(reinterpret_cast<uintptr_t>(ptr1) % alignment, 0u);
-    EXPECT_EQ(reinterpret_cast<uintptr_t>(ptr2) % alignment, 0u);
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(ptr1) % alignment, 0U);
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(ptr2) % alignment, 0U);
 }
 
 // Cross-thread deallocation: multiple threads free chunks from the same slab.
@@ -337,7 +337,7 @@ TEST_F(SlabAllocatorTest, RepeatedResetAndReuse) {
 
         slab.reset();
 
-        EXPECT_EQ(slab.bytes_used(), 0u);
+        EXPECT_EQ(slab.bytes_used(), 0U);
         EXPECT_FALSE(slab.is_full());
         EXPECT_TRUE(slab.is_empty());
     }

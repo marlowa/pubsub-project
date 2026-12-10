@@ -163,9 +163,9 @@ class IncrementalRehashMapTest : public ::testing::Test {
 
 TEST_F(IncrementalRehashMapTest, EmptyMapHasNoEntriesAndAllocatesNothing) {
     const IntMap map;
-    EXPECT_EQ(map.size(), 0u);
+    EXPECT_EQ(map.size(), 0U);
     EXPECT_TRUE(map.empty());
-    EXPECT_EQ(map.capacity(), 0u);
+    EXPECT_EQ(map.capacity(), 0U);
     EXPECT_FALSE(map.is_migrating());
     EXPECT_EQ(map.begin(), map.end());
 }
@@ -176,19 +176,19 @@ TEST_F(IncrementalRehashMapTest, InsertThenFindReturnsTheEntry) {
     EXPECT_TRUE(result.second);
     EXPECT_EQ(result.first->first, 42);
     EXPECT_EQ(result.first->second, 4200);
-    EXPECT_EQ(map.size(), 1u);
+    EXPECT_EQ(map.size(), 1U);
 
     const auto found = map.find(42);
     ASSERT_NE(found, map.end());
     EXPECT_EQ(found->second, 4200);
-    EXPECT_EQ(map.count(42), 1u);
+    EXPECT_EQ(map.count(42), 1U);
 }
 
 TEST_F(IncrementalRehashMapTest, FindMissingKeyReturnsEnd) {
     IntMap map;
     map.emplace(1, 1);
     EXPECT_EQ(map.find(2), map.end());
-    EXPECT_EQ(map.count(2), 0u);
+    EXPECT_EQ(map.count(2), 0U);
 }
 
 TEST_F(IncrementalRehashMapTest, FindOnAnEmptyMapReturnsEnd) {
@@ -203,7 +203,7 @@ TEST_F(IncrementalRehashMapTest, EmplaceLeavesAnExistingEntryAlone) {
     const auto result = map.emplace(1, 999);
     EXPECT_FALSE(result.second);
     EXPECT_EQ(result.first->second, 100);
-    EXPECT_EQ(map.size(), 1u);
+    EXPECT_EQ(map.size(), 1U);
 }
 
 TEST_F(IncrementalRehashMapTest, InsertOrAssignOverwritesAnExistingEntry) {
@@ -212,7 +212,7 @@ TEST_F(IncrementalRehashMapTest, InsertOrAssignOverwritesAnExistingEntry) {
     const auto result = map.insert_or_assign(1, 999);
     EXPECT_FALSE(result.second);
     EXPECT_EQ(result.first->second, 999);
-    EXPECT_EQ(map.size(), 1u);
+    EXPECT_EQ(map.size(), 1U);
     EXPECT_EQ(map.find(1)->second, 999);
 }
 
@@ -220,7 +220,7 @@ TEST_F(IncrementalRehashMapTest, InsertOrAssignInsertsWhenAbsent) {
     IntMap map;
     const auto result = map.insert_or_assign(1, 100);
     EXPECT_TRUE(result.second);
-    EXPECT_EQ(map.size(), 1u);
+    EXPECT_EQ(map.size(), 1U);
 }
 
 TEST_F(IncrementalRehashMapTest, FindValueGivesAPointerForModificationInPlace) {
@@ -236,16 +236,16 @@ TEST_F(IncrementalRehashMapTest, FindValueGivesAPointerForModificationInPlace) {
 TEST_F(IncrementalRehashMapTest, EraseRemovesTheEntry) {
     IntMap map;
     map.emplace(1, 100);
-    EXPECT_EQ(map.erase(1), 1u);
-    EXPECT_EQ(map.size(), 0u);
+    EXPECT_EQ(map.erase(1), 1U);
+    EXPECT_EQ(map.size(), 0U);
     EXPECT_EQ(map.find(1), map.end());
 }
 
 TEST_F(IncrementalRehashMapTest, EraseOfAMissingKeyReportsNothingRemoved) {
     IntMap map;
     map.emplace(1, 100);
-    EXPECT_EQ(map.erase(2), 0u);
-    EXPECT_EQ(map.size(), 1u);
+    EXPECT_EQ(map.erase(2), 0U);
+    EXPECT_EQ(map.size(), 1U);
 }
 
 TEST_F(IncrementalRehashMapTest, EraseByIteratorReturnsTheFollowingEntry) {
@@ -256,7 +256,7 @@ TEST_F(IncrementalRehashMapTest, EraseByIteratorReturnsTheFollowingEntry) {
     const auto position = map.find(3);
     ASSERT_NE(position, map.end());
     const auto following = map.erase(position);
-    EXPECT_EQ(map.size(), 4u);
+    EXPECT_EQ(map.size(), 4U);
     EXPECT_EQ(map.find(3), map.end());
     // The order is unspecified, so the guarantee under test is that the returned iterator is
     // usable and never names the erased entry.
@@ -269,7 +269,7 @@ TEST_F(IncrementalRehashMapTest, ErasingEndIsIgnored) {
     IntMap map;
     map.emplace(1, 100);
     EXPECT_EQ(map.erase(map.end()), map.end());
-    EXPECT_EQ(map.size(), 1u);
+    EXPECT_EQ(map.size(), 1U);
 }
 
 TEST_F(IncrementalRehashMapTest, AnErasedSlotIsReusedByTheNextInsert) {
@@ -278,15 +278,15 @@ TEST_F(IncrementalRehashMapTest, AnErasedSlotIsReusedByTheNextInsert) {
     const size_t capacity_before = map.capacity();
     for (int round = 0; round < 1000; ++round) {
         map.emplace(round, round);
-        EXPECT_EQ(map.erase(round), 1u);
+        EXPECT_EQ(map.erase(round), 1U);
     }
-    EXPECT_EQ(map.size(), 0u);
+    EXPECT_EQ(map.size(), 0U);
     // 1000 inserts into a table of 16 slots, each erased again. Erasing shifts entries back rather
     // than marking the slot, so the table is never copied, not even to the same size, and keeps the
     // capacity it was reserved with (docs/framework/deleting_without_erased_marks.md).
     EXPECT_EQ(map.capacity(), capacity_before);
     EXPECT_FALSE(map.is_migrating());
-    EXPECT_EQ(map.slots_marked_erased(), 0u);
+    EXPECT_EQ(map.slots_marked_erased(), 0U);
 }
 
 TEST_F(IncrementalRehashMapTest, ClearEmptiesTheMapAndKeepsItsCapacity) {
@@ -297,7 +297,7 @@ TEST_F(IncrementalRehashMapTest, ClearEmptiesTheMapAndKeepsItsCapacity) {
         map.emplace(key, key);
     }
     map.clear();
-    EXPECT_EQ(map.size(), 0u);
+    EXPECT_EQ(map.size(), 0U);
     EXPECT_TRUE(map.empty());
     EXPECT_EQ(map.begin(), map.end());
     EXPECT_EQ(map.capacity(), capacity_before);
@@ -310,7 +310,7 @@ TEST_F(IncrementalRehashMapTest, ClearEmptiesTheMapAndKeepsItsCapacity) {
 TEST_F(IncrementalRehashMapTest, ReserveOnAnEmptyMapAllocatesWithoutMigrating) {
     IntMap map;
     map.reserve(1000);
-    EXPECT_GE(map.capacity(), 2000u); // load factor of a half
+    EXPECT_GE(map.capacity(), 2000U); // load factor of a half
     EXPECT_FALSE(map.is_migrating());
 
     for (int key = 0; key < 1000; ++key) {
@@ -318,7 +318,7 @@ TEST_F(IncrementalRehashMapTest, ReserveOnAnEmptyMapAllocatesWithoutMigrating) {
     }
     // The whole point of pre-sizing: a thousand entries went in without a single migration.
     EXPECT_FALSE(map.is_migrating());
-    EXPECT_EQ(map.size(), 1000u);
+    EXPECT_EQ(map.size(), 1000U);
 }
 
 TEST_F(IncrementalRehashMapTest, ReserveOnAPopulatedMapMigratesRatherThanStalling) {
@@ -348,7 +348,7 @@ TEST_F(IncrementalRehashMapTest, IterationVisitsEveryEntryExactlyOnce) {
         ++seen[static_cast<size_t>(entry.first)];
         ++visited;
     }
-    EXPECT_EQ(visited, 500u);
+    EXPECT_EQ(visited, 500U);
     for (size_t index = 0; index < seen.size(); ++index) {
         EXPECT_EQ(seen[index], 1) << "entry " << index << " visited " << seen[index] << " times";
     }
@@ -360,7 +360,7 @@ TEST_F(IncrementalRehashMapTest, MoveConstructionTransfersTheEntries) {
         source.emplace(key, key);
     }
     const IntMap moved(std::move(source));
-    EXPECT_EQ(moved.size(), 100u);
+    EXPECT_EQ(moved.size(), 100U);
     EXPECT_EQ(moved.find(50)->second, 50);
 }
 
@@ -374,7 +374,7 @@ TEST_F(IncrementalRehashMapTest, MoveAssignmentReleasesWhatTheTargetHeld) {
         target.emplace(key + 1000, key);
     }
     target = std::move(source);
-    EXPECT_EQ(target.size(), 100u);
+    EXPECT_EQ(target.size(), 100U);
     EXPECT_EQ(target.find(50)->second, 50);
     EXPECT_EQ(target.find(1000), target.end());
 }
@@ -383,15 +383,15 @@ TEST_F(IncrementalRehashMapTest, ConstructionWithAnInitialCapacityAllocatesUpFro
     // The construction site the matching engine uses: size the book once, at startup, and take
     // no migration at all on the way to that size.
     IntMap map(1000);
-    EXPECT_GE(map.capacity(), 2000u);
+    EXPECT_GE(map.capacity(), 2000U);
     EXPECT_FALSE(map.is_migrating());
-    EXPECT_EQ(map.size(), 0u);
+    EXPECT_EQ(map.size(), 0U);
 
     for (int key = 0; key < 1000; ++key) {
         map.emplace(key, key);
     }
     EXPECT_FALSE(map.is_migrating());
-    EXPECT_EQ(map.size(), 1000u);
+    EXPECT_EQ(map.size(), 1000U);
 }
 
 TEST_F(IncrementalRehashMapTest, SelfMoveAssignmentLeavesTheMapIntact) {
@@ -402,7 +402,7 @@ TEST_F(IncrementalRehashMapTest, SelfMoveAssignmentLeavesTheMapIntact) {
     // Through a function so the compiler cannot see the self-move and warn about it. The guard
     // being tested is what stops the map releasing its own tables and then adopting them.
     move_assign(map, map);
-    EXPECT_EQ(map.size(), 100u);
+    EXPECT_EQ(map.size(), 100U);
     EXPECT_EQ(map.find(50)->second, 50);
 }
 
@@ -432,8 +432,8 @@ TEST_F(IncrementalRehashMapTest, FindValueMidMigrationFindsEntriesInEitherTable)
 TEST_F(IncrementalRehashMapTest, ClearOnAMapThatNeverAllocatedIsHarmless) {
     IntMap map;
     map.clear();
-    EXPECT_EQ(map.size(), 0u);
-    EXPECT_EQ(map.capacity(), 0u);
+    EXPECT_EQ(map.size(), 0U);
+    EXPECT_EQ(map.capacity(), 0U);
     EXPECT_EQ(map.begin(), map.end());
 
     map.emplace(1, 1);
@@ -444,7 +444,7 @@ TEST_F(IncrementalRehashMapTest, GrowthStartsAMigrationRatherThanRehashingInOneG
     SteppedMap map;
     const int inserted = fill_until_migrating(map);
     EXPECT_TRUE(map.is_migrating());
-    EXPECT_GT(map.migration_slots_remaining(), 0u);
+    EXPECT_GT(map.migration_slots_remaining(), 0U);
     for (int key = 0; key < inserted; ++key) {
         ASSERT_NE(map.find(key), map.end()) << "entry " << key << " lost at the start of a migration";
     }
@@ -462,7 +462,7 @@ TEST_F(IncrementalRehashMapTest, AMigrationFinishesWithinTheOperationsItsRateAll
         map.erase(-1);
     }
     EXPECT_FALSE(map.is_migrating());
-    EXPECT_EQ(map.migration_slots_remaining(), 0u);
+    EXPECT_EQ(map.migration_slots_remaining(), 0U);
 }
 
 TEST_F(IncrementalRehashMapTest, EntriesAreFoundInWhicheverTableHoldsThem) {
@@ -509,7 +509,7 @@ TEST_F(IncrementalRehashMapTest, EraseMidMigrationRemovesFromEitherTable) {
 
     auto expected_size = static_cast<size_t>(inserted);
     for (int key = 0; key < inserted; key += 2) {
-        EXPECT_EQ(map.erase(key), 1u) << "entry " << key << " could not be erased mid-migration";
+        EXPECT_EQ(map.erase(key), 1U) << "entry " << key << " could not be erased mid-migration";
         --expected_size;
         EXPECT_EQ(map.size(), expected_size);
     }
@@ -563,7 +563,7 @@ TEST_F(IncrementalRehashMapTest, TheIncomingTableFillingMidMigrationIsHandled) {
     for (int key = 0; key < 20'000; ++key) {
         map.emplace(key, key);
     }
-    EXPECT_EQ(map.size(), 20'000u);
+    EXPECT_EQ(map.size(), 20'000U);
     for (int key = 0; key < 20'000; ++key) {
         ASSERT_NE(map.find(key), map.end()) << "entry " << key << " lost when the incoming table filled";
         EXPECT_EQ(map.find(key)->second, key);
@@ -575,7 +575,7 @@ TEST_F(IncrementalRehashMapTest, ConstantHashFindsEveryEntry) {
     for (int key = 0; key < 500; ++key) {
         map.emplace(key, key * 3);
     }
-    EXPECT_EQ(map.size(), 500u);
+    EXPECT_EQ(map.size(), 500U);
     for (int key = 0; key < 500; ++key) {
         ASSERT_NE(map.find(key), map.end()) << "entry " << key << " lost in a single probe chain";
         EXPECT_EQ(map.find(key)->second, key * 3);
@@ -591,7 +591,7 @@ TEST_F(IncrementalRehashMapTest, ConstantHashSurvivesErasureFromTheMiddleOfTheCh
     // Erase from the middle of one long probe chain. A tombstone that terminated a probe
     // instead of being skipped would lose every entry beyond it.
     for (int key = 50; key < 150; ++key) {
-        EXPECT_EQ(map.erase(key), 1u);
+        EXPECT_EQ(map.erase(key), 1U);
     }
     for (int key = 0; key < 50; ++key) {
         EXPECT_NE(map.find(key), map.end()) << "entry " << key << " lost from before the tombstones";
@@ -613,7 +613,7 @@ TEST_F(IncrementalRehashMapTest, NarrowHashClustersWithoutLosingEntries) {
         ASSERT_NE(map.find(key), map.end()) << "entry " << key << " lost under heavy clustering";
     }
     for (int key = 0; key < 1000; key += 3) {
-        EXPECT_EQ(map.erase(key), 1u);
+        EXPECT_EQ(map.erase(key), 1U);
     }
     for (int key = 0; key < 1000; ++key) {
         const bool should_be_present = (key % 3) != 0;
@@ -645,7 +645,7 @@ TEST_F(IncrementalRehashMapTest, EraseDestroysTheEntryItRemoves) {
     CountedMap map;
     map.emplace(1, CountedValue(1));
     const int live_before = CountedValue::live_count();
-    EXPECT_EQ(map.erase(1), 1u);
+    EXPECT_EQ(map.erase(1), 1U);
     EXPECT_EQ(CountedValue::live_count(), live_before - 1);
 }
 
@@ -694,7 +694,7 @@ TEST_F(IncrementalRehashMapTest, TheBoundHoldsAcrossManyDoublings) {
         ASSERT_LE(static_cast<size_t>(CountedValue::moves - moves_before), CountedMap::migration_slots_per_operation + 1)
             << "the per-operation bound broke at a map size of " << map.size();
     }
-    EXPECT_EQ(map.size(), 200'000u);
+    EXPECT_EQ(map.size(), 200'000U);
 }
 
 TEST_F(IncrementalRehashMapTest, EachTableAllocationIsReportedOnceAndWhole) {
@@ -712,7 +712,7 @@ TEST_F(IncrementalRehashMapTest, EachTableAllocationIsReportedOnceAndWhole) {
     }
 
     ASSERT_FALSE(reported_sizes.empty()) << "the reporter never fired, so growth is invisible again";
-    EXPECT_EQ(map.size(), 20'000u);
+    EXPECT_EQ(map.size(), 20'000U);
     // One report per table rather than one per array, and each table larger than the last, so
     // the log reads as a structure doubling rather than as unrelated allocations.
     for (size_t index = 1; index < reported_sizes.size(); ++index) {
@@ -731,7 +731,7 @@ TEST_F(IncrementalRehashMapTest, AllocationsBelowTheThresholdAreNotReported) {
     for (int key = 0; key < 1000; ++key) {
         map.emplace(key, key);
     }
-    EXPECT_EQ(reports, 0u) << "a small table was reported, which is the noise the threshold exists to prevent";
+    EXPECT_EQ(reports, 0U) << "a small table was reported, which is the noise the threshold exists to prevent";
 }
 
 TEST_F(IncrementalRehashMapTest, AMapWithNoReporterIsUnaffected) {
@@ -739,7 +739,7 @@ TEST_F(IncrementalRehashMapTest, AMapWithNoReporterIsUnaffected) {
     for (int key = 0; key < 5000; ++key) {
         map.emplace(key, key);
     }
-    EXPECT_EQ(map.size(), 5000u);
+    EXPECT_EQ(map.size(), 5000U);
 }
 
 TEST_F(IncrementalRehashMapTest, RandomisedOperationsAgreeWithUnorderedMap) {
@@ -851,7 +851,7 @@ TEST_F(IncrementalRehashMapTest, AMapHandedOverIsOwnedByTheThreadThatTookItOver)
 TEST_F(IncrementalRehashMapTest, ErasingShiftsLaterEntriesOfTheRunBackIntoTheGap) {
     HomeMap map;
     map.reserve(4);
-    ASSERT_EQ(map.capacity(), 16u);
+    ASSERT_EQ(map.capacity(), 16U);
     const int a = 2;
     const int b = 18;
     const int c = 19;
@@ -860,13 +860,13 @@ TEST_F(IncrementalRehashMapTest, ErasingShiftsLaterEntriesOfTheRunBackIntoTheGap
         map.emplace(key, key);
     }
     ASSERT_EQ(keys_in_slot_order(map), (std::vector<int>{a, b, c, d}));
-    EXPECT_EQ(map.erase(a), 1u);
+    EXPECT_EQ(map.erase(a), 1U);
     EXPECT_EQ(keys_in_slot_order(map), (std::vector<int>{b, c, d})) << "B and C move back to slots 2 and 3; D stays in 5";
     for (const int key : {b, c, d}) {
         EXPECT_NE(map.find(key), map.end()) << key;
     }
     EXPECT_EQ(map.find(a), map.end());
-    EXPECT_EQ(map.slots_marked_erased(), 0u);
+    EXPECT_EQ(map.slots_marked_erased(), 0U);
     // The slot C left, 4, is now empty: an entry whose home is 4 goes straight into it, before D.
     map.emplace(20, 20);
     EXPECT_EQ(keys_in_slot_order(map), (std::vector<int>{b, c, 20, d}));
@@ -877,17 +877,17 @@ TEST_F(IncrementalRehashMapTest, ErasingShiftsLaterEntriesOfTheRunBackIntoTheGap
 TEST_F(IncrementalRehashMapTest, ErasingShiftsBackAcrossTheEndOfTheTable) {
     HomeMap map;
     map.reserve(4);
-    ASSERT_EQ(map.capacity(), 16u);
+    ASSERT_EQ(map.capacity(), 16U);
     for (const int key : {15, 31, 47}) {
         map.emplace(key, key);
     }
     ASSERT_EQ(keys_in_slot_order(map), (std::vector<int>{31, 47, 15}));
-    EXPECT_EQ(map.erase(15), 1u);
+    EXPECT_EQ(map.erase(15), 1U);
     EXPECT_EQ(keys_in_slot_order(map), (std::vector<int>{47, 31})) << "31 moves back to slot 15, and 47 to slot 0";
-    EXPECT_EQ(map.erase(31), 1u);
+    EXPECT_EQ(map.erase(31), 1U);
     EXPECT_EQ(keys_in_slot_order(map), (std::vector<int>{47})) << "47 moves back across the end, to slot 15";
     EXPECT_NE(map.find(47), map.end());
-    EXPECT_EQ(map.slots_marked_erased(), 0u);
+    EXPECT_EQ(map.slots_marked_erased(), 0U);
 }
 
 // An entry moves back only as far as its home: 3 in slot 3, 19 (home 3) in slot 4, 4 (home 4) in slot 5. Erasing 3 moves
@@ -896,14 +896,14 @@ TEST_F(IncrementalRehashMapTest, ErasingShiftsBackAcrossTheEndOfTheTable) {
 TEST_F(IncrementalRehashMapTest, AnEntryMovesBackOnlyAsFarAsItsHome) {
     HomeMap map;
     map.reserve(4);
-    ASSERT_EQ(map.capacity(), 16u);
+    ASSERT_EQ(map.capacity(), 16U);
     for (const int key : {3, 19, 4}) {
         map.emplace(key, key);
     }
     ASSERT_EQ(keys_in_slot_order(map), (std::vector<int>{3, 19, 4}));
-    EXPECT_EQ(map.erase(3), 1u);
+    EXPECT_EQ(map.erase(3), 1U);
     EXPECT_EQ(keys_in_slot_order(map), (std::vector<int>{19, 4}));
-    EXPECT_EQ(map.erase(19), 1u);
+    EXPECT_EQ(map.erase(19), 1U);
     EXPECT_EQ(keys_in_slot_order(map), (std::vector<int>{4}));
     EXPECT_NE(map.find(4), map.end());
     // Had 4 been moved into slot 3, the search from its home, 4, would meet an empty slot at once and not find it; and
@@ -926,7 +926,7 @@ TEST_F(IncrementalRehashMapTest, ChurnLeavesNoSlotMarkedAndNeverCopiesTheTable) 
         } else {
             map.erase(key);
         }
-        ASSERT_EQ(map.slots_marked_erased(), 0u) << "at step " << step;
+        ASSERT_EQ(map.slots_marked_erased(), 0U) << "at step " << step;
     }
     EXPECT_EQ(map.capacity(), capacity);
     EXPECT_FALSE(map.is_migrating());
@@ -976,8 +976,8 @@ TEST_F(IncrementalRehashMapTest, ErasingWhileWalkingVisitsEveryEntryAndEmptiesTh
         ++visited[entry->first];
         entry = map.erase(entry);
     }
-    EXPECT_EQ(map.size(), 0u);
-    EXPECT_EQ(visited.size(), 200u);
+    EXPECT_EQ(map.size(), 0U);
+    EXPECT_EQ(visited.size(), 200U);
 }
 
 // remove(iterator) is the same removal as erase(iterator), shifting later entries back, for a caller that has found the
@@ -990,11 +990,11 @@ TEST_F(IncrementalRehashMapTest, RemoveByIteratorShiftsLaterEntriesBack) {
     }
     map.remove(map.find(2));
     EXPECT_EQ(keys_in_slot_order(map), (std::vector<int>{18, 19, 5}));
-    EXPECT_EQ(map.size(), 3u);
+    EXPECT_EQ(map.size(), 3U);
     EXPECT_EQ(map.find(2), map.end());
     map.remove(map.end());
-    EXPECT_EQ(map.size(), 3u) << "removing end() does nothing";
-    EXPECT_EQ(map.slots_marked_erased(), 0u);
+    EXPECT_EQ(map.size(), 3U) << "removing end() does nothing";
+    EXPECT_EQ(map.slots_marked_erased(), 0U);
 }
 
 // Entries moved into a larger table by a migration keep their hashes, so they are still found there and can still be
@@ -1016,7 +1016,7 @@ TEST_F(IncrementalRehashMapTest, EntriesMovedByAMigrationAreFoundAndErasedByThei
         }
         was_migrating = map.is_migrating();
     }
-    ASSERT_GE(migrations_seen, 5u) << "the map must have grown through several migrations for this test to mean anything";
+    ASSERT_GE(migrations_seen, 5U) << "the map must have grown through several migrations for this test to mean anything";
     ASSERT_EQ(map.size(), reference.size());
     for (const auto& [key, value] : reference) {
         const auto found = map.find(key);

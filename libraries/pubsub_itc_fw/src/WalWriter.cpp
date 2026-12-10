@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -218,7 +219,7 @@ void WalWriter::complete_short_segments(uint64_t from) {
             continue;
         }
         char* parsed_end = nullptr;
-        const unsigned long long number = std::strtoull(name.c_str() + 4, &parsed_end, 10);
+        const uint64_t number = std::strtoull(name.c_str() + 4, &parsed_end, 10);
         if (parsed_end == name.c_str() + 10 && number >= from) {
             segments.push_back(number);
         }

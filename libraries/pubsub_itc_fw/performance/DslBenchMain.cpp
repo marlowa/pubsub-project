@@ -6,27 +6,28 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <iostream>
 #include <string_view>
 
 using namespace pubsub_itc_fw;
 
 // Timing helper
-template <typename F> long long measure_avg_ns(F&& fn, int iterations, long long& min_ns, long long& max_ns) {
+template <typename F> int64_t measure_avg_ns(F&& fn, int iterations, int64_t& min_ns, int64_t& max_ns) {
     for (int i = 0; i < 100; ++i) {
         fn();
     }
 
-    min_ns = std::numeric_limits<long long>::max();
+    min_ns = std::numeric_limits<int64_t>::max();
     max_ns = 0;
-    long long total = 0;
+    int64_t total = 0;
 
     for (int i = 0; i < iterations; ++i) {
         auto start = std::chrono::high_resolution_clock::now();
         fn();
         auto end = std::chrono::high_resolution_clock::now();
 
-        const long long ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+        const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
         total += ns;
         min_ns = std::min(min_ns, ns);
         max_ns = std::max(max_ns, ns);
@@ -46,10 +47,10 @@ template <typename OwningMessage, typename ViewMessage> void benchmark_message(c
     alignas(64) std::array<uint8_t, 4096> decode_arena_storage{};
     BumpAllocator decode_arena(decode_arena_storage.data(), decode_arena_storage.size());
 
-    long long min_enc = 0;
-    long long max_enc = 0;
-    long long min_dec = 0;
-    long long max_dec = 0;
+    int64_t min_enc = 0;
+    int64_t max_enc = 0;
+    int64_t min_dec = 0;
+    int64_t max_dec = 0;
 
     auto avg_enc = measure_avg_ns([&] { static_cast<void>(encode(message, buffer, sizeof(buffer), written, bytes_needed)); }, iterations, min_enc, max_enc);
 

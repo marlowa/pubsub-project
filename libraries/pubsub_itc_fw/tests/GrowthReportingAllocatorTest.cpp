@@ -43,7 +43,7 @@ TEST_F(GrowthReportingAllocatorTest, AllocationAboveTheThresholdIsReported) {
     GrowthReportingAllocator<int> allocator(&reporter_);
     int* block = allocator.allocate(small_threshold_bytes);
     ASSERT_NE(block, nullptr);
-    EXPECT_EQ(reports_, 1u);
+    EXPECT_EQ(reports_, 1U);
     EXPECT_EQ(last_reported_bytes_, small_threshold_bytes * sizeof(int));
     allocator.deallocate(block, small_threshold_bytes);
 }
@@ -52,7 +52,7 @@ TEST_F(GrowthReportingAllocatorTest, AllocationBelowTheThresholdIsNotReported) {
     GrowthReportingAllocator<int> allocator(&reporter_);
     int* block = allocator.allocate(1);
     ASSERT_NE(block, nullptr);
-    EXPECT_EQ(reports_, 0u);
+    EXPECT_EQ(reports_, 0U);
     allocator.deallocate(block, 1);
 }
 
@@ -62,7 +62,7 @@ TEST_F(GrowthReportingAllocatorTest, TheLargestAllocationIsRemembered) {
     int* large_block = allocator.allocate(small_threshold_bytes * 4);
     int* medium_block = allocator.allocate(small_threshold_bytes * 2);
 
-    EXPECT_EQ(reports_, 3u);
+    EXPECT_EQ(reports_, 3U);
     // The high-water mark stands: the last allocation was smaller and must not lower it.
     EXPECT_EQ(reporter_.largest_allocation_bytes.load(), small_threshold_bytes * 4 * sizeof(int));
     EXPECT_EQ(last_reported_largest_, small_threshold_bytes * 4 * sizeof(int));
@@ -76,7 +76,7 @@ TEST_F(GrowthReportingAllocatorTest, AnAllocatorWithNoReporterAllocatesSilently)
     GrowthReportingAllocator<int> allocator;
     int* block = allocator.allocate(small_threshold_bytes * 8);
     ASSERT_NE(block, nullptr);
-    EXPECT_EQ(reports_, 0u);
+    EXPECT_EQ(reports_, 0U);
     allocator.deallocate(block, small_threshold_bytes * 8);
 }
 
@@ -115,8 +115,8 @@ TEST_F(GrowthReportingAllocatorTest, AVectorReportsThroughIt) {
     for (int value = 0; value < 1000; ++value) {
         values.push_back(value);
     }
-    EXPECT_GT(reports_, 0u);
-    EXPECT_EQ(values.size(), 1000u);
+    EXPECT_GT(reports_, 0U);
+    EXPECT_EQ(values.size(), 1000U);
     EXPECT_GE(reporter_.largest_allocation_bytes.load(), values.size() * sizeof(int));
 }
 
@@ -132,8 +132,8 @@ TEST_F(GrowthReportingAllocatorTest, AHashMapReportsThroughItAfterTheRebind) {
     for (int key = 0; key < 5000; ++key) {
         map.emplace(key, key);
     }
-    EXPECT_EQ(map.size(), 5000u);
-    EXPECT_GT(reports_, 0u) << "the reporter was lost on the way through the map's rebind";
+    EXPECT_EQ(map.size(), 5000U);
+    EXPECT_GT(reports_, 0U) << "the reporter was lost on the way through the map's rebind";
     EXPECT_GT(reporter_.largest_allocation_bytes.load(), small_threshold_bytes);
 }
 

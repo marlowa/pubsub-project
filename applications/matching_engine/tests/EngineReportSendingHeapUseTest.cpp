@@ -31,7 +31,7 @@
 namespace {
 
 thread_local bool counting_allocations = false;
-thread_local long allocations_counted = 0;
+thread_local int64_t allocations_counted = 0;
 
 void* allocate(size_t bytes, size_t alignment) {
     if (counting_allocations) {
@@ -68,7 +68,7 @@ class AllocationCounter {
     AllocationCounter(const AllocationCounter& other) = delete;
     AllocationCounter& operator=(const AllocationCounter& other) = delete;
 
-    [[nodiscard]] long count() const {
+    [[nodiscard]] int64_t count() const {
         return allocations_counted;
     }
 };

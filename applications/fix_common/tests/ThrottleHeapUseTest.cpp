@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <new>
 #include <string>
@@ -31,7 +32,7 @@
 namespace {
 
 thread_local bool counting_allocations = false;
-thread_local long allocations_counted = 0;
+thread_local int64_t allocations_counted = 0;
 
 void* allocate(size_t bytes, size_t alignment) {
     if (counting_allocations) {
@@ -68,7 +69,7 @@ class AllocationCounter {
     AllocationCounter(const AllocationCounter& other) = delete;
     AllocationCounter& operator=(const AllocationCounter& other) = delete;
 
-    [[nodiscard]] long count() const {
+    [[nodiscard]] int64_t count() const {
         return allocations_counted;
     }
 };
@@ -160,8 +161,8 @@ TEST(ThrottleHeapUseTest, DecidingAboutCommandsNeverUsesTheHeap) {
 
     // Commands every 3 ms of each kind for 100 seconds of simulated time: well over the limits, so
     // every outcome occurs, every refusal text is read, and the ring buffers wrap many times.
-    long accepted = 0;
-    long refused = 0;
+    int64_t accepted = 0;
+    int64_t refused = 0;
     const AllocationCounter counter;
     for (int step = 0; step < 33'000; ++step) {
         const Clock::time_point now = start_time + std::chrono::milliseconds(step * 3);
@@ -173,7 +174,7 @@ TEST(ThrottleHeapUseTest, DecidingAboutCommandsNeverUsesTheHeap) {
             }
         }
     }
-    const long allocations = counter.count();
+    const int64_t allocations = counter.count();
 
     EXPECT_EQ(allocations, 0);
     EXPECT_GT(accepted, 0);
@@ -192,7 +193,7 @@ TEST(ThrottleHeapUseTest, KeepingAndAnsweringCommandsNeverUsesTheHeap) {
     }
     const std::vector<uint8_t> envelope(150, 0x42);
 
-    long kept = 0;
+    int64_t kept = 0;
     const AllocationCounter counter;
     // Every command is kept and then answered, a hundred commands behind, so the store wraps many times.
     for (size_t round = 0; round < 20; ++round) {
@@ -203,7 +204,7 @@ TEST(ThrottleHeapUseTest, KeepingAndAnsweringCommandsNeverUsesTheHeap) {
             static_cast<void>(store.answered("MEMBER", cl_ord_ids[(index + cl_ord_ids.size() - 100) % cl_ord_ids.size()]));
         }
     }
-    const long allocations = counter.count();
+    const int64_t allocations = counter.count();
     EXPECT_GT(kept, 10'000) << "too few commands were kept for the measurement to mean anything";
     EXPECT_EQ(allocations, 0) << "keeping or answering a command used the heap";
 }

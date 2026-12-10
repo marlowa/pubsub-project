@@ -38,7 +38,7 @@ TEST_F(InetAddressTest, CreateFromIpv4StringSucceeds) {
     EXPECT_EQ(address->get_ip_address_string(), "127.0.0.1");
     EXPECT_EQ(address->address_family(), AF_INET);
     EXPECT_NE(address->get_sockaddr(), nullptr);
-    EXPECT_GT(address->get_sockaddr_size(), 0u);
+    EXPECT_GT(address->get_sockaddr_size(), 0U);
 }
 
 TEST_F(InetAddressTest, CreateFromIpv4ZeroPortSucceeds) {
