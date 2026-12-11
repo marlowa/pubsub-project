@@ -799,29 +799,61 @@ That is consistent with the measurements and is not established by them.
 magnitude, it applies to any message that grows, not only to this one. Whatever is behind it is a
 property of the message path.
 
-### With four sessions about one order in 800 takes more than 50 milliseconds
+### With four sessions, one run paused for about 50 milliseconds once, and eleven runs since have not
 
 In the four-session run described under "With four sessions the venue carries about 19,000 iterations a second", the
-round trip's 99.9th percentile is 60 milliseconds. Over the run about 5,100 orders, 0.13%, took more than 50
-milliseconds; about 7,400, 0.19%, more than 10 milliseconds; and about 227,000, 5.7%, more than 1 millisecond. These
-counts are Prometheus's estimates over the run, so they are close rather than exact. Queueing at about 19,000
-iterations a second accounts for a few milliseconds at most, so a tail of tens of milliseconds most likely means that
-something pauses now and then, and everything behind it waits.
+round trip's 99.9th percentile is 60 milliseconds. About 7,200 orders took more than 10 milliseconds, and about 5,000
+more than 50.
 
-What is not known is what pauses. Steps that would find it, in order:
+**All of them came in one burst.** Counted in 10-second windows, every order over 10 milliseconds falls in the window
+ending at 11:35:04, 60 seconds into the run. In every other window of the run, about 4 million orders in all, none
+took more than 10 milliseconds. So the tail is one pause, not something spread through the run.
 
-1. Find WHEN the slow orders happened: query the round trip's buckets above 10 milliseconds at a step of a few seconds
-   over the run, to see whether the slow orders are spread out or come in a few bursts. Bursts point to a pause.
-2. At those moments, look at which component's stages grow: the order-path checkpoints at the same step, and the
-   thread queue waits and depths for each component. The first stage to grow is where the pause starts.
-3. Look at what that component was doing at those moments: its Quill log, the WAL write times, the pool metrics for
-   pools growing, and the machine's own metrics for the cores it runs on.
-4. Repeat the run with the load clients pinned to processors 0 and 1, as for every latency run, to rule out the load
-   clients competing with the venue for the same cores. The run above did not pin them.
+**The pause began in the leading sequencer.** In that window the wait of a message on the leading sequencer's queue
+was over 1 millisecond for about 53,000 messages, against 4 in the window before, with waits of up to 50
+milliseconds; and one or two of its WAL appends took between 10 and 50 milliseconds, where no append took over 1
+millisecond in any other window. Every later stage of the order path grows only because it comes after the
+sequencer. At the same moment free memory reached its lowest, about 800 MB, falling from 3.4 GB at the start of the
+run as the page cache filled. That run's Quill logs and WAL segments no longer exist, so what the sequencer was doing
+during the append is not known.
 
-The four sessions are started from the FIX file client with `-D compid=LOADCLIENT-N -D count=1000000` and the password
-of the `LOADCLIENT` comp ids. Four runs of a million iterations use 4 million of the 15 million new orders firm TEST may
-place in a day, so three such runs fit in one trading day.
+**Eleven runs since have not paused.** Measured on 11 December 2026, each run started from cleared WALs and an empty
+book, with four sessions of a million place-and-cancel iterations on `fix_order_gateway_b`, as before:
+
+| Runs | Load client | Clients | Iterations a second | Median | 99.9th percentile | Orders over 10 ms |
+|---|---|---|---|---|---|---|
+| 1 | The FIX file client, sending as fast as it can | Pinned to processors 0 and 1 | about 20,500 | 450 us | 1.2 ms | 0 |
+| 5 | `scripts/fix_load_client.py` at a fixed rate | Not pinned | about 18,100 | 299 to 304 us | 585 to 675 us | 0 in each |
+| 5 | `scripts/fix_load_client.py` at a fixed rate | Pinned to processors 0 and 1 | about 18,100 | 294 to 299 us | 590 to 610 us | 0 in each |
+
+The two sets of five alternate, so that anything changing through the session falls on both alike. Each run
+recorded free memory and the kernel's count of threads made to reclaim memory themselves, once a second, and the
+leading sequencer's WAL segments.
+
+What these runs rule out, for a load of about 18,000 to 20,000 iterations a second on a venue started fresh:
+
+- **Pinning the load clients makes no difference.** Pinned and unpinned runs at the same rate are alike at every
+  percentile, and neither paused.
+- **Starting a new WAL segment does not cause the pause.** Each run started about 1,100 segments of 4 MB, about five
+  a second, and none paused.
+- **Low memory does not by itself cause it.** In every run free memory fell to about 470 MB, lower than on 4
+  December, and threads were made to reclaim memory themselves between 14 and 178 times in each run, without an
+  order taking 10 milliseconds.
+
+**The file client unpinned overloads the venue.** Sending as fast as it can without being pinned, the FIX file
+client offers more than the venue takes: gateway b answers the excess with a session Reject, "the venue is busy: too
+many commands are waiting to be answered", and two of the four clients give up when the gateway stops reading from
+them. That is the gateway's flow control, and is why the runs compared above use `fix_load_client.py` at a fixed
+rate, which offers the same load whether pinned or not.
+
+What differs between 4 December and every later run, and so is still open:
+
+- the venue on 4 December had been running for some time and had already taken a million orders before the run;
+  every later run starts fresh;
+- the load on 4 December came from the FIX file client as it was then, run from its own repository.
+
+A run on a venue that has already taken a million orders would test the first. If the pause never comes back it
+stays recorded here as seen once, with the evidence above, rather than as a known defect.
 
 ### The hop is in two populations
 
