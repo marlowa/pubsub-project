@@ -881,9 +881,52 @@ files of the sequencers, the arbiters and the matching engines, and the matching
 the same filesystem as the WAL, and during a run that journal commits about nine times a second, every time because
 a program asked it to (`/proc/fs/jbd2/<device>/info`: 575 commits in 61 seconds, all requested).
 
-Why a copy into a page of the mapped WAL needs the journal at all is not shown: reading the kernel's full stack for a
-thread needs root. That the waits stop when the WAL is on a filesystem no other file of the venue is made durable
-on is what would confirm the explanation, and is a change of configuration only.
+**The wait is the WAL file's modification time being written to the journal, at the first write to each page.** Four
+more runs of the same kind, on 11 December, recorded the kernel's stack and the program's stack every time a thread
+of the leading sequencer went into an uninterruptible sleep (`perf record -e sched:sched_switch --filter 'prev_state
+== 2' -g`, run as root). Runs 3 and 4 paused (1,964 and 5,617 orders over 10 milliseconds; run 4's longest wait on
+the order path was 43.6 milliseconds); runs 1 and 2 did not. In every run the order path's thread slept 240 to 280
+times, and each sleep was inside `Wal::append`:
+
+| Run | Paused | Modification time written to the journal | Page being moved in memory | Page read from the file |
+|---|---|---|---|---|
+| 1 | no | 244 | 27 | 7 |
+| 3 | yes | 217 | 31 | 5 |
+| 4 | yes | 216 | 25 | 3 |
+
+The first of these is this kernel path: a write to a page of the mapped segment that the process has not yet
+written faults, ext4 handles the fault in `ext4_page_mkwrite`, which calls `file_update_time`; the inode is then
+marked dirty for the journal (`__mark_inode_dirty`, `ext4_dirty_inode`, `jbd2_journal_get_write_access`), and the
+thread waits in `bit_wait_io` for the inode's block to finish being written by the journal commit under way, or in
+`wait_transaction_locked` for that commit to let new changes in. The filesystem is mounted with `lazytime`, which
+keeps time updates out of the journal, and they still reach it here. A likely reason, from the kernel's design and
+not confirmed against its source: ext4 keeps a change counter on every inode, `i_version`, a changed modification
+time increases it, and a change of `i_version` is journalled at once.
+
+Around each of the longest waits in the paused runs, the sequencer's promise recorder is in `fsync` waiting for the
+commit it asked for. The number of sleeps is the same in paused and quiet runs; what differs is how long each lasts,
+which is how long the disk takes to finish the commit under way. During a run the WAL's filesystem commits about
+nine or ten times a second (about 2,200 commits in a measured run of about 230 seconds), every one asked for by a
+program.
+
+**Two changes were tried, each without committing it, and neither removes the waits.**
+
+- *The promise files, the engines' regions and the publishers' WALs moved to the disk the install is on, leaving
+  only the sequencers' WALs on the WAL's filesystem.* That filesystem's journal then committed 46 times in a
+  measured run instead of about 2,200, but the run was far worse: 923,873 orders over 10 milliseconds and a 99.9th
+  percentile of 2.4 seconds. The order path's thread waited up to 1.7 seconds in the other disk's journal, which
+  also carries the Quill logs and could not keep up. The sequencer's thread on the order path also writes, once a
+  second, the time it last routed to a matching engine (`engine_routed_at`, `EnginePresence::check_absence`), and
+  that file had moved with the others.
+- *That once-a-second write moved to a thread of its own, nothing else changed.* Eight runs had no order over 10
+  milliseconds, against two of thirteen before; the order path's thread still slept about 150 times a run in the
+  journal. The recordings above, on the build without this change, show none of the order path's sleeps in that
+  write, so eight quiet runs are best read as chance.
+
+What would remove the waits from the order path is not yet tried: having the thread that prepares segments write once
+to every page of the next segment before the order path reaches it, so that the time update and its journal wait
+happen on that thread; or keeping the files that are made durable with `fsync` on a different filesystem from the
+WAL, on a disk that can take them.
 
 ### The hop is in two populations
 
