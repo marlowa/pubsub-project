@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 329 |
-| Open | 48 (20 defects, 28 tasks) |
+| Bugs recorded | 330 |
+| Open | 49 (21 defects, 28 tasks) |
 | Closed | 281 |
-| Next id | BUG-0330 |
+| Next id | BUG-0331 |
 
 ## Open bugs by severity
 
-1 high, 31 medium, 16 low.
+1 high, 31 medium, 17 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -61,6 +61,7 @@
 | [BUG-0325](#bug_0325) | low | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
 | [BUG-0328](#bug_0328) | low | defect | The Java decoders make an array as long as whatever count a message says, before reading any entry |
 | [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
+| [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
 
 ---
 
@@ -161,6 +162,24 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0330: `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates {#bug_0330}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-11 |
+| Recorded | 2026-12-11 |
+| How | A run by hand on 11 December 2026: four sessions each sent 250,000 orders at about 4,500 a second, and the same four comp ids then sent a million more each two minutes later, on the same running venue. The gateway answered 3,480,000 of the 4,000,000 later orders with New, and each client still printed `RESULT PASS` |
+| Impact | A latency measurement made with a second run of the client on the same venue includes about an eighth of its orders refused as duplicates, which take a shorter path than an accepted order, and nothing in the client's output says so |
+| Description | Without `--first-cl-ord-id`, the client numbers its orders from the time in seconds multiplied by 1,000, one number for each order. A session sending more than 1,000 orders a second uses numbers faster than the clock moves them on, so a session of the same comp id started before the clock has caught up reuses ClOrdIDs the venue has already seen, and the matching engine refuses each as a duplicate. The client counts the refusal as the order's answer and sends no cancel for it, so the number of reports it expects falls with the number of refusals, and its verdict is PASS |
+
+**Where.** `scripts/fix_load_client.py`: `main` sets `options.first_cl_ord_id = int(time.time()) * 1000`, and `run`
+counts every report against the orders and cancels it sent.
+
+**What is wanted.** ClOrdIDs that cannot repeat between runs of the same comp id on one trading day, for example
+from the time in nanoseconds or with a random part; and a verdict that is not PASS when any order was refused,
+with the number refused and the reason printed.
 
 ### BUG-0329: A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself {#bug_0329}
 

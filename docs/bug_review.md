@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 48 open entries, and each is judged below. The figures:
+There are 49 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 48 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
 | Investigation | 16 |
-| Test or tool | 8 |
+| Test or tool | 9 |
 | Defect that breaks no principle | 2: BUG-0309, BUG-0328 |
 
 **The decisions that would unblock the most.**
@@ -98,6 +98,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0309](bug_list.md#bug_0309) | A member's SequenceReset that moves its numbering back is ignored instead of answered with a Reject; the session is not damaged |
 | [BUG-0329](bug_list.md#bug_0329) | The gateways check every field a member sends against its own limit, so nothing too long gets past them |
 | [BUG-0328](bug_list.md#bug_0328) | Only the operator tools decode in Java, and only replies the venue itself sends |
+| [BUG-0330](bug_list.md#bug_0330) | A test tool; the venue refuses the duplicates correctly, and a run that gives each session its own `--first-cl-ord-id` is not affected |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
@@ -218,6 +219,7 @@ Eight entries.
 |---|---|---|---|
 | [BUG-0329](bug_list.md#bug_0329): a message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself | **Decision needed from Andrew** | Left when BUG-0327 was closed on 10 December 2026; the order gateways check each field against `fix_common::OrderFieldLimits` | Decide whether a definition may declare a largest length, and if so, how declared limits sit beside the gateways' configured ones |
 | [BUG-0328](bug_list.md#bug_0328): the Java decoders make an array as long as whatever count a message says, before reading any entry | **Defect that breaks no principle** | By reading the Java generator; only the operator tools decode in Java, and only replies the venue sends | Refuse a count the bytes left could not hold before making the array, and a test with random input |
+| [BUG-0330](bug_list.md#bug_0330): `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates | **Test or tool** | Shown on 11 December 2026: 520,000 of 4,000,000 orders refused as duplicates, verdict PASS | ClOrdIDs that cannot repeat within a trading day, and a verdict that reports refusals |
 | [BUG-0283](bug_list.md#bug_0283): parts of the framework library that the venue runs every day are not reached by any test | **Partly done** | Groups 1 to 3 have tests, each made to fail by breaking the code it tests; the coverage baseline records 11,292 of 12,811 lines run | Group 1's reading of `/sys`, which needs a made-up `/sys` tree; then groups 4 and 5, the failures that change what the venue does |
 | [BUG-0128](bug_list.md#bug_0128): every timer start creates a timer and every cancel destroys one, with a lock and system calls on the reactor thread | **Breach** of F2 and F3 | `Reactor` takes `timer_registry_mutex_`, and there is no way to create a timer apart from starting it | Timers created once and armed and disarmed afterwards; the design the entry asks for |
 | [BUG-0119](bug_list.md#bug_0119): a thread still in a handler when its reactor shuts down uses the destroyed reactor | **Breach** of F8, shutdown is deterministic | Shutdown does not wait for a thread still in a handler, nor refuse to destroy the reactor while one may still run | Decide whether a reactor may ever be destroyed while one of its threads may still run, and make shutdown wait or refuse accordingly |

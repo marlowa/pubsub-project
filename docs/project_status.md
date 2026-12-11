@@ -44,7 +44,7 @@ what is known to be wrong, and where anyone picking it up should start.
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 48 open entries, 1 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 49 open entries, 1 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 

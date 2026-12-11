@@ -799,7 +799,7 @@ That is consistent with the measurements and is not established by them.
 magnitude, it applies to any message that grows, not only to this one. Whatever is behind it is a
 property of the message path.
 
-### With four sessions, one run paused for about 50 milliseconds once, and eleven runs since have not
+### With four sessions the leading sequencer's write to its WAL sometimes stops for tens of milliseconds
 
 In the four-session run described under "With four sessions the venue carries about 19,000 iterations a second", the
 round trip's 99.9th percentile is 60 milliseconds. About 7,200 orders took more than 10 milliseconds, and about 5,000
@@ -817,8 +817,9 @@ sequencer. At the same moment free memory reached its lowest, about 800 MB, fall
 run as the page cache filled. That run's Quill logs and WAL segments no longer exist, so what the sequencer was doing
 during the append is not known.
 
-**Eleven runs since have not paused.** Measured on 11 December 2026, each run started from cleared WALs and an empty
-book, with four sessions of a million place-and-cancel iterations on `fix_order_gateway_b`, as before:
+**Eleven runs on a newly started venue did not pause.** Measured on 11 December 2026, each run started from cleared
+WALs and an empty book, with four sessions of a million place-and-cancel iterations on `fix_order_gateway_b`, as
+before:
 
 | Runs | Load client | Clients | Iterations a second | Median | 99.9th percentile | Orders over 10 ms |
 |---|---|---|---|---|---|---|
@@ -846,14 +847,26 @@ many commands are waiting to be answered", and two of the four clients give up w
 them. That is the gateway's flow control, and is why the runs compared above use `fix_load_client.py` at a fixed
 rate, which offers the same load whether pinned or not.
 
-What differs between 4 December and every later run, and so is still open:
+**One of five runs on a venue that had already taken a million orders paused.** Five more runs, also on 11 December,
+each first sent a million orders through the same four sessions at the same rate, waited a minute, and then ran
+the same four million iterations with the clients pinned, without restarting anything. Four did not pause: median
+295 to 298 microseconds, 99.9th percentile 571 to 587 microseconds, no order over 10 milliseconds. The fifth had
+about nine short bursts, 20 to 40 seconds apart through the run, in which 4,564 orders in all took more than 10
+milliseconds and none more than 50; its 99.9th percentile is 12 milliseconds.
 
-- the venue on 4 December had been running for some time and had already taken a million orders before the run;
-  every later run starts fresh;
-- the load on 4 December came from the FIX file client as it was then, run from its own repository.
+The bursts have the signature of 4 December. In the worst, the wait on the leading sequencer's queue was over 1
+millisecond for about 14,900 messages against none in the 10 seconds before; six of the leading sequencer's WAL
+appends took between 10 and 50 milliseconds, and two more between 1 and 10; and the follower sequencer's and follower matching engine's queues
+grew after it. **Memory is ruled out for this run:** the kernel's count of threads made to reclaim memory did not
+change during the burst, and free memory was the same as in the runs that did not pause. Nothing was logged by the
+leading sequencer about its WAL in the burst.
 
-A run on a venue that has already taken a million orders would test the first. If the pause never comes back it
-stays recorded here as seen once, with the evidence above, rather than as a known defect.
+The WAL append is a copy into a segment file mapped into memory (`WalWriter`), with segments of 4 MB prepared
+ahead by a helper thread. What makes that copy wait is not yet shown. One candidate is how ext4 handles a page of a
+mapped file that the kernel has just written back to disk: the next write to the page faults, and the fault can wait
+for the filesystem's journal. The kernel writes back pages that have been dirty for 30 seconds and looks every 5
+seconds, which is of the same order as the 20 to 40 seconds between the bursts. Recording where the leading
+sequencer's thread waits during a run that pauses would show it.
 
 ### The hop is in two populations
 
