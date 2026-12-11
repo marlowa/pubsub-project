@@ -88,6 +88,9 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
 
   private:
     void handle_logon(BinarySession& session, const pubsub_itc_fw::EventMessage& message);
+    /// Checks a decoded Logon and, if it passes, starts authenticating the session. The view's text points into the
+    /// message's buffer, which the caller releases only after this returns.
+    void act_on_logon(BinarySession& session, const pubsub_itc_fw_app::LogonView& view);
     /// The members whose logon is being authenticated or has been accepted, which count against members_most_connected.
     [[nodiscard]] size_t members_admitted() const;
 

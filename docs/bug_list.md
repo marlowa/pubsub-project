@@ -32,7 +32,7 @@
 | [BUG-0173](#bug_0173) | medium | task | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
 | [BUG-0175](#bug_0175) | medium | defect | While the disk is slow, the leading sequencer's own thread waits in the file system's journal |
 | [BUG-0184](#bug_0184) | medium | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
-| [BUG-0203](#bug_0203) | medium | defect | The FIX gateway sometimes refuses a member's logon as an impostor, when the authentication service has granted it, and two logons are under way together |
+| [BUG-0203](#bug_0203) | medium | defect | The order gateways sometimes refuse a member's logon as an impostor, when the authentication service has granted it, and two logons are under way together |
 | [BUG-0209](#bug_0209) | medium | task | No scenario reaches the halt when a matching engine cannot account for the orders the venue holds |
 | [BUG-0222](#bug_0222) | medium | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0229](#bug_0229) | medium | task | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -1908,7 +1908,7 @@ from it by then, would tell the two apart.
 
 **Principles.** None directly; the reactor's pausing of a connection is what the gateways rely on to hold back a member.
 
-### BUG-0203: The FIX gateway sometimes refuses a member's logon as an impostor, when the authentication service has granted it, and two logons are under way together {#bug_0203}
+### BUG-0203: The order gateways sometimes refuse a member's logon as an impostor, when the authentication service has granted it, and two logons are under way together {#bug_0203}
 
 | | |
 |---|---|
@@ -1925,15 +1925,38 @@ authentication service logged "AuthenticationResult Granted request_id=9 comp_id
 "connection 9 ServerSignature mismatch -- possible impostor -- sending Logout" and disconnected the member
 (`FixOrderGatewayThread::handle_authentication_result`). `CLIENT-1`'s logon succeeded.
 
-**Why.** Not yet known. The service granted the logon, so the client's proof matched the stored key; it is the server's
-signature that differed from the one the gateway computed from the member's password and the service's challenge
-(`session.scram_expected_server_signature`). The service keeps each exchange under its request id, and the gateway
-keeps its expectation in the session, so neither is shared between the two logons on its face. The credentials are
-written afresh, with a random salt, at the start of each run. To be found: whether the two logons share state
-anywhere else, and whether the stored server key can disagree with the stored key for some salts.
+**Why.** The gateway reads the server's signature from a message buffer it has already given back. The generated
+decoder does not copy a `bytes` or `string` field: `AuthenticationResultView::server_signature` points into the
+message's own buffer. `handle_authentication_result` calls `release_pdu_payload(message)`, which returns that buffer to
+the reactor's inbound slab allocator, and only afterwards copies `view.server_signature` to compare it with
+`session.scram_expected_server_signature`. The reactor thread allocates the next message to arrive, on any connection,
+from the same allocator, and can be writing into that buffer while the gateway's thread is still reading it. When it
+does, the gateway compares the wrong bytes and refuses a genuine logon. Two logons under way together make it more
+likely because each brings a message to the gateway at that moment; so does a session already sending orders.
 
-**What is wanted.** Every logon with correct credentials is granted however many are under way at once. A test that
-logs on many sessions together, repeated, which fails now some of the time.
+It was seen again on 11 December 2026: four `fix_load_client.py` sessions logged on to `fix_order_gateway_b` within
+one millisecond, while the first already sending orders, and `LOADCLIENT-1` was refused although the authentication
+service logged "AuthenticationResult Granted request_id=12 comp_id=LOADCLIENT-1".
+
+The same order, release and then read, was in four handlers:
+
+| Where | Fields read after the release that point into the buffer |
+|---|---|
+| `FixOrderGatewayThread::handle_authentication_challenge` | `server_nonce`, `salt` |
+| `FixOrderGatewayThread::handle_authentication_result` | `server_signature`, `gateway_types` |
+| `BinaryOrderGatewayThread::handle_authentication_result` | `gateway_types` |
+| `BinaryOrderGatewayThread::handle_logon` | `comp_id`, `password`, `target_comp_id` |
+
+A corrupted `gateway_types` could in principle refuse a member, or let a comp id use a kind of gateway it is not
+permitted to. The drop copy gateway's handlers copy every such field before releasing the buffer, and so do the other
+handlers of both order gateways.
+
+**The change.** Each of the four reads its text and byte fields before the buffer is released. The binary gateway's
+logon checks are in `act_on_logon`, and `handle_logon` releases the buffer after it returns.
+
+**What is wanted.** A test that logs on many sessions together while another sends orders, repeated, which would have
+failed some of the time before the change. Until there is one, the evidence that the change works is that load runs with
+four simultaneous logons no longer refuse one.
 
 **Principles.** None of the venue's guarantees about orders; members' access.
 

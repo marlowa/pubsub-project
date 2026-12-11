@@ -1000,8 +1000,11 @@ void FixOrderGatewayThread::handle_authentication_challenge(const pubsub_itc_fw:
         return;
     }
 
-    // Capture the connection ID before releasing the payload buffer.
-    const pubsub_itc_fw::ConnectionID& auth_service_connection_id = message.connection_id();
+    // The server nonce and the salt point into the message's buffer, so they are copied before the buffer is released,
+    // after which the reactor may write the next message to arrive into it.
+    const pubsub_itc_fw::ConnectionID auth_service_connection_id = message.connection_id();
+    const std::vector<uint8_t> server_nonce(view.server_nonce.data, view.server_nonce.data + view.server_nonce.size);
+    const std::vector<uint8_t> salt(view.salt.data, view.salt.data + view.salt.size);
     release_pdu_payload(message);
 
     // Correlate back to the FIX session using request_id == connection_id.
@@ -1012,9 +1015,6 @@ void FixOrderGatewayThread::handle_authentication_challenge(const pubsub_itc_fw:
         return;
     }
     FixSession& session = *session_ptr;
-
-    const std::vector<uint8_t> server_nonce(view.server_nonce.data, view.server_nonce.data + view.server_nonce.size);
-    const std::vector<uint8_t> salt(view.salt.data, view.salt.data + view.salt.size);
     const int32_t iterations = view.iterations;
 
     // Derive the SCRAM proof and the expected ServerSignature locally.
@@ -1055,6 +1055,11 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
         return;
     }
 
+    // The server signature and the gateway types point into the message's buffer, so they are read before the buffer is
+    // released, after which the reactor may write the next message to arrive into it.
+    const std::vector<uint8_t> received_signature(view.server_signature.data, view.server_signature.data + view.server_signature.size);
+    const bool permitted_to_use_an_order_gateway =
+        std::find(view.gateway_types.begin(), view.gateway_types.end(), std::string_view("order")) != view.gateway_types.end();
     release_pdu_payload(message);
 
     FixSession* session_ptr = find_session_by_conn_id(static_cast<int32_t>(view.request_id));
@@ -1076,7 +1081,6 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     }
 
     // Verify ServerSignature to confirm we are speaking to the genuine service.
-    const std::vector<uint8_t> received_signature(view.server_signature.data, view.server_signature.data + view.server_signature.size);
     if (received_signature != session.scram_expected_server_signature) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "FixOrderGatewayThread: connection {} ServerSignature mismatch -- possible impostor -- sending Logout", session.connection_id.get_value());
@@ -1092,7 +1096,7 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     // database, must include "order". Every instance applies the same rule, so a member may
     // log on to any of them. A drop copy session's comp id is the case this refuses: it may
     // receive copies of reports from the drop copy service but must not place orders.
-    if (std::find(view.gateway_types.begin(), view.gateway_types.end(), std::string_view("order")) == view.gateway_types.end()) {
+    if (!permitted_to_use_an_order_gateway) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "FixOrderGatewayThread: connection {} comp_id='{}' logon refused -- the comp id is not permitted to use an order gateway "
                    "(its gateway types do not include \"order\")",

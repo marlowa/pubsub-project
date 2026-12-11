@@ -432,15 +432,21 @@ void BinaryOrderGatewayThread::handle_logon(BinarySession& session, const pubsub
     pubsub_itc_fw_app::LogonView view{};
     const bool decoded =
         pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed);
-    release_pdu_payload(message);
-
     if (!decoded) {
+        release_pdu_payload(message);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: failed to decode Logon on connection {} -- disconnecting",
                    session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::MissingCompId, "Logon could not be decoded");
         return;
     }
 
+    // The comp id, the password and the target comp id are text in the message's buffer, so the buffer is released only
+    // after act_on_logon has finished with them. Once released, the reactor may write the next message to arrive into it.
+    act_on_logon(session, view);
+    release_pdu_payload(message);
+}
+
+void BinaryOrderGatewayThread::act_on_logon(BinarySession& session, const pubsub_itc_fw_app::LogonView& view) {
     if (session.logged_on || session.auth_pending) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: second Logon on connection {} -- disconnecting",
                    session.connection_id.get_value());
@@ -694,6 +700,10 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
     BinarySession& session = *session_ptr;
     const pubsub_itc_fw_app::AuthenticationOutcome outcome = view.outcome;
     const std::vector<uint8_t> server_signature(view.server_signature.data, view.server_signature.data + view.server_signature.size);
+    // The gateway types are text in the message's buffer, so whether they include "order" is decided before the buffer
+    // is released, after which the reactor may write the next message to arrive into it.
+    const bool permitted_to_use_an_order_gateway =
+        std::find(view.gateway_types.begin(), view.gateway_types.end(), std::string_view("order")) != view.gateway_types.end();
     release_pdu_payload(message);
 
     session.auth_pending = false;
@@ -723,7 +733,7 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
     // The comp id must be permitted to use an order gateway: its gateway types, held in the
     // database, must include "order". Every instance applies the same rule, so a member may
     // log on to any of them. A drop copy session's comp id is the case this refuses.
-    if (std::find(view.gateway_types.begin(), view.gateway_types.end(), std::string_view("order")) == view.gateway_types.end()) {
+    if (!permitted_to_use_an_order_gateway) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "BinaryOrderGatewayThread: connection {} comp_id='{}' logon refused -- the comp id is not permitted to use an order gateway "
                    "(its gateway types do not include \"order\")",
