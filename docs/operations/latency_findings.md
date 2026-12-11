@@ -799,7 +799,7 @@ That is consistent with the measurements and is not established by them.
 magnitude, it applies to any message that grows, not only to this one. Whatever is behind it is a
 property of the message path.
 
-### With four sessions the leading sequencer's write to its WAL sometimes stops for tens of milliseconds
+### With four sessions the leading sequencer's write to its WAL sometimes waits tens of milliseconds for the filesystem's journal
 
 In the four-session run described under "With four sessions the venue carries about 19,000 iterations a second", the
 round trip's 99.9th percentile is 60 milliseconds. About 7,200 orders took more than 10 milliseconds, and about 5,000
@@ -862,11 +862,28 @@ change during the burst, and free memory was the same as in the runs that did no
 leading sequencer about its WAL in the burst.
 
 The WAL append is a copy into a segment file mapped into memory (`WalWriter`), with segments of 4 MB prepared
-ahead by a helper thread. What makes that copy wait is not yet shown. One candidate is how ext4 handles a page of a
-mapped file that the kernel has just written back to disk: the next write to the page faults, and the fault can wait
-for the filesystem's journal. The kernel writes back pages that have been dirty for 30 seconds and looks every 5
-seconds, which is of the same order as the 20 to 40 seconds between the bursts. Recording where the leading
-sequencer's thread waits during a run that pauses would show it.
+ahead by a helper thread.
+
+**The sequencer's thread waits for the filesystem's journal, while a lease promise is being made durable.** Eight more
+runs of the same kind, on 11 December, sampled every thread of the leading sequencer about 5,000 times a second,
+reading from `/proc` whether each was blocked in the kernel and in which kernel function. The sixth paused: 446
+orders over 10 milliseconds, all in one burst. Through that burst the sequencer's thread on the order path,
+`SequencerThread`, was blocked in `do_get_write_access`, where ext4's journal makes a writer wait while the block it
+needs is being committed, in waits of up to 10 milliseconds one after another over about 40 milliseconds; and at
+the same moments the sequencer's thread that records its lease promises, `seqPromiseRec`, was blocked in
+`jbd2_log_wait_commit`, waiting for the journal commit that its own `fsync` had asked for. The two waits start and end
+together. In the runs that did not pause the same thread was caught in `do_get_write_access` too, for 1 to 9
+milliseconds at a time, up to 20 times in a run.
+
+A lease promise is recorded by writing a small file, calling `fsync` on it, renaming it, and calling `fsync` on its
+directory (`LeasePromiseStore::record`). On ext4 each `fsync` makes the filesystem's journal commit. The promise
+files of the sequencers, the arbiters and the matching engines, and the matching engines' open-order regions, are on
+the same filesystem as the WAL, and during a run that journal commits about nine times a second, every time because
+a program asked it to (`/proc/fs/jbd2/<device>/info`: 575 commits in 61 seconds, all requested).
+
+Why a copy into a page of the mapped WAL needs the journal at all is not shown: reading the kernel's full stack for a
+thread needs root. That the waits stop when the WAL is on a filesystem no other file of the venue is made durable
+on is what would confirm the explanation, and is a change of configuration only.
 
 ### The hop is in two populations
 
