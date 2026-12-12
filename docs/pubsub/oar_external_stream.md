@@ -1303,6 +1303,8 @@ things of them.
 - **Recognise duplicates** by the pair of producer identity and sequence number (R-0050). Every
   restart of OAR, and every change of OAR's leader, publishes some events again.
 
+  This too is correct only within one trading day, until question 5 in section 14 is decided.
+
   **A consumer needs to remember only one number for each producer identity:** the highest sequence
   number it has processed. Any event whose sequence number is at or below it is a repeat, and is
   discarded. This holds because a topic has one partition (section 9), OAR publishes in the order
@@ -1379,7 +1381,11 @@ identity:
 - **With Pulsar,** the broker reports the last sequence number stored under the producer name when
   OAR creates its producer.
 
-This is exact: it includes events whose confirmation OAR never received before it stopped. Both of
+**This is correct only within one trading day.** The venue's sequence numbers start again at 1 each day, and the
+external messaging system keeps events from earlier days. How OAR and its consumers tell one day's numbers from
+another's is not decided (section 14, question 5).
+
+Within a day the answer is exact: it includes events whose confirmation OAR never received before it stopped. Both of
 OAR's instances find the same answer, so a restart and a change of leader are handled alike, and
 nothing about the position is kept on OAR's machine. It needs the external messaging system to be
 reachable, which costs nothing, because OAR cannot publish without it anyway; until it can reach it,
@@ -1664,3 +1670,12 @@ holds the records the unconfirmed events came from.
    the limit stands, and the day's archived WAL is replayed through OAR afterwards to publish what was
    not confirmed; or the limit stands, and the events not confirmed are reported to an operator as
    missing from the external stream.
+5. **How one trading day's sequence numbers are told from another's.** Every trading day starts with an empty
+   WAL, so the venue's sequence numbers start again at 1 each day. Events stay in the external messaging system
+   for longer than a day. Two rules of this design therefore fail on the second day. OAR finds where to resume
+   from the last event stored (section 12.1): if that is yesterday's event 500000, OAR asks the publisher for
+   records from 500001 and misses every record today before that. And a consumer discards an event numbered
+   at or below the highest it has processed (section 11), so it would discard today's events as repeats
+   of yesterday's. The choices include: each event holds its trading day, and the day and the sequence number
+   together identify it; or the producer identity includes the trading day. This must be settled before question
+   4, because it decides how yesterday's events could be published after today's have begun.
