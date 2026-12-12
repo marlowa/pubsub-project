@@ -112,7 +112,7 @@ the log would have to respect, never deleting what the slowest subscriber has no
 reclaims the log today.
 
 **The order activity recorder is to be exempt from the retention window**, in its design, which is not
-yet built: its acknowledged position would always hold back the log, however far behind it falls. For the recorder, a gap would be a permanent loss of
+yet built: the publisher keeps every record of the trading day for it, however far behind it falls. For the recorder, a gap would be a permanent loss of
 events that R-0049 forbids, not something a consumer can recover from, and how far behind it can fall
 is limited instead by the backlog bound after which trading halts (R-0053). See
 [oar_external_stream.md](oar_external_stream.md) section 13.4.

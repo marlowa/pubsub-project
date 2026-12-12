@@ -24,6 +24,7 @@ This document describes how OAR publishes to that system. It covers:
 - how programs that use the external messaging system are configured, and how the system itself
   is set up;
 - that only the leader of OAR's two instances publishes, and where OAR resumes whenever it starts;
+- how OAR moves to a second external messaging system when the first is lost for good;
 - what happens when publishing stops or falls behind, how a failure to publish is handled, how the
   trading day ends, and what operators can see.
 
@@ -95,8 +96,8 @@ Three consequences follow, and each shapes something later in this document.
    given sequence number has been stored.
 
 2. **OAR tells the matching engine publisher it has consumed a record only once that record's event
-   is confirmed.** The publisher uses these acknowledgements to decide which records it may discard
-   from its log. `TopicSubscriberChannel` currently sends an acknowledgement after every eight
+   is confirmed.** The publisher uses these acknowledgements to measure how far behind OAR is
+   (section 13.2). It does not use them to discard records: it keeps the whole trading day (section 13.4). `TopicSubscriberChannel` currently sends an acknowledgement after every eight
    records it has delivered to the application. For OAR, delivery to the application only means the
    event has been handed to the interface, not that it has been stored. So the channel needs a
    mode in which the application states how far it has been confirmed, and the channel acknowledges
@@ -1428,7 +1429,7 @@ the error and asks again every `retry_delay`. It publishes nothing until it has 
 **When the external messaging system holds no event from OAR**, on the very first start or if every
 event has passed its retention period, OAR starts from the oldest record the matching engine
 publisher still holds. That is always safe. R-0051 forbids resuming later than the last confirmed
-event, never earlier, and the publisher never discards a record OAR has not acknowledged (section
+event, never earlier, and the publisher keeps every record of the trading day (section
 13.4). Starting earlier only publishes events again, and consumers discard the repeats.
 
 **One number is OAR's whole position**, although OAR reads two topics, the execution reports and
@@ -1531,6 +1532,78 @@ removed. Events were removed with Kafka's command for deleting records; removal 
 not been tested. Finding the event took between 4 and 290 milliseconds. When Kafka was stopped, or the
 topic did not exist, the program received an error, not an empty topic.
 
+**Moving to a second cluster loses nothing, even when the copy is behind.** These results are the evidence for section
+12.3. MirrorMaker, the program for copying topics that comes with Kafka, copied the topic to a second cluster
+while the publisher ran. MirrorMaker was then paused, which stands for a slow or broken link between two
+sites. Next the first cluster was killed, MirrorMaker was ended, and the publisher was started again with the second cluster's address.
+150000 events were published in each run:
+
+| Run | Last event on the first cluster | Last event on the second cluster | Events only on the lost cluster | Events missing at the end |
+|---|---|---|---|---|
+| 1 | 35923 | 30856 | 5067 | 0 |
+| 2 | 38809 | 36268 | 2541 | 0 |
+| 3 | 38431 | 32626 | 5805 | 0 |
+
+The publisher was not told that anything was missing. It read the last event on the second cluster and carried on after it,
+as it always does. The test is `second_cluster` in `scripts/kafka_client_test.py`.
+
+**Copying that is left running does no lasting harm.** In 3 further runs the first cluster stayed alive, and MirrorMaker was
+left running and caught up after the publisher had moved. It added about 6000 old events to the second cluster's topic after newer ones. No event was missing, and a
+consumer that follows section 11 discarded all the old ones.
+
+### 12.3 Moving to a second external messaging system
+
+A cluster can be lost for good, for example with the site it stands in. Whoever runs the external messaging system can keep a
+second cluster at another site, to which the first one's topics are copied. This section describes how OAR
+changes to the second cluster during a trading day. It covers the loss of the external messaging system only. The loss of
+the venue's own site is a separate subject ([BUG-0047](../bug_list.md#bug_0047)).
+
+**The difficulty is that the copy is usually behind.** Copying between sites normally takes place after the first cluster has
+confirmed an event. MirrorMaker, which comes with Kafka, works this way, and so does Pulsar's own copying between
+clusters by default. When the first cluster is lost, the last events it confirmed may not have reached the second.
+OAR has been told that those events are stored, and nothing else in the venue would send them again.
+
+**OAR fills the gap by itself, with the rule it already follows.** It keeps no position of its own. It reads the last event
+stored on whichever cluster it is connected to, and resumes after it (section 12.1). If the first cluster had confirmed
+event 10000 and the copy ends at 9900, OAR resumes at 9901. The publisher still holds those records, because
+it keeps the whole trading day (section 13.4). This has been tested (section 12.2).
+
+**What consumers do.** A consumer that moves to the second cluster may be sent events it has already had. It
+recognises them by the trading day and the sequence number, and discards them (section 11). It must find its place by
+those two values, and not by its saved Kafka offset, because the same event can have a different offset on each
+cluster.
+
+**An operator makes the move, and OAR never makes it by itself.** A network fault can look the same to OAR as the loss
+of the cluster. If OAR changed cluster on its own judgement, some events could go to one cluster and some
+to the other, with consumers on both. Only a person can find out whether the first cluster is really gone. OAR
+says that it cannot store events (section 13.7), and waits. The operator then:
+
+1. confirms that the first cluster is lost, or is to be given up;
+2. stops the copying from the first cluster to the second, so that it cannot add old events if the first cluster
+   comes back. If this is forgotten the only harm is repeats (section 12.2);
+3. changes the external messaging system's address in the configuration of **both** OAR instances. An instance left with
+   the old address would publish to the old cluster if it became the leader;
+4. restarts both instances.
+
+A restart of OAR does not stop trading (R-0052). Trading halts if the whole change takes longer than the backlog bound
+(section 13.1), and resumes when an operator lifts the halt once OAR has caught up. The procedure is written and
+rehearsed before it is needed.
+
+**What has to be ready at the second site beforehand:**
+
+- The topics, with the settings the deploy step checks (section 10.5), and OAR's user, with its password and permissions. The
+  deploy step makes the same checks on both clusters.
+- With Kafka, a schema registry holding the same schemas under the same numbers, because every event carries its schema's
+  number. An import of the registry's export gives it those (section 8.2).
+- With Kafka, copying that keeps each topic's name. MirrorMaker puts the first cluster's name in front of it unless it is
+  configured with `IdentityReplicationPolicy`.
+
+**What this does not cover.** If the first cluster is lost after the trading day has ended, events at the end of the day
+that had not been copied are missing from the second cluster, and the publisher's records of them have been archived. The next
+day is not affected.
+
+**With Pulsar,** the same steps should apply, because the rule in section 12.1 is the same. They have not been tested.
+
 ---
 
 ## 13. When publishing stops {#oar_external_stream_when_publishing_stops}
@@ -1608,13 +1681,16 @@ unsubscribe. The venue's pub/sub already handles a subscriber that stops reading
 stops sending to that subscriber until the socket can be written again. Nothing builds up inside OAR
 while it is not reading; the records wait in the publisher's log.
 
-**OAR's acknowledged position always holds back the publisher's log.** The pub/sub design limits
+**The publisher keeps every record of the trading day, whether or not OAR has acknowledged it.** The pub/sub design limits
 how far behind a subscriber may fall: past a retention window, the publisher discards old records
 anyway, disconnects the subscriber, and on reconnection tells it where its stream now begins. For
 other subscribers that gap is explicit and recoverable. For OAR it would be a permanent loss of
 events, which R-0049 forbids, and a long outage of the external messaging system, with OAR not
 reading, is exactly what would cause it. So the retention window does not apply to OAR: the
-publisher keeps every record OAR has not acknowledged, however long that is. How far behind OAR can
+publisher keeps every record OAR has not acknowledged, however long that is. It also keeps the records OAR has
+acknowledged, until the end of the day, because OAR needs them again if the external messaging system is lost and OAR
+moves to a second one whose copy is behind (section 12.3). This asks nothing new of the publisher, which
+does not reclaim its log during the day. How far behind OAR can
 fall is limited instead by the backlog bound, after which trading halts (section 13.1).
 
 ### 13.5 When a publish fails
@@ -1637,7 +1713,7 @@ confirmed one (section 12.1), and publishes those records again.
 
 What OAR forgets is only its own copy of each event. The records they came from are still in the
 publisher's log, because OAR acknowledges a record only once its event is confirmed (section 2) and
-the publisher keeps every record OAR has not acknowledged (section 13.4). **The publisher's log is
+the publisher keeps every record of the trading day (section 13.4). **The publisher's log is
 OAR's retry queue.** Unlike a queue in OAR's memory, it survives a crash of OAR, a restart and a change
 of leader, and reading it again keeps the events in order. Some of the events reported as failed may
 in fact have been stored; publishing them again makes duplicates, which consumers discard.
@@ -1789,8 +1865,8 @@ cases OAR reports the fault once it has an event to publish.
    program that it has lost its connection (section 13.7).
 
 4. **What an operator does if the external messaging system cannot be repaired.** The end of day waits for OAR
-   with no limit (section 13.6). If the external messaging system were lost for good, the day would never end by itself. To
-   be decided: whether an operator may end the day without OAR, and how the events that were not published, all of
+   with no limit (section 13.6). If the external messaging system is lost for good, OAR moves to a second one (section
+   12.3). If there is no second one, or it is lost too, the day never ends by itself. To be decided: whether an operator may end the day without OAR, and how the events that were not published, all of
    which can be made again from the archived WAL, are then supplied to the consumers.
 
 5. **Whether the instance that is not leading also keeps a connection.** Only the leader opens a producer (section

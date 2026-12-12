@@ -201,6 +201,23 @@ because it halts trading.
   \uncovered{no scenario, and none is possible until the recorder exists}
 \end{requirement}
 
+\begin{requirement}{R-0224}{The recorder can continue with a second external messaging system}
+  An operator shall be able to make the recorder publish to a second external
+  messaging system, to which the first one's records are copied, at any time during
+  a trading day. No record of that trading day shall be missing from the second
+  system, including a record that the first had confirmed and the copy did not yet
+  hold. The publisher shall keep every record of the trading day until the day
+  ends. The recorder shall never make this change by itself.
+  \rationale{An external messaging system can be lost for good, for example with its
+  site. Records are normally copied to another site after they are confirmed, so
+  the copy can lack the last of them. The recorder finds its position from the last
+  record the second system holds, so it publishes the missing records again,
+  provided the publisher still has them. A network fault can look like the loss of
+  the whole system. A recorder that changed by itself could leave some records in
+  one system and some in the other, so a person decides.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
 \begin{requirement}{R-0052}{A restart of the recorder does not stop trading}
   The venue shall continue to accept orders while the recorder restarts and
   catches up.

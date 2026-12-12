@@ -25,6 +25,7 @@ to. Then it reads the topic as a consumer would, and counts the events that are 
   library_limit     the same as frozen_late, but librdkafka enforces the limit of time. EVENTS MUST BE LOST
   crashes           Kafka and the publisher are killed at random, and publishers overlap as at a change of leader
   machine_lost      one machine of a three-machine Kafka cluster at a time is killed and restarted
+  second_cluster    MirrorMaker copies the topic to a second cluster, and lags. The first cluster is lost, and the publisher moves
   damaged           some batches are damaged on their way, so that Kafka refuses them but accepts others sent with them
   refused           one event is too large for the topic. Nothing may be stored after the batch that holds it
   refused_no_guarantee  the same with enable.gapless.guarantee off. EVENTS MUST BE LOST
@@ -225,6 +226,52 @@ class KafkaCluster:
             machine.kill()
 
 
+class Copying:
+    """MirrorMaker, Kafka's own program for copying topics between clusters, copying one topic from one cluster to another."""
+
+    def __init__(self, bench: TestBench, topic: str, source: KafkaCluster, destination: KafkaCluster) -> None:
+        directory = bench.directory / f"copying_{topic}"
+        directory.mkdir(parents=True)
+        internal_topics = ("checkpoints.topic", "heartbeats.topic", "offset-syncs.topic", "offset.storage", "status.storage", "config.storage")
+        properties = {
+            "clusters": "source, destination",
+            "source.bootstrap.servers": source.brokers,
+            "destination.bootstrap.servers": destination.brokers,
+            "source->destination.enabled": "true",
+            "source->destination.topics": topic,
+            # Keeps the topic's name. By default MirrorMaker puts the name of the source cluster in front of it.
+            "replication.policy.class": "org.apache.kafka.connect.mirror.IdentityReplicationPolicy",
+            "replication.factor": "1",
+            **{f"{name}.replication.factor": "1" for name in internal_topics},
+        }
+        properties_file = directory / "mirror_maker.properties"
+        properties_file.write_text("".join(f"{name} = {value}\n" for name, value in properties.items()), encoding="utf-8")
+        self._command = [str(bench.kafka / "bin" / "connect-mirror-maker.sh"), str(properties_file)]
+        self._environment = {**os.environ, "LOG_DIR": str(directory / "logs"), "KAFKA_HEAP_OPTS": "-Xmx512m"}
+        self._output = directory / "mirror_maker.out"
+        self._process: subprocess.Popen | None = None
+
+    def __enter__(self) -> Copying:
+        with open(self._output, "ab") as output:
+            self._process = subprocess.Popen(self._command, env=self._environment, stdout=output, stderr=output)
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.stop()
+
+    def pause(self) -> None:
+        """Stops the copying for a while without ending it, as a failed link between two sites would."""
+        assert self._process is not None
+        self._process.send_signal(signal.SIGSTOP)
+
+    def stop(self) -> None:
+        """Ends the copying at once. Does nothing if it has ended already."""
+        if self._process is not None:
+            self._process.kill()
+            self._process.wait()
+            self._process = None
+
+
 class DamagingProxy:
     """Passes traffic on to Kafka, damaging chosen produce requests so that Kafka refuses them with a checksum error."""
 
@@ -358,15 +405,16 @@ class TestBench:
     library_directory: Path
     directory: Path
     chance: random.Random
-    clusters: dict[int, KafkaCluster] = field(default_factory=dict)
+    clusters: dict[str, KafkaCluster] = field(default_factory=dict)
     topics: int = 0
 
-    def cluster(self, size: int = 1) -> KafkaCluster:
-        """The cluster of that size, started the first time it is asked for and shared by the tests after that."""
-        if size not in self.clusters:
-            self.clusters[size] = KafkaCluster(self.kafka, self.directory / f"cluster_of_{size}", size)
-        self.clusters[size].wait_until_ready()
-        return self.clusters[size]
+    def cluster(self, size: int = 1, name: str = "cluster") -> KafkaCluster:
+        """The cluster of that size and name, started the first time it is asked for and shared by the tests after that."""
+        full_name = f"{name}_of_{size}"
+        if full_name not in self.clusters:
+            self.clusters[full_name] = KafkaCluster(self.kafka, self.directory / full_name, size)
+        self.clusters[full_name].wait_until_ready()
+        return self.clusters[full_name]
 
     def client(self, cluster: KafkaCluster, **settings: object) -> Client:
         """A client with a new topic of its own."""
@@ -529,6 +577,44 @@ def machine_lost(bench: TestBench) -> str:
     return require_no_loss(client.check(), f"machines killed: {', '.join(str(index + 1) for index in kills)}")
 
 
+def wait_for_copy(client: Client, number: int) -> None:
+    """Waits until a cluster's copy of the topic has reached an event."""
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        if (client.last_event() or 0) >= number:
+            return
+        time.sleep(0.5)
+    raise TestFailure("MirrorMaker copied nothing within 90 seconds; see mirror_maker.out")
+
+
+def second_cluster(bench: TestBench) -> str:
+    """The first cluster is lost while the copy in the second is behind, and the publisher carries on with the second."""
+    first, second = bench.cluster(), bench.cluster(name="second_cluster")
+    client = bench.client(first, count=150_000, rate=3000, reaction_delay_ms=300)
+    copy = client.with_settings(brokers=second.brokers)
+    with Copying(bench, f"events{bench.topics}", first, second) as copying:
+        publisher = client.start_publishing()
+        try:
+            wait_for_copy(copy, 1)
+            time.sleep(bench.chance.uniform(2, 5))
+            copying.pause()
+            time.sleep(bench.chance.uniform(0.2, 2))
+            first.machines[0].kill()
+            copying.stop()
+            time.sleep(bench.chance.uniform(0, 2))
+        finally:
+            publisher.kill()
+            publisher.wait()
+    copied = copy.last_event()
+    copy.publish()
+    # The first cluster is started again only to find out how far it had got when it was lost.
+    first.wait_until_ready()
+    stored = client.last_event()
+    if copied is None or stored is None or not 0 < copied < stored:
+        raise TestFailure(f"the copy was not behind when the first cluster was lost: it held event {copied} of {stored}")
+    return require_no_loss(copy.check(), f"the first cluster held event {stored} when it was lost, and the copy only {copied}")
+
+
 def damaged(bench: TestBench) -> str:
     """Batches are damaged on their way, including the first a new producer sends."""
     cluster = bench.cluster()
@@ -620,7 +706,7 @@ def last_event(bench: TestBench) -> str:
 TESTS: dict[str, tuple[Callable[[TestBench], str], bool]] = {
     "calm": (calm, False), "frozen": (frozen, True), "frozen_late": (frozen_late, True), "requests_time_out": (requests_time_out, True),
     "library_limit": (library_limit, True), "crashes": (crashes, True),
-    "machine_lost": (machine_lost, True), "damaged": (damaged, False), "refused": (refused, False),
+    "machine_lost": (machine_lost, True), "second_cluster": (second_cluster, True), "damaged": (damaged, False), "refused": (refused, False),
     "refused_no_guarantee": (refused_no_guarantee, False), "batch_too_large": (batch_too_large, False), "last_event": (last_event, False)}
 
 
