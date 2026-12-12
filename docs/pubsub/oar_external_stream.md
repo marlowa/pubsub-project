@@ -1386,6 +1386,11 @@ numbered events as OAR would: after a failure it closed its producer, read the l
 resumed after it. A second program then read the whole topic as a consumer would (section 11), and
 counted every number that was missing.
 
+**The tests are in the repository.** `scripts/kafka_client_test.py` runs them all, in about 15 minutes, against
+Kafka servers it starts itself. It is not part of the build, because it needs a Kafka release. Run it with
+every new version of librdkafka before the project takes that version. Two of its tests use settings known to lose
+events, and pass only if events are lost, which shows that the checks can see a loss.
+
 **A limit of time in librdkafka loses events, even with `enable.gapless.guarantee` on.** librdkafka's
 own documentation says that the guarantee does not cover events that run out of time. When Kafka
 stalls, the oldest events run out of time first. If Kafka then recovers, librdkafka drops those and stores
@@ -1410,9 +1415,19 @@ setting is right or wrong.
 - Batches were damaged on their way to Kafka, so that Kafka refused them while accepting others sent at the same
   time: 10 runs, of which 5 allowed five batches on their way at once and 5 allowed one.
 
-**`enable.gapless.guarantee` is still needed.** An event larger than the topic accepts was sent among others.
-With the setting off, librdkafka dropped the whole batch holding that event, 2703 events, and stored the events
-after it. With it on, the producer stopped with a fatal error and stored nothing after the refused batch.
+**`enable.gapless.guarantee` is still needed.** One event, number 1000 of 3000, was made larger than the topic
+accepts, and Kafka refused the batch of 100 events that held it. With the setting off, librdkafka dropped
+those 100 events and stored the ones after them. With it on, the producer stopped with a fatal error, and the
+last event stored was number 900, with none missing before it.
+
+**A batch can be too large although every event in it is small.** Kafka's `max.message.bytes`, a setting of the
+topic, limits the size of a whole batch, not of one event. When many events are waiting, as they are after an
+outage, librdkafka gathers them into batches of up to `batch.size`, which is 1000000 bytes by default. With a topic
+that accepted only 200000 bytes, Kafka refused such a batch for good. The program replaced its producer, made
+the same batch again and was refused again, without end. No event was lost, but none was stored either, which for
+OAR means that trading halts. With `batch.size` at 100000 every event was stored. Kafka's default for
+`max.message.bytes` is 1048588, just above librdkafka's default batch, so this happens only where the topic's limit
+has been lowered. What the design does about it is open (section 14, question 6).
 
 **Reading the last event works.** The program found the right number in a topic that held one event, 50000 events,
 and one remaining event after all the others were removed, and after Kafka was killed and restarted. It
@@ -1616,3 +1631,7 @@ holds the records the unconfirmed events came from.
    the limit stands, and the day's archived WAL is replayed through OAR afterwards to publish what was
    not confirmed; or the limit stands, and the events not confirmed are reported to an operator as
    missing from the external stream.
+6. **How OAR's batches are kept within the topic's size limit.** A topic whose `max.message.bytes` is below
+   librdkafka's `batch.size` can refuse OAR's batches for ever (section 12.2). The choices are: the deploy step reads
+   the topic's limit and refuses to continue if it is too low, as it does for two other settings (section 10.5); or
+   OAR reads the topic's limit when it starts and sets `batch.size` to fit within it.

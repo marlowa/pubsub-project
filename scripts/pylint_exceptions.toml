@@ -683,6 +683,12 @@ count = 16
 reason = "A 21-line function doing one job in order; split, its parts would have to pass most of its variables between them."
 
 [[exception]]
+file = "scripts/kafka_client_test.py"
+name = "KafkaMachine.start"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the Kafka server, which runs until a test or the end of the run kills it."
+
+[[exception]]
 file = "scripts/launch.py"
 name = "Launcher.start_child"
 check = "consider-using-with"

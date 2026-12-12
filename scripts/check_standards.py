@@ -424,9 +424,10 @@ def check_brace_comments(path: Path, lines: list[str], _stripped: list[str]) -> 
 
 # ── Check 13: double underscore in user-defined identifiers ──────────────────
 # The C++ standard reserves all identifiers containing __.
-# Predefined compiler macros starting with __ are permitted for use but not creation.
+# Predefined compiler macros starting with __ are permitted for use but not creation. So is a name of librdkafka's, such as
+# RdKafka::ERR__TIMED_OUT, recognised by the library's namespace in front of it.
 
-_DUNDER_IN_WORD_RE = re.compile(r'\b(\w+__\w+)\b')  # __ not at start of token
+_DUNDER_IN_WORD_RE = re.compile(r'(?<!\bRdKafka::)\b(\w+__\w+)\b')  # __ not at start of token
 _DUNDER_PREDEFINED = frozenset({
     '__FILE__', '__LINE__', '__func__', '__FUNCTION__', '__PRETTY_FUNCTION__',
     '__cplusplus', '__GNUC__', '__GNUC_MINOR__', '__GNUC_PATCHLEVEL__',
