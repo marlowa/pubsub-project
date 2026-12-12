@@ -705,11 +705,32 @@ container with no network, against Kafka 4.3.1:
 - **Passwords.** It has no list of users and passwords of its own. It takes the user's identity either
   from a login server that implements OpenID Connect, or from HTTP headers added by a web server that
   stands in front of it and checks the password. OAR's deployment uses a web server, because it is
-  much less to run than a login server. Given those headers, Apicurio let a user with its administrator
-  role register schemas, let a user with its read-only role read but not register, change or delete
-  anything, and refused a request with no user. Apicurio believes whatever the headers say, so it must
-  accept connections only from the web server. The web server itself, and encrypted connections, have
-  not been tried (section 14, question 6).
+  much less to run than a login server. The web server is described next.
+
+**The web server in front of Apicurio is Apache httpd 2.4**, the version RHEL8's own repository provides, with its
+`mod_ssl` package for encrypted connections. It runs on the same machine as Apicurio. The deploy step, OAR and
+the consumers all connect to httpd, and never to Apicurio itself.
+
+- **Connections are encrypted**, with TLS 1.2 or later. Each client checks httpd's certificate against the
+  certificate authority named in its own configuration.
+- **httpd checks the user name and password** against a file of users and password hashes, made with its
+  `htpasswd` command. Whoever runs the system keeps that file. It is not part of this repository or of a release.
+- **httpd tells Apicurio who the user is**, in the headers `X-Forwarded-User` and `X-Forwarded-Groups`. The deploy
+  step's user is given Apicurio's administrator role, `sr-admin`. Every other user, OAR included, is given the
+  read-only role, `sr-readonly`. httpd sets both headers itself on every request, replacing whatever the client
+  sent under those names, and does not pass the password on.
+- **httpd passes on two paths only:** `/apis/` and `/health/ready`. The second is served by Apicurio on a separate
+  port, 9000, and the deploy step needs it to know when Apicurio is ready.
+- **Apicurio accepts connections only from its own machine**, on both its ports (`quarkus.http.host` and
+  `quarkus.management.host` set to `127.0.0.1`), because it believes whatever the headers say. A program
+  running on that machine can still reach it directly, so only administrators may have access to the machine.
+
+This arrangement was run in the Rocky 8 container, with the client in a second container standing for another
+machine. The deploy step's user could register schemas and fetch the export. A consumer's user could read schemas
+and nothing else, and adding false `X-Forwarded-User` and `X-Forwarded-Groups` headers to its requests gained it
+nothing. A wrong password, an unknown user, a missing password, a certificate from an unknown authority and an
+unencrypted connection were all refused, and neither of Apicurio's own ports could be reached from the second
+container.
 
 **Why not Karapace**, the other registry under the Apache 2.0 licence. Version 6.2.4 gave the same
 answers to the same schema changes, uses less memory, about 140 MB, and has its own file of users and
@@ -1540,7 +1561,3 @@ holds the records the unconfirmed events came from.
    the limit stands, and the day's archived WAL is replayed through OAR afterwards to publish what was
    not confirmed; or the limit stands, and the events not confirmed are reported to an operator as
    missing from the external stream.
-6. **The web server in front of Apicurio** (section 8.2). Which one, where it runs, and how it is given
-   its users and passwords. To be checked by experiment, with encrypted connections: that it refuses a
-   wrong password, that it removes any identity headers a client sends itself, and that Apicurio cannot
-   be reached except through it.
