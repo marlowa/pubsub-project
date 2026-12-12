@@ -923,10 +923,26 @@ program.
   journal. The recordings above, on the build without this change, show none of the order path's sleeps in that
   write, so eight quiet runs are best read as chance.
 
-What would remove the waits from the order path is not yet tried: having the thread that prepares segments write once
-to every page of the next segment before the order path reaches it, so that the time update and its journal wait
-happen on that thread; or keeping the files that are made durable with `fsync` on a different filesystem from the
-WAL, on a disk that can take them.
+**Writing once to every page of a new segment, on the thread that makes it, removes the waits from the order
+path.** `WalWriter::create_and_map` does this while the file is still under its temporary name, so no other thread
+can have it mapped (BUG-0175). Eight runs of the same kind on 11 December 2026 measured it against the four recorded
+runs above, with the same sampler on the leading sequencer:
+
+| | Runs | Runs with orders over 10 ms | Orders over 10 ms in those runs | Samples of the order path's thread waiting in the journal, per run | Its waits over 5 ms, per run |
+|---|---|---|---|---|---|
+| Before the change | 4 | 2 | 1,964 and 5,617 | 323 to 2,392 | 0 to 42 |
+| After the change | 8 | 2 | 216 and 13 | 1 to 49 | 0 or 1 |
+
+The few journal waits left are most likely pages the kernel's background writeback saved before the order path
+reached them, which then fault again. Neither burst after the change came from the leading sequencer's journal: in
+one, the follower sequencer's queue held messages for over 10 milliseconds, and the leader passes an order on only
+once the follower has it; in the other, the leading sequencer's queue grew while its thread was never waiting in
+the kernel for more than 1.6 milliseconds. Both are BUG-0332.
+
+The median was 6 to 10 microseconds higher in the first four runs after the change than in the four before, and 25
+to 30 higher in the last four, during which a second sampler was also reading the follower sequencer from `/proc`.
+Other conditions also differed between the two series, so this is not shown to be a cost of the change; a
+comparison of the median would need runs of both builds alternated, with no samplers running.
 
 ### The hop is in two populations
 

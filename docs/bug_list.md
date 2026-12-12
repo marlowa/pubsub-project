@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 331 |
+| Bugs recorded | 332 |
 | Open | 50 (21 defects, 29 tasks) |
-| Closed | 281 |
-| Next id | BUG-0332 |
+| Closed | 282 |
+| Next id | BUG-0333 |
 
 ## Open bugs by severity
 
@@ -30,7 +30,6 @@
 | [BUG-0135](#bug_0135) | medium | defect | While the leader trades alone, a power failure on its machine can lose the last several seconds of the day's record |
 | [BUG-0136](#bug_0136) | medium | task | Whether any copy of the log outside the leader's machine could recover the commands lost with it is not known |
 | [BUG-0173](#bug_0173) | medium | task | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
-| [BUG-0175](#bug_0175) | medium | defect | While the disk is slow, the leading sequencer's own thread waits in the file system's journal |
 | [BUG-0184](#bug_0184) | medium | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
 | [BUG-0203](#bug_0203) | medium | defect | The order gateways sometimes refuse a member's logon as an impostor, when the authentication service has granted it, and two logons are under way together |
 | [BUG-0209](#bug_0209) | medium | task | No scenario reaches the halt when a matching engine cannot account for the orders the venue holds |
@@ -46,6 +45,7 @@
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0323](#bug_0323) | medium | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap |
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
+| [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -163,6 +163,34 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0332: With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages {#bug_0332}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-11 |
+| Recorded | 2026-12-11 |
+| How | Eight load runs of four sessions on 11 December 2026, each of four million orders and cancels at about 18,000 a second after a million to warm the venue, with the leading sequencer's threads sampled from `/proc` 5,000 times a second, and from the fifth run the follower sequencer's too |
+| Impact | Orders wait over 10 milliseconds in a few bursts in some runs: 216 orders in one run, 13 in another, none in the other six |
+| Description | After the change of [BUG-0175](#bug_0175) the leading sequencer's thread no longer waits in the journal for long, and two of eight runs still had short bursts of slow orders. Each had a different cause, and neither cause is yet known in full |
+
+**What was seen.** In the run with 216 orders over 10 milliseconds, the slow orders were already slow when the
+leading sequencer passed them on (its `order_out` stage), not when it received them, and the queue of the follower
+sequencer's thread held messages for over 10 milliseconds 510 times in the same ten seconds. The leading sequencer
+passes an order on only once the follower has it, so the follower held the leader's orders. The follower was not
+being sampled in that run, so what it waited for is not known.
+
+In the run with 13, the leading sequencer's own queue held messages for over 5 milliseconds 372 times in ten
+seconds, while its thread was never caught waiting in the kernel for more than 1.6 milliseconds; so the thread was
+busy, or ready to run and not given a processor, which the sampler cannot see. The follower's thread waited only
+while it started, recording its epoch with `fsync`, which principle F4 permits.
+
+**What is wanted.** More runs with both sequencers sampled, and the scheduler's events recorded as root as for
+BUG-0175, to find what the follower waits for when it stalls, and whether the leading sequencer's thread is busy or
+waiting for a processor when its queue grows; then a fix for each.
+
+**Principles.** None broken on what is known; F4 if the follower's stall proves to be a wait for the disk.
 
 ### BUG-0331: Try taking writes to the WAL file off the sequencer's thread altogether {#bug_0331}
 
@@ -1856,51 +1884,6 @@ check is covered.
 
 **Principles.** V2.
 
-### BUG-0175: While the disk is slow, the leading sequencer's own thread waits in the file system's journal {#bug_0175}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-10-17 |
-| Recorded | 2026-10-17 |
-| How | A fill of 300,000 orders with the state of the leading sequencer's thread sampled from `/proc` five times a second (`tmp/phase5/fill_perf.sh`), during the slow disk recorded under [BUG-0167](#bug_0167) |
-| Impact | The thread that sequences every order stops, for as long as the file system's journal makes it wait, which on this disk was up to seconds at a time; principle F4 says no order-handling thread waits for the disk |
-| Description | When the disk is slow, the leading sequencer's order thread can be made to wait for the file system's journal, for up to seconds at a time, although it never asks to write to the disk itself. Every order waits with it |
-
-**What was seen.** In the 30 seconds before the leading sequencer lost its lease, its sequencer thread was found
-waiting in the kernel (state D) in 46 of the 138 samples, from the first second to the last: 45 times at the
-start of a change to the ext4 journal, in `wait_transaction_locked` or `do_get_write_access`, and once waiting to
-send a write to the disk (`rq_qos_wait`). After it stopped leading it
-also waited in `jbd2_log_wait_commit`, which is what recording a new epoch with `fsync` does; principle F4
-permits that wait during a change of role. In a fill that passed the same evening, with the disk not slow, the
-thread was never found in state D.
-
-**The call.** The first write to each page of a WAL segment, which the sequencer's thread makes through the segment's
-memory mapping. Recorded on 11 December 2026 with the kernel's and the program's stacks at every uninterruptible
-sleep of the leading sequencer (`perf record -e sched:sched_switch --filter 'prev_state == 2' -g`, as root), in four
-load runs of four sessions of which two had orders over 10 milliseconds: every sleep of the sequencer's thread was
-inside `Wal::append`, and in about 85 in every 100 the kernel was handling the page's first write
-(`ext4_page_mkwrite`) by updating the file's modification time (`file_update_time`) and writing the inode to the
-journal (`ext4_dirty_inode`, `jbd2_journal_get_write_access`), although the filesystem is mounted with `lazytime`.
-The thread then waits for the journal commit under way. The disk need not be slow for this: commits are forced
-about ten times a second by the `fsync` calls that save lease promises, and each wait is as long as the disk takes
-to finish the commit, up to 44 milliseconds in these runs. The rest of the sleeps were a page being moved in memory
-by the kernel, or read in from the file. The evidence and the runs are in `docs/operations/latency_findings.md`.
-
-**The change.** `WalWriter::create_and_map` writes once to every page of a new segment, on the thread making it,
-while the file is still under its temporary name and so cannot be mapped by any other thread. The thread making a
-segment and the thread appending to it share the mapping, so the appending thread writes to pages already writable
-and takes no fault. A test counts the appending thread's page faults over two 1 MiB segments: 514 without the change,
-next to none with it.
-
-**What is wanted.** The four-session load runs repeated with the stacks recorded, to show the sequencer's thread no
-longer sleeps in the journal and that no orders take over 10 milliseconds; then this entry closed. The kernel's
-background writeback can still clean a page before the appending thread reaches it, which would make that page
-fault again; the recorded runs will show whether that happens often enough to matter. Taking writing to the file off
-the order-handling thread altogether is [BUG-0331](#bug_0331).
-
-**Principles.** F4.
-
 ### BUG-0184: A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five {#bug_0184}
 
 | | |
@@ -2212,6 +2195,50 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0175: While the disk is slow, the leading sequencer's own thread waits in the file system's journal {#bug_0175}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-10-17 |
+| Recorded | 2026-10-17 |
+| How | A fill of 300,000 orders with the state of the leading sequencer's thread sampled from `/proc` five times a second (`tmp/phase5/fill_perf.sh`), during the slow disk recorded under [BUG-0167](#bug_0167) |
+| Impact | The thread that sequences every order stops, for as long as the file system's journal makes it wait, which on this disk was up to seconds at a time; principle F4 says no order-handling thread waits for the disk |
+| Fixed | 2026-12-11 -- `WalWriter::create_and_map` writes once to every page of a new WAL segment before the sequencer's thread reaches it, so the thread's writes no longer fault and no longer write the file's modification time to the journal. Measured with eight load runs of four sessions on 11 December 2026, against four on the build before: the order path's thread was found waiting in the journal 1 to 49 times a run by a sampler reading `/proc` 5,000 times a second, against 323 to 2,392; it waited over 5 milliseconds at most once in a run, against up to 42. Six of the eight runs had no order over 10 milliseconds; the other two had 216 and 13, against 1,964 and 5,617 in the two of four before, and neither came from this wait: they are [BUG-0332](#bug_0332). The evidence is in `docs/operations/latency_findings.md` |
+| Description | When the disk is slow, the leading sequencer's order thread can be made to wait for the file system's journal, for up to seconds at a time, although it never asks to write to the disk itself. Every order waits with it |
+
+**What was seen.** In the 30 seconds before the leading sequencer lost its lease, its sequencer thread was found
+waiting in the kernel (state D) in 46 of the 138 samples, from the first second to the last: 45 times at the
+start of a change to the ext4 journal, in `wait_transaction_locked` or `do_get_write_access`, and once waiting to
+send a write to the disk (`rq_qos_wait`). After it stopped leading it
+also waited in `jbd2_log_wait_commit`, which is what recording a new epoch with `fsync` does; principle F4
+permits that wait during a change of role. In a fill that passed the same evening, with the disk not slow, the
+thread was never found in state D.
+
+**The call.** The first write to each page of a WAL segment, which the sequencer's thread makes through the segment's
+memory mapping. Recorded on 11 December 2026 with the kernel's and the program's stacks at every uninterruptible
+sleep of the leading sequencer (`perf record -e sched:sched_switch --filter 'prev_state == 2' -g`, as root), in four
+load runs of four sessions of which two had orders over 10 milliseconds: every sleep of the sequencer's thread was
+inside `Wal::append`, and in about 85 in every 100 the kernel was handling the page's first write
+(`ext4_page_mkwrite`) by updating the file's modification time (`file_update_time`) and writing the inode to the
+journal (`ext4_dirty_inode`, `jbd2_journal_get_write_access`), although the filesystem is mounted with `lazytime`.
+The thread then waits for the journal commit under way. The disk need not be slow for this: commits are forced
+about ten times a second by the `fsync` calls that save lease promises, and each wait is as long as the disk takes
+to finish the commit, up to 44 milliseconds in these runs. The rest of the sleeps were a page being moved in memory
+by the kernel, or read in from the file. The evidence and the runs are in `docs/operations/latency_findings.md`.
+
+**The change.** `WalWriter::create_and_map` writes once to every page of a new segment, on the thread making it,
+while the file is still under its temporary name and so cannot be mapped by any other thread. The thread making a
+segment and the thread appending to it share the mapping, so the appending thread writes to pages already writable
+and takes no fault. A test counts the appending thread's page faults over two 1 MiB segments: 514 without the change,
+next to none with it.
+
+**What is left.** The kernel's background writeback can still save a page before the appending thread reaches it,
+which makes that page fault again; the few journal waits left in the runs are most likely this. Taking writing to
+the file off the order-handling thread altogether is [BUG-0331](#bug_0331).
+
+**Principles.** F4.
 
 ### BUG-0327: What each part of the venue does with a message it cannot decode or act on is not decided, so one member's malformed or oversized message can stop the venue {#bug_0327}
 

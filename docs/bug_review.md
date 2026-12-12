@@ -12,12 +12,12 @@ There are 50 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 4: BUG-0128, BUG-0119, BUG-0323, BUG-0175; and 1 more if its cause proves to be in the venue: BUG-0184 |
+| Breach of a named principle | 3: BUG-0128, BUG-0119, BUG-0323; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
-| Investigation | 16 |
+| Investigation | 17 |
 | Test or tool | 9 |
 | Defect that breaks no principle | 2: BUG-0309, BUG-0328 |
 
@@ -78,7 +78,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0128](bug_list.md#bug_0128) | It costs time on the reactor thread when a timer is started or cancelled; nothing is lost or wrong because of it |
 | [BUG-0119](bug_list.md#bug_0119) | It can crash a component only while the component is shutting down |
 | [BUG-0323](bug_list.md#bug_0323) | It costs a heap allocation for each WAL record over 512 bytes, which ordinary orders and reports are not |
-| [BUG-0175](bug_list.md#bug_0175) | Orders wait for as long as a journal commit takes, tens of milliseconds at worst on this machine, and none is lost; a change is made and to be measured |
+| [BUG-0332](bug_list.md#bug_0332) | A few hundred orders at most in a run take over 10 ms, and none is lost |
 | [BUG-0331](bug_list.md#bug_0331) | It is an experiment towards a more thorough design, not a fault in what runs |
 | [BUG-0287](bug_list.md#bug_0287) | It affects a standby matching engine that asks to lead while still catching up; the leading engine goes on trading, so it is a loss of resilience, not of service |
 | [BUG-0184](bug_list.md#bug_0184) | It is a test that fails about one run in five; whether the fault is in the test or the reactor is not known, and no run of the venue has shown the fault |
@@ -164,13 +164,12 @@ Six entries.
 | [BUG-0113](bug_list.md#bug_0113): without a recovery service the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it; lowered to medium on 28 November 2026, since the reads no longer hold up orders | **Decided**, its first step built | Since 23 November 2026 both reads are made by the sequencer's reading thread (`ha_test.py` scenarios 131 and 132), and `scripts/check_standards.py` permits neither on the sequencer's thread | The recovery service, with BUG-0048 |
 | [BUG-0048](bug_list.md#bug_0048): nothing removes records from the WAL during the day, so it grows through the whole trading day | **Decided**, and waiting to be built | `Wal::truncate_below` is called by nothing, and nothing reclaims the WAL during the day. Of the positions retention depends on, the matching engine's position is not reported to the sequencer, and members' resends are to be served by the recovery service's own store | The recovery service built; the engine's position reported; and retention anchored to the lower of the follower's acknowledgement and the engine's checkpoint |
 | [BUG-0323](bug_list.md#bug_0323): every WAL record larger than 512 bytes is copied through a buffer allocated from the heap | **Breach** of F5 | `Wal::append` copies the header and payload into a 512-byte stack buffer, or into a `std::vector` for a larger record; an order with party or underlying groups is larger, and `heap_allocation_count.py`'s load sends none | The writer to take header and payload as two pieces, with no copy; then the count rerun with orders that carry groups |
-| [BUG-0175](bug_list.md#bug_0175): while the disk is slow, the leading sequencer's own thread waits in the file system's journal | **Breach** of F4, cause found and a change made | Recorded with kernel stacks on 11 December 2026: the thread's first write to each page of a mapped WAL segment writes the file's modification time to the journal, and waits for any commit under way, up to 44 ms; the waits are what pause orders with four sessions. `WalWriter` now writes to every page of a new segment before the sequencer's thread reaches it | The four-session load runs repeated with the stacks recorded, to show the waits gone; then closed |
+| [BUG-0332](bug_list.md#bug_0332): with four sessions, orders still occasionally take over 10 milliseconds, from a stall of the follower sequencer and from the leading sequencer's thread being slow to take its messages | **Investigation** | Two of eight load runs on 11 December 2026, after BUG-0175 was fixed: 216 and 13 orders over 10 ms, from different causes | Runs with both sequencers sampled and the scheduler's events recorded, to find each cause |
 | [BUG-0331](bug_list.md#bug_0331): try taking writes to the WAL file off the sequencer's thread altogether | **Investigation**, an experiment Andrew asked for | The sequencer's thread writes every record into a mapped file, so the kernel's handling of that file happens on it | The experiment as the entry describes, measured against the change of BUG-0175 |
 | [BUG-0264](bug_list.md#bug_0264): under overload the follower sequencer still falls behind its leader | **Investigation** | In an overload of 68,626 orders a second the leader judged its follower too far behind nine times, because its storage for orders waiting on the follower was full, and ran without it for 3,963 ms of a 26.2-second run. The leader's reactor is idle about half the time, so what holds the follower back is not known | Profile the follower in the same overload to find the stage that limits it; then keep it in step at the rate the leader sustains, or state that rate as the venue's ceiling |
 
 **Recommended order in this area.** BUG-0113 and BUG-0048 are the recovery service, decided and to be built.
-BUG-0323 is a small change in the WAL's writer. BUG-0175 needs its change measured with the load runs. BUG-0331 is an experiment
-after that, and BUG-0264 an investigation to schedule.
+BUG-0323 is a small change in the WAL's writer. BUG-0332 and BUG-0264 are investigations to schedule, and BUG-0331 an experiment.
 
 ## 3. The matching engine
 
