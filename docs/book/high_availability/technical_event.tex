@@ -207,6 +207,20 @@ refused.
   \covers{ha_test:111}
 \end{requirement}
 
+\begin{requirement}{R-0222}{The trading day does not end until the external record is complete}
+  The venue shall not shut down at the end of the trading day until the external messaging
+  system has confirmed every event up to the one that enters end of day. No limit of time shall
+  apply. Where the wait is longer than a configured time, the leading sequencer shall report at
+  Critical that the day cannot end, and why.
+  \rationale{Each trading day starts with none of the previous day's files, so events that were
+  not published would be lost, which \reqref{R-0049} forbids. The venue is not trading while it
+  waits, so waiting costs little. A person has to repair the external messaging system, so a
+  person has to be told. Production monitoring raises its alarms from Critical records
+  (\cref{sec:syslog-for-alarms}). The sequencer reports the wait because the recorder itself may be
+  what has failed.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
 \subsection{Who is told}
 \label{sec:ha:technical_event:told}
 

@@ -54,10 +54,8 @@ Related documents:
 - **Every event can be decoded.** Its writer's schema can always be found from the event itself
   (section 8). Every version of the schema is compatible with every earlier one in both directions
   (section 6).
-- **The trading day is fully recorded before it ends, unless the end of day's limit of time passes
-  first.** The leading sequencer ends the day once OAR reports that every event up to the end-of-day
-  begin is confirmed, or once a limit of time has passed; what happens to events still unconfirmed at
-  that limit is not decided (section 13.6, and open decision 4 in section 14).
+- **The trading day is fully recorded before it ends.** The leading sequencer ends the day only once OAR
+  reports that every event up to the end-of-day begin is confirmed, however long that takes (section 13.6).
 
 **OAR does not guarantee:**
 
@@ -1644,14 +1642,32 @@ technical event (section 4.4). It is sequenced by the sequencer, so it has a def
 execution reports, and no order record follows it: from the close, which comes before the begin, the
 leading sequencer refuses every member's new order and cancel, and the begin is written only once the
 matching engine holds no report the WAL does not already hold. When every event up to the begin has been confirmed, OAR reports
-that it has finished the day. The leading sequencer writes the end-of-day end, `EndOfDayEnd`, once
-OAR has reported this and the follower sequencer and both publishers hold every record up to the
-begin, **or once a limit of time set for each environment has passed**. Every component, OAR
-included, shuts down when it receives the end-of-day end, and its launcher archives its files.
+that it has finished the day. The leading sequencer writes the end-of-day end, `EndOfDayEnd`, once two
+things are true:
 
-**At that limit OAR may still hold events the external messaging system has not confirmed, and what
-then happens to them is not decided** (open decision 4 in section 14). Until the limit, OAR reports
-the problem and keeps trying, and never treats an unconfirmed event as done. The waiting is part of
+- the follower sequencer and both publishers hold every record up to the begin, or a limit of time set for
+  each environment has passed;
+- OAR has reported that it has finished the day. **No limit of time applies to this.**
+
+Every component, OAR included, shuts down when it receives the end-of-day end, and its launcher archives its files.
+
+**The end of day waits for OAR because the events could not be published later.** The next trading day starts with
+none of this day's files, so the matching engine publisher would no longer hold the records. Consumers would
+also discard events of this day that arrived after the first event of the next (section 11). Waiting costs little, because
+the venue is not trading. Ending the day on time would gain little, because if the external messaging system were
+still not working on the next trading day, trading would halt once the backlog passed its bound (section 13.1).
+
+In an environment that runs no OAR, the sequencer's configuration says so and the sequencer does not wait for
+it. `deploy.py` works this out from the environment file, as it already does for the number of publishers.
+
+**A person is told that the day is waiting.** If OAR has not reported when the limit of time for the other copies
+passes, the leading sequencer logs it at Critical, once, saying that the day cannot end until OAR has finished.
+Critical records go to syslog, which production monitoring watches. The sequencer reports it, and not only
+OAR, because OAR may not be running at all. A sequencer that takes the lead during the wait
+counts the limit again and reports it too.
+
+While it waits, OAR reports the problem and keeps trying, and never treats an unconfirmed event as done. Once the external
+messaging system works again, OAR publishes what is left, and the day ends without anybody asking for it. The waiting is part of
 OAR's normal work, done before the process is told to stop, so the framework's limit on how long a
 thread may take to stop does not come into it. OAR does not call `rd_kafka_flush()` to wait, because
 librdkafka delivers the confirmations it collects to whichever thread calls it; OAR waits until its
@@ -1660,9 +1676,7 @@ count of unconfirmed events reaches zero, while the helper thread goes on collec
 
 If OAR is told to stop at any other time during the day, it stops reading, closes its producer and
 finishes. Nothing is lost: whatever was unconfirmed is published again when it next starts during the
-same day (section 12.1). This does not cover the end of the day. The next start is on a new trading
-day, which begins with none of the previous day's files, so the matching engine publisher no longer
-holds the records the unconfirmed events came from.
+same day (section 12.1), and the day does not end until it has been.
 
 ---
 
@@ -1688,13 +1702,13 @@ holds the records the unconfirmed events came from.
    that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release
    the producer name (section 12), and how long that takes.
 
-4. **What happens to events still unconfirmed when the end of day's limit of time passes.** The
-   leading sequencer writes the end-of-day end once OAR reports every event up to the end-of-day begin
-   confirmed, or once a limit of time has passed, and OAR shuts down on it like every other component
-   (section 13.6). The next trading day starts with none of this day's files, so OAR cannot publish
-   the unconfirmed events again by restarting, as it does during the day (section 12.1). The choices
-   include: the end-of-day end waits for OAR with no limit, as the venue does not trade meanwhile; or
-   the limit stands, and the day's archived WAL is replayed through OAR afterwards to publish what was
-   not confirmed; or the limit stands, and the events not confirmed are reported to an operator as
-   missing from the external stream. Whichever is chosen, events of one trading day can be published only before the
-   first event of the next: a consumer treats an event of an earlier day as a repeat and discards it (section 11).
+4. **How trouble with the external messaging system is noticed early.** The end of day waits for it (section
+   13.6), so the time to discover that it is not working is before the close. OAR sees a failure only when it has an
+   event to publish, so on a quiet day it could be broken for hours before anybody knew. To be decided: whether
+   OAR checks it regularly even with nothing to publish, and reports at Critical when it stops answering and when it
+   works again.
+
+5. **What an operator does if the external messaging system cannot be repaired.** The end of day waits for OAR
+   with no limit (section 13.6). If the external messaging system were lost for good, the day would never end by itself. To
+   be decided: whether an operator may end the day without OAR, and how the events that were not published, all of
+   which can be made again from the archived WAL, are then supplied to the consumers.

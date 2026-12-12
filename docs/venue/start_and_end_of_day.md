@@ -305,8 +305,9 @@ and apply each record as it arrives.
      copies of the WAL are completed. No component shuts down on it.
    - **The end-of-day end** (`EndOfDayEnd`) is a new phase, the last of the day. The leading sequencer writes it
      once the follower sequencer and both publishers have confirmed they hold every record up to the end-of-day
-     begin, and the order activity recorder has confirmed every event up to it, or once the limit of time in
-     decision 4 has passed. It means "shut down and archive now". It is a record in the WAL like the first, so every
+     begin, or the limit of time in decision 4 has passed, and the order activity recorder has reported that every
+     event up to the begin is confirmed. No limit of time applies to the recorder, which is not built
+     ([oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.6). It means "shut down and archive now". It is a record in the WAL like the first, so every
      component receives it by the same routes, and both sequencers' WALs end with it.
 
    **How the leading sequencer learns that each copy is complete.** The follower sequencer acknowledges every record

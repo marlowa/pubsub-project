@@ -224,3 +224,4 @@ R-0218     active    2026-12-12  No record is stored externally after one that f
 R-0219     active    2026-12-12  A deployment refuses a topic that cannot accept the recorder's batches
 R-0220     active    2026-12-12  Every external event names the comp id the venue authenticated
 R-0221     active    2026-12-12  Each trading day is recorded from its first record
+R-0222     active    2026-12-12  The trading day does not end until the external record is complete
