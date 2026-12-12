@@ -46,11 +46,11 @@ Related documents:
   venue never runs on without its record (sections 2 and 13).
 - **Events keep the venue's order.** On a topic, each event's first appearance comes in the order
   the venue sequenced the records (section 9).
-- **Every event carries an identity.** The pair of producer identity and sequence number identifies
-  each event (R-0050). A repeated event carries the same pair, and is identical to the original byte
+- **Every event carries an identity.** The producer identity, the trading day and the sequence number
+  together identify each event (R-0050). A repeated event carries the same three, and is identical to the original byte
   for byte (section 11).
-- **Repeats are cheap to recognise.** A consumer needs to remember only the highest sequence number
-  it has processed for each producer identity (section 11).
+- **Repeats are cheap to recognise.** For each producer identity, a consumer needs to remember only
+  the trading day and the sequence number of the last event it has processed (section 11).
 - **Every event can be decoded.** Its writer's schema can always be found from the event itself
   (section 8). Every version of the schema is compatible with every earlier one in both directions
   (section 6).
@@ -134,7 +134,7 @@ tests everything else.
 
 ### 3.2 What a publish carries
 
-Each publish carries five things:
+Each publish carries six things:
 
 - **The topic.** Which topic in the external messaging system the event goes to, given as a value
   from the generated list of declared topics (section 5.1), not as a string. A mistyped topic is
@@ -148,11 +148,13 @@ Each publish carries five things:
   external messaging system needs, as described in section 8.
 - **The sequence number.** The sequence number the venue assigned to the record the event came from.
   Confirmations are reported in terms of it.
+- **The trading day.** The venue's sequence numbers start again at 1 each trading day, so the
+  sequence number identifies a record only together with the day.
 
 The **producer identity** is not carried with each publish. It is given to the implementation once,
 from configuration, when it is created. It must be the same on OAR's primary and secondary
 instances, and must not be derived from a host name, a process identifier or an instance's role. A
-consumer uses the pair of producer identity and sequence number to recognise a duplicate, and a
+consumer uses it, with the trading day and the sequence number, to recognise a duplicate, and a
 promoted secondary must present the same identity the primary did. The identity comes from one value
 in the environment file, `oar_producer_identity`, which the deploy step writes into both instances'
 configurations, so the two can differ only if a deployed configuration is edited by hand.
@@ -325,7 +327,8 @@ added as optional fields with defaults, which is a compatible change (section 6)
 
 | Field | Avro type | Contents |
 |-------|-----------|----------|
-| `seq_no` | `long` | The sequence number the venue assigned to the execution report. |
+| `trading_day` | `int` | The trading day, as the number yyyymmdd, for example 20261214. |
+| `seq_no` | `long` | The sequence number the venue assigned to the execution report. It starts again at 1 each trading day. |
 | `producer_id` | `string` | OAR's producer identity (section 3.2). |
 | `event_kind` | enum | Which kind of event this is (section 4.4). |
 | `exec_id` | `string` | The venue's identifier for the execution report (FIX `ExecID`). |
@@ -338,10 +341,16 @@ added as optional fields with defaults, which is a compatible change (section 6)
 | `venue_time_ns` | `long` | When the venue recorded the execution report, in nanoseconds since the Unix epoch. |
 
 An event records no time of its own publication. Every field of an event comes from the execution
-report or from the envelope it arrives in, so an event made again from the same report, as happens whenever OAR publishes again, is
+report, from the envelope it arrives in, or from the event that starts the day, so an event made again from the same report, as happens whenever OAR publishes again, is
 identical to the first one byte for byte (section 11). The time an event reached the external
 messaging system is recorded by the system itself, as a timestamp on every message; a consumer that
 wants to know how long publishing took compares that timestamp with `venue_time_ns`.
+
+**`trading_day` is the venue's, and OAR never works it out from a clock.** The first record of every
+day's WAL is the technical event that starts the day, and it holds the trading day. OAR reads the
+`technical_events` topic from its beginning each time it starts, and publishes nothing until it
+has read that event. Every event of one day therefore has the same `trading_day`, even where the venue trades
+past midnight, and an event published again has the day it had the first time.
 
 **Fields that are present when the execution report carries them.** Each is declared as either
 null or a value, with a default of null:
@@ -689,6 +698,7 @@ metadata field of each message. The payload is plain Avro with nothing in front 
 | `isAllowAutoUpdateSchema` | false | With it true, which is the default, any producer that connects with a new compatible schema registers it. Registration must be done by the deploy step only. |
 | `schemaValidationEnforced` | true | With it false, which is the default, a producer that sends raw bytes with no schema may publish to a topic that has one, and nothing checks what it wrote. |
 | `brokerDeleteInactiveTopicsEnabled` | false for this namespace | With it true, which is the default, the broker deletes a topic it considers inactive, and the topic's schema with it. |
+| Removal of duplicates by the broker (`set-deduplication`) | off for this namespace | Off is the default, but a broker can be configured to switch it on for every namespace. With it on, the broker discards a message whose sequence identifier is not higher than the last one from the same producer name. The venue's sequence numbers start again at 1 each trading day, so the broker would discard each day's events until the numbers passed the previous day's. |
 
 It then uploads each released version in order with `pulsar-admin schemas upload`.
 
@@ -774,7 +784,7 @@ across the whole registry. That number is what identifies the writer's schema of
 registries' serializers use, and every Java deserializer and Kafka tool that works with a registry
 understands it.
 
-The sequence number and the producer identity travel in Kafka record headers, separately from the
+The trading day, the sequence number and the producer identity travel in Kafka record headers, separately from the
 schema.
 
 **The deploy step** first waits until Apicurio's `/health/ready` address reports success. Then, for each
@@ -1300,19 +1310,27 @@ Whether three machines is the right minimum for production is still to be settle
 Consumers are not part of this project, but the design makes promises to them and asks certain
 things of them.
 
-- **Recognise duplicates** by the pair of producer identity and sequence number (R-0050). Every
-  restart of OAR, and every change of OAR's leader, publishes some events again.
+- **Recognise duplicates** by the producer identity, the trading day and the sequence number (R-0050).
+  Every restart of OAR, and every change of OAR's leader, publishes some events again.
 
-  This too is correct only within one trading day, until question 5 in section 14 is decided.
+  **For each producer identity, a consumer needs to remember only two numbers:** the trading day and the
+  sequence number of the last event it processed that was not a repeat. It compares the trading day first:
 
-  **A consumer needs to remember only one number for each producer identity:** the highest sequence
-  number it has processed. Any event whose sequence number is at or below it is a repeat, and is
-  discarded. This holds because a topic has one partition (section 9), OAR publishes in the order
+  - An event of a later trading day is new, whatever its sequence number.
+  - An event of the same trading day is new if its sequence number is higher than the one remembered.
+  - Any other event is a repeat, and is discarded.
+
+  The trading day has to come first because the venue's sequence numbers start again at 1 each day. A
+  consumer that compared only the sequence numbers would discard today's events as repeats of yesterday's.
+
+  This holds because a topic has one partition (section 9), OAR publishes in the order
   it reads, and when it publishes again it starts from a position no later than its last confirmed
   event (R-0051), so every repeat comes after the event it repeats. It also relies on OAR publishing
   at most one event on a topic for each record it reads, which is true of every event kind in section
   4.4: each comes from one execution report. The sequence numbers on a topic have gaps (section 9),
   so a consumer must not expect each event's number to be one more than the last.
+- **Use the venue's identifiers only together with the trading day.** `order_id` and `exec_id` are unique
+  within one trading day. A consumer that keeps several days' events must store the day with them.
 - **Decode with the writer's schema**, found from the event itself as described in section 8, and
   resolve it against the schema the consumer was built with. A consumer that decodes every event
   with its own built-in schema fails when the schema changes.
@@ -1340,7 +1358,7 @@ instances and the arbiter pool, and OAR uses the same `pubsub_itc_fw::PairLeaseA
 components. So which instance publishes needs no mechanism of its own, and no configuration.
 
 The rest of this design depends on there being one publisher at a time: the events on a topic
-appear in the order OAR read them, and a consumer recognises a repeat with the one number described
+appear in the order OAR read them, and a consumer recognises a repeat with the two numbers described
 in section 11. Leases give exactly that, because two instances never lead at once. A Pulsar broker
 adds a second, independent check: it refuses a second producer with the same producer name while
 the first is connected.
@@ -1370,22 +1388,30 @@ The publisher does not remember it for OAR. So OAR must find its position every 
 publishing: after a crash, after a supervised restart, when it becomes leader, and after a failed
 publish (section 13.5). It finds it the same way every time.
 
-**The external messaging system is the record of what was stored, so OAR asks it.** OAR resumes at
-the record after the highest sequence number the external messaging system holds from OAR's producer
-identity:
+**The external messaging system is the record of what was stored, so OAR asks it.** A topic has one partition
+(section 9) and OAR is its only producer (section 7), so the last event on the topic is the last event OAR
+stored. OAR reads that one event, and takes its trading day and its sequence number. With Kafka these are in the
+record's headers (section 8.2). This is why OAR is granted permission to read its own topic (section 10.5).
 
-- **With Kafka,** a topic has one partition (section 9) and OAR is its only producer (section 7), so
-  the last event on the topic is the last event OAR stored. OAR reads that one event when it starts,
-  and takes the sequence number from its headers (section 8.2). This is why OAR is granted
-  permission to read its own topic (section 10.5).
-- **With Pulsar,** the broker reports the last sequence number stored under the producer name when
-  OAR creates its producer.
+OAR then compares that event's trading day with the venue's, which it has read from the event that starts the
+day (section 4.5):
 
-**This is correct only within one trading day.** The venue's sequence numbers start again at 1 each day, and the
-external messaging system keeps events from earlier days. How OAR and its consumers tell one day's numbers from
-another's is not decided (section 14, question 5).
+- **The same day.** OAR resumes at the record after that sequence number.
+- **An earlier day.** OAR has stored nothing yet today, so it starts from the oldest record the matching engine
+  publisher holds. Every day's WAL starts empty, so that is the day's first record. The old event's sequence number
+  must not be used. If yesterday's last event was number 500000, resuming at 500001 would miss every
+  record of today before that.
+- **A later day.** This cannot happen in normal running. It means that the venue was started for the wrong day,
+  or that OAR is configured with another venue's topic. OAR reports an error naming both days and
+  publishes nothing, because consumers would discard everything it published.
 
-Within a day the answer is exact: it includes events whose confirmation OAR never received before it stopped. Both of
+**A venue whose WALs are cleared during a day must also be given an empty topic.** Development and test runs often clear
+the WALs and start again on the same date. The numbers then start again at 1 while the trading day stays the
+same, so OAR would take the earlier run's last event for its own position and miss the new run's records up to that
+number. The same step that clears the WALs must therefore delete the topic and create it again. This does not arise
+in production, where the WALs are never cleared during a day.
+
+The answer is exact: it includes events whose confirmation OAR never received before it stopped. Both of
 OAR's instances find the same answer, so a restart and a change of leader are handled alike, and
 nothing about the position is kept on OAR's machine. It needs the external messaging system to be
 reachable, which costs nothing, because OAR cannot publish without it anyway; until it can reach it,
@@ -1417,9 +1443,9 @@ evidence for both.
 
 With Pulsar, two checks must pass before this design is relied on (section 14, question 3):
 
-- that a Pulsar broker reports the last sequence number for a producer name when its own removal of
-  duplicates is switched off, which this design does not depend on
-  ([oar_bus_deduplication.md](oar_bus_deduplication.md));
+- that OAR can read the last event stored on a Pulsar topic, as it does with Kafka. The broker can also
+  report the last sequence number stored under a producer name, but that number does not say which trading day it
+  belongs to, so OAR does not use it;
 - that a Pulsar producer stores OAR's events with no gaps, including when events run out of time.
 
 ### 12.2 What has been tested with Kafka
@@ -1656,11 +1682,12 @@ holds the records the unconfirmed events came from.
    section 13: whatever stops the external messaging system confirming events for longer than the
    backlog bound halts trading.
 
-3. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that a Pulsar broker reports
-   the last sequence number for a producer name with its removal of duplicates switched off; and that a
+3. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
+   the last event stored on a Pulsar topic, whatever the state of the topic; and that a
    Pulsar producer stores OAR's events with no gaps, including when events run out of time, which is the case
    that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release
    the producer name (section 12), and how long that takes.
+
 4. **What happens to events still unconfirmed when the end of day's limit of time passes.** The
    leading sequencer writes the end-of-day end once OAR reports every event up to the end-of-day begin
    confirmed, or once a limit of time has passed, and OAR shuts down on it like every other component
@@ -1669,13 +1696,5 @@ holds the records the unconfirmed events came from.
    include: the end-of-day end waits for OAR with no limit, as the venue does not trade meanwhile; or
    the limit stands, and the day's archived WAL is replayed through OAR afterwards to publish what was
    not confirmed; or the limit stands, and the events not confirmed are reported to an operator as
-   missing from the external stream.
-5. **How one trading day's sequence numbers are told from another's.** Every trading day starts with an empty
-   WAL, so the venue's sequence numbers start again at 1 each day. Events stay in the external messaging system
-   for longer than a day. Two rules of this design therefore fail on the second day. OAR finds where to resume
-   from the last event stored (section 12.1): if that is yesterday's event 500000, OAR asks the publisher for
-   records from 500001 and misses every record today before that. And a consumer discards an event numbered
-   at or below the highest it has processed (section 11), so it would discard today's events as repeats
-   of yesterday's. The choices include: each event holds its trading day, and the day and the sequence number
-   together identify it; or the producer identity includes the trading day. This must be settled before question
-   4, because it decides how yesterday's events could be published after today's have begun.
+   missing from the external stream. Whichever is chosen, events of one trading day can be published only before the
+   first event of the next: a consumer treats an event of an earlier day as a repeat and discards it (section 11).

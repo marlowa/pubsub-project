@@ -255,7 +255,7 @@ unverified component in the loss path is worse than a verified one in the duplic
 
 So:
 
-- **Baseline (load-bearing):** at-least-once from OAR, dedup downstream on `seq_no`.
+- **Baseline (load-bearing):** at-least-once from OAR, dedup downstream on the trading day and `seq_no`.
 - **Optimisation (never load-bearing):** broker-side dedup, enabled per deployment, to relieve
   consumers of the burden. If it silently drops something, the baseline is what must already
   have made OAR correct.
@@ -277,7 +277,10 @@ Independent of which broker is eventually chosen, and cheap now versus expensive
    promoted secondary must present the same identity the primary did, or dedup keys on the
    wrong thing.
 2. **Carry an explicit, application-supplied sequence ID**, set to the MEP `seq_no`. Monotonic
-   with gaps is supported and is what a WAL sequence number looks like.
+   with gaps is supported and is what a WAL sequence number looks like within one trading day. The
+   numbers start again at 1 each day, so the trading day must travel with the sequence number, and a
+   broker that deduplicates on the sequence ID alone must have that switched off
+   ([oar_external_stream.md](oar_external_stream.md), section 8.1).
 3. **Be idempotent by contract**, with the duplicate-absorbing mechanism named per
    implementation rather than assumed of consumers.
 

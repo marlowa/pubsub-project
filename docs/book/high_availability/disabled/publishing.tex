@@ -70,14 +70,15 @@ of the recorder is felt outside the venue rather than within it.
 \subsubsection{What state it holds}
 \label{sec:ha:disabled:oar:state}
 
-The recorder holds one number: how far it has published and had confirmed. It can
-obtain everything else again from the publisher.
+The recorder holds one number: how far through the trading day's records it has
+published and had confirmed. It can obtain everything else again from the
+publisher.
 
 \subsubsection{Where the copy that outlives it lives}
 \label{sec:ha:disabled:oar:durable}
 
-The external messaging system holds it. Every record published there carries the
-sequence number the venue assigned to it, so the last record the external
+The external messaging system holds it. Every record published there carries its
+trading day and the sequence number the venue assigned to it, so the last record the external
 messaging system has stored from the recorder says how far the recorder had
 reached. The recorder keeps no copy of the position on its own machine.
 
@@ -91,9 +92,12 @@ nothing afterwards could detect the omission.
 \subsubsection{How a restarted instance becomes current}
 \label{sec:ha:disabled:oar:recovery}
 
-The recorder reads the last record the external messaging system has stored from
-it, takes the sequence number from that record, presents it to the publisher, and
-continues with the record that follows. It waits if it cannot reach the external
+The recorder learns the trading day from the publisher, whose first record each
+day is the event that starts the day. It then reads the last record the external
+messaging system has stored from it. If that record belongs to the same trading
+day, the recorder takes its sequence number, presents it to the publisher, and
+continues with the record that follows. If the record belongs to an earlier
+trading day, the recorder starts from the first record of today. It waits if it cannot reach the external
 messaging system, because it could not publish either. An external messaging
 system that does not answer is not treated as one that holds no records. Where the external
 messaging system holds no record from it, the recorder starts from the oldest
@@ -118,11 +122,16 @@ because it halts trading.
 \end{requirement}
 
 \begin{requirement}{R-0050}{Every externally published record carries an identity a consumer can deduplicate on}
-  Each record shall carry a stable producer identity and a sequence number
-  assigned by the venue.
+  Each record shall carry a stable producer identity, the trading day, and the
+  sequence number assigned by the venue. The three together shall identify one
+  record.
   \rationale{This requirement is what makes \reqref{R-0049} usable. Without an identity, a
   consumer cannot distinguish a duplicate from a second event, and permitting
-  duplicates would then permit the record to be wrong.}
+  duplicates would then permit the record to be wrong. The trading day is needed
+  because the venue's sequence numbers start again at 1 each trading day, while the
+  external messaging system keeps records for longer than a day. A consumer that
+  compared sequence numbers alone would discard today's records as repeats of
+  yesterday's.}
   \uncovered{no scenario, and none is possible until the recorder exists}
 \end{requirement}
 
@@ -133,6 +142,22 @@ because it halts trading.
   permanent omission, which \reqref{R-0049} forbids. Relaxing the ordering to
   increase throughput would reintroduce that omission.}
   \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\begin{requirement}{R-0221}{Each trading day is recorded from its first record}
+  Where the last record the external messaging system holds belongs to an earlier
+  trading day, the recorder shall start from the first record of the current
+  trading day. Where it belongs to a later trading day, the recorder shall report
+  an error and publish nothing.
+  \rationale{The venue's sequence numbers start again at 1 each trading day. If
+  yesterday's last record was number 500000 and the recorder continued from 500001,
+  it would omit every record of today before that number, which \reqref{R-0049}
+  forbids. A later trading day means that the venue was started for the wrong day,
+  or that the recorder is configured with another venue's topic. Consumers would
+  discard what it published.}
+  \uncovered{no scenario, and none is possible until the recorder exists. When it
+  does, the scenario must run two trading days against one external messaging
+  system, because the fault cannot appear on the first day}
 \end{requirement}
 
 \begin{requirement}{R-0218}{No record is stored externally after one that failed}
