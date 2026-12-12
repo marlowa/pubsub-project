@@ -62,6 +62,30 @@ reaching them at all.
   \uncovered{no scenario, and none is possible until the recorder exists}
 \end{requirement}
 
+\begin{requirement}{R-0225}{Only the leading recorder publishes}
+  Only the recorder instance that holds leadership shall publish to the external
+  messaging system. An instance that loses leadership shall stop publishing.
+  \rationale{Consumers need records in the order the venue sequenced them, and
+  recognise a repeat because it is not later than the last record they processed.
+  Two instances publishing at once would mix their records. A record that one had
+  left out and the other published late would be discarded as a repeat. The
+  position a recorder resumes from is the last record stored, which is correct only
+  if every earlier record is stored too.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\begin{requirement}{R-0226}{The recorder that is not leading says when it could not take over}
+  The recorder instance that does not lead shall keep a connection to the external
+  messaging system that only reads. Where it has had no connection for longer than
+  a configured time, it shall report that once at Critical, and shall say that it
+  is not the leader. Trading shall not be affected.
+  \rationale{A firewall rule or an expired certificate can affect one machine only. If
+  that machine's recorder connected only on taking over, the fault would be found
+  at the moment the second instance was needed, and trading would halt
+  (\reqref{R-0053}).}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
 \begin{requirement}{R-0079}{Losing one publisher or one recorder does not halt the venue}
   The loss of a single publisher instance, or of a single recorder instance,
   shall not stop members trading.

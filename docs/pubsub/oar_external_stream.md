@@ -1362,9 +1362,20 @@ it: by a majority of three voters granting leases, as
 instances and the arbiter pool, and OAR uses the same `pubsub_itc_fw::PairLeaseAgent` as the other
 components. So which instance publishes needs no mechanism of its own, and no configuration.
 
-The rest of this design depends on there being one publisher at a time: the events on a topic
-appear in the order OAR read them, and a consumer recognises a repeat with the two numbers described
-in section 11. Leases give exactly that, because two instances never lead at once. A Pulsar broker
+**Why there are two instances.** Trading halts when OAR cannot publish for long (section 13). With one instance, the failure of
+one machine could stop the venue.
+
+**Why only one of them publishes at a time.** The rest of this design depends on it:
+
+- **Order.** Consumers need the events in the order the venue sequenced them (section 9). Two instances publishing at once
+  would mix their events on the topic.
+- **Recognising repeats.** A consumer discards an event that is not later than the last one it processed (section 11).
+  That is safe only if every event appears first in its proper place. If one instance had left an event out and the
+  other published it late, consumers would discard a real event as a repeat.
+- **Finding where to resume.** OAR resumes after the last event stored (section 12.1). That loses nothing only if every
+  event before it is stored too, which one instance publishing in order makes certain.
+
+Leases give exactly that, because two instances never lead at once. A Pulsar broker
 adds a second, independent check: it refuses a second producer with the same producer name while
 the first is connected.
 
@@ -1372,6 +1383,13 @@ the first is connected.
 events to the client library, discards what it has handed over but not had confirmed, and closes
 its producer. Events already on their way to the external messaging system may still arrive after
 that. They are duplicates, and consumers discard them.
+
+**The instance that is not leading keeps a connection that only reads, and publishes nothing.** Without one,
+a firewall rule or an expired certificate that affected only its machine would go unnoticed until it had to take over.
+It would then be unable to publish, and trading would halt: the second instance would have given no protection. It
+opens a client for reading, as any instance does to find the last event stored (section 12.1). It uses no producer, because
+a Pulsar broker allows only one with OAR's producer name. librdkafka tells it about a lost connection exactly as it tells
+the leader, and it reports one in the same way (section 13.7).
 
 **When an instance becomes leader**, it opens its producer and publishes from its resume position,
 found as section 12.1 describes. With Pulsar there is one more thing to design (section 14, question
@@ -1512,18 +1530,24 @@ second part is the work of `enable.idempotence`.
 evidence for section 13.7. A program published one event and then nothing. It was told once a second how many brokers
 librdkafka was connected to. All three machines of a cluster were stopped and then restarted, and later frozen for
 100 seconds, which stands for machines or a network that stop responding without closing the connection. There were 3
-runs, and each setting was 10000 or librdkafka's default:
+runs except where the table says otherwise, and each setting was 10000 or librdkafka's default:
 
 | `topic.metadata.refresh.interval.ms` | `socket.timeout.ms` | Machines stopped | Machines restarted | Machines frozen |
 |---|---|---|---|---|
-| 10000 | 10000 | Noticed within 1 second | Connected again within 1.5 seconds of Kafka being ready | Noticed after 27 to 32 seconds |
+| 10000 | 10000 | Noticed within 1 second | Connected again within 2.5 seconds of Kafka being ready | Noticed after 11 to 32 seconds (6 runs) |
 | 10000 | default | Noticed within 1 second | Connected again within 1.5 seconds of Kafka being ready | Never noticed |
 | default | 10000 | Noticed within 1 second | In 1 run of 3, not connected again after 20 seconds | Never noticed |
 | default | default | Noticed within 1 second | In 1 run of 3, not connected again after 20 seconds | Never noticed |
 
 The program did nothing to reconnect. With the default refresh interval librdkafka can leave an idle program
-unconnected although Kafka is working, so OAR would raise a false alarm. Both settings are therefore changed. The
-program used here is not part of `scripts/kafka_client_test.py`; OAR's own tests must cover this behaviour.
+unconnected although Kafka is working, so OAR would raise a false alarm. Both settings are therefore changed.
+
+A client that only reads is told as much. With both settings at 10000, a program that asked once where the topic ended,
+and then did nothing, noticed the stopped machines within about 1 second and the frozen ones after 16 to 36 seconds, and was
+connected again within 2.5 seconds of Kafka being ready, in 3 runs of 3. This is what the instance of OAR that is not
+leading relies on (section 12).
+
+The program used here is not part of `scripts/kafka_client_test.py`; OAR's own tests must cover this behaviour.
 
 **Reading the last event works.** The program found the right number in a topic that held one event, 50000 events,
 and one remaining event after all the others were removed, and after Kafka was killed and restarted. It
@@ -1803,6 +1827,9 @@ OAR. OAR passes that on to a person when it has lasted too long:
 - When that has lasted for `cannot_store_alarm_after` (60 seconds, section 10.2), OAR logs it at Critical, once, with
   the reason librdkafka gave. Critical records go to syslog, which production monitoring watches.
 - When OAR can store events again, it logs that at Info.
+- The instance that is not leading does the same for its own connection, which only reads (section 12). Its record says that
+  it is not the leader, so that a reader knows that events are still being published and that what has been lost is the
+  protection of the second instance. Trading is not affected.
 - Throughout, OAR leaves librdkafka to reconnect. It never gives up and never shuts down because of it.
 
 OAR sends nothing to Kafka to find this out. It has no health check, no test event and no timer that calls Kafka.
@@ -1872,7 +1899,3 @@ cases OAR reports the fault once it has an event to publish.
    that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release
    the producer name (section 12), and how long that takes, and whether Pulsar's client library tells an idle
    program that it has lost its connection (section 13.7).
-
-4. **Whether the instance that is not leading also keeps a connection.** Only the leader opens a producer (section
-   12), so only the leader notices that it cannot reach the external messaging system (section 13.7). If a firewall
-   blocked only the other instance, nobody would know until it had to take over.
