@@ -619,7 +619,7 @@ change.
 The release artefact contains every file in `schemas/released/` and the DSL file that declares
 `OrderEvent`. Consumers need the `.avsc` files, which every Avro library reads. A registry that has lost
 its data can be given the schemas again from these files, but not the numbers it had given them, which
-events already in Kafka carry (section 14, question 6).
+events already in Kafka carry. The export described in section 8.2 restores both.
 
 ---
 
@@ -709,7 +709,7 @@ container with no network, against Kafka 4.3.1:
   role register schemas, let a user with its read-only role read but not register, change or delete
   anything, and refused a request with no user. Apicurio believes whatever the headers say, so it must
   accept connections only from the web server. The web server itself, and encrypted connections, have
-  not been tried (section 14, question 7).
+  not been tried (section 14, question 6).
 
 **Why not Karapace**, the other registry under the Apache 2.0 licence. Version 6.2.4 gave the same
 answers to the same schema changes, uses less memory, about 140 MB, and has its own file of users and
@@ -749,6 +749,31 @@ version = 3
 registry_id = 17
 ```
 
+**The deploy step then saves an export of the registry.** Events already in Kafka carry the numbers Apicurio
+gave to their schemas. If Apicurio's data were lost and the released schema files registered again, Apicurio
+could give them different numbers, and the older events could then not be decoded, or would be decoded with the
+wrong schema. Asking Apicurio 3.4.0 for a chosen number through Confluent's interface does not help: it reports
+success and uses a different number. Its own export does: an export loaded into an empty Apicurio kept every
+number and the compatibility rules.
+
+- The deploy step fetches the export from `/apis/registry/v3/admin/export`, which is part of Apicurio's own
+  interface, not Confluent's. It is one zip file, holding everything in the registry.
+- It writes the file to the directory the environment file names as `oar_kafka_registry_export_directory`, under
+  a name containing the date and time, so that it never overwrites an earlier export. If it cannot save the
+  export, the deploy stops with an error. Running the deploy step again is harmless.
+- Schemas are registered only by the deploy step, so the latest export is always up to date.
+- The directory must survive the loss of the Kafka machines. Whoever runs the system arranges that, by putting
+  it on another machine or including it in the normal backups.
+
+**Restoring a registry that has lost its data.** An administrator loads the latest export into the empty Apicurio,
+through `/apis/registry/v3/admin/import`, before anything is registered in it. The request carries the headers
+`X-Registry-Preserve-GlobalId: true` and `X-Registry-Preserve-ContentId: true`, which ask Apicurio to keep the
+numbers.
+
+**The deploy step does not register schemas in a registry that has lost its data**, because that would give them
+new numbers. Before it registers anything, it checks whether the export directory holds an export while the
+registry has no schema for OAR's topic. If so, it stops with an error saying that the export must be loaded first.
+
 An OAR binary writes exactly one version of each message type: the version compiled into it. So its
 configuration holds one entry for each message type it writes. It never needs the numbers of older
 versions. A consumer reading an older event finds that event's number in the event itself.
@@ -771,7 +796,7 @@ versions. A consumer reading an older event finds that event's number in the eve
    the registry has probably lost its data. OAR logs an error and publishes. Check 1 has already shown
    that the number is the one the deploy step was given for this schema, so the events are labelled
    correctly. A consumer that does not already hold the schema cannot decode them until the registry
-   has been repaired with the same numbers (section 14, question 6). That delays some consumers,
+   has been repaired with the same numbers, as described below. That delays some consumers,
    whereas refusing to start would halt trading (R-0053).
 3. **It publishes.** Every payload starts with a byte of 0 and the four bytes of the configured
    number.
@@ -1515,15 +1540,7 @@ holds the records the unconfirmed events came from.
    the limit stands, and the day's archived WAL is replayed through OAR afterwards to publish what was
    not confirmed; or the limit stands, and the events not confirmed are reported to an operator as
    missing from the external stream.
-6. **How a registry that has lost its data gets its numbers back.** Events already in Kafka carry the
-   numbers the registry gave to their schemas. Registering the released schema files again in an empty
-   registry can give different numbers, and those events could then not be decoded, or would be decoded
-   with the wrong schema. Asking Apicurio 3.4.0 to register a schema under a chosen number, through
-   Confluent's interface, does not work: it reports success and uses a different number. Apicurio's own
-   export and import does work: an export loaded into an empty registry kept every number and the
-   compatibility rules. To be settled: whether the deploy step saves an export each time it registers a
-   schema, and where the export is kept.
-7. **The web server in front of Apicurio** (section 8.2). Which one, where it runs, and how it is given
+6. **The web server in front of Apicurio** (section 8.2). Which one, where it runs, and how it is given
    its users and passwords. To be checked by experiment, with encrypted connections: that it refuses a
    wrong password, that it removes any identity headers a client sends itself, and that Apicurio cannot
    be reached except through it.
