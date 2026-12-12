@@ -94,7 +94,8 @@ nothing afterwards could detect the omission.
 The recorder reads the last record the external messaging system has stored from
 it, takes the sequence number from that record, presents it to the publisher, and
 continues with the record that follows. It waits if it cannot reach the external
-messaging system, because it could not publish either. Where the external
+messaging system, because it could not publish either. An external messaging
+system that does not answer is not treated as one that holds no records. Where the external
 messaging system holds no record from it, the recorder starts from the oldest
 record the publisher still holds.
 
@@ -132,6 +133,25 @@ because it halts trading.
   permanent omission, which \reqref{R-0049} forbids. Relaxing the ordering to
   increase throughput would reintroduce that omission.}
   \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\begin{requirement}{R-0218}{No record is stored externally after one that failed}
+  The recorder shall not allow the external messaging system to store a record
+  while an earlier record is missing from it, whatever causes the failure and
+  however late the recorder reacts to it.
+  \rationale{The recorder finds its position from the last record stored. If records 101 to
+  103 failed and 104 was stored, the recorder would resume at 105, and nothing
+  would show that three records were missing. Consumers rely on the same rule,
+  because they discard any record numbered below one they have already seen.
+
+  This is a real danger with Apache Kafka. Its client library, if it is given a limit of
+  time for storing a record, drops the records that exceed the limit and stores
+  the ones after them. The recorder therefore gives the library no such limit. It
+  keeps the limit itself, and when the limit is passed it discards everything
+  not confirmed and starts again after the last record stored.}
+  \uncovered{no scenario, and none is possible until the recorder exists. When it
+  does, the scenario must delay the recorder's reaction to the failure, because a
+  prompt reaction hides the loss}
 \end{requirement}
 
 \begin{requirement}{R-0052}{A restart of the recorder does not stop trading}

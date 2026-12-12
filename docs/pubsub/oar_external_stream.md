@@ -986,7 +986,8 @@ producer_topics = ["order_events"]
 
 # How long a publish may wait for the external messaging system to confirm it before it is treated
 # as failed, and OAR resumes from the last confirmed sequence number. It must be comfortably
-# shorter than the backlog bound after which trading halts (R-0053).
+# shorter than the backlog bound after which trading halts (R-0053). OAR enforces this limit itself;
+# the client library is never given a limit of its own (section 13.5).
 confirmation_timeout = "30s"
 
 # How long OAR waits after a failed publish before it publishes again from the last confirmed
@@ -1163,9 +1164,9 @@ Delivery, which decides correctness:
 | `acks` | -1 (every in-sync copy) | Fixed | -1, set explicitly rather than relying on the default |
 | `enable.idempotence` | false | Fixed | true; without it a retried send can land after later sends |
 | `max.in.flight.requests.per.connection` | 1000000 | Fixed | 5, the most idempotence allows while keeping order |
-| `message.send.max.retries` | 2147483647 | Fixed | Left effectively unlimited; the time limit below ends retrying |
-| `enable.gapless.guarantee` | false | Fixed | true. When a failed batch could leave a gap, the producer stops with a fatal error instead of carrying on, which is the rule of section 2. librdkafka marks it experimental, so it is tested before being relied on. |
-| `message.timeout.ms` | 300000 | Derived | From `confirmation_timeout` |
+| `message.send.max.retries` | 2147483647 | Fixed | Left effectively unlimited; OAR's own limit of time ends retrying |
+| `enable.gapless.guarantee` | false | Fixed | true. When Kafka refuses a batch for good, the producer stops with a fatal error instead of going on to store later events, which is the rule of section 2. It does not cover events that run out of time, which is why `message.timeout.ms` is 0. librdkafka marks it experimental, so the tests in section 12.2 are repeated with every new version of librdkafka. |
+| `message.timeout.ms` | 300000 | Fixed | 0, meaning that librdkafka never gives up on an event. OAR enforces `confirmation_timeout` itself (section 13.5). With any other value librdkafka can lose events (section 12.2). |
 | `partitioner` | `consistent_random` | Fixed | Set so that the key always decides the partition, although with one partition it makes no difference |
 
 Tuning:
@@ -1347,6 +1348,10 @@ nothing about the position is kept on OAR's machine. It needs the external messa
 reachable, which costs nothing, because OAR cannot publish without it anyway; until it can reach it,
 OAR waits.
 
+**No answer is not the same as no event.** If the external messaging system cannot be reached, or
+answers with an error, such as that the topic does not exist, OAR does not know its position. It reports
+the error and asks again every `retry_delay`. It publishes nothing until it has an answer.
+
 **When the external messaging system holds no event from OAR**, on the very first start or if every
 event has passed its retention period, OAR starts from the oldest record the matching engine
 publisher still holds. That is always safe. R-0051 forbids resuming later than the last confirmed
@@ -1362,16 +1367,59 @@ got in both.
 **This relies on the external messaging system storing OAR's events with no gaps.** Reading the last
 stored event tells OAR where to resume only if everything before it was stored too. If events 101 to
 105 were sent, 103 failed and 104 and 105 were stored, OAR would read 105, resume at 106, and 103
-would be lost. With Kafka, `enable.gapless.guarantee` (section 10.6) makes the producer stop with a
-fatal error in exactly that case, rather than carry on. Three checks must pass before this design is
-relied on, and they are listed with open question 4 (section 14):
+would be lost. With Kafka, two settings together prevent that (section 10.6): `enable.gapless.guarantee`
+makes the producer stop with a fatal error when Kafka refuses an event for good, and `message.timeout.ms`
+is 0, so that librdkafka never gives up on one event and goes on to the next. Section 12.2 gives the
+evidence for both.
 
-- that Kafka, with `enable.gapless.guarantee`, never stores a later event after an earlier one failed;
-- that reading the last event of a one-partition Kafka topic works as described, with librdkafka;
+With Pulsar, two checks must pass before this design is relied on (section 14, question 4):
+
 - that a Pulsar broker reports the last sequence number for a producer name when its own removal of
   duplicates is switched off, which this design does not depend on
-  ([oar_bus_deduplication.md](oar_bus_deduplication.md)), and that a Pulsar producer gives the same
-  guarantee against gaps.
+  ([oar_bus_deduplication.md](oar_bus_deduplication.md));
+- that a Pulsar producer stores OAR's events with no gaps, including when events run out of time.
+
+### 12.2 What has been tested with Kafka
+
+These results are from librdkafka 2.15.1 and Kafka 4.3.1, in the Rocky 8 container. A small program published
+numbered events as OAR would: after a failure it closed its producer, read the last stored event, and
+resumed after it. A second program then read the whole topic as a consumer would (section 11), and
+counted every number that was missing.
+
+**A limit of time in librdkafka loses events, even with `enable.gapless.guarantee` on.** librdkafka's
+own documentation says that the guarantee does not cover events that run out of time. When Kafka
+stalls, the oldest events run out of time first. If Kafka then recovers, librdkafka drops those and stores
+the ones after them, until the program closes the producer. Kafka was frozen repeatedly, for between 1.2 and
+3.5 seconds at a time, with a limit of 2 seconds:
+
+| Who enforces the limit | The program reacts at once | The program reacts 1 second late |
+|---|---|---|
+| librdkafka (`message.timeout.ms` of 2000) | No events lost in 3 runs | Events lost in all 3 runs: 36266, 14897 and 9623, of 60000 |
+| The program itself (`message.timeout.ms` of 0) | No events lost in 3 runs | No events lost in 3 runs |
+
+A prompt reaction hides the loss but does not prevent it. OAR can be late whenever its thread is busy or
+its process is paused. **Any test of this must therefore make OAR react late**, or it passes whether the
+setting is right or wrong.
+
+**With `message.timeout.ms` of 0 and the program enforcing the limit, nothing was lost** in any of these either:
+
+- Kafka and the publishing program were killed at random, and, as at a change of leader, a second program
+  took over while the first was paused, and the first then carried on for half a second: 3 runs.
+- A cluster of three machines, with two copies required before an event is confirmed, had one machine at a time
+  killed and restarted, five times in each run: 3 runs.
+- Batches were damaged on their way to Kafka, so that Kafka refused them while accepting others sent at the same
+  time: 10 runs, of which 5 allowed five batches on their way at once and 5 allowed one.
+
+**`enable.gapless.guarantee` is still needed.** An event larger than the topic accepts was sent among others.
+With the setting off, librdkafka dropped the whole batch holding that event, 2703 events, and stored the events
+after it. With it on, the producer stopped with a fatal error and stored nothing after the refused batch.
+
+**Reading the last event works.** The program found the right number in a topic that held one event, 50000 events,
+and one remaining event after all the others were removed, and after Kafka was killed and restarted. It
+correctly found that a topic held no event, both when nothing had been published and when every event had been
+removed. Events were removed with Kafka's command for deleting records; removal by the retention period has
+not been tested. Finding the event took between 4 and 290 milliseconds. When Kafka was stopped, or the
+topic did not exist, the program received an error, not an empty topic.
 
 ---
 
@@ -1460,10 +1508,18 @@ fall is limited instead by the backlog bound, after which trading halts (section
 ### 13.5 When a publish fails
 
 **A failure reported after the event was handed over.** The client library retries by itself: during
-a short outage, librdkafka keeps the event and keeps sending it, for up to `message.timeout.ms`, which
-is derived from `confirmation_timeout` (section 10.6). An outage shorter than that is absorbed
-there, and OAR sees only confirmations arriving late. When the time runs out, the library reports
-the event as failed, and section 2's rule applies. OAR forgets every event it has handed over and not
+an outage, librdkafka keeps the event and keeps sending it, with no limit of its own (section 10.6). OAR
+sees only confirmations arriving late.
+
+**OAR enforces the limit of time itself.** OAR notes when it handed over each event. When the oldest
+unconfirmed event has waited longer than `confirmation_timeout`, OAR treats the publish as failed. It
+closes the producer, first telling librdkafka to discard everything it still holds
+(`rd_kafka_purge`, for events waiting and events already sent), and opens a new one. It does not matter if OAR
+does this late. Until the producer is closed, librdkafka goes on storing events in order, with none missing,
+so OAR finds its position correctly whenever it looks (section 12.2).
+
+Whether the limit of time has passed or the library has reported a failure, section 2's rule applies. OAR
+forgets every event it has handed over and not
 had confirmed, waits `retry_delay`, subscribes to the publisher again at the record after the last
 confirmed one (section 12.1), and publishes those records again.
 
@@ -1546,11 +1602,10 @@ holds the records the unconfirmed events came from.
    section 13: whatever stops the external messaging system confirming events for longer than the
    backlog bound halts trading.
 
-4. **Before section 12.1 is relied on.** Three checks, by experiment: that Kafka with
-   `enable.gapless.guarantee` never stores a later event after an earlier one failed; that reading the
-   last event of a one-partition Kafka topic works as described; and that a Pulsar broker reports the
-   last sequence number for a producer name with its removal of duplicates switched off, and stores a
-   producer's events with no gaps. With Pulsar, also how a new leader waits for the broker to release
+4. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that a Pulsar broker reports
+   the last sequence number for a producer name with its removal of duplicates switched off; and that a
+   Pulsar producer stores OAR's events with no gaps, including when events run out of time, which is the case
+   that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release
    the producer name (section 12), and how long that takes.
 5. **What happens to events still unconfirmed when the end of day's limit of time passes.** The
    leading sequencer writes the end-of-day end once OAR reports every event up to the end-of-day begin
