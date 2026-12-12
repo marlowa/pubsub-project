@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 332 |
+| Bugs recorded | 333 |
 | Open | 50 (21 defects, 29 tasks) |
-| Closed | 282 |
-| Next id | BUG-0333 |
+| Closed | 283 |
+| Next id | BUG-0334 |
 
 ## Open bugs by severity
 
@@ -2195,6 +2195,18 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0333: The FIX order gateway logs the same progress line at Info every five seconds while the venue is quiet {#bug_0333}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-04 |
+| Recorded | 2026-12-11 |
+| How | Raised by Andrew on 4 December 2026, reading the gateways' Quill logs |
+| Impact | A quiet gateway's log fills with identical lines, 720 an hour, which say nothing new and hide the lines that do |
+| Fixed | 2026-12-11 -- `FixOrderGatewayThread::emit_order_progress` logs the line at Info when a count has changed since the last line or orders are waiting for an answer, and at Debug otherwise. The test event `ProgressReported` is still sent every five seconds, since `ha_test.py` waits for it on a quiet venue and it is how a stall is reported ([BUG-0009](#bug_0009)). The binary order gateway writes its line only every so many orders, so it writes none while quiet |
+| Description | The gateway's timer writes a `GW-PROGRESS` line every five seconds so that a stall, when orders stop being answered, still shows in the log. On a quiet venue every such line repeats the one before |
 
 ### BUG-0175: While the disk is slow, the leading sequencer's own thread waits in the file system's journal {#bug_0175}
 

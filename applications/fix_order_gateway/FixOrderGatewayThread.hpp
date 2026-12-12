@@ -798,6 +798,11 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     /// wanted, and exactly when the count-driven line falls silent. See BUG-0009.
     pubsub_itc_fw::TimerID order_progress_timer_id_{};
     std::chrono::steady_clock::time_point last_order_progress_report_{};
+    // The counts the last GW-PROGRESS line showed, so that a line repeating them on a quiet venue is logged at Debug.
+    // Starts at -1 so that the first line is always logged at Info.
+    int64_t last_logged_accounted_{-1};
+    int64_t last_logged_orders_received_{-1};
+    int64_t last_logged_cancels_refused_{-1};
 
     /** @brief Tells the sequencer where each established session's numbering has reached. */
     void report_session_sequence_numbers();

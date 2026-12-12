@@ -2527,9 +2527,20 @@ void FixOrderGatewayThread::emit_order_progress(int64_t accounted) {
     // those would take the figure below zero.
     const int64_t awaiting = orders_received_ - orders_answered_ - orders_refused_;
 
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-               "GW-PROGRESS accounted={} sent={} dropped={} nos_received={} awaiting={} refused={} refused_cancels={}", accounted, execution_reports_sent_,
-               execution_reports_dropped_, orders_received_, awaiting, orders_refused_, cancels_refused_);
+    // On a quiet venue the timer writes the same line every five seconds, which says nothing new to a person reading the
+    // log. Such a line is logged at Debug. A line is logged at Info when any count has changed since the last line, or
+    // when orders are waiting for an answer, which is the stall the timer exists to show. The test event is sent either
+    // way, so that a test can see the gateway is alive on a quiet venue.
+    // `accounted` holds the reports sent and dropped and the orders refused, so a change in any of them changes it.
+    const bool something_changed =
+        accounted != last_logged_accounted_ || orders_received_ != last_logged_orders_received_ || cancels_refused_ != last_logged_cancels_refused_;
+    const pubsub_itc_fw::FwLogLevel level = (something_changed || awaiting > 0) ? pubsub_itc_fw::FwLogLevel::Info : pubsub_itc_fw::FwLogLevel::Debug;
+    last_logged_accounted_ = accounted;
+    last_logged_orders_received_ = orders_received_;
+    last_logged_cancels_refused_ = cancels_refused_;
+
+    PUBSUB_LOG(get_logger(), level, "GW-PROGRESS accounted={} sent={} dropped={} nos_received={} awaiting={} refused={} refused_cancels={}", accounted,
+               execution_reports_sent_, execution_reports_dropped_, orders_received_, awaiting, orders_refused_, cancels_refused_);
     report(pubsub_itc_fw_app::ProgressReported{accounted, execution_reports_sent_, execution_reports_dropped_, orders_received_, awaiting, orders_refused_,
                                                cancels_refused_});
 }
