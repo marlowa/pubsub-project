@@ -143,10 +143,10 @@ message WalRecord (id=103, version=1)
     #
     # The four fields below are optional together, and for one shared reason: a WalRecord
     # does not always have an originating client session. Plain leader-to-follower
-    # replication records do not, and neither do the ERs the matching engine emits with no
-    # originating order (the seq_no==0 cancel-on-failover ERs). Optional says "there was no
-    # client session here", which a receiver must be able to distinguish from a real session
-    # that happens to be numbered zero.
+    # replication records do not. Optional says "there was no client session here", which a
+    # receiver must be able to distinguish from a real session that happens to be numbered
+    # zero. The execution report of an order the venue itself cancels does name a session,
+    # in sender_comp_id and origin_gateway_id: the one that placed the order.
     optional i32 gateway_session_connection_id  # originating client session; sequencer routes the ER back to it
     optional string sender_comp_id        # originating client comp id, retained for audit
     # Which gateway the order came from. gateway_session_connection_id is only unique within one
@@ -179,8 +179,8 @@ message WalRecord (id=103, version=1)
     #
     # Optional because it is genuinely absent, not to spare any older reader:
     #   - plain leader-to-follower replication records have no originating client at all;
-    #   - ERs the matching engine emits with no originating order (the seq_no==0
-    #     cancel-on-failover ERs) never had an ingress time to remember;
+    #   - the execution report of an order the venue itself cancels answers no command from
+    #     a member, so it has no ingress time;
     #   - an order replayed from the WAL carries the ingress time of the original client
     #     read, which is minutes or hours stale, so a consumer must be able to tell a
     #     missing value from a misleading one rather than reading a defaulted zero.

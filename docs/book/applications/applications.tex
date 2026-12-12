@@ -710,6 +710,36 @@ event to an external messaging system, Apache Kafka, for each order that is
 added, amended or cancelled. It publishes nothing for a rejected order, because a
 rejected order was never open.
 
+\subsection{What an event holds}
+\label{sec:oar:event}
+
+Each event says what happened to one order: that it was added, amended or
+cancelled. It describes an outcome, not a request, so a cancellation that the
+venue refused produces no event. The venue cannot yet amend an order, so no
+event of that kind is published yet.
+
+An event holds the venue's identifiers for the order and for the execution
+report, the member's own identifier for the order, the instrument, the side, the
+price and the quantities, and the time the venue gave the event. Prices and
+quantities are decimal text, exactly as the venue carries them, so no value is
+ever rounded.
+
+An event also holds the comp id of the member whose order it is. It does not say
+which firm the comp id belongs to. A consumer that needs the firm keeps its own
+list of each firm's comp ids.
+
+\begin{requirement}{R-0220}{Every external event names the comp id the venue authenticated}
+  Each event shall hold the comp id that the venue authenticated when the member
+  logged on to the session that placed the order. The same applies to the event
+  for an order that the venue cancels itself.
+  \rationale{An event also holds Account (1) and the party identifiers, where the
+  member gave them, but a member fills in those fields itself and can put anything
+  there. A consumer that relied on them could record one firm's order as another
+  firm's. The drop copy gateway relies on the same comp id for the same reason
+  (\reqref{R-0207}).}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
 \subsection{The schema an event is written with}
 \label{sec:oar:schema}
 

@@ -57,7 +57,7 @@ Related documents:
 - **The trading day is fully recorded before it ends, unless the end of day's limit of time passes
   first.** The leading sequencer ends the day once OAR reports that every event up to the end-of-day
   begin is confirmed, or once a limit of time has passed; what happens to events still unconfirmed at
-  that limit is not decided (section 13.6, and open decision 5 in section 14).
+  that limit is not decided (section 13.6, and open decision 4 in section 14).
 
 **OAR does not guarantee:**
 
@@ -338,7 +338,7 @@ added as optional fields with defaults, which is a compatible change (section 6)
 | `venue_time_ns` | `long` | When the venue recorded the execution report, in nanoseconds since the Unix epoch. |
 
 An event records no time of its own publication. Every field of an event comes from the execution
-report, so an event made again from the same report, as happens whenever OAR publishes again, is
+report or from the envelope it arrives in, so an event made again from the same report, as happens whenever OAR publishes again, is
 identical to the first one byte for byte (section 11). The time an event reached the external
 messaging system is recorded by the system itself, as a timestamp on every message; a consumer that
 wants to know how long publishing took compares that timestamp with `venue_time_ns`.
@@ -361,9 +361,34 @@ null or a value, with a default of null:
 | `parties` | array of records | The parties to the order, as in the execution report's parties group. |
 | `text` | `string` | Free text the execution report carries. |
 
-How the member is identified is still to be confirmed
-against what consumers of such a stream need (section 14, question 1); until then the design follows the
-execution report, which identifies the member through `account` and `parties`.
+**The field that says whose order it is:**
+
+| Field | Avro type | Contents |
+|-------|-----------|----------|
+| `comp_id` | `string`, or null | The comp id the gateway authenticated when the member logged on to the session that placed the order. |
+
+**`comp_id` is the only field that identifies the member reliably.** The member fills in `account` and
+`parties` itself. Both are optional, and the gateways check only how long their values are, so a member can
+leave them out or put another firm's name in them. The event carries them as information from the member, and a
+consumer must not use them to decide whose order it is. The comp id has been checked by the venue, with a
+password, before the member can place an order.
+
+`comp_id` is not part of the execution report. The sequencer sends each report inside an envelope, and the
+envelope carries the comp id as `sender_comp_id`. The matching engine publisher publishes the envelope
+unchanged, so OAR reads the comp id from there. The drop copy gateway decides from the same value which
+sessions receive a copy of a report ([drop_copy.md](../venue/drop_copy.md), section 6).
+
+Every event has a comp id. Both gateways put it on every order, and the matching engine keeps it with each
+open order, so it is also on the report of an order the venue itself cancels, such as an order cancelled when its
+member disconnects. The field is declared as either null or a value because the envelope's is optional. If a
+report ever arrived without one, that would be a fault in the venue. OAR would publish the event with a null
+`comp_id`, because it may not leave an event out (R-0049), and would report an error giving the sequence number.
+
+**The event does not say which firm the comp id belongs to.** A consumer that needs the firm keeps its own
+list of which comp ids belong to which firm. OAR takes every field from the record it publishes, and that record does
+not hold the firm. If OAR looked the firm up in a file, and the file changed before OAR published an event a
+second time, the two copies would differ (see above). A firm field can be added later as an optional field, which
+is a compatible change (section 6), but the events published before then would not have it.
 
 ### 4.6 Prices and quantities
 
@@ -1000,7 +1025,7 @@ retry_delay = "500ms"
 # the low watermark it reads again. The high watermark must be below the client library's own limit
 # on unconfirmed events, so that the library never has to refuse one. The values shown are
 # placeholders; the real ones are chosen by measurement with the other tuning values (section 14,
-# question 2).
+# question 1).
 unconfirmed_high_watermark = 50000
 unconfirmed_low_watermark = 25000
 
@@ -1266,7 +1291,7 @@ is stored on all three machines, and confirmed once two have it. When one machin
 two still form a majority of controllers, and still satisfy `min.insync.replicas`, so publishing
 continues. When two die, publishing stops rather than confirm an event that only one machine holds.
 
-Whether three machines is the right minimum for production is still to be settled (section 14, question 3).
+Whether three machines is the right minimum for production is still to be settled (section 14, question 2).
 
 ---
 
@@ -1325,7 +1350,7 @@ that. They are duplicates, and consumers discard them.
 
 **When an instance becomes leader**, it opens its producer and publishes from its resume position,
 found as section 12.1 describes. With Pulsar there is one more thing to design (section 14, question
-4): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
+3): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
 and the broker refuses it while it still believes the old producer is connected, as
 [oar_bus_deduplication.md](oar_bus_deduplication.md) records. The new leader keeps trying. How long
 the broker takes to release the name counts towards the backlog bound in section 13, and must be
@@ -1384,7 +1409,7 @@ makes the producer stop with a fatal error when Kafka refuses an event for good,
 is 0, so that librdkafka never gives up on one event and goes on to the next. Section 12.2 gives the
 evidence for both.
 
-With Pulsar, two checks must pass before this design is relied on (section 14, question 4):
+With Pulsar, two checks must pass before this design is relied on (section 14, question 3):
 
 - that a Pulsar broker reports the last sequence number for a producer name when its own removal of
   duplicates is switched off, which this design does not depend on
@@ -1480,7 +1505,7 @@ bound is reached.
 
 **What it means for the size of the external messaging system.** With three Kafka machines,
 publishing continues when one dies and stops when two die (section 10.8). If the two are not back
-before the bound passes, trading halts. That is the consequence open decision 3 must weigh.
+before the bound passes, trading halts. That is the consequence open decision 2 must weigh.
 
 ### 13.2 Which component halts trading
 
@@ -1593,7 +1618,7 @@ begin, **or once a limit of time set for each environment has passed**. Every co
 included, shuts down when it receives the end-of-day end, and its launcher archives its files.
 
 **At that limit OAR may still hold events the external messaging system has not confirmed, and what
-then happens to them is not decided** (open decision 5 in section 14). Until the limit, OAR reports
+then happens to them is not decided** (open decision 4 in section 14). Until the limit, OAR reports
 the problem and keeps trying, and never treats an unconfirmed event as done. The waiting is part of
 OAR's normal work, done before the process is told to stop, so the framework's limit on how long a
 thread may take to stop does not come into it. OAR does not call `rd_kafka_flush()` to wait, because
@@ -1611,11 +1636,7 @@ holds the records the unconfirmed events came from.
 
 ## 14. Open decisions {#oar_external_stream_open}
 
-1. **How the member is identified.** Section 4.5 follows the execution report, which identifies the
-   member through `account` and the parties group. This is to be confirmed against what consumers of
-   such a stream actually need.
-
-2. **The tuning values for the Kafka implementation** (section 10.6), chosen from measurement: how
+1. **The tuning values for the Kafka implementation** (section 10.6), chosen from measurement: how
    long librdkafka waits to fill a batch, how many unconfirmed events it may hold, and whether events
    are compressed. Before measuring, the decision must state what it is aiming for: the longest time
    from publish to confirmation that is acceptable, and the highest rate of events that must be
@@ -1623,18 +1644,18 @@ holds the records the unconfirmed events came from.
    measured, on which machines and against which deployment of Kafka, so that a later measurement
    can be compared with it.
 
-3. **The minimum size of a production deployment.** Three machines for now (section 10.8). Whether
+2. **The minimum size of a production deployment.** Three machines for now (section 10.8). Whether
    that is enough, how split-brain is prevented at each layer, and what Pulsar would need, given
    its separate storage and metadata layers, is still to be settled. It must be weighed against
    section 13: whatever stops the external messaging system confirming events for longer than the
    backlog bound halts trading.
 
-4. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that a Pulsar broker reports
+3. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that a Pulsar broker reports
    the last sequence number for a producer name with its removal of duplicates switched off; and that a
    Pulsar producer stores OAR's events with no gaps, including when events run out of time, which is the case
    that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release
    the producer name (section 12), and how long that takes.
-5. **What happens to events still unconfirmed when the end of day's limit of time passes.** The
+4. **What happens to events still unconfirmed when the end of day's limit of time passes.** The
    leading sequencer writes the end-of-day end once OAR reports every event up to the end-of-day begin
    confirmed, or once a limit of time has passed, and OAR shuts down on it like every other component
    (section 13.6). The next trading day starts with none of this day's files, so OAR cannot publish
