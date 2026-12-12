@@ -617,8 +617,9 @@ change.
 ### 6.4 What a release contains
 
 The release artefact contains every file in `schemas/released/` and the DSL file that declares
-`OrderEvent`. Consumers need the `.avsc` files, which every Avro library reads. They are also what a
-registry can be rebuilt from.
+`OrderEvent`. Consumers need the `.avsc` files, which every Avro library reads. A registry that has lost
+its data can be given the schemas again from these files, but not the numbers it had given them, which
+events already in Kafka carry (section 14, question 7).
 
 ---
 
@@ -679,9 +680,42 @@ error.
 ### 8.2 With Kafka
 
 **The registry is a separate process.** Apache Kafka has no schema registry. The registries in use
-implement an HTTP interface with JSON bodies that Confluent defined for its own registry. Two
-registries under the Apache 2.0 licence implement it: Apicurio Registry and Karapace. Which one is
-open (section 14, question 1).
+implement an HTTP interface with JSON bodies that Confluent defined for its own registry. OAR
+uses **Apicurio Registry**, which implements that interface and has the Apache 2.0 licence. OAR and its
+consumers use only Confluent's interface, which Apicurio serves at the path `/apis/ccompat/v7`, so
+nothing in them depends on which registry is running.
+
+**What Apicurio needs.** These are the results of running Apicurio Registry 3.4.0 in the Rocky 8
+container with no network, against Kafka 4.3.1:
+
+- **Installation.** It is one release file, `apicurio-registry-app-3.4.0-all.tar.gz`, which is unpacked
+  and run. It downloads nothing.
+- **Java 21.** It does not start on Java 17, which the rest of this project uses. RHEL8 packages
+  Java 21 as `java-21-openjdk-headless`, and the two can be installed side by side.
+- **Where it keeps its data.** By default it keeps everything in memory, and loses it when it stops. It
+  is therefore configured to keep its data in Kafka (`apicurio.storage.kind=kafkasql`), which avoids
+  running a database for it. Its schemas, their numbers and the compatibility rules were all present
+  after a restart. Its Kafka topics must be stored on as many machines as OAR's events are, because the
+  events cannot be decoded without them.
+- **Starting.** It took between 16 and 25 seconds to become usable. For about the last three seconds of
+  that it already answered requests, but had not finished reading its data back from Kafka, and it
+  answered "not found" (HTTP status 404) for schemas it held. A separate address,
+  `/health/ready` on port 9000, reports success only once the data has been read.
+- **Memory.** About 470 MB.
+- **Passwords.** It has no list of users and passwords of its own. It takes the user's identity either
+  from a login server that implements OpenID Connect, or from HTTP headers added by a web server that
+  stands in front of it and checks the password. OAR's deployment uses a web server, because it is
+  much less to run than a login server. Given those headers, Apicurio let a user with its administrator
+  role register schemas, let a user with its read-only role read but not register, change or delete
+  anything, and refused a request with no user. Apicurio believes whatever the headers say, so it must
+  accept connections only from the web server. The web server itself, and encrypted connections, have
+  not been tried (section 14, question 8).
+
+**Why not Karapace**, the other registry under the Apache 2.0 licence. Version 6.2.4 gave the same
+answers to the same schema changes, uses less memory, about 140 MB, and has its own file of users and
+passwords. But it is published only as source code. It needs 94 Python packages, among them a modified
+copy of Avro and an extension written in Go, and building them needs a network. Every upgrade would
+have to be built on a separate Rocky 8 machine and carried to the target.
 
 **The registry's numbers.** The registry groups the versions of one schema under a name it calls a
 subject. Because each topic carries one message type (section 5.1), each topic has one subject,
@@ -697,7 +731,8 @@ understands it.
 The sequence number and the producer identity travel in Kafka record headers, separately from the
 schema.
 
-**The deploy step**, for each message type OAR writes:
+**The deploy step** first waits until Apicurio's `/health/ready` address reports success. Then, for each
+message type OAR writes, it:
 
 1. Sets the subject's compatibility rule to `FULL_TRANSITIVE`.
 2. Registers each released version in order. Registering a version that is already registered
@@ -1439,9 +1474,13 @@ holds the records the unconfirmed events came from.
 
 ## 14. Open decisions {#oar_external_stream_open}
 
-1. **Which registry to use with Kafka.** Apicurio Registry (Java) or Karapace (Python). Whether
-   either installs from a release tarball without network access, and runs on RHEL8, has not been
-   checked.
+1. **What OAR does when the registry answers "not found".** Section 8.2 says what OAR does at startup
+   when the registry cannot be reached, and when it returns a different schema, but not what it does
+   when the registry says it has no schema with the configured number. Apicurio gives that answer
+   for a few seconds while it starts, for schemas it does hold, so one such answer proves nothing. If
+   the answer is still the same when the startup check's limit of time has passed, the choices are: OAR
+   logs an error and publishes, so that trading continues and the events can be decoded once the registry
+   has been repaired; or OAR refuses to start, and trading halts (R-0053).
 
 2. **How the member is identified.** Section 4.5 follows the execution report, which identifies the
    member through `account` and the parties group. This is to be confirmed against what consumers of
@@ -1476,3 +1515,15 @@ holds the records the unconfirmed events came from.
    the limit stands, and the day's archived WAL is replayed through OAR afterwards to publish what was
    not confirmed; or the limit stands, and the events not confirmed are reported to an operator as
    missing from the external stream.
+7. **How a registry that has lost its data gets its numbers back.** Events already in Kafka carry the
+   numbers the registry gave to their schemas. Registering the released schema files again in an empty
+   registry can give different numbers, and those events could then not be decoded, or would be decoded
+   with the wrong schema. Asking Apicurio 3.4.0 to register a schema under a chosen number, through
+   Confluent's interface, does not work: it reports success and uses a different number. Apicurio's own
+   export and import does work: an export loaded into an empty registry kept every number and the
+   compatibility rules. To be settled: whether the deploy step saves an export each time it registers a
+   schema, and where the export is kept.
+8. **The web server in front of Apicurio** (section 8.2). Which one, where it runs, and how it is given
+   its users and passwords. To be checked by experiment, with encrypted connections: that it refuses a
+   wrong password, that it removes any identity headers a client sends itself, and that Apicurio cannot
+   be reached except through it.
