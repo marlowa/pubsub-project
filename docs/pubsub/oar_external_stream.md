@@ -505,16 +505,27 @@ text. `OrderEvent` carries them as text too (section 4.6).
 
 ### 6.1 The rules for a change
 
-- Add a field only at the end of the record.
-- Never remove a field.
+- Add a field only at the end of the record. The same applies to a record inside the event, such as an
+  entry in the `parties` list.
+- Never remove a field, and never rename one.
 - Never change the meaning of a field.
+- Add an enum symbol only at the end of the enum's list. Never remove or rename a symbol.
 - Give every added field a default, so that a program reading an older event, which lacks the
   field, has a value to use.
 - Increase the version number with every change.
 
 A program that resolves schemas matches fields by name, so for such a program the position of a
-field does not matter. Adding fields only at the end still costs nothing, and it protects programs
-that decode without resolving.
+field does not matter. Adding fields only at the end still costs nothing, and it gives some
+protection to a program that decodes without resolving: when the new field is at the end of the
+event itself, a program built against the older version reads the fields it knows and leaves the
+rest of the bytes unread. The protection goes no further than that. A program built against the
+newer version cannot read an older event, because it runs out of bytes. And when the new field is
+at the end of a record inside the event, its bytes are in the middle of the event, so a program
+that does not resolve misreads everything after them. Section 11 therefore asks every consumer to
+resolve.
+
+The build checks these rules (section 6.3), except for a change of meaning, which no program can
+detect. A person reviewing the change has to catch that.
 
 **Nothing is reserved in advance for a future use.** Fills are the obvious example: the venue
 produces none yet, and when it does, events will need fields to describe them. Those fields are
@@ -562,14 +573,41 @@ The build enforces three rules:
    its released file. A change to the DSL without an increase in the version number fails the
    build.
 2. **If the DSL's version has not been released yet**, it must be one more than the highest released
-   version, and the generated schema must pass the full transitive check against every released
-   file.
+   version, and the generated schema must pass two checks: the full transitive check against every
+   released file, and the check that fields and symbols are only added at the end, against the
+   highest released version. Both are described below.
 3. **Making a release** copies the generated schema into `schemas/released/`, in the release
    commit. From then on rule 1 applies to that version.
 
-The check itself uses the compatibility checker in Avro's Java library, run from a small Maven
-module in `java/`. No registry is involved: an incompatible change fails on the developer's machine
-before any registry or consumer sees it.
+**The full transitive check** uses the compatibility checker in Avro's Java library, run from a small
+Maven module in `java/`. No registry is involved: an incompatible change fails on the developer's
+machine before any registry or consumer sees it.
+
+**The check that fields and symbols are only added at the end** is the project's own. It is needed
+because Avro's compatibility rules are less strict than the rules in section 6.1. Avro asks only
+whether one version's events can be decoded with the other version's schema, and it matches fields by
+name. Under the full transitive rule it therefore accepts all of these:
+
+- removing an optional field;
+- renaming an optional field, which to Avro is one field removed and another added;
+- inserting an optional field in the middle of the record;
+- putting the fields in a different order.
+
+Both Apicurio Registry 3.4.0 and Karapace 6.2.4 accept all four with their rule set to
+`FULL_TRANSITIVE`, so neither registry enforces the rules in section 6.1 either.
+
+The project's check compares the generated schema with the highest released version:
+
+- The new field list must begin with every field of the released version, in the same order, and each
+  must have the same name, type and default. Any further fields come after them, and each must have a
+  default.
+- The same is required of every record inside the event.
+- Each enum must begin with every symbol of the released version, in the same order, and must have the
+  same default symbol.
+
+When it compares the types of two fields, a record or an enum inside the event counts as the same type
+if it passes these same requirements. Comparing with the highest released version alone is enough,
+because that version passed the same check against the one before it.
 
 Released files are kept in the repository, not regenerated from old release tags, for two reasons.
 A build from a source tarball has no history to regenerate from. And the generator's output layout
