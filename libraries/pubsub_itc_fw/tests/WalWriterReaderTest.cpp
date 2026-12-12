@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -441,6 +442,41 @@ TEST_F(WalTest, TheSegmentAfterTheCurrentOneIsReadyBeforeItIsNeeded) {
     EXPECT_EQ(static_cast<size_t>(info.st_size), small_segment_size);
     EXPECT_GE(info.st_blocks, static_cast<blkcnt_t>(small_segment_size / 512))
         << "segment 1 was prepared but left sparse, so the writer will still allocate on the order path";
+}
+
+namespace {
+
+// Minor page faults taken so far by the calling thread: a fault the kernel served without reading from the disk, which for
+// a mapped WAL segment is the first write to one of its pages.
+long minor_faults_of_this_thread() {
+    rusage usage{};
+    ::getrusage(RUSAGE_THREAD, &usage);
+    return usage.ru_minflt;
+}
+
+} // namespaces
+
+TEST_F(WalTest, AppendingTakesNoPageFaultsBecauseEveryPageOfANewSegmentIsMadeWritableBeforehand) {
+    // The first write to a page of a mapped file faults, and ext4 handles the fault by writing the file's modification
+    // time to its journal, where the writing thread can wait for a commit under way. Each new segment has every page
+    // written once by the thread that makes it, so the appending thread should take next to no faults however much it
+    // writes. Without that, it takes one for each page: 512 for the two 1 MiB segments written here.
+    constexpr size_t megabyte_segment = 1U << 20;
+    WalWriter w;
+    w.open(dir_, megabyte_segment, {0, 0});
+    ASSERT_TRUE(w.wait_until_prepared(std::chrono::seconds{5})) << "the helper did not make its segments ready";
+
+    const std::vector<uint8_t> payload(1000, 0x5AU);
+    const long faults_before = minor_faults_of_this_thread();
+    int64_t record_id = 0;
+    while (w.current_position().segment < 2) {
+        w.append(++record_id, payload.data(), payload.size());
+    }
+    const long faults_taken = minor_faults_of_this_thread() - faults_before;
+
+    const long pages_written = static_cast<long>(2 * megabyte_segment / static_cast<size_t>(::sysconf(_SC_PAGESIZE)));
+    EXPECT_LT(faults_taken, pages_written / 16) << "the appending thread took " << faults_taken << " page faults writing " << pages_written
+                                                << " pages, so its first write to each page was not made beforehand";
 }
 
 TEST_F(WalTest, RollingOverAdoptsThePreparedSegmentRatherThanMakingOne) {

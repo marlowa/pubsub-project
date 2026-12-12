@@ -131,45 +131,77 @@ WalWriter::OpenedSegment WalWriter::create_and_map(uint64_t seg_num, const char*
     opened.seg_num = seg_num;
 
     opened.fd = ::open(path.c_str(), O_RDWR | O_CLOEXEC, 0644);
-    if (opened.fd < 0) {
-        if (errno != ENOENT) {
-            throw PubSubItcException("WalWriter: open(" + path + "): " + std::strerror(errno));
-        }
-        const std::string temporary = temporary_path(seg_num, temporary_ending);
-        ::unlink(temporary.c_str());
-        const int fd = ::open(temporary.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-        if (fd < 0) {
-            throw PubSubItcException("WalWriter: open(" + temporary + "): " + std::strerror(errno));
-        }
-        fill_new_segment(fd, temporary);
-        if (::link(temporary.c_str(), path.c_str()) == 0) {
-            ::unlink(temporary.c_str());
-            opened.fd = fd;
-        } else if (errno == EEXIST) {
-            // The other thread linked its copy first, and that one is complete.
-            ::close(fd);
-            ::unlink(temporary.c_str());
-            opened.fd = ::open(path.c_str(), O_RDWR | O_CLOEXEC, 0644);
-            if (opened.fd < 0) {
-                throw PubSubItcException("WalWriter: open(" + path + "): " + std::strerror(errno));
-            }
-        } else {
-            const std::string reason = std::strerror(errno);
-            ::close(fd);
-            ::unlink(temporary.c_str());
-            throw PubSubItcException("WalWriter: link(" + temporary + ", " + path + "): " + reason);
-        }
+    if (opened.fd >= 0) {
+        opened.mmap_ptr = map_segment(opened.fd, path);
+        return opened;
+    }
+    if (errno != ENOENT) {
+        throw PubSubItcException("WalWriter: open(" + path + "): " + std::strerror(errno));
     }
 
-    void* ptr = ::mmap(nullptr, segment_size_, PROT_READ | PROT_WRITE, MAP_SHARED, opened.fd, 0);
+    const std::string temporary = temporary_path(seg_num, temporary_ending);
+    ::unlink(temporary.c_str());
+    const int fd = ::open(temporary.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        throw PubSubItcException("WalWriter: open(" + temporary + "): " + std::strerror(errno));
+    }
+    fill_new_segment(fd, temporary);
+    uint8_t* const mapped = map_segment(fd, temporary);
+    // Only here, while the file is still under its temporary name, can no other thread have it mapped, so only here is
+    // writing to its pages safe. Under its final name the other thread may already be appending to it.
+    make_every_page_writable(mapped);
+
+    if (::link(temporary.c_str(), path.c_str()) == 0) {
+        ::unlink(temporary.c_str());
+        opened.fd = fd;
+        opened.mmap_ptr = mapped;
+        return opened;
+    }
+    const int link_error = errno;
+    ::munmap(mapped, segment_size_);
+    ::close(fd);
+    ::unlink(temporary.c_str());
+    if (link_error != EEXIST) {
+        throw PubSubItcException("WalWriter: link(" + temporary + ", " + path + "): " + std::strerror(link_error));
+    }
+
+    // The other thread linked its copy first, and that one is complete.
+    opened.fd = ::open(path.c_str(), O_RDWR | O_CLOEXEC, 0644);
+    if (opened.fd < 0) {
+        throw PubSubItcException("WalWriter: open(" + path + "): " + std::strerror(errno));
+    }
+    opened.mmap_ptr = map_segment(opened.fd, path);
+    return opened;
+}
+
+uint8_t* WalWriter::map_segment(int fd, const std::string& path) const {
+    void* ptr = ::mmap(nullptr, segment_size_, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (ptr == MAP_FAILED) {
         const std::string reason = std::strerror(errno);
-        ::close(opened.fd);
+        ::close(fd);
         throw PubSubItcException("WalWriter: mmap(" + path + "): " + reason);
     }
+    return static_cast<uint8_t*>(ptr);
+}
 
-    opened.mmap_ptr = static_cast<uint8_t*>(ptr);
-    return opened;
+void WalWriter::make_every_page_writable(uint8_t* mapped) const {
+    // The first write to each page of a mapping faults, and ext4 handles that fault by updating the file's modification
+    // time. That update is written to the filesystem's journal even when the filesystem is mounted with lazytime, so the
+    // writing thread waits whenever a journal commit is under way, and on a filesystem where other programs call fsync
+    // a commit is under way many times a second. Measured with the kernel's stacks recorded, those waits were all the
+    // sequencer's order path spent asleep, up to 44 ms at a time (docs/operations/latency_findings.md).
+    //
+    // Writing once to every page here takes the faults, and so the waits, on the thread making the segment. The order
+    // path then writes to pages already writable and takes no fault. The thread making the segment and the one appending
+    // to it are in the same process, so they share the mapping and what it has made writable.
+    //
+    // The file is new and holds only zeros, so writing a zero changes nothing in it. Each write goes through a volatile
+    // pointer so that the compiler cannot drop it as having no effect.
+    const auto page_size = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+    volatile uint8_t* const pages = mapped;
+    for (size_t offset = 0; offset < segment_size_; offset += page_size) {
+        pages[offset] = 0;
+    }
 }
 
 void WalWriter::release(OpenedSegment& segment) {

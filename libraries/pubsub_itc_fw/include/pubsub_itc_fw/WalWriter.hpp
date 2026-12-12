@@ -246,6 +246,10 @@ class WalWriter {
     /// is appended. See the definition for why ftruncate is not enough and fallocate is not
     /// either.
     void fill_new_segment(int fd, const std::string& path);
+    /// Maps a segment's file for reading and writing; closes @p fd and throws if it cannot.
+    [[nodiscard]] uint8_t* map_segment(int fd, const std::string& path) const;
+    /// Writes once to every page of a new segment's mapping, so that the thread appending to it takes no page faults.
+    void make_every_page_writable(uint8_t* mapped) const;
 
     /// How much is written at a time while filling a new segment. Large enough that the write
     /// is sequential and few in number, small enough that the buffer is not worth avoiding.

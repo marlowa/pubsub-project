@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 330 |
-| Open | 49 (21 defects, 28 tasks) |
+| Bugs recorded | 331 |
+| Open | 50 (21 defects, 29 tasks) |
 | Closed | 281 |
-| Next id | BUG-0331 |
+| Next id | BUG-0332 |
 
 ## Open bugs by severity
 
-1 high, 31 medium, 17 low.
+1 high, 32 medium, 17 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -45,6 +45,7 @@
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0323](#bug_0323) | medium | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap |
+| [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -162,6 +163,27 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0331: Try taking writes to the WAL file off the sequencer's thread altogether {#bug_0331}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-11 |
+| Recorded | 2026-12-11 |
+| How | Asked for by Andrew on 11 December 2026, when choosing how to remove the journal waits of [BUG-0175](#bug_0175) |
+| Impact | The sequencer's thread writes every order into a memory-mapped file, so whatever the kernel does when a page of that file is first written, or written again after it has been saved to disk, happens on the thread every order waits for |
+| Description | The order-handling thread copies each WAL record into a mapped segment of the WAL file. Making every page writable before the thread reaches it removes the waits measured so far, but the thread still writes to a file. The more thorough design is for the thread to write only to memory the kernel never has to save, and for another thread to write that memory to the WAL file |
+
+**What is wanted.** An experiment, not a decision already made: the order-handling thread appends to memory that is
+not a file, and a thread of its own copies it into the WAL file. To be settled by the experiment: how a record
+written to memory and not yet to the file stays durable enough, since replication to the follower sequencer is what
+the venue relies on now and the file's role in recovery after a restart must not change; how the two threads pass
+records without a lock (principle F2); what happens when the writing thread falls behind; and whether the order
+path's latency, measured with the four-session load runs, improves on the change of BUG-0175.
+
+**Principles.** F4, no order-handling thread waits for the disk.
 
 ### BUG-0330: `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates {#bug_0330}
 
@@ -1853,14 +1875,29 @@ also waited in `jbd2_log_wait_commit`, which is what recording a new epoch with 
 permits that wait during a change of role. In a fill that passed the same evening, with the disk not slow, the
 thread was never found in state D.
 
-**What is not known.** Which call made the thread wait. A journal change is started by a `write` to a file, by
-creating or extending a file, and by the first write to a page of a memory-mapped file in some cases; the WAL's
-segments are memory-mapped and written by this thread. The samples show only where in the kernel the thread
-was waiting, not the call that led there. Recording that needs the scheduler's events with their kernel stacks,
-which this machine allows only as root.
+**The call.** The first write to each page of a WAL segment, which the sequencer's thread makes through the segment's
+memory mapping. Recorded on 11 December 2026 with the kernel's and the program's stacks at every uninterruptible
+sleep of the leading sequencer (`perf record -e sched:sched_switch --filter 'prev_state == 2' -g`, as root), in four
+load runs of four sessions of which two had orders over 10 milliseconds: every sleep of the sequencer's thread was
+inside `Wal::append`, and in about 85 in every 100 the kernel was handling the page's first write
+(`ext4_page_mkwrite`) by updating the file's modification time (`file_update_time`) and writing the inode to the
+journal (`ext4_dirty_inode`, `jbd2_journal_get_write_access`), although the filesystem is mounted with `lazytime`.
+The thread then waits for the journal commit under way. The disk need not be slow for this: commits are forced
+about ten times a second by the `fsync` calls that save lease promises, and each wait is as long as the disk takes
+to finish the commit, up to 44 milliseconds in these runs. The rest of the sleeps were a page being moved in memory
+by the kernel, or read in from the file. The evidence and the runs are in `docs/operations/latency_findings.md`.
 
-**What is wanted.** Find the call, then take it off the order-handling thread, or show that it is one F4 already
-permits.
+**The change.** `WalWriter::create_and_map` writes once to every page of a new segment, on the thread making it,
+while the file is still under its temporary name and so cannot be mapped by any other thread. The thread making a
+segment and the thread appending to it share the mapping, so the appending thread writes to pages already writable
+and takes no fault. A test counts the appending thread's page faults over two 1 MiB segments: 514 without the change,
+next to none with it.
+
+**What is wanted.** The four-session load runs repeated with the stacks recorded, to show the sequencer's thread no
+longer sleeps in the journal and that no orders take over 10 milliseconds; then this entry closed. The kernel's
+background writeback can still clean a page before the appending thread reaches it, which would make that page
+fault again; the recorded runs will show whether that happens often enough to matter. Taking writing to the file off
+the order-handling thread altogether is [BUG-0331](#bug_0331).
 
 **Principles.** F4.
 
