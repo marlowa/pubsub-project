@@ -825,3 +825,23 @@ schema registry while it is publishing.
   the older events or would misread them.}
   \uncovered{no scenario, and none is possible until the recorder exists}
 \end{requirement}
+
+\subsection{The size of what Kafka accepts}
+
+When many events are waiting to be published, for example after Kafka has been
+unavailable, the recorder sends them in batches of up to 1\,000\,000 bytes. Each
+Kafka topic has a limit on the size of a batch, the setting
+\texttt{max.message.bytes}. Despite its name, it applies to the whole batch and
+not to each event. Kafka's default, 1\,048\,588 bytes, is large enough.
+
+\begin{requirement}{R-0219}{A deployment refuses a topic that cannot accept the recorder's batches}
+  Where the limit in force for a topic the recorder publishes to is less than
+  1\,048\,588 bytes, a deployment shall stop with an error that names the topic
+  and says what its administrator must change. The deployment shall not change
+  the limit itself.
+  \rationale{Kafka refuses a batch that is too large however often it is sent. No
+  event is lost, but the recorder can publish nothing more, and trading
+  eventually halts (\reqref{R-0053}). The fault would show itself only
+  when many events were waiting, so it is looked for before trading starts.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}

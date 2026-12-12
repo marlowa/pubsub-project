@@ -1115,9 +1115,9 @@ administrator has configured as defaults: in Kafka, the brokers' default replica
 Pulsar, the namespace's policies.
 
 **What the deploy step checks, without changing anything.** Two of the systems' defaults can lose
-events that OAR has been told are stored, which is the loss R-0049 forbids. The deploy step reads
-each topic's settings, and refuses to continue if either applies, saying what its administrator
-must change:
+events that OAR has been told are stored, which is the loss R-0049 forbids, and one Kafka setting can
+stop OAR publishing altogether. The deploy step reads each topic's settings, and refuses to continue
+if any of these applies, saying what its administrator must change:
 
 - **Only one machine must store an event before it is confirmed.** Kafka's `min.insync.replicas`
   defaults to 1. With it, OAR can be told an event is stored while one machine holds it, and if that
@@ -1127,6 +1127,17 @@ must change:
 - **A Pulsar topic with no retention policy at all.** By default Pulsar deletes an event once every
   subscription has acknowledged it, and keeps nothing for a topic with no subscriptions. Events OAR
   publishes before any consumer subscribes would be discarded.
+- **A Kafka topic that may refuse OAR's batches.** Kafka's `max.message.bytes` limits the size of a
+  whole batch of events, not of one event. Kafka refuses a larger batch however often it is sent, so
+  OAR would stop publishing and trading would eventually halt (section 12.2). OAR's batches are up to
+  1000000 bytes (`batch.size`, section 10.6). The deploy step requires the limit to be at least
+  1048588 bytes, which is Kafka's default and leaves room above OAR's largest batch. The value it
+  reads is the one in force for the topic, whether it was set on the topic or comes from the brokers'
+  `message.max.bytes`.
+
+These checks are made when a release is deployed. If a setting is changed afterwards, the next deploy
+finds it. Until then, a limit lowered too far shows itself as the `MSG_SIZE_TOO_LARGE` error of
+section 13.5, which names the topic and its limit.
 
 Every error the deploy step reports names the topic concerned.
 
@@ -1177,6 +1188,7 @@ Tuning:
 | `queue.buffering.max.messages` | 100000 | Tuning | How many unconfirmed events librdkafka holds. OAR's `unconfirmed_high_watermark` is set below it, so OAR stops reading before the queue fills (section 13.4); if it fills all the same, a publish is refused and handled as section 13.5 describes. |
 | `queue.buffering.max.kbytes` | 1048576 | Tuning | The same limit, by size |
 | `batch.num.messages` | 10000 | Tuning | The default until a measurement says otherwise |
+| `batch.size` | 1000000 | Fixed | 1000000, set explicitly, so that a change of librdkafka's default cannot take OAR's batches over the limit the deploy step checks for (section 10.5) |
 | `compression.codec` | none | Tuning | A deliberate choice, because every consumer must support whatever is chosen |
 | `request.timeout.ms` | 30000 | Tuning | The default |
 | `statistics.interval.ms` | 0 (off) | Tuning | Off unless the statistics are put to use |
@@ -1427,7 +1439,7 @@ that accepted only 200000 bytes, Kafka refused such a batch for good. The progra
 the same batch again and was refused again, without end. No event was lost, but none was stored either, which for
 OAR means that trading halts. With `batch.size` at 100000 every event was stored. Kafka's default for
 `max.message.bytes` is 1048588, just above librdkafka's default batch, so this happens only where the topic's limit
-has been lowered. What the design does about it is open (section 14, question 6).
+has been lowered. The deploy step therefore checks the limit, and refuses a topic whose limit is too low (section 10.5).
 
 **Reading the last event works.** The program found the right number in a topic that held one event, 50000 events,
 and one remaining event after all the others were removed, and after Kafka was killed and restarted. It
@@ -1554,7 +1566,7 @@ own copy and reads it again from the publisher. librdkafka's produce call fails 
 | Failure | What it means | What OAR does |
 |---------|---------------|---------------|
 | `QUEUE_FULL` (`ENOBUFS`) | librdkafka already holds its limit of unconfirmed events | Keeps the event in hand, stops reading, lets the helper thread collect confirmations, and hands the same event over again. Only this one event ever waits, because OAR reads nothing more until it is handed over. With the high watermark below the limit (section 13.4) this should not happen. |
-| `MSG_SIZE_TOO_LARGE` (`EMSGSIZE`) | The event is larger than the configured maximum | Stops publishing, keeping the event, and reports an error naming it. Trying again cannot help, and skipping it is forbidden (R-0049), so unless someone intervenes the backlog passes the bound and trading halts (section 13.1). This is prevented before OAR goes into service: the largest possible event is limited by the schema's fields, and is checked against the size limit. |
+| `MSG_SIZE_TOO_LARGE` (`EMSGSIZE`) | The event, or the batch of events it was sent in, is larger than the topic accepts | Stops publishing, keeping the event, and reports an error naming the event, the topic and the topic's `max.message.bytes`. Trying again cannot help, and skipping it is forbidden (R-0049), so unless someone intervenes the backlog passes the bound and trading halts (section 13.1). This is prevented before OAR goes into service: the largest possible event is limited by the schema's fields, and is checked against the size limit; and the deploy step refuses a topic whose limit is below the size of OAR's batches (section 10.5). |
 | `UNKNOWN_TOPIC` (`ENOENT`), `UNKNOWN_PARTITION` (`ESRCH`) | The cluster says the topic or partition does not exist | Stops publishing, keeping the event, reports an error, and tries again every `retry_delay`, in case the topic is restored. The deploy step creates topics and OAR checks them when it starts (section 10.4), so this means something outside OAR is wrong. |
 | `FATAL` (`ECANCELED`) | The producer is permanently broken, for example because `enable.gapless.guarantee` detected a gap | Discards the broken producer and creates a new one, forgets every unconfirmed event, including the one in hand, and publishes again from the record after the last confirmed one (section 12.1). |
 | `STATE` (`ENOEXEC`) | A Kafka transaction forbids producing | Cannot happen, because OAR uses no transactions (section 8.2). If it does, it is a defect, handled as `FATAL`. |
@@ -1631,7 +1643,3 @@ holds the records the unconfirmed events came from.
    the limit stands, and the day's archived WAL is replayed through OAR afterwards to publish what was
    not confirmed; or the limit stands, and the events not confirmed are reported to an operator as
    missing from the external stream.
-6. **How OAR's batches are kept within the topic's size limit.** A topic whose `max.message.bytes` is below
-   librdkafka's `batch.size` can refuse OAR's batches for ever (section 12.2). The choices are: the deploy step reads
-   the topic's limit and refuses to continue if it is too low, as it does for two other settings (section 10.5); or
-   OAR reads the topic's limit when it starts and sets `batch.size` to fit within it.
