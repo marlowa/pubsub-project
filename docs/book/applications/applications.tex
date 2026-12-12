@@ -17,8 +17,9 @@ FIX session, the fields a request to cancel must carry, the answer to a message 
 venue refuses, and limits on how quickly a member may send. It then specifies the
 drop copy gateway, which sends firms copies of the reports on their orders. It states
 the required behaviour for instrument reference data and the Instrument Reference-data
-Editor (IRE), which is not yet implemented, and describes the matching engine
-publisher. The life of an order from the
+Editor (IRE), which is not yet implemented, describes the matching engine
+publisher, and states the required behaviour of the order activity recorder, which is
+also not yet implemented. The life of an order from the
 gateway to the matching engine and back is not yet specified here, and requirements
 for the other applications have not yet been added.
 
@@ -668,7 +669,8 @@ stores the records in its own log, and serves two topics: \texttt{orders} and
 The drop copy gateway (\cref{sec:drop_copy_gateway}) subscribes to the
 execution-report topic, and \texttt{topic\_probe} is a diagnostic subscriber.
 The Order Activity Recorder (OAR) is planned as another subscriber to the
-execution-report topic, but the OAR application has not yet been written.
+execution-report topic, but the OAR application has not yet been written. What
+is required of it is stated in \cref{sec:order_activity_recorder}.
 
 \subsection{What it publishes}
 \label{sec:mep_pubsub}
@@ -690,3 +692,136 @@ rejecting them are described in \cref{sec:pubsub_alternatives}.
 Whether the MEP publishes technical events remains undecided. The venue-level
 requirement and the unresolved choice of how to distribute these events are
 described in \cref{sec:ha:technical_event}.
+
+\section{The order activity recorder}
+\label{sec:order_activity_recorder}
+
+\textbf{The order activity recorder is designed but not yet built.} This section
+states what is required of it, and grows as its design is settled. What is
+required when the recorder fails, or falls behind, is stated in
+\cref{sec:ha:disabled:oar} and \cref{sec:ha:enabled:publishing}.
+
+\subsection{What it is for}
+
+Systems outside the venue need to know what has happened to each order, for
+example to maintain a copy of the order book. The recorder subscribes to the
+matching engine publisher's \texttt{execution\_reports} topic and publishes an
+event to an external messaging system, Apache Kafka, for each order that is
+added, amended or cancelled. It publishes nothing for a rejected order, because a
+rejected order was never open.
+
+\subsection{The schema an event is written with}
+\label{sec:oar:schema}
+
+Events are encoded in Apache Avro, a format that programs written in most
+languages can read. An Avro event holds only its values. It does not hold the
+names of its fields or the number of them, so a program can decode it only by
+knowing the schema it was written with.
+
+Kafka keeps events after they are published, and the programs that read them are
+upgraded by their own owners at times of their choosing. A program may therefore
+read an event written with a newer schema than the one it was built with, or an
+older one.
+
+Each event therefore begins with a number that identifies its schema. A
+\gls{schemaregistry} holds the text of every version of the schema under its
+number. A program that meets a number it does not know fetches the text from the
+schema registry, and the Avro library then converts the event to the version the
+program was built with. The venue uses Apicurio Registry.
+
+\begin{requirement}{R-0211}{Every external event identifies the schema it was written with}
+  Each event the recorder publishes shall carry the number under which the schema
+  registry holds the schema the event was written with.
+  \rationale{A program that decodes an event with any other schema either fails or
+  reads wrong values from it. A program cannot discover the schema from the rest
+  of the event.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\subsection{How the schema may change}
+
+\begin{requirement}{R-0212}{Every version of the external schema is compatible with every other}
+  A program built with any version of the event schema shall be able to read
+  events written with any other version. The build shall fail if a new version
+  breaks this rule.
+  \rationale{Consumers are upgraded by their own owners, so an old program reads new
+  events. Events are retained and can be read again later, so a new program reads
+  old events. The build is the earliest place to find a mistake, before any
+  consumer can meet it.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\begin{requirement}{R-0213}{A new version of the external schema only adds, and only at the end}
+  A new version of the event schema shall keep every existing field and every
+  existing enumeration value, unchanged and in the same order, and shall add new
+  ones only after them. The same applies to each record inside the event. The
+  build shall fail if a new version breaks this rule.
+  \rationale{Avro's own compatibility rules are less strict. They accept a version that
+  removes or renames an optional field, which would take away information a
+  consumer depends on. The schema registry applies Avro's rules, so it does not
+  refuse such a version either.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+No program can detect a change to the meaning of a field that keeps its name and
+type. The person reviewing a change to the schema has to check for that.
+
+\subsection{Who may use the schema registry}
+
+The deployment of a release registers the schema before the recorder starts. The
+recorder and the consumers only read from the schema registry. Apicurio does not
+check passwords, so an Apache httpd web server stands in front of it. The web
+server accepts only encrypted connections, checks each user's name and password,
+and tells Apicurio which user is asking and what that user may do.
+
+\begin{requirement}{R-0214}{Only a deployment may change the schema registry}
+  The schema registry shall accept a new schema, or any other change, only from
+  the user the deployment uses. Every other user shall be able only to read. A
+  request without a valid user name and password shall be refused, and passwords
+  shall be sent only over encrypted connections.
+  \rationale{The recorder is the only program that writes these events, so nobody else has
+  a reason to add a version. A schema changed by somebody else could make every
+  event unreadable.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\subsection{When the schema registry fails}
+
+The recorder checks with the schema registry once, when it starts, that its
+configured number belongs to the schema it was built with. It does not use the
+schema registry while it is publishing.
+
+\begin{requirement}{R-0215}{The recorder never publishes under the number of a different schema}
+  Where the schema registry holds a different schema under the recorder's
+  configured number, the recorder shall refuse to start and shall report an error.
+  \rationale{Every event would carry the wrong number, and every consumer would misread
+  it. That is worse than publishing nothing, because the wrong values can look
+  like right ones.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\begin{requirement}{R-0216}{A fault in the schema registry does not stop publishing}
+  Where the recorder cannot reach the schema registry when it starts, or the
+  schema registry still reports after a configured time that it holds no schema
+  under the configured number, the recorder shall report the fault and shall
+  publish.
+  \rationale{Trading halts when the recorder cannot publish (\reqref{R-0053}), so refusing
+  to publish would let a fault in the schema registry stop the venue. The
+  deployment has already established the number, so the events are numbered
+  correctly. A consumer that lacks the schema has to wait for the schema registry
+  to be repaired, but no event is lost. The recorder asks more than once because
+  Apicurio reports that schemas are missing for a few seconds while it starts.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\begin{requirement}{R-0217}{A schema registry that has lost its data can be restored with the same numbers}
+  Each deployment that registers a schema shall save a copy of the schema
+  registry's contents, from which the schema registry can be restored with every
+  schema under its original number. Where such a copy exists and the schema
+  registry holds no schema for the recorder's events, a deployment shall stop with
+  an error and register nothing.
+  \rationale{Events already published carry the original numbers. Registering the schemas
+  afresh can give them different numbers, and consumers would then fail to decode
+  the older events or would misread them.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}

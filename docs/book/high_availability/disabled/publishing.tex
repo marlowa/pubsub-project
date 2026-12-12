@@ -64,7 +64,7 @@ protect the consumers instead.
 \label{sec:ha:disabled:oar}
 
 The recorder subscribes to the publisher and forwards what the venue has done to
-an enterprise bus, which is how systems outside the venue learn of it. A failure
+an external messaging system, which is how systems outside the venue learn of it. A failure
 of the recorder is felt outside the venue rather than within it.
 
 \subsubsection{What state it holds}
@@ -76,24 +76,30 @@ obtain everything else again from the publisher.
 \subsubsection{Where the copy that outlives it lives}
 \label{sec:ha:disabled:oar:durable}
 
-The copy is the recorder's own record of that number, written to disk. The
-recorder \textbf{writes it only after the bus has confirmed the publish, and
-never before}. That ordering is what makes the design durable. A failure between
-publishing and recording the position causes the recorder to publish the record
-again, and the consumers downstream handle the duplicate. A failure in the other
-order skips a record permanently, and nothing afterwards can detect the omission.
+The external messaging system holds it. Every record published there carries the
+sequence number the venue assigned to it, so the last record the external
+messaging system has stored from the recorder says how far the recorder had
+reached. The recorder keeps no copy of the position on its own machine.
 
-The recorded position therefore needs to be no more than a lower bound. The
-recorder can write it as late as it likes, whatever the position's staleness,
-because a stale position costs duplicate records and nothing else.
+The recorder \textbf{moves its position past a record only after the external
+messaging system has confirmed the publish, and never before}. It tells the
+publisher that it has finished with a record at the same point, so the publisher
+does not discard a record that has yet to be confirmed. If the recorder moved
+its position first and then failed, the record would never be published, and
+nothing afterwards could detect the omission.
 
 \subsubsection{How a restarted instance becomes current}
 \label{sec:ha:disabled:oar:recovery}
 
-The recorder reads its position, presents it to the publisher, and continues. It
-publishes again any record it had already published but not recorded. This
-duplication is expected: a consumer of the enterprise bus is required to cope
-with records it has already seen.
+The recorder reads the last record the external messaging system has stored from
+it, takes the sequence number from that record, presents it to the publisher, and
+continues with the record that follows. It waits if it cannot reach the external
+messaging system, because it could not publish either. Where the external
+messaging system holds no record from it, the recorder starts from the oldest
+record the publisher still holds.
+
+Some records may be published more than once. A consumer of the external
+messaging system is required to cope with records it has already seen.
 
 \subsubsection{What the member is told}
 \label{sec:ha:disabled:oar:member}
@@ -102,7 +108,7 @@ Nothing directly. The last requirement in this subsection is the exception,
 because it halts trading.
 
 \begin{requirement}{R-0049}{Nothing is lost from the external record, though it may appear more than once}
-  Every record the venue produces shall reach the enterprise bus at least once.
+  Every record the venue produces shall reach the external messaging system at least once.
   Duplicates are permitted; omissions are not.
   \rationale{The venue cannot repair a loss outside the venue, because nothing outside it
   knows which records are missing. Anybody holding the record's identity can repair
@@ -121,8 +127,8 @@ because it halts trading.
 
 \begin{requirement}{R-0051}{The recorder never resumes beyond its last confirmed publish}
   The position the recorder resumes from shall never be later than the last
-  publish the bus confirmed.
-  \rationale{Recording a position before the bus confirms the publish turns a crash into a
+  publish the external messaging system confirmed.
+  \rationale{Moving the position before the external messaging system confirms the publish turns a crash into a
   permanent omission, which \reqref{R-0049} forbids. Relaxing the ordering to
   increase throughput would reintroduce that omission.}
   \uncovered{no scenario, and none is possible until the recorder exists}

@@ -20,18 +20,19 @@ none of its own. \textbf{A subscriber's position therefore means the same thing
 at either instance}, so a subscriber moving to the surviving instance needs no
 translation, and the two publishers need no handover between them.
 
-The recorder's position needs less still. The recorder writes it only after the
-bus confirms the publish, so the position is a lower bound on what has been
-published. A promoted instance resuming from a stale copy publishes some records
-again and loses none, and the consumers downstream are required to handle the
-duplicates.
+Neither recorder keeps a copy of the position. Both find it in the same place, in
+the last record the external messaging system has stored from the recorder, as
+\cref{sec:ha:disabled:oar:durable} describes. The two recorders publish under one
+producer identity, so a promoted instance finds the position the other had
+reached. It may publish some records again but loses none, and the consumers
+downstream are required to handle the duplicates.
 
 \subsubsection{How a restarted instance becomes current}
 \label{sec:ha:enabled:publishing:recovery}
 
 Other components tell both of them. Each subscriber tells a publisher where that
-subscriber had reached. A recorder reads its own position and presents it to a
-publisher. Neither needs a handover from the instance it replaced, so neither
+subscriber had reached. A recorder reads its position from the external messaging
+system and presents it to a publisher. Neither needs a handover from the instance it replaced, so neither
 pair needs the coupling that the sequencer pair has.
 
 \subsubsection{What the member is told}
@@ -52,10 +53,10 @@ reaching them at all.
 \end{requirement}
 
 \begin{requirement}{R-0078}{A promoted recorder republishes rather than skips}
-  Where publishing to the bus is taken over by another instance, the venue shall
-  resume from a position no later than the last publish the bus confirmed, and
+  Where publishing to the external messaging system is taken over by another instance, the venue shall
+  resume from a position no later than the last publish the external messaging system confirmed, and
   shall publish again whatever it cannot establish was confirmed.
-  \rationale{The position is a lower bound, so resuming from a stale position costs duplicate
+  \rationale{Resuming from a position earlier than the confirmed one costs duplicate
   records, and resuming from a position later than the confirmed one costs records
   entirely. \reqref{R-0049} permits the first and forbids the second.}
   \uncovered{no scenario, and none is possible until the recorder exists}

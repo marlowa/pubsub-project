@@ -213,3 +213,10 @@ R-0207     active    2026-12-10  A report is copied by the comp id the venue aut
 R-0208     active    2026-12-10  Only a configured drop copy session may log on, on one connection
 R-0209     active    2026-12-10  A drop copy session sends no orders
 R-0210     active    2026-12-10  A lost file of message numbers stops the drop copy gateway
+R-0211     active    2026-12-12  Every external event identifies the schema it was written with
+R-0212     active    2026-12-12  Every version of the external schema is compatible with every other
+R-0213     active    2026-12-12  A new version of the external schema only adds, and only at the end
+R-0214     active    2026-12-12  Only a deployment may change the schema registry
+R-0215     active    2026-12-12  The recorder never publishes under the number of a different schema
+R-0216     active    2026-12-12  A fault in the schema registry does not stop publishing
+R-0217     active    2026-12-12  A schema registry that has lost its data can be restored with the same numbers

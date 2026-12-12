@@ -68,7 +68,20 @@
 \newglossaryentry{oar}{
   name={order activity recorder},
   description={The component that subscribes to the venue's internal topics and
-    forwards what the venue has done to an enterprise bus}}
+    forwards what the venue has done to an external messaging system}}
+
+\newglossaryentry{externalmessaging}{
+  name={external messaging system},
+  description={The messaging system, outside the venue, through which other
+    systems learn what the venue has done. Apache Kafka is the first one the
+    order activity recorder supports. It is not the venue's own publish and
+    subscribe, which carries records between the venue's components}}
+
+\newglossaryentry{schemaregistry}{
+  name={schema registry},
+  description={A server that stores the text of each version of a schema under a
+    number. A record carries the number, and a program reading the record uses
+    it to fetch the schema the record was written with}}
 
 \newglossaryentry{group}{
   name={group},
