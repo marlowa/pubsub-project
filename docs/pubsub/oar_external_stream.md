@@ -1780,6 +1780,15 @@ librdkafka delivers the confirmations it collects to whichever thread calls it; 
 count of unconfirmed events reaches zero, while the helper thread goes on collecting them (section
 3.3).
 
+**If the second external messaging system is lost as well, the venue does not trade until one of them is working
+again.** OAR moves to the second system if the first is lost for good (section 12.3). If neither can be used, trading halts
+when the backlog passes its bound, and the day does not end. There is deliberately no command that ends the day without
+OAR. Systems outside the venue depend on receiving every order event, so trading on without
+them would do more harm than not trading. The loss of both sites' systems would also need an extraordinary cause, and
+it would be dealt with by the people responsible for the venue and not by a command prepared beforehand. Nothing is lost in
+the meantime: the sequencers' and publishers' WALs hold every record, and OAR publishes the rest once it can reach either
+system.
+
 If OAR is told to stop at any other time during the day, it stops reading, closes its producer and
 finishes. Nothing is lost: whatever was unconfirmed is published again when it next starts during the
 same day (section 12.1), and the day does not end until it has been.
@@ -1864,11 +1873,6 @@ cases OAR reports the fault once it has an event to publish.
    the producer name (section 12), and how long that takes, and whether Pulsar's client library tells an idle
    program that it has lost its connection (section 13.7).
 
-4. **What an operator does if the external messaging system cannot be repaired.** The end of day waits for OAR
-   with no limit (section 13.6). If the external messaging system is lost for good, OAR moves to a second one (section
-   12.3). If there is no second one, or it is lost too, the day never ends by itself. To be decided: whether an operator may end the day without OAR, and how the events that were not published, all of
-   which can be made again from the archived WAL, are then supplied to the consumers.
-
-5. **Whether the instance that is not leading also keeps a connection.** Only the leader opens a producer (section
+4. **Whether the instance that is not leading also keeps a connection.** Only the leader opens a producer (section
    12), so only the leader notices that it cannot reach the external messaging system (section 13.7). If a firewall
    blocked only the other instance, nobody would know until it had to take over.
