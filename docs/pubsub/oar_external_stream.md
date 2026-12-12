@@ -57,7 +57,7 @@ Related documents:
 - **The trading day is fully recorded before it ends, unless the end of day's limit of time passes
   first.** The leading sequencer ends the day once OAR reports that every event up to the end-of-day
   begin is confirmed, or once a limit of time has passed; what happens to events still unconfirmed at
-  that limit is not decided (section 13.6, and open decision 6 in section 14).
+  that limit is not decided (section 13.6, and open decision 5 in section 14).
 
 **OAR does not guarantee:**
 
@@ -362,7 +362,7 @@ null or a value, with a default of null:
 | `text` | `string` | Free text the execution report carries. |
 
 How the member is identified is still to be confirmed
-against what consumers of such a stream need (section 14, question 2); until then the design follows the
+against what consumers of such a stream need (section 14, question 1); until then the design follows the
 execution report, which identifies the member through `account` and `parties`.
 
 ### 4.6 Prices and quantities
@@ -619,7 +619,7 @@ change.
 The release artefact contains every file in `schemas/released/` and the DSL file that declares
 `OrderEvent`. Consumers need the `.avsc` files, which every Avro library reads. A registry that has lost
 its data can be given the schemas again from these files, but not the numbers it had given them, which
-events already in Kafka carry (section 14, question 7).
+events already in Kafka carry (section 14, question 6).
 
 ---
 
@@ -709,7 +709,7 @@ container with no network, against Kafka 4.3.1:
   role register schemas, let a user with its read-only role read but not register, change or delete
   anything, and refused a request with no user. Apicurio believes whatever the headers say, so it must
   accept connections only from the web server. The web server itself, and encrypted connections, have
-  not been tried (section 14, question 8).
+  not been tried (section 14, question 7).
 
 **Why not Karapace**, the other registry under the Apache 2.0 licence. Version 6.2.4 gave the same
 answers to the same schema changes, uses less memory, about 140 MB, and has its own file of users and
@@ -765,11 +765,19 @@ versions. A consumer reading an older event finds that event's number in the eve
    consumer would misread every event, which is worse than not publishing. If the registry cannot
    be reached within a few seconds, OAR logs a warning and continues, because check 1 has already
    shown that the configuration came from the matching deploy.
+   **If the registry answers that it has no schema with the configured number**, OAR asks again until
+   the check's limit of time (`startup_check_timeout`) has passed, because Apicurio gives that answer
+   for a few seconds while it starts, for schemas it does hold. If the answer is still the same then,
+   the registry has probably lost its data. OAR logs an error and publishes. Check 1 has already shown
+   that the number is the one the deploy step was given for this schema, so the events are labelled
+   correctly. A consumer that does not already hold the schema cannot decode them until the registry
+   has been repaired with the same numbers (section 14, question 6). That delays some consumers,
+   whereas refusing to start would halt trading (R-0053).
 3. **It publishes.** Every payload starts with a byte of 0 and the four bytes of the configured
    number.
 
-OAR contacts the registry only in check 2, so a registry that is down when OAR restarts does not
-stop OAR publishing. This matters because trading halts when OAR cannot publish (R-0053).
+OAR contacts the registry only in check 2, so a registry that is down, or has lost its data, when OAR
+restarts does not stop OAR publishing. This matters because trading halts when OAR cannot publish (R-0053).
 
 **The producer must be idempotent.** librdkafka's `enable.idempotence` setting defaults to false.
 Without it, a send that fails and is retried can land after later sends, and events are then out of
@@ -945,7 +953,7 @@ retry_delay = "500ms"
 # the low watermark it reads again. The high watermark must be below the client library's own limit
 # on unconfirmed events, so that the library never has to refuse one. The values shown are
 # placeholders; the real ones are chosen by measurement with the other tuning values (section 14,
-# question 3).
+# question 2).
 unconfirmed_high_watermark = 50000
 unconfirmed_low_watermark = 25000
 
@@ -975,7 +983,7 @@ url = "${oar_kafka_registry_url}"
 trusted_certificates_file = "${oar_kafka_registry_trusted_certificates_file}"
 username = "${oar_kafka_registry_username}"
 password_environment_variable = "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD"
-# How long the startup check against the registry waits before logging a warning and carrying on.
+# How long the startup check waits for the registry to answer with the schema before carrying on without it.
 startup_check_timeout = "5s"
 
 # Written by the deploy step, never by hand: one entry for each message type the program writes.
@@ -1199,7 +1207,7 @@ is stored on all three machines, and confirmed once two have it. When one machin
 two still form a majority of controllers, and still satisfy `min.insync.replicas`, so publishing
 continues. When two die, publishing stops rather than confirm an event that only one machine holds.
 
-Whether three machines is the right minimum for production is still to be settled (section 14, question 4).
+Whether three machines is the right minimum for production is still to be settled (section 14, question 3).
 
 ---
 
@@ -1258,7 +1266,7 @@ that. They are duplicates, and consumers discard them.
 
 **When an instance becomes leader**, it opens its producer and publishes from its resume position,
 found as section 12.1 describes. With Pulsar there is one more thing to design (section 14, question
-5): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
+4): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
 and the broker refuses it while it still believes the old producer is connected, as
 [oar_bus_deduplication.md](oar_bus_deduplication.md) records. The new leader keeps trying. How long
 the broker takes to release the name counts towards the backlog bound in section 13, and must be
@@ -1310,7 +1318,7 @@ stored event tells OAR where to resume only if everything before it was stored t
 105 were sent, 103 failed and 104 and 105 were stored, OAR would read 105, resume at 106, and 103
 would be lost. With Kafka, `enable.gapless.guarantee` (section 10.6) makes the producer stop with a
 fatal error in exactly that case, rather than carry on. Three checks must pass before this design is
-relied on, and they are listed with open question 5 (section 14):
+relied on, and they are listed with open question 4 (section 14):
 
 - that Kafka, with `enable.gapless.guarantee`, never stores a later event after an earlier one failed;
 - that reading the last event of a one-partition Kafka topic works as described, with librdkafka;
@@ -1351,7 +1359,7 @@ bound is reached.
 
 **What it means for the size of the external messaging system.** With three Kafka machines,
 publishing continues when one dies and stops when two die (section 10.8). If the two are not back
-before the bound passes, trading halts. That is the consequence open decision 4 must weigh.
+before the bound passes, trading halts. That is the consequence open decision 3 must weigh.
 
 ### 13.2 Which component halts trading
 
@@ -1456,7 +1464,7 @@ begin, **or once a limit of time set for each environment has passed**. Every co
 included, shuts down when it receives the end-of-day end, and its launcher archives its files.
 
 **At that limit OAR may still hold events the external messaging system has not confirmed, and what
-then happens to them is not decided** (open decision 6 in section 14). Until the limit, OAR reports
+then happens to them is not decided** (open decision 5 in section 14). Until the limit, OAR reports
 the problem and keeps trying, and never treats an unconfirmed event as done. The waiting is part of
 OAR's normal work, done before the process is told to stop, so the framework's limit on how long a
 thread may take to stop does not come into it. OAR does not call `rd_kafka_flush()` to wait, because
@@ -1474,19 +1482,11 @@ holds the records the unconfirmed events came from.
 
 ## 14. Open decisions {#oar_external_stream_open}
 
-1. **What OAR does when the registry answers "not found".** Section 8.2 says what OAR does at startup
-   when the registry cannot be reached, and when it returns a different schema, but not what it does
-   when the registry says it has no schema with the configured number. Apicurio gives that answer
-   for a few seconds while it starts, for schemas it does hold, so one such answer proves nothing. If
-   the answer is still the same when the startup check's limit of time has passed, the choices are: OAR
-   logs an error and publishes, so that trading continues and the events can be decoded once the registry
-   has been repaired; or OAR refuses to start, and trading halts (R-0053).
-
-2. **How the member is identified.** Section 4.5 follows the execution report, which identifies the
+1. **How the member is identified.** Section 4.5 follows the execution report, which identifies the
    member through `account` and the parties group. This is to be confirmed against what consumers of
    such a stream actually need.
 
-3. **The tuning values for the Kafka implementation** (section 10.6), chosen from measurement: how
+2. **The tuning values for the Kafka implementation** (section 10.6), chosen from measurement: how
    long librdkafka waits to fill a batch, how many unconfirmed events it may hold, and whether events
    are compressed. Before measuring, the decision must state what it is aiming for: the longest time
    from publish to confirmation that is acceptable, and the highest rate of events that must be
@@ -1494,19 +1494,19 @@ holds the records the unconfirmed events came from.
    measured, on which machines and against which deployment of Kafka, so that a later measurement
    can be compared with it.
 
-4. **The minimum size of a production deployment.** Three machines for now (section 10.8). Whether
+3. **The minimum size of a production deployment.** Three machines for now (section 10.8). Whether
    that is enough, how split-brain is prevented at each layer, and what Pulsar would need, given
    its separate storage and metadata layers, is still to be settled. It must be weighed against
    section 13: whatever stops the external messaging system confirming events for longer than the
    backlog bound halts trading.
 
-5. **Before section 12.1 is relied on.** Three checks, by experiment: that Kafka with
+4. **Before section 12.1 is relied on.** Three checks, by experiment: that Kafka with
    `enable.gapless.guarantee` never stores a later event after an earlier one failed; that reading the
    last event of a one-partition Kafka topic works as described; and that a Pulsar broker reports the
    last sequence number for a producer name with its removal of duplicates switched off, and stores a
    producer's events with no gaps. With Pulsar, also how a new leader waits for the broker to release
    the producer name (section 12), and how long that takes.
-6. **What happens to events still unconfirmed when the end of day's limit of time passes.** The
+5. **What happens to events still unconfirmed when the end of day's limit of time passes.** The
    leading sequencer writes the end-of-day end once OAR reports every event up to the end-of-day begin
    confirmed, or once a limit of time has passed, and OAR shuts down on it like every other component
    (section 13.6). The next trading day starts with none of this day's files, so OAR cannot publish
@@ -1515,7 +1515,7 @@ holds the records the unconfirmed events came from.
    the limit stands, and the day's archived WAL is replayed through OAR afterwards to publish what was
    not confirmed; or the limit stands, and the events not confirmed are reported to an operator as
    missing from the external stream.
-7. **How a registry that has lost its data gets its numbers back.** Events already in Kafka carry the
+6. **How a registry that has lost its data gets its numbers back.** Events already in Kafka carry the
    numbers the registry gave to their schemas. Registering the released schema files again in an empty
    registry can give different numbers, and those events could then not be decoded, or would be decoded
    with the wrong schema. Asking Apicurio 3.4.0 to register a schema under a chosen number, through
@@ -1523,7 +1523,7 @@ holds the records the unconfirmed events came from.
    export and import does work: an export loaded into an empty registry kept every number and the
    compatibility rules. To be settled: whether the deploy step saves an export each time it registers a
    schema, and where the export is kept.
-8. **The web server in front of Apicurio** (section 8.2). Which one, where it runs, and how it is given
+7. **The web server in front of Apicurio** (section 8.2). Which one, where it runs, and how it is given
    its users and passwords. To be checked by experiment, with encrypted connections: that it refuses a
    wrong password, that it removes any identity headers a client sends itself, and that Apicurio cannot
    be reached except through it.
