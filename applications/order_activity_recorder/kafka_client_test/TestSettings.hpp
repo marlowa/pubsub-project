@@ -39,6 +39,8 @@ struct TestSettings {
     std::string linger_ms{"5"};
     std::string batch_num_messages{"10000"};
     std::string batch_size{"1000000"};
+    std::string socket_timeout_ms{"10000"};
+    std::string topic_metadata_refresh_interval_ms{"10000"};
 };
 
 } // namespaces

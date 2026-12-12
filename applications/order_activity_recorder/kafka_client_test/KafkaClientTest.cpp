@@ -44,7 +44,9 @@ void apply_setting(TestSettings& settings, const std::string& argument) {
                                                     {"max-in-flight", &settings.max_in_flight},
                                                     {"linger-ms", &settings.linger_ms},
                                                     {"batch-num-messages", &settings.batch_num_messages},
-                                                    {"batch-size", &settings.batch_size}};
+                                                    {"batch-size", &settings.batch_size},
+                                                    {"socket-timeout-ms", &settings.socket_timeout_ms},
+                                                    {"topic-metadata-refresh-interval-ms", &settings.topic_metadata_refresh_interval_ms}};
     const std::map<std::string, int64_t*> numbers{
         {"count", &settings.count}, {"rate", &settings.rate}, {"event-size", &settings.event_size}, {"oversized-event", &settings.oversized_event}};
     const std::map<std::string, std::chrono::milliseconds*> durations{{"library-limit-ms", &settings.library_limit},

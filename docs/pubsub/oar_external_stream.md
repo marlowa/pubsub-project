@@ -1010,8 +1010,8 @@ OAR's configuration, which only produces:
 # binary; the program refuses to start and says which ones are available if it is not.
 system = "${oar_external_messaging_system}"
 
-# The identity every event carries, and that consumers use with the sequence number to recognise
-# a duplicate. It must be the same on the primary and the secondary instance, so it comes from
+# The identity every event carries, and that consumers use with the trading day and the
+# sequence number to recognise a duplicate. It must be the same on the primary and the secondary instance, so it comes from
 # the environment file and never from the host name or the instance's role.
 producer_identity = "${oar_producer_identity}"
 
@@ -1027,6 +1027,10 @@ confirmation_timeout = "30s"
 # sequence number (section 13.5). A tuning setting; it must be much shorter than the backlog bound, so
 # that OAR has many attempts before trading halts.
 retry_delay = "500ms"
+
+# How long OAR may be unable to store events before it tells a person, at Critical (section 13.7). It should be
+# longer than the external messaging system takes to restart, so that a restart raises no alarm.
+cannot_store_alarm_after = "60s"
 
 # Back-pressure (section 13.4). The number of events OAR has handed to the client library and not yet
 # had confirmed. Above the high watermark OAR stops reading from the matching engine publisher; below
@@ -1224,7 +1228,9 @@ Tuning:
 | `batch.size` | 1000000 | Fixed | 1000000, set explicitly, so that a change of librdkafka's default cannot take OAR's batches over the limit the deploy step checks for (section 10.5) |
 | `compression.codec` | none | Tuning | A deliberate choice, because every consumer must support whatever is chosen |
 | `request.timeout.ms` | 30000 | Tuning | The default |
-| `statistics.interval.ms` | 0 (off) | Tuning | Off unless the statistics are put to use |
+| `statistics.interval.ms` | 0 (off) | Fixed | 1000. Once a second, librdkafka tells OAR the state of its connection to each broker (section 13.7). |
+| `topic.metadata.refresh.interval.ms` | 300000 | Fixed | 10000. How often librdkafka asks the brokers for news of the topic. With the default, a broker that has stopped responding goes unnoticed for minutes while OAR has nothing to publish (section 13.7). |
+| `socket.timeout.ms` | 60000 | Fixed | 10000. How long librdkafka waits for an answer before it closes the connection and sends the request again. It is needed together with the setting above (section 13.7), and does not cause events to be lost or stored twice (section 12.2). |
 | `debug` | empty | Named | A diagnostic setting. It switches on librdkafka's internal tracing when a problem is being investigated and affects nothing else. The output goes to the program's own log. |
 
 A consumer adds:
@@ -1496,6 +1502,28 @@ OAR means that trading halts. With `batch.size` at 100000 every event was stored
 `max.message.bytes` is 1048588, just above librdkafka's default batch, so this happens only where the topic's limit
 has been lowered. The deploy step therefore checks the limit, and refuses a topic whose limit is too low (section 10.5).
 
+**librdkafka may send a request again by itself.** With `socket.timeout.ms` at 1000, Kafka was frozen for longer than
+that 10 to 12 times in each run. librdkafka closed the connection and sent its requests again, including those that
+carried events, while the program went on waiting. In 3 runs no event was lost and none was stored twice. The
+second part is the work of `enable.idempotence`.
+
+**librdkafka tells an idle program that Kafka has gone, if two settings are changed.** These results are the
+evidence for section 13.7. A program published one event and then nothing. It was told once a second how many brokers
+librdkafka was connected to. All three machines of a cluster were stopped and then restarted, and later frozen for
+100 seconds, which stands for machines or a network that stop responding without closing the connection. There were 3
+runs, and each setting was 10000 or librdkafka's default:
+
+| `topic.metadata.refresh.interval.ms` | `socket.timeout.ms` | Machines stopped | Machines restarted | Machines frozen |
+|---|---|---|---|---|
+| 10000 | 10000 | Noticed within 1 second | Connected again within 1.5 seconds of Kafka being ready | Noticed after 27 to 32 seconds |
+| 10000 | default | Noticed within 1 second | Connected again within 1.5 seconds of Kafka being ready | Never noticed |
+| default | 10000 | Noticed within 1 second | In 1 run of 3, not connected again after 20 seconds | Never noticed |
+| default | default | Noticed within 1 second | In 1 run of 3, not connected again after 20 seconds | Never noticed |
+
+The program did nothing to reconnect. With the default refresh interval librdkafka can leave an idle program
+unconnected although Kafka is working, so OAR would raise a false alarm. Both settings are therefore changed. The
+program used here is not part of `scripts/kafka_client_test.py`; OAR's own tests must cover this behaviour.
+
 **Reading the last event works.** The program found the right number in a topic that held one event, 50000 events,
 and one remaining event after all the others were removed, and after Kafka was killed and restarted. It
 correctly found that a topic held no event, both when nothing had been published and when every event had been
@@ -1555,14 +1583,16 @@ OAR and the matching engine publisher report, as metrics:
 - the backlog: how many records OAR has not had confirmed, and the age of the oldest of them,
   alongside the bound;
 - how long each publish takes to be confirmed, as a histogram;
+- how many of the external messaging system's machines OAR is connected to;
 - how many publishes have failed or timed out.
 
 They also log, at the time it happens:
 
 - each confirmation failure or timeout, with the reason the client library gave;
 - which instance leads, and so publishes, and each change of leader;
-- the result of the startup checks against the registry (section 8).
-
+- the result of the startup checks against the registry (section 8);
+- that OAR has been unable to store events for longer than a set time, at Critical, and that it can again (section
+  13.7).
 
 ### 13.4 Back-pressure: when OAR stops reading
 
@@ -1678,6 +1708,61 @@ If OAR is told to stop at any other time during the day, it stops reading, close
 finishes. Nothing is lost: whatever was unconfirmed is published again when it next starts during the
 same day (section 12.1), and the day does not end until it has been.
 
+### 13.7 How OAR notices that it cannot reach Kafka, and why this is not monitoring Kafka
+
+**What OAR does.** librdkafka keeps its own connections to the brokers, notices when it loses them, and tells
+OAR. OAR passes that on to a person when it has lasted too long:
+
+- OAR is **unable to store events** while librdkafka has no connection to any broker, or while events are waiting and
+  none has been confirmed.
+- When that has lasted for `cannot_store_alarm_after` (60 seconds, section 10.2), OAR logs it at Critical, once, with
+  the reason librdkafka gave. Critical records go to syslog, which production monitoring watches.
+- When OAR can store events again, it logs that at Info.
+- Throughout, OAR leaves librdkafka to reconnect. It never gives up and never shuts down because of it.
+
+OAR sends nothing to Kafka to find this out. It has no health check, no test event and no timer that calls Kafka.
+
+**The objection.** The usual advice is that an application should not check the health of a Kafka cluster. Kafka
+manages its own health: it detects a failed broker and chooses new leaders by itself. Its client libraries follow those changes and
+reconnect by themselves. librdkafka's manual says of the errors it reports that "an application typically does not
+have to perform any action when an error is raised", because the client recovers by itself. Watching the cluster is a job for a monitoring program, run by
+whoever runs Kafka. One monitor sees the whole cluster, whereas each application sees only its own connections, and a check in
+every application adds load and gives conflicting reports.
+
+**That advice is right, and OAR follows it.** There are two different questions, and OAR answers only the second:
+
+| Question | Who can answer it | Who does |
+|---|---|---|
+| Is the Kafka cluster healthy? | Something that watches every broker | Kafka's own monitoring, run by whoever runs Kafka |
+| Can OAR store its events? | Only OAR | OAR |
+
+The answers can differ. If a firewall rule changes, a password is withdrawn or a certificate expires, Kafka's monitoring
+truthfully reports a healthy cluster while OAR can store nothing. A component that reports that it cannot do its own job is
+not monitoring Kafka, any more than a gateway that reports that it has lost its sequencer is monitoring the sequencer.
+The venue's operators also need to be told by the venue, because trading halts when OAR cannot publish (R-0053)
+and the trading day cannot end (section 13.6).
+
+**Why OAR does not wait until an event fails.** On a quiet day there could be hours between one event and the next. The fault
+would come to light only when somebody traded, or at the end of the day. librdkafka already knows sooner, so
+saying nothing would keep back something OAR had been told.
+
+**Why OAR does not raise the alarm at once.** A cluster can lose every broker and come back, for example
+when it is restarted. In the tests, librdkafka reported that every broker was down, and then connected again without help
+once they returned (section 12.2). A report of "all brokers down" is therefore not final. It becomes a matter for a person
+only when it has lasted longer than a restart takes. The 60 seconds is a starting value, to be set from how long the
+production cluster takes to restart.
+
+**Why OAR does not go further and ask Kafka a question regularly,** such as what the last event on its topic is. This would be
+closer to the checking that the advice warns against, and would find little more, because librdkafka already
+exchanges messages with the brokers every 10 seconds to keep its knowledge of the topic up to date.
+
+**What this does not notice until an event is published.** OAR can be connected to Kafka while Kafka would refuse its
+events, for example because OAR's permission to write has been withdrawn, or because too few machines are running to
+store an event safely. The second is a fault in the cluster, which Kafka's own monitoring reports. In both
+cases OAR reports the fault once it has an event to publish.
+
+**With Pulsar,** whether its client library tells an idle program as much has not been tested (section 14, question 3).
+
 ---
 
 ## 14. Open decisions {#oar_external_stream_open}
@@ -1700,15 +1785,14 @@ same day (section 12.1), and the day does not end until it has been.
    the last event stored on a Pulsar topic, whatever the state of the topic; and that a
    Pulsar producer stores OAR's events with no gaps, including when events run out of time, which is the case
    that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release
-   the producer name (section 12), and how long that takes.
+   the producer name (section 12), and how long that takes, and whether Pulsar's client library tells an idle
+   program that it has lost its connection (section 13.7).
 
-4. **How trouble with the external messaging system is noticed early.** The end of day waits for it (section
-   13.6), so the time to discover that it is not working is before the close. OAR sees a failure only when it has an
-   event to publish, so on a quiet day it could be broken for hours before anybody knew. To be decided: whether
-   OAR checks it regularly even with nothing to publish, and reports at Critical when it stops answering and when it
-   works again.
-
-5. **What an operator does if the external messaging system cannot be repaired.** The end of day waits for OAR
+4. **What an operator does if the external messaging system cannot be repaired.** The end of day waits for OAR
    with no limit (section 13.6). If the external messaging system were lost for good, the day would never end by itself. To
    be decided: whether an operator may end the day without OAR, and how the events that were not published, all of
    which can be made again from the archived WAL, are then supplied to the consumers.
+
+5. **Whether the instance that is not leading also keeps a connection.** Only the leader opens a producer (section
+   12), so only the leader notices that it cannot reach the external messaging system (section 13.7). If a firewall
+   blocked only the other instance, nobody would know until it had to take over.

@@ -21,6 +21,7 @@ to. Then it reads the topic as a consumer would, and counts the events that are 
   calm              no disturbance
   frozen            Kafka is frozen repeatedly; the publisher reacts at once, and enforces the limit of time itself
   frozen_late       the same, but the publisher reacts one second late
+  requests_time_out Kafka is frozen repeatedly; librdkafka gives up on each request, and sends it again by itself
   library_limit     the same as frozen_late, but librdkafka enforces the limit of time. EVENTS MUST BE LOST
   crashes           Kafka and the publisher are killed at random, and publishers overlap as at a change of leader
   machine_lost      one machine of a three-machine Kafka cluster at a time is killed and restarted
@@ -445,6 +446,14 @@ def frozen_late(bench: TestBench) -> str:
     return require_no_loss(*publish_to_freezing_kafka(bench, reaction_delay_ms=1000))
 
 
+def requests_time_out(bench: TestBench) -> str:
+    """Kafka is frozen for longer than librdkafka waits for an answer, so it closes the connection and sends the events again."""
+    found, disturbances = publish_to_freezing_kafka(bench, socket_timeout_ms=1000, own_limit_ms=30_000)
+    if found["repeats"] != 0:
+        raise TestFailure(f"{found['repeats']} events are stored twice, although librdkafka sent them again by itself and was to prevent that")
+    return require_no_loss(found, disturbances)
+
+
 def library_limit(bench: TestBench) -> str:
     """The same again, with librdkafka enforcing the limit of time, which loses events."""
     return require_loss(*publish_to_freezing_kafka(bench, reaction_delay_ms=1000, library_limit_ms=LIMIT_MS, own_limit_ms=0))
@@ -609,7 +618,8 @@ def last_event(bench: TestBench) -> str:
 
 # Each test, and whether it depends on chance and so is run several times.
 TESTS: dict[str, tuple[Callable[[TestBench], str], bool]] = {
-    "calm": (calm, False), "frozen": (frozen, True), "frozen_late": (frozen_late, True), "library_limit": (library_limit, True), "crashes": (crashes, True),
+    "calm": (calm, False), "frozen": (frozen, True), "frozen_late": (frozen_late, True), "requests_time_out": (requests_time_out, True),
+    "library_limit": (library_limit, True), "crashes": (crashes, True),
     "machine_lost": (machine_lost, True), "damaged": (damaged, False), "refused": (refused, False),
     "refused_no_guarantee": (refused_no_guarantee, False), "batch_too_large": (batch_too_large, False), "last_event": (last_event, False)}
 

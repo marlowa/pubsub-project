@@ -179,6 +179,28 @@ because it halts trading.
   prompt reaction hides the loss}
 \end{requirement}
 
+\begin{requirement}{R-0223}{The recorder says when it cannot store records}
+  Where the recorder has been unable to store records in the external messaging
+  system for longer than a configured time, it shall report that once at Critical,
+  whether or not it has a record to publish. It shall report again when it can
+  store records. It shall go on trying to reconnect for as long as it runs.
+  \rationale{Trading halts when the recorder cannot publish (\reqref{R-0053}), and
+  the trading day cannot end (\reqref{R-0222}), so a person has to know early. On a
+  quiet day, a recorder that waited for a record to fail could be silent for hours.
+
+  This is not monitoring of the external messaging system, which is the work of
+  whoever runs it. That monitoring can say whether the system is healthy. It cannot
+  say whether the recorder can reach it: a changed firewall rule or an expired
+  certificate can stop the recorder while the system itself is in good order. The
+  recorder sends no checks of its own. It passes on what Kafka's client library
+  tells it about its connections.
+
+  The recorder waits before it reports, because an external messaging system that
+  is restarted loses every connection for a short time, and the client library
+  then reconnects by itself.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
 \begin{requirement}{R-0052}{A restart of the recorder does not stop trading}
   The venue shall continue to accept orders while the recorder restarts and
   catches up.

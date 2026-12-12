@@ -60,15 +60,18 @@ int64_t EventPublisher::wait_for_position() const {
 
 std::string EventPublisher::publish_with_one_producer(int64_t last_stored) {
     DeliveryReports reports(last_stored);
-    const std::unique_ptr<RdKafka::Conf> configuration = make_kafka_configuration({{"bootstrap.servers", settings_.brokers},
-                                                                                   {"acks", "-1"},
-                                                                                   {"enable.idempotence", "true"},
-                                                                                   {"enable.gapless.guarantee", settings_.enable_gapless_guarantee},
-                                                                                   {"max.in.flight.requests.per.connection", settings_.max_in_flight},
-                                                                                   {"message.timeout.ms", std::to_string(settings_.library_limit.count())},
-                                                                                   {"linger.ms", settings_.linger_ms},
-                                                                                   {"batch.num.messages", settings_.batch_num_messages},
-                                                                                   {"batch.size", settings_.batch_size}});
+    const std::unique_ptr<RdKafka::Conf> configuration =
+        make_kafka_configuration({{"bootstrap.servers", settings_.brokers},
+                                  {"acks", "-1"},
+                                  {"enable.idempotence", "true"},
+                                  {"enable.gapless.guarantee", settings_.enable_gapless_guarantee},
+                                  {"max.in.flight.requests.per.connection", settings_.max_in_flight},
+                                  {"message.timeout.ms", std::to_string(settings_.library_limit.count())},
+                                  {"linger.ms", settings_.linger_ms},
+                                  {"batch.num.messages", settings_.batch_num_messages},
+                                  {"batch.size", settings_.batch_size},
+                                  {"socket.timeout.ms", settings_.socket_timeout_ms},
+                                  {"topic.metadata.refresh.interval.ms", settings_.topic_metadata_refresh_interval_ms}});
     std::string error;
     if (configuration->set("dr_cb", &reports, error) != RdKafka::Conf::CONF_OK) {
         throw std::runtime_error(error);
