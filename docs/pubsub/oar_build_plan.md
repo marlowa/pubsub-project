@@ -81,8 +81,8 @@ In each, no event may be missing, the order must be right, and every repeat must
 ### Step 6: the Kafka implementation
 
 Build the part of the library that uses librdkafka: its settings (section 10.6), its helper thread (section 3.3), reading the last
-event stored (section 12.1), and noticing that the connection is lost (section 13.7). Building it is a CMake option, and
-librdkafka is added to the Rocky 8 image.
+event stored (section 12.1), and noticing that the connection is lost (section 13.7). Building it is a CMake option.
+Every build already finds librdkafka, version 2.15.1 ([building.md](../orientation/building.md)).
 
 *Tested by* the tests of step 5 run again with a real Kafka. Kafka is also killed and restarted, frozen, and made to refuse
 events, as `scripts/kafka_client_test.py` already does to librdkafka alone. All connections are encrypted and use a password.

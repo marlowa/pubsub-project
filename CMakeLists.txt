@@ -187,6 +187,7 @@ set(TOMLPLUSPLUS_VERSION $ENV{TOMLPLUSPLUS_VERSION})
 set(ROBINMAP_VERSION $ENV{ROBINMAP_VERSION})
 set(PROMETHEUS_VERSION $ENV{PROMETHEUS_VERSION})
 set(CPPTRACE_VERSION $ENV{CPPTRACE_VERSION})
+set(RDKAFKA_VERSION $ENV{RDKAFKA_VERSION})
 # Optional: only libraries/pubsub_itc_fw/benchmarks uses Google Benchmark, and it builds nothing
 # without it.
 set(BENCHMARK_VERSION $ENV{BENCHMARK_VERSION})
@@ -205,6 +206,7 @@ list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/tomlplusplus/${TOMLPL
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/tsl-robin-map/${ROBINMAP_VERSION}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/prometheus-cpp/${PROMETHEUS_VERSION}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/cpptrace/${CPPTRACE_VERSION}")
+list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/librdkafka/${RDKAFKA_VERSION}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/benchmark/${BENCHMARK_VERSION}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/avro-cpp/${AVRO_CPP_VERSION}")
 # Second candidate prefix for the same package. An RHEL8 target's third-party tree holds it
@@ -234,6 +236,13 @@ find_package(prometheus-cpp REQUIRED CONFIG)
 # prefix, so the prefix above satisfies both and there is nothing else to find. libdwarf is a
 # static archive inside libcpptrace.so; only the one shared library is deployed.
 find_package(cpptrace REQUIRED CONFIG)
+# librdkafka, the Kafka client library, built by scripts/build_librdkafka.sh. The exact version is asked for because the version
+# is chosen by testing it with scripts/kafka_client_test.py, and another one found elsewhere on the machine has not been tested.
+if("${RDKAFKA_VERSION}" STREQUAL "")
+    message(FATAL_ERROR "The environment variable RDKAFKA_VERSION is not set. It names the version of librdkafka to build with, and "
+                        "scripts/devsetup.sh and scripts/build.sh set it")
+endif()
+find_package(RdKafka "${RDKAFKA_VERSION}" EXACT REQUIRED CONFIG)
 find_package(OpenSSL REQUIRED)
 if("${AVRO_CPP_VERSION}" STREQUAL "")
     message(WARNING "AVRO_CPP_VERSION is not set, so the tests that check the venue's Avro encoder against Avro's own library are not built")

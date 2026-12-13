@@ -622,6 +622,7 @@ def check_environment_variables():
         'ROBINMAP_VERSION',
         'PROMETHEUS_VERSION',
         'CPPTRACE_VERSION',
+        'RDKAFKA_VERSION',
     ]
 
     missing = [var for var in required_vars if var not in os.environ]

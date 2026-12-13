@@ -37,6 +37,7 @@ case "${PLATFORM_ID}" in
         export ROBINMAP_VERSION=1.4.1
         export PROMETHEUS_VERSION=1.3.0
         export CPPTRACE_VERSION=1.0.4
+        export RDKAFKA_VERSION=2.15.1
         # Used only by tests. Set it to nothing on the command line to build without them on a machine that lacks Avro:
         # AVRO_CPP_VERSION= scripts/devsetup.sh
         export AVRO_CPP_VERSION="${AVRO_CPP_VERSION-1.12.2}"
@@ -61,6 +62,7 @@ case "${PLATFORM_ID}" in
         export ROBINMAP_VERSION=1.4.1
         export PROMETHEUS_VERSION=1.3.0
         export CPPTRACE_VERSION=1.0.4
+        export RDKAFKA_VERSION=2.15.1
         export AVRO_CPP_VERSION="${AVRO_CPP_VERSION-1.12.2}"
         export BENCHMARK_VERSION=1.9.5
         ;;
@@ -82,7 +84,7 @@ mkdir -p "$(dirname "${CMAKE_ENV_FILE}")"
     echo "# Written by scripts/devsetup.sh on every run: the variables it gives CMake. Load it with \". tmp/cmake_env.sh\""
     echo "# before a cmake command run by hand, including \"cmake --build\"."
     for name in THIRDPARTY_DIR FMT_VERSION QUILL_VERSION ARGPARSE_VERSION GOOGLETEST_VERSION TOMLPLUSPLUS_VERSION ROBINMAP_VERSION \
-                PROMETHEUS_VERSION CPPTRACE_VERSION BENCHMARK_VERSION AVRO_CPP_VERSION PUBSUB_WAL_ROOT; do
+                PROMETHEUS_VERSION CPPTRACE_VERSION RDKAFKA_VERSION BENCHMARK_VERSION AVRO_CPP_VERSION PUBSUB_WAL_ROOT; do
         if [ -n "${!name+set}" ]; then
             echo "export ${name}=$(printf '%q' "${!name}")"
         else

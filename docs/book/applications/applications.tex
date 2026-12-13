@@ -726,7 +726,8 @@ example to maintain a copy of the order book. The recorder subscribes to the
 matching engine publisher's \texttt{execution\_reports} topic and publishes an
 event to an external messaging system, Apache Kafka, for each order that is
 added, amended or cancelled. It publishes nothing for a rejected order, because a
-rejected order was never open.
+rejected order was never open. It sends events to Kafka with version 2.15.1 of the
+library librdkafka, the version that was tested for losing events.
 
 \subsection{What an event holds}
 \label{sec:oar:event}

@@ -39,7 +39,9 @@ until it is known which.
 What it needs
 -------------
 An unpacked Kafka release and Java 17 or later to run it, a C++17 compiler, and librdkafka and fmt installed
-under THIRDPARTY_DIR. It downloads nothing. It takes free ports, so it does not disturb a Kafka already running. It
+under THIRDPARTY_DIR. The librdkafka tested is the version the build uses, which the environment variable
+RDKAFKA_VERSION names: load it with ". tmp/cmake_env.sh". To test another version, give its directory with
+--librdkafka. It downloads nothing. It takes free ports, so it does not disturb a Kafka already running. It
 writes only to tmp/kafka_client_test under the directory it is run from, which it empties first.
 
 With the usual three runs of each test that depends on chance, it takes about 15 minutes. The exit status is 0 only if
@@ -718,6 +720,18 @@ def find_installed(third_party: Path, package: str, wanted: str) -> Path:
     return max(found, key=lambda path: [int(number) for number in re.findall(r"\d+", path.name)])
 
 
+def librdkafka_of_the_build(third_party: Path) -> Path:
+    """The directory of the installed librdkafka the build uses, whose version the environment variable RDKAFKA_VERSION names."""
+    version = os.environ.get("RDKAFKA_VERSION", "")
+    if not version:
+        raise TestFailure("the environment variable RDKAFKA_VERSION is not set: load it with \". tmp/cmake_env.sh\", or name a librdkafka "
+                          "with --librdkafka")
+    installed = third_party / "installed" / "librdkafka" / version
+    if not (installed / "lib" / "librdkafka++.so").exists():
+        raise TestFailure(f"librdkafka {version} is not in {installed}: build it with scripts/build_librdkafka.sh")
+    return installed
+
+
 def compile_program(librdkafka: Path, fmt: Path, program: Path) -> None:
     """Compiles the C++ program against the librdkafka to be tested."""
     sources = sorted(str(path) for path in SOURCE_DIRECTORY.glob("*.cpp"))
@@ -744,7 +758,7 @@ def parse_arguments() -> argparse.Namespace:
     """Reads the command line."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--kafka", type=Path, required=True, help="the directory of an unpacked Kafka release")
-    parser.add_argument("--librdkafka", type=Path, help="the installed librdkafka to test; by default the newest under THIRDPARTY_DIR")
+    parser.add_argument("--librdkafka", type=Path, help="the installed librdkafka to test; by default version RDKAFKA_VERSION under THIRDPARTY_DIR")
     parser.add_argument("--third-party", type=Path, default=os.environ.get("THIRDPARTY_DIR", "/home/marlowa/mystuff/thirdparty"),
                         help="where the third-party libraries are installed; by default THIRDPARTY_DIR (%(default)s)")
     parser.add_argument("--runs", type=int, default=3, help="how many times to run each test that depends on chance (default %(default)s)")
@@ -767,7 +781,7 @@ def main() -> int:
     directory.mkdir(parents=True)
     seed = arguments.seed if arguments.seed is not None else random.randrange(1_000_000)
     try:
-        librdkafka = arguments.librdkafka or find_installed(arguments.third_party, "librdkafka", "lib/librdkafka++.so")
+        librdkafka = arguments.librdkafka or librdkafka_of_the_build(arguments.third_party)
         compile_program(librdkafka, find_installed(arguments.third_party, "fmt", "include/fmt/format.h"), directory / "kafka_client_test")
     except (TestFailure, subprocess.CalledProcessError) as failure:
         print(f"ERROR: {failure}", file=sys.stderr)

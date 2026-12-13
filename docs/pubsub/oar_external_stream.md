@@ -1345,6 +1345,9 @@ The considerations that were weighed:
   build: everything it depends on is packaged for RHEL8. RHEL8's own packaged librdkafka is version
   0.11.4, which is too old to use. The Pulsar C++ client also needs protobuf 3.20 or later, where
   RHEL8 packages 3.5.
+- **The version of librdkafka is 2.15.1.** It is the version the experiments of section 12.2 were made with, so what they found holds
+  for it. The build scripts name it in the environment variable `RDKAFKA_VERSION`, and the build stops if it is not installed. A
+  new version is taken only after `scripts/kafka_client_test.py` has passed with it.
 - librdkafka 2.15.1 builds from its release tarball with gcc 8.5 in the Rocky 8 container, with no
   network access, using `scripts/build_librdkafka.sh`. It needs only zlib and OpenSSL 1.1 from the
   system. It is built with TLS and SCRAM, which librdkafka implements itself, and without Cyrus SASL,
