@@ -875,3 +875,18 @@ not to each event. Kafka's default, 1\,048\,588 bytes, is large enough.
   when many events were waiting, so it is looked for before trading starts.}
   \uncovered{no scenario, and none is possible until the recorder exists}
 \end{requirement}
+
+\subsection{Compressing events}
+
+\begin{requirement}{R-0229}{Events sent to Kafka are compressed with lz4 or not at all}
+  A setting shall turn the compression of events sent to Kafka on or off. When it is
+  on, the compression shall be lz4, and no setting shall choose another kind. A
+  consumer shall be able to read every event in a topic whether or not the setting
+  was changed while the topic was in use.
+  \rationale{Compression with lz4 more than halves the disk space and the network
+  traffic, with no measurable delay. Every consumer's Kafka library has to
+  support the kind that is used, so only one kind is allowed: a consumer that works in
+  one environment then works in all of them. It can be turned off for a consumer
+  whose library cannot read lz4, or while a fault is investigated.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}

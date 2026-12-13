@@ -231,3 +231,4 @@ R-0225     active    2026-12-12  Only the leading recorder publishes
 R-0226     active    2026-12-12  The recorder that is not leading says when it could not take over
 R-0227     active    2026-12-12  The external messaging system survives the loss of one machine
 R-0228     active    2026-12-13  The recorder keeps up with the busiest trading day
+R-0229     active    2026-12-13  Events sent to Kafka are compressed with lz4 or not at all

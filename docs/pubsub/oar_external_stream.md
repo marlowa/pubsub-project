@@ -1062,6 +1062,9 @@ trusted_certificates_file = "${oar_kafka_trusted_certificates_file}"
 authentication = "scram_sha_512"
 username = "${oar_kafka_username}"
 password_environment_variable = "PUBSUB_OAR_KAFKA_PASSWORD"
+# Whether events are compressed before they are sent to Kafka. When true, the compression is always lz4; there is no setting
+# that chooses another kind (section 10.6). It can be changed at any time, and takes effect when the program is restarted.
+compress_events = true
 
 [external_messaging.kafka.registry]
 url = "${oar_kafka_registry_url}"
@@ -1141,7 +1144,8 @@ be kept for regulatory reasons. That covers three things:
 
 - **Retention:** how long events are kept. In the development environment, where the project runs
   its own broker, retention is seven days.
-- **Disks.** Each Kafka machine needs a disk that can write events faster than they arrive (section 10.10).
+- **Disks.** Each Kafka machine needs a disk that can write events faster than they arrive, and a separate disk for its
+  controller's records (section 10.10).
 - **Copies on separate machines.** Kafka and Pulsar each run on several machines, and store each
   event on more than one of them, so that an event is not lost when one machine fails. Two numbers
   control this: how many machines store each event, and how many of them must have stored it before
@@ -1231,12 +1235,27 @@ Tuning:
 | `queue.buffering.max.kbytes` | 1048576 | Tuning | The same limit, by size |
 | `batch.num.messages` | 10000 | Tuning | The default until a measurement says otherwise |
 | `batch.size` | 1000000 | Fixed | 1000000, set explicitly, so that a change of librdkafka's default cannot take OAR's batches over the limit the deploy step checks for (section 10.5) |
-| `compression.codec` | none | Tuning | A deliberate choice, because every consumer must support whatever is chosen |
+| `compression.codec` | none | Named | `lz4` when `compress_events` is true, `none` when it is false (see below) |
 | `request.timeout.ms` | 30000 | Tuning | The default |
 | `statistics.interval.ms` | 0 (off) | Fixed | 1000. Once a second, librdkafka tells OAR the state of its connection to each broker (section 13.7). |
 | `topic.metadata.refresh.interval.ms` | 300000 | Fixed | 10000. How often librdkafka asks the brokers for news of the topic. With the default, a broker that has stopped responding goes unnoticed for minutes while OAR has nothing to publish (section 13.7). |
 | `socket.timeout.ms` | 60000 | Fixed | 10000. How long librdkafka waits for an answer before it closes the connection and sends the request again. It is needed together with the setting above (section 13.7), and does not cause events to be lost or stored twice (section 12.2). |
 | `debug` | empty | Named | A diagnostic setting. It switches on librdkafka's internal tracing when a problem is being investigated and affects nothing else. The output goes to the program's own log. |
+
+**Compression is either lz4 or off.** `compress_events` (section 10.2) is true or false, and does not name the kind of
+compression. Every consumer's Kafka library has to support whatever kind is used. If the kind could be chosen in each
+environment, a consumer tested against one environment could fail in another. With one kind, a consumer that can read lz4 can
+read everything OAR publishes, whichever way the setting is.
+
+- **Why lz4.** It more than halves the disk space and the network traffic, and added no delay that could be measured (section 10.10). On a
+  day of 400 million events it takes about 46 GB on each Kafka machine, instead of 99 GB. gzip would take about 30 GB, but
+  confirmation took about 2.4 ms longer, and it uses more processor time in OAR and in every consumer. Kafka's own Java library and librdkafka both read lz4.
+- **Why it can be turned off.** A consumer may turn out to have a library that cannot read lz4, and
+  turning compression off removes one possible cause while a fault is being investigated.
+- **It can be changed at any time.** Each batch in Kafka says how it was compressed, so a topic may hold both kinds and
+  consumers need no change. This was tested: events were published with lz4, then without compression, then with lz4
+  again, and Kafka's Java consumer read all 90,000 back in order. With compression off, the disks need room for
+  more than twice as much.
 
 A consumer adds:
 
@@ -1402,10 +1421,25 @@ OAR ample room. Whether OAR meets section 10.9 has to be measured with OAR itsel
 **Kafka needs disks that can keep up with it.** The same measurement was also made with the three servers' files on one slower SATA disk, which could
 not write as fast as the events arrived. The three controllers (section 10.8) then repeatedly lost touch with each other and
 held new elections, once going about 49 seconds without a leader. Events were still confirmed, but topics could not be created or deleted
-reliably, and in some runs 99% took more than 45 ms. A controller has to write its own records to the disk before it
-can go on, and the likely explanation is that those writes waited behind the events. On the NVMe disk there was no
-election after the one at startup in 63 measurements. So whoever runs Kafka must give each machine a disk of its
-own that can write events faster than they arrive: 100,000 events a second, uncompressed, is about 25 megabytes a second on each machine.
+reliably, and in some runs 99% took more than 45 ms. On the NVMe disk there was no
+election after the one at startup, in 63 measurements.
+
+**The controllers' records need a disk of their own.** A controller has to write its records to the disk before it can go on.
+When they share a disk with the events, those small writes wait behind the events. This was tested by leaving
+the events on the slow SATA disk and moving only the controllers' records to the NVMe disk, with Kafka's setting `metadata.log.dir`:
+
+| Where the files were | Measurements | Elections after the one at startup |
+|---|---|---|
+| Events and controllers' records together on the SATA disk | 10 | 7 |
+| Events on the SATA disk, controllers' records on the NVMe disk | 30 | 0 |
+
+The longest times to confirm an event were still up to 104 ms, because the events' own disk was as slow as before. So each of the two
+measures is needed for its own reason. Whoever runs Kafka should give each machine:
+
+- **a disk for events** that can write them faster than they arrive: 100,000 events a second, uncompressed, is about 25
+  megabytes a second on each machine;
+- **a second, separate disk for the controller's records**, named by `metadata.log.dir`. It can be small. Two directories on one disk
+  do not help, because the writes still wait for each other.
 
 ## 11. What consumers are expected to do
 
@@ -1433,6 +1467,8 @@ things of them.
   so a consumer must not expect each event's number to be one more than the last.
 - **Use the venue's identifiers only together with the trading day.** `order_id` and `exec_id` are unique
   within one trading day. A consumer that keeps several days' events must store the day with them.
+- **Use a Kafka library that can read lz4**, because OAR compresses events with it unless compression is turned off (section 10.6).
+  The library decompresses them, and the consumer's own code does nothing.
 - **Decode with the writer's schema**, found from the event itself as described in section 8, and
   resolve it against the schema the consumer was built with. A consumer that decodes every event
   with its own built-in schema fails when the schema changes.
@@ -1977,8 +2013,7 @@ cases OAR reports the fault once it has an event to publish.
 ## 14. Open decisions {#oar_external_stream_open}
 
 1. **The tuning values for the Kafka implementation** (section 10.6), chosen from measurement: how
-   long librdkafka waits to fill a batch, how many unconfirmed events it may hold, and whether events
-   are compressed. They must let OAR meet section 10.9. Section 10.10 gives the measurements.
+   long librdkafka waits to fill a batch, and how many unconfirmed events it may hold. They must let OAR meet section 10.9. Section 10.10 gives the measurements.
 
 2. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
    the last event stored on a Pulsar topic, whatever the state of the topic; and that a
