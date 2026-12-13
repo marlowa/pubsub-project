@@ -318,9 +318,28 @@ supports it.
 
 ### 4.5 The fields of an event
 
-The fields follow the pattern of the execution report the event comes from. Fields that exist only
+The fields follow the FIX execution report the event comes from, with FIX's names and meanings. Fields that exist only
 for fills are left out, because the venue produces no fills. If it comes to produce them, they are
-added as optional fields with defaults, which is a compatible change (section 6).
+added as optional fields with defaults, which is a compatible change (section 6). `ExecType` and `OrdStatus` are left out
+because `event_kind` says what they say (section 4.4), and the reasons for a rejection because rejections are not published.
+
+**An `Added` event carries every field of the order that the venue's new order message has** (R-0237). Andrew decided this on
+13 December 2026. A consumer then knows the order as the member placed it, and never has to ask for a field to be added later, when
+the events already stored would not have it. OAR sees only the execution report, so the matching engine must copy each of those
+fields from the order into the report that accepts it, whether or not the engine uses the field itself. The event and the report do
+not yet do this:
+
+| Field | What has to be done |
+|-------|---------------------|
+| `StopPx`, `Account`, `MinQty`, `MaxFloor`, `Text` | The event has them. The matching engine must copy them into its report. |
+| `SecurityID`, `SecurityIDSource`, `ExDestination`, `ExecInst` | The matching engine must copy them into its report, and the event must gain them. |
+| `NoUnderlyings`, the group of underlying instruments | The matching engine copies it already. The event must gain it. |
+
+One field of the order is not carried: the `TransactTime` the member wrote. In an execution report that field is the venue's own time
+for the event, and the event carries that one.
+
+A `Cancelled` event carries what the report of the cancellation holds. It names the order by `order_id`, and the rest of the order is
+in its `Added` event.
 
 **Fields every event has:**
 
@@ -563,6 +582,35 @@ Prices and quantities are strings in the venue's messages, because FIX represent
 text. `OrderEvent` carries them as text too (section 4.6).
 
 ---
+
+### 5.3 Where each definition comes from, and how the event is kept in step with FIX {#oar_external_stream_fix_check}
+
+Two definitions describe an order's progress, and they begin from different files:
+
+| Definition | Written in | What the build makes from it |
+|------------|------------|------------------------------|
+| The venue's own messages, the new order and the execution report | `applications/fix_orders.dd.xml`, the FIX data dictionary | `fix_orders.dsl`, made by `python/dd_to_dsl`, and from that the C++ messages the gateways, sequencers and matching engines use |
+| The event OAR publishes | `applications/order_activity_recorder/order_events.dsl`, written by hand | `OrderEvent.avsc`, the schema consumers use, and `order_events.hpp`, the encoder OAR uses |
+
+OAR receives an execution report of the first kind, and fills in an event of the second from it.
+
+**The event is written by hand because its form is a promise to other people's programs.** Once a version is released, a field can only
+be added at its end (section 6.1). The generated messages follow the order and the contents of the data dictionary, so if the event
+were generated from them, an ordinary edit to the dictionary could break every consumer. The event also has fields that no FIX
+message has, such as the trading day.
+
+**A check in the build compares the two.** It reads the new order and the execution report made from the data dictionary, and
+`OrderEvent`. The build fails if either message has a field the event lacks, unless the field is in a list of those left out on
+purpose, each with its reason, such as `AvgPx` because the venue produces no fills. It also fails if the list names a field that the
+event has or that the messages do not, so the list cannot go out of date. Adding a field to the dictionary therefore makes someone
+decide whether consumers should have it. The check compares only which fields exist. Whether the matching engine copies each into its
+report is checked by a unit test of the engine.
+
+**The schema says where its fields come from.** JSON has no comments, but Avro lets a record and each of its fields carry a
+description, in an attribute named `doc`, which programs ignore and people read. The generator writes one for the record, which says
+that the file is generated, names the DSL file it is made from, and says that the event is made from the FIX execution report. It
+writes one for each field that has a FIX counterpart, with the FIX name and tag number, such as `FIX SecurityID (tag 48)`, and one
+for each of the others, saying what it holds.
 
 ## 6. How the schema changes over time
 

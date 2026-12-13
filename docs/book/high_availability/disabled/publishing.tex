@@ -136,6 +136,19 @@ because it halts trading.
   \uncovered{no scenario, and none is possible until the recorder exists}
 \end{requirement}
 
+\begin{requirement}{R-0237}{The record of an accepted order carries every field of the order}
+  The record the recorder publishes when the venue accepts an order shall carry
+  every field of the order that the venue's new order message has, with the
+  meaning FIX gives it. The exception is the time the member wrote in
+  TransactTime~(60): the record carries the venue's own time for the event.
+  \rationale{A consumer then knows the order as the member placed it. A field left out
+  can be added to later records, but the records already stored would never have it.
+  The fields include those the venue does not act on, such as the account and the
+  execution instructions, because a consumer may need them although the venue does
+  not.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
 \begin{requirement}{R-0051}{The recorder never resumes beyond its last confirmed publish}
   The position the recorder resumes from shall never be later than the last
   publish the external messaging system confirmed.

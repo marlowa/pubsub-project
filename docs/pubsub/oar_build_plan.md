@@ -39,6 +39,21 @@ enumeration value removed, and a released file edited. Each must fail the build.
 
 *Meets* R-0212 and R-0213.
 
+### Step 2a: every field of the order is in the event
+
+The matching engine copies every field of a new order into the report that accepts it, and `OrderEvent` gains the fields it lacks:
+`SecurityID`, `SecurityIDSource`, `ExDestination`, `ExecInst` and the group of underlying instruments (section 4.5).
+
+The build gains a check that compares `OrderEvent` with the new order and the execution report made from the FIX data dictionary, and
+fails if the event lacks a field that is not listed as left out on purpose. The Avro schema gains a description of the record and of
+each field, which gives the field's FIX name and tag number (section 5.3).
+
+*Tested by* unit tests in which an order has every field the venue's message has; by giving the check a dictionary with a field the
+event lacks, a list that names a field the event has, and one that names a field no message has, each of which must fail the build; and
+by measuring the time an order takes, before and after, because the report is longer.
+
+*Meets* R-0237.
+
 ### Step 3: what OAR needs from the publish and subscribe library
 
 Add three things to the classes a subscriber uses (section 13.4):

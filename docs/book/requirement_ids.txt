@@ -239,3 +239,4 @@ R-0233     active    2026-12-13  An event published again is identical to the fi
 R-0234     active    2026-12-13  The project supplies a consumer that checks the recorder's events
 R-0235     active    2026-12-13  Every text field a member sends is valid UTF-8
 R-0236     active    2026-12-13  A request to cancel that names the wrong symbol or side is refused
+R-0237     active    2026-12-13  The record of an accepted order carries every field of the order
