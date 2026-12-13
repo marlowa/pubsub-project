@@ -77,28 +77,10 @@ kept, a subscriber's data+control connections must both hit the same topic's por
 After the rewire: re-run the Java web fix-test-client end-to-end (login/place/cancel) to confirm no
 regression, and consider a subscriber connecting to the MEP for a live smoke test.
 
-## 2. Build OAR (the first real subscriber)
+## 2. Build OAR
 
-OAR is the first application to subscribe in the pub/sub sense. Per the recorded decisions, OAR
-subscribes to **both** `orders` and `execution_reports` published by the MEP.
-
-Steps:
-1. New `applications/tap/` with a `TapThread : ApplicationThread` (+ config TOML, CMakeLists, wire
-   into `applications/CMakeLists.txt`).
-2. OAR opens, per subscribed topic, a **data** connection (via `TopicSubscriberChannel`) and a
-   **control** connection (via `TopicControlChannel`) to the MEP's port, distinguished by the
-   `role` field and correlated by `subscriber_id` (see the DualChannelSubscriberThread test as the
-   working template). OAR implements `TopicSubscriberChannelHost` + `TopicControlChannelHost`.
-3. **Record handling** (per the recorded OAR decisions): `orders` records -> forward to the
-   enterprise bus via an abstract `BusPublisher` (`StubBusPublisher` for framework validation;
-   Kafka/Pulsar later); `execution_reports` -> maintain an internal L3 book. OAR does NOT publish
-   ERs to the enterprise bus.
-4. **Gap/lag handling:** on a `TopicLagged` (control channel) or a gap-on-resubscribe
-   (`accepted_from_seq_no > requested`), OAR logs the gap and resumes (accepting the loss or pulling
-   a snapshot -- snapshot mechanism is future).
-5. **HA:** OAR is a primary/secondary pair (arbiter-mediated), like the other components. Use
-   `TopicNotLeader` from the MEP as the failover-redirect signal (client tries the other MEP
-   endpoint).
+The design of OAR is in [oar_external_stream.md](oar_external_stream.md), and the order in which it is built is in
+[oar_build_plan.md](oar_build_plan.md).
 
 ## Related smaller tails (from F2/step-4/step-5)
 - Move the `TopicAck` truncation cursor onto the **control** channel (F4 sub->pub); ack the tail

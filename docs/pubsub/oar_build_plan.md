@@ -1,0 +1,196 @@
+# The plan for building the order activity recorder {#oar_build_plan}
+
+**Status: approved. Step 1 is being built.**
+
+The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
+order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
+parts are built, and how each is tested. "Section" below means a section of the design.
+
+## How the plan is arranged
+
+- **Each step leaves the project complete and working.** It ends with its tests passing, the whole build and test loop
+  (`scripts/devsetup.sh`) passing, the documents brought up to date, and a commit.
+- **Each new test is made to fail on purpose before it is believed.**
+- **OAR is first built against the test implementation of the external messaging library, and Kafka is added afterwards.** The
+  rules that keep events from being lost are then tested without Kafka, where a test can choose the exact moment at which
+  something fails.
+- **OAR stays switched off in every environment until step 12.** Before then, the venue would go on trading when OAR could not
+  publish, and would end the day without waiting for it.
+- **Only Kafka is built.** Pulsar follows later, and has an open question of its own (section 14).
+
+## The steps
+
+### Step 1: the event, its schema and its encoder
+
+Declare `OrderEvent` and the topic `order_events` in a DSL file of OAR's own. Add an output to the DSL generator that produces
+the Avro schema and a C++ encoder (sections 4 and 5).
+
+*Tested by* encoding events of every kind, with every optional field both present and absent, decoding them with Avro's own C++
+library, and comparing every field. The Avro C++ library is used by this test only. It is added to the Rocky 8 image.
+
+### Step 2: the checks on how the schema may change
+
+Add the build's checks: a released schema never changes, every version is compatible with every other, and a new version only
+adds, at the end (section 6.3). The check on compatibility uses Avro's Java library, from a small Maven module.
+
+*Tested by* giving the checks schemas that break each rule in turn: a field removed, renamed, inserted in the middle or moved, an
+enumeration value removed, and a released file edited. Each must fail the build. Version 1 is not marked as released until step
+15, so it can still be corrected while OAR is being built.
+
+*Meets* R-0212 and R-0213.
+
+### Step 3: what OAR needs from the publish and subscribe library
+
+Add three things to the classes a subscriber uses (section 13.4):
+
+- the subscriber can say how far it has finished, and the publisher is told no more than that;
+- the subscriber can stop reading from both publishers and start again, and a connection made while it is stopped is stopped too;
+- the subscriber can ask for the records again, starting after one it names.
+
+The drop copy gateway and `topic_probe` go on working as they do now.
+
+*Tested by* integration tests with a real publisher: one that stops reading long enough for the publisher's sends to be held up,
+one that loses its publisher while stopped, and one that asks for records again.
+
+### Step 4: the external messaging library, with its test implementation
+
+Create the library `external_messaging`: the interface, the reading and checking of its configuration, and the test
+implementation (sections 3 and 10). `TomlConfiguration` learns to read a list of strings.
+
+*Tested by* unit tests, and by the ThreadSanitizer build, because the test implementation reports its confirmations from a thread
+of its own, as a real client library does.
+
+### Step 5: OAR itself, as one instance, with the test implementation
+
+Build the application. It learns the trading day, finds where to resume, turns each execution report into an event, publishes it,
+and acknowledges the record once the event is confirmed. It stops reading at 50,000 unconfirmed events and reads again at
+25,000. When a publish fails or takes too long, it starts again after the last confirmed event (sections 2, 4, 12.1, 13.4 and
+13.5).
+
+*Tested by* integration tests with a real publisher, in which the test implementation:
+
+- holds back confirmations while OAR is stopped and started again;
+- fails one event in the middle of many;
+- confirms nothing until OAR stops reading, and then confirms everything;
+- already holds events of the same day, of an earlier day and of a later day when OAR starts.
+
+In each, no event may be missing, the order must be right, and every repeat must be identical to the first copy.
+
+*Meets*, with the test implementation, R-0049 to R-0051, R-0218, R-0220, R-0221, and R-0230 to R-0233.
+
+### Step 6: the Kafka implementation
+
+Build the part of the library that uses librdkafka: its settings (section 10.6), its helper thread (section 3.3), reading the last
+event stored (section 12.1), and noticing that the connection is lost (section 13.7). Building it is a CMake option, and
+librdkafka is added to the Rocky 8 image.
+
+*Tested by* the tests of step 5 run again with a real Kafka. Kafka is also killed and restarted, frozen, and made to refuse
+events, as `scripts/kafka_client_test.py` already does to librdkafka alone. All connections are encrypted and use a password.
+
+*Meets* R-0223 and R-0229.
+
+### Step 7: deploying the Kafka side
+
+The environment file describes Kafka. The development environment runs a Kafka of its own. The deploy step creates the topic,
+grants OAR its permissions, and refuses settings that could lose events or stop publishing (section 10.5). Clearing the WALs also
+empties the topic (section 12.1).
+
+*Tested by* deploying against topics that each have one setting wrong: two partitions, a batch limit that is too small, one copy
+enough to confirm an event, and a machine lacking events allowed to take over. Each must be refused with a message that names the
+topic and the setting.
+
+*Meets* R-0219, the checks of R-0227, and the deployment part of R-0232.
+
+### Step 8: the schema registry
+
+Run Apicurio with Apache httpd in front of it. The deploy step registers the schema, writes its number into OAR's configuration
+and saves an export of the registry. OAR checks its number when it starts (section 8.2). Java 21, httpd and `mod_ssl` are added to
+the Rocky 8 image.
+
+*Tested by* a user without permission trying to register a schema, OAR started with the wrong number, OAR started while the
+registry is down, and a registry that has lost its data and is restored from the export.
+
+*Meets* R-0211 and R-0214 to R-0217.
+
+**One decision is needed here:** OAR needs a way to make an encrypted web request in C++. I expect to recommend libcurl, which
+RHEL8 supplies.
+
+### Step 9: the test consumer, and the whole path from an order to a consumer
+
+Write the consumer that does what section 11 asks, and reports any event that is missing, out of order or different from an
+earlier copy. Then run the whole venue: orders go in at a gateway, and their events come out at the consumer.
+
+*Tested by* new scenarios in `ha_test.py`: OAR killed and restarted under load, the publisher killed, Kafka restarted, and two
+trading days against one Kafka. The consumer itself is tested by giving it a stream with an event missing, two exchanged, one
+repeated and one repeat altered.
+
+*Meets* R-0052 and R-0234, and gives many earlier requirements their first scenario.
+
+**One decision is needed here:** the language of the consumer. I expect to recommend Java, because the Java libraries for Kafka,
+Avro and the registry are the most widely used, and the project already builds Java.
+
+### Step 10: two instances
+
+Add the secondary instance. The two decide which leads as the venue's other pairs do. The one that does not lead keeps its
+connection that only reads, and reports when it loses it (section 12).
+
+*Tested by* scenarios that kill the leader under load, freeze it and let it continue, cut each instance off from Kafka in turn, and
+restart the arbiters.
+
+*Meets* R-0078, R-0079, R-0225 and R-0226.
+
+### Step 11: halting trading when events cannot be published
+
+The matching engine publisher measures how far behind OAR is, and asks the leading sequencer to halt trading when the bound is
+passed (sections 13.1 and 13.2).
+
+*Tested by* scenarios that stop Kafka until trading halts, and that restart OAR and show that trading does not halt.
+
+*Meets* R-0053.
+
+**One design decision is needed here:** how the publisher asks the sequencer, since it has no way to do so now. I will put it to
+Andrew before building it.
+
+### Step 12: the end of the trading day, and switching OAR on
+
+OAR reports that every event of the day is confirmed, and the leading sequencer waits for that before it ends the day. It says at
+Critical when the wait is long (section 13.6). OAR is then switched on in the development environment and in the normal test runs.
+
+*Tested by* scenarios that end a normal day, end a day while Kafka is stopped and then start Kafka again, and change the leading
+sequencer during the wait.
+
+*Meets* R-0222.
+
+**One design decision is needed here:** how OAR's report reaches the leading sequencer. I will put it to Andrew before building it.
+
+### Step 13: moving to a second Kafka
+
+Write the operator's procedure for moving to a second Kafka, and rehearse it (section 12.3).
+
+*Tested by* a scenario with two Kafkas and MirrorMaker copying between them, in which the first is lost while the copy is behind.
+
+*Meets* R-0224.
+
+### Step 14: metrics, speed, and the bound
+
+Add the metrics of section 13.3 to OAR and the dashboard. Measure OAR at 100,000 events a second, reading from a publisher whose WAL
+has been filled beforehand, because the venue's gateways and engine are not the subject of the measurement. Measure how long a
+restart, a change of leader and the catching up take, and set the bound of step 11 from them.
+
+*Tested by* at least three runs of each measurement, at the target rate and with no limit. The development machine can show whether
+OAR's own work is fast enough. The figures for production have to be measured on the production machines.
+
+*Meets* R-0228, as far as the development machine can show it.
+
+### Step 15: finishing
+
+Mark version 1 of the schema as released, and put the schemas into the release. Check the book's and the design's claims against
+the code. Write the component's own document and its operations guide.
+
+## What is needed from Andrew
+
+Four decisions arise on the way, in steps 8, 9, 11 and 12. Each is put to Andrew separately when its step is reached.
+
+---
+
+Back to the [pub/sub index](../pubsub/README.md).
