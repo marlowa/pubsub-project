@@ -30,6 +30,11 @@ build itself.
 library, to check the venue's encoder. `scripts/build_avro_cpp.sh` builds it from a release tarball, with no network. To build on a
 machine that lacks it, without those tests, set its version to nothing: `AVRO_CPP_VERSION= ./scripts/build.sh`.
 
+**The build checks the schemas of the events published outside the venue** against the versions already released, in
+`schemas/released/`, and fails if a change would leave a consumer unable to read them. The rules, and how a version is released, are in
+section 6 of [oar_external_stream.md](../pubsub/oar_external_stream.md). Part of the check uses Avro's Java library, which Maven
+fetches like the other Java programs' libraries; `--no-java` leaves that part out.
+
 ---
 
 ## Build flavours

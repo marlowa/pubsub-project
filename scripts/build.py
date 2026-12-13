@@ -1280,6 +1280,37 @@ def maven_goals(clean: bool, generate_coverage: bool):
     return ["clean", goal] if clean else [goal]
 
 
+def run_released_schema_checks(source_dir: Path, compatibility_checker: Path | None = None):
+    """Check the Avro schemas published outside the venue against the versions already released
+    (docs/pubsub/oar_external_stream.md, section 6.3).
+
+    Without compatibility_checker, the rules the project checks itself; with it, Avro's own rules too, by that Java program.
+    """
+    command = [sys.executable, "python/tools/schema_checks/check_released_schemas.py"]
+    description = "Checking the released Avro schemas"
+    if compatibility_checker is not None:
+        command += ["--compatibility-checker", str(compatibility_checker)]
+        description += " by Avro's own rules"
+    run_command(command, cwd=source_dir, env={**os.environ, "PYTHONPATH": str(source_dir / "python")}, description=description)
+
+
+def build_avro_schema_compatibility(source_dir: Path, skip_tests: bool, clean: bool):
+    """Build the Java program that applies Avro's compatibility rules, and check the schemas with it. It is not installed."""
+    check_mvn()
+
+    java_dir = source_dir / "java" / "avro-schema-compatibility"
+    mvn_cmd = ["mvn"] + maven_goals(clean, False)
+    if skip_tests:
+        mvn_cmd.append("-DskipTests")
+    run_command(mvn_cmd, cwd=java_dir, description="Building the Avro schema compatibility check")
+
+    jars = [jar for jar in (java_dir / "target").glob("avro-schema-compatibility-*.jar") if not jar.name.startswith("original-")]
+    if len(jars) != 1:
+        print(f"ERROR: expected exactly one avro-schema-compatibility JAR in {java_dir / 'target'}, found: {[jar.name for jar in jars]}", file=sys.stderr)
+        sys.exit(1)
+    run_released_schema_checks(source_dir, compatibility_checker=jars[0])
+
+
 def build_java_service(source_dir: Path, install_dir: Path, skip_tests: bool, clean: bool, coverage: bool = False):
     """Build the Java admin service fat JAR and copy it to install_dir/lib/."""
     check_mvn()
@@ -1603,6 +1634,9 @@ Examples:
         # Coding-standard check runs first -- violations are fatal.
         run_check_standards(source_dir)
 
+        # A schema change that consumers could not read is found before anything is built.
+        run_released_schema_checks(source_dir)
+
         # Python checks run before the (much slower) C++ build begins.
         run_python_checks(source_dir, args)
         if not skip_pytest:
@@ -1648,6 +1682,7 @@ Examples:
     # ── Java build ────────────────────────────────────────────────────────────
     if not args.no_java and not clang_tidy_enabled(args):
         java_coverage = args.coverage_report or args.java_coverage
+        build_avro_schema_compatibility(source_dir, skip_tests=skip_java_tests, clean=args.clean)
         build_java_service(source_dir, staging_dir,
                            skip_tests=skip_java_tests, clean=args.clean,
                            coverage=java_coverage)

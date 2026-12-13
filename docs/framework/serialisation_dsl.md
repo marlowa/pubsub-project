@@ -282,6 +282,7 @@ Lives under `python/`:
 | `dsl/ast.py` | AST node dataclasses |
 | `dsl/loader.py` | Reads a DSL file and resolves its `include` directives |
 | `dsl/external_validator.py` | The further checks for a file that declares an external topic |
+| `dsl/released_schemas.py` | The rules for changing the Avro schema of an external topic once a version of it has been released |
 | `dsl/generator_avro.py` | Avro schema and C++ Avro encoder emitter, for external topics |
 | `dsl/validator.py` | Semantic validation: unknown types, duplicate IDs, messages with no fields, cycles, the pdu-id enum rules |
 | `dsl/errors.py` | The error type every stage raises |

@@ -628,7 +628,12 @@ schemas/released/OrderEvent/v1.avsc
 schemas/released/OrderEvent/v2.avsc
 ```
 
-A released file is never edited.
+A released file is never edited. Beside them, `schemas/released/released_files.sha256` holds the SHA-256 digest of each, so that the
+build finds a file that was edited, removed, or put there by hand.
+
+The checks are made by `python/tools/schema_checks/check_released_schemas.py`. Every build runs it before compiling anything, and
+again, for Avro's own rules, once the Java programs are built. Until version 1 is released there is nothing to compare with, and the
+checks pass.
 
 The build enforces three rules:
 
@@ -640,10 +645,11 @@ The build enforces three rules:
    released file, and the check that fields and symbols are only added at the end, against the
    highest released version. Both are described below.
 3. **Making a release** copies the generated schema into `schemas/released/`, in the release
-   commit. From then on rule 1 applies to that version.
+   commit, and records its digest. From then on rule 1 applies to that version. The same program does it, given `--release`, and
+   only when every check passes.
 
 **The full transitive check** uses the compatibility checker in Avro's Java library, run from a small
-Maven module in `java/`. No registry is involved: an incompatible change fails on the developer's
+Maven module, `java/avro-schema-compatibility`. No registry is involved: an incompatible change fails on the developer's
 machine before any registry or consumer sees it.
 
 **The check that fields and symbols are only added at the end** is the project's own. It is needed
