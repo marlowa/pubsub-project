@@ -1397,8 +1397,9 @@ The considerations that were weighed:
   for it. The build scripts name it in the environment variable `RDKAFKA_VERSION`, and the build stops if it is not installed. A
   new version is taken only after `scripts/kafka_client_test.py` has passed with it.
 - librdkafka 2.15.1 builds from its release tarball with gcc 8.5 in the Rocky 8 container, with no
-  network access, using `scripts/build_librdkafka.sh`. It needs only zlib and OpenSSL 1.1 from the
-  system. It is built with TLS and SCRAM, which librdkafka implements itself, and without Cyrus SASL,
+  network access, using `scripts/build_librdkafka.sh`. It needs zlib, zstd, curl and OpenSSL 1.1 from the
+  system, and so does every machine it runs on. It is built with TLS and SCRAM, which librdkafka implements itself; with every kind of
+  compression; and with OAuth, for which it fetches a token from a web server with curl. It is built without Cyrus SASL,
   so Kerberos is not part of it.
 - librdkafka does not run cleanly under ThreadSanitizer, so the Kafka implementation is not built in
   the ThreadSanitizer configuration. Section 3.3 explains how the hand-over of confirmations to OAR's
@@ -1506,8 +1507,7 @@ At 100,000 events a second:
 
 At 200,000 events a second, 99% were confirmed within 5.9 ms with `linger.ms` at 5, with or without lz4. With no limit on the rate, one
 publisher had 1.09 to 1.22 million events a second confirmed, in 18 runs. It made no difference whether at most 10,000, 50,000 or 200,000
-events were allowed to be unconfirmed. librdkafka's fourth kind of compression, zstd, was not measured, because the project's
-build of librdkafka does not include it.
+events were allowed to be unconfirmed. librdkafka's fourth kind of compression, zstd, was not measured.
 
 **What this does not show.** There was no network between the machines, no encryption, and none of OAR's own work. The times also
 leave out the venue's, whereas section 10.9 counts from when the venue records the execution report. So this shows that librdkafka and Kafka leave

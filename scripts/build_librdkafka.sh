@@ -82,9 +82,10 @@ rm -rf "${BUILD_DIR}"
 #   What must stay out is Cyrus SASL, which brings Kerberos with it and which nothing here needs.
 #   librdkafka links Cyrus whenever it finds its development files, and has no switch to refuse
 #   it, so the check after configuring below stops the build if it was found.
-# - curl off. It serves only OAuth sign-in to the cluster.
-# - zstd off, and lz4 from the copy bundled with librdkafka rather than a system one, so that
-#   neither depends on what a machine has installed.
+# - curl on, from the system package libcurl-devel. It serves signing in to the cluster with
+#   OAuth, where librdkafka fetches a token from a web server.
+# - zstd on (compression), from the system package libzstd-devel.
+# - lz4 from the copy bundled with librdkafka rather than a system one.
 # - Plugins off: they load code into the client at run time, which nothing here needs.
 # - Tests off; the examples are built, for trying the library against a broker.
 # - lib, not lib64, so the layout is the same on both platforms. librdkafka++ is given an RPATH
@@ -100,8 +101,8 @@ cmake -S "${SOURCE_DIR}" -B "${BUILD_DIR}" \
     -DWITH_ZLIB=ON \
     -DWITH_SSL=ON \
     -DWITH_SASL=ON \
-    -DWITH_CURL=OFF \
-    -DWITH_ZSTD=OFF \
+    -DWITH_CURL=ON \
+    -DWITH_ZSTD=ON \
     -DENABLE_LZ4_EXT=OFF \
     -DWITH_PLUGINS=OFF
 
@@ -115,6 +116,15 @@ if ! grep -q '^#define WITH_SASL_CYRUS 0' "${CONFIG_H}"; then
     echo "       Build on a machine without the Cyrus SASL development package (cyrus-sasl-devel, libsasl2-dev)." >&2
     exit 1
 fi
+
+# OAuth with a token fetched over the web needs both curl and TLS.
+for feature in WITH_ZSTD WITH_CURL WITH_OAUTHBEARER_OIDC; do
+    if ! grep -q "^#define ${feature} 1" "${CONFIG_H}"; then
+        echo "ERROR: librdkafka was configured without ${feature}. Install the development packages of zstd, curl and OpenSSL" >&2
+        echo "       (libzstd-devel, libcurl-devel and openssl-devel; on Mint libzstd-dev, libcurl4-openssl-dev and libssl-dev)." >&2
+        exit 1
+    fi
+done
 
 cmake --build "${BUILD_DIR}" --parallel "$(nproc)"
 cmake --install "${BUILD_DIR}"

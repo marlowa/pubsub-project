@@ -29,7 +29,8 @@ build itself.
 **librdkafka, the Kafka client library, is needed by every build.** The version is 2.15.1, and the build scripts name it in the
 environment variable `RDKAFKA_VERSION`, as they name the version of every other third-party library. CMake stops if that version is
 not in `installed/librdkafka/` under `THIRDPARTY_DIR`. `scripts/build_librdkafka.sh` builds it from an unpacked release, with no
-network. Before changing the version, run `scripts/kafka_client_test.py` with the new one, which its `--librdkafka` option names:
+network. It needs the development packages of zlib, zstd, curl and OpenSSL: `zlib1g-dev`, `libzstd-dev`, `libcurl4-openssl-dev` and
+`libssl-dev` on Mint, and `zlib-devel`, `libzstd-devel`, `libcurl-devel` and `openssl-devel` on Rocky 8. Before changing the version, run `scripts/kafka_client_test.py` with the new one, which its `--librdkafka` option names:
 it finds out whether the library can lose events.
 
 **Apache Avro's C++ library is needed only by tests.** They decode the events the order activity recorder is to publish with Avro's own
