@@ -207,7 +207,7 @@ because it halts trading.
   within 50 milliseconds of the venue recording them.
   \rationale{The largest day the venue is tested with has 200 million orders. If each is
   accepted and later cancelled, that is 400 million records, or about 14,000 a second
-  on average over eight hours. The busiest moments are taken to be five times the
+  on average over eight hours, and less for a venue that trades for longer. The busiest moments are taken to be five times the
   average, about 70,000 a second, and the figure required leaves a margin above that. A
   recorder that cannot keep up falls behind, and trading halts if it falls too far
   behind (\reqref{R-0053}).}

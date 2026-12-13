@@ -1355,6 +1355,9 @@ accepted and later cancelled, each produces two events, so the day has 400 milli
 | The busiest moments, taken as five times the average | About 70,000 |
 | What OAR must sustain | 100,000 |
 
+A venue that trades for longer, for example through the Asian, European and American days, spreads the same events over more
+hours, so its average is lower: about 6,000 a second over eighteen and a half hours. The eight-hour day is the harder case, and is the one used here.
+
 The five times is an assumption, and 100,000 leaves a margin above it. If OAR were slower than the busiest moments, it would fall
 behind during each one, and if it fell further behind than the backlog bound allows (section 13.1), trading would halt.
 
