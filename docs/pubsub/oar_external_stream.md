@@ -1036,9 +1036,8 @@ cannot_store_alarm_after = "60s"
 # Back-pressure (section 13.4). The number of events OAR has handed to the client library and not yet
 # had confirmed. Above the high watermark OAR stops reading from the matching engine publisher; below
 # the low watermark it reads again. The high watermark must be below the client library's own limit
-# on unconfirmed events, so that the library never has to refuse one. The values shown are
-# placeholders; the real ones are chosen by measurement with the other tuning values (section 14,
-# question 1).
+# on unconfirmed events, so that the library never has to refuse one. Section 13.4 gives the reasons for
+# these values.
 unconfirmed_high_watermark = 50000
 unconfirmed_low_watermark = 25000
 
@@ -1231,7 +1230,7 @@ Tuning:
 | Property | librdkafka default | Source | Value |
 |----------|--------------------|--------|-------|
 | `linger.ms` | 5 | Tuning | 1. How long librdkafka waits to fill a batch (see below). |
-| `queue.buffering.max.messages` | 100000 | Tuning | How many unconfirmed events librdkafka holds. OAR's `unconfirmed_high_watermark` is set below it, so OAR stops reading before the queue fills (section 13.4); if it fills all the same, a publish is refused and handled as section 13.5 describes. |
+| `queue.buffering.max.messages` | 100000 | Tuning | 100000, set explicitly. How many unconfirmed events librdkafka holds. OAR's `unconfirmed_high_watermark` is set below it, so OAR stops reading before the queue fills (section 13.4); if it fills all the same, a publish is refused and handled as section 13.5 describes. |
 | `queue.buffering.max.kbytes` | 1048576 | Tuning | The same limit, by size |
 | `batch.num.messages` | 10000 | Tuning | The default until a measurement says otherwise |
 | `batch.size` | 1000000 | Fixed | 1000000, set explicitly, so that a change of librdkafka's default cannot take OAR's batches over the limit the deploy step checks for (section 10.5) |
@@ -1536,7 +1535,7 @@ the leader, and it reports one in the same way (section 13.7).
 
 **When an instance becomes leader**, it opens its producer and publishes from its resume position,
 found as section 12.1 describes. With Pulsar there is one more thing to design (section 14, question
-2): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
+1): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
 and the broker refuses it while it still believes the old producer is connected, as
 [oar_bus_deduplication.md](oar_bus_deduplication.md) records. The new leader keeps trying. How long
 the broker takes to release the name counts towards the backlog bound in section 13, and must be
@@ -1607,7 +1606,7 @@ makes the producer stop with a fatal error when Kafka refuses an event for good,
 is 0, so that librdkafka never gives up on one event and goes on to the next. Section 12.2 gives the
 evidence for both.
 
-With Pulsar, two checks must pass before this design is relied on (section 14, question 2):
+With Pulsar, two checks must pass before this design is relied on (section 14, question 1):
 
 - that OAR can read the last event stored on a Pulsar topic, as it does with Kafka. The broker can also
   report the last sequence number stored under a producer name, but that number does not say which trading day it
@@ -1848,12 +1847,37 @@ unsubscribe. The venue's pub/sub already handles a subscriber that stops reading
 stops sending to that subscriber until the socket can be written again. Nothing builds up inside OAR
 while it is not reading; the records wait in the publisher's log.
 
-**The publisher keeps every record of the trading day, whether or not OAR has acknowledged it.** The pub/sub design limits
-how far behind a subscriber may fall: past a retention window, the publisher discards old records
-anyway, disconnects the subscriber, and on reconnection tells it where its stream now begins. For
+**Why 50,000 and 25,000.** At 100,000 events a second, 50,000 events is half a second's worth, so a short stall in Kafka does
+not stop OAR reading. In the measurements of section 10.10, at most about 3,900 were waiting at that rate on a disk that kept up, which leaves room
+for the delays of a real network. The cost is that when a publish fails, up to 50,000 events and those described next are published
+again, which consumers discard. The distance between the two numbers keeps OAR from stopping and starting constantly.
+
+**What arrives after OAR stops reading.** Pages of records that the reactor has already read are in OAR's queue and are still delivered.
+Without a limit there could be tens of thousands of them, as was measured for the matching engine
+([bounding_messages_waiting.md](../framework/bounding_messages_waiting.md)). OAR must therefore limit each publisher connection to 64
+messages waiting, with `ApplicationThread::limit_messages_waiting()`. A page holds at most 256 records, so at most 16,384 records arrive
+from the queue after OAR stops reading, and up to 256 from the page it was handling. That makes about 66,600 events at most, below
+librdkafka's limit of 100,000.
+
+**What the venue's library already has, and what OAR still needs:**
+
+| What is needed | Whether it exists |
+|---|---|
+| A thread can stop reading a connection and start again | Yes: `ApplicationThread::pause_reading()` and `resume_reading()`, tested by `PauseReadingIntegrationTest`. The drop copy gateway uses them on its connections to the matching engine publisher, when a client is slow to take its copies |
+| The sender waits while the reader has stopped, and does not close the connection | Yes: `TopicPublisher` sends one page each time the connection can be written to; `SlowReaderIntegrationTest` tests a sender paced in this way. The publisher's listeners are exempt from the limit on idle connections |
+| A limit on the messages already read and waiting | Yes: `limit_messages_waiting()` |
+| The publisher never drops OAR for being far behind | Yes, because the matching engine publisher drops no subscriber (see below) |
+| Stopping and restarting the topic's connections from a class derived from `TopicSubscriberThread` | No. The class keeps its connections to itself. It needs two functions that stop and restart reading on both publishers' connections, and that keep a connection made meanwhile stopped too |
+| Acknowledging only what Kafka has confirmed | No. See section 2 |
+| Asking the publisher for records again after a failed publish | No. `TopicSubscriberChannel` discards any record it has already delivered, so OAR needs a new channel that starts after the last confirmed record, as the drop copy gateway makes for a resend |
+| A test of all of it together | No. One is needed in which Kafka stops confirming for long enough that OAR stops reading, with every event stored in the end |
+
+**The publisher keeps every record of the trading day, whether or not OAR has acknowledged it.** The pub/sub library can limit
+how far behind a subscriber may fall: past a retention window, the publisher stops serving old records, disconnects the subscriber, and on reconnection tells it where its stream now begins. For
 other subscribers that gap is explicit and recoverable. For OAR it would be a permanent loss of
 events, which R-0049 forbids, and a long outage of the external messaging system, with OAR not
-reading, is exactly what would cause it. So the retention window does not apply to OAR: the
+reading, is exactly what would cause it. So the retention window must never apply to OAR. The matching engine publisher applies none to any
+subscriber; its setting `default_max_lag_records` has no effect ([BUG-0334](../bug_list.md#bug_0334)). The
 publisher keeps every record OAR has not acknowledged, however long that is. It also keeps the records OAR has
 acknowledged, until the end of the day, because OAR needs them again if the external messaging system is lost and OAR
 moves to a second one whose copy is behind (section 12.3). This asks nothing new of the publisher, which
@@ -1893,7 +1917,7 @@ own copy and reads it again from the publisher. librdkafka's produce call fails 
 
 | Failure | What it means | What OAR does |
 |---------|---------------|---------------|
-| `QUEUE_FULL` (`ENOBUFS`) | librdkafka already holds its limit of unconfirmed events | Keeps the event in hand, stops reading, lets the helper thread collect confirmations, and hands the same event over again. Only this one event ever waits, because OAR reads nothing more until it is handed over. With the high watermark below the limit (section 13.4) this should not happen. |
+| `QUEUE_FULL` (`ENOBUFS`) | librdkafka already holds its limit of unconfirmed events | Keeps the event in hand, stops reading, lets the helper thread collect confirmations, and hands the same event over again. Records that had already been read wait behind it, in order. With the high watermark and the limit on messages waiting (section 13.4) this should not happen. |
 | `MSG_SIZE_TOO_LARGE` (`EMSGSIZE`) | The event, or the batch of events it was sent in, is larger than the topic accepts | Stops publishing, keeping the event, and reports an error naming the event, the topic and the topic's `max.message.bytes`. Trying again cannot help, and skipping it is forbidden (R-0049), so unless someone intervenes the backlog passes the bound and trading halts (section 13.1). This is prevented before OAR goes into service: the largest possible event is limited by the schema's fields, and is checked against the size limit; and the deploy step refuses a topic whose limit is below the size of OAR's batches (section 10.5). |
 | `UNKNOWN_TOPIC` (`ENOENT`), `UNKNOWN_PARTITION` (`ESRCH`) | The cluster says the topic or partition does not exist | Stops publishing, keeping the event, reports an error, and tries again every `retry_delay`, in case the topic is restored. The deploy step creates topics and OAR checks them when it starts (section 10.4), so this means something outside OAR is wrong. |
 | `FATAL` (`ECANCELED`) | The producer is permanently broken, for example because `enable.gapless.guarantee` detected a gap | Discards the broken producer and creates a new one, forgets every unconfirmed event, including the one in hand, and publishes again from the record after the last confirmed one (section 12.1). |
@@ -2016,17 +2040,15 @@ events, for example because OAR's permission to write has been withdrawn, or bec
 store an event safely. The second is a fault in the cluster, which Kafka's own monitoring reports. In both
 cases OAR reports the fault once it has an event to publish.
 
-**With Pulsar,** whether its client library tells an idle program as much has not been tested (section 14, question 2).
+**With Pulsar,** whether its client library tells an idle program as much has not been tested (section 14, question 1).
 
 ---
 
 ## 14. Open decisions {#oar_external_stream_open}
 
-1. **The tuning values for the Kafka implementation** (section 10.6), chosen from measurement: how
-   many unconfirmed events librdkafka may hold, and the two watermarks at which OAR stops reading and reads again (section 13.4).
-   They must let OAR meet section 10.9. Section 10.10 gives the measurements.
+Nothing remains open for Kafka. One question remains for Pulsar:
 
-2. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
+1. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
    the last event stored on a Pulsar topic, whatever the state of the topic; and that a
    Pulsar producer stores OAR's events with no gaps, including when events run out of time, which is the case
    that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release

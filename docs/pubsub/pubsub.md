@@ -74,8 +74,11 @@ carries a record list, so this is purely a pacing choice, not a protocol change.
 
 ### D4 — Slow consumers are dropped explicitly and recoverably, never silently.
 
-Transient slowness is absorbed by the WAL and a per-topic retention window, `max_lag_records`
-(`subscriber_lag.default_max_lag_records` in the publisher's configuration files, 100,000 records). "Too slow" means a subscriber's acknowledged position has fallen more than
+Transient slowness is absorbed by the WAL and a per-topic retention window, `max_lag_records`, which `TopicPublisher` is given when it is
+made; 0 means no window. **The matching engine publisher gives 0 for each of its topics, so it never drops a subscriber for being
+behind.** Its setting `subscriber_lag.default_max_lag_records` is read but has no effect ([BUG-0334](../bug_list.md#bug_0334)).
+
+Where there is a window, "too slow" means a subscriber's acknowledged position has fallen more than
 that window behind the head of the log. When that happens:
 
 - **Best-effort notice:** a `TopicLagged` signal (reason + oldest-retained sequence number) is
@@ -111,7 +114,7 @@ subscriber has fallen too far behind (D4). The acknowledged positions are also w
 the log would have to respect, never deleting what the slowest subscriber has not passed; nothing
 reclaims the log today.
 
-**The order activity recorder is to be exempt from the retention window**, in its design, which is not
+**No retention window may ever apply to the order activity recorder**, whose design is not
 yet built: the publisher keeps every record of the trading day for it, however far behind it falls. For the recorder, a gap would be a permanent loss of
 events that R-0049 forbids, not something a consumer can recover from, and how far behind it can fall
 is limited instead by the backlog bound after which trading halts (R-0053). See
@@ -120,8 +123,9 @@ is limited instead by the backlog bound after which trading halts (R-0053). See
 ### D7 — Only the leader publishes; on demotion, subscribers are dropped to rediscover.
 
 A publisher runs inside an HA component and publishes only while it holds leadership. A non-leader
-that receives a subscribe request answers `TopicNotLeader` and disconnects, so a subscriber learns
-which endpoint is live without a separate discovery service. On losing leadership a publisher drops
+that receives a subscribe request answers `TopicNotLeader` and keeps both the connection and the request, which it
+answers as soon as it leads. A subscriber connected to both publishers is therefore served by whichever leads, without a
+separate discovery service. On losing leadership a publisher drops
 all subscribers (`drop_all_subscribers`); they reconnect and rediscover the new leader. The WAL and
 topic identity are unaffected by the role change.
 

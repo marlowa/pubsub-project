@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 333 |
-| Open | 50 (21 defects, 29 tasks) |
+| Bugs recorded | 334 |
+| Open | 51 (22 defects, 29 tasks) |
 | Closed | 283 |
-| Next id | BUG-0334 |
+| Next id | BUG-0335 |
 
 ## Open bugs by severity
 
-1 high, 32 medium, 17 low.
+1 high, 32 medium, 18 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -63,6 +63,7 @@
 | [BUG-0328](#bug_0328) | low | defect | The Java decoders make an array as long as whatever count a message says, before reading any entry |
 | [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
 | [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
+| [BUG-0334](#bug_0334) | low | defect | The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it |
 
 ---
 
@@ -212,6 +213,24 @@ records without a lock (principle F2); what happens when the writing thread fall
 path's latency, measured with the four-session load runs, improves on the change of BUG-0175.
 
 **Principles.** F4, no order-handling thread waits for the disk.
+
+### BUG-0334: The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it {#bug_0334}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-13 |
+| Recorded | 2026-12-13 |
+| How | Reading the code to find what happens when the order activity recorder stops reading for a long time |
+| Impact | An operator who changes `default_max_lag_records` changes nothing. No subscriber is dropped, which is what the venue needs |
+| Description | The publisher's configuration files must hold `default_max_lag_records`, and the publisher refuses to start without it. Nothing then uses the value: a subscriber is never dropped, however far behind it falls |
+
+`MatchingEnginePublisherConfigurationLoader.cpp` reads the setting into `max_lag_records` and refuses a value of 0 or less.
+`MatchingEnginePublisherThread` makes its three `TopicPublisher` objects with 0, which means no limit.
+
+**The setting should be removed, not connected.** If it took effect, two subscribers would lose records. A drop copy session more than
+100,000 records behind would be disconnected, and would then be served only from a later record, against R-0202. The same would happen to the order
+activity recorder, against R-0049 ([oar_external_stream.md](pubsub/oar_external_stream.md), section 13.4).
 
 ### BUG-0330: `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates {#bug_0330}
 
