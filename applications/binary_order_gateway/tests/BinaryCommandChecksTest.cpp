@@ -268,4 +268,21 @@ TEST_F(BinaryCommandChecksTest, ACancelWithTooLongAnAccountIsRefusedNamingTheFie
     EXPECT_EQ(refusal.kind, fix_common::RefusalReason::ValueIncorrect);
 }
 
+TEST_F(BinaryCommandChecksTest, AnOrderWithTextThatIsNotUtf8IsRefused) {
+    NewOrderSingleView order = valid_order();
+    order.has_text = true;
+    order.text = "caf\xC3\xA9";
+    EXPECT_EQ(check(order), "");
+    order.text = "caf\xE9";
+    EXPECT_EQ(check(order), "text is not valid UTF-8");
+}
+
+TEST_F(BinaryCommandChecksTest, ACancelWithASymbolThatIsNotUtf8IsRefusedNamingTheField) {
+    OrderCancelRequestView request = valid_cancel();
+    request.symbol = "caf\xE9";
+    EXPECT_EQ(check(request), "symbol is not valid UTF-8");
+    EXPECT_EQ(field_at_fault(request), "symbol");
+    EXPECT_EQ(kind_of_refusal(request), fix_common::RefusalReason::ValueIncorrect);
+}
+
 } // namespaces

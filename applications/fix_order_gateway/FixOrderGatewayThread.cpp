@@ -43,6 +43,7 @@
 #include <GatewayIds.hpp>
 #include <GatewayRefusal.hpp>
 #include <OrderFieldChecks.hpp>
+#include <OrderTextChecks.hpp>
 #include <RefusedCommand.hpp>
 #include <RequestRefusal.hpp>
 #include <ResendSummary.hpp>
@@ -2072,11 +2073,16 @@ void FixOrderGatewayThread::handle_new_order_single(FixSession& session, const P
         }
         over_limit = fix_common::first_new_order_field_over_limit(nos, config_.order_field_limits);
     }
+    char reason_buffer[fix_common::field_over_limit_text_capacity];
+    std::string_view reason;
     if (over_limit.exists()) {
+        reason = fix_common::describe_field_over_limit(over_limit, over_limit.fix_name, reason_buffer, sizeof(reason_buffer));
+    } else if (const fix_common::FieldNotUtf8 not_utf8 = fix_common::first_new_order_field_not_utf8(nos); not_utf8.exists()) {
+        reason = fix_common::describe_field_not_utf8(not_utf8.fix_name, reason_buffer, sizeof(reason_buffer));
+    }
+    if (!reason.empty()) {
         ++orders_refused_;
         progress_metrics_.count_order_refused();
-        char reason_buffer[fix_common::field_over_limit_text_capacity];
-        const std::string_view reason = fix_common::describe_field_over_limit(over_limit, over_limit.fix_name, reason_buffer, sizeof(reason_buffer));
         // Info: the member's mistake, which the gateway handles correctly.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} comp_id='{}' NewOrderSingle ClOrdID={} refused: {}",
                    session.connection_id.get_value(), session.layer.comp_id(), nos.cl_ord_id, reason);
@@ -2180,6 +2186,34 @@ void FixOrderGatewayThread::handle_order_cancel_request(FixSession& session, con
                       cl_ord_id_too_long ? Tag::ClOrdID : Tag::OrigClOrdID);
         return;
     }
+    // The same limits as a new order's, and the same as the binary gateway's on a cancel (R-0152).
+    if (symbol.size() > static_cast<size_t>(config_.max_symbol_length)) {
+        refuse_cancel(session, message, fix_common::RefusalReason::ValueIncorrect,
+                      "Symbol exceeds maximum length of " + std::to_string(config_.max_symbol_length), Tag::Symbol);
+        return;
+    }
+    if (order_qty.size() > static_cast<size_t>(config_.max_order_qty_length)) {
+        refuse_cancel(session, message, fix_common::RefusalReason::ValueIncorrect,
+                      "OrderQty exceeds maximum length of " + std::to_string(config_.max_order_qty_length), Tag::OrderQty);
+        return;
+    }
+
+    pubsub_itc_fw_app::OrderCancelRequest ocr{};
+    ocr.orig_cl_ord_id = orig_cl_ord_id;
+    ocr.cl_ord_id = cl_ord_id;
+    ocr.symbol = symbol;
+    if (const fix_common::FieldNotUtf8 not_utf8 = fix_common::first_cancel_field_not_utf8(ocr); not_utf8.exists()) {
+        int tag_at_fault = Tag::Symbol;
+        if (not_utf8.fix_name == "ClOrdID") {
+            tag_at_fault = Tag::ClOrdID;
+        } else if (not_utf8.fix_name == "OrigClOrdID") {
+            tag_at_fault = Tag::OrigClOrdID;
+        }
+        char reason_buffer[fix_common::field_over_limit_text_capacity];
+        refuse_cancel(session, message, fix_common::RefusalReason::ValueIncorrect,
+                      fix_common::describe_field_not_utf8(not_utf8.fix_name, reason_buffer, sizeof(reason_buffer)), tag_at_fault);
+        return;
+    }
 
     // If no sequencer is connected, reject the cancel locally. See
     // handle_new_order_single for the rationale.
@@ -2233,10 +2267,6 @@ void FixOrderGatewayThread::handle_order_cancel_request(FixSession& session, con
         return;
     }
 
-    pubsub_itc_fw_app::OrderCancelRequest ocr{};
-    ocr.orig_cl_ord_id = orig_cl_ord_id;
-    ocr.cl_ord_id = cl_ord_id;
-    ocr.symbol = symbol;
     ocr.side = static_cast<pubsub_itc_fw_app::Side>(side_str[0]);
     ocr.transact_time = parse_fix_utc_timestamp(message.get(Tag::SendingTime));
     // Optional, so forward it only when the member sent one -- the same guard the

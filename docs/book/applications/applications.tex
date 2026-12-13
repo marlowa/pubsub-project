@@ -146,6 +146,23 @@ status. Each answer names the reason, such as the fields that were missing.
   the binary gateway keeps its advantage.}
   \covers{ha_test:57}
   \covers{ha_test:42}
+  \covers{ha_test:147}
+\end{requirement}
+
+\begin{requirement}{R-0235}{Every text field a member sends is valid UTF-8}
+  Each gateway shall refuse an order or a request to cancel that has a text field which is
+  not valid UTF-8, and the refusal shall name the field.
+  \rationale{UTF-8 is the usual way of writing the characters of every language as bytes.
+  The venue publishes each order's events to programs outside it, in a format whose text
+  must be UTF-8. A program reading other bytes may be unable to decode the event, or may
+  read text that differs from what the member sent. No event may be left out (R-0049), so
+  the text has to be refused where it enters the venue, and the member is then told of its
+  mistake.
+
+  Plain ASCII text, which is FIX's default, is always valid UTF-8. A member may also use
+  accented letters and other characters, provided it sends them in UTF-8.}
+  \covers{ha_test:57}
+  \covers{ha_test:147}
 \end{requirement}
 
 \subsection{How fast a member may send}

@@ -237,3 +237,4 @@ R-0231     active    2026-12-13  Prices and quantities are published exactly as 
 R-0232     active    2026-12-13  Events appear in the order the venue sequenced them
 R-0233     active    2026-12-13  An event published again is identical to the first
 R-0234     active    2026-12-13  The project supplies a consumer that checks the recorder's events
+R-0235     active    2026-12-13  Every text field a member sends is valid UTF-8

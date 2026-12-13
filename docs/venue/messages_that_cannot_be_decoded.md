@@ -47,7 +47,7 @@ Because the gateways refuse any order over 32 KiB, no member's order comes near 
 | Component | What it reads | What it does with a message it cannot read |
 |---|---|---|
 | FIX gateway and drop copy gateway, the FIX session layer (`FixParser.cpp`) | FIX messages from members and drop copy clients | A message whose checksum fails, or that is not framed as FIX, is discarded at Info, without a reply, as FIX requires. A well-framed message with no MsgType is discarded as garbled in the same way |
-| FIX gateway (`FixOrderGatewayThread.cpp`) | NewOrderSingle and OrderCancelRequest | A field over its length limit, a group with too many entries, or a field the message definition does not allow, is refused with a reply naming the field ([gateway_refusals.md](gateway_refusals.md)) |
+| FIX gateway (`FixOrderGatewayThread.cpp`) | NewOrderSingle and OrderCancelRequest | A field over its length limit, a text field that is not valid UTF-8, a group with too many entries, or a field the message definition does not allow, is refused with a reply naming the field ([gateway_refusals.md](gateway_refusals.md)) |
 | Binary gateway (`BinaryOrderGatewayThread.cpp`) | Binary NewOrderSingle and OrderCancelRequest | A command over 32 KiB is refused with a reply. A command that cannot be decoded, or has no ClOrdID, is dropped at Info with no reply, because a refusal must name the order by its ClOrdID |
 | Binary gateway | Logon | Refused with a logon reply saying it could not be decoded, logged at Info, and the connection closed |
 | Binary gateway | TradingSessionStatusRequest | Dropped at Info |

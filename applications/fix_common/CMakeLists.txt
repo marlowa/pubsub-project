@@ -5,6 +5,7 @@ add_executable(fix_common_tests
         tests/AuthenticationServiceLinkTest.cpp
         tests/GatewayRefusalTest.cpp
         tests/OrderFieldChecksTest.cpp
+        tests/OrderTextChecksTest.cpp
         tests/PublishedRecordFromEnvelopeTest.cpp
         tests/RefusedCommandTest.cpp
         tests/RollingWindowThrottleTest.cpp

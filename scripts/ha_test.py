@@ -4231,7 +4231,7 @@ _SCENARIOS: list[Scenario] = [
         description="The binary gateway refuses orders and cancels the venue cannot accept, and says why",
         expected_outcome=(
             "a valid order and a valid cancel are accepted; an order with an undefined Side, a quantity or price that "
-            "is not a number, an over-long ClOrdID or an over-long Symbol is refused by the gateway with the field "
+            "is not a number, an over-long ClOrdID, an over-long Symbol or a Symbol that is not valid UTF-8 is refused by the gateway with the field "
             "named; a cancel with an undefined Side is refused with RequestRefused naming the field; and the matching engine's "
             "refusal of a cancel for an unknown order arrives as an OrderCancelReject with CxlRejReason 1"
         ),
@@ -6467,10 +6467,12 @@ _SCENARIOS: list[Scenario] = [
     Scenario(
         number=147,
         short_name="orders_over_the_limits_refused",
-        description="An order with too many party entries, or too long a Text, is refused by the FIX gateway, which goes on running",
+        description="An order or cancel with a field too long or not valid UTF-8, or an order with too many parties, is refused by the FIX gateway",
         expected_outcome=(
             "the order with 2,500 parties is refused with an execution report saying NoPartyIDs has more entries than the 16 "
-            "accepted, the order with a Text of 300 bytes is refused naming Text, and an order with two parties is then accepted"
+            "accepted, and those with a Text of 300 bytes and with a Text that is not valid UTF-8 are refused naming Text; cancels with "
+            "too long a Symbol, too long an OrderQty and a Symbol that is not valid UTF-8 are refused with a Reject naming the field; and "
+            "an order whose Text has an accented letter in UTF-8, and one with two parties, are accepted"
         ),
         assert_orders_over_limits_refused=True,
         skip_baseline_orders=True,
@@ -9107,7 +9109,8 @@ def run_binary_client(bin_dir: Path, port: int, *arguments: str, comp_id: str = 
     command = [str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(port),
                "--comp-id", comp_id, "--password", MEMBER_PASSWORD,
                "--reply-timeout", str(_BINARY_REPLY_TIMEOUT), *arguments]
-    result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=_BINARY_REPLY_TIMEOUT * 4)
+    # errors="replace", because a scenario may send text that is not UTF-8, and binary_client prints what comes back.
+    result = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False, timeout=_BINARY_REPLY_TIMEOUT * 4)
     replies: list[dict[str, str]] = []
     for line in result.stdout.splitlines():
         report = _BINARY_REPORT_LINE.match(line)
@@ -16492,6 +16495,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                                  cl_ord_id="L" * (_MAX_CL_ORD_ID_LENGTH + 1))
             expect_refused_order("over-long Symbol", f"symbol exceeds maximum length of {max_symbol_length}",
                                  "--symbol", "S" * (max_symbol_length + 1))
+            # The lone surrogate U+DCE9 is how Python passes the single byte 0xE9, which is not UTF-8, to another program.
+            expect_refused_order("Symbol not UTF-8", "symbol is not valid UTF-8", "--symbol", "caf\udce9")
             expect_refused_order("empty Symbol", "symbol is missing or holds a value the protocol does not define", "--symbol", "")
 
             # 3. A cancel the gateway must refuse is answered with RequestRefused, which refuses the request and says
@@ -16555,6 +16560,32 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
                 expect_refused(f"limits-{run_tag}-parties", 2500, "", "NoPartyIDs has 2500 entries, more than the 16 accepted")
                 expect_refused(f"limits-{run_tag}-text", 0, "T" * 300, "Text exceeds maximum length of 256")
+                # The client sends each character of a string as one byte. 0xE9 is an accented e in Latin-1, and on its own
+                # is not UTF-8; 0xC3 0xA9 is the same letter in UTF-8, which the gateway accepts.
+                expect_refused(f"limits-{run_tag}-latin-1", 0, "caf\xe9", "Text is not valid UTF-8")
+                in_utf_8 = f"limits-{run_tag}-utf-8"
+                member.send("D", order_body(in_utf_8, 0, "caf\xc3\xa9"))
+                check_fix_status(member, in_utf_8, "0", what)
+                log(f"  {in_utf_8}: an order whose Text has an accented letter in UTF-8 was accepted -- OK")
+
+                def expect_refused_cancel(label: str, symbol: str, quantity: str, tag: str, reason: str) -> None:
+                    member.send("F", [(11, f"limits-{run_tag}-{label}"), (41, in_utf_8), (55, symbol), (54, "1"), (60, utc_timestamp()),
+                                      (38, quantity)])
+                    deadline = time.monotonic() + _RAW_REPLY_TIMEOUT
+                    reply = None
+                    while reply is None and time.monotonic() < deadline:
+                        reply = next((r for r in member.receive(timeout=0.5) if r.get(35) in ("3", "8", "9", "j")), None)
+                    if reply is None:
+                        die(f"{what}: the cancel with {label} was never answered.")
+                    found = (reply.get(35), reply.get(371), reply.get(373), reply.get(58))
+                    if found != ("3", tag, "5", reason):
+                        die(f"{what}: the cancel with {label} was answered with MsgType, RefTagID, SessionRejectReason and Text {found}; "
+                            f"expected {('3', tag, '5', reason)}.")
+                    log(f"  a cancel with {label}: refused, {reason!r} -- OK")
+
+                expect_refused_cancel("a long symbol", "S" * 36, "10", "55", "Symbol exceeds maximum length of 35")
+                expect_refused_cancel("a long quantity", _REUSE_SYMBOL, "1" * 25, "38", "OrderQty exceeds maximum length of 24")
+                expect_refused_cancel("a Latin-1 symbol", "caf\xe9", "10", "55", "Symbol is not valid UTF-8")
                 within = f"limits-{run_tag}-within"
                 member.send("D", order_body(within, 2))
                 check_fix_status(member, within, "0", what)

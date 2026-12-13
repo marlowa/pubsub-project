@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 334 |
+| Bugs recorded | 335 |
 | Open | 51 (22 defects, 29 tasks) |
-| Closed | 283 |
-| Next id | BUG-0335 |
+| Closed | 284 |
+| Next id | BUG-0336 |
 
 ## Open bugs by severity
 
@@ -2214,6 +2214,18 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0335: The FIX order gateway passes on a request to cancel whose Symbol or OrderQty is longer than the venue accepts {#bug_0335}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-13 |
+| Recorded | 2026-12-13 |
+| How | Reading the gateways' checks while adding the check that text fields are valid UTF-8 |
+| Impact | A member is refused the same cancel through the binary order gateway and not through the FIX one, against R-0152. The cancel reaches the WAL and both matching engines with a Symbol of any length the FIX gateway can receive |
+| Fixed | 2026-12-13 -- `FixOrderGatewayThread::handle_order_cancel_request` holds both fields to the limits of a new order, and refuses the cancel with a Reject naming the field. Scenario 147 sends a cancel over each limit |
+| Description | The FIX order gateway checks how long the two ClOrdIDs of a cancel are, and nothing else. The binary order gateway also checks the length of its Symbol and OrderQty |
 
 ### BUG-0333: The FIX order gateway logs the same progress line at Info every five seconds while the venue is quiet {#bug_0333}
 

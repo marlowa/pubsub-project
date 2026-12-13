@@ -69,7 +69,8 @@ It says nothing about the order: no OrderID and no status, since the venue never
 | The gateway refuses a cancel because | SessionRejectReason |
 |---|---|
 | A required field is absent | 1, required tag missing, with the tag in RefTagID |
-| `ClOrdID` or `OrigClOrdID` is longer than the venue accepts | 5, value is incorrect (out of range) for this tag, with the tag in RefTagID |
+| `ClOrdID`, `OrigClOrdID`, `Symbol` or `OrderQty` is longer than the venue accepts | 5, value is incorrect (out of range) for this tag, with the tag in RefTagID |
+| A text field is not valid UTF-8 | 5, with the tag in RefTagID |
 | A field holds a value the venue does not accept, such as an undefined Side | 5, with the tag in RefTagID |
 | The session is over its limit on cancels | 100, over the throttle limit, naming the limit in Text |
 | No sequencer is connected, the venue is not taking commands, or too many commands are waiting to be answered | 101, the venue cannot take the request now |

@@ -141,6 +141,13 @@ execution report answering it, larger than 32 KiB (`fix_order_limits::max_order_
 the 64 KiB buffer the gateway writes a FIX execution report into, the smallest space the venue carries
 an order in, so that no member's order can be too large for the venue ([BUG-0324](../bug_list.md#bug_0324), scenario 147).
 
+Every text field of an order or a request to cancel must be valid UTF-8, because the venue publishes orders outside itself in a format that
+requires it ([oar_external_stream.md](../pubsub/oar_external_stream.md#oar_external_stream_text)). Plain ASCII always is. An order that
+is not is refused with an execution report, for example "Text is not valid UTF-8", and a cancel with a Reject naming the field.
+
+A request to cancel is held to the same limits on `ClOrdID`, `OrigClOrdID`, `Symbol` and `OrderQty` as an order's fields, and one over
+a limit is refused with a Reject naming the field.
+
 A member that sends a command under a `ClOrdID` it has already used today is refused. If the first
 command is still waiting for its answer, the gateway refuses the second itself and does not pass it
 on, because an answer to it could not be told from an answer to the first. Otherwise the leading

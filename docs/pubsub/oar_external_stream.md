@@ -441,7 +441,18 @@ the text into an exact decimal type of its own, such as Java's `BigDecimal` or P
 `decimal.Decimal`. Prices must be compared by value, never as text: `101.25` and `101.250` are the
 same price, and the venue passes on whichever form the member sent.
 
-### 4.7 Why one record with optional fields
+### 4.7 Text {#oar_external_stream_text}
+
+Avro requires every string to be valid UTF-8. If one is not, a consumer may be unable to decode the event, or may read changed
+text, depending on its Avro library.
+
+**The order gateways refuse an order or a request to cancel that has a text field which is not valid UTF-8**, with a reply naming the
+field (R-0235). The text OAR reads is therefore always valid, and it copies it unchanged. The check is made in the gateways for the
+reason given in section 4.6: OAR may not leave an event out. Plain ASCII text is always valid UTF-8, and accented letters and other
+characters are accepted when the member sends them in UTF-8. The FIX standard's default is ASCII, so a member keeping to it is never
+refused.
+
+### 4.8 Why one record with optional fields
 
 **Why not a choice between several record types.** Avro also
 offers a union: a field that holds one of several record types, with a small index in the encoding
@@ -1553,7 +1564,7 @@ the leader, and it reports one in the same way (section 13.7).
 
 **When an instance becomes leader**, it opens its producer and publishes from its resume position,
 found as section 12.1 describes. With Pulsar there is one more thing to design (section 14, question
-2): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
+1): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
 and the broker refuses it while it still believes the old producer is connected, as
 [oar_bus_deduplication.md](oar_bus_deduplication.md) records. The new leader keeps trying. How long
 the broker takes to release the name counts towards the backlog bound in section 13, and must be
@@ -1624,7 +1635,7 @@ makes the producer stop with a fatal error when Kafka refuses an event for good,
 is 0, so that librdkafka never gives up on one event and goes on to the next. Section 12.2 gives the
 evidence for both.
 
-With Pulsar, two checks must pass before this design is relied on (section 14, question 2):
+With Pulsar, two checks must pass before this design is relied on (section 14, question 1):
 
 - that OAR can read the last event stored on a Pulsar topic, as it does with Kafka. The broker can also
   report the last sequence number stored under a producer name, but that number does not say which trading day it
@@ -2058,20 +2069,15 @@ events, for example because OAR's permission to write has been withdrawn, or bec
 store an event safely. The second is a fault in the cluster, which Kafka's own monitoring reports. In both
 cases OAR reports the fault once it has an event to publish.
 
-**With Pulsar,** whether its client library tells an idle program as much has not been tested (section 14, question 2).
+**With Pulsar,** whether its client library tells an idle program as much has not been tested (section 14, question 1).
 
 ---
 
 ## 14. Open decisions {#oar_external_stream_open}
 
-Two questions remain, one about the event itself and one about Pulsar:
+Nothing remains open for Kafka. One question remains for Pulsar:
 
-1. **Text that is not valid UTF-8.** Avro requires every string to be UTF-8. The gateways check how long a member's text fields are,
-   such as `Text`, `Account` and `ClOrdID`, but not which bytes they hold, so a member can send bytes that are not UTF-8, and the
-   venue passes them on. OAR may not leave the event out (R-0049), and depending on its Avro library a consumer would fail to
-   decode the event or would silently change the text. What to do is to be decided before OAR is built to turn execution reports into events.
-
-2. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
+1. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
    the last event stored on a Pulsar topic, whatever the state of the topic; and that a
    Pulsar producer stores OAR's events with no gaps, including when events run out of time, which is the case
    that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release

@@ -16,6 +16,7 @@
 #include "FixOrderLimits.hpp"
 #include "OrderFieldChecks.hpp"
 #include "OrderFieldLimits.hpp"
+#include "OrderTextChecks.hpp"
 #include "RequestRefusal.hpp"
 
 namespace binary_order_gateway {
@@ -40,6 +41,7 @@ namespace binary_order_gateway {
  * - **Every other field is no longer, and every group has no more entries, than configured**
  *   (fix_common::OrderFieldLimits), by the same rules as the FIX gateway's, so that no command is
  *   passed on that is too large for the rest of the venue to carry.
+ * - **Every text field is valid UTF-8** (fix_common/OrderTextChecks.hpp), as in the FIX gateway.
  *
  * Each function returns an empty view when the command passes, and otherwise the reason, written
  * into the caller's buffer. The reason names the field as the binary protocol names it. The checks
@@ -142,6 +144,12 @@ inline constexpr size_t command_refusal_text_capacity = 128;
             reason = fix_common::describe_field_over_limit(over_limit, over_limit.binary_name, buffer, capacity);
         }
     }
+    if (reason.empty()) {
+        const fix_common::FieldNotUtf8 not_utf8 = fix_common::first_new_order_field_not_utf8(order);
+        if (not_utf8.exists()) {
+            reason = fix_common::describe_field_not_utf8(not_utf8.binary_name, buffer, capacity);
+        }
+    }
     return reason;
 }
 
@@ -207,6 +215,12 @@ struct CancelRefusal {
         const fix_common::FieldOverLimit over_limit = fix_common::first_cancel_field_over_limit(request, limits.fields);
         if (over_limit.exists()) {
             refusal = checked(fix_common::describe_field_over_limit(over_limit, over_limit.binary_name, buffer, capacity), over_limit.binary_name);
+        }
+    }
+    if (!refusal.refused()) {
+        const fix_common::FieldNotUtf8 not_utf8 = fix_common::first_cancel_field_not_utf8(request);
+        if (not_utf8.exists()) {
+            refusal = checked(fix_common::describe_field_not_utf8(not_utf8.binary_name, buffer, capacity), not_utf8.binary_name);
         }
     }
     return refusal;

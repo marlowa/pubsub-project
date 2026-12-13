@@ -130,7 +130,7 @@ gateway gives in SessionRejectReason (373) for the same refusal, so the two gate
 | `RefusalReason` | The gateway refused the cancel because |
 |---|---|
 | 1, `RequiredFieldMissing` | A required string field is empty; `field` names it |
-| 5, `ValueIncorrect` | A field holds a value the protocol does not define, is too long, or is not a decimal number; `field` names it |
+| 5, `ValueIncorrect` | A field holds a value the protocol does not define, is too long, is not a decimal number, or is text that is not valid UTF-8; `field` names it |
 | 99, `Other` | The `ClOrdID` has been used before; the text is "ClOrdID already used today" |
 | 100, `ThrottleLimitExceeded` | The session is over its limit on cancels; the text names the limit |
 | 101, `VenueUnavailable` | The phase does not allow cancels, no sequencer is connected, the venue is not accepting orders, or too many commands are waiting to be answered |
