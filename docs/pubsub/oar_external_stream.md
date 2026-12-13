@@ -64,8 +64,8 @@ Related documents:
   publish some events again. Consumers discard the repeats (section 11).
 - **Consecutive sequence numbers.** The venue numbers other records from the same sequence, and
   rejected orders publish no event, so there are gaps (sections 4.4 and 9).
-- **How quickly an event is published.** OAR publishes as soon as it can. How far behind it may fall
-  is limited only by the backlog bound, after which trading halts (section 13).
+- **How quickly any one event is published.** In normal running 99% of events are confirmed within 50 milliseconds (section
+  10.9), but a failure can delay them for much longer. How far behind OAR may fall is limited only by the backlog bound, after which trading halts (section 13).
 - **An event for every execution report.** Rejected orders are not published. Fills are not
   published yet, because the venue produces none (section 4.4).
 - **How long events are kept.** That is set by whoever runs the external messaging system (section
@@ -421,12 +421,10 @@ limit on its size:
   of limit, and changing it later is not a compatible change.
 
 The text is in FIX's decimal format: an optional sign, digits, and at most one decimal point, with
-no exponent and no limit on the number of digits. The FIX order gateway checks every decimal field
-against this format, although the check itself has a defect ([BUG-0095](../bug_list.md#bug_0095)).
-The binary order gateway does not check it at all ([BUG-0096](../bug_list.md#bug_0096)). Until both
-are fixed, a malformed value can reach the published events.
+no exponent and no limit on the number of digits. Both order gateways check every price and quantity against this format,
+and reject an order that fails.
 
-**OAR does not go into service until both are fixed.** OAR itself cannot keep a malformed value out
+**The check has to be made in the gateways.** OAR itself cannot keep a malformed value out
 of the stream: it may not drop an event (R-0049), and refusing to publish one would stop publishing
 and, after the backlog bound, trading (section 13). The only place a malformed value can be refused
 is where it enters the venue, in the gateways.
@@ -916,9 +914,8 @@ execution reports, from the same sequence. A consumer therefore cannot tell whet
 for a missing event or whether that number was never going to appear on the topic.
 
 The cost of one partition is that a single consuming application cannot spread its reading of the
-topic across several processes. The capacity of one partition is commonly quoted in tens of
-megabytes a second, which at a few hundred bytes an event is far above the venue's order rate. This
-has not been measured here.
+topic across several processes. One partition has been measured to accept about a million events a second on the
+development machine (section 10.10), ten times what section 10.9 requires.
 
 **If one partition is ever not enough.** Should the venue's event rate ever outgrow one partition,
 which is not expected (see above), the choice would be between two losses, and it would be made

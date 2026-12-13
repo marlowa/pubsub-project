@@ -113,7 +113,8 @@ Nothing directly. The last requirement in this subsection is the exception,
 because it halts trading.
 
 \begin{requirement}{R-0049}{Nothing is lost from the external record, though it may appear more than once}
-  Every record the venue produces shall reach the external messaging system at least once.
+  Every record for which the recorder has to publish an event (\reqref{R-0230}) shall reach
+  the external messaging system at least once.
   Duplicates are permitted; omissions are not.
   \rationale{The venue cannot repair a loss outside the venue, because nothing outside it
   knows which records are missing. Anybody holding the record's identity can repair

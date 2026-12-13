@@ -664,8 +664,8 @@ held for later or combined with another update.
 \label{sec:matching_engine_publisher}
 
 The matching engine publisher (MEP) follows the sequencer's write-ahead log,
-stores the records in its own log, and serves two topics: \texttt{orders} and
-\texttt{execution\_reports}. The MEP is currently the venue's only publisher.
+stores the records in its own log, and serves three topics: \texttt{orders},
+\texttt{execution\_reports} and \texttt{technical\_events}. The MEP is currently the venue's only publisher.
 The drop copy gateway (\cref{sec:drop_copy_gateway}) subscribes to the
 execution-report topic, and \texttt{topic\_probe} is a diagnostic subscriber.
 The Order Activity Recorder (OAR) is planned as another subscriber to the
@@ -689,9 +689,10 @@ rejecting them are described in \cref{sec:pubsub_alternatives}.
 \subsection{Technical events}
 \label{sec:mep_technical_events}
 
-Whether the MEP publishes technical events remains undecided. The venue-level
-requirement and the unresolved choice of how to distribute these events are
-described in \cref{sec:ha:technical_event}.
+The \texttt{technical\_events} topic carries every \texttt{TechnicalEvent}, which
+says that the venue's phase, its trading day, or whether trading is halted has
+changed. \reqref{R-0175} requires it, and \cref{sec:ha:technical_event} describes
+the events.
 
 \section{The order activity recorder}
 \label{sec:order_activity_recorder}
@@ -728,6 +729,29 @@ An event also holds the comp id of the member whose order it is. It does not say
 which firm the comp id belongs to. A consumer that needs the firm keeps its own
 list of each firm's comp ids.
 
+\begin{requirement}{R-0230}{There is an event for each thing that happens to an open order, and no other}
+  The recorder shall publish one event for each execution report that says an order
+  was added, amended or cancelled, including an order that the venue cancels
+  itself. It shall publish no event for a rejected order, nor for a refused
+  request.
+  \rationale{Consumers maintain order books and lists of live orders from these events. A
+  request can be refused, so an event that recorded the request would show an order
+  as cancelled while it was still open. The venue cancels some orders without any
+  request, and only the execution report shows that.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\begin{requirement}{R-0231}{Prices and quantities are published exactly as the venue carries them}
+  Every price and quantity in an event shall be the decimal text that the execution
+  report carries, unchanged.
+  \rationale{Numeric types either cannot represent most decimal fractions exactly or have
+  a limit on their size. Amounts in some currencies exceed what a 64-bit integer can hold
+  together with its decimal places. The venue does no arithmetic with these
+  values, so it has no reason to convert them. A consumer converts them to an exact
+  decimal type of its own.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
 \begin{requirement}{R-0220}{Every external event names the comp id the venue authenticated}
   Each event shall hold the comp id that the venue authenticated when the member
   logged on to the session that placed the order. The same applies to the event
@@ -737,6 +761,83 @@ list of each firm's comp ids.
   there. A consumer that relied on them could record one firm's order as another
   firm's. The drop copy gateway relies on the same comp id for the same reason
   (\reqref{R-0207}).}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\subsection{The order of events}
+\label{sec:oar:order}
+
+Every event of the venue goes to one topic. Kafka divides a topic into partitions,
+and keeps events in order only within one partition, so the topic has exactly one.
+
+\begin{requirement}{R-0232}{Events appear in the order the venue sequenced them}
+  On the topic, the first appearance of each event shall follow the first appearance
+  of every event with a lower sequence number on the same trading day. This shall
+  hold across all instruments and all members. A deployment shall create the topic
+  with one partition, and shall stop with an error if the topic exists with any other
+  number.
+  \rationale{A cancellation has to follow the order it cancels. To rebuild an order book, a
+  consumer needs the orders for an instrument in the order they arrived. To
+  reconstruct what one member did, it needs the order across instruments too. With several
+  partitions a consumer could not restore that order from the sequence numbers,
+  because there are gaps between them: the venue numbers other records from the same
+  sequence. Adding partitions to a topic in use would lose the order at that
+  moment.
+
+  The cost is that one consuming application cannot share the reading of the topic
+  between several processes. One partition has been measured to accept about a million
+  events a second on the development machine, ten times what \reqref{R-0228}
+  requires.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\begin{requirement}{R-0233}{An event published again is identical to the first}
+  Where the recorder publishes an event more than once, every copy shall hold the
+  same values in every field. An event shall hold nothing about its own publication,
+  such as the time it was published or the instance that published it.
+  \rationale{Consumers discard a repeat after recognising its identity (\reqref{R-0050}),
+  without comparing it with the first copy. Were the copies to differ, two consumers
+  could hold different values for one event, depending on which copy each one kept. Kafka
+  itself records the time at which each copy reached it.}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
+\subsection{What consumers have to do}
+\label{sec:oar:consumers}
+
+The programs that read the events belong to other people, and this
+specification cannot place requirements on them. The promises the recorder makes are of
+use only to a consumer that does the following.
+
+\begin{itemize}
+  \item \textbf{Discard repeats.} For each producer identity, a consumer remembers the
+    trading day and the sequence number of the last event it processed. An event of a
+    later trading day is new. An event of the same trading day is new if its sequence
+    number is higher. Any other event is a repeat. The trading day is compared first
+    because sequence numbers start again at 1 each day.
+  \item \textbf{Expect gaps in the sequence numbers.} A missing number does not mean
+    that an event is missing.
+  \item \textbf{Use the venue's identifiers for orders and execution reports only
+    together with the trading day.} They are unique within one day, not between days.
+  \item \textbf{Decode each event with the schema it was written with}, as
+    \cref{sec:oar:schema} describes.
+  \item \textbf{Compare prices by value, not as text.} 101.25 and 101.250 are the same
+    price, and the venue passes on whichever the member sent.
+  \item \textbf{Use a Kafka library that can read lz4} (\reqref{R-0229}).
+  \item \textbf{Never stop for good at an event that cannot be processed.} An event that
+    can never be processed, for example because it cannot be decoded, is copied to a
+    separate topic, and the consumer moves on once that copy is confirmed. It then also has to set aside
+    later events for the same order, or stop. A temporary failure, such as a database
+    that is briefly unavailable, is retried instead.
+\end{itemize}
+
+\begin{requirement}{R-0234}{The project supplies a consumer that checks the recorder's events}
+  The project shall include a consumer that does everything in the list above, and
+  that reports any event that is missing, out of order, or different from an earlier copy
+  of itself.
+  \rationale{What the recorder promises can be seen only from outside the venue, by reading
+  what it has published. A consumer that follows these rules also shows that they are
+  enough.}
   \uncovered{no scenario, and none is possible until the recorder exists}
 \end{requirement}
 

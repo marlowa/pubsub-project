@@ -232,3 +232,8 @@ R-0226     active    2026-12-12  The recorder that is not leading says when it c
 R-0227     active    2026-12-12  The external messaging system survives the loss of one machine
 R-0228     active    2026-12-13  The recorder keeps up with the busiest trading day
 R-0229     active    2026-12-13  Events sent to Kafka are compressed with lz4 or not at all
+R-0230     active    2026-12-13  There is an event for each thing that happens to an open order, and no other
+R-0231     active    2026-12-13  Prices and quantities are published exactly as the venue carries them
+R-0232     active    2026-12-13  Events appear in the order the venue sequenced them
+R-0233     active    2026-12-13  An event published again is identical to the first
+R-0234     active    2026-12-13  The project supplies a consumer that checks the recorder's events
