@@ -1152,7 +1152,7 @@ When the deploy step creates a topic, it creates it with the storage settings th
 administrator has configured as defaults: in Kafka, the brokers' default replication factor; in
 Pulsar, the namespace's policies.
 
-**What the deploy step checks, without changing anything.** Two of the systems' defaults can lose
+**What the deploy step checks, without changing anything.** Some of the systems' settings can lose
 events that OAR has been told are stored, which is the loss R-0049 forbids, and one Kafka setting can
 stop OAR publishing altogether. The deploy step reads each topic's settings, and refuses to continue
 if any of these applies, saying what its administrator must change:
@@ -1162,6 +1162,9 @@ if any of these applies, saying what its administrator must change:
   machine then fails, the event is gone after OAR has moved past it. The same applies to a Pulsar
   acknowledgement quorum of 1. A single-machine development environment is the exception, and says
   so in its environment file.
+- **A Kafka topic that may be led by a machine that lacks events.** With `unclean.leader.election.enable` true, if every
+  machine that holds all of a topic's events is down, Kafka lets one that missed some take over, and the events it missed are
+  gone, although OAR was told they were stored. It is false by default, and has to stay false.
 - **A Pulsar topic with no retention policy at all.** By default Pulsar deletes an event once every
   subscription has acknowledged it, and keeps nothing for a topic with no subscriptions. Events OAR
   publishes before any consumer subscribes would be discarded.
@@ -1296,7 +1299,7 @@ The considerations that were weighed:
 | Environment | Kafka machines | What it survives |
 |-------------|----------------|------------------|
 | Development | 1 | Nothing. It exists to develop and test against, and its environment file says that it is a single machine, which is the one case where the deploy step accepts a single copy of each event as confirmed (section 10.5). |
-| Production | 3, for now | The death of any one machine, without losing a confirmed event and without stopping publishing. |
+| Production | 3 at each site | The death of any one machine, without losing a confirmed event and without stopping publishing. |
 
 On three machines, each machine runs both a Kafka broker, which stores events, and a KRaft
 controller, which is one member of the group that agrees the cluster's metadata using the Raft
@@ -1306,7 +1309,33 @@ is stored on all three machines, and confirmed once two have it. When one machin
 two still form a majority of controllers, and still satisfy `min.insync.replicas`, so publishing
 continues. When two die, publishing stops rather than confirm an event that only one machine holds.
 
-Whether three machines is the right minimum for production is still to be settled (section 14, question 2).
+**Maintenance is done while the venue is not trading.** While one of three machines is being worked on, the failure of another
+stops publishing. So a machine is taken out of service only after the trading day has ended and before the next
+one starts, and one at a time: the next is not touched until the last is running again and holds every event.
+All three must be running before the next trading day starts. Five machines, storing every event on all five, would survive a failure
+during maintenance as well. That would be worth its cost if the cluster also served systems that run while the venue is
+closed.
+
+**How Kafka avoids split-brain.** Split-brain is the state in which a network fault divides a cluster and
+both parts carry on separately, so that they hold different records. Two separate rules prevent it:
+
+- **The controllers decide by majority.** They agree on the cluster's metadata, including which broker leads each
+  partition, and nothing is decided without more than half of them. Two parts of a divided cluster cannot both hold more than half.
+- **An event is confirmed only once two machines hold it.** A broker cut off from the other two holds an event on only one
+  machine, so it cannot confirm it. This follows from `min.insync.replicas` of 2 together with `acks` of -1 (section 10.6).
+
+**Why the number of controllers is odd.** Raft is safe with an even number too. If four controllers are divided into two and
+two, neither part has the three it needs, so both stop and neither goes its own way. The reason to use an odd
+number is that the extra machine gains nothing:
+
+| Controllers | Needed for a majority | Failures survived |
+|---|---|---|
+| 3 | 2 | 1 |
+| 4 | 3 | 1 |
+| 5 | 3 | 2 |
+
+Four machines survive no more failures than three, and divided equally they stop altogether, where three always leave
+one part with a majority.
 
 ---
 
@@ -1393,7 +1422,7 @@ the leader, and it reports one in the same way (section 13.7).
 
 **When an instance becomes leader**, it opens its producer and publishes from its resume position,
 found as section 12.1 describes. With Pulsar there is one more thing to design (section 14, question
-3): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
+2): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
 and the broker refuses it while it still believes the old producer is connected, as
 [oar_bus_deduplication.md](oar_bus_deduplication.md) records. The new leader keeps trying. How long
 the broker takes to release the name counts towards the backlog bound in section 13, and must be
@@ -1464,7 +1493,7 @@ makes the producer stop with a fatal error when Kafka refuses an event for good,
 is 0, so that librdkafka never gives up on one event and goes on to the next. Section 12.2 gives the
 evidence for both.
 
-With Pulsar, two checks must pass before this design is relied on (section 14, question 3):
+With Pulsar, two checks must pass before this design is relied on (section 14, question 2):
 
 - that OAR can read the last event stored on a Pulsar topic, as it does with Kafka. The broker can also
   report the last sequence number stored under a producer name, but that number does not say which trading day it
@@ -1660,7 +1689,7 @@ bound is reached.
 
 **What it means for the size of the external messaging system.** With three Kafka machines,
 publishing continues when one dies and stops when two die (section 10.8). If the two are not back
-before the bound passes, trading halts. That is the consequence open decision 2 must weigh.
+before the bound passes, trading halts. Moving to the second cluster (section 12.3) is the remedy if they cannot be brought back.
 
 ### 13.2 Which component halts trading
 
@@ -1873,7 +1902,7 @@ events, for example because OAR's permission to write has been withdrawn, or bec
 store an event safely. The second is a fault in the cluster, which Kafka's own monitoring reports. In both
 cases OAR reports the fault once it has an event to publish.
 
-**With Pulsar,** whether its client library tells an idle program as much has not been tested (section 14, question 3).
+**With Pulsar,** whether its client library tells an idle program as much has not been tested (section 14, question 2).
 
 ---
 
@@ -1887,15 +1916,11 @@ cases OAR reports the fault once it has an event to publish.
    measured, on which machines and against which deployment of Kafka, so that a later measurement
    can be compared with it.
 
-2. **The minimum size of a production deployment.** Three machines for now (section 10.8). Whether
-   that is enough, how split-brain is prevented at each layer, and what Pulsar would need, given
-   its separate storage and metadata layers, is still to be settled. It must be weighed against
-   section 13: whatever stops the external messaging system confirming events for longer than the
-   backlog bound halts trading.
-
-3. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
+2. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
    the last event stored on a Pulsar topic, whatever the state of the topic; and that a
    Pulsar producer stores OAR's events with no gaps, including when events run out of time, which is the case
    that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release
    the producer name (section 12), and how long that takes, and whether Pulsar's client library tells an idle
-   program that it has lost its connection (section 13.7).
+   program that it has lost its connection (section 13.7). The size of a Pulsar
+   deployment is also still to be settled, and how split-brain is prevented in each of its layers: the brokers, the
+   separate storage layer and the metadata store.

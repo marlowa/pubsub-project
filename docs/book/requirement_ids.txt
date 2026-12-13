@@ -229,3 +229,4 @@ R-0223     active    2026-12-12  The recorder says when it cannot store records
 R-0224     active    2026-12-12  The recorder can continue with a second external messaging system
 R-0225     active    2026-12-12  Only the leading recorder publishes
 R-0226     active    2026-12-12  The recorder that is not leading says when it could not take over
+R-0227     active    2026-12-12  The external messaging system survives the loss of one machine
