@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 335 |
-| Open | 51 (22 defects, 29 tasks) |
+| Bugs recorded | 336 |
+| Open | 52 (22 defects, 30 tasks) |
 | Closed | 284 |
-| Next id | BUG-0336 |
+| Next id | BUG-0337 |
 
 ## Open bugs by severity
 
-1 high, 32 medium, 18 low.
+1 high, 32 medium, 19 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -64,6 +64,7 @@
 | [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
 | [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
 | [BUG-0334](#bug_0334) | low | defect | The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it |
+| [BUG-0336](#bug_0336) | low | task | A request to cancel that names the wrong Symbol or Side still cancels the order |
 
 ---
 
@@ -213,6 +214,24 @@ records without a lock (principle F2); what happens when the writing thread fall
 path's latency, measured with the four-session load runs, improves on the change of BUG-0175.
 
 **Principles.** F4, no order-handling thread waits for the disk.
+
+### BUG-0336: A request to cancel that names the wrong Symbol or Side still cancels the order {#bug_0336}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-13 |
+| Recorded | 2026-12-13 |
+| How | Scenario 147, run against a FIX gateway with its check of a cancel's Symbol taken out: the cancel named a Symbol that was not the order's, and the order was cancelled |
+| Impact | A member whose software names the right order and the wrong instrument has its order cancelled, and is not told that the two disagree. The execution report carries the order's own Symbol and Side, so a member that compares them can see it |
+| Description | FIX requires a request to cancel to carry the order's Symbol and Side. The venue requires both to be present, and the matching engine then finds the order by its ClOrdID alone and does not compare them |
+
+`MatchingEngineStateMachine` looks the order up by the session and `OrigClOrdID`, which name one order exactly. The functional
+specification says that a cancel's quantity is ignored, and says nothing of its Symbol and Side.
+
+**A decision is needed.** Either the engine refuses such a cancel, with an OrderCancelReject whose text says which field differs, or
+the venue ignores the two fields as it does the quantity, and the functional specification and the gateway documents say so.
 
 ### BUG-0334: The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it {#bug_0334}
 
