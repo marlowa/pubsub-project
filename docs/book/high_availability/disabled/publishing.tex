@@ -201,6 +201,19 @@ because it halts trading.
   \uncovered{no scenario, and none is possible until the recorder exists}
 \end{requirement}
 
+\begin{requirement}{R-0228}{The recorder keeps up with the busiest trading day}
+  The recorder shall be able to publish 100,000 records a second for as long as they
+  arrive at that rate, with 99\% of them confirmed by the external messaging system
+  within 50 milliseconds of the venue recording them.
+  \rationale{The largest day the venue is tested with has 200 million orders. If each is
+  accepted and later cancelled, that is 400 million records, or about 14,000 a second
+  on average over eight hours. The busiest moments are taken to be five times the
+  average, about 70,000 a second, and the figure required leaves a margin above that. A
+  recorder that cannot keep up falls behind, and trading halts if it falls too far
+  behind (\reqref{R-0053}).}
+  \uncovered{no scenario, and none is possible until the recorder exists}
+\end{requirement}
+
 \begin{requirement}{R-0227}{The external messaging system survives the loss of one machine}
   In production, the failure of any one machine of the external messaging system
   shall neither lose a record it has confirmed nor stop it accepting records. A

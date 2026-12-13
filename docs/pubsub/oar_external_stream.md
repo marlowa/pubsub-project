@@ -1339,6 +1339,29 @@ one part with a majority.
 
 ---
 
+### 10.9 How fast OAR must be
+
+**OAR must be able to publish 100,000 events a second for as long as orders arrive at that rate, with 99% of events
+confirmed within 50 milliseconds.** The time is counted from when the venue records the execution report (`venue_time_ns`,
+section 4.5) until the external messaging system confirms the event to OAR. That is how far behind the venue the
+downstream systems may be in normal running.
+
+**Where 100,000 comes from.** The largest day the venue is tested with is a MiFID test of 200 million orders. If every order is
+accepted and later cancelled, each produces two events, so the day has 400 million events:
+
+| Over an eight-hour day | Events a second |
+|---|---|
+| The average | About 14,000 |
+| The busiest moments, taken as five times the average | About 70,000 |
+| What OAR must sustain | 100,000 |
+
+The five times is an assumption, and 100,000 leaves a margin above it. If OAR were slower than the busiest moments, it would fall
+behind during each one, and if it fell further behind than the backlog bound allows (section 13.1), trading would halt.
+
+**This is not the most the venue can send.** In load tests on the development machine the venue has accepted about 110,000
+orders a second, and an order that is cancelled produces two events. OAR falls behind if such a rate is sustained, no event is
+lost, and OAR catches up when the rate falls.
+
 ## 11. What consumers are expected to do
 
 Consumers are not part of this project, but the design makes promises to them and asks certain
@@ -1910,9 +1933,7 @@ cases OAR reports the fault once it has an event to publish.
 
 1. **The tuning values for the Kafka implementation** (section 10.6), chosen from measurement: how
    long librdkafka waits to fill a batch, how many unconfirmed events it may hold, and whether events
-   are compressed. Before measuring, the decision must state what it is aiming for: the longest time
-   from publish to confirmation that is acceptable, and the highest rate of events that must be
-   sustained, with the venue's peak order rate as the starting point. It must also state how they are
+   are compressed. They must let OAR meet section 10.9. The decision must state how they were
    measured, on which machines and against which deployment of Kafka, so that a later measurement
    can be compared with it.
 
