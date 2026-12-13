@@ -42,9 +42,10 @@ VenueStateFromTheWal::Noted VenueStateFromTheWal::note_record(int64_t seq_no, co
     note_firm_share_changed(seq_no, record);
     // Every member's new order is counted against its firm, however the instance came to hold it, so that one that starts
     // or takes the lead during the day knows each firm's count (docs/availability/the_record_of_commands_never_stops_trading.md,
-    // section 5).
-    if (firm_shares_ != nullptr && record.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle) &&
-        !record.sender_comp_id.empty()) {
+    // section 5). A refused cancel whose order may be sent another counts as one new order, because it takes an entry the
+    // record's size does not allow for (docs/availability/another_cancel_after_a_refusal.md, section 2).
+    const bool counts = record.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle) || record.order_takes_another_cancel;
+    if (firm_shares_ != nullptr && counts && !record.sender_comp_id.empty()) {
         noted.firm = firm_shares_->note_new_order(record.sender_comp_id);
         noted.firm_counted = true;
     }

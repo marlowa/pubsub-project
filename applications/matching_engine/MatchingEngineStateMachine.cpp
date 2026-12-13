@@ -149,13 +149,12 @@ void MatchingEngineStateMachine::apply_cancel(const pubsub_itc_fw_app::OrderCanc
     } catch (const std::exception& error) {
         after_failure(sequence_number, source, error.what(), [&](ReportIdentifiers::Buffer& exec_id_buffer) {
             pubsub_itc_fw_app::ExecutionReport execution_report{};
-            execution_report.order_id = "NONE";
+            ReportIdentifiers::Buffer order_id_buffer{};
+            describe_order_named(execution_report, view.orig_cl_ord_id, session, order_id_buffer);
             execution_report.exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
             execution_report.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
-            execution_report.ord_status = pubsub_itc_fw_app::OrdStatus::Rejected;
             execution_report.symbol = view.symbol;
             execution_report.side = view.side;
-            execution_report.leaves_qty = "0";
             execution_report.cum_qty = "0";
             execution_report.avg_px = "0.00";
             execution_report.transact_time = transact_time;
@@ -225,6 +224,7 @@ void MatchingEngineStateMachine::send_unreadable_refusal(const UnreadableCommand
                                                          const fix_common::SessionIdentity& session, ReportIsRepeat repeat,
                                                          ReportIdentifiers::Buffer& exec_id_buffer) {
     const bool is_cancel = command.kind == UnreadableCommand::Kind::cancel;
+    ReportIdentifiers::Buffer order_id_buffer{};
     pubsub_itc_fw_app::ExecutionReport execution_report{};
     execution_report.order_id = "NONE";
     execution_report.exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
@@ -242,6 +242,7 @@ void MatchingEngineStateMachine::send_unreadable_refusal(const UnreadableCommand
         // Carried so the gateways send the report to the member as an OrderCancelReject, which must name the order.
         execution_report.has_orig_cl_ord_id = true;
         execution_report.orig_cl_ord_id = command.orig_cl_ord_id.empty() ? std::string_view{"NONE"} : command.orig_cl_ord_id;
+        describe_order_named(execution_report, command.orig_cl_ord_id, session, order_id_buffer);
     }
     execution_report.has_order_qty = !command.order_qty.empty();
     execution_report.order_qty = command.order_qty;
@@ -642,6 +643,12 @@ void MatchingEngineStateMachine::apply_cancel_unguarded(const pubsub_itc_fw_app:
         return;
     }
 
+    if (view.symbol != found->get_symbol() || view.side != found->side) {
+        refuse_mismatched_cancel(view, *found, sequence_number, transact_time, session, repeat);
+        publish_after_refusal(sequence_number, source);
+        return;
+    }
+
     // Order found -- cancel it. Copied out first, because removing it releases the record it
     // was read from and the report below is built from these terms.
     const OrderEntry entry = *found;
@@ -771,13 +778,12 @@ void MatchingEngineStateMachine::refuse_over_long_cancel(const pubsub_itc_fw_app
                                                orig_too_long ? "OrigClOrdID" : "ClOrdID", fix_order_limits::max_cl_ord_id_length);
 
     pubsub_itc_fw_app::ExecutionReport execution_report{};
-    execution_report.order_id = "NONE";
+    ReportIdentifiers::Buffer order_id_buffer{};
+    describe_order_named(execution_report, view.orig_cl_ord_id, session, order_id_buffer);
     execution_report.exec_id = exec_id;
     execution_report.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
-    execution_report.ord_status = pubsub_itc_fw_app::OrdStatus::Rejected;
     execution_report.symbol = view.symbol;
     execution_report.side = view.side;
-    execution_report.leaves_qty = "0";
     execution_report.cum_qty = "0";
     execution_report.avg_px = "0.00";
     execution_report.transact_time = transact_time;
@@ -855,19 +861,14 @@ void MatchingEngineStateMachine::refuse_voided_cancel(const pubsub_itc_fw_app::O
                repeat == ReportIsRepeat::yes ? " -- during catch-up, reported as a possible repeat" : "");
     outputs_.order_outcome(session, view.cl_ord_id, pubsub_itc_fw_app::OrderOutcomeKind::CancelRefusedVoided, repeat, sequence_number, view.orig_cl_ord_id);
 
-    // The member is told whether the order it named is still open: a refused cancel carries the order's status as the
-    // book holds it, and the order's identifier when it is open.
-    const OrderEntry* found = OrderKey::fits(view.orig_cl_ord_id) ? book_.find(OrderKey::make(session, view.orig_cl_ord_id)) : nullptr;
     ReportIdentifiers::Buffer exec_id_buffer{};
-    ReportIdentifiers::Buffer order_id_buffer{};
     pubsub_itc_fw_app::ExecutionReport execution_report{};
-    execution_report.order_id = found != nullptr ? identifiers_.order_id(order_id_buffer, found->placed_at_seq_no) : std::string_view("NONE");
+    ReportIdentifiers::Buffer order_id_buffer{};
+    describe_order_named(execution_report, view.orig_cl_ord_id, session, order_id_buffer);
     execution_report.exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
     execution_report.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
-    execution_report.ord_status = found != nullptr ? pubsub_itc_fw_app::OrdStatus::New : pubsub_itc_fw_app::OrdStatus::Rejected;
     execution_report.symbol = view.symbol;
     execution_report.side = view.side;
-    execution_report.leaves_qty = found != nullptr ? found->get_order_qty() : std::string_view("0");
     execution_report.cum_qty = "0";
     execution_report.avg_px = "0.00";
     execution_report.transact_time = transact_time;
@@ -879,9 +880,59 @@ void MatchingEngineStateMachine::refuse_voided_cancel(const pubsub_itc_fw_app::O
     execution_report.has_order_qty = view.has_order_qty;
     execution_report.order_qty = view.order_qty;
     execution_report.has_ord_rej_reason = true;
-    execution_report.ord_rej_reason = found != nullptr ? pubsub_itc_fw_app::OrdRejReason::Other : pubsub_itc_fw_app::OrdRejReason::UnknownOrder;
+    execution_report.ord_rej_reason = execution_report.ord_status == pubsub_itc_fw_app::OrdStatus::New ? pubsub_itc_fw_app::OrdRejReason::Other
+                                                                                                       : pubsub_itc_fw_app::OrdRejReason::UnknownOrder;
     execution_report.has_text = true;
     execution_report.text = voided_cancel_text(voided.reason);
+    send_report(execution_report, sequence_number, session, repeat);
+}
+
+void MatchingEngineStateMachine::describe_order_named(pubsub_itc_fw_app::ExecutionReport& report, std::string_view orig_cl_ord_id,
+                                                      const fix_common::SessionIdentity& session, ReportIdentifiers::Buffer& order_id_buffer) {
+    const OrderEntry* found = OrderKey::fits(orig_cl_ord_id) ? book_.find(OrderKey::make(session, orig_cl_ord_id)) : nullptr;
+    report.order_id = found != nullptr ? identifiers_.order_id(order_id_buffer, found->placed_at_seq_no) : std::string_view("NONE");
+    report.ord_status = found != nullptr ? pubsub_itc_fw_app::OrdStatus::New : pubsub_itc_fw_app::OrdStatus::Rejected;
+    report.leaves_qty = found != nullptr ? found->get_order_qty() : std::string_view("0");
+}
+
+void MatchingEngineStateMachine::refuse_mismatched_cancel(const pubsub_itc_fw_app::OrderCancelRequestView& view, const OrderEntry& entry,
+                                                          int64_t sequence_number, int64_t transact_time, const fix_common::SessionIdentity& session,
+                                                          ReportIsRepeat repeat) {
+    const bool symbol_differs = view.symbol != entry.get_symbol();
+    const bool side_differs = view.side != entry.side;
+    const std::string_view text = symbol_differs && side_differs ? "Symbol and Side differ from the order's. The order is unchanged"
+                                  : symbol_differs               ? "Symbol differs from the order's. The order is unchanged"
+                                                                 : "Side differs from the order's. The order is unchanged";
+    // Info: the member's mistake, which the venue answers.
+    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
+               "MatchingEngineStateMachine: refusing OCR seq={} OrigClOrdID={} (session comp_id='{}') -- it names Symbol={} Side={} and the order has "
+               "Symbol={} Side={}{}",
+               sequence_number, view.orig_cl_ord_id, session.comp_id_view(), view.symbol, static_cast<char>(view.side), entry.get_symbol(),
+               static_cast<char>(entry.side), repeat == ReportIsRepeat::yes ? " -- during catch-up, reported as a possible repeat" : "");
+    outputs_.order_outcome(session, view.cl_ord_id, pubsub_itc_fw_app::OrderOutcomeKind::CancelRefusedMismatch, repeat, sequence_number, view.orig_cl_ord_id);
+
+    ReportIdentifiers::Buffer exec_id_buffer{};
+    pubsub_itc_fw_app::ExecutionReport execution_report{};
+    ReportIdentifiers::Buffer order_id_buffer{};
+    describe_order_named(execution_report, view.orig_cl_ord_id, session, order_id_buffer);
+    execution_report.exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
+    execution_report.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
+    execution_report.symbol = view.symbol;
+    execution_report.side = view.side;
+    execution_report.cum_qty = "0";
+    execution_report.avg_px = "0.00";
+    execution_report.transact_time = transact_time;
+    execution_report.has_cl_ord_id = true;
+    execution_report.cl_ord_id = view.cl_ord_id;
+    // Carried so the gateways send the report to the member as an OrderCancelReject.
+    execution_report.has_orig_cl_ord_id = true;
+    execution_report.orig_cl_ord_id = view.orig_cl_ord_id;
+    execution_report.has_order_qty = view.has_order_qty;
+    execution_report.order_qty = view.order_qty;
+    execution_report.has_ord_rej_reason = true;
+    execution_report.ord_rej_reason = pubsub_itc_fw_app::OrdRejReason::Other;
+    execution_report.has_text = true;
+    execution_report.text = text;
     send_report(execution_report, sequence_number, session, repeat);
 }
 
@@ -998,13 +1049,12 @@ void MatchingEngineStateMachine::refuse_out_of_sequence_cancel(const pubsub_itc_
     const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
 
     pubsub_itc_fw_app::ExecutionReport execution_report{};
-    execution_report.order_id = "NONE";
+    ReportIdentifiers::Buffer order_id_buffer{};
+    describe_order_named(execution_report, view.orig_cl_ord_id, session, order_id_buffer);
     execution_report.exec_id = exec_id;
     execution_report.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
-    execution_report.ord_status = pubsub_itc_fw_app::OrdStatus::Rejected;
     execution_report.symbol = view.symbol;
     execution_report.side = view.side;
-    execution_report.leaves_qty = "0";
     execution_report.cum_qty = "0";
     execution_report.avg_px = "0.00";
     execution_report.transact_time = transact_time;
@@ -1072,13 +1122,12 @@ void MatchingEngineStateMachine::refuse_cancel_without_time(const pubsub_itc_fw_
     const std::string_view exec_id = identifiers_.exec_id(exec_id_buffer, sequence_number, 0);
 
     pubsub_itc_fw_app::ExecutionReport execution_report{};
-    execution_report.order_id = "NONE";
+    ReportIdentifiers::Buffer order_id_buffer{};
+    describe_order_named(execution_report, view.orig_cl_ord_id, session, order_id_buffer);
     execution_report.exec_id = exec_id;
     execution_report.exec_type = pubsub_itc_fw_app::ExecType::Rejected;
-    execution_report.ord_status = pubsub_itc_fw_app::OrdStatus::Rejected;
     execution_report.symbol = view.symbol;
     execution_report.side = view.side;
-    execution_report.leaves_qty = "0";
     execution_report.cum_qty = "0";
     execution_report.avg_px = "0.00";
     execution_report.transact_time = transact_time;

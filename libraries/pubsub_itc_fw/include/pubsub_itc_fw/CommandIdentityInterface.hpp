@@ -43,6 +43,11 @@ class CommandIdentityInterface {
         size_t order_size{0};
         /// Whether the record is a cancel. A cancel that names no order the record holds takes no entry.
         bool is_cancel{false};
+        /// When the record says that a cancel was refused and that its order may be sent another, how many bytes of the
+        /// refused cancel's identity were written, with the order's, order_size bytes, straight after; zero otherwise.
+        /// size is zero in such a record, because it does not hold the cancel
+        /// (docs/availability/another_cancel_after_a_refusal.md).
+        size_t refused_cancel_size{0};
     };
 
     /// The largest identity the WAL accepts, in bytes. A longer one is treated as no identity.

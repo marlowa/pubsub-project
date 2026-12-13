@@ -86,9 +86,16 @@ class SequencerCommandIdentity : public pubsub_itc_fw::CommandIdentityInterface 
             return {};
         }
         // An execution report says which command it answers, by that command's record number; zero for one no command
-        // produced.
+        // produced. One that says a refused cancel's order may be sent another also gives the identities of the two.
         if (view.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport)) {
-            return RecordIdentity{0, view.has_answers_seq_no ? view.answers_seq_no : 0};
+            RecordIdentity report{};
+            report.answers = view.has_answers_seq_no ? view.answers_seq_no : 0;
+            if (view.order_takes_another_cancel && view.has_sender_comp_id && view.has_session_protocol && view.has_cl_ord_id && view.has_orig_cl_ord_id) {
+                report.refused_cancel_size = write_command_identity(view.sender_comp_id, view.session_protocol, view.cl_ord_id, identity, max_identity_size);
+                report.order_size = write_command_identity(view.sender_comp_id, view.session_protocol, view.orig_cl_ord_id,
+                                                           identity + report.refused_cancel_size, max_identity_size - report.refused_cancel_size);
+            }
+            return report;
         }
         const size_t size = write_command_identity(view, identity, max_identity_size);
         // A cancel's order, written after the cancel's own identity: the same comp id and protocol, and the order's ClOrdID.

@@ -141,6 +141,11 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     void check_command_record();
     // Whether the record of command identifiers has room left only for a cancel of every order that can be resting.
     [[nodiscard]] bool command_record_nearly_full() const;
+
+    // Whether @p report, the matching engine's answer to the command numbered @p command_seq_no from @p session, refuses a
+    // cancel and leaves its order able to be sent another (docs/availability/another_cancel_after_a_refusal.md).
+    [[nodiscard]] bool order_takes_another_cancel_after(const pubsub_itc_fw_app::ExecutionReportView& report, int64_t command_seq_no,
+                                                        const fix_common::SessionIdentity& session);
     // Writes the halt check_command_record() marked due: after the member's command that made it due is held for the
     // matching engine, or on the timer that checks the WAL, never from within the write of another record.
     void write_command_record_halt();

@@ -108,6 +108,7 @@ template <typename Envelope> VenueStateFromTheWal::Record record_of(const Envelo
     if (envelope.has_sender_comp_id) {
         record.sender_comp_id = envelope.sender_comp_id;
     }
+    record.order_takes_another_cancel = envelope.order_takes_another_cancel;
     return record;
 }
 
@@ -1216,6 +1217,13 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // The command the engine was applying when it produced the report, which every report has. A matching engine
     // following the WAL compares its reports with these under it (docs/bug_list.md, BUG-0263).
     envelope.produced_by_seq_no = inbound.produced_by_seq_no;
+    if (order_takes_another_cancel_after(view, execution_report_seq_no, routing_identity)) {
+        envelope.order_takes_another_cancel = true;
+        envelope.has_session_protocol = true;
+        envelope.session_protocol = routing_identity.protocol;
+        envelope.has_orig_cl_ord_id = true;
+        envelope.orig_cl_ord_id = view.orig_cl_ord_id;
+    }
     stamp_reports_forwarded_through(envelope);
 
     append_envelope_to_wal(envelope);
@@ -1942,6 +1950,31 @@ void SequencerThread::append_envelope_to_wal(const pubsub_itc_fw_app::WalRecord&
             tell_venue_state_once_committed_through_ = written_as;
         }
     }
+}
+
+bool SequencerThread::order_takes_another_cancel_after(const pubsub_itc_fw_app::ExecutionReportView& report, int64_t command_seq_no,
+                                                       const fix_common::SessionIdentity& session) {
+    // A refused cancel: a rejected report that names the order it was to cancel. The order is still open if the report gives
+    // its status as New.
+    if (report.exec_type != pubsub_itc_fw_app::ExecType::Rejected || !report.has_orig_cl_ord_id || !report.has_cl_ord_id ||
+        report.ord_status != pubsub_itc_fw_app::OrdStatus::New || command_seq_no <= 0 || session.empty()) {
+        return false;
+    }
+    // A voided cancel is one that killed a matching engine. Another for the same order could kill the engines again, and
+    // stop trading for every member.
+    if (venue_state_.voids().voiding(command_seq_no, fix_common::VoidedKind::cancel) != nullptr) {
+        return false;
+    }
+    // A refusal can be reported twice: a new leader writes again the reports it kept in case the old leader had not sent
+    // them. The order was freed, and the firm charged, by the first.
+    std::array<char, pubsub_itc_fw::CommandIdentityInterface::max_identity_size> identity{};
+    const size_t identity_size = write_command_identity(session.comp_id_view(), session.protocol, report.cl_ord_id, identity.data(), identity.size());
+    if (identity_size == 0 || replicated_wal_->refused_cancel_freed_its_order(std::string_view(identity.data(), identity_size))) {
+        return false;
+    }
+    // The refused cancel keeps its entry in the record of command identifiers, and the next will have one too. The firm's
+    // share bounds how many, so that no member can fill the record with cancels it knows will be refused.
+    return !command_record_nearly_full() && !(firm_shares_.has_value() && firm_shares_->at_share(session.comp_id_view()));
 }
 
 bool SequencerThread::command_record_nearly_full() const {

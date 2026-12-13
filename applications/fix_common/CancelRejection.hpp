@@ -10,7 +10,7 @@ namespace fix_common {
 /**
  * @brief Whether a matching engine report is the engine refusing a request to cancel.
  *
- * The engine answers a request to cancel an order it does not hold with a rejected
+ * The engine answers a request to cancel that it refuses with a rejected
  * ExecutionReport carrying the OrigClOrdID of the order the request named. A rejected new order
  * never carries an OrigClOrdID, so the two cannot be confused. Both gateways send such a report
  * to the member as an OrderCancelReject, not as a rejected ExecutionReport, which says that an
@@ -26,8 +26,8 @@ namespace fix_common {
 /**
  * @brief The CxlRejReason an OrderCancelReject carries for a matching engine's refusal of a cancel.
  *
- * The engine refuses a cancel only when it holds no such order, which FIX calls Unknown order.
- * Any other reason it might give is reported as Other, with the engine's text alongside.
+ * An order the engine does not hold is what FIX calls Unknown order. Every other reason, such as a Symbol or Side that is
+ * not the order's, is reported as Other, with the engine's text saying what it is.
  *
  * @param[in] report A report for which is_cancel_rejection is true.
  * @return UnknownOrder or Other.

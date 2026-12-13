@@ -545,6 +545,17 @@ class ReplicatedWal {
     [[nodiscard]] bool order_has_cancel(std::string_view order_identity);
 
     /**
+     * @brief Whether a record in the WAL already says that the cancel with identity @p cancel_identity was refused and that
+     *        its order may be sent another (docs/availability/another_cancel_after_a_refusal.md).
+     *
+     * The application asks before it writes such a record, because a refusal can be reported twice. False while the record of
+     * command identifiers is being built, when it cannot be told.
+     *
+     * @param[in] cancel_identity The refused cancel's identity, as the configured CommandIdentityInterface writes it.
+     */
+    [[nodiscard]] bool refused_cancel_freed_its_order(std::string_view cancel_identity);
+
+    /**
      * @brief What the WAL knows of the first record answering the command in record @p command_seq_no, for the answer
      *        to a command sent again: found, with its number and position; none yet; or not known, when only a search
      *        of the WAL can tell (RecentAnswers). Not known, too, when no command_identity is configured.
@@ -613,14 +624,18 @@ class ReplicatedWal {
     void note_command_written(int64_t seq_no, WalPosition position, const WalEntryContents& entry);
 
     // A command written to the WAL, as the record of command identifiers takes it: its number and position, and for a
-    // cancel, the number of the order it names, if it names one.
+    // cancel, the number of the order it names, if it names one. Or, when refused_cancel is set, a record saying that the
+    // cancel with this number was refused and that the order it names may be sent another.
     struct NotedCommand {
         uint64_t number{0};
         WalPosition position{};
         bool is_cancel{false};
         bool names_an_order{false};
         uint64_t order_number{0};
+        bool refused_cancel{false};
     };
+    // Adds @p command to the record of command identifiers, or keeps it until the record is built.
+    void note(const NotedCommand& command);
     void add_command(const NotedCommand& command);
     // Logs, once, that the record of command identifiers is full.
     void report_commands_full();

@@ -990,16 +990,31 @@ void ReplicatedWal::note_command_written(int64_t seq_no, WalPosition position, c
     if (found.answers > 0 && recent_answers_.has_value()) {
         recent_answers_->note(found.answers, seq_no, position);
     }
+    if (found.refused_cancel_size > 0 && found.order_size > 0 && found.refused_cancel_size + found.order_size <= identity_buffer_.size()) {
+        NotedCommand refusal{};
+        refusal.number = configuration_.command_number(std::string_view(identity_buffer_.data(), found.refused_cancel_size));
+        refusal.order_number = configuration_.command_number(std::string_view(identity_buffer_.data() + found.refused_cancel_size, found.order_size));
+        refusal.refused_cancel = true;
+        note(refusal);
+        return;
+    }
     const size_t identity_size = found.size;
     if (identity_size == 0 || identity_size > identity_buffer_.size()) {
         return;
     }
     const std::string_view identity(identity_buffer_.data(), identity_size);
-    NotedCommand command{configuration_.command_number(identity), position, found.is_cancel, false, 0};
+    NotedCommand command{};
+    command.number = configuration_.command_number(identity);
+    command.position = position;
+    command.is_cancel = found.is_cancel;
     if (found.is_cancel && found.order_size > 0 && identity_size + found.order_size <= identity_buffer_.size()) {
         command.names_an_order = true;
         command.order_number = configuration_.command_number(std::string_view(identity_buffer_.data() + identity_size, found.order_size));
     }
+    note(command);
+}
+
+void ReplicatedWal::note(const NotedCommand& command) {
     if (commands_building_) {
         commands_noted_while_building_.push_back(command);
         return;
@@ -1009,6 +1024,10 @@ void ReplicatedWal::note_command_written(int64_t seq_no, WalPosition position, c
 
 void ReplicatedWal::add_command(const NotedCommand& command) {
     if (!commands_.has_value()) {
+        return;
+    }
+    if (command.refused_cancel) {
+        static_cast<void>(commands_->free_order(command.number, command.order_number));
         return;
     }
     // A cancel has an entry only if the order it names has one and no cancel yet, the same rule the record is built again
@@ -1048,6 +1067,14 @@ bool ReplicatedWal::order_has_cancel(std::string_view order_identity) {
         return false;
     }
     return command_at(order.position, order_identity).has_value();
+}
+
+bool ReplicatedWal::refused_cancel_freed_its_order(std::string_view cancel_identity) {
+    if (configuration_.command_identity == nullptr) {
+        return false;
+    }
+    take_record_of_commands_if_built();
+    return commands_.has_value() && commands_->find(configuration_.command_number(cancel_identity)).freed_its_order;
 }
 
 bool ReplicatedWal::holds_command(std::string_view identity, int64_t not_before_ns) {

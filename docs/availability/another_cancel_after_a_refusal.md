@@ -1,17 +1,17 @@
 # Another cancel after the matching engine refuses one {#another_cancel_after_a_refusal}
 
-**Status: proposed.** This is the design for letting a member cancel an order when its earlier request to cancel that order was
-refused and the order is still open. Section 8 lists what has to be decided.
+**Status: built.** This is the design for letting a member cancel an order when its earlier request to cancel that order was
+refused and the order is still open. Section 8 gives the two decisions it rests on, both agreed with Andrew on 13 December 2026.
 
 ## 1. The problem
 
 The matching engine refuses a request to cancel whose `Symbol` or `Side` is not the order's, and leaves the order open (R-0236). The
-member corrects the mistake and sends another request. That one never reaches the matching engine: the sequencer refuses it, with the
-text "a cancel for this order was already received". Every later request for that order is refused in the same way. The order can
-still trade, and the member has no way to cancel it for the rest of the trading day, except by disconnecting if it asked for its
-orders to be cancelled when it disconnects.
+member corrects the mistake and sends another request. If the sequencer took only one cancel for each order, it would refuse that one,
+with the text "a cancel for this order was already received", and every later one too. The order could still trade, and the member would
+have no way to cancel it for the rest of the trading day, except by disconnecting if it asked for its orders to be cancelled when it
+disconnects.
 
-The sequencer's rule is in section 3.2 of
+The sequencer's rule of one cancel for each order is in section 3.2 of
 [the_record_of_commands_never_stops_trading.md](the_record_of_commands_never_stops_trading.md). The sequencer keeps a table, in
 memory, of the identifiers of the day's commands, so that no command is written to the WAL twice. The table is made once, at a size
 set in the configuration, with room for two entries for each new order: the order, and one cancel. The entry of an order that has a
@@ -55,21 +55,27 @@ The entry also keeps the rule that a member may not use a `ClOrdID` twice in a d
 
 ## 4. How it works
 
-### 4.1 The matching engine says that the order is still open
+### 4.1 How the sequencer knows that the order is still open
 
-The engine sends each report to the sequencer inside a `WalRecord`. `WalRecord` gets a new field, `order_takes_another_cancel`, which
-the engine sets to true on a report that refuses a cancel for the first or the second reason of section 1. The engine sets it because
-only the engine knows. The sequencer does not work it out from the report's other fields.
+The matching engine's report of a refused cancel gives the order's own status, as the book holds it (R-0151): New, with the order's
+`OrderID`, while the order is open, and Rejected when the engine holds no such order. Every refusal of a cancel fills in these fields in
+one place, `MatchingEngineStateMachine::describe_order_named`. So a rejected report that names the order to be cancelled, in
+`OrigClOrdID`, and gives its status as New is a refusal that left the order open. The engine sends nothing more than that.
 
-The engine also fills in two things the sequencer needs to find the entries: the `OrigClOrdID` of the cancel, in the existing field
-`orig_cl_ord_id`, and the protocol of the session, in a new field, `session_protocol`. The existing `origin_gateway_id` does not
-serve, because the sequencer writes it into a report's record only when the member is connected at the time.
+The third reason of section 1 gives such a report too. The sequencer wrote the void itself, so it knows which cancels were voided.
 
 ### 4.2 The leading sequencer decides
 
-Before it writes the report into the WAL, the leading sequencer sets `order_takes_another_cancel` to false if the member's firm has
-used its whole share of the table. Otherwise it leaves the field as the engine set it. If the field is true in the record written,
-the firm's count of new orders goes up by one.
+The leading sequencer decides as it writes the report into the WAL (`SequencerThread::order_takes_another_cancel_after`). The order may
+be sent another cancel if the refusal left it open, the cancel was not voided, the member's firm has not used its whole share of the
+table, the table is not so nearly full that trading has been halted for it, and no record before this one has already freed the order
+because of the same refusal. If so, the leader sets the field
+`order_takes_another_cancel` of the `WalRecord` it writes to true, and counts one new order against the firm.
+
+The record also has to say which entries are meant. The `ClOrdID` of the refused cancel and the member's comp id are in it already. The
+leader adds the order's `ClOrdID`, in `orig_cl_ord_id`, and the protocol of the session, in `session_protocol`. The existing field
+`origin_gateway_id` does not serve, because the sequencer writes it into a report's record only when the member is connected at the
+time.
 
 ### 4.3 Every sequencer does what the record says
 
@@ -79,15 +85,19 @@ When a record with the field set to true is added to the WAL, or read while the 
 2. if that entry is already marked as refused, does nothing more;
 3. marks it as refused, and removes the mark from the order's entry.
 
-Step 2 is needed because an engine may report the same refusal twice, the second time marked as a possible repeat, after an engine
-restarts or another takes the lead. By then the member may have sent its second cancel, and the order may be marked again because of
+Step 2 is needed because the WAL may hold the same refusal twice. A new leader writes again the reports it kept while it followed, in
+case the old leader had not sent them, and an engine repeats its reports after it restarts. The leader looks for the mark of step 3
+before it writes the second (section 4.2), but cannot see it in the short time after it starts, while its table is being built. By then the member may have sent its second cancel, and the order may be marked again because of
 it. Without step 2, the repeated report would remove that mark too.
 
-The mark on a cancel's entry is the same bit of the entry that says, on an order's entry, that the order has a cancel. A cancel's
-entry does not use that bit today, so an entry does not grow.
+An entry is a position in the WAL, and two bits of it are not needed for the position. One says whether the entry is a cancel's. The
+other is the mark: on an order's entry it says that the order has a cancel, and on a cancel's entry that its refusal has freed the
+order. So an entry does not grow. Knowing which entries are cancels' also keeps a cancel that names another cancel, instead of an
+order, from taking an entry ([BUG-0338](../bug_list.md#bug_0338)).
 
 `FirmShares` counts these records wherever it counts new orders, from the WAL, so the count survives a restart or a change of leader.
-A repeated report that is counted twice uses up slightly more of the share than it should. It can never let the table fill.
+A refusal repeated while the leader's table is being built may be counted twice, which uses up slightly more of the share than it
+should. It can never let the table fill.
 
 ### 4.4 If the follower's WAL is cut back
 
@@ -103,41 +113,43 @@ first cancel.
 - A second cancel sent **before** the answer to the first has come back may still be refused with "a cancel for this order was already
   received", which is then true.
 - A firm that has used its whole share of new orders for the day cannot have a wrong cancel forgiven: the next cancel for that order
-  is refused as it is today. A cancel that is right the first time is always carried out. The shares are set far above what a firm is
+  is refused. A cancel that is right the first time is always carried out. The shares are set far above what a firm is
   expected to send, and an operator is warned at 75% and at 90% of one.
 
 ## 6. What it costs
 
 - **An order, and a cancel that is carried out:** one comparison for each report the sequencer writes, of a field it has already
-  decoded.
+  decoded, and 2 bytes more in each record of the WAL.
 - **A refused cancel:** two look-ups in the table.
 - **Memory:** none.
 
-## 7. How it will be shown to work
+## 7. How it is shown to work
 
-Each test is made to fail on purpose before it is believed.
+Each test was made to fail on purpose before it was believed.
 
-- **Unit tests of the table:** an order is freed by a refusal and takes another cancel; the refused cancel is still found; a repeated
-  refusal does not free the order a second time.
-- **The rebuilt table is the same as the one kept.** A test writes a long random sequence of orders, cancels, refusals and repeated
-  refusals, and compares the table the leader kept with the one rebuilt from the same WAL.
-- **Scenario 147**, through the FIX gateway, and **scenario 57**, through the binary gateway: a cancel with the wrong `Symbol`, one with
-  the wrong `Side`, then a correct one, which cancels the order. Scenario 147 fails today, at the second of these.
-- **A change of leader between the refusal and the second cancel:** a new scenario. The second cancel is carried out by the new leader,
-  and the refused cancel, sent again, is answered and is in the WAL once. With the refused cancel's entry removed instead of kept, it
-  must fail.
-- **A restart of both sequencers between the refusal and the second cancel:** the same checks.
-- **A firm at its share:** wrong cancels use it up, after which an order is no longer freed. With the refusals not counted, it must fail.
-- Scenario 139, which sends a second cancel while the first is under way, passes unchanged, as do the loop and both full
-  high-availability suites.
+- **Unit tests of the table** (`LoggedCommandIdentifiersTest`): an order is freed by a refusal and takes another cancel; the refused
+  cancel is still found; a repeated refusal does not free the order a second time.
+- **Every copy of the table agrees** (`ReplicatedWalTest`). A test writes a random run of orders, cancels, refusals and repeated refusals,
+  and compares the leader's table, the follower's, and one built again from the WAL with what the rule says they should hold.
+- **Scenario 147**, through the FIX gateway: a cancel with the wrong `Symbol`, one with the wrong `Side`, then a correct one, which
+  cancels the order. **Scenario 57** checks the refusal through the binary gateway.
+- **Scenario 148.** One order's cancel is refused, and another's is refused twice. The leading sequencer is killed and started again, so
+  that it builds its table again from the WAL. The new leader carries out the corrected cancel of the first order, and still refuses the
+  refused cancel's `ClOrdID` as used. The new leader is then killed, and the first sequencer carries out the corrected cancel of the
+  second order. The firm then uses up its share
+  with orders and refused cancels together, after which an order whose cancel is refused takes no other, and an order not yet sent a
+  cancel takes one.
+- **Scenario 149.** Both matching engines are made to die applying a cancel. The cancel is voided and refused, its order stays open, and
+  another cancel for that order is refused by the sequencer, while a cancel of another order is carried out.
+- **Scenario 139**, which sends a second cancel while the first is under way, passes unchanged.
 
-## 8. Decisions to be made
+## 8. Decisions made, 13 December 2026
 
-1. **A refused cancel that frees its order counts as one new order against the firm's share.** Recommended. Without a count, a member
+1. **A refused cancel that frees its order counts as one new order against the firm's share.** Without a count, a member
    could fill the table by sending wrong cancels without end, and bring about a halt of trading. A fixed number of refusals for each
    order was considered; the table would have to be made larger to hold that number for every order of the day, for something that
    few orders ever need.
-2. **A cancel that was voided because applying it killed an engine does not free its order.** Recommended. Another cancel for the same
+2. **A cancel that was voided because applying it killed an engine does not free its order.** Another cancel for the same
    order is likely to reach the same defect and kill the engines again. The supervisor restarts an engine once and gives up at the
    second interruption, so one member trying again could stop trading for everyone.
    That member's order stays open, with no way for the member to cancel it except by disconnecting, if it asked for that.

@@ -36,6 +36,7 @@ enum OrderOutcomeKind : i8 {
     CancelRefusedUnknown = 6   # a cancel was refused: the session holds no live order with that OrigClOrdID
     RefusedVoided = 7          # a new order was refused because a later command in the WAL voided it
     CancelRefusedVoided = 8    # a cancel was refused because a later command in the WAL voided it
+    CancelRefusedMismatch = 9  # a cancel was refused: its Symbol or Side is not that of the order it names, which stays open
 }
 
 # ------------------------------------------------------------

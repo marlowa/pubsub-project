@@ -766,7 +766,7 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
             current_order_ingress_ns_ = envelope.gateway_ingress_ns;
 
             const CommandSource source = command_source_for(message.seq_no());
-            die_if_named(view, message.seq_no());
+            die_if_named(view.cl_ord_id, fix_common::VoidedKind::new_order, message.seq_no());
             state_machine_.apply_new_order(view, message.seq_no(), envelope.wall_time_ns, envelope.has_trading_date ? envelope.trading_date : 0,
                                            session_identity_from(envelope), source);
             lose_and_regain_lease_if_named(view);
@@ -779,6 +779,7 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
         if (!pubsub_itc_fw_app::decode(view, envelope.payload.data, envelope.payload.size, bytes_consumed, arena, arena_bytes_needed)) {
             refuse_unreadable_command(message, envelope, unreadable_cancel(envelope));
         } else {
+            die_if_named(view.cl_ord_id, fix_common::VoidedKind::cancel, message.seq_no());
             const CommandSource source = command_source_for(message.seq_no());
             state_machine_.apply_cancel(view, message.seq_no(), envelope.wall_time_ns, envelope.has_trading_date ? envelope.trading_date : 0,
                                         session_identity_from(envelope), source);
@@ -887,21 +888,20 @@ void MatchingEngineThread::CancelPiecesLinks::act_on(pubsub_itc_fw::EventMessage
     owner_.on_framework_pdu_message(message);
 }
 
-void MatchingEngineThread::die_if_named(const pubsub_itc_fw_app::NewOrderSingleView& view, int64_t sequence_number) {
+void MatchingEngineThread::die_if_named(std::string_view cl_ord_id, fix_common::VoidedKind kind, int64_t sequence_number) {
     const std::string& named = config_.test_events.die_applying_cl_ord_id;
-    if (named.empty() || view.cl_ord_id != named) {
+    if (named.empty() || cl_ord_id != named) {
         return;
     }
     // A command applied already is passed over, and a voided one is rejected, so neither would reach what kills it.
-    if (sequence_number <= state_machine_.highest_applied() || state_machine_.voids().voiding(sequence_number, fix_common::VoidedKind::new_order) != nullptr) {
+    if (sequence_number <= state_machine_.highest_applied() || state_machine_.voids().voiding(sequence_number, kind) != nullptr) {
         return;
     }
     if (config_.test_events.die_applying_once && died_applying_check_.command() == sequence_number) {
         return;
     }
     // Written straight to the standard error: the Quill log is written by a thread of its own, which the abort stops.
-    fmt::print(stderr, "MatchingEngineThread: dying applying the new order {} at seq={}, as [test_events] die_applying_cl_ord_id says\n", named,
-               sequence_number);
+    fmt::print(stderr, "MatchingEngineThread: dying applying the command {} at seq={}, as [test_events] die_applying_cl_ord_id says\n", named, sequence_number);
     std::fflush(stderr);
     std::abort();
 }

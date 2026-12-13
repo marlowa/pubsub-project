@@ -491,6 +491,39 @@ TEST_F(MatchingEngineStateMachineTest, AFailureBeforeACommandChangesAnythingReje
     EXPECT_EQ(book_.size(), 2U);
 }
 
+// The member is told the order's own status whatever the reason its cancel was refused (R-0151): New while it is open, with
+// its OrderID. The sequencer relies on it too, to take another cancel for the order.
+TEST_F(MatchingEngineStateMachineTest, EveryRefusalOfACancelGivesTheStatusOfTheOrderAsTheBookHoldsIt) {
+    machine_.apply_new_order(new_order("ORD-1", "250"), 1, taken_at, trading_day, member, CommandSource::live);
+    const std::string too_long(fix_order_limits::max_cl_ord_id_length + 1, 'X');
+
+    outputs_.fail_next_outcome = true;
+    machine_.apply_cancel(cancel_of("NO-SUCH-ORDER", "CXL-2"), 2, taken_at, trading_day, member, CommandSource::live);
+    EXPECT_EQ(outputs_.reports.back().ord_status, pubsub_itc_fw_app::OrdStatus::Rejected) << "the book holds no such order";
+    EXPECT_EQ(outputs_.reports.back().order_id, "NONE");
+
+    const auto expect_open = [this](int64_t sequence_number, const char* why) {
+        const RecordedReport& refusal = outputs_.reports.back();
+        EXPECT_EQ(refusal.sequence_number, sequence_number) << why;
+        EXPECT_EQ(refusal.exec_type, pubsub_itc_fw_app::ExecType::Rejected) << why;
+        EXPECT_EQ(refusal.ord_status, pubsub_itc_fw_app::OrdStatus::New) << why;
+        EXPECT_EQ(refusal.order_id, order_id_of(1)) << why;
+        EXPECT_EQ(refusal.leaves_qty, "250") << why;
+        EXPECT_TRUE(book_.contains(OrderKey::make(member, "ORD-1"))) << why;
+    };
+    pubsub_itc_fw_app::OrderCancelRequestView wrong_side = cancel_of("ORD-1", "CXL-3");
+    wrong_side.side = pubsub_itc_fw_app::Side::Sell;
+    outputs_.fail_next_outcome = true;
+    machine_.apply_cancel(wrong_side, 3, taken_at, trading_day, member, CommandSource::live);
+    EXPECT_EQ(outputs_.reports.back().text, "Venue could not process the cancel. The order is unchanged");
+    expect_open(3, "applying the cancel failed");
+
+    machine_.apply_cancel(cancel_of("ORD-1", "CXL-4"), 4, 0, trading_day, member, CommandSource::live);
+    expect_open(4, "the cancel carried no time");
+    machine_.apply_cancel(cancel_of("ORD-1", too_long), 5, taken_at, trading_day, member, CommandSource::live);
+    expect_open(5, "the cancel's own ClOrdID is too long");
+}
+
 // Here the failure comes after the order was put on the book, in sending its acknowledgement. A rejection would then
 // contradict a book that holds the order, so nothing more is sent: the order stands, and the book is published to it.
 TEST_F(MatchingEngineStateMachineTest, AFailureAfterTheBookChangedLeavesTheChangeAndSendsNoRejection) {
@@ -547,6 +580,57 @@ TEST_F(MatchingEngineStateMachineTest, CancelsAnOpenOrderAndReportsItsTerms) {
     EXPECT_FALSE(book_.contains(OrderKey::make(member, "ORD-1")));
     EXPECT_EQ(book_.published(), 2);
     EXPECT_EQ(outputs_.outcomes.back().outcome, pubsub_itc_fw_app::OrderOutcomeKind::Cancelled);
+}
+
+TEST_F(MatchingEngineStateMachineTest, RefusesACancelWhoseSymbolOrSideIsNotTheOrdersAndLeavesTheOrderOpen) {
+    struct Case {
+        std::string_view symbol;
+        pubsub_itc_fw_app::Side side;
+        std::string_view text;
+    };
+    const Case cases[] = {
+        {"BP.L", pubsub_itc_fw_app::Side::Buy, "Symbol differs from the order's. The order is unchanged"},
+        {"VOD.LN", pubsub_itc_fw_app::Side::Buy, "Symbol differs from the order's. The order is unchanged"},
+        {"VOD.L", pubsub_itc_fw_app::Side::Sell, "Side differs from the order's. The order is unchanged"},
+        {"BP.L", pubsub_itc_fw_app::Side::Sell, "Symbol and Side differ from the order's. The order is unchanged"},
+    };
+    machine_.apply_new_order(new_order("ORD-1", "250"), 1, taken_at, trading_day, member, CommandSource::live);
+    int64_t sequence_number = 2;
+    for (const Case& test_case : cases) {
+        pubsub_itc_fw_app::OrderCancelRequestView cancel = cancel_of("ORD-1", "");
+        const std::string cl_ord_id = "CXL-" + std::to_string(sequence_number);
+        cancel.cl_ord_id = cl_ord_id;
+        cancel.symbol = test_case.symbol;
+        cancel.side = test_case.side;
+        machine_.apply_cancel(cancel, sequence_number, taken_at, trading_day, member, CommandSource::live);
+
+        const RecordedReport& refusal = outputs_.reports.back();
+        EXPECT_EQ(refusal.sequence_number, sequence_number);
+        EXPECT_EQ(refusal.exec_type, pubsub_itc_fw_app::ExecType::Rejected);
+        EXPECT_EQ(refusal.ord_status, pubsub_itc_fw_app::OrdStatus::New) << "the order is still open, and the member is told so";
+        EXPECT_EQ(refusal.order_id, order_id_of(1));
+        EXPECT_EQ(refusal.leaves_qty, "250");
+        EXPECT_EQ(refusal.ord_rej_reason, pubsub_itc_fw_app::OrdRejReason::Other);
+        EXPECT_EQ(refusal.text, test_case.text);
+        EXPECT_EQ(refusal.orig_cl_ord_id, "ORD-1") << "carried so the gateway answers with an OrderCancelReject";
+        EXPECT_EQ(outputs_.outcomes.back().outcome, pubsub_itc_fw_app::OrderOutcomeKind::CancelRefusedMismatch);
+        EXPECT_TRUE(book_.contains(OrderKey::make(member, "ORD-1")));
+        ++sequence_number;
+    }
+    machine_.apply_cancel(cancel_of("ORD-1", "CXL-RIGHT"), sequence_number, taken_at, trading_day, member, CommandSource::live);
+    EXPECT_FALSE(book_.contains(OrderKey::make(member, "ORD-1"))) << "a cancel that names the order correctly still cancels it";
+}
+
+TEST_F(MatchingEngineStateMachineTest, ACatchUpRefusesACancelWhoseSideIsNotTheOrdersAsALiveCancelIs) {
+    machine_.apply_new_order(new_order("ORD-1"), 1, taken_at, trading_day, member, CommandSource::catch_up);
+    pubsub_itc_fw_app::OrderCancelRequestView cancel = cancel_of("ORD-1", "CXL-1");
+    cancel.side = pubsub_itc_fw_app::Side::Sell;
+    machine_.apply_cancel(cancel, 2, taken_at, trading_day, member, CommandSource::catch_up);
+
+    EXPECT_EQ(outputs_.reports.back().exec_type, pubsub_itc_fw_app::ExecType::Rejected);
+    EXPECT_EQ(outputs_.reports.back().repeat, ReportIsRepeat::yes);
+    EXPECT_TRUE(book_.contains(OrderKey::make(member, "ORD-1")));
+    EXPECT_EQ(book_.published(), 2) << "the book has reached the refused command's position";
 }
 
 TEST_F(MatchingEngineStateMachineTest, RefusesACancelOfAnOrderTheBookDoesNotHold) {

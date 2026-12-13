@@ -117,7 +117,8 @@ parties, and 100 and 101 are the venue's own:
 
 A cancel the matching engine refuses, such as one for an order the venue does not hold, is
 answered with an OrderCancelReject reporting the order's status as the engine gives it: OrdStatus
-Rejected and OrderID "NONE" for an order it does not hold.
+Rejected and OrderID "NONE" for an order it does not hold. A cancel whose `Symbol` or `Side` is not that of the order it names is
+refused too, with CxlRejReason 99 (Other), text naming the field, and OrdStatus New, because the order stays open (R-0236). The member may then send another, with a new `ClOrdID`.
 
 `ClOrdID` may be up to 64 bytes. That limit is compiled in (`fix_order_limits::max_cl_ord_id_length`
 in `applications/fix_common/FixOrderLimits.hpp`), because the same number sizes the matching

@@ -26,7 +26,8 @@ table must never fall back on the search.
 ## 2. What this design changes, in brief
 
 1. **The table is sized by new orders, not by commands.** It holds an entry for each new order and one for that
-   order's first cancel. A further cancel for an order that already has one is refused at once and never sequenced. A
+   order's first cancel. A further cancel for an order that already has one is refused at once and never sequenced, unless
+   the first was refused and left the order open, when each counts as one new order of the firm's. A
    cancel for an order the venue does not know is sequenced without an entry. So no number of cancels can fill the
    table, and its size is the number of new orders the venue takes in a day.
 2. **Each firm has a share of the table**: the most new orders it may place in a day. When a firm reaches its share,
@@ -61,13 +62,15 @@ A cancel names the order it cancels, by `OrigClOrdID`. The sequencer looks that 
 - **The order has an entry, and no cancel yet.** The cancel takes an entry of its own, keyed by the number made from
   its own comp id and `ClOrdID`, and the order's entry is marked as having a cancel. So a cancel sent again by its
   gateway after a change of leader is found by its own number and answered with what became of the original, as now.
-- **The order already has a cancel.** An order can be cancelled only once, so a second cancel cannot do anything. It
+- **The order already has a cancel**, which has not been refused. An order can be cancelled only once, so a second cancel cannot do
+  anything. (After the matching engine refuses a cancel and the order stays open, the order may be sent another:
+  [another_cancel_after_a_refusal.md](another_cancel_after_a_refusal.md).) The second cancel
   is refused at once and never sequenced or written to the WAL, with the reason `CancelAlreadyReceived`. The member is
   answered as every refusal by the sequencer is answered: a session-level `Reject` (35=3) with `SessionRejectReason`
   99, Other, from the FIX gateway, and a `RequestRefused` with the same reason from the binary gateway, each with the
   text "a cancel for this order was already received". It is not an order cancel reject, because that must state the
   order's current status, which only the matching engine holds ([gateway_refusals.md](../venue/gateway_refusals.md)).
-- **The order has no entry.** The venue holds no such order today. The cancel is sequenced as now, without an entry,
+- **The order has no entry**, or what the cancel names is another cancel. The venue holds no such order today. The cancel is sequenced as now, without an entry,
   and the matching engine rejects it as naming an unknown order. Repeating it changes nothing.
 
 A second cancel that is the **first cancel sent again** after a change of leader carries the same `ClOrdID` as the

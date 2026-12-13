@@ -102,6 +102,41 @@ TEST(SequencerCommandIdentityTest, ACancelThatNamesNoOrderAndANewOrderGiveNoOrde
     EXPECT_TRUE(order.order.empty()) << "only a cancel names an order";
 }
 
+// docs/availability/another_cancel_after_a_refusal.md: the report names the refused cancel and its order, and is not itself
+// taken for the cancel.
+TEST(SequencerCommandIdentityTest, AReportThatFreesAnOrderGivesTheIdentitiesOfTheRefusedCancelAndTheOrder) {
+    pubsub_itc_fw_app::WalRecord record{};
+    record.pdu_id = report;
+    record.has_sender_comp_id = true;
+    record.sender_comp_id = "MEMBER";
+    record.has_cl_ord_id = true;
+    record.cl_ord_id = "cancel-1";
+    record.has_orig_cl_ord_id = true;
+    record.orig_cl_ord_id = "order-1";
+    record.has_session_protocol = true;
+    record.session_protocol = gateway_ids::binary_order_gateway;
+    record.has_answers_seq_no = true;
+    record.answers_seq_no = 7;
+    const sequencer::SequencerCommandIdentity reader;
+    std::vector<uint8_t> scratch(pubsub_itc_fw::CommandIdentityInterface::scratch_size);
+    for (const bool frees : {false, true}) {
+        record.order_takes_another_cancel = frees;
+        std::vector<uint8_t> bytes(1024);
+        size_t written = 0;
+        size_t needed = 0;
+        ASSERT_TRUE(pubsub_itc_fw_app::encode(record, bytes.data(), bytes.size(), written, needed));
+        Buffer buffer{};
+        const pubsub_itc_fw::CommandIdentityInterface::RecordIdentity found = reader.identity_of(
+            pubsub_itc_fw::WalEntryContents{1, 0, pubsub_itc_fw_app::WalRecord::message_pdu_id, bytes.data(), written}, scratch.data(), buffer.data());
+        EXPECT_EQ(found.answers, 7);
+        EXPECT_EQ(found.size, 0U) << "the report is not the cancel";
+        const std::string refused(buffer.data(), found.refused_cancel_size);
+        const std::string order(buffer.data() + found.refused_cancel_size, found.order_size);
+        EXPECT_EQ(refused, frees ? identity("MEMBER", gateway_ids::binary_order_gateway, "cancel-1") : std::string());
+        EXPECT_EQ(order, frees ? identity("MEMBER", gateway_ids::binary_order_gateway, "order-1") : std::string());
+    }
+}
+
 TEST(SequencerCommandIdentityTest, EachOfTheThreeValuesChangesTheIdentity) {
     const std::string base = identity("MEMBER1", gateway_ids::fix_order_gateway, "order-1");
     EXPECT_FALSE(base.empty());

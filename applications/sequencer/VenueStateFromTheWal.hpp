@@ -64,7 +64,9 @@ class VenueStateFromTheWal {
         int64_t wall_time_ns{0};         ///< when the record was written, wall-clock nanoseconds since the Unix epoch
         bool has_report_position{false}; ///< for a report: where it stands in the reports its matching engine sent
         EngineReportPosition report_position{};
-        std::string_view sender_comp_id; ///< for a member's command: its comp id; empty otherwise
+        std::string_view sender_comp_id; ///< for a member's command, and a report to a member: the member's comp id; empty otherwise
+        /// for a report: whether it says that a refused cancel's order may be sent another
+        bool order_takes_another_cancel{false};
     };
 
     /// What noting a record changed.
@@ -73,13 +75,14 @@ class VenueStateFromTheWal {
         bool phase_changed{false};    ///< the phase or the trading day changed
         bool schedule_changed{false}; ///< a TradingSchedule was noted
         bool void_added{false};       ///< a void not held before
-        bool firm_counted{false};     ///< a member's new order, counted against its firm's share in firm
-        FirmShares::Noted firm{};     ///< what counting the new order did to its firm, when firm_counted
+        bool firm_counted{false};     ///< something counted against the member's firm's share, as firm says
+        FirmShares::Noted firm{};     ///< what the count did to the firm, when firm_counted
     };
 
     explicit VenueStateFromTheWal(pubsub_itc_fw::QuillLogger& logger) : logger_(logger) {}
 
-    /// Counts each member's new order noted from now on against its firm's share in @p shares, which must outlive this
+    /// Counts each member's new order noted from now on, and each refused cancel whose order may be sent another, against
+    /// its firm's share in @p shares, which must outlive this
     /// (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
     void count_new_orders_in(FirmShares& shares) {
         firm_shares_ = &shares;

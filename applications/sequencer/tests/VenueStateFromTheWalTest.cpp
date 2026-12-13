@@ -292,6 +292,22 @@ TEST_F(VenueStateFromTheWalTest, EachMembersNewOrderIsCountedAgainstItsFirmHowev
     EXPECT_TRUE(shares.at_share("CAM001")) << "three orders, a share of three";
 }
 
+// docs/availability/another_cancel_after_a_refusal.md: a refused cancel whose order may be sent another counts as one new
+// order, so that a member cannot fill the record of commands with cancels it knows will be refused.
+TEST_F(VenueStateFromTheWalTest, ARefusedCancelWhoseOrderMayBeSentAnotherCountsAgainstTheFirm) {
+    FirmShares shares(2, logger_);
+    state_->count_new_orders_in(shares);
+    Record report{};
+    report.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
+    report.sender_comp_id = "CAM001";
+    EXPECT_FALSE(state_->note_record(1, report, How::written_by_this_leader).firm_counted) << "any other report counts for nothing";
+    report.order_takes_another_cancel = true;
+    EXPECT_EQ(state_->note_record(2, report, How::read_at_open).firm.placed, 1);
+    EXPECT_FALSE(shares.at_share("CAM001"));
+    EXPECT_EQ(state_->note_record(3, report, How::written_as_follower).firm.placed, 2);
+    EXPECT_TRUE(shares.at_share("CAM001"));
+}
+
 TEST_F(VenueStateFromTheWalTest, NeitherACancelNorACommandWithoutACompIdIsCounted) {
     FirmShares shares(3, logger_);
     state_->count_new_orders_in(shares);

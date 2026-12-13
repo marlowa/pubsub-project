@@ -8,18 +8,18 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 53 open entries, and each is judged below. The figures:
+There are 51 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
 | Breach of a named principle | 3: BUG-0128, BUG-0119, BUG-0323; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
-| Decided, and waiting to be built | 3: BUG-0336, and BUG-0048 and BUG-0113, the recovery service |
+| Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
 | Investigation | 17 |
 | Test or tool | 9 |
-| Defect that breaks no principle | 4: BUG-0309, BUG-0328, BUG-0334, BUG-0337 |
+| Defect that breaks no principle | 3: BUG-0309, BUG-0328, BUG-0334 |
 
 **The decisions that would unblock the most.**
 
@@ -102,8 +102,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0330](bug_list.md#bug_0330) | A test tool; the venue refuses the duplicates correctly, and a run that gives each session its own `--first-cl-ord-id` is not affected |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0334](bug_list.md#bug_0334) | The setting has no effect, and having none is what the venue needs: no subscriber is dropped for being behind |
-| [BUG-0337](bug_list.md#bug_0337) | The text says that the order is unchanged, and it happens only after a fault in the engine |
-| [BUG-0336](bug_list.md#bug_0336) | The cancel names the order exactly by its ClOrdID, and the report says which order was cancelled |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
 | [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0305](bug_list.md#bug_0305), [BUG-0321](bug_list.md#bug_0321), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312) | Each is in a test, a script, a model check or the build, not in the venue |
@@ -271,8 +269,6 @@ Six entries.
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
 | [BUG-0047](bug_list.md#bug_0047): disaster recovery is not modelled | **New requirement**, deliberately deferred | Not designed | Nothing until Andrew says |
 | [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
-| [BUG-0337](bug_list.md#bug_0337): a request to cancel that fails inside the matching engine is answered with the order's status as Rejected, although the order is open | **Defect** | The rejection in `MatchingEngineStateMachine::apply_cancel` gives OrdStatus Rejected and OrderID "NONE" without looking the order up, which R-0151 does not allow |
-| [BUG-0336](bug_list.md#bug_0336): a request to cancel that names the wrong Symbol or Side still cancels the order | **Defect** | Decided: the engine refuses such a cancel. It waits for the design that lets the member send another, [another_cancel_after_a_refusal.md](availability/another_cancel_after_a_refusal.md) |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
 exists. BUG-0245 needs one run.

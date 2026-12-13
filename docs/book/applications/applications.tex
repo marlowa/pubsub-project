@@ -129,6 +129,33 @@ status. Each answer names the reason, such as the fields that were missing.
   \covers{ha_test:56}
 \end{requirement}
 
+\begin{requirement}{R-0236}{A request to cancel that names the wrong symbol or side is refused}
+  The matching engine shall refuse a request to cancel whose symbol or side is not that of
+  the order it names, and shall leave the order open. The refusal shall report the order's
+  status and say which field differs. The venue shall then accept another request to
+  cancel the order.
+  \rationale{A request to cancel names the order by its identifier, and FIX requires it to
+  carry the order's symbol and side too. Where they disagree, the member may have named the
+  wrong order, and a cancel cannot be undone: an order entered again has lost its place in
+  the queue. Refusing costs the member one more message, and tells it that its records and
+  the venue's differ.
+
+  FIX~5.0~SP2 does not say what to do when they disagree. Exchanges differ. Euronext and CME
+  refuse a request whose side is not the order's, the London Stock Exchange requires the side
+  to match, and Cboe ignores both fields. The venue does not answer ``unknown order'', as
+  Euronext does, because the member could take that to mean that the order is not open.
+
+  Each request refused in this way counts as one new order against the most that the
+  member's firm may place in a day, so that requests known to be wrong cannot fill the
+  venue's record of the day's commands. A firm that has reached that figure is not given
+  another attempt. Neither is a member whose request stopped a matching engine, because
+  another for the same order could stop it again.}
+  \covers{ha_test:57}
+  \covers{ha_test:147}
+  \covers{ha_test:148}
+  \covers{ha_test:149}
+\end{requirement}
+
 \begin{requirement}{R-0152}{Both gateways refuse the same commands for the same reasons}
   Each gateway shall check a member's order or request to cancel before passing it to the
   sequencer, and shall refuse one that has a required field empty, an enumerated field

@@ -1418,6 +1418,9 @@ class Scenario(NamedTuple):
     # When True, a second cancel of one order is refused with a session-level Reject and is not written, and a new
     # order using the first cancel's ClOrdID is refused as an identifier already used.
     assert_second_cancel_refused: bool = False
+    # When True, an order whose cancel the matching engine refused takes another, also after each sequencer has been
+    # restarted and led, until the firm has used its share. See run_scenario's "another cancel after a refusal" block.
+    assert_another_cancel_after_refusal: bool = False
     # When True, assert that no halt for the recovery limit was written: a failover finishes well within the limit.
     assert_no_recovery_halt: bool = False
     # When True, the leading matching engine is started with its sends on the link between the engines made to fail
@@ -1446,6 +1449,10 @@ class Scenario(NamedTuple):
     # once; the scenario requires it to be restarted, find that its peer applied the order, ask for no void, and the order
     # to be accepted. See the same block.
     assert_engine_death_not_voided: bool = False
+    # When True, both matching engines are started to die applying the cancel whose ClOrdID is _DIE_APPLYING_CL_ORD_ID; the
+    # scenario requires it to be voided and refused, and a second cancel of the same order to be refused by the sequencer.
+    # See run_scenario's "a cancel that kills the matching engines" block.
+    assert_crashing_cancel_voided: bool = False
     # When True, the matching engine leading at the start acts as if its lease ran out and was at once granted again, just
     # after it applies a named order ([test_events] lose_and_regain_lease_after_cl_ord_id), and the orders placed after it
     # must be accepted: the engine must lead again, not stay a follower (BUG-0218).
@@ -5538,6 +5545,28 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 149 -- a cancel that kills both matching engines is voided, and its order takes no other cancel.
+    #
+    # docs/availability/another_cancel_after_a_refusal.md, section 8, decision 2. Both engines die whenever they apply one
+    # named cancel, so it is voided and refused to the member, and its order stays open. Another cancel for that order could
+    # kill both engines again, so the sequencer must refuse it, although the matching engine's report of the refusal gives
+    # the order's status as New. Cancels of other orders must still be carried out.
+    Scenario(
+        number=149,
+        short_name="cancel_that_kills_both_engines_is_not_repeated",
+        description="A cancel that kills both matching engines is voided, and another cancel for its order is refused",
+        expected_outcome=(
+            "both engines die applying the named cancel and are restarted; it is voided and refused to the member; a second cancel of the "
+            "same order is refused by the sequencer, and a cancel of another order is carried out"
+        ),
+        me_ha=True,
+        supervised=("matching_engine_primary", "matching_engine_secondary"),
+        assert_crashing_cancel_voided=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 93 -- an engine whose lease runs out and is at once granted again leads again.
     #
     # BUG-0218. When both arbiters die, the leading engine's lease can run out and its peer grant it another within
@@ -6322,6 +6351,31 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 148 -- an order takes another cancel after the matching engine refuses one and the order stays open.
+    #
+    # docs/availability/another_cancel_after_a_refusal.md. A member's cancel of one order names the wrong symbol and is refused, and
+    # two cancels of another name the wrong side and are refused. The leading sequencer is killed and started again, which
+    # makes it build its record again from the WAL. The new leader, which knew of the refusals only as a follower, must
+    # accept the corrected cancel of the first order, and must still refuse the refused cancel's ClOrdID as used. Then the
+    # new leader is killed, and the first sequencer must accept the corrected cancel of the second order. Last, each refusal counts as one new order against the firm's share of 40: once the
+    # firm is at its share, an order whose cancel is refused takes no other, and an order not yet sent a cancel takes one.
+    Scenario(
+        number=148,
+        short_name="another_cancel_after_a_refusal",
+        description="After the matching engine refuses a cancel and the order stays open, the member can send another, within its firm's share",
+        expected_outcome=(
+            "the corrected cancel is carried out by a sequencer that followed when the first was refused, and by one that built its record "
+            "again from the WAL; a refused cancel's ClOrdID stays used; and once the firm is at its share a refusal no longer lets the order "
+            "take another cancel"
+        ),
+        firm_shares=_SCENARIO_FIRM_SHARES,
+        assert_another_cancel_after_refusal=True,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 140 -- a drop copy session is sent a copy of each report of the comp ids in its scope, and what it missed.
     #
     # docs/venue/drop_copy.md. The drop copy service runs with one session, DROPCOPY1, whose scope is the member's comp
@@ -6471,7 +6525,8 @@ _SCENARIOS: list[Scenario] = [
         expected_outcome=(
             "the order with 2,500 parties is refused with an execution report saying NoPartyIDs has more entries than the 16 "
             "accepted, and those with a Text of 300 bytes and with a Text that is not valid UTF-8 are refused naming Text; cancels with "
-            "too long a Symbol, too long an OrderQty and a Symbol that is not valid UTF-8 are refused with a Reject naming the field; and "
+            "too long a Symbol, too long an OrderQty and a Symbol that is not valid UTF-8 are refused with a Reject naming the field; cancels "
+            "whose Symbol or Side is not the order's are refused by the matching engine and leave the order open; and "
             "an order whose Text has an accented letter in UTF-8, and one with two parties, are accepted"
         ),
         assert_orders_over_limits_refused=True,
@@ -8533,7 +8588,7 @@ _REPORT_ORDERS_NOW: tuple = _REPORT_ORDERS_OF
 # How long the gateways of the scenario being run wait before announcing their sessions on a sequencer link that has
 # come up; set from the scenario before anything is started.
 _ANNOUNCEMENT_DELAY_MS_NOW: int = 0
-# The ClOrdID of the order that scenarios 90 and 91 have matching engines die applying.
+# The ClOrdID of the order that scenarios 90 and 91, and of the cancel that scenario 149, have matching engines die applying.
 _DIE_APPLYING_CL_ORD_ID = "die-applying-1"
 # The matching engines of the scenario being run that are to die applying an order, each with the order's ClOrdID and
 # whether it dies only once ([test_events] die_applying_cl_ord_id and die_applying_once); set from the scenario before
@@ -8615,7 +8670,7 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
     whose orders a matching engine reports the outcome of. comp_ids_without_session lists the comp ids whose reports a
     sequencer is to expect to reach no session. delay_session_announcements_ms is how long a gateway waits before it
     announces its sessions on a sequencer link that has come up. die_applying, for a matching engine, is the ClOrdID of a
-    new order it dies applying, and whether it dies only once. lose_and_regain_lease_after, for a matching engine, is the
+    new order or cancel it dies applying, and whether it dies only once. lose_and_regain_lease_after, for a matching engine, is the
     ClOrdID of a new order after which it acts as if its lease ran out and was at once granted again.
     stop_applying_after, for a matching engine, is the ClOrdID of a new order after which it applies no further command,
     while it stays connected and renews its lease. stop_sending_reports_after is the ClOrdID of one after which it holds
@@ -10183,7 +10238,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # otherwise the primary.
         dies_first = engine_first or "matching_engine_primary"
         dies_second = "matching_engine_secondary" if dies_first == "matching_engine_primary" else "matching_engine_primary"
-        if scenario.assert_crashing_command_voided:
+        if scenario.assert_crashing_command_voided or scenario.assert_crashing_cancel_voided:
             _DIE_APPLYING_NOW = {dies_first: (_DIE_APPLYING_CL_ORD_ID, False), dies_second: (_DIE_APPLYING_CL_ORD_ID, False)}
         elif scenario.assert_engine_death_not_voided:
             _DIE_APPLYING_NOW = {dies_first: (_DIE_APPLYING_CL_ORD_ID, True)}
@@ -10835,7 +10890,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 and not scenario.assert_overload_keeps_leaders_and_standbys
                 and not scenario.assert_book_survives_peer_link_break and not scenario.assert_kept_reports_sent_on_promotion
                 and not scenario.assert_follower_finds_reports_differ and not scenario.assert_crashing_command_voided
-                and not scenario.assert_engine_death_not_voided and not scenario.assert_lease_lost_and_regained
+                and not scenario.assert_engine_death_not_voided and not scenario.assert_crashing_cancel_voided and not scenario.assert_lease_lost_and_regained
                 and not scenario.assert_engine_stops_working and not scenario.assert_following_engine_stop_signalled
                 and not scenario.assert_restarted_engine_repeats_few_reports
                 and not scenario.end_of_day_leader_stops):
@@ -13741,6 +13796,80 @@ def run_scenario(scenario: Scenario, args) -> bool:
             log("  a new order with the first cancel's ClOrdID was refused as already used -- OK")
             member.close()
 
+        # ── Another cancel after a refusal ──
+        if scenario.assert_another_cancel_after_refusal:
+            what = "another cancel after a refusal"
+            tag = f"again-{datetime.now().strftime('%H%M%S')}"
+            member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+            wait = args.failover_timeout + args.recovery_timeout
+
+            def place_orders(*labels: str) -> list[str]:
+                cl_ord_ids = [f"{tag}-{label}" for label in labels]
+                accepted, _ = accepted_and_refused(place_new_orders(member, cl_ord_ids, wait, what), cl_ord_ids)
+                if len(accepted) != len(cl_ord_ids):
+                    die(f"{what}: {len(accepted)} of {len(cl_ord_ids)} orders were accepted; all were wanted")
+                return cl_ord_ids
+
+            def answer_to_cancel(label: str, order: str, **wrong: str) -> dict[int, str]:
+                cancel_id = f"{tag}-{label}"
+                member.order_cancel_request(cancel_id, order, **wrong)
+                deadline = time.monotonic() + wait
+                while time.monotonic() < deadline:
+                    for message in member.receive(timeout=0.5):
+                        if message.get(11) == cancel_id or (message.get(35) == "3" and message.get(372) == "F"):
+                            return message
+                die(f"{what}: the cancel {cancel_id} was never answered")
+
+            def expect_engine_refuses(label: str, order: str, **wrong: str) -> None:
+                answer = answer_to_cancel(label, order, **wrong)
+                if (answer.get(35), answer.get(102), answer.get(39)) != ("9", "99", "0"):
+                    die(f"{what}: the cancel {label} with {wrong} was answered with {answer}; an OrderCancelReject with CxlRejReason 99 and "
+                        "OrdStatus New was wanted")
+
+            def expect_cancelled(label: str, order: str, when: str) -> None:
+                answer = answer_to_cancel(label, order)
+                if answer.get(35) != "8" or answer.get(39) != "4":
+                    die(f"{what}: the corrected cancel {label}, {when}, was answered with {answer}; it was to be carried out")
+                log(f"  the corrected cancel was carried out {when} -- OK")
+
+            def change_leader(old: str, new: str) -> None:
+                change_the_leading_sequencer(old, new, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir, prefix=prefix,
+                                             failover_timeout=args.failover_timeout, what=what)
+
+            first, second, third, fourth = place_orders("first", "second", "third", "fourth")
+            expect_engine_refuses("first-wrong", first, symbol="OTHER")
+            # Refused before the first change of leader, so that the first sequencer, started again, learns of these refusals
+            # only by reading its WAL. Were they refused later, it would learn of them as a follower.
+            expect_engine_refuses("second-wrong-1", second, side="2")
+            expect_engine_refuses("second-wrong-2", second, side="2")
+            change_leader("sequencer_primary", "sequencer_secondary")
+            reused = place_new_orders(member, [f"{tag}-first-wrong"], wait, what)[f"{tag}-first-wrong"]
+            if reused.get(39) != "8" or "ClOrdID already used today" not in (reused.get(58) or ""):
+                die(f"{what}: a new order with the refused cancel's ClOrdID was answered with {reused}; it was to be refused as already used")
+            log("  a new order with the refused cancel's ClOrdID was refused as already used -- OK")
+            expect_cancelled("first-right", first, "by the sequencer that followed when the first cancel was refused")
+
+            change_leader("sequencer_secondary", "sequencer_primary")
+            expect_cancelled("second-right", second, "by a sequencer that built its record again from the WAL")
+
+            # Counted so far: four orders and three refusals. The rest of the share but two goes on orders.
+            counted = 4 + 3
+            place_orders(*[f"fill-{index}" for index in range(_SHARED_FIRM_SHARE - counted - 2)])
+            expect_engine_refuses("third-wrong-1", third, side="2")
+            expect_engine_refuses("third-wrong-2", third, side="2")
+            refused = place_new_orders(member, [f"{tag}-too-many"], wait, what)[f"{tag}-too-many"]
+            if refused.get(39) != "8" or refused.get(103) != "3":
+                die(f"{what}: a new order from a firm whose orders and refused cancels make up its share was answered with {refused}; it was to be "
+                    "refused with OrdRejReason 3. The refused cancels were not counted")
+            log(f"  orders and refused cancels together used the firm's share of {_SHARED_FIRM_SHARE} -- OK")
+            expect_engine_refuses("third-wrong-3", third, side="2")
+            last = answer_to_cancel("third-right", third)
+            if last.get(35) != "3" or "a cancel for this order was already received" not in (last.get(58) or ""):
+                die(f"{what}: with the firm at its share, the cancel after a refusal was answered with {last}; it was to be refused")
+            log("  with the firm at its share, a refused cancel no longer lets its order take another -- OK")
+            expect_cancelled("fourth-right", fourth, "for an order not yet sent a cancel, with the firm at its share")
+            member.close()
+
         # ── The follower's copy of the book across a break in the link between the engines ──
         # BUG-0187. Each order and cancel is answered before the next is sent, and every one of them names its ClOrdID, so
         # what the member was told is known exactly: the orders it was told are open are those placed and not cancelled.
@@ -14221,6 +14350,57 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 member.close()
                 die(f"{what}: the leading sequencer never said the engine that follows applies commands again, 20 s after {follower} resumed")
             log("  the leading sequencer said the engine that follows applies commands again -- OK")
+            member.close()
+
+        # ── A cancel that kills the matching engines (docs/availability/another_cancel_after_a_refusal.md, section 8) ──
+        if scenario.assert_crashing_cancel_voided:
+            what = "a cancel that kills the matching engines"
+            log(f"=== {what.capitalize()} ===")
+            engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+            time.sleep(_RAW_CLIENT_SETTLE)
+            member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+
+            def answer_to_cancelling(cancel_id: str, order: str, timeout: float) -> dict[int, str]:
+                member.order_cancel_request(cancel_id, order)
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    for message in member.receive(timeout=0.5):
+                        if message.get(11) == cancel_id or (message.get(35) == "3" and message.get(372) == "F"):
+                            return message
+                die(f"{what}: the cancel {cancel_id} of {order} was not answered within {timeout:.0f}s")
+
+            orders = ["die-cancel-order-1", "die-cancel-order-2"]
+            accepted, _ = accepted_and_refused(place_new_orders(member, orders, args.recovery_timeout, what), orders)
+            if accepted != orders:
+                die(f"{what}: only {accepted} of {orders} were accepted")
+            # Long enough for the follower to apply them too.
+            time.sleep(1.0)
+            kill_mark = _TEST_EVENTS.mark()
+            refusal = answer_to_cancelling(_DIE_APPLYING_CL_ORD_ID, orders[0], 150.0)
+            outcomes = {}
+            for engine in _DIE_APPLYING_NOW:
+                found = engine_event(engine, "DiedApplying", kill_mark, 90.0)
+                if found is None:
+                    die(f"{what}: {engine} never said, after it was started again, that it died applying {_DIE_APPLYING_CL_ORD_ID}")
+                outcomes[engine] = found.outcome
+            if engine_events.DiedApplyingOutcome.Voided not in outcomes.values():
+                die(f"{what}: neither engine had the cancel voided ({outcomes})")
+            if refusal.get(35) != "9" or refusal.get(39) != "0" or "matching engines stopped" not in refusal.get(58, ""):
+                die(f"{what}: the voided cancel was answered with {refusal}; an OrderCancelReject with OrdStatus New, saying the matching engines "
+                    "stopped applying it, was wanted")
+            log(f"  both engines died applying the cancel, and it was refused to the member with its order still open: {refusal.get(58)} -- OK")
+            second = answer_to_cancelling("die-cancel-again", orders[0], 30.0)
+            if second.get(35) != "3" or "a cancel for this order was already received" not in second.get(58, ""):
+                die(f"{what}: another cancel of the same order was answered with {second}; the sequencer was to refuse it, because the first one "
+                    "killed the matching engines")
+            log("  another cancel of the same order was refused by the sequencer -- OK")
+            other = answer_to_cancelling("die-cancel-other", orders[1], 30.0)
+            if other.get(35) != "8" or other.get(39) != "4":
+                die(f"{what}: the cancel of another order was answered with {other}; it was to be carried out")
+            log("  a cancel of another order was carried out -- OK")
             member.close()
 
         # ── A command that kills the matching engines (docs/availability/voided_commands.md, section 4) ──
@@ -16509,13 +16689,26 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     "Reason 5 and the field side named.")
             log("  binary checks: a cancel with an undefined Side was refused with RequestRefused, Reason 5, Field side -- OK")
 
-            # 4. A valid cancel of the valid order goes through.
+            # 4. A cancel whose Side is not the order's is refused by the matching engine, which holds the order, and the order
+            #    stays open (R-0236). It names an order of its own, because binary_client makes a cancel's ClOrdID from the
+            #    order's, and the venue accepts each ClOrdID once in a day.
+            bought = binary_order("bought")
+            if bought["ord_status"] != "New":
+                die(f"binary checks: the order to be cancelled with the wrong side came back as {bought}; expected OrdStatus New.")
+            reply = binary_reply(f"{bought['cl_ord_id']}-CANCEL", "--cancel", bought["cl_ord_id"], "--side", "2")
+            if (reply["kind"] != "OrderCancelReject" or reply["cxl_rej_reason"] != "99" or reply["ord_status"] != "New"
+                    or reply["text"] != "Side differs from the order's. The order is unchanged"):
+                die(f"binary checks: a cancel naming the other side came back as {reply}; expected an OrderCancelReject with "
+                    "CxlRejReason 99, OrdStatus New and the text naming Side.")
+            log("  binary checks: a cancel naming the other side was refused by the engine, and the order stays open -- OK")
+
+            # 5. A valid cancel of the valid order goes through.
             reply = binary_reply(bad_cancel_id, "--cancel", accepted["cl_ord_id"])
             if reply["kind"] != "ExecutionReport" or reply["ord_status"] != "Canceled":
                 die(f"binary checks: cancelling the valid order came back as {reply}; expected OrdStatus Canceled.")
             log("  binary checks: a valid cancel cancelled the order -- OK")
 
-            # 5. The matching engine's refusal of a cancel for an order it never held arrives as an
+            # 6. The matching engine's refusal of a cancel for an order it never held arrives as an
             #    OrderCancelReject with CxlRejReason 1, Unknown order.
             unknown = f"bin-{binary_tag}-never-placed"
             reply = binary_reply(f"{unknown}-CANCEL", "--cancel", unknown)
@@ -16568,8 +16761,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_fix_status(member, in_utf_8, "0", what)
                 log(f"  {in_utf_8}: an order whose Text has an accented letter in UTF-8 was accepted -- OK")
 
-                def expect_refused_cancel(label: str, symbol: str, quantity: str, tag: str, reason: str) -> None:
-                    member.send("F", [(11, f"limits-{run_tag}-{label}"), (41, in_utf_8), (55, symbol), (54, "1"), (60, utc_timestamp()),
+                def cancel_reply(label: str, symbol: str, side: str, quantity: str) -> dict[int, str]:
+                    """Asks to cancel the order in_utf_8, and returns the answer."""
+                    member.send("F", [(11, f"limits-{run_tag}-{label}"), (41, in_utf_8), (55, symbol), (54, side), (60, utc_timestamp()),
                                       (38, quantity)])
                     deadline = time.monotonic() + _RAW_REPLY_TIMEOUT
                     reply = None
@@ -16577,6 +16771,10 @@ def run_scenario(scenario: Scenario, args) -> bool:
                         reply = next((r for r in member.receive(timeout=0.5) if r.get(35) in ("3", "8", "9", "j")), None)
                     if reply is None:
                         die(f"{what}: the cancel with {label} was never answered.")
+                    return reply
+
+                def expect_refused_cancel(label: str, symbol: str, quantity: str, tag: str, reason: str) -> None:
+                    reply = cancel_reply(label, symbol, "1", quantity)
                     found = (reply.get(35), reply.get(371), reply.get(373), reply.get(58))
                     if found != ("3", tag, "5", reason):
                         die(f"{what}: the cancel with {label} was answered with MsgType, RefTagID, SessionRejectReason and Text {found}; "
@@ -16586,6 +16784,21 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 expect_refused_cancel("a long symbol", "S" * 36, "10", "55", "Symbol exceeds maximum length of 35")
                 expect_refused_cancel("a long quantity", _REUSE_SYMBOL, "1" * 25, "38", "OrderQty exceeds maximum length of 24")
                 expect_refused_cancel("a Latin-1 symbol", "caf\xe9", "10", "55", "Symbol is not valid UTF-8")
+
+                # These the gateway passes on, and the matching engine, which holds the order, refuses: an OrderCancelReject with
+                # CxlRejReason 99 (Other) and the order's status, New, because the order stays open (R-0236).
+                for label, symbol, side, reason in (("another symbol", "OTHER", "1", "Symbol differs from the order's. The order is unchanged"),
+                                                    ("the other side", _REUSE_SYMBOL, "2", "Side differs from the order's. The order is unchanged")):
+                    reply = cancel_reply(label, symbol, side, "10")
+                    found = (reply.get(35), reply.get(102), reply.get(39), reply.get(58))
+                    if found != ("9", "99", "0", reason):
+                        die(f"{what}: the cancel naming {label} was answered with MsgType, CxlRejReason, OrdStatus and Text {found}; "
+                            f"expected {('9', '99', '0', reason)}.")
+                    log(f"  a cancel naming {label}: refused by the matching engine, {reason!r} -- OK")
+                reply = cancel_reply("the right order", _REUSE_SYMBOL, "1", "10")
+                if reply.get(35) != "8" or reply.get(39) != "4":
+                    die(f"{what}: the cancel naming the order correctly was answered with {reply}; expected an execution report, Canceled.")
+                log("  a cancel naming the order correctly: cancelled -- OK")
                 within = f"limits-{run_tag}-within"
                 member.send("D", order_body(within, 2))
                 check_fix_status(member, within, "0", what)

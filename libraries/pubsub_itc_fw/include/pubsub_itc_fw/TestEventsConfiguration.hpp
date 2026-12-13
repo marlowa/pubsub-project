@@ -67,15 +67,15 @@ struct TestEventsConfiguration {
     /// (docs/availability/recording_statements_in_the_background.md, BUG-0142).
     int32_t delay_statement_writes_ms{0};
 
-    /// The ClOrdID of a new order the matching engine dies applying, from the optional `die_applying_cl_ord_id` key;
-    /// empty, for none, when it is absent. Read by the matching engine, which aborts where it would apply a new order
-    /// with this ClOrdID, after recording in its open-order region that it is applying it, unless the order is voided or
+    /// The ClOrdID of a new order or cancel the matching engine dies applying, from the optional `die_applying_cl_ord_id` key;
+    /// empty, for none, when it is absent. Read by the matching engine, which aborts where it would apply a command
+    /// with this ClOrdID, after recording in its open-order region that it is applying it, unless the command is voided or
     /// applied already. It lets a test give the engines a command that crashes them; see
     /// docs/availability/voided_commands.md, section 4.
     std::string die_applying_cl_ord_id;
 
-    /// Whether the matching engine dies applying that order only once, from the optional `die_applying_once` key; false
-    /// when it is absent. When true, an engine whose region records that it died applying the order applies it the next
+    /// Whether the matching engine dies applying that command only once, from the optional `die_applying_once` key; false
+    /// when it is absent. When true, an engine whose region records that it died applying the command applies it the next
     /// time, as an engine that died for some reason other than the command would. When false, it dies every time, as an
     /// engine does on a command that reaches a defect in it.
     bool die_applying_once{false};

@@ -535,6 +535,39 @@ class MatchingEngineStateMachine {
                                  const fix_common::SessionIdentity& session, ReportIsRepeat repeat);
 
     /**
+     * @brief Fills in what a report refusing a request to cancel says of the order the request named: its OrderID, its
+     *        status and its open quantity, as the book holds them (R-0151).
+     *
+     * An order the book holds is New. One it does not hold is reported as Rejected, with the OrderID "NONE" and nothing open.
+     * The sequencer takes another cancel for an order only if the refusal says that the order is New
+     * (docs/availability/another_cancel_after_a_refusal.md).
+     *
+     * @param[out] report          The report; the three fields are set, and the OrderID points into @p order_id_buffer.
+     * @param[in]  orig_cl_ord_id  The ClOrdID of the order, as the request gave it.
+     * @param[in]  session         The session that sent the request.
+     * @param[out] order_id_buffer Where the OrderID is written; it must outlive the sending of @p report.
+     */
+    void describe_order_named(pubsub_itc_fw_app::ExecutionReport& report, std::string_view orig_cl_ord_id, const fix_common::SessionIdentity& session,
+                              ReportIdentifiers::Buffer& order_id_buffer);
+
+    /**
+     * @brief Refuses a request to cancel whose Symbol or Side is not that of the order it names, and leaves the order open (R-0236).
+     *
+     * A disagreement suggests that the member named the wrong order, and a cancel cannot be undone. The report carries the
+     * order's identifier and its status, and the OrigClOrdID, so each gateway sends it to the member as an OrderCancelReject
+     * that says the order is still open (R-0151).
+     *
+     * @param[in] view            The request.
+     * @param[in] entry           The order it names, as the book holds it.
+     * @param[in] sequence_number The request's sequence number.
+     * @param[in] transact_time   The time the venue took it.
+     * @param[in] session         The session that sent it.
+     * @param[in] repeat          Whether the report may repeat one an earlier engine sent.
+     */
+    void refuse_mismatched_cancel(const pubsub_itc_fw_app::OrderCancelRequestView& view, const OrderEntry& entry, int64_t sequence_number,
+                                  int64_t transact_time, const fix_common::SessionIdentity& session, ReportIsRepeat repeat);
+
+    /**
      * @brief Whether a live order or cancel carries a sequence number at or below one already acted on.
      *
      * The sequence numbers the leading sequencer sends only go forward, so one that does not means

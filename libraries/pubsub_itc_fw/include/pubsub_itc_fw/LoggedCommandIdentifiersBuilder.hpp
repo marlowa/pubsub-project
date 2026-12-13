@@ -213,6 +213,11 @@ class LoggedCommandIdentifiersBuilder {
             return;
         }
         const CommandIdentityInterface::RecordIdentity found = identity_->identity_of(*contents, scratch_.data(), identity_buffer_.data());
+        if (found.refused_cancel_size > 0 && found.order_size > 0 && found.refused_cancel_size + found.order_size <= identity_buffer_.size()) {
+            static_cast<void>(built_->free_order(built_->number_of(std::string_view(identity_buffer_.data(), found.refused_cancel_size)),
+                                                 built_->number_of(std::string_view(identity_buffer_.data() + found.refused_cancel_size, found.order_size))));
+            return;
+        }
         const size_t identity_size = found.size;
         if (identity_size == 0 || identity_size > identity_buffer_.size()) {
             return;

@@ -94,7 +94,8 @@ class FirmShares {
     /// Whether the firm of @p comp_id has placed its share today, so that its further new orders are refused.
     [[nodiscard]] bool at_share(std::string_view comp_id) const;
 
-    /// Counts a new order from @p comp_id, written to the WAL, against its firm.
+    /// Counts a new order from @p comp_id, written to the WAL, against its firm; or a refused cancel whose order may be sent
+    /// another, which counts as one (docs/availability/another_cancel_after_a_refusal.md).
     Noted note_new_order(std::string_view comp_id);
 
     /**

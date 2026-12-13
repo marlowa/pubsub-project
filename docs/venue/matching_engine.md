@@ -51,7 +51,10 @@ Every refusal is an execution report with ExecType and OrdStatus Rejected and Or
 ### A cancel
 
 The engine looks for the order named by `OrigClOrdID` under the same session. If it is open, the
-engine removes it from the book and reports it with
+engine compares the cancel's Symbol and Side with the order's. If either differs, it refuses the cancel and leaves the order open: the
+rejected execution report gives the order's `OrderID` and its status, OrdRejReason Other, and text such as "Side differs from the
+order's. The order is unchanged" (R-0236). The member may then send another cancel for the order
+([another_cancel_after_a_refusal.md](../availability/another_cancel_after_a_refusal.md)). If both agree, the engine removes the order from the book and reports it with
 ExecType and OrdStatus Canceled. If it is not open, the engine sends a rejected execution report with
 OrdRejReason Unknown order. The gateways turn that report into an `OrderCancelReject` for the member;
 see [fix_order_gateway.md](fix_order_gateway.md) and [binary_order_gateway.md](binary_order_gateway.md).

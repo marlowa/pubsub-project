@@ -255,8 +255,19 @@ message WalRecord (id=103, version=1)
     # On a cancel from a member: the ClOrdID of the order it cancels (OrigClOrdID, tag 41), set by the gateway. The
     # leading sequencer checks the cancel against that order's entry in its record of command identifiers, and gives the
     # cancel an entry of its own only if the order has one and no cancel yet, so that the record is sized by new orders
-    # (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2). Absent on every other record.
+    # (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2). Present also on an execution report
+    # that sets order_takes_another_cancel, and absent on every other record.
     optional string orig_cl_ord_id
+    # True on an execution report the leading sequencer writes to its WAL when the matching engine refused a member's
+    # cancel and the order it named is still open, so that the order may be sent another cancel. sender_comp_id and
+    # session_protocol name the member's session, cl_ord_id the refused cancel, and orig_cl_ord_id the order. Every
+    # sequencer that holds the record does as it says, so their records of command identifiers agree
+    # (docs/availability/another_cancel_after_a_refusal.md).
+    bool order_takes_another_cancel
+    # On a record that sets order_takes_another_cancel: the protocol of the member's session, as a gateway identifier.
+    # origin_gateway_id does not serve, because a report has it only if the member was connected when the record was
+    # written. Absent on every other record.
+    optional i16 session_protocol
 end
 
 # ------------------------------------------------------------

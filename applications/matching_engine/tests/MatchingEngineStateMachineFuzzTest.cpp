@@ -146,9 +146,9 @@ TEST_F(MatchingEngineStateMachineFuzzTest, RandomCommandsKeepTheBookConsistentAn
         fix_common::SessionIdentity::make("MEMBER-A", 1), fix_common::SessionIdentity::make("MEMBER-B", 1), fix_common::SessionIdentity::make("MEMBER-B", 2)};
     const std::string too_long(fix_order_limits::max_cl_ord_id_length + 1, 'X');
 
-    // The model: which orders are open, by session and ClOrdID. The rules it follows are the state machine's
+    // The model: the side of each open order, by session and ClOrdID. Every order has the same Symbol. The rules it follows are the state machine's
     // documented ones, written out again here so that the two can disagree.
-    std::set<std::pair<size_t, std::string>> open;
+    std::map<std::pair<size_t, std::string>, pubsub_itc_fw_app::Side> open;
     std::set<std::string> exec_ids;
 
     for (int64_t sequence_number = 1; sequence_number <= commands; ++sequence_number) {
@@ -186,7 +186,7 @@ TEST_F(MatchingEngineStateMachineFuzzTest, RandomCommandsKeepTheBookConsistentAn
                 << "command " << sequence_number << ": a new order "
                 << (accepted_by_model ? "the model accepts was refused: " : "the model refuses was accepted") << report.text;
             if (accepted_by_model) {
-                open.insert({session_index, cl_ord_id});
+                open.emplace(std::pair{session_index, cl_ord_id}, order.side);
             }
         } else {
             const std::string orig_cl_ord_id = "C" + std::to_string(random() % 48);
@@ -194,12 +194,17 @@ TEST_F(MatchingEngineStateMachineFuzzTest, RandomCommandsKeepTheBookConsistentAn
             pubsub_itc_fw_app::OrderCancelRequestView cancel{};
             cancel.cl_ord_id = cancel_id;
             cancel.orig_cl_ord_id = over_long ? std::string_view(too_long) : std::string_view(orig_cl_ord_id);
-            cancel.side = pubsub_itc_fw_app::Side::Buy;
-            cancel.symbol = "VOD.L";
+            // Usually the side and the symbol of the order named, if there is one, and now and then not (R-0236).
+            const auto named = open.find({session_index, orig_cl_ord_id});
+            const bool order_is_a_sell = named != open.end() && named->second == pubsub_itc_fw_app::Side::Sell;
+            const bool wrong_side = random() % 10 == 0;
+            const bool wrong_symbol = random() % 10 == 0;
+            cancel.side = order_is_a_sell != wrong_side ? pubsub_itc_fw_app::Side::Sell : pubsub_itc_fw_app::Side::Buy;
+            cancel.symbol = wrong_symbol ? "BP.L" : "VOD.L";
             engine.machine.apply_cancel(cancel, sequence_number, transact_time, trading_date, session, CommandSource::live);
             other.machine.apply_cancel(cancel, sequence_number, transact_time, trading_date, session, CommandSource::live);
 
-            const bool cancelled_by_model = !over_long && !no_time && !no_date && open.count({session_index, orig_cl_ord_id}) == 1;
+            const bool cancelled_by_model = !over_long && !no_time && !no_date && named != open.end() && !wrong_side && !wrong_symbol;
             ASSERT_EQ(engine.outputs.reports.size(), reports_before + 1) << "command " << sequence_number << " gave other than one report";
             const Report& report = engine.outputs.reports.back();
             ASSERT_EQ(report.exec_type == pubsub_itc_fw_app::ExecType::Canceled, cancelled_by_model)
@@ -218,7 +223,8 @@ TEST_F(MatchingEngineStateMachineFuzzTest, RandomCommandsKeepTheBookConsistentAn
         ASSERT_EQ(other.outputs.reports.size(), engine.outputs.reports.size()) << "after command " << sequence_number;
         ASSERT_TRUE(other.outputs.reports.back() == report) << "the two engines answered command " << sequence_number << " differently";
     }
-    for (const auto& [session_index, cl_ord_id] : open) {
+    for (const auto& order : open) {
+        const auto& [session_index, cl_ord_id] = order.first;
         EXPECT_TRUE(engine.book.contains(OrderKey::make(sessions[session_index], cl_ord_id))) << cl_ord_id;
     }
     EXPECT_GT(engine.book.size(), 0U) << "the run ended with an empty book, which suggests the mix of commands is wrong";

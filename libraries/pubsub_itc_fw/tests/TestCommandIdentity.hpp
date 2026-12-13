@@ -25,6 +25,10 @@ constexpr int16_t test_answer_pdu_id = 1003;
 /// of the order it names, which may be empty.
 constexpr int16_t test_cancel_pdu_id = 1004;
 
+/// The type the tests give a record saying that a cancel was refused and its order may be sent another: its bytes are those
+/// of the cancel's own record.
+constexpr int16_t test_refusal_pdu_id = 1005;
+
 /// The bytes of a test record holding the cancel @p identity of the order @p order_identity.
 inline std::vector<uint8_t> test_cancel_bytes(std::string_view identity, std::string_view order_identity) {
     const std::string text = "CXL:" + std::string(identity) + "|" + std::string(order_identity);
@@ -58,7 +62,7 @@ class TestCommandIdentity : public CommandIdentityInterface {
             std::memcpy(&answers, entry.bytes, sizeof(answers));
             return RecordIdentity{0, answers};
         }
-        if (entry.pdu_id == test_cancel_pdu_id && entry.size > prefix.size()) {
+        if ((entry.pdu_id == test_cancel_pdu_id || entry.pdu_id == test_refusal_pdu_id) && entry.size > prefix.size()) {
             const std::string_view text(reinterpret_cast<const char*>(entry.bytes) + prefix.size(), entry.size - prefix.size());
             const size_t bar = text.find('|');
             if (bar == std::string_view::npos || bar == 0 || text.size() > max_identity_size + 1) {
@@ -67,6 +71,9 @@ class TestCommandIdentity : public CommandIdentityInterface {
             // The cancel's own identity, and straight after it the order's.
             std::memcpy(identity, text.data(), bar);
             std::memcpy(identity + bar, text.data() + bar + 1, text.size() - bar - 1);
+            if (entry.pdu_id == test_refusal_pdu_id) {
+                return RecordIdentity{0, 0, text.size() - bar - 1, false, bar};
+            }
             return RecordIdentity{bar, 0, text.size() - bar - 1, true};
         }
         if (entry.pdu_id != test_command_pdu_id || entry.size <= prefix.size()) {

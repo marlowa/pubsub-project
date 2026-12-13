@@ -24,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -1168,6 +1169,72 @@ TEST(ReplicatedWalTest, TheLeaderGivesEntriesToOrdersAndTheirFirstCancelsOnlyAsI
     static_cast<void>(pair.append_record(0, test_command_pdu_id, test_command_bytes("O2")));
     ASSERT_TRUE(pair.step_until_follower_holds_everything(0));
     expect_entries_for_orders_and_first_cancels_only(*pair.wals_[0]);
+}
+
+// docs/availability/another_cancel_after_a_refusal.md: the leader, the follower and a record built again from the WAL free the
+// same orders, through a long random run of orders, cancels, refusals and refusals reported twice.
+TEST(ReplicatedWalTest, TheLeaderTheFollowerAndARebuiltRecordFreeTheSameOrdersAfterRefusals) {
+    const TestCommandIdentity identity;
+    Pair pair("replicated_wal_refused_cancels");
+    pair.command_identity_ = &identity;
+    pair.start_both();
+    for (int i = 0; i < 2; ++i) {
+        pair.wals_[i]->start_building_record_of_commands();
+        ASSERT_TRUE(record_of_commands_built(pair, i));
+    }
+    ASSERT_TRUE(pair.step_until(0, ReplicaRole::leader));
+    ASSERT_TRUE(pair.step_until_follower_holds_everything(0));
+    ASSERT_TRUE(pair.step_until_follower_may_lead(0));
+
+    std::mt19937 random(20'261'213);
+    constexpr int orders = 12;
+    // What each order's mark should be, and which refusals have freed an order, worked out here by the rule as documented.
+    std::vector<bool> has_cancel(orders, false);
+    std::vector<std::pair<std::string, int>> cancels;
+    std::set<std::string> freed_by;
+    for (int order = 0; order < orders; ++order) {
+        static_cast<void>(pair.append_record(0, test_command_pdu_id, test_command_bytes("O" + std::to_string(order))));
+    }
+    for (int step = 0; step < 400; ++step) {
+        const int order = static_cast<int>(random() % orders);
+        const std::string order_name = "O" + std::to_string(order);
+        if (random() % 2 == 0 || cancels.empty()) {
+            const std::string cancel = "C" + std::to_string(step);
+            static_cast<void>(pair.append_record(0, test_cancel_pdu_id, test_cancel_bytes(cancel, order_name)));
+            if (!has_cancel[order]) {
+                has_cancel[order] = true;
+                cancels.emplace_back(cancel, order);
+            }
+        } else {
+            const auto& [cancel, its_order] = cancels[random() % cancels.size()];
+            static_cast<void>(pair.append_record(0, test_refusal_pdu_id, test_cancel_bytes(cancel, "O" + std::to_string(its_order))));
+            if (freed_by.insert(cancel).second) {
+                has_cancel[its_order] = false;
+            }
+        }
+    }
+    ASSERT_TRUE(pair.step_until_follower_holds_everything(0));
+    ASSERT_GT(freed_by.size(), 20U) << "the run freed too few orders to show anything";
+
+    const auto expect_the_record = [&](ReplicatedWal& wal, const char* which) {
+        constexpr int64_t the_whole_wal = std::numeric_limits<int64_t>::min();
+        for (int order = 0; order < orders; ++order) {
+            EXPECT_EQ(wal.order_has_cancel("O" + std::to_string(order)), has_cancel[order]) << which << ", order " << order;
+        }
+        for (const auto& cancel : cancels) {
+            EXPECT_TRUE(wal.holds_command(cancel.first, the_whole_wal)) << which << ", cancel " << cancel.first;
+            EXPECT_EQ(wal.refused_cancel_freed_its_order(cancel.first), freed_by.count(cancel.first) == 1) << which << ", cancel " << cancel.first;
+        }
+        ASSERT_NE(wal.record_of_commands(), nullptr);
+        EXPECT_EQ(wal.record_of_commands()->size(), orders + cancels.size()) << which;
+    };
+    expect_the_record(*pair.wals_[0], "the leader");
+    expect_the_record(*pair.wals_[1], "the follower");
+    pair.crash(1);
+    pair.start(1);
+    pair.wals_[1]->start_building_record_of_commands();
+    ASSERT_TRUE(record_of_commands_built(pair, 1));
+    expect_the_record(*pair.wals_[1], "a record built again from the WAL");
 }
 
 TEST(ReplicatedWalTest, ANewLeaderNumbersItsRecordsAboveEveryRecordItHolds) {

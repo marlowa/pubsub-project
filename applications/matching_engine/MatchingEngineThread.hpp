@@ -704,9 +704,9 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     void refuse_unreadable_command(const pubsub_itc_fw::EventMessage& message, const pubsub_itc_fw_app::WalRecordView& envelope,
                                    const UnreadableCommand& command);
 
-    // Aborts the process if a test named this order's ClOrdID in [test_events] die_applying_cl_ord_id, and the order is
-    // about to be applied rather than voided or passed over (docs/availability/voided_commands.md, section 8, step 2).
-    void die_if_named(const pubsub_itc_fw_app::NewOrderSingleView& view, int64_t sequence_number);
+    // Aborts the process if a test named this new order's or cancel's ClOrdID in [test_events] die_applying_cl_ord_id, and
+    // the command is about to be applied rather than voided or passed over (docs/availability/voided_commands.md, section 8, step 2).
+    void die_if_named(std::string_view cl_ord_id, fix_common::VoidedKind kind, int64_t sequence_number);
 
     // If a test named this order's ClOrdID in [test_events] lose_and_regain_lease_after_cl_ord_id, and this instance
     // leads, starts lose_and_regain_lease_timer_id_, once in the life of the process, so that just after the order is

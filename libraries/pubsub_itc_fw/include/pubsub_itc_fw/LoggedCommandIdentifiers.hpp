@@ -38,7 +38,13 @@ namespace pubsub_itc_fw {
  * order it names has an entry and no cancel yet (`add_cancel`), and the order's entry is then marked as having one, in
  * the top bit of its packed position. A further cancel for the same order, or a cancel for an order the record does
  * not hold, takes no entry. So the entries are at most two for each new order, however many cancels are sent, and the
- * record is sized by new orders (docs/availability/the_record_of_commands_never_stops_trading.md, section 3).
+ * record is sized by new orders (docs/availability/the_record_of_commands_never_stops_trading.md, section 3). A cancel's
+ * own entry says that it is a cancel's, so a cancel that names another cancel, and not an order, takes no entry either.
+ *
+ * **A cancel that was refused while its order stayed open.** The order's mark is removed (`free_order`), so that it can be
+ * sent another cancel. The refused cancel keeps its entry, because the WAL still holds it and it must be recognised if it
+ * arrives again. The owner limits how many times this is done
+ * (docs/availability/another_cancel_after_a_refusal.md).
  *
  * **The storage is reserved when the record is created and never grows.** The map is a `tsl::robin_map`,
  * which grows by rehashing every entry in one operation, and a rehash at this size would stall the thread
@@ -80,14 +86,19 @@ class LoggedCommandIdentifiers {
     /// The number of bits of a packed position that hold the offset within a segment: segments of up to 4 GiB.
     static constexpr unsigned offset_bits = 32U;
 
-    /// The number of bits that hold the segment: over two thousand million segments.
-    static constexpr unsigned segment_bits = 31U;
+    /// The number of bits that hold the segment: over a thousand million segments.
+    static constexpr unsigned segment_bits = 30U;
 
-    /// The top bit of an entry's value, set on a new order's entry once a cancel for it has an entry of its own.
+    /// The top bit of an entry's value. On a new order's entry, set while a cancel for it has an entry of its own and has
+    /// not been refused. On a cancel's entry, set once its refusal has freed its order (free_order()).
     static constexpr uint64_t has_cancel_bit = uint64_t{1} << 63U;
+    static constexpr uint64_t freed_its_order_bit = has_cancel_bit;
+
+    /// Set on a cancel's entry, and not on a new order's.
+    static constexpr uint64_t is_cancel_bit = uint64_t{1} << 62U;
 
     /// The bits of an entry's value that hold its packed position.
-    static constexpr uint64_t position_bits = has_cancel_bit - 1;
+    static constexpr uint64_t position_bits = is_cancel_bit - 1;
 
     /// A packed position that stands for none: a position too large to pack.
     static constexpr uint64_t no_position = position_bits;
@@ -157,7 +168,7 @@ class LoggedCommandIdentifiers {
     enum class CancelAdded {
         /// The cancel has an entry, and its order's entry is marked as having a cancel.
         added,
-        /// The record holds no order with that number, so the cancel takes no entry.
+        /// The record holds no order with that number, so the cancel takes no entry. A cancel's number is not an order's.
         order_not_held,
         /// The order already has a cancel, so this one takes no entry.
         order_has_cancel,
@@ -184,7 +195,7 @@ class LoggedCommandIdentifiers {
             return CancelAdded::already_present;
         }
         const auto order = map_.find(order_id);
-        if (order == map_.end()) {
+        if (order == map_.end() || (order->second & is_cancel_bit) != 0) {
             return CancelAdded::order_not_held;
         }
         if ((order->second & has_cancel_bit) != 0) {
@@ -195,8 +206,43 @@ class LoggedCommandIdentifiers {
         }
         // Marked before the insertion, which may move the order's entry within the table.
         order.value() |= has_cancel_bit;
-        map_.emplace(cancel_id, pack(position));
+        map_.emplace(cancel_id, pack(position) | is_cancel_bit);
         return CancelAdded::added;
+    }
+
+    enum class OrderFreed {
+        /// The order's mark is removed, so it can be sent another cancel.
+        freed,
+        /// This cancel's refusal freed the order before, so nothing is done: the order's mark, if it has one, is for a
+        /// later cancel.
+        freed_before,
+        /// The record holds no such cancel, or no such order, so nothing is done.
+        not_held
+    };
+
+    /**
+     * @brief Takes note that the cancel numbered @p cancel_id was refused and the order it named stays open: removes the
+     *        mark from the order's entry, so that another cancel for the order is given an entry.
+     *
+     * A matching engine can report one refusal twice, the second time after the member has sent another cancel. Only the
+     * first report frees the order; the cancel's entry says that it has.
+     *
+     * @param[in] cancel_id The number made from the refused cancel's identity.
+     * @param[in] order_id  The number made from the identity of the order it named.
+     * @return What was done, as OrderFreed says.
+     */
+    OrderFreed free_order(uint64_t cancel_id, uint64_t order_id) {
+        const auto cancel = map_.find(cancel_id);
+        const auto order = map_.find(order_id);
+        if (cancel == map_.end() || (cancel->second & is_cancel_bit) == 0 || order == map_.end() || (order->second & is_cancel_bit) != 0) {
+            return OrderFreed::not_held;
+        }
+        if ((cancel->second & freed_its_order_bit) != 0) {
+            return OrderFreed::freed_before;
+        }
+        cancel.value() |= freed_its_order_bit;
+        order.value() &= ~has_cancel_bit;
+        return OrderFreed::freed;
     }
 
     /// What the record knows of a number.
@@ -207,8 +253,10 @@ class LoggedCommandIdentifiers {
         bool position_known{false};
         /// The position of the first command with this number, when known.
         WalPosition position{};
-        /// For a new order, whether a cancel for it already has an entry.
+        /// For a new order, whether a cancel for it has an entry and has not been refused. Never true of a cancel.
         bool has_cancel{false};
+        /// For a cancel, whether its refusal has freed its order (free_order()). Never true of a new order.
+        bool freed_its_order{false};
     };
 
     [[nodiscard]] Lookup find(uint64_t id) const {
@@ -216,11 +264,12 @@ class LoggedCommandIdentifiers {
         if (found == map_.end()) {
             return Lookup{};
         }
-        const bool has_cancel = (found->second & has_cancel_bit) != 0;
+        const bool has_cancel = (found->second & is_cancel_bit) == 0 && (found->second & has_cancel_bit) != 0;
+        const bool freed_its_order = (found->second & is_cancel_bit) != 0 && (found->second & freed_its_order_bit) != 0;
         if ((found->second & position_bits) == no_position) {
-            return Lookup{true, false, {}, has_cancel};
+            return Lookup{true, false, {}, has_cancel, freed_its_order};
         }
-        return Lookup{true, true, unpack(found->second), has_cancel};
+        return Lookup{true, true, unpack(found->second), has_cancel, freed_its_order};
     }
 
     [[nodiscard]] size_t size() const {
