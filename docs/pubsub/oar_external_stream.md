@@ -1230,7 +1230,7 @@ Tuning:
 
 | Property | librdkafka default | Source | Value |
 |----------|--------------------|--------|-------|
-| `linger.ms` | 5 | Tuning | How long librdkafka waits to fill a batch. It adds directly to the time before a confirmation, so it is chosen deliberately. |
+| `linger.ms` | 5 | Tuning | 1. How long librdkafka waits to fill a batch (see below). |
 | `queue.buffering.max.messages` | 100000 | Tuning | How many unconfirmed events librdkafka holds. OAR's `unconfirmed_high_watermark` is set below it, so OAR stops reading before the queue fills (section 13.4); if it fills all the same, a publish is refused and handled as section 13.5 describes. |
 | `queue.buffering.max.kbytes` | 1048576 | Tuning | The same limit, by size |
 | `batch.num.messages` | 10000 | Tuning | The default until a measurement says otherwise |
@@ -1241,6 +1241,16 @@ Tuning:
 | `topic.metadata.refresh.interval.ms` | 300000 | Fixed | 10000. How often librdkafka asks the brokers for news of the topic. With the default, a broker that has stopped responding goes unnoticed for minutes while OAR has nothing to publish (section 13.7). |
 | `socket.timeout.ms` | 60000 | Fixed | 10000. How long librdkafka waits for an answer before it closes the connection and sends the request again. It is needed together with the setting above (section 13.7), and does not cause events to be lost or stored twice (section 12.2). |
 | `debug` | empty | Named | A diagnostic setting. It switches on librdkafka's internal tracing when a problem is being investigated and affects nothing else. The output goes to the program's own log. |
+
+**librdkafka waits 1 millisecond to fill a batch.** A longer wait puts more events in each batch, which compresses them slightly better,
+but it delays every event, even on a quiet day. With lz4, at 100,000 events a second (section 10.10):
+
+- waiting 1 ms, 99% of events were confirmed within 1.5 ms, and each took 115 bytes of disk space;
+- waiting 5 ms, librdkafka's default, they were confirmed within 5.6 ms and took 111 bytes;
+- not waiting at all, they were confirmed within 0.7 ms and took 144 bytes.
+
+So 1 ms gives nearly all the compression, and leaves more of the 50 ms of section 10.9 for the network, the venue and OAR
+itself. A batch is sent sooner if it fills before the wait is over.
 
 **Compression is either lz4 or off.** `compress_events` (section 10.2) is true or false, and does not name the kind of
 compression. Every consumer's Kafka library has to support whatever kind is used. If the kind could be chosen in each
@@ -2013,7 +2023,8 @@ cases OAR reports the fault once it has an event to publish.
 ## 14. Open decisions {#oar_external_stream_open}
 
 1. **The tuning values for the Kafka implementation** (section 10.6), chosen from measurement: how
-   long librdkafka waits to fill a batch, and how many unconfirmed events it may hold. They must let OAR meet section 10.9. Section 10.10 gives the measurements.
+   many unconfirmed events librdkafka may hold, and the two watermarks at which OAR stops reading and reads again (section 13.4).
+   They must let OAR meet section 10.9. Section 10.10 gives the measurements.
 
 2. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
    the last event stored on a Pulsar topic, whatever the state of the topic; and that a
