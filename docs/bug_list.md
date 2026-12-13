@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 336 |
-| Open | 52 (22 defects, 30 tasks) |
+| Bugs recorded | 337 |
+| Open | 53 (23 defects, 30 tasks) |
 | Closed | 284 |
-| Next id | BUG-0337 |
+| Next id | BUG-0338 |
 
 ## Open bugs by severity
 
-1 high, 32 medium, 19 low.
+1 high, 32 medium, 20 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -65,6 +65,7 @@
 | [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
 | [BUG-0334](#bug_0334) | low | defect | The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it |
 | [BUG-0336](#bug_0336) | low | task | A request to cancel that names the wrong Symbol or Side still cancels the order |
+| [BUG-0337](#bug_0337) | low | defect | A request to cancel that fails inside the matching engine is answered with the order's status as Rejected, although the order is open |
 
 ---
 
@@ -215,6 +216,19 @@ path's latency, measured with the four-session load runs, improves on the change
 
 **Principles.** F4, no order-handling thread waits for the disk.
 
+### BUG-0337: A request to cancel that fails inside the matching engine is answered with the order's status as Rejected, although the order is open {#bug_0337}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-13 |
+| Recorded | 2026-12-13 |
+| How | Reading `MatchingEngineStateMachine::apply_cancel`, to list every refusal that leaves an order open; not yet shown by a test |
+| Impact | The member receives an OrderCancelReject with OrdStatus Rejected and OrderID "NONE", which say that the venue holds no such order, and the text "Venue could not process the cancel. The order is unchanged". Software that reads the status and not the text takes the order to be closed, while it can still trade. It needs a fault in the engine to happen at all |
+| Description | When a C++ exception is thrown while a cancel is applied, before anything has changed, the engine rejects the cancel and goes on. The rejection is made with fixed values for the order's status and identifier, without looking the order up. R-0151 requires it to report the order's current status |
+
+A cancel that was voided is answered correctly: `refuse_voided_cancel` looks the order up, and gives its status and identifier.
+
 ### BUG-0336: A request to cancel that names the wrong Symbol or Side still cancels the order {#bug_0336}
 
 | | |
@@ -230,8 +244,10 @@ path's latency, measured with the four-session load runs, improves on the change
 `MatchingEngineStateMachine` looks the order up by the session and `OrigClOrdID`, which name one order exactly. The functional
 specification says that a cancel's quantity is ignored, and says nothing of its Symbol and Side.
 
-**A decision is needed.** Either the engine refuses such a cancel, with an OrderCancelReject whose text says which field differs, or
-the venue ignores the two fields as it does the quantity, and the functional specification and the gateway documents say so.
+**Decided.** The matching engine refuses a cancel whose Symbol or Side differs from the order's, and leaves the order open. This
+cannot be built on its own: the sequencer takes one cancel for each order, so after such a refusal it refuses the member's corrected
+cancel as well, and the member cannot cancel an open order for the rest of the day. Scenario 147 showed it.
+[another_cancel_after_a_refusal.md](availability/another_cancel_after_a_refusal.md) is the design that lets the member send another.
 
 ### BUG-0334: The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it {#bug_0334}
 
