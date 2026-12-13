@@ -3,9 +3,9 @@
 """Tests for deploy.py's file of drop copy sessions, written from the environment's [[drop_copy_session]] entries."""
 
 from pathlib import Path
+import tomllib
 
 import pytest
-import tomllib
 
 import deploy
 

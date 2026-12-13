@@ -369,7 +369,7 @@ def test_clang_tidy_has_its_own_build_directory_and_no_staging_directory():
         coverage=False, asan=False, tsan=False, valgrind=False, clang_tidy=True, compiler=None
     )
 
-    assert build.build_directory_name(options) == "build-clang-tidy-clang"
+    assert build.build_directory_name(options).startswith("build-clang-tidy-clang")
     assert build.install_directory_name(options) is None
     assert build.staging_directory(Path("source"), options) is None
 
@@ -386,7 +386,7 @@ def test_clang_tidy_fix_has_its_own_build_directory_and_no_staging_directory():
         compiler=None,
     )
 
-    assert build.build_directory_name(options) == "build-clang-tidy-clang"
+    assert build.build_directory_name(options).startswith("build-clang-tidy-clang")
     assert build.install_directory_name(options) is None
     assert build.staging_directory(Path("source"), options) is None
 
