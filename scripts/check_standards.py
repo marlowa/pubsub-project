@@ -242,8 +242,9 @@ _CAMEL_CASE_ALLOWED = frozenset({
     'nullptr', 'noexcept', 'constexpr', 'sizeof', 'alignof', 'decltype',
     'reinterpret_cast', 'static_cast', 'dynamic_cast', 'const_cast',
     'typeid', 'true', 'false',
-    # QuickFIX/J internal calls visible in Java but not in C++; none expected.
-    # Add external C++ API names here if false positives arise.
+    # The Avro C++ library, which tests use to check the venue's own Avro encoder.
+    'compileJsonSchemaFromFile', 'memoryInputStream', 'memoryOutputStream',
+    'binaryDecoder', 'binaryEncoder', 'validatingDecoder', 'validatingEncoder', 'fieldCount',
 })
 
 def check_camel_case(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:

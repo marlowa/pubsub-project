@@ -26,6 +26,10 @@ build itself.
 ./scripts/build.sh --keep-going          # compile everything that compiles, and report every error
 ```
 
+**Apache Avro's C++ library is needed only by tests.** They decode the events the order activity recorder is to publish with Avro's own
+library, to check the venue's encoder. `scripts/build_avro_cpp.sh` builds it from a release tarball, with no network. To build on a
+machine that lacks it, without those tests, set its version to nothing: `AVRO_CPP_VERSION= ./scripts/build.sh`.
+
 ---
 
 ## Build flavours

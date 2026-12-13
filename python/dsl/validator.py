@@ -10,6 +10,7 @@ from .ast import (
     DslFile,
     EnumDecl,
     EnumRef,
+    ExternalTopicDecl,
     FramingDecl,
     MessageDecl,
     TopicDecl,
@@ -21,6 +22,8 @@ from .ast import (
     ArrayType,
     ReferenceType,
 )
+from .external_validator import ExternalTopicValidator
+
 
 class Validator:
     """Validates a parsed DSL AST for semantic correctness."""
@@ -30,6 +33,7 @@ class Validator:
         self.enums: Dict[str, EnumDecl] = {}
         self.messages: Dict[str, MessageDecl] = {}
         self.topics: Dict[str, TopicDecl] = {}
+        self.external_topics: Dict[str, ExternalTopicDecl] = {}
         self._pdu_id_ref_messages: Set[str] = set()  # messages whose id was PduId.X
 
     # -----------------------------
@@ -43,6 +47,8 @@ class Validator:
         self._validate_messages()
         self._validate_no_cycles()
         self._validate_topics()
+        if self.external_topics:
+            ExternalTopicValidator(self.external_topics, self.topics, self.messages, self.enums).validate()
         if pdu_id_enum:
             self._validate_pdu_id_enum()
 
@@ -78,6 +84,13 @@ class Validator:
                     )
                 self.topics[decl.name] = decl
 
+            elif isinstance(decl, ExternalTopicDecl):
+                if decl.name in self.external_topics:
+                    raise ValidationError(
+                        f"line {decl.line}: duplicate external topic name '{decl.name}'"
+                    )
+                self.external_topics[decl.name] = decl
+
             else:
                 raise ValidationError(f"Unknown declaration type: {decl}")
 
@@ -111,7 +124,8 @@ class Validator:
         seen_ids: Set[int] = set()
 
         for msg in self.messages.values():
-            if "id" not in msg.metadata:
+            # The messages of a file that declares an external topic have no id, which ExternalTopicValidator checks.
+            if "id" not in msg.metadata and not self.external_topics:
                 raise ValidationError(
                     f"line {msg.line}: message '{msg.name}' is missing "
                     f"required metadata 'id'"
@@ -140,13 +154,14 @@ class Validator:
                         self._pdu_id_ref_messages.add(msg.name)
                     msg.metadata[key] = entry.value
 
-            message_id = msg.metadata["id"]
-            if message_id in seen_ids:
-                raise ValidationError(
-                    f"line {msg.line}: message '{msg.name}' has duplicate "
-                    f"message id {message_id}"
-                )
-            seen_ids.add(message_id)
+            message_id = msg.metadata.get("id")
+            if message_id is not None:
+                if message_id in seen_ids:
+                    raise ValidationError(
+                        f"line {msg.line}: message '{msg.name}' has duplicate "
+                        f"message id {message_id}"
+                    )
+                seen_ids.add(message_id)
 
             # A message with no fields encodes as zero bytes, and the framework's PduParser refuses a PDU with an empty
             # payload and closes the connection it arrived on. A message that needs to say nothing more than that it was

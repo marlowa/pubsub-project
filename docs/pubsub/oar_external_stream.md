@@ -366,8 +366,15 @@ null or a value, with a default of null:
 | `expire_time_ns` | `long` | When the order expires, in nanoseconds since the Unix epoch. |
 | `account` | `string` | The member's account, if one was given. |
 | `min_qty`, `max_floor` | `string` | The minimum and displayed quantities, if given. |
-| `parties` | array of records | The parties to the order, as in the execution report's parties group. |
+| `parties` | array of records | The parties to the order, as in the execution report's parties group (see below). It is empty, not null, when there are none. |
 | `text` | `string` | Free text the execution report carries. |
+
+**The enums `side`, `ord_type` and `time_in_force`** have a symbol for every value that the venue's FIX data dictionary lists, and are
+declared separately from the venue's own enums, so that a change to the venue's messages cannot change the published schema.
+
+**A party's `party_id_source` and `party_role`, and the type of each of its sub-identifiers, are FIX's own codes**: one character
+in a string for the first, and numbers for the other two. FIX lists well over a hundred roles and types, and lets firms agree
+others between themselves. An enum would publish such a code as `Unknown`, and the code would be lost.
 
 **The field that says whose order it is:**
 
@@ -524,8 +531,22 @@ DSL types map to Avro types as follows:
 | `bytes` | `bytes` |
 | `datetime_ns` | `long`, holding nanoseconds since the Unix epoch |
 | `optional T` | a union of `null` and T, with a default of null |
-| an enum | an Avro `enum`, which the generator requires to name a default symbol |
-| `list<T>` | an Avro `array` of T |
+| an enum | an Avro `enum`, whose default symbol is `Unknown` |
+| `list<T>` | an Avro `array` of T, with a default of an empty array |
+
+`char` and fixed-length arrays have no equivalent, and the generator refuses them.
+
+**The rules for a DSL file that declares an external topic.** The generator refuses a file that breaks any of them:
+
+- it declares none of the venue's own topics, and the generator makes only the Avro schema and the encoder from it;
+- the message a topic carries has a `version` and no `id`, because it is never sent as one of the venue's own messages;
+- a record inside that message has neither;
+- every message in the file is carried by a topic, directly or inside another message;
+- every enum begins with `Unknown`, and its entries are numbered from 0 in order, as Avro numbers them.
+
+`OrderEvent` is declared in `applications/order_activity_recorder/order_events.dsl`. The build writes the schema to
+`generated_avro/OrderEvent.avsc` in the build tree, and the encoder to `generated_dsl/order_events.hpp`. The encoder writes through
+`external_messaging::AvroBinaryWriter`.
 
 Prices and quantities are strings in the venue's messages, because FIX represents them as decimal
 text. `OrderEvent` carries them as text too (section 4.6).
@@ -1532,7 +1553,7 @@ the leader, and it reports one in the same way (section 13.7).
 
 **When an instance becomes leader**, it opens its producer and publishes from its resume position,
 found as section 12.1 describes. With Pulsar there is one more thing to design (section 14, question
-1): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
+2): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
 and the broker refuses it while it still believes the old producer is connected, as
 [oar_bus_deduplication.md](oar_bus_deduplication.md) records. The new leader keeps trying. How long
 the broker takes to release the name counts towards the backlog bound in section 13, and must be
@@ -1603,7 +1624,7 @@ makes the producer stop with a fatal error when Kafka refuses an event for good,
 is 0, so that librdkafka never gives up on one event and goes on to the next. Section 12.2 gives the
 evidence for both.
 
-With Pulsar, two checks must pass before this design is relied on (section 14, question 1):
+With Pulsar, two checks must pass before this design is relied on (section 14, question 2):
 
 - that OAR can read the last event stored on a Pulsar topic, as it does with Kafka. The broker can also
   report the last sequence number stored under a producer name, but that number does not say which trading day it
@@ -2037,15 +2058,20 @@ events, for example because OAR's permission to write has been withdrawn, or bec
 store an event safely. The second is a fault in the cluster, which Kafka's own monitoring reports. In both
 cases OAR reports the fault once it has an event to publish.
 
-**With Pulsar,** whether its client library tells an idle program as much has not been tested (section 14, question 1).
+**With Pulsar,** whether its client library tells an idle program as much has not been tested (section 14, question 2).
 
 ---
 
 ## 14. Open decisions {#oar_external_stream_open}
 
-Nothing remains open for Kafka. One question remains for Pulsar:
+Two questions remain, one about the event itself and one about Pulsar:
 
-1. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
+1. **Text that is not valid UTF-8.** Avro requires every string to be UTF-8. The gateways check how long a member's text fields are,
+   such as `Text`, `Account` and `ClOrdID`, but not which bytes they hold, so a member can send bytes that are not UTF-8, and the
+   venue passes them on. OAR may not leave the event out (R-0049), and depending on its Avro library a consumer would fail to
+   decode the event or would silently change the text. What to do is to be decided before OAR is built to turn execution reports into events.
+
+2. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
    the last event stored on a Pulsar topic, whatever the state of the topic; and that a
    Pulsar producer stores OAR's events with no gaps, including when events run out of time, which is the case
    that loses events with Kafka's client library (section 12.2). The same checks with Kafka are done. Also how a new leader waits for the broker to release

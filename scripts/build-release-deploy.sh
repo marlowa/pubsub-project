@@ -34,6 +34,9 @@ case "${PLATFORM_ID}" in
         export ROBINMAP_VERSION=1.4.1
         export PROMETHEUS_VERSION=1.3.0
         export CPPTRACE_VERSION=1.0.4
+        # Used only by tests. Set it to nothing on the command line to build without them on a machine that lacks Avro:
+        # AVRO_CPP_VERSION= scripts/build-release-deploy.sh
+        export AVRO_CPP_VERSION="${AVRO_CPP_VERSION-1.12.2}"
         ;;
     rocky8*|rhel8*|centos8*)
         # The same path the real RHEL8 build hosts use. The Rocky 8 container mounts the
@@ -54,6 +57,7 @@ case "${PLATFORM_ID}" in
         export ROBINMAP_VERSION=1.4.1
         export PROMETHEUS_VERSION=1.3.0
         export CPPTRACE_VERSION=1.0.4
+        export AVRO_CPP_VERSION="${AVRO_CPP_VERSION-1.12.2}"
         ;;
     *)
         echo "ERROR: Unrecognised platform: ${PLATFORM_ID}" >&2

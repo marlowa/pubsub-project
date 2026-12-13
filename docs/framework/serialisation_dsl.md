@@ -138,6 +138,11 @@ example, carries `TopicPublisherRole publisher_role`, whose only value is `Follo
 - **`topic name { Message, ... }`** declares a pub/sub topic and the messages that belong to it.
   It is read only when the topic registry is generated (see below). A message may belong to
   more than one topic.
+- **`external_topic name { Message }`** declares a topic of a messaging system outside the venue, and
+  the one message type it carries. Such a file is different from every other: its messages have no
+  `id`, they are encoded in Apache Avro's format and not the one described here, and only
+  `--avro-encoder` and `--avro-schema-dir` can be used with it. Its rules are in section 5.2 of
+  [oar_external_stream.md](../pubsub/oar_external_stream.md).
 - **The pdu-id enum.** With `--pdu-id-enum`, the file must contain an enum named `PduId`, and
   every message's id must be written as a member of it (`id=PduId.NewOrderSingle`) rather than
   as a number. `fix_orders.dsl` is generated this way.
@@ -276,6 +281,8 @@ Lives under `python/`:
 | `dsl/parser.py` | Recursive-descent parser producing an AST |
 | `dsl/ast.py` | AST node dataclasses |
 | `dsl/loader.py` | Reads a DSL file and resolves its `include` directives |
+| `dsl/external_validator.py` | The further checks for a file that declares an external topic |
+| `dsl/generator_avro.py` | Avro schema and C++ Avro encoder emitter, for external topics |
 | `dsl/validator.py` | Semantic validation: unknown types, duplicate IDs, messages with no fields, cycles, the pdu-id enum rules |
 | `dsl/errors.py` | The error type every stage raises |
 | `dsl/generator_cpp.py` | C++17 code emitter |
@@ -295,6 +302,7 @@ generate_cpp_from_dsl.py <input.dsl>
     [--cpp OUTPUT.hpp --namespace NS [--pdu-id-enum]]
     [--java OUTPUT.java [--package PKG]]
     [--topics-registry OUTPUT.hpp --namespace NS] [--topics-catalog OUTPUT.md]
+    [--avro-encoder OUTPUT.hpp --namespace NS] [--avro-schema-dir DIR --avro-namespace NS]
     [--include-dir DIR ...]
 ```
 
@@ -304,6 +312,8 @@ generate_cpp_from_dsl.py <input.dsl>
 - `--java` writes a Java source file, in package `--package` if given.
 - `--topics-registry` writes a C++ header with a `Topic` enum and the table of which pdu ids
   belong to which topic; `--topics-catalog` writes a readable Markdown catalog of the same.
+- `--avro-encoder` writes a C++ header that encodes the messages of external topics in Avro's
+  binary encoding; `--avro-schema-dir` writes the Avro schema of each, as `<message>.avsc`.
 - `--include-dir` adds a directory to search when resolving `include` (may be repeated).
 
 ### CMake Integration
@@ -341,6 +351,8 @@ with pybind11, so they need pybind11 available to CMake.
 | `applications/binary_session.dsl` | `pubsub_itc_fw_app` | The binary gateway's session messages: `Logon` (700), `LogonAck` (701), `RequestRefused` (702), `TradingSessionStatus` (703), `TradingSessionStatusRequest` (704), `Logout` (705) |
 | `applications/matching_engine/matching_engine_replication.dsl` | `pubsub_itc_fw_app` | `EngineSettings` (601), between the two matching engines of a pair |
 | `applications/pubsub.dsl` | — | The topic catalog: includes `fix_orders.dsl` and the framework's `leader_follower.dsl`, and declares the topics `orders`, `execution_reports` and `technical_events`. Generates the topic registry and catalog, not message code |
+| `applications/order_activity_recorder/order_events.dsl` | `order_events` | The external topic `order_events` and its message `OrderEvent`, which the order activity recorder is to publish outside the venue. Generates an Avro schema and encoder |
+| `libraries/external_messaging/tests/every_avro_type.dsl` | `every_avro_type` | An external message with a field of every type, for tests only |
 | `libraries/pubsub_itc_fw/integration_tests/variable_length_test_protocol.dsl`, `libraries/pubsub_itc_fw/performance/DslBenchProtocol.dsl` | `pubsub_itc_fw` | Test and benchmark messages only |
 
 Pdu ids are not unique across files: 107 and 108 are both `LogPositionRequest`/`LogPositionReply`

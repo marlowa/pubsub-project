@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Step 1 is being built.**
+**Status: approved. Step 1 is done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -26,7 +26,7 @@ Declare `OrderEvent` and the topic `order_events` in a DSL file of OAR's own. Ad
 the Avro schema and a C++ encoder (sections 4 and 5).
 
 *Tested by* encoding events of every kind, with every optional field both present and absent, decoding them with Avro's own C++
-library, and comparing every field. The Avro C++ library is used by this test only. It is added to the Rocky 8 image.
+library, and comparing every field. The Avro C++ library is used by this test only.
 
 ### Step 2: the checks on how the schema may change
 

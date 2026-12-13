@@ -15,6 +15,7 @@ from .ast import (
     EnumDecl,
     EnumEntry,
     EnumRef,
+    ExternalTopicDecl,
     FramingDecl,
     MessageDecl,
     Field,
@@ -98,6 +99,9 @@ class Parser:
         if self.current.kind == "KEYWORD" and self.current.value == "topic":
             return self._parse_topic()
 
+        if self.current.kind == "KEYWORD" and self.current.value == "external_topic":
+            return self._parse_external_topic()
+
         raise ParseError(
             f"Unexpected token '{self.current.value}' at "
             f"{self.current.line}:{self.current.column}"
@@ -140,6 +144,24 @@ class Parser:
             )
 
         return TopicDecl(name=name_tok.value, members=members, line=line)
+
+    # -----------------------------
+    # External topic
+    # -----------------------------
+
+    def _parse_external_topic(self) -> ExternalTopicDecl:
+        line = self._expect_keyword("external_topic")
+        name_tok = self._eat("IDENT")
+        self._eat("LBRACE")
+        message_tok = self._eat("IDENT")
+        self._accept("COMMA")
+        if self.current.kind == "IDENT":
+            raise ParseError(
+                f"external_topic '{name_tok.value}' at line {line} lists more than one message; "
+                f"an external topic carries exactly one message type"
+            )
+        self._eat("RBRACE")
+        return ExternalTopicDecl(name=name_tok.value, message=message_tok.value, line=line)
 
     # -----------------------------
     # Framing
@@ -222,9 +244,12 @@ class Parser:
 
         name_tok = self._eat("IDENT")
 
-        self._eat("LPAREN")
-        metadata = self._parse_metadata()
-        self._eat("RPAREN")
+        # A record carried inside an external topic's message has nothing to say here, so the parentheses may be left
+        # out. The validator refuses a message of the venue's own that has no id.
+        metadata = {}
+        if self._accept("LPAREN"):
+            metadata = self._parse_metadata()
+            self._eat("RPAREN")
 
         fields: List[Field] = []
 

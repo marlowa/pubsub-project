@@ -49,6 +49,20 @@ class TopicDecl(Declaration):
 
 
 @dataclass
+class ExternalTopicDecl(Declaration):
+    """An `external_topic NAME { Msg }` declaration: a topic of the external messaging system, and the one message type
+    it carries.
+
+    A file that declares an external topic describes messages that are published outside the venue in Avro's encoding.
+    Its messages have no `id`, because they are never sent as PDUs (see external_validator.py).
+    """
+
+    name: str
+    message: str
+    line: int = 0
+
+
+@dataclass
 class EnumEntry:
     """A single name/value pair within an enum declaration."""
 

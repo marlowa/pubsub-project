@@ -190,6 +190,9 @@ set(CPPTRACE_VERSION $ENV{CPPTRACE_VERSION})
 # Optional: only libraries/pubsub_itc_fw/benchmarks uses Google Benchmark, and it builds nothing
 # without it.
 set(BENCHMARK_VERSION $ENV{BENCHMARK_VERSION})
+# Only tests use the Avro C++ library, to check what the venue's own Avro encoder writes. The venue does not use it. A
+# machine without it can build everything else by setting AVRO_CPP_VERSION to nothing.
+set(AVRO_CPP_VERSION $ENV{AVRO_CPP_VERSION})
 
 list(PREPEND CMAKE_PREFIX_PATH ${THIRDPARTY_DIR})
 list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake_modules")
@@ -203,6 +206,7 @@ list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/tsl-robin-map/${ROBIN
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/prometheus-cpp/${PROMETHEUS_VERSION}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/cpptrace/${CPPTRACE_VERSION}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/benchmark/${BENCHMARK_VERSION}")
+list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/avro-cpp/${AVRO_CPP_VERSION}")
 # Second candidate prefix for the same package. An RHEL8 target's third-party tree holds it
 # directly under THIRDPARTY_DIR and names the directory after the metric system rather than
 # after the C++ client, so the prefix above does not exist there and 0.3.0 would not configure.
@@ -231,6 +235,16 @@ find_package(prometheus-cpp REQUIRED CONFIG)
 # static archive inside libcpptrace.so; only the one shared library is deployed.
 find_package(cpptrace REQUIRED CONFIG)
 find_package(OpenSSL REQUIRED)
+if("${AVRO_CPP_VERSION}" STREQUAL "")
+    message(WARNING "AVRO_CPP_VERSION is not set, so the tests that check the venue's Avro encoder against Avro's own library are not built")
+else()
+    find_package(avro-cpp CONFIG)
+    if(NOT avro-cpp_FOUND)
+        message(FATAL_ERROR "Avro C++ ${AVRO_CPP_VERSION} was not found in ${THIRDPARTY_DIR}/installed/avro-cpp. Build it with "
+                            "scripts/build_avro_cpp.sh, or set the environment variable AVRO_CPP_VERSION to nothing to build without "
+                            "the tests that use it")
+    endif()
+endif()
 
 find_package(PkgConfig)
 if(PkgConfig_FOUND)
@@ -710,6 +724,29 @@ add_custom_target(fix_order_gateway_test_events_generated ALL
 )
 install(FILES "${GW_TEST_EVENTS_DSL_GENERATED_PY}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/python")
 
+# The events the order activity recorder publishes outside the venue: the header that encodes them in Avro's binary
+# encoding, and their Avro schema, which consumers decode them with. The namespace given to the schema is part of what
+# consumers depend on, and must not change once a version of the schema has been released.
+set(ORDER_EVENTS_DSL_SOURCE "${CMAKE_SOURCE_DIR}/applications/order_activity_recorder/order_events.dsl")
+set(ORDER_EVENTS_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/order_events.hpp")
+set(AVRO_SCHEMA_DIR "${CMAKE_BINARY_DIR}/generated_avro" CACHE INTERNAL "Where the Avro schemas of external topics live")
+
+add_custom_command(
+    OUTPUT "${ORDER_EVENTS_GENERATED_HPP}" "${AVRO_SCHEMA_DIR}/OrderEvent.avsc"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
+            "${ORDER_EVENTS_DSL_SOURCE}"
+            --namespace order_events
+            --avro-encoder "${ORDER_EVENTS_GENERATED_HPP}"
+            --avro-namespace com.pubsub.order_events
+            --avro-schema-dir "${AVRO_SCHEMA_DIR}"
+    DEPENDS "${ORDER_EVENTS_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
+    COMMENT "Generating order_events.hpp and OrderEvent.avsc from order_events.dsl"
+    VERBATIM
+)
+add_custom_target(order_events_generated ALL
+    DEPENDS "${ORDER_EVENTS_GENERATED_HPP}" "${AVRO_SCHEMA_DIR}/OrderEvent.avsc"
+)
+
 # Pub/sub topic catalog: the generated Topic enum + pdu-id/topic membership table
 # (topics_registry.hpp) and the human-readable catalog (topics_catalog.md). Both
 # are generated from the index applications/pubsub.dsl, which `include`s
@@ -799,6 +836,7 @@ add_subdirectory(libraries/pubsub_itc_fw)
 add_subdirectory(libraries/scram_crypto)
 add_subdirectory(libraries/fix_codec)
 add_subdirectory(libraries/heap_allocation_count)
+add_subdirectory(libraries/external_messaging)
 
 # ------------------------------------------------------------
 # Tests and performance harnesses

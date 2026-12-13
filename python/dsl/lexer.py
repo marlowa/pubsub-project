@@ -25,6 +25,7 @@ class Lexer:
 
     KEYWORDS = {
         "enum",
+        "external_topic",
         "framing",
         "include",
         "message",
