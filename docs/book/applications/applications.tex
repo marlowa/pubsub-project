@@ -129,6 +129,21 @@ status. Each answer names the reason, such as the fields that were missing.
   \covers{ha_test:56}
 \end{requirement}
 
+\begin{requirement}{R-0238}{The report accepting an order returns every field the member sent}
+  The execution report by which a gateway tells a member that its order is accepted shall
+  carry every field the member sent on the order that the venue's new order message has,
+  with the value the member sent. Its copy to a drop copy session shall carry the same.
+  The exception is TransactTime~(60), which on an execution report is the venue's own time
+  for the event.
+  \rationale{The report is where the member confirms that the venue holds the order it
+  meant to place. A member whose software put the wrong stop price or the wrong account on
+  an order cannot find out from a report that leaves the field out, and cannot tell a field
+  the venue did not receive from one it did not return. FIX~5.0~SP2 requires the report to
+  return the stop price where the order has one. The fields returned include those the
+  venue does not act on.}
+  \covers{ha_test:140}
+\end{requirement}
+
 \begin{requirement}{R-0236}{A request to cancel that names the wrong symbol or side is refused}
   The matching engine shall refuse a request to cancel whose symbol or side is not that of
   the order it names, and shall leave the order open. The refusal shall report the order's

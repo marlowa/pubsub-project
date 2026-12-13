@@ -63,6 +63,10 @@ order_events::OrderEvent event_with_every_field(order_events::EventKind kind) {
     event.min_qty = "10";
     event.max_floor = "20";
     event.text = "some text";
+    event.security_id = "GB00BH4HKS39";
+    event.security_id_source = "4";
+    event.exec_inst = "1 G";
+    event.ex_destination = "XLON";
 
     order_events::PartySubId sub_id;
     sub_id.party_sub_id = "sub";
@@ -73,15 +77,22 @@ order_events::OrderEvent event_with_every_field(order_events::EventKind kind) {
     full_party.party_role = 1;
     full_party.party_sub_ids = {sub_id, order_events::PartySubId{}};
     event.parties = {full_party, order_events::Party{}};
+
+    order_events::Underlying full_underlying;
+    full_underlying.underlying_symbol = "LEG";
+    full_underlying.underlying_security_id = "LEG-ID";
+    full_underlying.underlying_qty = "7";
+    event.underlyings = {full_underlying, order_events::Underlying{}};
     return event;
 }
 
 // Every optional text field of the event and what event_with_every_field() gives it.
 const std::map<std::string, std::string>& optional_texts() {
     static const std::map<std::string, std::string> texts{
-        {"comp_id", "MEMBER1"}, {"cl_ord_id", "client-3"}, {"orig_cl_ord_id", "client-2"}, {"price", "12345678901234567890.1234567890"},
-        {"stop_px", "101.250"}, {"order_qty", "2000"},     {"account", "ACCOUNT"},         {"min_qty", "10"},
-        {"max_floor", "20"},    {"text", "some text"}};
+        {"comp_id", "MEMBER1"}, {"cl_ord_id", "client-3"}, {"orig_cl_ord_id", "client-2"},  {"price", "12345678901234567890.1234567890"},
+        {"stop_px", "101.250"}, {"order_qty", "2000"},     {"account", "ACCOUNT"},          {"min_qty", "10"},
+        {"max_floor", "20"},    {"text", "some text"},     {"security_id", "GB00BH4HKS39"}, {"security_id_source", "4"},
+        {"exec_inst", "1 G"},   {"ex_destination", "XLON"}};
     return texts;
 }
 
@@ -124,6 +135,7 @@ TEST_F(OrderEventTest, AnEventOfEachKindWithOnlyRequiredFieldsIsDecodedAsWritten
         EXPECT_EQ(record.field("time_in_force").type(), avro::AVRO_NULL);
         EXPECT_EQ(record.field("expire_time_ns").type(), avro::AVRO_NULL);
         EXPECT_TRUE(record.field("parties").value<avro::GenericArray>().value().empty());
+        EXPECT_TRUE(record.field("underlyings").value<avro::GenericArray>().value().empty());
         EXPECT_EQ(decoder_.encode_again(bytes), bytes);
     }
 }
@@ -156,17 +168,25 @@ TEST_F(OrderEventTest, AnEventOfEachKindWithEveryFieldIsDecodedAsWritten) {
         const avro::GenericRecord empty_party = parties[1].value<avro::GenericRecord>();
         EXPECT_EQ(AvroLibraryDecoder::optional_value<std::string>(empty_party, "party_id"), std::nullopt);
         EXPECT_TRUE(empty_party.field("party_sub_ids").value<avro::GenericArray>().value().empty());
+
+        const std::vector<avro::GenericDatum> underlyings = record.field("underlyings").value<avro::GenericArray>().value();
+        ASSERT_EQ(underlyings.size(), 2U);
+        const avro::GenericRecord full_underlying = underlyings[0].value<avro::GenericRecord>();
+        EXPECT_EQ(AvroLibraryDecoder::optional_value<std::string>(full_underlying, "underlying_symbol"), "LEG");
+        EXPECT_EQ(AvroLibraryDecoder::optional_value<std::string>(full_underlying, "underlying_security_id"), "LEG-ID");
+        EXPECT_EQ(AvroLibraryDecoder::optional_value<std::string>(full_underlying, "underlying_qty"), "7");
+        EXPECT_EQ(AvroLibraryDecoder::optional_value<std::string>(underlyings[1].value<avro::GenericRecord>(), "underlying_symbol"), std::nullopt);
         EXPECT_EQ(decoder_.encode_again(bytes), bytes);
     }
 }
 
 // Each test above names the fields it checks, so a field added to the schema has to be added to them too. Required fields
 // are the 12 that expect_required_fields() checks. The others are those of optional_texts(), three more that are not
-// text, and the parties.
+// text, the parties and the underlyings.
 TEST_F(OrderEventTest, TheTestsCheckEveryFieldOfTheSchema) {
     const avro::GenericRecord record = decoder_.decode(encoded(event_with_required_fields(order_events::EventKind::Added)));
     const size_t required_fields = 12;
-    const size_t other_fields = 4;
+    const size_t other_fields = 5;
     EXPECT_EQ(record.fieldCount(), required_fields + optional_texts().size() + other_fields);
 }
 

@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1 and 2 are done.**
+**Status: approved. Steps 1, 2 and 2a are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -41,7 +41,8 @@ enumeration value removed, and a released file edited. Each must fail the build.
 
 ### Step 2a: every field of the order is in the event
 
-The matching engine copies every field of a new order into the report that accepts it, and `OrderEvent` gains the fields it lacks:
+The matching engine copies every field of a new order into the report that accepts it, the FIX gateway and the drop copy gateway send
+them on to their clients, and `OrderEvent` gains the fields it lacks:
 `SecurityID`, `SecurityIDSource`, `ExDestination`, `ExecInst` and the group of underlying instruments (section 4.5).
 
 The build gains a check that compares `OrderEvent` with the new order and the execution report made from the FIX data dictionary, and
@@ -52,7 +53,13 @@ each field, which gives the field's FIX name and tag number (section 5.3).
 event lacks, a list that names a field the event has, and one that names a field no message has, each of which must fail the build; and
 by measuring the time an order takes, before and after, because the report is longer.
 
-*Meets* R-0237.
+*Measured:* the longer report adds nothing that can be seen to the time an order takes. The FIX gateway's own figure, from reading the
+order to writing the first byte of its report, was 77.9 microseconds for the middle order with the change and 77.8 without it; runs of
+the same programs differ by up to 1.6. Each figure is the middle one of five runs of 10,000 orders at 1,000 a second, with the two sets
+of programs taking turns.
+
+*Meets* R-0238, and the part of R-0237 that does not need OAR itself: the report and the event have every field, and step 5 fills in the
+event from the report.
 
 ### Step 3: what OAR needs from the publish and subscribe library
 

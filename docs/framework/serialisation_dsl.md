@@ -143,6 +143,10 @@ example, carries `TopicPublisherRole publisher_role`, whose only value is `Follo
   `id`, they are encoded in Apache Avro's format and not the one described here, and only
   `--avro-encoder` and `--avro-schema-dir` can be used with it. Its rules are in section 5.2 of
   [oar_external_stream.md](../pubsub/oar_external_stream.md).
+- **A description**, a text in double quotes on one line, may follow the heading of a message or the name of a field, but only in
+  a file that declares an external topic: `optional string stop_px "FIX StopPx (tag 99)"`. It is written into the Avro schema, in the
+  attribute `doc`, for the people who read the schema. No program acts on it. In any other file it is refused, because nothing
+  would be made from it; use a comment there.
 - **The pdu-id enum.** With `--pdu-id-enum`, the file must contain an enum named `PduId`, and
   every message's id must be written as a member of it (`id=PduId.NewOrderSingle`) rather than
   as a number. `fix_orders.dsl` is generated this way.

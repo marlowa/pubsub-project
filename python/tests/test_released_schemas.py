@@ -24,7 +24,7 @@ message Event (version=1) string order_id Kind kind optional string text optiona
 
 def schema_of(dsl_text: str) -> str:
     """The Avro schema of Event as the generator writes it."""
-    return AvroSchemaGenerator(avro_namespace="test").emit(Parser(dsl_text).parse())["Event"]
+    return AvroSchemaGenerator(avro_namespace="test", source="events.dsl").emit(Parser(dsl_text).parse())["Event"]
 
 
 @pytest.fixture(name="released_dir")

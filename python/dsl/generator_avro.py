@@ -42,6 +42,11 @@ class AvroSchemaGenerator:
     """Writes the Avro schema of each message that an external topic carries."""
 
     avro_namespace: str
+    source: str  # the DSL file's name, which the schema says it was made from. Not its path, which may change
+
+    def _where_made_from(self) -> str:
+        """What the schema says of itself, for someone who has only the schema."""
+        return f"Generated from {self.source}; do not edit."
 
     def emit(self, tree: DslFile) -> Dict[str, str]:
         """The schema, as JSON text, of each message an external topic carries, by the message's name. The text holds
@@ -53,7 +58,8 @@ class AvroSchemaGenerator:
         for topic in _declared(tree, ExternalTopicDecl):
             record = self._named_type(definitions[topic.message], definitions, set())
             # The namespace is given once, on the outermost record, and applies to every type named inside it.
-            schema = {"type": "record", "name": record["name"], "namespace": self.avro_namespace, "fields": record["fields"]}
+            schema = {"type": "record", "name": record["name"], "namespace": self.avro_namespace,
+                      "doc": f"{record.get('doc', '')} {self._where_made_from()}".strip(), "fields": record["fields"]}
             schemas[topic.message] = json.dumps(schema, indent=2) + "\n"
         return schemas
 
@@ -71,12 +77,15 @@ class AvroSchemaGenerator:
             field_type = self._type(field.type, definitions, defined)
             if field.optional:
                 # Avro requires a union's default to be of its first type, so null comes first.
-                fields.append({"name": field.name, "type": ["null", field_type], "default": None})
+                entry = {"name": field.name, "type": ["null", field_type], "default": None}
             elif isinstance(field.type, ListType):
-                fields.append({"name": field.name, "type": field_type, "default": []})
+                entry = {"name": field.name, "type": field_type, "default": []}
             else:
-                fields.append({"name": field.name, "type": field_type})
-        return {"type": "record", "name": declaration.name, "fields": fields}
+                entry = {"name": field.name, "type": field_type}
+            # Avro's attribute for text that programs ignore and people read.
+            fields.append({**entry, "doc": field.description} if field.description else entry)
+        described = {"doc": declaration.description} if declaration.description else {}
+        return {"type": "record", "name": declaration.name, **described, "fields": fields}
 
     def _type(self, type_node: Any, definitions: Dict[str, Any], defined: Set[str]) -> Any:
         if isinstance(type_node, PrimitiveType):

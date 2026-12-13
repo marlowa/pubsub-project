@@ -21,6 +21,30 @@ namespace matching_engine {
 
 namespace {
 
+// Copies into the report that accepts an order the fields of the order that the matching engine does not act on. The member
+// can then check the order the venue holds, and the order activity recorder, which sees only the report, can publish every
+// field of the order (R-0237).
+void copy_terms_not_used_here(const pubsub_itc_fw_app::NewOrderSingleView& order, pubsub_itc_fw_app::ExecutionReport& report) {
+    report.has_stop_px = order.has_stop_px;
+    report.stop_px = order.stop_px;
+    report.has_account = order.has_account;
+    report.account = order.account;
+    report.has_min_qty = order.has_min_qty;
+    report.min_qty = order.min_qty;
+    report.has_max_floor = order.has_max_floor;
+    report.max_floor = order.max_floor;
+    report.has_text = order.has_text;
+    report.text = order.text;
+    report.has_security_id = order.has_security_id;
+    report.security_id = order.security_id;
+    report.has_security_id_source = order.has_security_id_source;
+    report.security_id_source = order.security_id_source;
+    report.has_ex_destination = order.has_ex_destination;
+    report.ex_destination = order.ex_destination;
+    report.has_exec_inst = order.has_exec_inst;
+    report.exec_inst = order.exec_inst;
+}
+
 // Echo the NoUnderlyings repeating group from a decoded NewOrderSingle onto its
 // ExecutionReport. The decoded view carries UnderlyingsView elements; the ER expects
 // the (field-identical) Underlyings type, so each element is copied into an array
@@ -526,6 +550,8 @@ void MatchingEngineStateMachine::apply_new_order_unguarded(const pubsub_itc_fw_a
         execution_report.has_price = true;
         execution_report.price = view.price;
     }
+
+    copy_terms_not_used_here(view, execution_report);
 
     // Echo the order's NoUnderlyings and NoPartyIDs groups back on the acknowledgement so
     // downstream topic subscribers see the instrument legs and parties the client sent. The

@@ -132,12 +132,13 @@ def test_types_avro_cannot_express_are_refused(declared, reason):
 def test_the_schema_is_exactly_this():
     """The whole schema: null first in a union, defaults for optional fields and lists, and an enum defined where it is
     first used and named after that."""
-    schemas = AvroSchemaGenerator(avro_namespace="com.example").emit(_checked(VALID))
+    schemas = AvroSchemaGenerator(avro_namespace="com.example", source="trades.dsl").emit(_checked(VALID))
     assert list(schemas) == ["Trade"]
     assert json.loads(schemas["Trade"]) == {
         "type": "record",
         "name": "Trade",
         "namespace": "com.example",
+        "doc": "Generated from trades.dsl; do not edit.",
         "fields": [
             {"name": "quantity", "type": "long"},
             {"name": "note", "type": ["null", "string"], "default": None},
@@ -148,9 +149,29 @@ def test_the_schema_is_exactly_this():
     }
 
 
+def test_descriptions_go_into_the_schema():
+    """The text after a message's heading or a field's name becomes Avro's doc attribute, on an inner message too."""
+    text = VALID
+    for old, new in [("message Leg", 'message Leg "One leg."'), ("Trade (version=3)", 'Trade (version=3) "A trade."'),
+                     ("i64 quantity", 'i64 quantity "How many"'), ("string note", 'string note "Anything"'), ("list<Leg> legs", 'list<Leg> legs "The legs"')]:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    schema = json.loads(AvroSchemaGenerator(avro_namespace="com.example", source="trades.dsl").emit(_checked(text))["Trade"])
+    assert schema["doc"] == "A trade. Generated from trades.dsl; do not edit."
+    assert [field.get("doc") for field in schema["fields"]] == ["How many", "Anything", None, "The legs"]
+    assert schema["fields"][3]["type"]["items"]["doc"] == "One leg."
+
+
+@pytest.mark.parametrize("described", ['message Order (id=1) "An order."\n    i64 quantity\nend\n', 'message Order (id=1)\n    i64 quantity "How many"\nend\n'])
+def test_a_message_of_the_venues_own_has_no_descriptions(described):
+    """Nothing would come of one, so it is refused rather than lost."""
+    with pytest.raises(ValidationError, match="has a description"):
+        _checked(described)
+
+
 def test_the_schema_is_the_same_text_every_time():
     """A released schema is compared with the generated one as text, so nothing in it may change by itself."""
-    generator = AvroSchemaGenerator(avro_namespace="com.example")
+    generator = AvroSchemaGenerator(avro_namespace="com.example", source="trades.dsl")
     assert generator.emit(_checked(VALID)) == generator.emit(_checked(VALID))
 
 

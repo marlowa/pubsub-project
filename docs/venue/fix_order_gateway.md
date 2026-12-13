@@ -188,6 +188,20 @@ engine is decided in three places:
    [FIX Test Client](fix_test_client.md#ftc_advanced_nos) has an Advanced section on its order form
    for the optional fields, and raw FIX and Groovy scripting for anything else.
 
+### What the member is sent back
+
+**The execution report that accepts an order carries every field the member sent on it** (R-0238), so the member can check that
+the venue holds the order it meant to place. A field the member did not send is left out. `encode_execution_report` in
+`applications/fix_session/FixErEncoder.cpp` writes it, and the drop copy gateway uses the same function, so a drop copy session
+receives the same fields.
+
+Every report also carries two fields of the venue's own:
+
+- `TransactTime` (60) is the time at which the leading sequencer put the command the report answers in its place in the venue's order
+  of events, in UTC, to the millisecond. It is not the `TransactTime` the member wrote on the order. It is left out of a refusal the
+  gateway makes itself, because that command was never given a place.
+- `AvgPx` (6) is 0.00, because the venue produces no fills. It too is left out of a refusal the gateway makes itself.
+
 ## What the venue is doing: refusals by phase, and 35=h
 
 The leading sequencer tells the gateway, in `OrderAcceptance`, whether the trading day has started,

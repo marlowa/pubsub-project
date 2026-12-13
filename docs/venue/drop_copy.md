@@ -205,6 +205,9 @@ logon marked, with the `ExecID` instance a sent, and a report published afterwar
 
 ### 4.4 What is copied: execution reports and refusals of a cancel
 
+A copy has every field of the report the member was sent. The report that accepts an order therefore tells the client every field of
+the order ([fix_order_gateway.md](fix_order_gateway.md)).
+
 A drop copy session receives:
 
 - **every execution report** for an order placed by a comp id in its scope: acceptance, refusal, fill, cancel, and

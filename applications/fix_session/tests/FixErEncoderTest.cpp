@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 
 #include <fix_codec/FixMessageReader.hpp>
@@ -250,6 +252,99 @@ pubsub_itc_fw_app::ExecutionReportView engine_refusal_of_a_cancel() {
     view.has_ord_rej_reason = true;
     view.ord_rej_reason = pubsub_itc_fw_app::OrdRejReason::UnknownOrder;
     return view;
+}
+
+pubsub_itc_fw_app::ExecutionReportView acceptance_of_an_order() {
+    pubsub_itc_fw_app::ExecutionReportView view{};
+    view.order_id = "ME-ORD-1";
+    view.exec_id = "ME-EXEC-1";
+    view.exec_type = pubsub_itc_fw_app::ExecType::New;
+    view.ord_status = pubsub_itc_fw_app::OrdStatus::New;
+    view.symbol = "AAPL";
+    view.side = pubsub_itc_fw_app::Side::Buy;
+    view.leaves_qty = "100";
+    view.cum_qty = "0";
+    return view;
+}
+
+// A field of the order that the member is to see on the report accepting it: its tag, and where the report holds it.
+struct EchoedField {
+    int tag;
+    bool pubsub_itc_fw_app::ExecutionReportView::*present;
+    std::string_view pubsub_itc_fw_app::ExecutionReportView::*value;
+    std::string_view text;
+};
+
+const std::vector<EchoedField>& echoed_fields() {
+    using Report = pubsub_itc_fw_app::ExecutionReportView;
+    static const std::vector<EchoedField> fields{
+        {tag::StopPx, &Report::has_stop_px, &Report::stop_px, "the StopPx"},
+        {tag::Account, &Report::has_account, &Report::account, "the Account"},
+        {tag::MinQty, &Report::has_min_qty, &Report::min_qty, "the MinQty"},
+        {tag::MaxFloor, &Report::has_max_floor, &Report::max_floor, "the MaxFloor"},
+        {tag::SecurityID, &Report::has_security_id, &Report::security_id, "the SecurityID"},
+        {tag::SecurityIDSource, &Report::has_security_id_source, &Report::security_id_source, "the SecurityIDSource"},
+        {tag::ExDestination, &Report::has_ex_destination, &Report::ex_destination, "the ExDestination"},
+        {tag::ExecInst, &Report::has_exec_inst, &Report::exec_inst, "the ExecInst"},
+        {tag::Text, &Report::has_text, &Report::text, "the Text"},
+    };
+    return fields;
+}
+
+// A member checks the order the venue holds against the one it sent, so every field it sent comes back (R-0238).
+TEST(FixErEncoderTest, AnAcceptedOrdersReportCarriesTheFieldsTheMemberSent) {
+    pubsub_itc_fw_app::ExecutionReportView view = acceptance_of_an_order();
+    for (const EchoedField& field : echoed_fields()) {
+        view.*field.present = true;
+        view.*field.value = field.text;
+    }
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    char buffer[fix_session::execution_report_initial_buffer_size];
+    const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
+    const fix_codec::FixMessageReader reader(wire);
+    ASSERT_TRUE(reader.is_valid()) << wire;
+    for (const EchoedField& field : echoed_fields()) {
+        EXPECT_EQ(reader.find(field.tag).as_string_view(), field.text) << field.tag;
+    }
+}
+
+// "99=" with nothing after it is not a valid field.
+TEST(FixErEncoderTest, AFieldTheMemberDidNotSendOrThatIsEmptyIsLeftOut) {
+    for (const bool present : {false, true}) {
+        pubsub_itc_fw_app::ExecutionReportView view = acceptance_of_an_order();
+        for (const EchoedField& field : echoed_fields()) {
+            view.*field.present = present;
+        }
+        const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+        char buffer[fix_session::execution_report_initial_buffer_size];
+        const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
+        const fix_codec::FixMessageReader reader(wire);
+        ASSERT_TRUE(reader.is_valid()) << wire;
+        for (const EchoedField& field : echoed_fields()) {
+            EXPECT_EQ(wire.find(fmt::format("\x01{}=", field.tag)), std::string_view::npos) << field.tag;
+        }
+        EXPECT_EQ(wire.find("\x01"
+                            "6="),
+                  std::string_view::npos)
+            << "the report gives no average price";
+        EXPECT_EQ(wire.find("\x01"
+                            "60="),
+                  std::string_view::npos)
+            << "the report gives no time";
+    }
+}
+
+TEST(FixErEncoderTest, AReportGivesTheAveragePriceAndTheVenuesTimeForTheEvent) {
+    pubsub_itc_fw_app::ExecutionReportView view = acceptance_of_an_order();
+    view.avg_px = "0";
+    view.transact_time = utc_nanos(2026, 8, 10, 9, 30, 5) + 47'999'999;
+    const pubsub_itc_fw::ReplayClock clock(1'700'000'000'000'000'000LL);
+    char buffer[fix_session::execution_report_initial_buffer_size];
+    const std::string_view wire = encode_execution_report(view, "GATEWAY", "CLIENT", 5, clock, buffer, sizeof(buffer));
+    const fix_codec::FixMessageReader reader(wire);
+    ASSERT_TRUE(reader.is_valid()) << wire;
+    EXPECT_EQ(reader.find(tag::AvgPx).as_string_view(), "0");
+    EXPECT_EQ(reader.find(tag::TransactTime).as_string_view(), "20260810-09:30:05.047") << "to the millisecond, and not rounded up";
 }
 
 TEST(FixErEncoderTest, TheEnginesRefusalOfACancelIsRecognised) {

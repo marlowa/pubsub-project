@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 338 |
+| Bugs recorded | 340 |
 | Open | 51 (22 defects, 29 tasks) |
-| Closed | 287 |
-| Next id | BUG-0339 |
+| Closed | 289 |
+| Next id | BUG-0341 |
 
 ## Open bugs by severity
 
@@ -2214,6 +2214,30 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0340: The FIX gateways leave out of an execution report fields that the report has {#bug_0340}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-13 |
+| Recorded | 2026-12-13 |
+| How | Reading `encode_execution_report`, to list the fields of an order that reach the member |
+| Impact | A member, or a drop copy client, cannot check its stop price, account, quantities other than the order's own, security identifier, destination or execution instructions against the venue's report. It is not sent the venue's time for the event, or an average price. The venue's own data dictionary marks those two as required on an execution report; FIX 5.0 SP2 does not require them. FIX does require StopPx where the order has one |
+| Fixed | 2026-12-13 -- the encoder writes StopPx, Account, MinQty, MaxFloor, SecurityID, SecurityIDSource, ExDestination and ExecInst where the report has them, and AvgPx and TransactTime (R-0238). Three tests in `FixErEncoderTest`, and scenario 140, in which a member and a drop copy client are each sent back an order that has every field |
+| Description | The encoder that both the FIX order gateway and the drop copy gateway use wrote a chosen list of fields, and these ten were not in it. The binary gateway passes on the whole report |
+
+### BUG-0339: The matching engine's report accepting an order leaves out nine of the order's fields {#bug_0339}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-13 |
+| Recorded | 2026-12-13 |
+| How | Comparing the fields of `OrderEvent`, the event to be published for each order, with those the matching engine copies from an order into its report |
+| Impact | Neither the member nor any subscriber to the venue's execution reports can see that the venue received StopPx, Account, MinQty, MaxFloor, Text, SecurityID, SecurityIDSource, ExDestination or ExecInst. The order activity recorder would publish orders without them |
+| Fixed | 2026-12-13 -- the engine copies every field of the order into the report (R-0237, R-0238). Two unit tests of the engine, and scenario 140. `wal_replay_check` compares the nine fields too |
+| Description | The gateways read these fields from the member's order and pass them to the matching engine, which does not act on them, and did not copy them into its report |
 
 ### BUG-0338: A member could fill the sequencer's record of commands with cancels that each name the one before {#bug_0338}
 

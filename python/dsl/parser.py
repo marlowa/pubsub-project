@@ -250,6 +250,7 @@ class Parser:
         if self._accept("LPAREN"):
             metadata = self._parse_metadata()
             self._eat("RPAREN")
+        description = self._parse_description()
 
         fields: List[Field] = []
 
@@ -267,7 +268,12 @@ class Parser:
             metadata=metadata,
             fields=fields,
             line=message_line,
+            description=description,
         )
+
+    def _parse_description(self) -> str:
+        """The quoted text that may follow a message's heading or a field's name, or nothing."""
+        return self._eat("STRING").value if self.current.kind == "STRING" else ""
 
     # -----------------------------
     # Metadata
@@ -331,6 +337,7 @@ class Parser:
             type=field_type,
             optional=optional,
             line=name_tok.line,
+            description=self._parse_description(),
         )
 
     # -----------------------------

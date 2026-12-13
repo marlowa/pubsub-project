@@ -6391,8 +6391,8 @@ _SCENARIOS: list[Scenario] = [
         description="A drop copy session is sent a copy of each report of the comp ids in its scope, what it missed, and a resend",
         expected_outcome=(
             "each acknowledgement of the member's orders is copied to the drop copy session with 115 naming the member and 797=Y; "
-            "the three placed while it was logged out are sent when it logs on again, numbered on; and a resend from 1 sends all "
-            "eight again with PossDupFlag=Y, the session messages' numbers gap-filled"
+            "an order with every field has them all sent back to both; the three placed while it was logged out are sent when it logs on again, numbered on; and a resend from 1 sends all "
+            "nine again with PossDupFlag=Y, the session messages' numbers gap-filled"
         ),
         with_publishers=True,
         with_drop_copy=True,
@@ -7469,10 +7469,21 @@ def place_new_orders(member, cl_ord_ids: list[str], timeout: float, what: str) -
     return answers
 
 
+def check_fields_of_an_order_returned(report: dict[int, str], order: list[tuple[int, str]], whose: str, what: str) -> None:
+    """The execution report accepting @p order has every field the member sent on it, with the same value, and the venue's
+    own TransactTime and AvgPx; ends the scenario if not."""
+    # 60 is the member's time on the order, and the venue's on the report.
+    wrong = {number: report.get(number) for number, value in order if number != 60 and report.get(number) != value}
+    wrong.update({number: None for number in (6, 60) if not report.get(number)})
+    if wrong or report.get(39) != "0":
+        die(f"{what}: {whose} of an order with every field has 39={report.get(39)} and these fields absent or different from the order's: {wrong}")
+
+
 def check_drop_copy_copies_and_resend(prefix: Path, args) -> None:
     """Scenario 140: the drop copy session is sent a copy of each of the member's acknowledgements, the ones it missed
     while logged out when it logs on again, numbered on and marked PossResend, and all of them again, marked PossDupFlag,
-    when it asks for a resend from 1."""
+    when it asks for a resend from 1. One of the orders has every field an order may have, and the member and the drop copy
+    session are each sent them all back (R-0238)."""
     what = "drop copy"
     tag = f"copy-{datetime.now().strftime('%H%M%S')}"
     member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
@@ -7481,6 +7492,19 @@ def check_drop_copy_copies_and_resend(prefix: Path, args) -> None:
     place_new_orders(member, first_ids, args.recovery_timeout, what)
     receive_copies(copier, first_ids, args.recovery_timeout, what)
     log(f"  the drop copy session was sent a copy of each of the {len(first_ids)} acknowledgements, with 115={MEMBER_COMP_ID} and 797=Y -- OK")
+
+    full_id = f"{tag}-every-field"
+    every_field = [(11, full_id), (1, "ACCOUNT-1"), (55, "VOD.L"), (48, "GB00BH4HKS39"), (22, "4"), (54, "1"), (60, utc_timestamp()), (38, "100"),
+                   (40, "4"), (44, "10.5"), (99, "10.25"), (18, "1"), (100, "XLON"), (110, "5"), (111, "50"), (59, "6"),
+                   (126, f"{datetime.now() + timedelta(days=7):%Y%m%d}-17:00:00"), (58, "a note"),
+                   (711, "1"), (311, "LEG"), (309, "LEG-ID"), (879, "7"),
+                   (453, "1"), (448, "FIRM"), (447, "D"), (452, "3"), (802, "1"), (523, "DESK"), (803, "4")]
+    member.send("D", every_field)
+    check_fields_of_an_order_returned(check_fix_status(member, full_id, "0", what), every_field, "the member's report", what)
+    check_fields_of_an_order_returned(receive_copies(copier, [full_id], args.recovery_timeout, what)[full_id], every_field,
+                                      "the drop copy session's report", what)
+    first_ids.append(full_id)
+    log(f"  the member and the drop copy session were each sent back all {len(every_field)} fields of an order that had every field -- OK")
 
     copier.send("5")
     if copier.receive_until("5", timeout=_RAW_LOGON_TIMEOUT) is None:

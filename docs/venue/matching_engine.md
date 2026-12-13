@@ -43,8 +43,10 @@ In order, the engine:
    (`[order_book] region_capacity`: two million in the development environment, one million in the
    preprod and test-1 environments, and one hundred million in prod), and it is never grown on the engine's thread.
 6. **Otherwise accepts it**: the order is written to the book, and the member is sent an execution report with ExecType and OrdStatus New,
-   LeavesQty equal to OrderQty, and CumQty 0. The report echoes the order's price, order type, time
-   in force, expiry time, and its party and underlying repeating groups.
+   LeavesQty equal to OrderQty, and CumQty 0. The report carries every field the order message has, with the value the
+   member sent, including those the engine does not act on, such as `Account`, `StopPx` and `ExecInst`. The exception is
+   `TransactTime`, which on a report is the venue's own time. The member can check from it the order the venue holds (R-0238), and the
+   recorder of the venue's orders, which sees only the report, can publish the whole order (R-0237).
 
 Every refusal is an execution report with ExecType and OrdStatus Rejected and OrderID "NONE".
 

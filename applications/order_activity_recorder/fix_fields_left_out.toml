@@ -1,0 +1,18 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# The fields of the venue's FIX new order and execution report that OrderEvent leaves out on purpose, each with the reason.
+# python/tools/schema_checks/check_event_has_fix_fields.py fails the build if either message has a field that is neither in
+# the event nor here, or if a field here is in the event or in neither message
+# (docs/pubsub/oar_external_stream.md, section 5.3).
+
+[left_out]
+ExecType = "event_kind says what happened to the order"
+OrdStatus = "event_kind says what happened to the order"
+AvgPx = "the venue produces no fills"
+LastQty = "the venue produces no fills"
+LastPx = "the venue produces no fills"
+TradeDate = "the venue produces no fills; trading_day gives the day"
+ExecRefID = "it names an earlier report of a fill, and the venue produces no fills"
+OrdRejReason = "a rejected order is not published"
+CxlRejReason = "a refused request to cancel is not published"

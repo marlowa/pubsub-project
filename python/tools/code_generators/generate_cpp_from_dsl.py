@@ -124,7 +124,7 @@ def write_outputs(args: argparse.Namespace, schema, input_path: Path) -> None:
     if args.avro_encoder:
         write(args.avro_encoder, AvroEncoderGenerator(namespace=args.namespace).emit(schema))
     if args.avro_schema_dir:
-        for message_name, text in AvroSchemaGenerator(avro_namespace=args.avro_namespace).emit(schema).items():
+        for message_name, text in AvroSchemaGenerator(avro_namespace=args.avro_namespace, source=input_path.name).emit(schema).items():
             write(str(Path(args.avro_schema_dir) / f"{message_name}.avsc"), text)
     if args.cpp:
         write(args.cpp, CppGenerator(namespace=args.namespace).emit(schema, pdu_id_enum=args.pdu_id_enum))

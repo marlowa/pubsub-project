@@ -56,6 +56,26 @@ void fill_utc_timestamp_from(char* out, int64_t wall_time_ns) {
     // No NUL terminator -- callers use timestamp_length directly.
 }
 
+constexpr size_t timestamp_with_milliseconds_length = timestamp_length + 4; // YYYYMMDD-HH:MM:SS.sss
+
+// As fill_utc_timestamp_from, with the milliseconds, the finest fraction FIX 5.0 SP2 allows.
+void fill_utc_timestamp_with_milliseconds_from(char* out, int64_t wall_time_ns) {
+    fill_utc_timestamp_from(out, wall_time_ns);
+    const auto milliseconds = static_cast<int>((wall_time_ns / 1'000'000LL) % 1000);
+    out[timestamp_length] = '.';
+    out[timestamp_length + 1] = static_cast<char>('0' + milliseconds / 100);
+    out[timestamp_length + 2] = static_cast<char>('0' + (milliseconds / 10) % 10);
+    out[timestamp_length + 3] = static_cast<char>('0' + milliseconds % 10);
+}
+
+// Writes a text field if the report has it. A field with nothing after the equals sign is not valid FIX, so one that is
+// present and empty is left out.
+void push_optional_text(fix_codec::FixMessageWriter& writer, int tag, bool present, std::string_view value) {
+    if (present && !value.empty()) {
+        writer.push_back_field(tag, value);
+    }
+}
+
 void fill_utc_timestamp(char* out, const pubsub_itc_fw::WallClock& clock) {
     fill_utc_timestamp_from(out, clock.now_ns());
 }
@@ -125,7 +145,11 @@ std::string_view encode_execution_report(const pubsub_itc_fw_app::ExecutionRepor
     if (view.has_ord_rej_reason) {
         writer.push_back_field(Tag::OrdRejReason, static_cast<int>(view.ord_rej_reason));
     }
+    // The fields of the order the member sent, so that it can check the order the venue holds (R-0238).
+    push_optional_text(writer, Tag::Account, view.has_account, view.account);
     writer.push_back_field(Tag::Symbol, view.symbol);
+    push_optional_text(writer, Tag::SecurityID, view.has_security_id, view.security_id);
+    push_optional_text(writer, Tag::SecurityIDSource, view.has_security_id_source, view.security_id_source);
     writer.push_back_field(Tag::Side, static_cast<char>(view.side));
     // The presence flag alone is not enough. A request to cancel need not carry a quantity
     // (R-0144), and the matching engine copies the quantity into its report with the flag
@@ -137,16 +161,16 @@ std::string_view encode_execution_report(const pubsub_itc_fw_app::ExecutionRepor
     if (view.has_price) {
         writer.push_back_field(Tag::Price, view.price);
     }
+    push_optional_text(writer, Tag::StopPx, view.has_stop_px, view.stop_px);
     if (view.has_ord_type) {
         writer.push_back_field(Tag::OrdType, static_cast<char>(view.ord_type));
     }
-    // The order's time-in-force terms, when the matching engine echoed them.
-    //
-    // Neither was written before, so a member never saw them on a report -- which is how a
-    // GoodTillDate order came to be acknowledged with no expiry on it. The report is the
-    // venue's statement of the order it accepted, and for a GTD order the expiry is one of
-    // the terms; a member that cannot see it back has no way to confirm the venue holds what
-    // it sent.
+    push_optional_text(writer, Tag::ExecInst, view.has_exec_inst, view.exec_inst);
+    push_optional_text(writer, Tag::ExDestination, view.has_ex_destination, view.ex_destination);
+    push_optional_text(writer, Tag::MinQty, view.has_min_qty, view.min_qty);
+    push_optional_text(writer, Tag::MaxFloor, view.has_max_floor, view.max_floor);
+    // For a GoodTillDate order the expiry is one of the terms, and the report is where the member confirms that the venue
+    // holds the one it sent.
     if (view.has_time_in_force) {
         writer.push_back_field(Tag::TimeInForce, static_cast<char>(view.time_in_force));
     }
@@ -157,11 +181,18 @@ std::string_view encode_execution_report(const pubsub_itc_fw_app::ExecutionRepor
     }
     writer.push_back_field(Tag::CumQty, view.cum_qty);
     writer.push_back_field(Tag::LeavesQty, view.leaves_qty);
-    // Why the order was refused, or anything else the matching engine has to say about it. Without it a member sent a
-    // rejection learns only the OrdRejReason code, which for a refusal for some reason of the venue's own is Other.
-    if (view.has_text && !view.text.empty()) {
-        writer.push_back_field(Tag::Text, view.text);
+    if (!view.avg_px.empty()) {
+        writer.push_back_field(Tag::AvgPx, view.avg_px);
     }
+    // When the venue took the command the report answers. It is zero if the command reached the matching engine without a time.
+    if (view.transact_time > 0) {
+        char transact_time_buffer[timestamp_with_milliseconds_length];
+        fill_utc_timestamp_with_milliseconds_from(transact_time_buffer, view.transact_time);
+        writer.push_back_field(Tag::TransactTime, std::string_view{transact_time_buffer, timestamp_with_milliseconds_length});
+    }
+    // On a rejection, why the order was refused: without it the member learns only the OrdRejReason code, which for a reason
+    // of the venue's own is Other. On an accepted order, the text the member sent with the order.
+    push_optional_text(writer, Tag::Text, view.has_text, view.text);
 
     // Repeating groups the matching engine echoed onto the ER (NoUnderlyings, NoPartyIDs
     // with nested NoPartySubIDs). Emitted after the flat fields; each instance leads with

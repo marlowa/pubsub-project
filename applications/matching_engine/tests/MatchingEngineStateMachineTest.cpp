@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -64,7 +65,28 @@ struct RecordedReport {
     int64_t produced_by{0};     // the command being applied when it was produced
     std::string comp_id;
     ReportIsRepeat repeat{ReportIsRepeat::no};
+    std::map<std::string, std::string> other_terms; // the fields of the order that the engine does not act on, by FIX name
 };
+
+// The fields of an order, or of a report, that the engine does not act on, by FIX name. Only those that are present.
+template <typename Message> std::map<std::string, std::string> other_terms_of(const Message& message) {
+    std::map<std::string, std::string> terms;
+    const auto add = [&terms](const char* name, bool present, std::string_view value) {
+        if (present) {
+            terms[name] = std::string(value);
+        }
+    };
+    add("StopPx", message.has_stop_px, message.stop_px);
+    add("Account", message.has_account, message.account);
+    add("MinQty", message.has_min_qty, message.min_qty);
+    add("MaxFloor", message.has_max_floor, message.max_floor);
+    add("SecurityID", message.has_security_id, message.security_id);
+    add("SecurityIDSource", message.has_security_id_source, message.security_id_source);
+    add("ExDestination", message.has_ex_destination, message.ex_destination);
+    add("ExecInst", message.has_exec_inst, message.exec_inst);
+    add("Text", message.has_text, message.text);
+    return terms;
+}
 
 struct RecordedOutcome {
     std::string cl_ord_id;
@@ -107,6 +129,7 @@ class RecordingOutputs : public MatchingEngineOutputsInterface {
         recorded.produced_by = produced_by;
         recorded.comp_id = std::string(session.comp_id_view());
         recorded.repeat = repeat;
+        recorded.other_terms = other_terms_of(report);
         reports.push_back(recorded);
     }
 
@@ -251,6 +274,43 @@ TEST_F(MatchingEngineStateMachineTest, AcceptsANewOrderOntoTheBookAndAcknowledge
     ASSERT_EQ(outputs_.outcomes.size(), 1U);
     EXPECT_EQ(outputs_.outcomes[0].outcome, pubsub_itc_fw_app::OrderOutcomeKind::Accepted);
     EXPECT_EQ(machine_.highest_applied(), 5);
+}
+
+// The recorder of the venue's orders sees only the report, and publishes every field of the order from it (R-0237).
+TEST_F(MatchingEngineStateMachineTest, TheReportAcceptingAnOrderCarriesTheFieldsTheEngineDoesNotUse) {
+    pubsub_itc_fw_app::NewOrderSingleView order = new_order("ORD-1");
+    order.has_stop_px = true;
+    order.stop_px = "the order's StopPx";
+    order.has_account = true;
+    order.account = "the order's Account";
+    order.has_min_qty = true;
+    order.min_qty = "the order's MinQty";
+    order.has_max_floor = true;
+    order.max_floor = "the order's MaxFloor";
+    order.has_security_id = true;
+    order.security_id = "the order's SecurityID";
+    order.has_security_id_source = true;
+    order.security_id_source = "the order's SecurityIDSource";
+    order.has_ex_destination = true;
+    order.ex_destination = "the order's ExDestination";
+    order.has_exec_inst = true;
+    order.exec_inst = "the order's ExecInst";
+    order.has_text = true;
+    order.text = "the order's Text";
+    const std::map<std::string, std::string> sent = other_terms_of(order);
+    ASSERT_EQ(sent.size(), 9U);
+    machine_.apply_new_order(order, 1, taken_at, trading_day, member, CommandSource::live);
+
+    ASSERT_EQ(outputs_.reports.size(), 1U);
+    EXPECT_EQ(outputs_.reports[0].exec_type, pubsub_itc_fw_app::ExecType::New);
+    EXPECT_EQ(outputs_.reports[0].other_terms, sent);
+}
+
+TEST_F(MatchingEngineStateMachineTest, TheReportAcceptingAnOrderLeavesOutTheFieldsTheOrderDidNotHave) {
+    machine_.apply_new_order(new_order("ORD-1"), 1, taken_at, trading_day, member, CommandSource::live);
+
+    ASSERT_EQ(outputs_.reports.size(), 1U);
+    EXPECT_TRUE(outputs_.reports[0].other_terms.empty());
 }
 
 TEST_F(MatchingEngineStateMachineTest, NamesOrdersAndReportsByTheSequenceNumbersOfTheirCommands) {

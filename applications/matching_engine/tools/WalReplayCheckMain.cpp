@@ -106,6 +106,14 @@ struct ReportFields {
     std::optional<int64_t> expire_time;
     std::optional<int> ord_rej_reason;
     std::optional<std::string> text;
+    std::optional<std::string> stop_px;
+    std::optional<std::string> account;
+    std::optional<std::string> min_qty;
+    std::optional<std::string> max_floor;
+    std::optional<std::string> security_id;
+    std::optional<std::string> security_id_source;
+    std::optional<std::string> ex_destination;
+    std::optional<std::string> exec_inst;
     size_t party_count{0};
     size_t underlying_count{0};
 };
@@ -150,6 +158,30 @@ template <typename Report> ReportFields fields_of(const Report& report) {
     if (report.has_text) {
         fields.text = std::string(report.text);
     }
+    if (report.has_stop_px) {
+        fields.stop_px = std::string(report.stop_px);
+    }
+    if (report.has_account) {
+        fields.account = std::string(report.account);
+    }
+    if (report.has_min_qty) {
+        fields.min_qty = std::string(report.min_qty);
+    }
+    if (report.has_max_floor) {
+        fields.max_floor = std::string(report.max_floor);
+    }
+    if (report.has_security_id) {
+        fields.security_id = std::string(report.security_id);
+    }
+    if (report.has_security_id_source) {
+        fields.security_id_source = std::string(report.security_id_source);
+    }
+    if (report.has_ex_destination) {
+        fields.ex_destination = std::string(report.ex_destination);
+    }
+    if (report.has_exec_inst) {
+        fields.exec_inst = std::string(report.exec_inst);
+    }
     fields.party_count = report.no_party_i_ds.size;
     fields.underlying_count = report.no_underlyings.size;
     return fields;
@@ -190,6 +222,14 @@ std::vector<std::string> differences(const ReportFields& replayed, const ReportF
     compare_optional("ExpireTime", replayed.expire_time, logged.expire_time);
     compare_optional("OrdRejReason", replayed.ord_rej_reason, logged.ord_rej_reason);
     compare_optional("Text", replayed.text, logged.text);
+    compare_optional("StopPx", replayed.stop_px, logged.stop_px);
+    compare_optional("Account", replayed.account, logged.account);
+    compare_optional("MinQty", replayed.min_qty, logged.min_qty);
+    compare_optional("MaxFloor", replayed.max_floor, logged.max_floor);
+    compare_optional("SecurityID", replayed.security_id, logged.security_id);
+    compare_optional("SecurityIDSource", replayed.security_id_source, logged.security_id_source);
+    compare_optional("ExDestination", replayed.ex_destination, logged.ex_destination);
+    compare_optional("ExecInst", replayed.exec_inst, logged.exec_inst);
     compare("NoPartyIDs entries", replayed.party_count, logged.party_count);
     compare("NoUnderlyings entries", replayed.underlying_count, logged.underlying_count);
     return found;

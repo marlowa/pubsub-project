@@ -1295,6 +1295,13 @@ def run_released_schema_checks(source_dir: Path, compatibility_checker: Path | N
     run_command(command, cwd=source_dir, env={**os.environ, "PYTHONPATH": str(source_dir / "python")}, description=description)
 
 
+def run_event_fields_check(source_dir: Path):
+    """Check that the event the order activity recorder publishes has every field of the FIX messages it is made from
+    (docs/pubsub/oar_external_stream.md, section 5.3)."""
+    run_command([sys.executable, "python/tools/schema_checks/check_event_has_fix_fields.py"], cwd=source_dir,
+                env={**os.environ, "PYTHONPATH": str(source_dir / "python")}, description="Checking the published event against the FIX messages")
+
+
 def build_avro_schema_compatibility(source_dir: Path, skip_tests: bool, clean: bool):
     """Build the Java program that applies Avro's compatibility rules, and check the schemas with it. It is not installed."""
     check_mvn()
@@ -1637,6 +1644,7 @@ Examples:
 
         # A schema change that consumers could not read is found before anything is built.
         run_released_schema_checks(source_dir)
+        run_event_fields_check(source_dir)
 
         # Python checks run before the (much slower) C++ build begins.
         run_python_checks(source_dir, args)

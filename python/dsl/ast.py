@@ -114,6 +114,7 @@ class MessageDecl(Declaration):
     metadata: Dict[str, MetadataValue]  # values resolved to int by validator
     fields: List[Field]
     line: int = 0
+    description: str = ""  # for the people who read the Avro schema; only in a file that declares an external topic
 
 
 @dataclass
@@ -124,6 +125,7 @@ class Field:
     type: Type
     optional: bool = False
     line: int = 0
+    description: str = ""  # as a message's
 
 
 @dataclass

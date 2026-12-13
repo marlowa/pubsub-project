@@ -120,10 +120,20 @@ class Validator:
     # Message validation
     # -----------------------------
 
+    def _refuse_descriptions_outside_an_external_topic(self, msg: MessageDecl):
+        """Only the Avro schema of an external topic's message carries descriptions, so anywhere else one would be lost."""
+        if self.external_topics:
+            return
+        for described in [msg, *msg.fields]:
+            if described.description:
+                raise ValidationError(f"line {described.line}: '{described.name}' has a description. Only the Avro schema of an external "
+                                      f"topic's message carries descriptions; use a comment")
+
     def _validate_messages(self):
         seen_ids: Set[int] = set()
 
         for msg in self.messages.values():
+            self._refuse_descriptions_outside_an_external_topic(msg)
             # The messages of a file that declares an external topic have no id, which ExternalTopicValidator checks.
             if "id" not in msg.metadata and not self.external_topics:
                 raise ValidationError(

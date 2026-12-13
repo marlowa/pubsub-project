@@ -326,14 +326,8 @@ because `event_kind` says what they say (section 4.4), and the reasons for a rej
 **An `Added` event carries every field of the order that the venue's new order message has** (R-0237). Andrew decided this on
 13 December 2026. A consumer then knows the order as the member placed it, and never has to ask for a field to be added later, when
 the events already stored would not have it. OAR sees only the execution report, so the matching engine must copy each of those
-fields from the order into the report that accepts it, whether or not the engine uses the field itself. The event and the report do
-not yet do this:
-
-| Field | What has to be done |
-|-------|---------------------|
-| `StopPx`, `Account`, `MinQty`, `MaxFloor`, `Text` | The event has them. The matching engine must copy them into its report. |
-| `SecurityID`, `SecurityIDSource`, `ExDestination`, `ExecInst` | The matching engine must copy them into its report, and the event must gain them. |
-| `NoUnderlyings`, the group of underlying instruments | The matching engine copies it already. The event must gain it. |
+fields from the order into the report that accepts it, whether or not the engine uses the field itself. The member, and a drop copy
+session that follows it, are sent the same fields back (R-0238).
 
 One field of the order is not carried: the `TransactTime` the member wrote. In an execution report that field is the venue's own time
 for the event, and the event carries that one.
@@ -380,11 +374,15 @@ null or a value, with a default of null:
 | `ord_type` | enum | The order type. |
 | `price` | `string` | The limit price (section 4.6). |
 | `stop_px` | `string` | The stop price. |
+| `security_id`, `security_id_source` | `string` | An identifier of the instrument other than its symbol, and FIX's code for the kind of identifier it is. |
 | `order_qty` | `string` | The order's total quantity. |
 | `time_in_force` | enum | How long the order stays open. |
 | `expire_time_ns` | `long` | When the order expires, in nanoseconds since the Unix epoch. |
 | `account` | `string` | The member's account, if one was given. |
 | `min_qty`, `max_floor` | `string` | The minimum and displayed quantities, if given. |
+| `exec_inst` | `string` | The member's execution instructions: FIX's codes of one character, with a space between them. |
+| `ex_destination` | `string` | Where the member asked for the order to be executed. |
+| `underlyings` | array of records | The order's underlying instruments: for each, its symbol, its security identifier and its quantity. It is empty, not null, when there are none. |
 | `parties` | array of records | The parties to the order, as in the execution report's parties group (see below). It is empty, not null, when there are none. |
 | `text` | `string` | Free text the execution report carries. |
 
@@ -599,18 +597,24 @@ be added at its end (section 6.1). The generated messages follow the order and t
 were generated from them, an ordinary edit to the dictionary could break every consumer. The event also has fields that no FIX
 message has, such as the trading day.
 
-**A check in the build compares the two.** It reads the new order and the execution report made from the data dictionary, and
+**A check in the build compares the two.** `python/tools/schema_checks/check_event_has_fix_fields.py` runs before anything is
+compiled. It reads the new order and the execution report made from the data dictionary, and
 `OrderEvent`. The build fails if either message has a field the event lacks, unless the field is in a list of those left out on
-purpose, each with its reason, such as `AvgPx` because the venue produces no fills. It also fails if the list names a field that the
-event has or that the messages do not, so the list cannot go out of date. Adding a field to the dictionary therefore makes someone
+purpose, each with its reason, such as `AvgPx` because the venue produces no fills. The list is `applications/order_activity_recorder/fix_fields_left_out.toml`. The build also fails if
+the list names a field that the event has or that the messages do not, so the list cannot go out of date. Adding a field to the dictionary therefore makes someone
 decide whether consumers should have it. The check compares only which fields exist. Whether the matching engine copies each into its
 report is checked by a unit test of the engine.
 
 **The schema says where its fields come from.** JSON has no comments, but Avro lets a record and each of its fields carry a
-description, in an attribute named `doc`, which programs ignore and people read. The generator writes one for the record, which says
-that the file is generated, names the DSL file it is made from, and says that the event is made from the FIX execution report. It
-writes one for each field that has a FIX counterpart, with the FIX name and tag number, such as `FIX SecurityID (tag 48)`, and one
-for each of the others, saying what it holds.
+description, in an attribute named `doc`, which programs ignore and people read. They are written in the DSL file, as a
+text in quotes after the message's heading and after each field's name, and the generator copies them into the schema. The record's
+says that the event is made from the FIX execution report, and the generator adds that the file is generated and which DSL file it is
+made from. A field that has a FIX counterpart begins with the FIX name and tag number, such as `FIX SecurityID (tag 48)`, and each of
+the others says what it holds.
+
+The check above uses these descriptions to know which FIX field each field of the event holds. It therefore also fails the build if
+a description gives a name and a tag number that do not belong together in the data dictionary, if two fields claim the same FIX
+field, or if a field has no description.
 
 ## 6. How the schema changes over time
 

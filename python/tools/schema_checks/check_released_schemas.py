@@ -33,7 +33,7 @@ def declared_schemas(dsl_path: Path, avro_namespace: str) -> List[DeclaredSchema
     """The schema of each message an external topic in the file carries, as the build generates it."""
     tree = load(dsl_path)
     Validator(tree).validate()
-    texts = AvroSchemaGenerator(avro_namespace=avro_namespace).emit(tree)
+    texts = AvroSchemaGenerator(avro_namespace=avro_namespace, source=dsl_path.name).emit(tree)
     versions = {declaration.name: declaration.metadata.get("version") for declaration in tree.declarations if isinstance(declaration, MessageDecl)}
     topics = [declaration for declaration in tree.declarations if isinstance(declaration, ExternalTopicDecl)]
     return [DeclaredSchema(topic.message, int(versions[topic.message]), texts[topic.message]) for topic in topics]
