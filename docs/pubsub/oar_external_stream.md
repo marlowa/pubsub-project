@@ -1137,10 +1137,11 @@ topics, because OAR finds where to resume by reading the last event it stored (s
 **What whoever runs the external messaging system decides.** How the system stores events is
 decided and configured by whoever runs it, not by this project, because it depends on things
 outside the venue: the machines the system runs on, and obligations such as how long records must
-be kept for regulatory reasons. That covers two things:
+be kept for regulatory reasons. That covers three things:
 
 - **Retention:** how long events are kept. In the development environment, where the project runs
   its own broker, retention is seven days.
+- **Disks.** Each Kafka machine needs a disk that can write events faster than they arrive (section 10.10).
 - **Copies on separate machines.** Kafka and Pulsar each run on several machines, and store each
   event on more than one of them, so that an event is not lost when one machine fails. Two numbers
   control this: how many machines store each event, and how many of them must have stored it before
@@ -1364,6 +1365,47 @@ behind during each one, and if it fell further behind than the backlog bound all
 **This is not the most the venue can send.** In load tests on the development machine the venue has accepted about 110,000
 orders a second, and an order that is cancelled produces two events. OAR falls behind if such a rate is sustained, no event is
 lost, and OAR catches up when the rate falls.
+
+### 10.10 How fast librdkafka and Kafka have been measured to be
+
+**What was measured.** A program published events through librdkafka at a fixed rate for 15 seconds, with the settings of
+section 10.6, and timed each event from the moment it was due to be handed to librdkafka until librdkafka reported it confirmed. The
+first two seconds, while connections are made, are left out. The events had the fields of section 4.5 in Avro's binary encoding,
+with made-up values of realistic length, about 222 bytes each. Kafka 4.3.1 ran as three servers, each storing every event, with two needed to confirm it.
+Everything ran on the development machine (an Intel i9-14900F), with Kafka's files on an NVMe disk. Each line below is 3 runs, and gives
+the worst of the three.
+
+At 100,000 events a second:
+
+| `linger.ms` | Compression | Half confirmed within | 99% confirmed within | Longest | Disk space for each event, on each machine |
+|---|---|---|---|---|---|
+| 0 | none | 0.2 ms | 0.7 ms | 5.7 ms | 253 bytes |
+| 1 | none | 0.9 ms | 1.5 ms | 4.6 ms | 247 bytes |
+| 5 | none | 3.2 ms | 5.7 ms | 24.9 ms | 247 bytes |
+| 20 | none | 11.4 ms | 21.1 ms | 22.5 ms | 247 bytes |
+| 0 | lz4 | 0.2 ms | 0.7 ms | 3.7 ms | 144 bytes |
+| 1 | lz4 | 0.9 ms | 1.5 ms | 3.2 ms | 115 bytes |
+| 5 | lz4 | 3.2 ms | 5.6 ms | 21.5 ms | 111 bytes |
+| 20 | lz4 | 11.7 ms | 21.4 ms | 23.1 ms | 111 bytes |
+| 5 | snappy | 3.3 ms | 5.7 ms | 6.9 ms | 115 bytes |
+| 5 | gzip | 5.4 ms | 8.0 ms | 9.8 ms | 75 bytes |
+
+At 200,000 events a second, 99% were confirmed within 5.9 ms with `linger.ms` at 5, with or without lz4. With no limit on the rate, one
+publisher had 1.09 to 1.22 million events a second confirmed, in 18 runs. It made no difference whether at most 10,000, 50,000 or 200,000
+events were allowed to be unconfirmed. librdkafka's fourth kind of compression, zstd, was not measured, because the project's
+build of librdkafka does not include it.
+
+**What this does not show.** There was no network between the machines, no encryption, and none of OAR's own work. The times also
+leave out the venue's, whereas section 10.9 counts from when the venue records the execution report. So this shows that librdkafka and Kafka leave
+OAR ample room. Whether OAR meets section 10.9 has to be measured with OAR itself, on the production machines.
+
+**Kafka needs disks that can keep up with it.** The same measurement was also made with the three servers' files on one slower SATA disk, which could
+not write as fast as the events arrived. The three controllers (section 10.8) then repeatedly lost touch with each other and
+held new elections, once going about 49 seconds without a leader. Events were still confirmed, but topics could not be created or deleted
+reliably, and in some runs 99% took more than 45 ms. A controller has to write its own records to the disk before it
+can go on, and the likely explanation is that those writes waited behind the events. On the NVMe disk there was no
+election after the one at startup in 63 measurements. So whoever runs Kafka must give each machine a disk of its
+own that can write events faster than they arrive: 100,000 events a second, uncompressed, is about 25 megabytes a second on each machine.
 
 ## 11. What consumers are expected to do
 
@@ -1936,9 +1978,7 @@ cases OAR reports the fault once it has an event to publish.
 
 1. **The tuning values for the Kafka implementation** (section 10.6), chosen from measurement: how
    long librdkafka waits to fill a batch, how many unconfirmed events it may hold, and whether events
-   are compressed. They must let OAR meet section 10.9. The decision must state how they were
-   measured, on which machines and against which deployment of Kafka, so that a later measurement
-   can be compared with it.
+   are compressed. They must let OAR meet section 10.9. Section 10.10 gives the measurements.
 
 2. **Before section 12.1 is relied on with Pulsar.** Two checks, by experiment: that OAR can read
    the last event stored on a Pulsar topic, whatever the state of the topic; and that a
