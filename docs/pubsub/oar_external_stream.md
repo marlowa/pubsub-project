@@ -1364,16 +1364,14 @@ A consumer adds:
 ### 10.7 How the configuration is read
 
 Reading reuses what exists. `pubsub_itc_fw::TomlConfiguration` already reads strings, booleans,
-integers, floating-point numbers, durations and arrays of tables. The framework already has loaders
+integers, floating-point numbers, durations, arrays of strings and arrays of tables. The framework already has loaders
 for single sections that several components share, such as `MetricsConfigurationLoader`, and they
 all read from the one `TomlConfiguration` object the component's own loader created. The external
 messaging configuration follows the same pattern: an `ExternalMessagingConfiguration` structure and
 an `ExternalMessagingConfigurationLoader`, in the external messaging library, so that every program
 that produces or consumes gets the same code and the same checks.
 
-`TomlConfiguration` needs one addition for this: reading an array of strings. It reads an array of
-numbers into a `std::vector<double>`, but has nothing for strings, which `bootstrap_servers`,
-`producer_topics` and `consumer_topics` need.
+`bootstrap_servers`, `producer_topics` and `consumer_topics` are arrays of strings.
 
 Refusing unknown keys, and reporting every problem at once, apply to every configuration file the
 venue reads, not only to this one. They are described in

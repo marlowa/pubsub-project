@@ -79,7 +79,7 @@ one that loses its publisher while stopped, and one that asks for records again.
 ### Step 4: the external messaging library, with its test implementation
 
 Create the library `external_messaging`: the interface, the reading and checking of its configuration, and the test
-implementation (sections 3 and 10). `TomlConfiguration` learns to read a list of strings.
+implementation (sections 3 and 10).
 
 *Tested by* unit tests, and by the ThreadSanitizer build, because the test implementation reports its confirmations from a thread
 of its own, as a real client library does.
