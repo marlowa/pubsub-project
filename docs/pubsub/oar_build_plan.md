@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2 and 2a are done.**
+**Status: approved. Steps 1, 2, 2a and 3 are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -68,6 +68,8 @@ Add three things to the classes a subscriber uses (section 13.4):
 - the subscriber can say how far it has finished, and the publisher is told no more than that;
 - the subscriber can stop reading from both publishers and start again, and a connection made while it is stopped is stopped too;
 - the subscriber can ask for the records again, starting after one it names.
+
+[pubsub.md](pubsub.md#pubsub_confirming_subscriber) describes how each behaves.
 
 The drop copy gateway and `topic_probe` go on working as they do now.
 

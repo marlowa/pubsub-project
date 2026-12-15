@@ -108,8 +108,8 @@ either drops, the pair is torn down.
 ### D6 — Acks survive, but only as a coarse position report.
 
 The one thing a publisher still needs from a subscriber is **how far it has consumed**. So
-`TopicAck` is not on the hot path: a subscriber reports its cursor *periodically* (every N records,
-or on disconnect), and the publisher compares it with the retention window to decide whether the
+`TopicAck` is not on the hot path: a subscriber reports its cursor *periodically* (every eight records, unless the
+subscriber chooses another number), and the publisher compares it with the retention window to decide whether the
 subscriber has fallen too far behind (D4). The acknowledged positions are also what any reclaiming of
 the log would have to respect, never deleting what the slowest subscriber has not passed; nothing
 reclaims the log today.
@@ -264,6 +264,39 @@ topic_probe --topics=technical_events --port 11047   # the secondary publisher's
 The ports are the primary publisher's deployed defaults (`orders` → 11040, `execution_reports` →
 11041, `technical_events` → 11046). `--port` gives the port of a single topic instead, which is how
 a secondary publisher is watched. Stop with Ctrl-C.
+
+---
+
+## A subscriber that waits for confirmation {#pubsub_confirming_subscriber}
+
+Some subscribers have not finished with a record when `on_pubsub_message()` returns. The order activity recorder hands each
+event to Kafka and learns only later whether Kafka has stored it
+([oar_external_stream.md](oar_external_stream.md), sections 2 and 13.4). `TopicSubscriberThread` gives such a subscriber three
+things.
+
+**It says itself how far it has finished.** A thread made with `TopicAcknowledgeWhen::Finished` calls `finish_through()` with the
+number of the last record it has finished with, and the publisher is told of no record beyond it. Three details follow from that:
+
+- The publisher is told after every eight numbers, and also as soon as everything delivered is finished with. Otherwise, in a
+  quiet period, a subscriber that had finished everything would go on looking a few records behind.
+- The publisher also takes the record that a subscription starts after as the subscriber's position. So when such a thread
+  connects again it asks for the records after the last one it has finished with, not the last one delivered. Those that were
+  delivered already are sent a second time, and discarded by their numbers.
+- A publisher that becomes the leader answers a request made when the connection was made, and so takes the subscriber to be where it was
+  then. The thread tells it the present position as soon as it answers.
+
+**It can stop reading and start again.** `pause_topic()` stops reading from both publishers and `resume_topic()` starts again. The
+publisher's sends are held up, as D1 describes, and the records wait in its WAL. A connection made during the pause is stopped
+before the subscription is sent on it, so nothing arrives. Pages the reactor had read before the pause are still delivered; calling
+`limit_messages_waiting()` for each connection as it is made sets how many there can be.
+
+**It can ask for records again.** `ask_again_after()` names a record, and the records after it are delivered again. The thread closes
+its connections to both publishers, ignores whatever is still to come on them, and connects again at once. It cannot use the same
+connections, because pages sent for the earlier subscription may be waiting in its queue. Those pages hold later records, and
+nothing in a page says which subscription it was sent for, so applying them would miss the records between.
+
+All three are called on the subscriber's own thread. `finish_through()` and `ask_again_after()` can be called while a record is being
+delivered; after `ask_again_after()` the rest of that record's page is not delivered.
 
 ---
 

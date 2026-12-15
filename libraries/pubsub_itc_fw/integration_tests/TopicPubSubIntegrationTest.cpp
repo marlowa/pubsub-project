@@ -181,6 +181,13 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
     // How many TopicAck messages this publisher has received from its subscribers.
     std::atomic<int> acks_received{0};
 
+    // The record the last TopicAck named, and how many pages this publisher has sent.
+    std::atomic<int64_t> last_acknowledged{0};
+    std::atomic<int> pages_sent{0};
+    // The record the last subscription asked to start after, and how many subscriptions there have been.
+    std::atomic<int64_t> last_requested_after{-1};
+    std::atomic<int> subscriptions_received{0};
+
     // Makes this publisher a follower, which answers every subscription with TopicNotLeader. Called before its reactor
     // runs, so no other thread is using the publisher yet.
     void start_as_follower() {
@@ -200,6 +207,7 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
     }
     void topic_send_page(ConnectionID connection_id, int64_t seq_no, const pubsub_itc_fw::TopicPage& page) override {
         send_pdu(connection_id, pubsub_itc_fw::TopicPage::message_pdu_id, seq_no, page);
+        pages_sent.fetch_add(1, std::memory_order_acq_rel);
     }
     void topic_send_not_leader(ConnectionID connection_id, const pubsub_itc_fw::TopicNotLeader& not_leader) override {
         send_pdu(connection_id, pubsub_itc_fw::TopicNotLeader::message_pdu_id, 0, not_leader);
@@ -271,6 +279,8 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
             if (!pubsub_itc_fw::decode(view, payload, size, consumed, arena, arena_needed)) {
                 return;
             }
+            last_requested_after.store(view.from_seq_no, std::memory_order_release);
+            subscriptions_received.fetch_add(1, std::memory_order_acq_rel);
             publisher_.on_subscribe_request(connection_id, view);
             maybe_publish_live_batch();
             // Demonstrate the control channel: once the control channel is up, send a
@@ -297,6 +307,7 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
                 return;
             }
             publisher_.on_ack(connection_id, view);
+            last_acknowledged.store(view.last_seq_no, std::memory_order_release);
             acks_received.fetch_add(1, std::memory_order_acq_rel);
         }
     }
@@ -719,6 +730,111 @@ class IdentityCapturingSubscriberThread : public TopicSubscriberThread {
     int expected_record_count_;
 };
 
+// A subscriber that does what the order activity recorder has to do: it says itself what it has finished with, stops and
+// restarts reading, and asks for records again. The test thread tells it what to do through the atomics, which it looks at
+// every millisecond, so that every call is made on the subscriber's own thread. Each publisher connection is limited to 64
+// messages waiting, as the order activity recorder's are.
+class RecorderLikeSubscriberThread : public TopicSubscriberThread {
+  public:
+    static constexpr int64_t no_request = -1;
+
+    std::atomic<int64_t> finish_request{no_request};
+    std::atomic<int64_t> ask_again_request{no_request};
+    std::atomic<bool> pause_wanted{false};
+    std::atomic<bool> paused{false};
+    std::atomic<int> connections_made{0};
+    std::atomic<int64_t> last_delivered{0};
+    // How many pages were waiting in this thread's queue when ask_again_at() took effect.
+    std::atomic<int64_t> pages_waiting_when_asked_again{0};
+
+    RecorderLikeSubscriberThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, std::vector<std::string> publisher_services)
+        : TopicSubscriberThread(token, logger, reactor, "RecorderLikeSubscriberThread", ThreadID{1}, make_queue_config(),
+                                make_allocator_config("RecorderLikePool"), ApplicationThreadConfiguration{}, std::move(publisher_services), "recorder_like",
+                                "orders", 0, TopicSubscriberChannel::default_ack_interval, TopicAcknowledgeWhen::Finished) {}
+
+    // While the record @p at is being delivered for the first time, waits until pages are in the thread's queue behind it,
+    // then asks for the records after @p after again. Called before the reactor runs.
+    void ask_again_at(int64_t at, int64_t after) {
+        ask_again_at_ = at;
+        ask_again_after_record_ = after;
+    }
+
+    // Every record delivered, in order. Read once the thread has stopped.
+    std::vector<int64_t> delivered;
+
+  protected:
+    void on_started() override {
+        if (pause_wanted.load(std::memory_order_acquire)) {
+            pause_topic();
+            paused.store(topic_is_paused(), std::memory_order_release);
+        }
+        timer_ = start_recurring_timer(std::chrono::milliseconds{1});
+    }
+
+    void on_connection_established(ConnectionID id) override {
+        TopicSubscriberThread::on_connection_established(id);
+        limit_messages_waiting(id, 64);
+        connections_made.fetch_add(1, std::memory_order_acq_rel);
+    }
+
+    void on_timer_event(TimerID id) override {
+        if (id != timer_) {
+            return;
+        }
+        const bool wanted = pause_wanted.load(std::memory_order_acquire);
+        if (wanted != topic_is_paused()) {
+            if (wanted) {
+                pause_topic();
+            } else {
+                resume_topic();
+            }
+            paused.store(wanted, std::memory_order_release);
+        }
+        const int64_t finish = finish_request.exchange(no_request, std::memory_order_acq_rel);
+        if (finish != no_request) {
+            finish_through(finish);
+        }
+        const int64_t ask_again = ask_again_request.exchange(no_request, std::memory_order_acq_rel);
+        if (ask_again != no_request) {
+            ask_again_after(ask_again);
+        }
+    }
+
+    void on_framework_pdu_message(const EventMessage& message) override {
+        serving_ = message.connection_id();
+        TopicSubscriberThread::on_framework_pdu_message(message);
+    }
+
+    void on_topic_record(const pubsub_itc_fw::TopicRecordView& record) override {
+        delivered.push_back(record.seq_no);
+        last_delivered.store(record.seq_no, std::memory_order_release);
+        if (record.seq_no == ask_again_at_) {
+            ask_again_at_ = no_request;
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (messages_waiting(serving_) < 8 && std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            pages_waiting_when_asked_again.store(messages_waiting(serving_), std::memory_order_release);
+            ask_again_after(ask_again_after_record_);
+        }
+    }
+
+  private:
+    int64_t ask_again_at_ = no_request;
+    int64_t ask_again_after_record_ = 0;
+    TimerID timer_{};
+    ConnectionID serving_;
+};
+
+// The numbers first to last, in order.
+std::vector<int64_t> numbers(int64_t first, int64_t last) {
+    std::vector<int64_t> result;
+    for (int64_t number = first; number <= last; ++number) {
+        result.push_back(number);
+    }
+    return result;
+}
+
 // Test fixture
 class TopicPubSubTest : public ::testing::Test {
   protected:
@@ -837,6 +953,67 @@ class TopicPubSubTest : public ::testing::Test {
             const std::vector<uint8_t> buffer = encode_wal_record(i);
             writer.append(static_cast<int64_t>(i), buffer.data(), buffer.size());
         }
+    }
+
+    // Writes records 1 to @p count, each with a message of 1,000 bytes, so that a few tens of thousands of them are more than
+    // the sockets between a publisher and a subscriber can hold.
+    static void write_large_records_into(const std::string& directory, int count) {
+        std::vector<uint8_t> buffer(wal_entry_header_size + 1000);
+        WalWriter writer;
+        writer.open(directory, 16UL * 1024UL * 1024UL, {0, 0});
+        for (int i = 1; i <= count; ++i) {
+            write_wal_entry_header(buffer.data(), static_cast<int64_t>(i) * 1000, 0, pubsub_itc_fw_app::NewOrderSingle::message_pdu_id);
+            writer.append(static_cast<int64_t>(i), buffer.data(), buffer.size());
+        }
+    }
+
+    // A RecorderLikeSubscriberThread on a reactor of its own, connected to the publishers on the ports given.
+    struct RunningRecorder {
+        std::unique_ptr<ServiceRegistry> registry;
+        std::unique_ptr<Reactor> reactor;
+        std::shared_ptr<RecorderLikeSubscriberThread> thread;
+        std::unique_ptr<ThreadWithJoinTimeout> runner;
+
+        void start() {
+            Reactor& running = *reactor;
+            runner = std::make_unique<ThreadWithJoinTimeout>([&running]() { running.run(); });
+        }
+
+        void stop() {
+            reactor->shutdown("test complete");
+            if (runner->joinable()) {
+                runner->join();
+            }
+        }
+    };
+
+    RunningRecorder make_recorder(const std::vector<uint16_t>& ports) {
+        RunningRecorder recorder;
+        recorder.registry = std::make_unique<ServiceRegistry>();
+        std::vector<std::string> services;
+        for (size_t i = 0; i < ports.size(); ++i) {
+            services.push_back("publisher" + std::to_string(i));
+            recorder.registry->add(services.back(), NetworkEndpointConfiguration{"127.0.0.1", ports[i]}, NetworkEndpointConfiguration{});
+        }
+        recorder.reactor = std::make_unique<Reactor>(make_reactor_config(), *recorder.registry, logger_->logger);
+        recorder.thread = ApplicationThread::create<RecorderLikeSubscriberThread>(logger_->logger, *recorder.reactor, services);
+        recorder.reactor->register_thread(recorder.thread);
+        return recorder;
+    }
+
+    // Waits until @p value has not changed for half a second, and returns it.
+    template <typename Number> static Number wait_until_steady(const std::atomic<Number>& value) {
+        Number last = value.load(std::memory_order_acquire);
+        auto changed_at = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() - changed_at < std::chrono::milliseconds(500)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            const Number now = value.load(std::memory_order_acquire);
+            if (now != last) {
+                last = now;
+                changed_at = std::chrono::steady_clock::now();
+            }
+        }
+        return last;
     }
 
     std::unique_ptr<LoggerWithSink> logger_;
@@ -1848,6 +2025,169 @@ TEST_F(TopicPubSubTest, ASubscriberThreadPassesAConnectionThatIsNotToAPublisherT
     publisher.stop();
     EXPECT_EQ(subscriber_thread->records_received.load(std::memory_order_acquire), 3) << "records from the other connection were delivered as the topic's";
     std::filesystem::remove_all(other_directory);
+}
+
+// The publisher is told only of what the subscriber has said it has finished with, however much it has been sent.
+TEST_F(TopicPubSubTest, ThePublisherIsToldOnlyWhatTheSubscriberHasFinishedWith) {
+    const int record_count = 1000;
+    write_topic_wal_records(record_count);
+    RunningPublisher publisher = start_publisher(wal_dir_);
+    RunningRecorder recorder = make_recorder({publisher.port()});
+    recorder.start();
+
+    ASSERT_TRUE(wait_for([&]() { return recorder.thread->last_delivered.load(std::memory_order_acquire) == record_count; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_EQ(publisher.thread->acks_received.load(std::memory_order_acquire), 0) << "records were acknowledged before they were finished with";
+
+    recorder.thread->finish_request.store(400, std::memory_order_release);
+    EXPECT_TRUE(wait_for([&]() { return publisher.thread->last_acknowledged.load(std::memory_order_acquire) == 400; }));
+    recorder.thread->finish_request.store(record_count, std::memory_order_release);
+    EXPECT_TRUE(wait_for([&]() { return publisher.thread->last_acknowledged.load(std::memory_order_acquire) == record_count; }));
+
+    recorder.stop();
+    publisher.stop();
+}
+
+// The subscriber stops reading for long enough that the publisher's sends are held up: the publisher sends no more pages
+// while most of the topic is still to send, and keeps the connection. When reading starts again every record arrives once.
+TEST_F(TopicPubSubTest, APausedSubscriberHoldsUpThePublisherAndMissesNothing) {
+    const int record_count = 60'000;
+    write_large_records_into(wal_dir_, record_count);
+    RunningPublisher publisher = start_publisher(wal_dir_);
+    RunningRecorder recorder = make_recorder({publisher.port()});
+    recorder.start();
+
+    ASSERT_TRUE(wait_for([&]() { return recorder.thread->last_delivered.load(std::memory_order_acquire) > 0; }));
+    recorder.thread->pause_wanted.store(true, std::memory_order_release);
+    ASSERT_TRUE(wait_for([&]() { return recorder.thread->paused.load(std::memory_order_acquire); }));
+    const int pages_when_held_up = wait_until_steady(publisher.thread->pages_sent);
+    const int64_t delivered_when_held_up = wait_until_steady(recorder.thread->last_delivered);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    EXPECT_EQ(publisher.thread->pages_sent.load(std::memory_order_acquire), pages_when_held_up) << "the publisher's sends were not held up";
+    EXPECT_EQ(recorder.thread->last_delivered.load(std::memory_order_acquire), delivered_when_held_up) << "records were delivered during the pause";
+    EXPECT_LT(delivered_when_held_up, record_count / 2) << "most of the topic arrived before the pause took effect, so this shows nothing";
+
+    recorder.thread->pause_wanted.store(false, std::memory_order_release);
+    ASSERT_TRUE(wait_for([&]() { return recorder.thread->last_delivered.load(std::memory_order_acquire) == record_count; }, 30'000));
+    EXPECT_EQ(recorder.thread->connections_made.load(std::memory_order_acquire), 1) << "the publisher closed the paused connection";
+
+    recorder.stop();
+    publisher.stop();
+    EXPECT_EQ(recorder.thread->delivered, numbers(1, record_count));
+}
+
+// A connection made while the topic is paused is paused too, so nothing arrives on it until reading starts.
+TEST_F(TopicPubSubTest, AConnectionMadeWhileTheTopicIsPausedIsPausedToo) {
+    write_topic_wal_records(1000);
+    RunningPublisher publisher = start_publisher(wal_dir_);
+    RunningRecorder recorder = make_recorder({publisher.port()});
+    recorder.thread->pause_wanted.store(true, std::memory_order_release);
+    recorder.start();
+
+    // The publisher has accepted the subscription and sent pages, so there is something for the pause to hold back.
+    ASSERT_TRUE(wait_for([&]() { return publisher.thread->pages_sent.load(std::memory_order_acquire) > 0; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(recorder.thread->last_delivered.load(std::memory_order_acquire), 0) << "records arrived on a connection made while the topic was paused";
+
+    recorder.thread->pause_wanted.store(false, std::memory_order_release);
+    EXPECT_TRUE(wait_for([&]() { return recorder.thread->last_delivered.load(std::memory_order_acquire) == 1000; }));
+
+    recorder.stop();
+    publisher.stop();
+    EXPECT_EQ(recorder.thread->delivered, numbers(1, 1000));
+}
+
+// The publisher serving the subscriber stops while the topic is paused, and the other becomes the leader. When reading
+// starts again the rest comes from the other publisher, with none missing and none delivered twice, and the other publisher
+// learns how far the subscriber has finished.
+TEST_F(TopicPubSubTest, ASubscriberThatLosesItsPublisherWhilePausedIsServedByTheOther) {
+    const int record_count = 60'000;
+    write_large_records_into(wal_dir_, record_count);
+    RunningPublisher leader = start_publisher(wal_dir_);
+    const std::string other_directory = pubsub_itc_fw::tests_common::make_scratch_directory("topic_pubsub_test_paused_other");
+    write_large_records_into(other_directory, record_count);
+    // Leads only after the pause and the loss below, which take about two seconds.
+    RunningPublisher other = start_publisher(other_directory, true, std::chrono::milliseconds(4000));
+
+    RunningRecorder recorder = make_recorder({leader.port(), other.port()});
+    recorder.start();
+    ASSERT_TRUE(wait_for([&]() { return recorder.thread->last_delivered.load(std::memory_order_acquire) > 0; }));
+    recorder.thread->pause_wanted.store(true, std::memory_order_release);
+    ASSERT_TRUE(wait_for([&]() { return recorder.thread->paused.load(std::memory_order_acquire); }));
+    const int64_t delivered_when_paused = wait_until_steady(recorder.thread->last_delivered);
+    EXPECT_LT(delivered_when_paused, record_count / 2);
+    recorder.thread->finish_request.store(delivered_when_paused, std::memory_order_release);
+    EXPECT_TRUE(wait_for([&]() { return leader.thread->last_acknowledged.load(std::memory_order_acquire) == delivered_when_paused; }))
+        << "what was finished with during the pause was not acknowledged";
+    leader.stop();
+    ASSERT_TRUE(wait_for([&]() { return other.thread->pages_sent.load(std::memory_order_acquire) > 0; }, 10'000)) << "the other publisher never led";
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_EQ(recorder.thread->last_delivered.load(std::memory_order_acquire), delivered_when_paused) << "records were delivered during the pause";
+
+    recorder.thread->pause_wanted.store(false, std::memory_order_release);
+    ASSERT_TRUE(wait_for([&]() { return recorder.thread->last_delivered.load(std::memory_order_acquire) == record_count; }, 30'000));
+    EXPECT_TRUE(wait_for([&]() { return other.thread->last_acknowledged.load(std::memory_order_acquire) == delivered_when_paused; }))
+        << "the publisher that took over was not told how far the subscriber had finished";
+
+    recorder.stop();
+    other.stop();
+    EXPECT_EQ(recorder.thread->delivered, numbers(1, record_count));
+    std::filesystem::remove_all(other_directory);
+}
+
+// The subscriber asks for records again while it is handling one, with pages of the earlier subscription already waiting in
+// its queue. None of those pages may be applied: the next record delivered is the one after the record it named.
+TEST_F(TopicPubSubTest, AskingAgainIgnoresThePagesAlreadyWaiting) {
+    const int record_count = 60'000;
+    write_large_records_into(wal_dir_, record_count);
+    RunningPublisher publisher = start_publisher(wal_dir_);
+    RunningRecorder recorder = make_recorder({publisher.port()});
+    recorder.thread->ask_again_at(500, 100);
+    recorder.start();
+
+    EXPECT_TRUE(wait_for([&]() { return recorder.thread->last_delivered.load(std::memory_order_acquire) == record_count; }, 30'000));
+    EXPECT_GE(recorder.thread->pages_waiting_when_asked_again.load(std::memory_order_acquire), 8)
+        << "no pages of the earlier subscription were waiting, so this shows nothing";
+    EXPECT_EQ(publisher.thread->last_requested_after.load(std::memory_order_acquire), 100);
+    EXPECT_EQ(publisher.thread->subscriptions_received.load(std::memory_order_acquire), 2);
+
+    recorder.stop();
+    publisher.stop();
+    std::vector<int64_t> expected = numbers(1, 500);
+    const std::vector<int64_t> again = numbers(101, record_count);
+    expected.insert(expected.end(), again.begin(), again.end());
+    EXPECT_EQ(recorder.thread->delivered, expected);
+}
+
+// A subscriber whose topic is paused asks for records again: the new connection is paused, and the records it named come once
+// reading starts.
+TEST_F(TopicPubSubTest, AskingAgainWhilePausedDeliversTheRecordsOnceReadingStarts) {
+    write_topic_wal_records(1000);
+    RunningPublisher publisher = start_publisher(wal_dir_);
+    RunningRecorder recorder = make_recorder({publisher.port()});
+    recorder.start();
+    ASSERT_TRUE(wait_for([&]() { return recorder.thread->last_delivered.load(std::memory_order_acquire) == 1000; }));
+
+    recorder.thread->pause_wanted.store(true, std::memory_order_release);
+    ASSERT_TRUE(wait_for([&]() { return recorder.thread->paused.load(std::memory_order_acquire); }));
+    recorder.thread->ask_again_request.store(600, std::memory_order_release);
+    ASSERT_TRUE(wait_for([&]() { return publisher.thread->subscriptions_received.load(std::memory_order_acquire) == 2; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(recorder.thread->last_delivered.load(std::memory_order_acquire), 1000);
+
+    recorder.thread->pause_wanted.store(false, std::memory_order_release);
+    // A record can be finished with again after asking, and only once it has been delivered again.
+    EXPECT_TRUE(wait_for([&]() { return recorder.thread->connections_made.load(std::memory_order_acquire) == 2; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    recorder.thread->finish_request.store(1000, std::memory_order_release);
+    EXPECT_TRUE(wait_for([&]() { return publisher.thread->last_acknowledged.load(std::memory_order_acquire) == 1000; }));
+
+    recorder.stop();
+    publisher.stop();
+    std::vector<int64_t> expected = numbers(1, 1000);
+    const std::vector<int64_t> again = numbers(601, 1000);
+    expected.insert(expected.end(), again.begin(), again.end());
+    EXPECT_EQ(recorder.thread->delivered, expected);
 }
 
 } // namespaces

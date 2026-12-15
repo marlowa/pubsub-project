@@ -48,6 +48,7 @@ add_executable(pubsub_itc_fw_tests
     TcpConnectorTest.cpp
     TcpSocketTest.cpp
     TechnicalEventsSubscriptionTest.cpp
+    TopicSubscriberChannelTest.cpp
     TlsContextTest.cpp
     TlsStateTest.cpp
     ThreadWithJoinTimeoutTest.cpp

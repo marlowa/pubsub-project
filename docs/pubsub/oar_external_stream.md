@@ -97,11 +97,11 @@ Three consequences follow, and each shapes something later in this document.
 
 2. **OAR tells the matching engine publisher it has consumed a record only once that record's event
    is confirmed.** The publisher uses these acknowledgements to measure how far behind OAR is
-   (section 13.2). It does not use them to discard records: it keeps the whole trading day (section 13.4). `TopicSubscriberChannel` currently sends an acknowledgement after every eight
-   records it has delivered to the application. For OAR, delivery to the application only means the
-   event has been handed to the interface, not that it has been stored. So the channel needs a
-   mode in which the application states how far it has been confirmed, and the channel acknowledges
-   no further than that.
+   (section 13.2). It does not use them to discard records: it keeps the whole trading day (section 13.4).
+   For most subscribers the library acknowledges records as it delivers them. For OAR, delivery only means that the
+   event has been handed to the interface, not that it has been stored. So OAR's thread is made with
+   `TopicAcknowledgeWhen::Finished`: OAR says how far its events have been confirmed, with `finish_through()`, and the
+   publisher is told no more than that ([pubsub.md](pubsub.md#pubsub_confirming_subscriber)).
 
 3. **A failed publish is never skipped.** If the external messaging system reports that an event could not be
    stored, OAR stops publishing, discards anything it has handed over but not had confirmed, and
@@ -1957,9 +1957,9 @@ librdkafka's limit of 100,000.
 | The sender waits while the reader has stopped, and does not close the connection | Yes: `TopicPublisher` sends one page each time the connection can be written to; `SlowReaderIntegrationTest` tests a sender paced in this way. The publisher's listeners are exempt from the limit on idle connections |
 | A limit on the messages already read and waiting | Yes: `limit_messages_waiting()` |
 | The publisher never drops OAR for being far behind | Yes, because the matching engine publisher drops no subscriber (see below) |
-| Stopping and restarting the topic's connections from a class derived from `TopicSubscriberThread` | No. The class keeps its connections to itself. It needs two functions that stop and restart reading on both publishers' connections, and that keep a connection made meanwhile stopped too |
-| Acknowledging only what Kafka has confirmed | No. See section 2 |
-| Asking the publisher for records again after a failed publish | No. `TopicSubscriberChannel` discards any record it has already delivered, so OAR needs a new channel that starts after the last confirmed record, as the drop copy gateway makes for a resend |
+| Stopping and restarting the topic's connections from a class derived from `TopicSubscriberThread` | Yes: `pause_topic()` and `resume_topic()` stop and restart reading on both publishers' connections, and a connection made meanwhile is stopped too |
+| Acknowledging only what Kafka has confirmed | Yes: `finish_through()` (section 2) |
+| Asking the publisher for records again after a failed publish | Yes: `ask_again_after()`, which names the last confirmed record. It closes the connections to both publishers and ignores what is still to come on them, because pages waiting in OAR's queue hold later records, and applying them would miss the ones between |
 | A test of all of it together | No. One is needed in which Kafka stops confirming for long enough that OAR stops reading, with every event stored in the end |
 
 **The publisher keeps every record of the trading day, whether or not OAR has acknowledged it.** The pub/sub library can limit
