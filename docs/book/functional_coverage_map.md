@@ -89,7 +89,7 @@ documents unless one of them expresses a necessary behaviour.
 
 Record the deliberate boundaries early. The current venue accepts and cancels
 orders but does not match them; it is built around one instrument; and the
-order activity recorder and external bus path are not yet built. Verify these
+order activity recorder is being built, so no events leave the venue yet. Verify these
 statements against the current source before relying on them.
 
 ### 2. Complete ordinary operation before adding more failure cases

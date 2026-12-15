@@ -727,9 +727,8 @@ stores the records in its own log, and serves three topics: \texttt{orders},
 \texttt{execution\_reports} and \texttt{technical\_events}. The MEP is currently the venue's only publisher.
 The drop copy gateway (\cref{sec:drop_copy_gateway}) subscribes to the
 execution-report topic, and \texttt{topic\_probe} is a diagnostic subscriber.
-The Order Activity Recorder (OAR) is planned as another subscriber to the
-execution-report topic, but the OAR application has not yet been written. What
-is required of it is stated in \cref{sec:order_activity_recorder}.
+The order activity recorder is another subscriber to the execution-report topic.
+It is being built, and no environment runs it yet. What is required of it is stated in \cref{sec:order_activity_recorder}.
 
 \subsection{What it publishes}
 \label{sec:mep_pubsub}
@@ -756,8 +755,10 @@ the events.
 \section{The order activity recorder}
 \label{sec:order_activity_recorder}
 
-\textbf{The order activity recorder is designed but not yet built.} This section
-states what is required of it, and grows as its design is settled. What is
+\textbf{The order activity recorder is being built, and no environment runs it
+yet.} It runs as one instance and publishes to an implementation for tests; the
+part that publishes to Kafka is not written. This section states what is required
+of it, and grows as its design is settled. What is
 required when the recorder fails, or falls behind, is stated in
 \cref{sec:ha:disabled:oar} and \cref{sec:ha:enabled:publishing}.
 
@@ -768,7 +769,10 @@ example to maintain a copy of the order book. The recorder subscribes to the
 matching engine publisher's \texttt{execution\_reports} topic and publishes an
 event to an external messaging system, Apache Kafka, for each order that is
 added, amended or cancelled. It publishes nothing for a rejected order, because a
-rejected order was never open. It sends events to Kafka with version 2.15.1 of the
+rejected order was never open. A report that says something other than these would
+be a fault in the venue. The recorder publishes an event of the kind
+\texttt{Unknown} for it and reports an error, because it must leave nothing out.
+It sends events to Kafka with version 2.15.1 of the
 library librdkafka, the version that was tested for losing events.
 
 \subsection{What an event holds}
@@ -798,7 +802,7 @@ list of each firm's comp ids.
   request can be refused, so an event that recorded the request would show an order
   as cancelled while it was still open. The venue cancels some orders without any
   request, and only the execution report shows that.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0231}{Prices and quantities are published exactly as the venue carries them}
@@ -809,7 +813,7 @@ list of each firm's comp ids.
   together with its decimal places. The venue does no arithmetic with these
   values, so it has no reason to convert them. A consumer converts them to an exact
   decimal type of its own.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0220}{Every external event names the comp id the venue authenticated}
@@ -821,7 +825,7 @@ list of each firm's comp ids.
   there. A consumer that relied on them could record one firm's order as another
   firm's. The drop copy gateway relies on the same comp id for the same reason
   (\reqref{R-0207}).}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \subsection{The order of events}
@@ -848,7 +852,7 @@ and keeps events in order only within one partition, so the topic has exactly on
   between several processes. One partition has been measured to accept about a million
   events a second on the development machine, ten times what \reqref{R-0228}
   requires.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0233}{An event published again is identical to the first}
@@ -859,7 +863,7 @@ and keeps events in order only within one partition, so the topic has exactly on
   without comparing it with the first copy. Were the copies to differ, two consumers
   could hold different values for one event, depending on which copy each one kept. Kafka
   itself records the time at which each copy reached it.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \subsection{What consumers have to do}
@@ -898,7 +902,7 @@ use only to a consumer that does the following.
   \rationale{What the recorder promises can be seen only from outside the venue, by reading
   what it has published. A consumer that follows these rules also shows that they are
   enough.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \subsection{The schema an event is written with}
@@ -926,7 +930,7 @@ program was built with. The venue uses Apicurio Registry.
   \rationale{A program that decodes an event with any other schema either fails or
   reads wrong values from it. A program cannot discover the schema from the rest
   of the event.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \subsection{How the schema may change}
@@ -939,7 +943,7 @@ program was built with. The venue uses Apicurio Registry.
   events. Events are retained and can be read again later, so a new program reads
   old events. The build is the earliest place to find a mistake, before any
   consumer can meet it.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0213}{A new version of the external schema only adds, and only at the end}
@@ -951,7 +955,7 @@ program was built with. The venue uses Apicurio Registry.
   removes or renames an optional field, which would take away information a
   consumer depends on. The schema registry applies Avro's rules, so it does not
   refuse such a version either.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 No program can detect a change to the meaning of a field that keeps its name and
@@ -973,7 +977,7 @@ and tells Apicurio which user is asking and what that user may do.
   \rationale{The recorder is the only program that writes these events, so nobody else has
   a reason to add a version. A schema changed by somebody else could make every
   event unreadable.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \subsection{When the schema registry fails}
@@ -988,7 +992,7 @@ schema registry while it is publishing.
   \rationale{Every event would carry the wrong number, and every consumer would misread
   it. That is worse than publishing nothing, because the wrong values can look
   like right ones.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0216}{A fault in the schema registry does not stop publishing}
@@ -1002,7 +1006,7 @@ schema registry while it is publishing.
   correctly. A consumer that lacks the schema has to wait for the schema registry
   to be repaired, but no event is lost. The recorder asks more than once because
   Apicurio reports that schemas are missing for a few seconds while it starts.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0217}{A schema registry that has lost its data can be restored with the same numbers}
@@ -1014,7 +1018,7 @@ schema registry while it is publishing.
   \rationale{Events already published carry the original numbers. Registering the schemas
   afresh can give them different numbers, and consumers would then fail to decode
   the older events or would misread them.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \subsection{The size of what Kafka accepts}
@@ -1034,7 +1038,7 @@ not to each event. Kafka's default, 1\,048\,588 bytes, is large enough.
   event is lost, but the recorder can publish nothing more, and trading
   eventually halts (\reqref{R-0053}). The fault would show itself only
   when many events were waiting, so it is looked for before trading starts.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \subsection{Compressing events}
@@ -1049,5 +1053,5 @@ not to each event. Kafka's default, 1\,048\,588 bytes, is large enough.
   support the kind that is used, so only one kind is allowed: a consumer that works in
   one environment then works in all of them. It can be turned off for a consumer
   whose library cannot read lz4, or while a fault is investigated.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}

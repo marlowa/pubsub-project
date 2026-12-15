@@ -16,7 +16,7 @@ Each slice leaves the system in a working state. Slices 1–8 and 10 are complet
 | 8 | Arbiter implementation — replaces file-based fencing with real lease+epoch arbiter; PSA+witness topology | ✓ Done |
 | 9 | Dual snapshots, snapshot validation, operational polish | Not started |
 | 10 | WAL multi-subscriber generalisation + the matching engine publisher (`MatchingEnginePublisher`); topic pub/sub over the WAL | ✓ Done |
-| 11 | The order activity recorder (OAR) — a topic subscriber to the matching engine publisher; Kafka/Pulsar publisher | Designed, not built |
+| 11 | The order activity recorder (OAR) — a topic subscriber to the matching engine publisher; Kafka/Pulsar publisher | Being built: [oar_build_plan.md](pubsub/oar_build_plan.md) says which steps are done |
 | 12+ | Market data; seamless matching engine failover; a disaster recovery site; multi-instrument scaling | Forward-looking, not yet planned |
 
 The matching engine already runs as a pair: both engines apply every command from the sequencer's log,

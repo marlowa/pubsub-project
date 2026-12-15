@@ -103,6 +103,10 @@ system that does not answer is not treated as one that holds no records. Where t
 messaging system holds no record from it, the recorder starts from the oldest
 record the publisher still holds.
 
+It finds its position in the same way after a publish that fails or is not
+confirmed in time. It first replaces its connection for publishing and forgets
+every record not yet confirmed, because the publisher still holds them all.
+
 Some records may be published more than once. A consumer of the external
 messaging system is required to cope with records it has already seen.
 
@@ -119,7 +123,7 @@ because it halts trading.
   \rationale{The venue cannot repair a loss outside the venue, because nothing outside it
   knows which records are missing. Anybody holding the record's identity can repair
   a duplicate.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0050}{Every externally published record carries an identity a consumer can deduplicate on}
@@ -133,7 +137,7 @@ because it halts trading.
   external messaging system keeps records for longer than a day. A consumer that
   compared sequence numbers alone would discard today's records as repeats of
   yesterday's.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0237}{The record of an accepted order carries every field of the order}
@@ -146,7 +150,7 @@ because it halts trading.
   The fields include those the venue does not act on, such as the account and the
   execution instructions, because a consumer may need them although the venue does
   not.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0051}{The recorder never resumes beyond its last confirmed publish}
@@ -155,7 +159,7 @@ because it halts trading.
   \rationale{Moving the position before the external messaging system confirms the publish turns a crash into a
   permanent omission, which \reqref{R-0049} forbids. Relaxing the ordering to
   increase throughput would reintroduce that omission.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0221}{Each trading day is recorded from its first record}
@@ -169,8 +173,8 @@ because it halts trading.
   forbids. A later trading day means that the venue was started for the wrong day,
   or that the recorder is configured with another venue's topic. Consumers would
   discard what it published.}
-  \uncovered{no scenario, and none is possible until the recorder exists. When it
-  does, the scenario must run two trading days against one external messaging
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder. When it
+  is, the scenario must run two trading days against one external messaging
   system, because the fault cannot appear on the first day}
 \end{requirement}
 
@@ -188,8 +192,8 @@ because it halts trading.
   the ones after them. The recorder therefore gives the library no such limit. It
   keeps the limit itself, and when the limit is passed it discards everything
   not confirmed and starts again after the last record stored.}
-  \uncovered{no scenario, and none is possible until the recorder exists. When it
-  does, the scenario must delay the recorder's reaction to the failure, because a
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder. When it
+  is, the scenario must delay the recorder's reaction to the failure, because a
   prompt reaction hides the loss}
 \end{requirement}
 
@@ -212,7 +216,7 @@ because it halts trading.
   The recorder waits before it reports, because an external messaging system that
   is restarted loses every connection for a short time, and the client library
   then reconnects by itself.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0228}{The recorder keeps up with the busiest trading day}
@@ -225,7 +229,7 @@ because it halts trading.
   average, about 70,000 a second, and the figure required leaves a margin above that. A
   recorder that cannot keep up falls behind, and trading halts if it falls too far
   behind (\reqref{R-0053}).}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0227}{The external messaging system survives the loss of one machine}
@@ -240,7 +244,7 @@ because it halts trading.
   over. With Apache Kafka this takes three machines, every record being stored on
   all three and confirmed once two hold it. While one is out of service, the
   failure of another would stop publishing, so that is not done during trading.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0224}{The recorder can continue with a second external messaging system}
@@ -257,7 +261,7 @@ because it halts trading.
   provided the publisher still has them. A network fault can look like the loss of
   the whole system. A recorder that changed by itself could leave some records in
   one system and some in the other, so a person decides.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0052}{A restart of the recorder does not stop trading}
@@ -266,7 +270,7 @@ because it halts trading.
   \rationale{A supervised restart is a routine event, and the venue recovers from it without
   help. Halting trading for such a restart would make the recorder's availability,
   rather than the venue's, decide whether members can trade.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
 
 \begin{requirement}{R-0053}{Where external publishing cannot resume, trading is halted}
@@ -278,5 +282,5 @@ because it halts trading.
   without a person present. The bound must exceed the time a supervised restart and
   catch-up take, or it would contradict \reqref{R-0052}, so the bound has to be
   measured rather than chosen.}
-  \uncovered{no scenario, and none is possible until the recorder exists}
+  \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}

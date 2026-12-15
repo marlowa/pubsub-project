@@ -723,7 +723,7 @@ material stays as it is; it is not reorganised away:
 3. **Trading state and reports**: opening, halting and closing, which commands are allowed in each state, and how
    reports reach members.
 4. **Ordinary publishing and subscribing**: the framework's guarantees for topics and subscribers, then the matching
-   engine publisher, with the order activity recorder (OAR), which is not built, marked as a requirement and not as
+   engine publisher, with the order activity recorder (OAR), which no environment runs yet, marked as a requirement and not as
    current behaviour.
 5. **High availability**, referring back to the rules above to state what changes under each failure and what must
    stay true, rather than stating the ordinary rules again in slightly different words.

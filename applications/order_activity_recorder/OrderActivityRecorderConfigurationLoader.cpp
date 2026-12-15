@@ -1,0 +1,101 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+#include "OrderActivityRecorderConfigurationLoader.hpp"
+
+#include <cstdint>
+#include <string>
+
+#include <fmt/format.h>
+
+#include <external_messaging/DeclaredTopic.hpp>
+#include <external_messaging/ExternalMessagingConfigurationLoader.hpp>
+#include <external_messaging/ProgramTopic.hpp>
+#include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
+#include <pubsub_itc_fw/TomlConfiguration.hpp>
+
+#include <order_events.hpp>
+
+namespace order_activity_recorder {
+
+namespace {
+
+constexpr const char* loader_name = "OrderActivityRecorderConfigurationLoader";
+
+[[noreturn]] void refuse(const std::string& problem) {
+    throw pubsub_itc_fw::ConfigurationException(fmt::format("{}: {}", loader_name, problem));
+}
+
+uint16_t port_from(const pubsub_itc_fw::TomlConfiguration& toml, const std::string& key) {
+    int32_t port = 0;
+    toml.get_required_except(key, port);
+    if (port < 1 || port > 65'535) {
+        refuse(fmt::format("{} must be in range [1, 65535], got {}", key, port));
+    }
+    return static_cast<uint16_t>(port);
+}
+
+pubsub_itc_fw::FwLogLevel log_level_from(const pubsub_itc_fw::TomlConfiguration& toml, const std::string& key) {
+    std::string text;
+    toml.get_required_except(key, text);
+    pubsub_itc_fw::FwLogLevel level{pubsub_itc_fw::FwLogLevel::Info};
+    if (!pubsub_itc_fw::FwLogLevel::from_string(text, level)) {
+        refuse(fmt::format("{} '{}' unrecognised", key, text));
+    }
+    return level;
+}
+
+} // namespaces
+
+OrderActivityRecorderConfiguration OrderActivityRecorderConfigurationLoader::load(const std::string& file_path) {
+    pubsub_itc_fw::TomlConfiguration toml;
+    const auto [ok, error] = toml.load_file(file_path);
+    if (!ok) {
+        refuse(fmt::format("failed to load '{}': {}", file_path, error));
+    }
+
+    OrderActivityRecorderConfiguration config;
+
+    toml.get_required_except("ha.enabled", config.ha_enabled);
+
+    toml.get_required_except("publishers.primary_host", config.publisher_primary_host);
+    config.publisher_primary_port = port_from(toml, "publishers.primary_port");
+    if (config.ha_enabled) {
+        toml.get_required_except("publishers.secondary_host", config.publisher_secondary_host);
+        config.publisher_secondary_port = port_from(toml, "publishers.secondary_port");
+    }
+
+    config.technical_events = pubsub_itc_fw::TechnicalEventsSubscription::load(toml, loader_name);
+    if (config.technical_events.publisher_services().empty()) {
+        refuse("[technical_events] names no publisher, so the trading day could never be learnt and nothing would be published");
+    }
+
+    const external_messaging::ProgramTopic order_events_topic{external_messaging::DeclaredTopic(order_events::ExternalTopic::order_events),
+                                                              order_events::OrderEvent::schema_name, order_events::OrderEvent::schema_version};
+    config.external_messaging = external_messaging::ExternalMessagingConfigurationLoader::load(toml, {order_events_topic}, {});
+
+    config.applog_level = log_level_from(toml, "logging.applog_level");
+    config.syslog_level = log_level_from(toml, "logging.syslog_level");
+
+    config.metrics_configuration = pubsub_itc_fw::MetricsConfigurationLoader::load(toml);
+
+    toml.get_required_except("reactor.cpu_pinning_enabled", config.cpu_pinning_enabled);
+    toml.get_required_except("reactor.cpu_pinning_reserve_cpu0", config.cpu_pinning_reserve_cpu0);
+    if (config.cpu_pinning_enabled) {
+        toml.get_required_except("reactor.cpu_registry_shm_path", config.cpu_registry_shm_path);
+        toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
+        toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
+        toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+    }
+    toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
+
+    toml.get_required_except("event_queue_pool.objects_per_slab", config.event_queue_pool_objects_per_slab);
+    toml.get_required_except("event_queue_pool.initial_slabs", config.event_queue_pool_initial_slabs);
+    toml.get_required_except("command_queue_pool.objects_per_slab", config.command_queue_pool_objects_per_slab);
+    toml.get_required_except("command_queue_pool.initial_slabs", config.command_queue_pool_initial_slabs);
+
+    return config;
+}
+
+} // namespaces

@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3 and 4 are done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4 and 5 are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -88,8 +88,8 @@ of its own, as a real client library does.
 
 Build the application. It learns the trading day, finds where to resume, turns each execution report into an event, publishes it,
 and acknowledges the record once the event is confirmed. It stops reading at 50,000 unconfirmed events and reads again at
-25,000. When a publish fails or takes too long, it starts again after the last confirmed event (sections 2, 4, 12.1, 13.4 and
-13.5).
+25,000. When a publish fails or takes too long, it starts again after the last event stored (sections 2, 4, 12.1, 13.4 and
+13.5). Its configuration file is written in step 7, with the environment settings the file refers to.
 
 *Tested by* integration tests with a real publisher, in which the test implementation:
 

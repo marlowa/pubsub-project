@@ -288,7 +288,7 @@ allowed. If any of those three is missing, the WAL costs more than it gives.
 | Sequencer pair | The replicated WAL | It is the WAL (section 1). |
 | Matching engine | Follows the WAL, as a state machine | Its book is built from the commands in the order the WAL gives them. |
 | Matching engine publisher pair | Follows the WAL, and the leadership component | It reads committed records in order and sends them to subscribers. Only the leading instance publishes, so it needs to know who leads, but it keeps no state of its own that the other instance must agree with. |
-| Order activity recorder (designed, not built) | Follows the WAL | It reads committed records in order and sends them outside the venue. |
+| Order activity recorder (being built; no environment runs it yet) | Follows the WAL | It reads committed records in order and sends them outside the venue. |
 | FIX and binary order gateways | The client's side | They send commands and must see every one answered, but the state they hold, each member's session, belongs to the connection, not to the WAL. |
 | Arbiters and witness | The voting service | They vote on who leads and keep no WAL. |
 | Authentication service | None of it | See below. |

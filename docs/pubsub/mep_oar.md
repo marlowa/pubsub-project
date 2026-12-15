@@ -7,7 +7,7 @@
 
 This document captures the design agreed in the sessions of 2026-06-12/13/14. It covers three
 inter-dependent areas of work: two new application components (MEP and OAR) and the sequencer
-changes needed to support them. The MEP has since been built; the recorder has not. The document
+changes needed to support them. The MEP is built. The recorder is being built to the later design in [oar_external_stream.md](oar_external_stream.md). The document
 is the reference for the implementation sessions that follow.
 
 ---

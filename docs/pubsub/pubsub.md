@@ -114,8 +114,7 @@ subscriber has fallen too far behind (D4). The acknowledged positions are also w
 the log would have to respect, never deleting what the slowest subscriber has not passed; nothing
 reclaims the log today.
 
-**No retention window may ever apply to the order activity recorder**, whose design is not
-yet built: the publisher keeps every record of the trading day for it, however far behind it falls. For the recorder, a gap would be a permanent loss of
+**No retention window may ever apply to the order activity recorder**: the publisher keeps every record of the trading day for it, however far behind it falls. For the recorder, a gap would be a permanent loss of
 events that R-0049 forbids, not something a consumer can recover from, and how far behind it can fall
 is limited instead by the backlog bound after which trading halts (R-0053). See
 [oar_external_stream.md](oar_external_stream.md) section 13.4.

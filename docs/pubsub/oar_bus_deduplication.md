@@ -5,7 +5,7 @@
 > name, because they are records of what was said at the time.
 
 
-**Status: evidence gathered 2026-08-16, no decision taken.** OAR does not exist yet. This
+**Status: evidence gathered 2026-08-16.** The design of OAR is in [oar_external_stream.md](oar_external_stream.md). This
 records what was checked, with sources, so the reasoning behind `BusPublisher`'s interface is
 traceable rather than remembered.
 

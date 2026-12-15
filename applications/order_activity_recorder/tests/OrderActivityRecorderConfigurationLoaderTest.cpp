@@ -1,0 +1,153 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+#include <chrono>
+#include <fstream>
+#include <string>
+
+#include <gtest/gtest.h>
+
+#include <external_messaging/ExternalMessagingSystem.hpp>
+#include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
+
+#include "OrderActivityRecorderConfiguration.hpp"
+#include "OrderActivityRecorderConfigurationLoader.hpp"
+
+namespace order_activity_recorder {
+
+class OrderActivityRecorderConfigurationLoaderTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        directory_ = pubsub_itc_fw::tests_common::make_scratch_directory("order_activity_recorder_configuration_test");
+    }
+
+    void TearDown() override {
+        pubsub_itc_fw::tests_common::remove_scratch_directory(directory_);
+    }
+
+    void replace(const std::string& from, const std::string& to) {
+        const size_t found = text_.find(from);
+        ASSERT_NE(found, std::string::npos) << from;
+        text_.replace(found, from.size(), to);
+    }
+
+    OrderActivityRecorderConfiguration load() const {
+        const std::string path = directory_ + "/order_activity_recorder.toml";
+        std::ofstream(path) << text_;
+        return OrderActivityRecorderConfigurationLoader::load(path);
+    }
+
+    // What the loader says is wrong, or nothing if it accepts the configuration.
+    std::string refusal() const {
+        try {
+            static_cast<void>(load());
+        } catch (const pubsub_itc_fw::ConfigurationException& exception) {
+            return exception.what();
+        }
+        return "";
+    }
+
+    void expect_refusal_naming(const std::string& text) const {
+        EXPECT_NE(refusal().find(text), std::string::npos) << "the refusal was: " << refusal();
+    }
+
+    std::string directory_;
+    std::string text_ = R"([ha]
+enabled = true
+
+[publishers]
+primary_host = "127.0.0.1"
+primary_port = 11303
+secondary_host = "127.0.0.2"
+secondary_port = 11304
+
+[technical_events]
+primary_host = "127.0.0.1"
+primary_port = 11305
+secondary_host = "127.0.0.2"
+secondary_port = 11306
+
+[external_messaging]
+system = "test"
+producer_identity = "venue-oar"
+producer_topics = ["order_events"]
+confirmation_timeout = "30s"
+retry_delay = "500ms"
+cannot_store_alarm_after = "60s"
+unconfirmed_high_watermark = 50000
+unconfirmed_low_watermark = 25000
+
+[logging]
+applog_level = "info"
+syslog_level = "critical"
+
+[metrics]
+enabled = false
+application = "pubsub"
+component = "order_activity_recorder_a"
+listen_host = "127.0.0.1"
+listen_port = 11307
+
+[reactor]
+cpu_pinning_enabled = false
+cpu_pinning_reserve_cpu0 = true
+connect_retry_warning_interval = "15m"
+
+[event_queue_pool]
+objects_per_slab = 64
+initial_slabs = 1
+
+[command_queue_pool]
+objects_per_slab = 32
+initial_slabs = 2
+)";
+};
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, EverySettingIsRead) {
+    const OrderActivityRecorderConfiguration config = load();
+    EXPECT_TRUE(config.ha_enabled);
+    EXPECT_EQ(config.publisher_primary_host, "127.0.0.1");
+    EXPECT_EQ(config.publisher_primary_port, 11'303);
+    EXPECT_EQ(config.publisher_secondary_host, "127.0.0.2");
+    EXPECT_EQ(config.publisher_secondary_port, 11'304);
+    EXPECT_EQ(config.technical_events.primary_port, 11'305);
+    EXPECT_EQ(config.technical_events.secondary_port, 11'306);
+    EXPECT_EQ(config.external_messaging.system, external_messaging::ExternalMessagingSystem::Test);
+    ASSERT_TRUE(config.external_messaging.producer.has_value());
+    EXPECT_EQ(config.external_messaging.producer->producer_identity, "venue-oar");
+    EXPECT_EQ(config.external_messaging.producer->unconfirmed_high_watermark, 50'000);
+    EXPECT_EQ(config.connect_retry_warning_interval, std::chrono::minutes(15));
+    EXPECT_EQ(config.event_queue_pool_objects_per_slab, 64);
+    EXPECT_EQ(config.command_queue_pool_objects_per_slab, 32);
+    EXPECT_EQ(config.command_queue_pool_initial_slabs, 2);
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, WithoutASecondPublisherItsAddressIsNotNeeded) {
+    replace("enabled = true", "enabled = false");
+    replace("secondary_host = \"127.0.0.2\"\nsecondary_port = 11304\n", "");
+    EXPECT_FALSE(load().ha_enabled);
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, APublisherThatCannotBeConnectedToIsRefused) {
+    replace("primary_port = 11303", "primary_port = 65536");
+    expect_refusal_naming("publishers.primary_port");
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, WithNoPublisherOfTechnicalEventsItIsRefused) {
+    replace("[technical_events]\nprimary_host = \"127.0.0.1\"", "[technical_events]\nprimary_host = \"\"");
+    replace("secondary_host = \"127.0.0.2\"\nsecondary_port = 11306", "secondary_host = \"\"\nsecondary_port = 11306");
+    expect_refusal_naming("[technical_events] names no publisher");
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, LeavingOutTheTopicItPublishesToIsRefused) {
+    replace("producer_topics = [\"order_events\"]", "producer_topics = []");
+    expect_refusal_naming("order_events");
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, ALogLevelThatDoesNotExistIsRefused) {
+    replace("applog_level = \"info\"", "applog_level = \"loud\"");
+    expect_refusal_naming("logging.applog_level 'loud'");
+}
+
+} // namespaces

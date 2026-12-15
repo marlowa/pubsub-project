@@ -1,6 +1,8 @@
 # The order activity recorder's external stream {#oar_external_stream}
 
-**Status: design, not implemented.** Several decisions are still open. They are listed together in
+**Status: being built.** The event and its schema, the library OAR publishes through, and OAR itself as one instance are built,
+with an implementation for tests in place of Kafka or Pulsar. No environment runs OAR yet. The order of the work is in
+[oar_build_plan.md](oar_build_plan.md). Several decisions are still open. They are listed together in
 [section 14](#oar_external_stream_open), and the sections that depend on them say so.
 
 ---
@@ -105,7 +107,8 @@ Three consequences follow, and each shapes something later in this document.
 
 3. **A failed publish is never skipped.** If the external messaging system reports that an event could not be
    stored, OAR stops publishing, discards anything it has handed over but not had confirmed, and
-   resumes from the last confirmed sequence number. Everything after that point is published again.
+   resumes after the last event that the external messaging system says it has stored (section 12.1). Everything after that
+   point is published again.
    The duplicates this causes are expected and are handled downstream. Section 13.5 describes each
    kind of failure and what OAR does with it.
 
@@ -241,7 +244,7 @@ A test can make the test implementation:
 - refuse a publish, with any of the outcomes above;
 - be out of reach, and be reached again;
 - hold events from before the program started, of the same trading day or another;
-- report a failure for a chosen event, to check that OAR resumes from the last confirmed position
+- report a failure for a chosen event, to check that OAR resumes after the last event stored
   and publishes everything after it again;
 - report everything it was given, in order, so that the test can check that nothing is missing and
   that anything published twice is an exact duplicate.
@@ -334,6 +337,9 @@ The kinds of event, and the execution reports they come from:
 | `Added` | `New` | The venue accepted the order and it is now open. |
 | `Amended` | `Replaced` | The venue changed an open order. The venue cannot yet amend an order, so no event of this kind is published yet. |
 | `Cancelled` | `Canceled` | The order is no longer open because it was cancelled, whether at the member's request or by the venue itself. |
+
+An execution report with any other `ExecType` would be a fault in the venue, or a new kind of report that OAR had not been taught.
+OAR may not leave it out (R-0049), so it publishes the event with the kind `Unknown`, and reports an error with the sequence number.
 
 The matching engine currently produces execution reports of three kinds: `New`, `Canceled` and
 `Rejected`. It produces no fills. `Rejected` reports are not published. A rejected order was never
@@ -1140,13 +1146,13 @@ producer_identity = "${oar_producer_identity}"
 producer_topics = ["order_events"]
 
 # How long a publish may wait for the external messaging system to confirm it before it is treated
-# as failed, and OAR resumes from the last confirmed sequence number. It must be comfortably
+# as failed, and OAR resumes after the last event stored. It must be comfortably
 # shorter than the backlog bound after which trading halts (R-0053). OAR enforces this limit itself;
 # the client library is never given a limit of its own (section 13.5).
 confirmation_timeout = "30s"
 
-# How long OAR waits after a failed publish before it publishes again from the last confirmed
-# sequence number (section 13.5). A tuning setting; it must be much shorter than the backlog bound, so
+# How long OAR waits after a failed publish before it asks what the last event stored is and publishes
+# again after it (section 13.5). A tuning setting; it must be much shorter than the backlog bound, so
 # that OAR has many attempts before trading halts.
 retry_delay = "500ms"
 
@@ -1991,8 +1997,8 @@ librdkafka's limit of 100,000.
 | The publisher never drops OAR for being far behind | Yes, because the matching engine publisher drops no subscriber (see below) |
 | Stopping and restarting the topic's connections from a class derived from `TopicSubscriberThread` | Yes: `pause_topic()` and `resume_topic()` stop and restart reading on both publishers' connections, and a connection made meanwhile is stopped too |
 | Acknowledging only what Kafka has confirmed | Yes: `finish_through()` (section 2) |
-| Asking the publisher for records again after a failed publish | Yes: `ask_again_after()`, which names the last confirmed record. It closes the connections to both publishers and ignores what is still to come on them, because pages waiting in OAR's queue hold later records, and applying them would miss the ones between |
-| A test of all of it together | No. One is needed in which Kafka stops confirming for long enough that OAR stops reading, with every event stored in the end |
+| Asking the publisher for records again after a failed publish | Yes: `ask_again_after()`, which names the record to start after. It closes the connections to both publishers and ignores what is still to come on them, because pages waiting in OAR's queue hold later records, and applying them would miss the ones between |
+| A test of all of it together | Yes, with the implementation for tests: `RecorderIntegrationTest` has the system confirm nothing until OAR stops reading, and checks that every event is stored in the end. The same test has still to be run with Kafka |
 
 **The publisher keeps every record of the trading day, whether or not OAR has acknowledged it.** The pub/sub library can limit
 how far behind a subscriber may fall: past a retention window, the publisher stops serving old records, disconnects the subscriber, and on reconnection tells it where its stream now begins. For
@@ -2021,8 +2027,11 @@ so OAR finds its position correctly whenever it looks (section 12.2).
 
 Whether the limit of time has passed or the library has reported a failure, section 2's rule applies. OAR
 forgets every event it has handed over and not
-had confirmed, waits `retry_delay`, subscribes to the publisher again at the record after the last
-confirmed one (section 12.1), and publishes those records again.
+had confirmed, waits `retry_delay`, and then finds its position as it does when it starts (section 12.1): it asks the external
+messaging system for the last event stored, and subscribes to the publisher again at the record after it. The answer is never
+earlier than the last event confirmed, and it can be later, because an event may have been stored whose confirmation never
+arrived. If it is earlier, the external messaging system has lost an event it confirmed. OAR reports that as an error, and
+publishes from there, which puts the lost events back.
 
 What OAR forgets is only its own copy of each event. The records they came from are still in the
 publisher's log, because OAR acknowledges a record only once its event is confirmed (section 2) and
@@ -2042,8 +2051,11 @@ own copy and reads it again from the publisher. librdkafka's produce call fails 
 | `QUEUE_FULL` (`ENOBUFS`) | librdkafka already holds its limit of unconfirmed events | Keeps the event in hand, stops reading, lets the helper thread collect confirmations, and hands the same event over again. Records that had already been read wait behind it, in order. With the high watermark and the limit on messages waiting (section 13.4) this should not happen. |
 | `MSG_SIZE_TOO_LARGE` (`EMSGSIZE`) | The event, or the batch of events it was sent in, is larger than the topic accepts | Stops publishing, keeping the event, and reports an error naming the event, the topic and the topic's `max.message.bytes`. Trying again cannot help, and skipping it is forbidden (R-0049), so unless someone intervenes the backlog passes the bound and trading halts (section 13.1). This is prevented before OAR goes into service: the largest possible event is limited by the schema's fields, and is checked against the size limit; and the deploy step refuses a topic whose limit is below the size of OAR's batches (section 10.5). |
 | `UNKNOWN_TOPIC` (`ENOENT`), `UNKNOWN_PARTITION` (`ESRCH`) | The cluster says the topic or partition does not exist | Stops publishing, keeping the event, reports an error, and tries again every `retry_delay`, in case the topic is restored. The deploy step creates topics and OAR checks them when it starts (section 10.4), so this means something outside OAR is wrong. |
-| `FATAL` (`ECANCELED`) | The producer is permanently broken, for example because `enable.gapless.guarantee` detected a gap | Discards the broken producer and creates a new one, forgets every unconfirmed event, including the one in hand, and publishes again from the record after the last confirmed one (section 12.1). |
+| `FATAL` (`ECANCELED`) | The producer is permanently broken, for example because `enable.gapless.guarantee` detected a gap | Discards the broken producer and creates a new one, forgets every unconfirmed event, including the one in hand, and publishes again after the last event stored (section 12.1). |
 | `STATE` (`ENOEXEC`) | A Kafka transaction forbids producing | Cannot happen, because OAR uses no transactions (section 8.2). If it does, it is a defect, handled as `FATAL`. |
+
+**A record that does not decode as an execution report** is treated as an event that is too large is. OAR stops there, keeping the
+record, and reports an error with its sequence number, because it cannot tell what would be left out if it went on.
 
 **Repeated failures need no special handling.** OAR keeps trying, `retry_delay` apart. If it cannot
 succeed, the backlog passes the bound and trading halts (section 13.1); that is the escalation.
@@ -2111,8 +2123,9 @@ same day (section 12.1), and the day does not end until it has been.
 **What OAR does.** librdkafka keeps its own connections to the brokers, notices when it loses them, and tells
 OAR. OAR passes that on to a person when it has lasted too long:
 
-- OAR is **unable to store events** while librdkafka has no connection to any broker, or while events are waiting and
-  none has been confirmed.
+- OAR is **unable to store events** while librdkafka has no connection to any broker, while events are waiting and
+  none has been confirmed, or while OAR does not know where to resume (section 12.1), because nobody can say what the last event
+  stored is or because it is of a later trading day.
 - When that has lasted for `cannot_store_alarm_after` (60 seconds, section 10.2), OAR logs it at Critical, once, with
   the reason librdkafka gave. Critical records go to syslog, which production monitoring watches.
 - When OAR can store events again, it logs that at Info.

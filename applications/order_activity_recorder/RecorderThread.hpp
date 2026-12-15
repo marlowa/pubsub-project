@@ -1,0 +1,163 @@
+#pragma once
+
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+#include <chrono>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <external_messaging/ExternalMessagingProducerInterface.hpp>
+#include <external_messaging/ProducerConfiguration.hpp>
+#include <external_messaging/ProducerReport.hpp>
+#include <external_messaging/ProducerReportSender.hpp>
+#include <external_messaging/PublishOutcome.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/TimerID.hpp>
+#include <pubsub_itc_fw/TopicSubscriberChannel.hpp>
+#include <pubsub_itc_fw/TopicSubscriberThread.hpp>
+
+#include <topics.hpp>
+
+#include "CannotStoreAlarm.hpp"
+#include "EncodedRecord.hpp"
+#include "OrderActivityRecorderConfiguration.hpp"
+#include "OrderEventEncoder.hpp"
+#include "UnconfirmedEvents.hpp"
+
+namespace order_activity_recorder {
+
+/**
+ * @brief Publishes an event outside the venue for each execution report that changes an order, in order and with none left out
+ *        (docs/pubsub/oar_external_stream.md).
+ *
+ * It reads two topics of the matching engine publishers. The first technical event of the day gives the trading day. The
+ * execution reports are the records it publishes events for, and it asks for them only when it knows where to start.
+ *
+ * It finds where to start in the same way every time: it asks the external messaging system for the last event stored, and starts
+ * after it if it is of the same trading day, or at the beginning of the day if it is of an earlier one. It does so when it starts,
+ * and after every failure, having first replaced the producer and forgotten every event not confirmed. The publisher has every
+ * record of the day, so nothing is lost by forgetting them.
+ *
+ * It tells the publisher that it has finished with a record only when the record's event, and every event before it, is confirmed.
+ */
+class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
+  public:
+    /// Makes the producer for the external messaging system in use. The reports go to the sender given.
+    using ProducerMaker =
+        std::function<std::unique_ptr<external_messaging::ExternalMessagingProducerInterface>(external_messaging::ProducerReportSender sender)>;
+
+    /// The names under which the publishers' execution_reports listeners are registered as services.
+    static constexpr const char* publisher_primary_service = "execution_reports_primary";
+    static constexpr const char* publisher_secondary_service = "execution_reports_secondary";
+
+    /// The most pages of records that may wait in this thread's queue. With 256 records in a page, it keeps the events that
+    /// arrive after reading stops to a number that librdkafka's limit on unconfirmed events has room for (section 13.4).
+    static constexpr int64_t most_pages_waiting = 64;
+
+    /**
+     * @param[in] config        The recorder's configuration.
+     * @param[in] make_producer Called once, on this thread.
+     */
+    RecorderThread(ConstructorToken token, pubsub_itc_fw::QuillLogger& logger, pubsub_itc_fw::Reactor& reactor,
+                   const OrderActivityRecorderConfiguration& config, ProducerMaker make_producer);
+
+  protected:
+    void on_initial_event() override;
+    void on_app_ready_event() override;
+    void on_termination_event(const std::string& reason) override;
+    void on_timer_event(pubsub_itc_fw::TimerID id) override;
+    void on_itc_message(const pubsub_itc_fw::EventMessage& message) override;
+    void on_connection_established(pubsub_itc_fw::ConnectionID id) override;
+
+    void on_other_connection_established(pubsub_itc_fw::ConnectionID id) override;
+    void on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) override;
+    void on_topic_record(const pubsub_itc_fw::TopicRecordView& record) override;
+
+  private:
+    using Clock = std::chrono::steady_clock;
+
+    enum class State {
+        FindingPosition, ///< It is not yet known where to start. Nothing is read.
+        Publishing,
+        WaitingToStartAgain, ///< A publish failed, and retry_delay has not passed since.
+        WrongTradingDay      ///< The last event stored is of a later day than the venue's. Nothing will be published.
+    };
+
+    // What became of a record that was to be handed over.
+    enum class HandOver {
+        Finished,    // The event was accepted, or there was none.
+        KeepIt,      // It has to be offered again, or can never be accepted. Nothing after it may be handed over.
+        StartedAgain // The producer had to be replaced, and everything held was forgotten.
+    };
+
+    // The last event stored. With no event stored, both are 0, which is earlier than any.
+    struct StoredEvent {
+        int32_t trading_day{0};
+        int64_t seq_no{0};
+    };
+
+    void on_technical_event(const pubsub_itc_fw::TopicRecordView& record);
+
+    void find_position();
+    void on_last_stored_event(const StoredEvent& stored);
+    void on_last_stored_event_unknown(const std::string& reason);
+    void start_publishing_when_ready();
+    void start_publishing_after(int64_t seq_no);
+
+    [[nodiscard]] HandOver hand_over(const EncodedRecord& record);
+    [[nodiscard]] HandOver keep_after(external_messaging::PublishOutcome outcome, const EncodedRecord& record, const std::string& reason);
+    void hand_over_waiting();
+    void stop_or_resume_reading();
+
+    void on_confirmed(const external_messaging::ProducerReport& report);
+    void start_again(const std::string& reason);
+
+    void try_again_later();
+    void on_retry_timer();
+    void on_check_timer();
+
+    const external_messaging::ProducerConfiguration producer_config_;
+    std::vector<std::string> technical_event_services_;
+    ProducerMaker make_producer_;
+    OrderEventEncoder encoder_;
+
+    State state_{State::FindingPosition};
+    bool connecting_to_publishers_{false};
+    std::optional<int32_t> trading_day_;
+    std::optional<StoredEvent> last_stored_;
+    // The last event of the trading day that the external messaging system is known to have stored, and the last record that had
+    // to be stored; 0 for none.
+    int64_t known_stored_seq_no_{0};
+    int64_t last_wanted_seq_no_{0};
+
+    std::unique_ptr<external_messaging::ExternalMessagingProducerInterface> producer_;
+    int64_t producer_number_{0};
+
+    UnconfirmedEvents unconfirmed_;
+    // The record that could not be handed over, and those that arrived behind it, in order. Usually empty.
+    std::deque<EncodedRecord> waiting_;
+    // Whether the first record waiting can never be handed over.
+    bool stuck_{false};
+    // What was last logged about a publish being refused, or about the position being unknown, so that a problem that stays the
+    // same is logged once and not at every attempt.
+    std::optional<external_messaging::PublishOutcome> refusal_logged_;
+    std::string position_problem_logged_;
+    EncodedRecord encoded_;
+
+    CannotStoreAlarm alarm_;
+    std::optional<pubsub_itc_fw::TimerID> retry_timer_;
+    pubsub_itc_fw::TimerID check_timer_{};
+
+    pubsub_itc_fw::TopicSubscriberChannel technical_events_;
+};
+
+} // namespaces

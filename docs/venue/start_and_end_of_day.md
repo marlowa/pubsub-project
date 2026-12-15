@@ -1,6 +1,6 @@
 # Starting and ending the trading day {#start_and_end_of_day}
 
-**Status: the start of the day is agreed and built (sections 3 and 5): each file records its trading day and is refused on another day, and `scripts/trading_day.py start` starts a day. How the day ends is agreed and built (section 4): the end of day is two events, and the leading sequencer writes the second once every copy of the WAL is complete; when each component receives it, it shuts itself down, keeping a file of its last trading state, and its launcher archives its files (section 4.4). The order activity recorder, which the end of day would wait for, is not built.** This note is step 3 of
+**Status: the start of the day is agreed and built (sections 3 and 5): each file records its trading day and is refused on another day, and `scripts/trading_day.py start` starts a day. How the day ends is agreed and built (section 4): the end of day is two events, and the leading sequencer writes the second once every copy of the WAL is complete; when each component receives it, it shuts itself down, keeping a file of its last trading state, and its launcher archives its files (section 4.4). The end of day would also wait for the order activity recorder, but that is not built: no environment runs the recorder yet.** This note is step 3 of
 [trading_day_plan.md](trading_day_plan.md). It lists every file the venue writes during a trading day, and sets out
 the procedure that starts a day and the procedure that ends one
 ([BUG-0137](../bug_list.md#bug_0137)). The choices made are collected in the last section.
@@ -297,7 +297,7 @@ and apply each record as it arrives.
      sequencer confirms it holds before the leading sequencer shuts down.
    - **Every copy is complete.** The follower sequencer and both publishers hold every record up to the end-of-day
      begin, and the order activity recorder has reported that every event up to it is confirmed by the external
-     messaging system ([trading_day_plan.md](trading_day_plan.md), decision 4; the recorder is not built).
+     messaging system ([trading_day_plan.md](trading_day_plan.md), decision 4; no environment runs the recorder yet).
 
    **Agreed: the end of day is two events.**
    - **The end-of-day begin** (`EndOfDayBegin`) is the phase called `EndOfDay` today, entered at the time in the
@@ -306,7 +306,7 @@ and apply each record as it arrives.
    - **The end-of-day end** (`EndOfDayEnd`) is a new phase, the last of the day. The leading sequencer writes it
      once the follower sequencer and both publishers have confirmed they hold every record up to the end-of-day
      begin, or the limit of time in decision 4 has passed, and the order activity recorder has reported that every
-     event up to the begin is confirmed. No limit of time applies to the recorder, which is not built
+     event up to the begin is confirmed. No limit of time applies to the recorder, which no environment runs yet
      ([oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.6). It means "shut down and archive now". It is a record in the WAL like the first, so every
      component receives it by the same routes, and both sequencers' WALs end with it.
 
@@ -470,7 +470,7 @@ of day. It does not move the venue on by itself.
    the venue before then could leave a copy incomplete. With `--operator-says-the-day-ended` it asks nothing, and
    takes the operator's word instead (section 4.2, decision 6).
 2. **It would wait for the order activity recorder** to report that every event up to the end of day is confirmed.
-   The recorder is not built, so this step is skipped.
+   No environment runs the recorder yet, so this step is skipped.
 3. **It stops every component on the machine**, in the reverse of the order they were started in, and checks that
    each process has exited by its process identifier. If any has not, it archives nothing, because a running
    component may have the files open or mapped.
