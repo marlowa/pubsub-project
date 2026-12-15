@@ -1,7 +1,8 @@
 # Configuration files, and refusing unknown keys {#configuration_files}
 
-**Status: the reading of configuration files described in section 1 exists. Everything from section
-2 onwards is design, not yet implemented.**
+**Status: the reading of configuration files described in section 1 exists. So do the record of what is read (section 3.1) and
+the declaration of keys present on purpose (section 3.4), in `TomlConfiguration`, and the reporting of every problem at once
+(section 4), but only the `[external_messaging]` section uses them. The rest is design, not yet implemented.**
 
 This document applies to every TOML file the venue reads: the configuration of each C++ component,
 and the files the Python scripts in `scripts/` read, such as the environment files under

@@ -123,7 +123,8 @@ bytes, with the information needed to publish them correctly.
 | Part | What it is |
 |------|-----------|
 | `ExternalMessagingProducerInterface` | The abstract interface OAR publishes through. |
-| The test implementation | Records what it is given and confirms when the test says so. Always built. |
+| `ExternalMessagingConfigurationLoader` | Reads and checks the configuration (section 10). |
+| The test implementation | `TestProducer` publishes to a `TestMessagingSystem`, which records what it is given and confirms when the test says so. Always built. |
 | The Pulsar implementation | Publishes with the Apache Pulsar C++ client. Built only when a CMake option enables it. |
 | The Kafka implementation | Publishes with librdkafka. Built only when a CMake option enables it. |
 
@@ -205,16 +206,49 @@ with `ThreadWithJoinTimeout`. This is deliberate. It means the ThreadSanitizer b
 hand-over from a foreign thread to OAR's thread, which is the part of this code most likely to be
 wrong, even though the Pulsar and Kafka implementations are not built under ThreadSanitizer.
 
-### 3.4 What the test implementation can do
+**What a confirmation says.** One report says that a message and every message given to the producer before it have been stored, so many
+messages can be confirmed by one report. It gives the trading day and sequence number of that message, and how many messages the
+producer has had confirmed in all.
+
+### 3.4 What else the interface offers {#oar_external_stream_interface}
+
+Besides publishing, OAR needs three things from the external messaging system:
+
+- **The last event stored on a topic**, from which OAR finds where to resume (section 12.1). Reading it can take hundreds of
+  milliseconds, so OAR asks, and the answer arrives on its queue as a report. There are three answers: the trading day and sequence
+  number of the event; that the topic holds no event; and that the question could not be answered, with the reason. The last two
+  are different reports, because OAR starts from the beginning of the day after one and asks again after the other.
+- **Starting again after a failure** (section 13.5). `start_again()` discards every message not yet confirmed and replaces the producer
+  underneath. After a report that a message failed, the producer accepts no more messages until this is called.
+- **Whether the external messaging system can be reached** (section 13.7). A report arrives when the connection is first made, when it is
+  lost and when it returns.
+
+**Every report says which producer it came from.** Producers are numbered from 1, and `start_again()` returns the number of the
+new one. Reports from the old producer may still be waiting in OAR's queue at that moment. OAR ignores every report
+whose number is not the present one. Without the number, OAR could take an old confirmation for one of the messages it is publishing
+again, move its position past a record whose event was never stored, and lose the event.
+
+**A publish can also be refused at once.** `publish()` returns one of these outcomes, each of which section 13.5 says how to handle: the message was
+accepted; the producer holds its limit of unconfirmed messages; the message is too large; the topic does not exist; or the
+producer is broken and has to be replaced.
+
+### 3.5 What the test implementation can do
 
 A test can make the test implementation:
 
-- hold confirmations until the test releases them, so that the test can crash and restart OAR at a
+- store events without confirming them, or not store them, until the test says otherwise, so that the test can crash and restart OAR at a
   chosen point between a publish and its confirmation;
+- refuse a publish, with any of the outcomes above;
+- be out of reach, and be reached again;
+- hold events from before the program started, of the same trading day or another;
 - report a failure for a chosen event, to check that OAR resumes from the last confirmed position
   and publishes everything after it again;
 - report everything it was given, in order, so that the test can check that nothing is missing and
   that anything published twice is an exact duplicate.
+
+The stored events belong to the `TestMessagingSystem` and not to the producer, so they are still there when OAR is stopped and a
+new one is started, as they would be in Kafka. `TestMessagingSystem` uses a mutex, because the test, OAR's thread and the producer's
+thread all use it. That is acceptable here only because no deployed environment uses the test implementation.
 
 ---
 

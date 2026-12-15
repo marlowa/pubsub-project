@@ -196,6 +196,33 @@ class TomlConfiguration {
      */
     [[nodiscard]] bool has_key(std::string_view key) const;
 
+    // Keys that nobody reads (docs/framework/configuration_files.md)
+
+    /**
+     * @brief Says that @p key, or every key under it if it is a section, is present although nothing reads it, and why.
+     *
+     * For a section that does not apply as the rest of the file stands, such as that of a system that was not chosen.
+     * Does nothing if the key is absent.
+     *
+     * @param[in] key    Dotted key or section (e.g. "external_messaging.pulsar").
+     * @param[in] reason Why it is not read (e.g. "system is kafka").
+     */
+    void declare_present_on_purpose(std::string_view key, std::string_view reason) const;
+
+    /// Each declaration made, as "key: reason", for the program to log when it starts.
+    [[nodiscard]] std::vector<std::string> present_on_purpose() const;
+
+    /**
+     * @brief The full name of every key in @p section that is present, has not been looked up since the configuration was
+     *        loaded, and has not been declared present on purpose. Such a key is usually a mistyped name.
+     *
+     * Any lookup of a key that is present counts, whether or not its value was of the right type. Looking up a section
+     * does not count as looking up the keys in it. Called once all reading is complete.
+     *
+     * @param[in] section Dotted name of the section, or empty for the whole configuration.
+     */
+    [[nodiscard]] std::vector<std::string> unread_keys(std::string_view section) const;
+
     // Error-returning accessors
 
     [[nodiscard]] std::tuple<bool, std::string> get_required(std::string_view key, std::string& value) const;

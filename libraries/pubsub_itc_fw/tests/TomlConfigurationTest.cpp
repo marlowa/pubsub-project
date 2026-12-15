@@ -681,6 +681,63 @@ TEST_F(TomlConfigurationTest, HasKeySaysWhetherAKeyIsPresentWhateverItsType) {
     EXPECT_FALSE(config.has_key("reactor.port"));
 }
 
+TEST_F(TomlConfigurationTest, KeysThatNothingHasReadAreListedWithTheirFullNames) {
+    auto [ok, error] = config.load_string(R"(
+        top = 1
+        [ha]
+        heartbeat_timout = "5s"
+        peers = ["a", "b"]
+        nothing_in_it = []
+        [ha.inner]
+        port = 7
+        [[credential]]
+        comp_id = "ALPHA"
+        iterations = 1
+        [[credential]]
+        comp_id = "BETA"
+        iterations = 2
+    )");
+    ASSERT_TRUE(ok) << error;
+    EXPECT_EQ(config.unread_keys("ha"), (std::vector<std::string>{"ha.heartbeat_timout", "ha.inner.port", "ha.nothing_in_it", "ha.peers"}));
+
+    std::string comp_id;
+    config.get_required_except("credential[0].comp_id", comp_id);
+    config.get_required_except("credential[1].comp_id", comp_id);
+    int32_t iterations = 0;
+    config.get_required_except("credential[1].iterations", iterations);
+    std::vector<std::string> peers;
+    config.get_required_except("ha.peers", peers);
+    // A value of the wrong type has still been looked up; the reader reports that itself.
+    std::string port;
+    EXPECT_FALSE(std::get<0>(config.get_required("ha.inner.port", port)));
+    std::chrono::seconds timeout{0};
+    EXPECT_FALSE(std::get<0>(config.get_required("ha.heartbeat_timeout", timeout)));
+    EXPECT_EQ(config.unread_keys(""), (std::vector<std::string>{"credential[0].iterations", "ha.heartbeat_timout", "ha.nothing_in_it", "top"}));
+    EXPECT_TRUE(config.unread_keys("absent").empty());
+}
+
+TEST_F(TomlConfigurationTest, LookingUpASectionDoesNotReadTheKeysInIt) {
+    auto [ok, error] = config.load_string("[ha]\nport = 1\n[[entry]]\nname = \"a\"\n");
+    ASSERT_TRUE(ok) << error;
+    EXPECT_TRUE(config.has_key("ha"));
+    EXPECT_EQ(config.array_size("entry"), 1U);
+    EXPECT_EQ(config.unread_keys(""), (std::vector<std::string>{"entry[0].name", "ha.port"}));
+}
+
+TEST_F(TomlConfigurationTest, ASectionPresentOnPurposeIsNotListedAndItsReasonIsKept) {
+    const std::string text = "[ha]\nport = 1\n[ha.inner]\nport = 2\n[hats]\nport = 3\n";
+    auto [ok, error] = config.load_string(text);
+    ASSERT_TRUE(ok) << error;
+    config.declare_present_on_purpose("ha", "ha_enabled is false");
+    config.declare_present_on_purpose("absent", "never reported");
+    EXPECT_EQ(config.unread_keys(""), (std::vector<std::string>{"hats.port"}));
+    EXPECT_EQ(config.present_on_purpose(), (std::vector<std::string>{"ha: ha_enabled is false"}));
+    // Loading again starts afresh.
+    ASSERT_TRUE(std::get<0>(config.load_string(text)));
+    EXPECT_TRUE(config.present_on_purpose().empty());
+    EXPECT_EQ(config.unread_keys("").size(), 3U);
+}
+
 TEST_F(TomlConfigurationTest, ArrayOfStringsRejectsANumber) {
     auto [ok, error] = config.load_string(R"(
         [test_events]

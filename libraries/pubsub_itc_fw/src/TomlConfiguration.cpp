@@ -5,6 +5,8 @@
 
 #include <charconv>
 #include <cstdint>
+#include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -32,6 +34,53 @@ constexpr std::string_view suffix_h = "h";
 
 struct TomlConfiguration::Impl {
     toml::table table;
+
+    // The full name of every key present that has been looked up, and of every key or section declared present on purpose,
+    // with the reason.
+    std::set<std::string, std::less<>> keys_read;
+    std::map<std::string, std::string, std::less<>> present_on_purpose;
+
+    void replace_table(toml::table replacement) {
+        table = std::move(replacement);
+        keys_read.clear();
+        present_on_purpose.clear();
+    }
+
+    // Whether `name` is `section` itself or a key under it.
+    static bool is_within(std::string_view name, std::string_view section) {
+        if (section.empty() || name == section) {
+            return true;
+        }
+        return name.size() > section.size() && name.substr(0, section.size()) == section && (name[section.size()] == '.' || name[section.size()] == '[');
+    }
+
+    /**
+     * Adds the name of each key at or under `node`, which is called `name`, that nothing has read. A table, and an array
+     * of tables, is not a key itself: the keys inside it are.
+     */
+    void add_unread(const toml::node& node, const std::string& name, std::vector<std::string>& unread) const {
+        for (const auto& declared : present_on_purpose) {
+            if (is_within(name, declared.first)) {
+                return;
+            }
+        }
+        if (const auto* inner = node.as_table()) {
+            for (const auto& [key, value] : *inner) {
+                add_unread(value, name.empty() ? std::string(key.str()) : fmt::format("{}.{}", name, key.str()), unread);
+            }
+            return;
+        }
+        const auto* array = node.as_array();
+        if (array != nullptr && !array->empty() && array->get(0)->is_table()) {
+            for (size_t index = 0; index < array->size(); ++index) {
+                add_unread(*array->get(index), fmt::format("{}[{}]", name, index), unread);
+            }
+            return;
+        }
+        if (keys_read.find(name) == keys_read.end()) {
+            unread.push_back(name);
+        }
+    }
 
     // Helpers for set() with dotted keys
 
@@ -182,17 +231,21 @@ struct TomlConfiguration::Impl {
 
     /**
      * Looks up a node by dotted key path using toml::at_path.
-     * Returns nullptr if not found.
+     * Returns nullptr if not found. A key that is found counts as read.
      */
-    [[nodiscard]] const toml::node* find_node(std::string_view key) const {
-        return toml::at_path(table, key).node();
+    [[nodiscard]] const toml::node* find_node(std::string_view key) {
+        const toml::node* node = toml::at_path(table, key).node();
+        if (node != nullptr) {
+            keys_read.emplace(key);
+        }
+        return node;
     }
 
     /**
      * Looks up a string value at key and returns it in duration_str.
      * Returns {false, error} if the key is missing or not a string.
      */
-    std::tuple<bool, std::string> get_duration_string(std::string_view key, std::string& duration_str) const {
+    std::tuple<bool, std::string> get_duration_string(std::string_view key, std::string& duration_str) {
         const auto* node = find_node(key);
         if (node == nullptr) {
             return {false, fmt::format("required key '{}' not found in configuration", key)};
@@ -220,8 +273,7 @@ TomlConfiguration::~TomlConfiguration() {
 
 std::tuple<bool, std::string> TomlConfiguration::load_file(std::string_view path) {
     try {
-        auto result = toml::parse_file(path);
-        impl_->table = std::move(result);
+        impl_->replace_table(toml::parse_file(path));
         return {true, ""};
     } catch (const toml::parse_error& ex) {
         const auto& src = ex.source();
@@ -232,8 +284,7 @@ std::tuple<bool, std::string> TomlConfiguration::load_file(std::string_view path
 
 std::tuple<bool, std::string> TomlConfiguration::load_string(std::string_view toml_content) {
     try {
-        auto result = toml::parse(toml_content);
-        impl_->table = std::move(result);
+        impl_->replace_table(toml::parse(toml_content));
         return {true, ""};
     } catch (const toml::parse_error& ex) {
         const auto& src = ex.source();
@@ -337,6 +388,29 @@ size_t TomlConfiguration::array_size(std::string_view key) const {
 
 bool TomlConfiguration::has_key(std::string_view key) const {
     return impl_->find_node(key) != nullptr;
+}
+
+void TomlConfiguration::declare_present_on_purpose(std::string_view key, std::string_view reason) const {
+    if (impl_->find_node(key) != nullptr) {
+        impl_->present_on_purpose.insert_or_assign(std::string(key), std::string(reason));
+    }
+}
+
+std::vector<std::string> TomlConfiguration::present_on_purpose() const {
+    std::vector<std::string> declarations;
+    for (const auto& [key, reason] : impl_->present_on_purpose) {
+        declarations.push_back(fmt::format("{}: {}", key, reason));
+    }
+    return declarations;
+}
+
+std::vector<std::string> TomlConfiguration::unread_keys(std::string_view section) const {
+    std::vector<std::string> unread;
+    const toml::node* node = section.empty() ? &impl_->table : toml::at_path(impl_->table, section).node();
+    if (node != nullptr) {
+        impl_->add_unread(*node, std::string(section), unread);
+    }
+    return unread;
 }
 
 // get_required() helpers

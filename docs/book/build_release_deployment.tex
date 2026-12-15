@@ -49,9 +49,11 @@ the credentials used by the authentication service; options allow those
 database steps to be skipped when the database is managed separately.
 
 The C++ component loaders read the TOML keys they use while loading a
-configuration. They do not currently reject every unrecognised key. The
-proposed check for unknown keys is documented separately and is not part of
-the current behaviour.
+configuration. They do not reject a key that they do not recognise. The one
+exception is the \texttt{external\_messaging} section, which says how a program
+publishes to a messaging system outside the venue: the loader for that section
+refuses any key in it that the program does not read, and reports it together
+with every other problem it finds in the section.
 
 \section{Environment profiles}
 \label{sec:build_release_deployment:profiles}

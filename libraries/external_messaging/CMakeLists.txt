@@ -1,11 +1,20 @@
 # What the venue's programs use to publish to a messaging system outside the venue (docs/pubsub/oar_external_stream.md).
-# It holds the writer of Avro's binary encoding, which the code the DSL generator makes for external topics uses. It knows
-# nothing of orders or of any one program.
-add_library(external_messaging INTERFACE)
+# It holds the writer of Avro's binary encoding, which the code the DSL generator makes for external topics uses; the interface
+# a program publishes through; the reading of its configuration; and the implementation for tests. It knows nothing of orders
+# or of any one program.
+add_library(external_messaging STATIC
+        ConfigurationSectionReader.cpp
+        ExternalMessagingConfiguration.cpp
+        ExternalMessagingConfigurationLoader.cpp
+        TestMessagingSystem.cpp
+        TestProducer.cpp
+)
 
-target_include_directories(external_messaging INTERFACE
+target_include_directories(external_messaging PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
+
+target_link_libraries(external_messaging PUBLIC pubsub_itc_fw)
 
 # A DSL file with a field of every type an external message can hold, so that the tests check the generated encoder for
 # each of them and not only for those the venue's real events use.
@@ -25,6 +34,8 @@ add_custom_command(
 
 add_executable(external_messaging_tests
         tests/AvroBinaryWriterTest.cpp
+        tests/ExternalMessagingConfigurationLoaderTest.cpp
+        tests/TestProducerTest.cpp
         "${EVERY_AVRO_TYPE_DIR}/every_avro_type.hpp"
 )
 
@@ -32,6 +43,7 @@ target_include_directories(external_messaging_tests PRIVATE ${EVERY_AVRO_TYPE_DI
 
 target_link_libraries(external_messaging_tests PRIVATE
         external_messaging
+        pubsub_itc_fw_test_helpers
         GTest::gtest_main
 )
 

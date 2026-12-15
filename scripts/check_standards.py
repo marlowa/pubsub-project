@@ -1172,10 +1172,11 @@ _LOCK_RE = re.compile(
 _START_UP_AND_SHUTDOWN = 'runs only at start-up or shutdown'
 _NOT_ORDER_HANDLING = 'taken only on a thread that handles no orders'
 _ERROR_PATH = 'taken only on an error path'
+_FOR_TESTS_ONLY = 'in the external messaging implementation for tests, which no deployed environment uses'
 
 # Each entry: (path relative to the project root, where, why). For a .cpp file, `where` is the
 # function holding the lock, as Class::function. For a header, `where` is a name that appears on
-# the line, or '*' for every lock in the file. `why` is one of the three reasons above, or, for a
+# the line, or '*' for every lock in the file. `why` is one of the reasons above, or, for a
 # breach, a sentence naming the bug that records it.
 _PERMITTED_LOCKS = [
     # The reactor's registry of threads: filled at start-up and emptied at shutdown.
@@ -1208,6 +1209,24 @@ _PERMITTED_LOCKS = [
     ('libraries/pubsub_itc_fw/include/pubsub_itc_fw/FileLock.hpp', 'flock', _START_UP_AND_SHUTDOWN),
     # The logging library's backend thread is started once, when the first logger is created.
     ('libraries/pubsub_itc_fw/src/QuillLogger.cpp', 'backend_started', _START_UP_AND_SHUTDOWN),
+    # The implementation of external messaging for tests, which a test, the program's thread and the producer's thread all use.
+    ('libraries/external_messaging/TestMessagingSystem.hpp', 'mutex_', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.hpp', 'changed_', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::set_handling', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::fail_message', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::refuse_next_publish', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::disconnect', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::connect', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::add_stored', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::given', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::stored', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::wait_until_stored', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestProducer.cpp', 'stopping_lock', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::publish', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::request_last_stored_event', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::start_again', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::producer_number', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::run', _FOR_TESTS_ONLY),
 ]
 
 # Entries of _PERMITTED_LOCKS that matched at least one lock in this run, so that an entry left behind

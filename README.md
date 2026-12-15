@@ -200,7 +200,7 @@ A low-latency, multi-threaded, event-driven application framework for C++17, bui
 | Directory | Contents |
 |---|---|
 | `libraries/pubsub_itc_fw/` | The framework: headers, sources and unit tests |
-| `libraries/external_messaging/` | What the venue uses to publish to a messaging system outside it. Being built; so far it holds the writer of Apache Avro's encoding |
+| `libraries/external_messaging/` | What the venue uses to publish to a messaging system outside it. Being built; so far it holds the writer of Apache Avro's encoding, the interface a program publishes through, the reading of its configuration, and an implementation for tests |
 | `applications/` | The venue built on it — gateways, sequencer, matching engine, arbiter, auth service |
 | `scripts/` | **Every script.** Build, release and deploy tooling, test harnesses, performance and profiling runners, and the shell wrappers that set the third-party environment |
 | `db/` | Schema, liquibase changelogs, and the two database scripts the deploy tooling calls |
