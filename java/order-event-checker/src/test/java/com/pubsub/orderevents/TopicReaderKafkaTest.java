@@ -68,7 +68,7 @@ class TopicReaderKafkaTest {
     void connect() throws IOException {
         configuration = CheckerConfiguration.load(new File(System.getenv("PUBSUB_CHECKER_TEST_CONFIGURATION")), System.getenv());
         schemaText = Files.readString(Path.of(System.getenv("PUBSUB_CHECKER_TEST_SCHEMA")));
-        topic = configuration.topics().get(0);
+        topic = configuration.kafka().topics().get(0);
         final Map<String, Object> properties = connection("oar", "PUBSUB_OAR_KAFKA_PASSWORD");
         properties.put("compression.type", "lz4");
         recorder = new KafkaProducer<>(properties, new ByteArraySerializer(), new ByteArraySerializer());
@@ -80,7 +80,7 @@ class TopicReaderKafkaTest {
     }
 
     private Map<String, Object> connection(String user, String passwordVariable) {
-        return TopicReader.connection(configuration, user, System.getenv(passwordVariable));
+        return configuration.kafka().connection(user, System.getenv(passwordVariable));
     }
 
     private static Object anyValue(Schema schema) {
@@ -142,7 +142,7 @@ class TopicReaderKafkaTest {
     }
 
     private Findings read(String... expectedExecIds) throws Exception {
-        return read(new RegistryClient(configuration.registry()), expectedExecIds);
+        return read(new RegistryClient(configuration.kafka().registry()), expectedExecIds);
     }
 
     private List<ConsumerRecord<byte[], byte[]>> eventsSetAside() {
@@ -221,7 +221,7 @@ class TopicReaderKafkaTest {
     @Test
     void aRegistryThatDoesNotAnswerForAWhileLosesNoEvent() throws Exception {
         publish(1, 2);
-        final RegistryClient registry = new RegistryClient(configuration.registry());
+        final RegistryClient registry = new RegistryClient(configuration.kafka().registry());
         final AtomicInteger refusals = new AtomicInteger(2);
         final Findings findings = read(number -> {
             if (refusals.getAndDecrement() > 0) {
@@ -235,7 +235,7 @@ class TopicReaderKafkaTest {
 
     @Test
     void theCheckerMayNotWriteToTheTopicItReads() {
-        try (KafkaProducer<byte[], byte[]> producer = new KafkaProducer<>(connection(configuration.username(), "PUBSUB_CHECKER_KAFKA_PASSWORD"),
+        try (KafkaProducer<byte[], byte[]> producer = new KafkaProducer<>(connection(configuration.kafka().username(), "PUBSUB_CHECKER_KAFKA_PASSWORD"),
                 new ByteArraySerializer(), new ByteArraySerializer())) {
             final ExecutionException refusal = assertThrows(ExecutionException.class,
                     () -> producer.send(new ProducerRecord<>(topic, new byte[] {1})).get());

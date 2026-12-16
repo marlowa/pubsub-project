@@ -36,8 +36,8 @@ COULD_NOT_CHECK = 2
 def checker_command(env: dict, install_dir: Path, idle_seconds: int, expected: tuple[int, Path] | None) -> list[str]:
     """The command that runs the checker. expected is a trading day and a file of ExecIDs."""
     settings = env[SECTION]
-    command = ["java", "-jar", str(install_dir / settings["jar"]), str(install_dir / settings["config"]),
-               str(install_dir / "schemas" / "declared" / "OrderEvent.avsc"), str(idle_seconds)]
+    command = ["java", "-Dlogback.configurationFile=logback_command_line.xml", "-jar", str(install_dir / settings["jar"]),
+               str(install_dir / settings["config"]), str(install_dir / "schemas" / "declared" / "OrderEvent.avsc"), str(idle_seconds)]
     if expected is not None:
         command += [str(expected[0]), str(expected[1].resolve())]
     return command

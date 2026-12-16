@@ -69,8 +69,9 @@ def test_every_problem_is_reported_at_once():
 
 
 def test_the_recorder_and_its_servers_are_started_only_when_the_recorder_is_switched_on():
-    """None is in the order of starting while [oar] enabled is false. When it is true, the recorder is started last."""
-    started = ["kafka", "schema_registry", "schema_registry_web_server", RECORDER]
+    """None is in the order of starting while [oar] enabled is false. When it is true, the recorder is started after
+    the servers, and the order viewer after the recorder."""
+    started = ["kafka", "schema_registry", "schema_registry_web_server", RECORDER, "order_viewer"]
     switched_off = devenv.startup_order(environment_with_recorder(False), ha_enabled=True)
     assert not set(started) & set(switched_off)
     switched_on = devenv.startup_order(environment_with_recorder(True), ha_enabled=True)
@@ -118,21 +119,41 @@ def test_the_programs_that_publish_to_kafka_are_found_in_their_deployed_configur
     assert not kafka_administration.publishers(environment_with_recorder(False), tmp_path)
 
 
-def test_the_order_event_checker_is_the_consumer_and_only_with_the_recorder(tmp_path):
-    """Its topics, and the topic beside each for events it cannot process, come from the configuration this project deploys for it."""
+def test_the_order_event_checker_and_the_order_viewer_are_the_consumers_and_only_with_the_recorder(tmp_path):
+    """Their topics come from the configurations this project deploys for them. Only the checker saves a position and has a topic for
+    events it cannot process."""
     environment = environment_with_recorder(True)
-    configuration = tmp_path / environment["order_event_checker"]["config"]
-    configuration.parent.mkdir(parents=True)
-    template = (Path(__file__).resolve().parents[2] / "java" / "order-event-checker" / "config" / "order_event_checker.toml").read_text(encoding="utf-8")
-    configuration.write_text(string.Template(template).substitute(
-        oar_kafka_bootstrap_servers='["localhost:1"]', external_messaging_kafka_topic_prefix="dev.venue.", oar_kafka_trusted_certificates_file="a",
-        oar_kafka_registry_url="https://localhost:2", oar_kafka_registry_trusted_certificates_file="b"), encoding="utf-8")
-    consumer, = kafka_administration.consumers(environment, tmp_path)
-    assert consumer == kafka_administration.Consumer("oar_output_checker", "PUBSUB_CHECKER_KAFKA_PASSWORD", "oar_output_checker",
-                                                     "PUBSUB_CHECKER_REGISTRY_PASSWORD", "oar_output_checker", ["dev.venue.order_events"])
-    assert consumer.dead_letter_topics() == ["dev.venue.order_events.oar_output_checker.dead_letter"]
-    assert set(environment["order_event_checker"]["passwords"]) == {consumer.password_environment_variable, consumer.registry_password_environment_variable}
+    programs = (environment["order_event_checker"], environment["components"]["order_viewer"])
+    for program in programs:
+        configuration = tmp_path / program["config"]
+        configuration.parent.mkdir(parents=True, exist_ok=True)
+        template = (Path(__file__).resolve().parents[2] / "java" / "order-event-checker" / "config" / configuration.name).read_text(encoding="utf-8")
+        configuration.write_text(string.Template(template).substitute(
+            paths_install_dir=str(tmp_path), order_viewer_listen_host="127.0.0.1", order_viewer_listen_port="1", order_viewer_orders_kept="1",
+            order_viewer_events_read_at_start="1",
+            oar_kafka_bootstrap_servers='["localhost:1"]', external_messaging_kafka_topic_prefix="dev.venue.", oar_kafka_trusted_certificates_file="a",
+            oar_kafka_registry_url="https://localhost:2", oar_kafka_registry_trusted_certificates_file="b"), encoding="utf-8")
+    checker, viewer = kafka_administration.consumers(environment, tmp_path)
+    assert checker == kafka_administration.Consumer("oar_output_checker", "PUBSUB_CHECKER_KAFKA_PASSWORD", "oar_output_checker",
+                                                    "PUBSUB_CHECKER_REGISTRY_PASSWORD", "oar_output_checker", ["dev.venue.order_events"])
+    assert checker.dead_letter_topics() == ["dev.venue.order_events.oar_output_checker.dead_letter"]
+    assert viewer == kafka_administration.Consumer("oar_order_viewer", "PUBSUB_VIEWER_KAFKA_PASSWORD", "oar_order_viewer",
+                                                   "PUBSUB_VIEWER_REGISTRY_PASSWORD", None, ["dev.venue.order_events"])
+    assert not viewer.dead_letter_topics()
+    for program, consumer in zip(programs, (checker, viewer)):
+        assert set(program["passwords"]) == {consumer.password_environment_variable, consumer.registry_password_environment_variable}
     assert not kafka_administration.consumers(environment_with_recorder(False), tmp_path)
+
+
+def test_a_component_in_a_jar_of_several_programs_is_started_by_the_name_of_its_main_class(tmp_path):
+    """One whose entry names no main class is started as the jar's own program. Each is told which file to log to."""
+    (tmp_path / "trading_day").write_text("20261216\n", encoding="utf-8")
+    components = environment_with_recorder(True)["components"]
+    command, _ = devenv.build_command("order_viewer", components["order_viewer"], tmp_path, tmp_path, tmp_path)
+    assert command == ["java", f"-Dlog.file={tmp_path}/order_viewer.20261216.log", "-cp", str(tmp_path / "lib" / "order-event-checker.jar"),
+                       "com.pubsub.orderevents.OrderViewer", str(tmp_path / components["order_viewer"]["config"])]
+    command, _ = devenv.build_command("fix_test_client", components["fix_test_client"], tmp_path, tmp_path, tmp_path)
+    assert command[:4] == ["java", f"-Dlog.file={tmp_path}/fix_test_client.20261216.log", "-jar", str(tmp_path / "lib" / "fix-test-client.jar")]
 
 
 def test_without_a_kafka_release_the_message_says_what_to_set(monkeypatch):

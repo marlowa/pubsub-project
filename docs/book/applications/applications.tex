@@ -775,6 +775,12 @@ be a fault in the venue. The recorder publishes an event of the kind
 It sends events to Kafka with version 2.15.1 of the
 library librdkafka, the version that was tested for losing events.
 
+The order viewer is a separate program that reads these events from Kafka and
+shows the orders of the latest trading day on a web page, so that a person can
+see what the recorder is publishing. Nothing in the venue depends on it. The page
+shows every member's orders and asks for no password, so the viewer serves it only
+to browsers on its own machine.
+
 \subsection{What an event holds}
 \label{sec:oar:event}
 

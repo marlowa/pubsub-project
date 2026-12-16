@@ -1,0 +1,32 @@
+# The order viewer, which shows the orders of the latest trading day on a web page, from the events the order activity recorder publishes to
+# Kafka. devenv.py starts it with the venue. docs/pubsub/oar_external_stream.md, section 11.1, describes it.
+
+# The schema this program was written for. Events written with any other version of it are converted to this one.
+schema_file = "${paths_install_dir}/schemas/declared/OrderEvent.avsc"
+
+[web_page]
+# The page shows every member's orders and asks for no password, so this must be an address that other machines cannot reach.
+listen_host = "${order_viewer_listen_host}"
+listen_port = ${order_viewer_listen_port}
+# How many orders are kept to be shown: the ones that changed most recently. The counts on the page are of every event read.
+orders_kept = ${order_viewer_orders_kept}
+# How many of the last events on the topic are read when the viewer starts. Reading them all could take a long time.
+events_read_at_start = ${order_viewer_events_read_at_start}
+
+[external_messaging]
+system = "kafka"
+consumer_topics = ["order_events"]
+
+[external_messaging.kafka]
+bootstrap_servers = ${oar_kafka_bootstrap_servers}
+topic_prefix = "${external_messaging_kafka_topic_prefix}"
+trusted_certificates_file = "${oar_kafka_trusted_certificates_file}"
+authentication = "scram_sha_512"
+username = "oar_order_viewer"
+password_environment_variable = "PUBSUB_VIEWER_KAFKA_PASSWORD"
+
+[external_messaging.kafka.registry]
+url = "${oar_kafka_registry_url}"
+trusted_certificates_file = "${oar_kafka_registry_trusted_certificates_file}"
+username = "oar_order_viewer"
+password_environment_variable = "PUBSUB_VIEWER_REGISTRY_PASSWORD"

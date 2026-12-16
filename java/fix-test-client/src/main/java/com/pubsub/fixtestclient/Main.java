@@ -31,6 +31,8 @@ public class Main {
     private static final Logger log = LoggerFactory.getLogger(Main.class);
 
     public static void main(String[] args) throws Exception {
+        // Otherwise Java would write what ended a thread, this one included, to the console.
+        Thread.setDefaultUncaughtExceptionHandler((thread, reason) -> log.error("thread {} ended unexpectedly", thread.getName(), reason));
         String configPath = args.length > 0 ? args[0] : "config/app.toml";
         Config config = Config.load(configPath);
 

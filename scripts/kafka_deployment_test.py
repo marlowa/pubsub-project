@@ -50,6 +50,8 @@ DEAD_LETTER_TOPIC = f"{TOPIC}.{CHECKER}.dead_letter"
 RECORDER_PERMISSIONS = {("User:oar", f"TOPIC {TOPIC} LITERAL", "READ"), ("User:oar", f"TOPIC {TOPIC} LITERAL", "WRITE")}
 CHECKER_PERMISSIONS = {(f"User:{CHECKER}", f"TOPIC {TOPIC} LITERAL", "READ"), (f"User:{CHECKER}", f"TOPIC {DEAD_LETTER_TOPIC} LITERAL", "WRITE"),
                        (f"User:{CHECKER}", f"GROUP {CHECKER} LITERAL", "READ")}
+VIEWER_PERMISSIONS = {("User:oar_order_viewer", f"TOPIC {TOPIC} LITERAL", "READ")}
+ALL_PERMISSIONS = RECORDER_PERMISSIONS | CHECKER_PERMISSIONS | VIEWER_PERMISSIONS
 
 
 def first_deployment(deployment: Deployment) -> None:
@@ -60,11 +62,11 @@ def first_deployment(deployment: Deployment) -> None:
 
 
 def topic_was_created(deployment: Deployment) -> None:
-    """It has one partition, and so has the topic for events the checker cannot process. The recorder and the checker have exactly the
-    permissions they need."""
+    """It has one partition, and so has the topic for events the checker cannot process. The recorder, the checker and the order
+    viewer have exactly the permissions they need."""
     require(deployment.administration().describe_topic(TOPIC).partitions == 1, "the topic does not have one partition")
     require(deployment.administration().describe_topic(DEAD_LETTER_TOPIC).partitions == 1, "the topic for events set aside does not have one partition")
-    require(deployment.permissions() == RECORDER_PERMISSIONS | CHECKER_PERMISSIONS, f"the permissions are {deployment.permissions()}")
+    require(deployment.permissions() == ALL_PERMISSIONS, f"the permissions are {deployment.permissions()}")
 
 
 def deploying_again_changes_nothing(deployment: Deployment) -> None:
@@ -147,7 +149,7 @@ def topic_put_right(deployment: Deployment) -> None:
     deployment.tool("kafka-configs.sh", "--alter", "--topic", TOPIC, "--delete-config", "max.message.bytes")
     result = deployment.deploy()
     require(result.returncode == 0, f"the deployment failed: {result.stdout[-1500:]}")
-    require(deployment.permissions() == RECORDER_PERMISSIONS | CHECKER_PERMISSIONS, f"the permissions are {deployment.permissions()}")
+    require(deployment.permissions() == ALL_PERMISSIONS, f"the permissions are {deployment.permissions()}")
 
 
 def wrong_password(deployment: Deployment) -> None:

@@ -27,7 +27,9 @@ PASSWORDS = {"PUBSUB_CHECKER_KAFKA_PASSWORD": 'the "checker\'s" pass\\word',
              "PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD": 'the "administrator\'s" pass\\word', "PUBSUB_OAR_KAFKA_PASSWORD": "the recorder's password",
              "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD": "the recorder's password for the registry: \\ \" $",
              "PUBSUB_SCHEMA_REGISTRY_ADMINISTRATOR_PASSWORD": "the deployment's password",
-             "PUBSUB_SCHEMA_REGISTRY_KAFKA_PASSWORD": 'the "registry\'s" pass\\word'}
+             "PUBSUB_SCHEMA_REGISTRY_KAFKA_PASSWORD": 'the "registry\'s" pass\\word',
+             "PUBSUB_VIEWER_KAFKA_PASSWORD": 'the "viewer\'s" pass\\word',
+             "PUBSUB_VIEWER_REGISTRY_PASSWORD": "the viewer's password for the registry: \\ \" $"}
 
 
 def require(condition: bool, what: str) -> None:
@@ -44,11 +46,11 @@ class Deployment:
         self.build = build
         self._environment_file = directory / "environment.toml"
         self._stage_configurations()
-        ports = free_ports(5)
+        ports = free_ports(6)
         # What to replace in the development environment's file so that Kafka and the schema registry listen at ports that are free.
         self.ports = {"localhost:11310": f"localhost:{ports[0]}", "controller_port = 11311": f"controller_port = {ports[1]}",
                       "https://localhost:11312": f"https://localhost:{ports[2]}", "\nport = 11313": f"\nport = {ports[3]}",
-                      "management_port = 11314": f"management_port = {ports[4]}"}
+                      "management_port = 11314": f"management_port = {ports[4]}", "= 8083": f"= {ports[5]}"}
         self.change_environment(self.ports)
 
     def _stage_configurations(self) -> None:

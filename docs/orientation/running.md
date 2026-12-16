@@ -232,7 +232,7 @@ Options: `--skip-certs`, `--force-certs`, `--skip-db`, `--skip-create-db`, `--dr
 python3 scripts/devenv.py start
 ```
 
-Components are started in the order defined in `[startup_order]` in the env TOML, with a 1-second delay between each. Each component's Quill log is `installed/log/<name>.<trading day>.log`, such as `sequencer_primary.20261116.log`, and what it writes to its standard output and standard error is captured in `installed/log/<name>.<trading day>.stdout`. The trading day is in the name so that two days never share a file. PID files go to `<run_dir>/<name>.pid`, where `run_dir` is set in the `[paths]` section of the env TOML (`installed/run` in `dev.toml`).
+Components are started in the order defined in `[startup_order]` in the env TOML, with a 1-second delay between each. Each component's application log is `installed/log/<name>.<trading day>.log`, such as `sequencer_primary.20261116.log`. The Java components are web programs, which write everything to that log and nothing to their console. For a C++ component it is the Quill log, and what it writes to its standard output and standard error is captured in `installed/log/<name>.<trading day>.stdout`. The trading day is in the name so that two days never share a file. PID files go to `<run_dir>/<name>.pid`, where `run_dir` is set in the `[paths]` section of the env TOML (`installed/run` in `dev.toml`).
 
 **Checking status:**
 

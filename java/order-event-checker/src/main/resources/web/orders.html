@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orders from Kafka</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: monospace; font-size: 14px; background: #f4f4f4; color: #111; }
+header { position: sticky; top: 0; background: #e0e0e0; border-bottom: 1px solid #aaa; padding: 8px 12px; }
+h1 { font-size: 16px; margin-bottom: 6px; }
+.line { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-bottom: 6px; align-items: center; }
+#problem, #undecoded { background: #f7d4d0; border: 1px solid #b33; padding: 5px 8px; margin-bottom: 6px; }
+[hidden] { display: none !important; }
+input, select, button { font: inherit; padding: 3px 6px; border: 1px solid #999; border-radius: 3px; background: #fff; }
+button { background: #e8e8e8; cursor: pointer; }
+main { padding: 12px; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }
+th { background: #e0e0e0; }
+td.number, th.number { text-align: right; }
+tr.order { cursor: pointer; }
+tr.order:hover { background: #eef3fa; }
+.Added { color: #17602b; } .Amended { color: #8a5200; } .Cancelled { color: #a02020; }
+.details td { white-space: normal; background: #fafafa; }
+.details table { width: auto; margin: 6px 0 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Orders from Kafka</h1>
+  <div id="problem" hidden></div>
+  <div id="undecoded" hidden></div>
+  <div class="line" id="summary">Waiting for the first answer</div>
+  <div class="line">
+    <label>Member <input id="comp_id" size="10"></label>
+    <label>Symbol <input id="symbol" size="10"></label>
+    <label>Order or client order id <input id="identifier" size="22"></label>
+    <label>State <select id="state"><option value="">any</option><option>Added</option><option>Amended</option><option>Cancelled</option></select></label>
+    <button id="hold">Hold the list still</button>
+  </div>
+  <div id="showing"></div>
+</header>
+<main>
+<table>
+<thead><tr><th>Last change (UTC)</th><th>State</th><th>Member</th><th>Symbol</th><th>Side</th><th class="number">Quantity</th>
+<th class="number">Still open</th><th class="number">Price</th><th>Client order id</th><th>Order id</th><th class="number">Events</th></tr></thead>
+<tbody id="orders"></tbody>
+</table>
+</main>
+<script>
+"use strict";
+const filters = ["comp_id", "symbol", "identifier", "state"];
+const byId = name => document.getElementById(name);
+const count = number => number.toLocaleString("en-GB");
+let held = false;
+let opened = null;
+let last = null;
+
+// Everything from an event is put on the page as text, never as HTML, because a member chose some of it.
+function cell(row, text, className) {
+  const made = row.insertCell();
+  made.textContent = text ?? "";
+  if (className) { made.className = className; }
+  return made;
+}
+
+function smallTable(parent, headings, rows) {
+  const table = document.createElement("table");
+  const top = table.createTHead().insertRow();
+  for (const heading of headings) {
+    const made = document.createElement("th");
+    made.textContent = heading;
+    top.append(made);
+  }
+  const body = table.createTBody();
+  for (const values of rows) {
+    const row = body.insertRow();
+    for (const value of values) { cell(row, value); }
+  }
+  parent.append(table);
+}
+
+function draw() {
+  const body = byId("orders");
+  body.replaceChildren();
+  for (const order of last.orders) {
+    const fields = order.fields;
+    const row = body.insertRow();
+    row.className = "order";
+    row.onclick = () => { opened = opened === order.order_id ? null : order.order_id; draw(); };
+    const changed = order.steps[order.steps.length - 1].time;
+    cell(row, changed.slice(11, 26).replace("Z", ""));
+    cell(row, order.state, order.state);
+    cell(row, fields.comp_id);
+    cell(row, fields.symbol);
+    cell(row, fields.side);
+    cell(row, fields.order_qty, "number");
+    cell(row, fields.leaves_qty, "number");
+    cell(row, fields.price, "number");
+    cell(row, order.cl_ord_id);
+    cell(row, order.order_id);
+    cell(row, order.steps.length, "number");
+    if (opened === order.order_id) {
+      const details = body.insertRow();
+      details.className = "details";
+      const inside = details.insertCell();
+      inside.colSpan = 11;
+      smallTable(inside, ["Event", "Time (UTC)", "Sequence number", "Execution id"],
+                 order.steps.map(step => [step.what, step.time, step.seq_no, step.exec_id]));
+      smallTable(inside, ["Field", "Latest value"], Object.entries(fields));
+    }
+  }
+}
+
+function showProblem(text) {
+  byId("problem").hidden = !text;
+  byId("problem").textContent = text;
+}
+
+function summarise(answer) {
+  const day = String(answer.trading_day);
+  const parts = [answer.trading_day ? `Trading day ${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}` : "No events yet", `Topic ${answer.topic}`];
+  for (const kind of ["Added", "Amended", "Cancelled", "Unknown"]) {
+    if (answer.counts[kind] || kind !== "Unknown") { parts.push(`${kind} ${count(answer.counts[kind] ?? 0)}`); }
+  }
+  parts.push(`Repeats ${count(answer.repeats)}`, `Still to read ${count(answer.events_still_to_read)}`);
+  if (answer.earlier_events_left) { parts.push(`${count(answer.earlier_events_left)} older events were not read`); }
+  byId("summary").replaceChildren(...parts.map(text => Object.assign(document.createElement("span"), { textContent: text })));
+  byId("undecoded").hidden = !answer.events_not_decoded;
+  byId("undecoded").textContent = `${count(answer.events_not_decoded)} events could not be decoded, so the orders below are incomplete. `
+      + `The last: ${answer.last_not_decoded}`;
+}
+
+async function refresh() {
+  const query = new URLSearchParams();
+  for (const name of filters) { if (byId(name).value.trim()) { query.set(name, byId(name).value.trim()); } }
+  try {
+    const response = await fetch("/api/orders?" + query);
+    if (!response.ok) { throw new Error(`the answer was ${response.status}`); }
+    const answer = await response.json();
+    showProblem(answer.problem);
+    summarise(answer);
+    if (!held) {
+      last = answer;
+      byId("showing").textContent = `Showing the latest ${count(answer.orders.length)} of ${count(answer.orders_matching)} matching orders`
+          + (answer.orders_dropped ? `. ${count(answer.orders_dropped)} orders that changed longer ago are no longer kept` : "");
+      draw();
+    }
+  } catch (error) {
+    showProblem(`The order viewer does not answer (${error.message}). What is shown may be out of date.`);
+  }
+}
+
+byId("hold").onclick = () => { held = !held; byId("hold").textContent = held ? "Follow the latest orders" : "Hold the list still"; refresh(); };
+for (const name of filters) { byId(name).oninput = refresh; }
+async function keepRefreshing() { await refresh(); setTimeout(keepRefreshing, 1000); }
+keepRefreshing();
+</script>
+</body>
+</html>

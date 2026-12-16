@@ -35,7 +35,7 @@ Options:
                      goes to <name>.launcher.pid, and stop signals that.
 
 PID files are written to [run_dir]/<name>.pid as configured in the env TOML.
-Each component's Quill log is [log_dir]/<name>.<trading day>.log, and what it writes to its standard output and
+Each component's application log is [log_dir]/<name>.<trading day>.log, and what it writes to its standard output and
 standard error is captured in [log_dir]/<name>.<trading day>.stdout, so that two trading days never share a file
 (docs/venue/start_and_end_of_day.md, decision 2).
 Both directories are created automatically on first start.
@@ -206,7 +206,8 @@ def build_command(
     """Return (command_list, working_dir) for a component.
 
     For C++ binaries the command is: <binary> <log_file> <config>.
-    For JAR components the command is: java [-Djavax.net.debug=...] -jar <jar> [<config>] [--trading-day <day>],
+    For JAR components the command is: java [-Djavax.net.debug=...] -Dlog.file=<log_file> -jar <jar> [<config>] [--trading-day <day>],
+    or -cp <jar> <main class> in place of -jar <jar> when the component names its main_class,
     where the resolved config path is appended as the first positional argument only when
     the component defines a 'config' key in the env TOML, and the trading day only when it sets
     takes_trading_day = true.  When debug=True, the JVM
@@ -235,7 +236,10 @@ def build_command(
         command = ["java"]
         if debug:
             command.append("-Djavax.net.debug=ssl:handshake:data")
-        command.extend(["-jar", str(jar_path)])
+        # These are web programs, which log to a file of their own and write nothing to their console.
+        command.append(f"-Dlog.file={application_log_path(log_dir, name, recorded_trading_day(run_dir))}")
+        # A jar that holds several programs is started by the name of the one wanted.
+        command.extend(["-cp", str(jar_path), comp["main_class"]] if "main_class" in comp else ["-jar", str(jar_path)])
         if "config" in comp:
             command.append(str((install_dir / comp["config"]).resolve()))
         # A JAR component that takes part in the trading day, the administration service, is given the day as every
@@ -249,7 +253,7 @@ def build_command(
         config_path = (install_dir / comp["config"]).resolve()
         # Every component is given the trading day, and holds every file it writes during the day to it
         # (docs/venue/start_and_end_of_day.md, decision 1).
-        command = [str(binary_path), str(quill_log_path(log_dir, name, day)), str(config_path), "--trading-day", str(day)]
+        command = [str(binary_path), str(application_log_path(log_dir, name, day)), str(config_path), "--trading-day", str(day)]
     return command, workdir
 
 
@@ -270,10 +274,10 @@ def component_environment(env: dict, name: str, comp: dict, install_dir: Path) -
 _TRADING_DAY_FILE = "trading_day"
 
 
-def quill_log_path(log_dir: Path, name: str, trading_day: int) -> Path:
-    """The Quill log of component name for trading_day, such as sequencer_primary.20261116.log. Quill appends to a file
-    that exists, so the day in the name is what keeps two days out of one file (docs/venue/start_and_end_of_day.md,
-    decision 2). A log rotated by size keeps the same start, with a number before .log."""
+def application_log_path(log_dir: Path, name: str, trading_day: int) -> Path:
+    """The application log of component name for trading_day, such as sequencer_primary.20261116.log, which Quill writes for a C++
+    component and Logback for a Java one. Both append to a file that exists, so the day in the name is what keeps
+    two days out of one file (docs/venue/start_and_end_of_day.md, decision 2). A log rotated by size keeps the same start, with a number before .log."""
     return log_dir / f"{name}.{trading_day}.log"
 
 

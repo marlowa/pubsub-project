@@ -10,6 +10,10 @@ at a time, for one user.
 Logback 1.5.x. Fat JAR via maven-shade. No Spring, and no CSS framework -- the UI is styled
 by `web/style.css` alone.
 
+**Its log.** The client writes its log to the file named by the system property `log.file`, which `devenv.py` sets to
+`installed/log/fix_test_client.<trading day>.log`, and to `log/fix_test_client.log` under its working directory if the property is not set. The
+logs page shows the latest 1000 lines. Nothing is written to the console, not even the reason the client could not start.
+
 ## Architecture
 
 | Component | Role |

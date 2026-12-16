@@ -56,13 +56,13 @@ public final class OrderEventChecker {
     private static boolean check(String[] arguments) throws IOException, GeneralSecurityException, InterruptedException {
         final CheckerConfiguration configuration = CheckerConfiguration.load(new File(arguments[0]), System.getenv());
         final Duration idle = Duration.ofSeconds(Long.parseLong(arguments[2]));
-        final EventDecoder decoder = new EventDecoder(Files.readString(Path.of(arguments[1])), new RegistryClient(configuration.registry()));
+        final EventDecoder decoder = new EventDecoder(Files.readString(Path.of(arguments[1])), new RegistryClient(configuration.kafka().registry()));
         final ExpectedEvents expected = arguments.length == ARGUMENTS_WITH_EXPECTED
                 ? new ExpectedEvents(Integer.parseInt(arguments[3]), Files.readAllLines(Path.of(arguments[4])))
                 : new ExpectedEvents(0, List.of());
         final List<String> problems = new ArrayList<>();
         long setAside = 0;
-        for (final String topic : configuration.topics()) {
+        for (final String topic : configuration.kafka().topics()) {
             final StreamCheck check = new StreamCheck();
             try (TopicReader reader = new TopicReader(configuration, topic, decoder, check, expected)) {
                 reader.readUntilIdle(idle);

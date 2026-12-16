@@ -204,6 +204,7 @@ components = [
     "drop_copy_gateway_a",
     "drop_copy_gateway_b",
     "order_activity_recorder_primary",
+    "order_viewer",
     "admin_service",
     "fix_test_client",
     # Last, so it is scraping a venue that is already up. Nothing depends on the ordering --
@@ -261,6 +262,7 @@ components = [
     "drop_copy_gateway_a",
     "drop_copy_gateway_b",
     "order_activity_recorder_primary",
+    "order_viewer",
     "admin_service",
     "fix_test_client",
 ]
@@ -388,6 +390,16 @@ ha_only   = false
 only_with = "oar"
 passwords = ["PUBSUB_OAR_KAFKA_PASSWORD", "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD"]
 waits_for_schema_registry = true
+
+# The web page that shows the orders the recorder has published to Kafka. It is in the same jar as the order event checker.
+[components.order_viewer]
+jar        = "lib/order-event-checker.jar"
+main_class = "com.pubsub.orderevents.OrderViewer"
+config     = "etc/order_event_checker/config/order_viewer.toml"
+workdir    = "etc/order_event_checker"
+ha_only    = false
+only_with  = "oar"
+passwords  = ["PUBSUB_VIEWER_KAFKA_PASSWORD", "PUBSUB_VIEWER_REGISTRY_PASSWORD"]
 
 # The development environment's own Kafka server, which scripts/development_kafka.py describes. It is run from an
 # unpacked Kafka release, whose directory the environment variable PUBSUB_KAFKA_DIRECTORY names. [kafka_server] below
@@ -1470,6 +1482,14 @@ publishers_secondary_port = 11043
 metrics_listen_host       = "127.0.0.1"
 metrics_listen_port       = 9217
 
+# The web page that shows the orders the recorder has published. It shows every member's orders and asks for no password, so
+# the viewer refuses a listen_host that other machines could reach.
+[order_viewer]
+listen_host          = "127.0.0.1"
+listen_port          = 8083
+orders_kept          = 10000
+events_read_at_start = 1000000
+
 # The program that reads the recorder's events from Kafka, as a consumer outside the venue would, and checks them.
 # scripts/check_order_events.py runs it; it is not started with the venue. deploy.py gives it its permissions.
 [order_event_checker]
@@ -1525,3 +1545,5 @@ PUBSUB_OAR_KAFKA_PASSWORD = "pubsub_dev_oar"
 PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD = "pubsub_dev_oar_registry"
 PUBSUB_SCHEMA_REGISTRY_ADMINISTRATOR_PASSWORD = "pubsub_dev_deployment"
 PUBSUB_SCHEMA_REGISTRY_KAFKA_PASSWORD = "pubsub_dev_schema_registry"
+PUBSUB_VIEWER_KAFKA_PASSWORD = "pubsub_dev_viewer"
+PUBSUB_VIEWER_REGISTRY_PASSWORD = "pubsub_dev_viewer_registry"

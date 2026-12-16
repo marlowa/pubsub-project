@@ -238,6 +238,7 @@ The development environment's values, from `environments/dev.toml` as deployed i
 | `matching_engine_publisher` | C++ | Reads the sequencer's log and publishes topics |
 | `drop_copy_gateway` | C++ | Sends drop copy clients, over FIX, copies of the execution reports it reads from the publishers' `execution_reports` topic |
 | `order_activity_recorder` | C++ | Publishes an event outside the venue for each execution report that changes an order. Being built: no environment runs it yet |
+| `order_viewer` | Java | Shows the orders that the order activity recorder has published to Kafka on a web page. It runs only where the recorder does |
 | `arbiter`, `witness` | C++ | The third voters in the majority leases |
 | `authentication_service` | C++ | Holds the SCRAM-SHA-256 credentials and each comp id's settings; answers the gateways |
 | `admin_service` | Java | Web pages for firms and comp ids; writes the database and tells the authentication service |

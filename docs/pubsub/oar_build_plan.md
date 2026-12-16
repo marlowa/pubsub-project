@@ -168,6 +168,8 @@ repeated and one repeat altered.
 The consumer is written in Java, in `java/order-event-checker`. `scripts/order_event_checker_test.py` gives it the faulty streams through a
 real Kafka, and the scenarios are 150 to 153. Until step 12, OAR does not stop by itself at the end of the trading day, so scenario 153 stops it.
 
+The same Java module holds the order viewer, a web page that shows the orders OAR has published (section 11.1). The same script tests it.
+
 *Meets* R-0052 and R-0234, and gives R-0049, R-0051 and R-0232 their first scenarios.
 
 ### Step 10: two instances

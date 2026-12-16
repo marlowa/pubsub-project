@@ -118,7 +118,9 @@ from `[admin_service] server_port` (8082 in every environment file; 8082 is also
 
 **Logging:** SLF4J API + Logback 1.2.13. `logback.xml` suppresses Javalin/Jetty/HikariCP
 noise to WARN. Logback 1.5.x is incompatible with Javalin 6.3.0's SLF4J 1.x dependency;
-1.2.13 is the correct version.
+1.2.13 is the correct version. The service writes its log to the file named by the system property `log.file`, which `devenv.py`
+sets to `installed/log/admin_service.<trading day>.log`, and to `log/admin_service.log` under its working directory if the property is not
+set. It writes nothing to its console, not even the reason it could not start.
 
 ## The end of the trading day
 

@@ -1767,6 +1767,30 @@ Kafka, and 153 runs two trading days against one Kafka. None of the four produce
 that show repeats are recognised and compared. The scenarios need the environment variables `PUBSUB_KAFKA_DIRECTORY` and
 `PUBSUB_APICURIO_DIRECTORY`; without them, `--scenario all` leaves these four out, and says so.
 
+### 11.1 The web page that shows the orders
+
+**The order viewer** shows the orders of the latest trading day on a web page, so that a person can see what OAR is publishing. It is a second
+program in `java/order-event-checker`, and shares the code that connects to Kafka and the registry and decodes events. `devenv.py` starts it
+with the venue wherever the environment runs OAR. In the development environment the page is at `http://localhost:8083/`.
+
+**What the page shows.** There is one row for each order, with the order that changed last at the top, and it is brought up to date every second.
+Choosing a row shows each of the order's events and the latest value of every field. The rows can be limited to a member, a symbol, an identifier
+or a state. Above them are the number of events of each kind, the number of repeats, and how many events Kafka holds that have not been
+read yet. When Kafka or the registry does not answer, or an event could not be decoded, the page says so in red, and goes on
+showing the orders it has.
+
+**It keeps nothing, and checks nothing.** Each time it starts it reads the last events on the topic again, up to `events_read_at_start`, so it saves
+no position. If there were older events, the page says how many it did not read. An event it cannot decode is counted and passed over, and is
+not copied to a topic for such events, because leaving it out harms nothing but the page. It discards repeats by the rule at the start of this
+section. The order event checker is the program that says whether the stream is right.
+
+**It keeps a limited number of orders.** A trading day may have tens of millions, so it keeps the `orders_kept` that changed most recently, and
+the page says how many are no longer kept. The counts are of every event read. One answer to the page holds at most 500 orders.
+
+**Who can see it.** The page shows every member's orders and asks for no password, so the viewer refuses to start unless `listen_host` is an
+address that only its own machine can reach. It can change nothing: its Kafka user has permission to read OAR's topic and no other permission, and
+the page only shows.
+
 ---
 
 ## 12. Only the leader publishes {#oar_external_stream_which_publishes}

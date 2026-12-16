@@ -316,6 +316,8 @@ def _print_fix_test_client_details(env_file: Path) -> None:
     print(f"Once the venue is open, the FIX test client's web page is at:  http://localhost:{server_port}/")
     for credential in environment.get("fix_credentials", []):
         print(f"  log on with comp id {credential['comp_id']}, password {credential['password']}")
+    if environment.get("oar", {}).get("enabled", False) and "order_viewer" in environment:
+        print(f"The orders published to Kafka are shown at:  http://localhost:{environment['order_viewer']['listen_port']}/")
 
 
 if __name__ == "__main__":

@@ -58,7 +58,7 @@ _OPERATOR = "trading_day_test"
 # The components that take no part in the trading day, and so do not stop at its end: a member's test client, the metrics
 # scraper and the development environment's Kafka and schema registry. Every other component stops by itself on the end-of-day
 # end (docs/venue/start_and_end_of_day.md, section 4.4).
-_NOT_IN_THE_DAY = ("fix_test_client", "prometheus", "kafka", "schema_registry", "schema_registry_web_server")
+_NOT_IN_THE_DAY = ("fix_test_client", "order_viewer", "prometheus", "kafka", "schema_registry", "schema_registry_web_server")
 _failures: list[str] = []
 
 

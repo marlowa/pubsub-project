@@ -79,6 +79,8 @@ public class Main {
     }
 
     public static void main(String[] args) {
+        // Otherwise Java would write what ended a thread, this one included, to the console.
+        Thread.setDefaultUncaughtExceptionHandler((thread, reason) -> log.error("thread {} ended unexpectedly", thread.getName(), reason));
         Config config = Config.load();
         // The trading day the service was started for, given on its command line as every component's is; 0 when absent,
         // and the service then never stops for an end of day (docs/venue/start_and_end_of_day.md, section 4.4).

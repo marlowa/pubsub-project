@@ -68,7 +68,7 @@ prints how many SIGCHLD signals librdkafka's renewals caused (section 10.2 of
 Java 21 and Apache httpd: the packages `openjdk-21-jre-headless`, `apache2` and `apache2-utils` on Mint, and `java-21-openjdk-headless`, `httpd`, `httpd-tools`
 and `mod_ssl` on Rocky 8. Run them after changing `scripts/kafka_administration.py`, `scripts/schema_registry.py`,
 `scripts/development_kafka.py`, `scripts/development_schema_registry.py` or the recorder's configuration file. Run the second also after changing how
-the recorder checks its schema:
+the recorder checks its schema, and the third after changing `java/order-event-checker`, which holds the order event checker and the order viewer:
 
 ```bash
 ./scripts/kafka_deployment_test.py --kafka <directory of an unpacked Kafka release> --apicurio <directory of an unpacked Apicurio release>

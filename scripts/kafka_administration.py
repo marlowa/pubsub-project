@@ -60,18 +60,18 @@ class Publisher:
 @dataclasses.dataclass(frozen=True)
 class Consumer:
     """A program that reads events from Kafka: the user it connects as, the environment variable it takes that user's password from, the
-    user it connects to the schema registry as, with that one's password variable, the name Kafka keeps its position under, and the full
-    names of its topics."""
+    user it connects to the schema registry as, with that one's password variable, the name Kafka keeps its position under, or None if it
+    saves no position, and the full names of its topics."""
     username: str
     password_environment_variable: str
     registry_username: str
     registry_password_environment_variable: str
-    name: str
+    name: str | None
     topics: list[str]
 
     def dead_letter_topics(self) -> list[str]:
-        """The topic beside each of its topics that it copies events to when it cannot process them."""
-        return [f"{topic}.{self.name}.dead_letter" for topic in self.topics]
+        """The topic beside each of its topics that it copies events to when it cannot process them. One that saves no position has none."""
+        return [f"{topic}.{self.name}.dead_letter" for topic in self.topics if self.name is not None]
 
 
 def kafka_directory() -> Path:
@@ -192,14 +192,15 @@ class KafkaAdministration:
         self._tool("kafka-acls.sh", "--add", "--allow-principal", f"User:{username}", "--operation", "Write", "--operation", "Read", "--topic", topic)
 
     def allow_consuming(self, consumer: Consumer) -> None:
-        """Lets a consumer read its topics, save its position, and write to its topics for events it cannot process. Doing it again changes
-        nothing."""
+        """Lets a consumer read its topics and, if it saves its position, do that and write to its topics for events it cannot process. Doing
+        it again changes nothing."""
         principal = ("--add", "--allow-principal", f"User:{consumer.username}")
         for topic in consumer.topics:
             self._tool("kafka-acls.sh", *principal, "--operation", "Read", "--topic", topic)
         for topic in consumer.dead_letter_topics():
             self._tool("kafka-acls.sh", *principal, "--operation", "Write", "--topic", topic)
-        self._tool("kafka-acls.sh", *principal, "--operation", "Read", "--group", consumer.name)
+        if consumer.name is not None:
+            self._tool("kafka-acls.sh", *principal, "--operation", "Read", "--group", consumer.name)
 
     def events_held(self, topic: str) -> int:
         """How many events a topic of one partition holds."""
@@ -208,7 +209,7 @@ class KafkaAdministration:
 
     def forget_position(self, consumer: Consumer) -> None:
         """Deletes what Kafka remembers of how far a consumer has read, if it remembers anything. The consumer must not be running."""
-        if consumer.name in self._tool("kafka-consumer-groups.sh", "--list").split():
+        if consumer.name is not None and consumer.name in self._tool("kafka-consumer-groups.sh", "--list").split():
             self._tool("kafka-consumer-groups.sh", "--delete", "--group", consumer.name)
 
     def empty_topic(self, name: str) -> None:
@@ -275,16 +276,21 @@ def publishers(env: dict, install_dir: Path) -> list[Publisher]:
 
 
 def consumers(env: dict, install_dir: Path) -> list[Consumer]:
-    """The programs of the environment that read events from Kafka, from their deployed configurations. There is one, the order event
-    checker, and only where the environment runs the order activity recorder."""
-    settings = env.get("order_event_checker")
-    if settings is None or not env.get("oar", {}).get("enabled", False):
+    """The programs of the environment that read events from Kafka, from their deployed configurations: the order event checker
+    and the order viewer, if it has them, and only where the environment runs the order activity recorder."""
+    if not env.get("oar", {}).get("enabled", False):
         return []
-    messaging = read_toml(install_dir / settings["config"])["external_messaging"]
+    programs = (env.get("order_event_checker"), env["components"].get("order_viewer"))
+    return [_consumer(install_dir / settings["config"]) for settings in programs if settings is not None]
+
+
+def _consumer(config_file: Path) -> Consumer:
+    """The consumer that a deployed configuration describes."""
+    messaging = read_toml(config_file)["external_messaging"]
     connection = messaging["kafka"]
     registry = connection["registry"]
-    return [Consumer(connection["username"], connection["password_environment_variable"], registry["username"], registry["password_environment_variable"],
-                     messaging["consumer_name"], [connection["topic_prefix"] + topic for topic in messaging["consumer_topics"]])]
+    return Consumer(connection["username"], connection["password_environment_variable"], registry["username"], registry["password_environment_variable"],
+                    messaging.get("consumer_name"), [connection["topic_prefix"] + topic for topic in messaging["consumer_topics"]])
 
 
 def _prepare_topic(administration: KafkaAdministration, env: dict, name: str) -> None:
@@ -314,7 +320,7 @@ def set_up_topics(env: dict, install_dir: Path) -> None:
         for name in consumer.dead_letter_topics():
             _prepare_topic(administration, env, name)
         administration.allow_consuming(consumer)
-        print(f"  consumer {consumer.name}: may read {', '.join(consumer.topics)}, as user {consumer.username}")
+        print(f"  user {consumer.username} may read {', '.join(consumer.topics)}")
 
 
 def empty_topics(env: dict, install_dir: Path) -> None:
@@ -331,5 +337,6 @@ def empty_topics(env: dict, install_dir: Path) -> None:
         else:
             print(f"  {name} (absent already)")
     for consumer in readers:
-        administration.forget_position(consumer)
-        print(f"  deleted the position of {consumer.name}")
+        if consumer.name is not None:
+            administration.forget_position(consumer)
+            print(f"  deleted the position of {consumer.name}")

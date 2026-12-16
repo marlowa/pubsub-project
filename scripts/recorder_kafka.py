@@ -55,6 +55,8 @@ class RecorderKafka:
             raise KafkaError(f"{self.recorder_config} has {replaced} settings cpu_pinning_enabled = true, not one")
         self.recorder_config.write_text(text, encoding="utf-8")
         self._copy_of_configuration(prefix, self._env[check_order_events.SECTION]["config"])
+        # The order viewer is not run, but its user is set up with the others, from its configuration.
+        self._copy_of_configuration(prefix, self._env["components"]["order_viewer"]["config"])
         self._kafka = contextlib.ExitStack()
         self._registry = contextlib.ExitStack()
         try:
@@ -72,7 +74,7 @@ class RecorderKafka:
     def _copy_of_configuration(self, prefix: Path, name: str) -> Path:
         """Copies a deployed configuration, naming this Kafka's certificate authority in it."""
         copy = self.directory / name
-        copy.parent.mkdir(parents=True)
+        copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_text((prefix / name).read_text(encoding="utf-8").replace(str(prefix / "etc" / "kafka"), str(self.directory / "etc" / "kafka")),
                         encoding="utf-8")
         return copy

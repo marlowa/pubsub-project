@@ -39,11 +39,11 @@ public final class RegistryClient implements WriterSchemas {
     private static final int OK = 200;
     private static final int NOT_FOUND = 404;
 
-    private final CheckerConfiguration.Registry registry;
+    private final KafkaSettings.Registry registry;
     private final HttpClient client;
     private final Map<Integer, Schema> schemas = new HashMap<>();
 
-    public RegistryClient(CheckerConfiguration.Registry registry) throws IOException, GeneralSecurityException {
+    public RegistryClient(KafkaSettings.Registry registry) throws IOException, GeneralSecurityException {
         this.registry = registry;
         this.client = HttpClient.newBuilder().sslContext(trusting(Path.of(registry.trustedCertificatesFile()))).connectTimeout(TIME_LIMIT).build();
     }

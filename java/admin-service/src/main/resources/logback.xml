@@ -1,8 +1,10 @@
 <configuration>
 
-    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <!-- A web program writes nothing to its console. devenv.py gives the file's name as the system property log.file. -->
+    <appender name="FILE" class="ch.qos.logback.core.FileAppender">
+        <file>${log.file:-log/admin_service.log}</file>
         <encoder>
-            <pattern>%d{HH:mm:ss.SSS} %-5level [%logger{36}] %msg%n</pattern>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%logger{36}] %msg%n</pattern>
         </encoder>
     </appender>
 
@@ -13,7 +15,7 @@
     <logger name="freemarker"          level="WARN"/>
 
     <root level="DEBUG">
-        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE"/>
     </root>
 
 </configuration>
