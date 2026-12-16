@@ -62,6 +62,9 @@ import sys
 import time
 from pathlib import Path
 
+import development_kafka
+import environment_components
+import kafka_administration
 import operator_requests
 import target_platform
 from toml_parser import read_toml, toml_module
@@ -127,8 +130,8 @@ def archive_dir(env: dict) -> Path:
 
 
 def startup_order(env: dict, ha_enabled: bool) -> list[str]:
-    """Return component names in launch order, optionally excluding ha_only entries."""
-    names = env["startup_order"]["components"]
+    """Return component names in launch order, without those the environment has switched off, and optionally without ha_only entries."""
+    names = [name for name in env["startup_order"]["components"] if environment_components.is_switched_on(env, name)]
     if not ha_enabled:
         components = env["components"]
         names = [name for name in names if not components[name].get("ha_only", False)]
@@ -206,10 +209,16 @@ def build_command(
     the component defines a 'config' key in the env TOML, and the trading day only when it sets
     takes_trading_day = true.  When debug=True, the JVM
     flag -Djavax.net.debug=ssl:handshake:data is added to expose MINA/SSL details.
+    The development environment's Kafka server has a command of its own, from development_kafka.server_command().
     For 'command' components the tool is taken from PATH and its args used verbatim.
     """
     workdir = (install_dir / comp["workdir"]).resolve()
-    if "command" in comp:
+    if comp.get("development_kafka", False):
+        try:
+            command = development_kafka.server_command(install_dir)
+        except kafka_administration.KafkaError as error:
+            sys.exit(f"error: {error}")
+    elif "command" in comp:
         # An external tool, found on PATH rather than installed into install_dir --
         # Prometheus is the one such component. Its arguments are given verbatim in the env
         # TOML because they follow that tool's own conventions, not this project's
@@ -239,6 +248,19 @@ def build_command(
         # (docs/venue/start_and_end_of_day.md, decision 1).
         command = [str(binary_path), str(quill_log_path(log_dir, name, day)), str(config_path), "--trading-day", str(day)]
     return command, workdir
+
+
+def component_environment(env: dict, comp: dict, install_dir: Path) -> dict[str, str]:
+    """The environment variables a component is given besides those of this script: the passwords its entry names that are not set
+    already, and what the development environment's Kafka server needs."""
+    variables = {}
+    for variable in comp.get("passwords", []):
+        password = environment_components.password(env, variable)
+        if password is not None:
+            variables[variable] = password
+    if comp.get("development_kafka", False):
+        variables.update(development_kafka.server_environment(env, install_dir))
+    return variables
 
 
 _TRADING_DAY_FILE = "trading_day"
@@ -309,7 +331,7 @@ MAX_INTERRUPTIONS_PER_SESSION = 2
 def start_one(
     name: str, comp: dict,
     install_dir: Path, log_dir: Path, run_dir: Path,
-    *, delay: float, debug: bool = False, supervised: bool = False, environment_file: str | None = None,
+    *, delay: float, debug: bool = False, supervised: bool = False, env: dict,
 ) -> None:
     """Start a single component, writing a PID file on success.
 
@@ -322,7 +344,8 @@ def start_one(
     If the component is already running the start is skipped.  The process is
     launched with its working directory set to comp['workdir'] (created if
     absent) and with install_dir/lib prepended to LD_LIBRARY_PATH so that
-    libpubsub_itc_fw.so is found at runtime.  stdout and stderr are redirected
+    libpubsub_itc_fw.so is found at runtime.  It is also given the variables
+    component_environment() makes.  stdout and stderr are redirected
     to log_dir/<name>.<trading day>.stdout.
     """
     existing_pid = read_pid(run_dir, name)
@@ -366,7 +389,7 @@ def start_one(
     # GNUInstallDirs uses lib64 on RHEL8; include both so the .so is found
     # regardless of platform without needing to probe which one CMake chose.
     lib_dirs = [str(d) for d in (install_dir / "lib64", install_dir / "lib") if d.is_dir()]
-    child_env = os.environ.copy()
+    child_env = {**os.environ, **component_environment(env, comp, install_dir)}
     existing_ldpath = child_env.get("LD_LIBRARY_PATH", "")
     ldpath = ":".join(lib_dirs)
     child_env["LD_LIBRARY_PATH"] = f"{ldpath}:{existing_ldpath}" if existing_ldpath else ldpath
@@ -377,7 +400,7 @@ def start_one(
         # command line below, and has no idea what a primary or a leader is.
         # The environment file and the trading day let it archive the component's files when the component stops for the
         # end of day (docs/venue/start_and_end_of_day.md, section 4.1).
-        archiving = ["--environment", environment_file, "--trading-day", str(recorded_trading_day(run_dir))] if environment_file else []
+        archiving = ["--environment", env["environment_file"], "--trading-day", str(recorded_trading_day(run_dir))] if "environment_file" in env else []
         command = [sys.executable, str(_SCRIPT_DIR / "launch.py"),
                    "--name", name, "--run-dir", str(run_dir),
                    "--max-interruptions", str(MAX_INTERRUPTIONS_PER_SESSION)] + archiving + ["--"] + list(command)
@@ -490,7 +513,7 @@ def stop_one(name: str, run_dir: Path, timeout: float = _SHUTDOWN_TIMEOUT) -> No
 
 # ── Prometheus scrape configuration ───────────────────────────────────────────
 
-def discover_scrape_targets(install_dir: Path) -> list[tuple[str, str, int]]:
+def discover_scrape_targets(env: dict, install_dir: Path) -> list[tuple[str, str, int]]:
     """Return (component, host, port) for every deployed component with metrics enabled.
 
     Read out of the deployed configs rather than listed anywhere, because those files are
@@ -501,14 +524,17 @@ def discover_scrape_targets(install_dir: Path) -> list[tuple[str, str, int]]:
 
     The component name comes from `metrics.component`, so it matches the label the process
     puts on its own series. Components with metrics disabled, or with no [metrics] section
-    at all, are skipped: scraping them would only record `up 0` for ever.
+    at all, are skipped: scraping them would only record `up 0` for ever. So are those of a
+    component the environment has switched off, whose config is deployed all the same.
     """
     targets: list[tuple[str, str, int]] = []
     etc_dir = install_dir / "etc"
     if not etc_dir.is_dir():
         return targets
 
-    for config_path in sorted(etc_dir.rglob("*.toml")):
+    switched_off = {install_dir / comp["config"] for name, comp in env.get("components", {}).items()
+                    if "config" in comp and not environment_components.is_switched_on(env, name)}
+    for config_path in sorted(set(etc_dir.rglob("*.toml")) - switched_off):
         try:
             with open(config_path, "rb") as file_handle:
                 data = toml_module().load(file_handle)
@@ -546,7 +572,7 @@ def write_prometheus_scrape_config(env: dict, install_dir: Path, run_dir: Path) 
     scrape_timeout = settings.get("scrape_timeout", "4s")
     environment_name = settings.get("environment_label", "dev")
 
-    targets = discover_scrape_targets(install_dir)
+    targets = discover_scrape_targets(env, install_dir)
     target_lines = "\n".join(
         f"          - {host}:{port}   # {component}" for component, host, port in targets
     )
@@ -825,6 +851,39 @@ def clear_drop_copy_numbers_files(env: dict, install_dir: Path) -> None:
         print(f"  removed {path}")
 
 
+def empty_recorder_topic(env: dict, install_dir: Path) -> None:
+    """Deletes the events of earlier runs from the order activity recorder's topic, if the environment runs the recorder.
+
+    A fresh write-ahead log numbers its records from 1 again. A recorder that found an earlier run's event on the topic would take
+    its number for its own position, and miss the new run's records up to that number (docs/pubsub/oar_external_stream.md, section
+    12.1).
+    """
+    if not env.get("oar", {}).get("enabled", False):
+        return
+    print("=== emptying the order activity recorder's topic ===")
+    try:
+        with development_kafka.running(env, install_dir, resolve_paths(env)[2]):
+            kafka_administration.empty_topics(env, install_dir)
+    except kafka_administration.KafkaError as error:
+        sys.exit(f"error: {error}")
+
+
+def clear_last_states(env: dict) -> None:
+    """Removes each component's file of its last trading state, saying which.
+
+    The file outlives a day, to show the next day's start that the day ended in good order; but a development run started again on
+    the same day with a fresh write-ahead log is a new day, and a file saying that day's end would have every component exit at once
+    (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).
+    """
+    print("=== clearing components' last-state files ===")
+    last_states = sorted(resolve_paths(env)[2].glob("*.last_state"))
+    if not last_states:
+        print("  none present")
+    for path in last_states:
+        path.unlink()
+        print(f"  removed {path}")
+
+
 def clear_durable_state(env: dict, install_dir: Path, *, fresh_book: bool, fresh_wal: bool) -> None:
     """Remove the open-order regions and/or write-ahead logs before anything starts.
 
@@ -832,6 +891,9 @@ def clear_durable_state(env: dict, install_dir: Path, *, fresh_book: bool, fresh
     should trust, and the sizes are worth seeing: a region is preallocated at full size whatever
     it holds, so the file was never going to tell anyone it had filled up.
     """
+    if fresh_wal:
+        # Before anything is removed, so that nothing is if Kafka cannot be reached.
+        empty_recorder_topic(env, install_dir)
     for wanted, (section, key), label in ((fresh_book, _REGION, "open-order region"),
                                           (fresh_wal, _WAL, "write-ahead log")):
         if not wanted:
@@ -874,17 +936,7 @@ def clear_durable_state(env: dict, install_dir: Path, *, fresh_book: bool, fresh
             else:
                 print(f"  {path} (absent already)")
         clear_drop_copy_numbers_files(env, install_dir)
-        # Each component's file of its last trading state outlives a day, to show the next day's start that the day ended
-        # in good order; but a development run started again on the same day with a fresh WAL is a new day, and a file
-        # saying that day's end would have every component exit at once (docs/venue/start_and_end_of_day.md, section
-        # 4.2, decision 5).
-        print("=== clearing components' last-state files ===")
-        last_states = sorted(resolve_paths(env)[2].glob("*.last_state"))
-        if not last_states:
-            print("  none present")
-        for path in last_states:
-            path.unlink()
-            print(f"  removed {path}")
+        clear_last_states(env)
 
 
 def clear_state_for_a_run(install_dir: Path) -> None:
@@ -952,8 +1004,7 @@ def cmd_start(
         # restarting it by itself.
         if comp.get("metrics_only", False):
             write_prometheus_scrape_config(env, install_dir, run_dir)
-        start_one(component, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised,
-                  environment_file=env.get("environment_file"))
+        start_one(component, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised, env=env)
         return
 
     print("=== exporting credentials ===")
@@ -1014,8 +1065,7 @@ def start_components(
     print(f"=== starting components for trading day {trading_day} ===")
     for name in order:
         comp = env["components"][name]
-        start_one(name, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised,
-                  environment_file=env.get("environment_file"))
+        start_one(name, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised, env=env)
     print()
     print(f"all components started.  logs → {log_dir}/")
 
@@ -1094,8 +1144,7 @@ def cmd_restart(
         comp = env["components"][component]
         if comp.get("metrics_only", False):
             write_prometheus_scrape_config(env, install_dir, run_dir)
-        start_one(component, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised,
-                  environment_file=env.get("environment_file"))
+        start_one(component, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised, env=env)
     else:
         cmd_stop(env)
         print()

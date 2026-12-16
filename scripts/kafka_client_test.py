@@ -73,6 +73,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import kafka_administration
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIRECTORY = PROJECT_ROOT / "applications" / "order_activity_recorder" / "kafka_client_test"
 COMPILER_OPTIONS = ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-DFMT_HEADER_ONLY"]
@@ -99,16 +101,15 @@ def free_ports(count: int) -> list[int]:
 
 def kafka_environment(directory: Path) -> dict[str, str]:
     """The environment to run Kafka and its tools in, so that what they log goes under a directory."""
-    return {**os.environ, "LOG_DIR": str(directory / "kafka_logs"), "KAFKA_HEAP_OPTS": "-Xmx512m"}
+    return kafka_administration.tool_environment(directory / "kafka_logs")
 
 
 def run_kafka_tool(kafka: Path, directory: Path, script: str, *arguments: str) -> str:
     """Runs one of Kafka's own command-line tools and returns what it printed."""
-    result = subprocess.run([str(kafka / "bin" / script), *arguments], env=kafka_environment(directory), text=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=120)
-    if result.returncode != 0:
-        raise TestFailure(f"{script} failed: {result.stdout.strip()[-500:]}")
-    return result.stdout
+    try:
+        return kafka_administration.run_tool(kafka, kafka_environment(directory), script, *arguments)
+    except kafka_administration.KafkaError as error:
+        raise TestFailure(str(error)) from error
 
 
 class KafkaMachine:

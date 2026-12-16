@@ -55,10 +55,10 @@ _SECOND_DAY = 20991231
 # A day before the first, whose lease promise record check 1 puts in place for start to refuse.
 _EARLIER_DAY = 20991229
 _OPERATOR = "trading_day_test"
-# The components that take no part in the trading day, and so do not stop at its end: a member's test client and the
-# metrics scraper. Every other component stops by itself on the end-of-day end (docs/venue/start_and_end_of_day.md,
+# The components that take no part in the trading day, and so do not stop at its end: a member's test client, the metrics
+# scraper and the development environment's Kafka. Every other component stops by itself on the end-of-day end (docs/venue/start_and_end_of_day.md,
 # section 4.4).
-_NOT_IN_THE_DAY = ("fix_test_client", "prometheus")
+_NOT_IN_THE_DAY = ("fix_test_client", "prometheus", "kafka")
 _failures: list[str] = []
 
 
@@ -141,8 +141,7 @@ def check_launcher_archives(env: dict, install_dir: Path, day: int) -> None:
     and are left for the next start to archive."""
     archive = devenv.archive_dir(env) / str(day) / socket.gethostname().split(".")[0]
     ha_enabled = bool(env.get("ha", {}).get("enabled", False))
-    expected = sorted(name for name, component in env["components"].items()
-                      if name not in _NOT_IN_THE_DAY and (ha_enabled or not component.get("ha_only", False)))
+    expected = sorted(set(devenv.startup_order(env, ha_enabled)) - set(_NOT_IN_THE_DAY))
     listings = {path.name[len("listing."):-len(".txt")]: path for path in archive.glob("listing.*.txt")}
     missing = [name for name in expected if name not in listings]
     check(not missing, f"each of the {len(expected)} components of the day has a listing written by its launcher", f"missing: {missing}")

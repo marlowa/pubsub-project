@@ -130,6 +130,9 @@ listeners     = ["sequencer_primary", "sequencer_secondary"]
 # Components that reference certs or data files by relative path in their
 # TOML must be started from the directory containing those files.
 # ha_only = true: component is skipped when HA is disabled.
+# only_with = "oar": component is skipped unless the section [oar] says enabled = true.
+# passwords: the environment variables the component takes passwords from. devenv.py gives it the values
+# under [development_passwords] for those that are not already set.
 #
 # hot_path_rank declares the order in which entitlement to a dedicated CPU core is
 # surrendered when a machine cannot satisfy every component.  It is a property of
@@ -179,6 +182,8 @@ listeners     = ["sequencer_primary", "sequencer_secondary"]
 
 [startup_order]
 components = [
+    # First, so that it is stopped last, and the order activity recorder can still reach it as it stops.
+    "kafka",
     "auth_service_a",
     "auth_service_b",
     "witness",
@@ -196,6 +201,7 @@ components = [
     "binary_order_gateway_b",
     "drop_copy_gateway_a",
     "drop_copy_gateway_b",
+    "order_activity_recorder_primary",
     "admin_service",
     "fix_test_client",
     # Last, so it is scraping a venue that is already up. Nothing depends on the ordering --
@@ -252,6 +258,7 @@ components = [
     "binary_order_gateway_b",
     "drop_copy_gateway_a",
     "drop_copy_gateway_b",
+    "order_activity_recorder_primary",
     "admin_service",
     "fix_test_client",
 ]
@@ -369,6 +376,24 @@ ha_only = false
 binary  = "bin/drop_copy_gateway"
 config  = "etc/drop_copy_gateway/drop_copy_gateway_b.toml"
 workdir = "etc/drop_copy_gateway"
+
+# The order activity recorder, which publishes what happens to each order to Kafka (docs/pubsub/oar_external_stream.md).
+[components.order_activity_recorder_primary]
+binary    = "bin/order_activity_recorder"
+config    = "etc/order_activity_recorder/order_activity_recorder_primary.toml"
+workdir   = "etc/order_activity_recorder"
+ha_only   = false
+only_with = "oar"
+passwords = ["PUBSUB_OAR_KAFKA_PASSWORD", "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD"]
+
+# The development environment's own Kafka server, which scripts/development_kafka.py describes. It is run from an
+# unpacked Kafka release, whose directory the environment variable PUBSUB_KAFKA_DIRECTORY names. [kafka_server] below
+# holds its settings. An environment that uses a Kafka run by somebody else has neither.
+[components.kafka]
+development_kafka = true
+workdir           = "etc/kafka"
+ha_only           = false
+only_with         = "oar"
 
 [components.admin_service]
 jar     = "lib/admin-service.jar"
@@ -1387,3 +1412,62 @@ metrics_listen_port                   = 9216
 comp_id  = "DROPCOPY1"
 firms    = ["TEST", "APM"]
 comp_ids = []
+
+# ── Order activity recorder ───────────────────────────────────────────────────
+# The recorder publishes what happens to each order to Kafka (docs/pubsub/oar_external_stream.md).
+
+[oar]
+# Whether this environment runs the order activity recorder. When false, its configuration is still written, but
+# deploy.py does nothing to Kafka, and devenv.py starts neither the recorder nor Kafka.
+enabled = false
+external_messaging_system = "kafka"
+# Every event carries this, and consumers use it to recognise a repeated event. It must never change while a
+# consumer may still read events that carry the old one.
+producer_identity = "dev-venue-oar"
+
+[oar.kafka]
+bootstrap_servers = ["localhost:11310"]
+# The certificate authority that signed the certificates of the Kafka servers. A relative path is taken from the
+# install directory.
+trusted_certificates_file = "etc/kafka/authority.crt"
+username = "oar"
+
+[oar.kafka.registry]
+url = "https://localhost:11312"
+trusted_certificates_file = "etc/kafka/authority.crt"
+username = "oar"
+
+[external_messaging]
+# The full name of each topic on Kafka is this followed by the name the topic is declared with.
+kafka_topic_prefix = "dev.venue."
+
+[order_activity_recorder_primary]
+# The ports must match the topics_execution_reports_listen_port of matching_engine_publisher_primary and _secondary.
+publishers_primary_host   = "127.0.0.1"
+publishers_primary_port   = 11041
+publishers_secondary_host = "127.0.0.1"
+publishers_secondary_port = 11043
+metrics_listen_host       = "127.0.0.1"
+metrics_listen_port       = 9217
+
+# The Kafka user deploy.py connects as, to create the topic, check its settings and give the recorder its permissions.
+[kafka_administrator]
+username = "administrator"
+password_environment_variable = "PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD"
+# This Kafka is a single machine, so it can keep only one copy of each event, and an event is lost if the machine is.
+# deploy.py refuses that unless this says true. Only a development environment may.
+single_machine = true
+
+# The Kafka server this environment runs for itself. It listens for clients at [oar.kafka] bootstrap_servers.
+[kafka_server]
+controller_port = 11311
+# A relative path is taken from the install directory. The events stay here when the venue is stopped and started.
+data_directory = "var/kafka"
+retention_hours = 168
+
+# The passwords used when the environment variable of the same name is not set. They protect nothing: they are here so
+# that a development environment needs no preparation. Other environments must not have this section.
+[development_passwords]
+PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD = "pubsub_dev_administrator"
+PUBSUB_OAR_KAFKA_PASSWORD           = "pubsub_dev_oar"
+PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD  = "pubsub_dev_oar_registry"

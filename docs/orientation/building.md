@@ -45,6 +45,13 @@ build makes the test program but does not run it. Run them after changing anythi
 ./scripts/kafka_recorder_test.py --kafka <directory of an unpacked Kafka release>
 ```
 
+**So are the tests of what a deployment does to Kafka.** Run them after changing `scripts/kafka_administration.py`,
+`scripts/development_kafka.py` or the recorder's configuration file:
+
+```bash
+./scripts/kafka_deployment_test.py --kafka <directory of an unpacked Kafka release>
+```
+
 **Apache Avro's C++ library is needed only by tests.** They decode the events the order activity recorder is to publish with Avro's own
 library, to check the venue's encoder. `scripts/build_avro_cpp.sh` builds it from a release tarball, with no network. To build on a
 machine that lacks it, without those tests, set its version to nothing: `AVRO_CPP_VERSION= ./scripts/build.sh`.

@@ -180,7 +180,7 @@ Assembles a versioned deployment artefact from the build staging area:
 python3 scripts/release.py
 ```
 
-Reads the version from `project(... VERSION x.y.z ...)` in `CMakeLists.txt` and the git short hash from `git rev-parse`. Reads binaries and the admin-service JAR from `installed/` (`installed-rocky8/` on Rocky Linux 8, `installed-rhel8/` on Red Hat Enterprise Linux 8). Outputs `release/pubsub-<version>-<hash>.tar.gz` containing `bin/`, `lib/`, `etc/` (config templates with unexpanded `${placeholder}` values), `db/`, `environments/`, `devenv.py`, `deploy.py`, the operator's tools `operator_halt.py`, `trading_phase.py` and `trading_day.py`, the modules those scripts import (`operator_requests.py`, `cpu_layout.py` and `target_platform.py`), and a `release.json` manifest.
+Reads the version from `project(... VERSION x.y.z ...)` in `CMakeLists.txt` and the git short hash from `git rev-parse`. Reads binaries and the admin-service JAR from `installed/` (`installed-rocky8/` on Rocky Linux 8, `installed-rhel8/` on Red Hat Enterprise Linux 8). Outputs `release/pubsub-<version>-<hash>.tar.gz` containing `bin/`, `lib/`, `etc/` (config templates with unexpanded `${placeholder}` values), `db/`, `environments/`, `devenv.py`, `deploy.py`, the operator's tools `operator_halt.py`, `trading_phase.py` and `trading_day.py`, the modules those scripts import (`operator_requests.py`, `cpu_layout.py`, `target_platform.py`, `toml_parser.py`, `certificates.py`, `environment_components.py`, `kafka_administration.py` and `development_kafka.py`), and a `release.json` manifest.
 
 A build for a platform other than the development host appends its tag, giving
 `pubsub-<version>-<hash>-<mode>-rocky8.tar.gz`. A release tree is not portable between the two —
@@ -214,6 +214,7 @@ Steps performed in order:
 3. **Generate TLS certificates** — self-signed via `openssl req -x509` for each `[tls.*]` section, and, from `[operator_certificates]`, a certificate authority for operators, a certificate it signs for each sequencer's listener for operators, and an operator's certificate, which `operator_halt.py` presents to halt trading or lift a halt. Pass `--skip-certs` when placing CA-signed certificates for production.
 4. **Create the database** — delegates to `db/create_db.py`.
 5. **Export SCRAM credentials** — delegates to `db/export_credentials.py`.
+6. **Set up Kafka** — only where the environment runs the order activity recorder (`enabled = true` in the `[oar]` section). Creates the topic the recorder publishes to if it is missing, refuses one whose settings could lose events or stop the recorder publishing, and gives the recorder permission to use it. It needs an unpacked Kafka release, whose directory the environment variable `PUBSUB_KAFKA_DIRECTORY` names, and Java 17. `devenv.py` needs the same variable, because the development environment runs a Kafka of its own. See section 10.5 of [oar_external_stream.md](../pubsub/oar_external_stream.md#oar_external_stream). The recorder is switched off in every environment for now.
 
 The install directory defaults to `paths.install_dir` from the env TOML (`installed/` for dev, `/opt/pubsub` for prod).
 
@@ -296,7 +297,7 @@ python3 scripts/devenv.py --env environments/test-1.toml start
 | `--debug` | off | Set every C++ component's application log level to debug before starting |
 | `--supervised` | off | Start each component under `scripts/launch.py`, which restarts it if it dies ([process death](../availability/process_death.md)) |
 | `--fresh-book` | off | Delete the matching engines' open-order regions first, and any region set aside as `.unusable`, so the venue starts holding no orders; the write-ahead log is left alone |
-| `--fresh-wal` | off | Delete the write-ahead logs first; never implied by `--fresh-book` |
+| `--fresh-wal` | off | Delete the write-ahead logs first; never implied by `--fresh-book`. Where the environment runs the order activity recorder, its topic is emptied too |
 | `--no-prometheus` | off | Skip components marked `metrics_only = true`, the Prometheus scraper |
 | `--db-port PORT` | from `[db]` | The PostgreSQL port, as for `deploy.py` |
 

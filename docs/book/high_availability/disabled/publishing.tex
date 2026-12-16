@@ -103,8 +103,14 @@ system that does not answer is not treated as one that holds no records. Where t
 messaging system holds no record from it, the recorder starts from the oldest
 record the publisher still holds.
 
-It finds its position in the same way after a publish that fails or is not
-confirmed in time. It first replaces its connection for publishing and forgets
+In a development environment the venue's write-ahead logs may be cleared and the
+same trading day started again, and the new records are then numbered from the
+beginning. Clearing the logs therefore also removes every record from the
+recorder's topic, so that the recorder does not take an earlier run's record for
+its own position.
+
+It finds its position in the same way after a publish that fails, is confirmed
+out of order or is not confirmed in time. It first replaces its connection for publishing and forgets
 every record not yet confirmed, because the publisher still holds them all.
 
 Some records may be published more than once. A consumer of the external
@@ -236,8 +242,9 @@ because it halts trading.
   In production, the failure of any one machine of the external messaging system
   shall neither lose a record it has confirmed nor stop it accepting records. A
   deployment shall stop with an error if the system's settings would let it confirm
-  a record that only one machine holds, or let a machine that lacks confirmed
-  records take over. Maintenance that takes a machine out of service shall be done
+  a record that only one machine holds, stop it accepting records when one machine
+  fails, let a machine that lacks confirmed records take over, or remove a record
+  because a later one has the same key. Maintenance that takes a machine out of service shall be done
   while the venue is not trading.
   \rationale{Trading halts when records cannot be published (\reqref{R-0053}), and
   the venue cannot replace a confirmed record that is lost once the trading day is

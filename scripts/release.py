@@ -299,10 +299,12 @@ def stage_environments(stage: Path) -> None:
 def stage_scripts(stage: Path) -> None:
     """Copies into the release every script it ships, and each module of this project that one of them imports."""
     # Every script a release ships, and every module of this project that one of them imports: deploy.py imports
-    # cpu_layout and target_platform; devenv.py and the operator's tools import operator_requests and target_platform; and
-    # launch.py, which devenv.py --supervised starts from its own directory, imports devenv and trading_day.
+    # cpu_layout and target_platform; devenv.py and the operator's tools import operator_requests and target_platform; both
+    # import development_kafka, which imports certificates, environment_components and kafka_administration; and launch.py,
+    # which devenv.py --supervised starts from its own directory, imports devenv and trading_day.
     scripts = ["devenv.py", "deploy.py", "launch.py", "operator_halt.py", "operator_firm_share.py", "trading_phase.py", "trading_day.py",
-               "operator_requests.py", "cpu_layout.py", "target_platform.py", "toml_parser.py"]
+               "operator_requests.py", "cpu_layout.py", "target_platform.py", "toml_parser.py", "certificates.py", "environment_components.py",
+               "kafka_administration.py", "development_kafka.py"]
     for script_name in scripts:
         source = _SCRIPT_DIR / script_name
         if source.is_file():

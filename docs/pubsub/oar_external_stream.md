@@ -1294,6 +1294,12 @@ be kept for regulatory reasons. That covers three things:
   its `min.insync.replicas`; in Pulsar, the namespace's ensemble size, write quorum and
   acknowledgement quorum.
 
+**How the deploy step reaches Kafka.** It runs the command-line tools of a Kafka release, whose directory the environment
+variable `PUBSUB_KAFKA_DIRECTORY` names on the machine where the deployment runs. They need Java 17 or later. It connects
+as the Kafka user that the environment file's `[kafka_administrator]` section names, whose password comes from an environment
+variable. That user has to be allowed to create topics, read their settings and give permissions. OAR's own user is never
+used for this, because it may only write to its topic and read it.
+
 When the deploy step creates a topic, it creates it with the storage settings the system's
 administrator has configured as defaults: in Kafka, the brokers' default replication factor; in
 Pulsar, the namespace's policies.
@@ -1307,7 +1313,14 @@ if any of these applies, saying what its administrator must change:
   defaults to 1. With it, OAR can be told an event is stored while one machine holds it, and if that
   machine then fails, the event is gone after OAR has moved past it. The same applies to a Pulsar
   acknowledgement quorum of 1. A single-machine development environment is the exception, and says
-  so in its environment file.
+  so in its environment file (`single_machine = true` in `[kafka_administrator]`).
+- **A Kafka topic that stops accepting events when one machine fails.** Kafka confirms an event only while at least
+  `min.insync.replicas` machines hold the topic, so the topic's replication factor has to be the larger of the two numbers.
+  If they are equal, the failure of any one machine stops OAR publishing. If the replication factor is the smaller, no event
+  can be stored at all. On a single machine they may be equal.
+- **A Kafka topic that is compacted.** With `cleanup.policy` set to `compact`, Kafka removes every event but the latest for each
+  key, so events would disappear although they had been confirmed. It has to be `delete`, which is the default and removes events
+  only by age or size.
 - **A Kafka topic that may be led by a machine that lacks events.** With `unclean.leader.election.enable` true, if every
   machine that holds all of a topic's events is down, Kafka lets one that missed some take over, and the events it missed are
   gone, although OAR was told they were stored. It is false by default, and has to stay false.
@@ -1326,7 +1339,21 @@ These checks are made when a release is deployed. If a setting is changed afterw
 finds it. Until then, a limit lowered too far shows itself as the `MSG_SIZE_TOO_LARGE` error of
 section 13.5, which names the topic and its limit.
 
-Every error the deploy step reports names the topic concerned.
+The deploy step checks a topic it has just created as well as one it finds, because the brokers' defaults may be wrong. It
+reports everything that is wrong at once, and gives OAR permission to use a topic only after the topic has passed.
+
+Every error the deploy step reports about a topic names the topic concerned.
+
+**The development environment runs a Kafka of its own,** as the component `kafka`, which `scripts/development_kafka.py` describes. The
+deploy step makes its certificates, its configuration and its users from the environment file's `[kafka_server]` section, and starts it
+for as long as it needs to set up the topic. `devenv.py` then starts and stops it with the venue. Its events are kept when it stops.
+An environment that uses a Kafka run by somebody else has no such component and no such section.
+
+**Whether an environment runs OAR** is one setting, `enabled` in the `[oar]` section of its environment file. When it is false,
+OAR's configuration is still written, but the deploy step does nothing to Kafka and `devenv.py` starts neither OAR nor Kafka.
+
+`scripts/kafka_deployment_test.py` tests all of this with a real Kafka, including a topic with each setting wrong in turn. It is not
+part of the build, because it needs a Kafka release.
 
 ### 10.6 How librdkafka's properties are set
 
@@ -1726,7 +1753,9 @@ day (section 4.5):
 **A venue whose WALs are cleared during a day must also be given an empty topic.** Development and test runs often clear
 the WALs and start again on the same date. The numbers then start again at 1 while the trading day stays the
 same, so OAR would take the earlier run's last event for its own position and miss the new run's records up to that
-number. The same step that clears the WALs must therefore delete the topic and create it again. This does not arise
+number. The same step that clears the WALs, `devenv.py --fresh-wal`, therefore deletes every event on the topic. It does so before it
+removes any WAL, and removes none if Kafka cannot be reached. The topic itself is not deleted, because settings its administrator
+had put on it, and permissions others had been given, would be lost with it. This does not arise
 in production, where the WALs are never cleared during a day.
 
 The answer is exact: it includes events whose confirmation OAR never received before it stopped. Both of
@@ -2088,6 +2117,11 @@ the publisher keeps every record of the trading day (section 13.4). **The publis
 OAR's retry queue.** Unlike a queue in OAR's memory, it survives a crash of OAR, a restart and a change
 of leader, and reading it again keeps the events in order. Some of the events reported as failed may
 in fact have been stored; publishing them again makes duplicates, which consumers discard.
+
+**A confirmation out of order.** With one partition, Kafka confirms events in the order they were handed over. If a confirmation
+arrives for an event that is not the oldest unconfirmed one, OAR treats it as a failed publish, because it can no longer tell that
+every earlier event is stored. A topic wrongly made with two partitions would cause this, and the deploy step refuses one
+(section 10.5).
 
 **A failure of the call that hands an event over.** Here the event has been read from the publisher
 and the call to hand it to librdkafka fails at once. Receiving a record does not use it up; only

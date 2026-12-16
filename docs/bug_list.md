@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 340 |
-| Open | 51 (22 defects, 29 tasks) |
+| Bugs recorded | 341 |
+| Open | 52 (23 defects, 29 tasks) |
 | Closed | 289 |
-| Next id | BUG-0341 |
+| Next id | BUG-0342 |
 
 ## Open bugs by severity
 
-1 high, 32 medium, 18 low.
+1 high, 33 medium, 18 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -46,6 +46,7 @@
 | [BUG-0323](#bug_0323) | medium | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap |
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
+| [BUG-0341](#bug_0341) | medium | defect | The drop copy gateways do not stop at the end of the trading day |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -164,6 +165,25 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0341: The drop copy gateways do not stop at the end of the trading day {#bug_0341}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-16 |
+| Recorded | 2026-12-16 |
+| How | Running `scripts/trading_day_test.py`, four of whose checks fail because of it |
+| Impact | After the end of the day both drop copy gateways are still running, with their clients connected. Their launchers do not archive their files of numbers or their Quill logs, and an operator has to run `trading_day.py end --operator-says-the-day-ended` to stop the gateways and archive the files |
+| Description | Every component of the trading day stops by itself when it receives the event that ends the day. The drop copy gateway does not take any notice of that event |
+
+`applications/drop_copy_gateway` does not subscribe to the `technical_events` topic, and its configuration has neither the
+`[technical_events]` section nor the `[end_of_day]` section, which names the file of its last trading state. The order gateways have
+both.
+
+**What is wanted.** The drop copy gateway learns of the end of the day, stops and keeps its last trading state as the order gateways do
+([start_and_end_of_day.md](venue/start_and_end_of_day.md), section 4.4). `scripts/trading_day_test.py` then passes.
+No build or regular test run includes that test, which is why nothing reported this.
 
 ### BUG-0332: With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages {#bug_0332}
 

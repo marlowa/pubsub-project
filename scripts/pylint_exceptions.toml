@@ -433,8 +433,8 @@ count = 54
 reason = "To be split under BUG-0301: the 183-line function resolve_layout into a function for each of its steps."
 
 [[exception]]
-file = "scripts/deploy.py"
-name = "_generate_signed_certificate"
+file = "scripts/certificates.py"
+name = "generate_signed_certificate"
 check = "too-many-arguments"
 count = 6
 reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."

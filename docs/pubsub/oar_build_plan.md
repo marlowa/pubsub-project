@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3, 4, 5 and 6 are done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6 and 7 are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -122,8 +122,11 @@ grants OAR its permissions, and refuses settings that could lose events or stop 
 empties the topic (section 12.1).
 
 *Tested by* deploying against topics that each have one setting wrong: two partitions, a batch limit that is too small, one copy
-enough to confirm an event, and a machine lacking events allowed to take over. Each must be refused with a message that names the
-topic and the setting.
+enough to confirm an event, as few copies as must confirm one, compaction, and a machine lacking events allowed to take over. Each must
+be refused with a message that names the topic and the setting. `scripts/kafka_deployment_test.py` runs these tests. The build does not,
+because they need a Kafka release.
+
+OAR does not start from the configuration this step writes until step 8 has added the schema's number to it.
 
 *Meets* R-0219, the checks of R-0227, and the deployment part of R-0232.
 
@@ -144,7 +147,7 @@ RHEL8 supplies.
 ### Step 9: the test consumer, and the whole path from an order to a consumer
 
 Write the consumer that does what section 11 asks, and reports any event that is missing, out of order or different from an
-earlier copy. Then run the whole venue: orders go in at a gateway, and their events come out at the consumer.
+earlier copy. The deploy step also gives the consumer its permissions, to read the topic and to save its position. Then run the whole venue: orders go in at a gateway, and their events come out at the consumer.
 
 *Tested by* new scenarios in `ha_test.py`: OAR killed and restarted under load, the publisher killed, Kafka restarted, and two
 trading days against one Kafka. The consumer itself is tested by giving it a stream with an event missing, two exchanged, one

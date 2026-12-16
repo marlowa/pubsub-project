@@ -29,6 +29,13 @@ Steps (in order):
      single authoritative source for those credentials.
   7. Export SCRAM credentials from the database to credentials.toml via
      db/export_credentials.py.
+  8. If the environment runs the order activity recorder ([oar] enabled = true),
+     create the topic it publishes to, if it is missing, and give the recorder
+     permission to use it. The deployment stops with an error if the topic's
+     settings could lose events or stop the recorder publishing. It needs an
+     unpacked Kafka release, whose directory the environment variable
+     PUBSUB_KAFKA_DIRECTORY names (docs/pubsub/oar_external_stream.md,
+     section 10.5).
 
 Usage:
   ./deploy.py [options]
@@ -51,7 +58,11 @@ import tarfile
 import zipfile
 from pathlib import Path
 
+import certificates
 import cpu_layout
+import development_kafka
+import environment_components
+import kafka_administration
 import target_platform
 from toml_parser import read_toml
 
@@ -211,6 +222,34 @@ def drop_copy_namespace(env: dict, install_dir: Path) -> dict[str, str]:
     sessions_file.write_text(drop_copy_sessions_text(env.get("drop_copy_session", [])), encoding="utf-8")
     namespace["drop_copy_gateway_sessions_file"] = str(sessions_file)
     return namespace
+
+
+# ── Order activity recorder ───────────────────────────────────────────────────
+
+def recorder_namespace(env: dict, install_dir: Path) -> dict[str, str]:
+    """The placeholders of the order activity recorder's configuration that are not taken from the environment as they are: the files
+    of trusted certificates, made absolute, because the recorder does not run in the install directory."""
+    kafka = env.get("oar", {}).get("kafka", {})
+    return {f"{prefix}_trusted_certificates_file": str(install_dir / section["trusted_certificates_file"])
+            for prefix, section in (("oar_kafka", kafka), ("oar_kafka_registry", kafka.get("registry", {}))) if "trusted_certificates_file" in section}
+
+
+def set_up_kafka(env: dict, install_dir: Path, renew_certificates: bool) -> None:
+    """Sets up the topics that the environment's programs publish to (docs/pubsub/oar_external_stream.md, section 10.5). In an
+    environment that runs a Kafka of its own, that Kafka is first made ready, and it runs only for as long as this takes unless it was
+    running already."""
+    print("=== setting up Kafka ===")
+    if not env.get("oar", {}).get("enabled", False):
+        print("  [oar] enabled is not true in the environment file, so the order activity recorder is not run — skipping\n")
+        return
+    try:
+        if "kafka_server" in env:
+            development_kafka.prepare(env, install_dir, renew_certificates)
+        with development_kafka.running(env, install_dir, install_dir / "run"):
+            kafka_administration.set_up_topics(env, install_dir)
+    except kafka_administration.KafkaError as error:
+        sys.exit(f"error: {error}")
+    print()
 
 
 # ── Template expansion ────────────────────────────────────────────────────────
@@ -416,57 +455,6 @@ def generate_tls_certs(env: dict, install_dir: Path, force: bool) -> None:
     _generate_fix_client_truststore(env, install_dir, force)
 
 
-def _generate_certificate_authority(certificate_path: Path, key_path: Path) -> None:
-    """Make a self-signed certificate authority, whose key signs the certificates of operators and of the listeners."""
-    subprocess.run(
-        [
-            "openssl", "req", "-x509",
-            "-newkey", "rsa:2048", "-nodes",
-            "-keyout", str(key_path),
-            "-out",    str(certificate_path),
-            "-days",   "3650",
-            "-subj",   "/CN=pubsub operator certificate authority",
-            "-addext", "basicConstraints=critical,CA:TRUE",
-            "-addext", "keyUsage=critical,keyCertSign,cRLSign",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    os.chmod(key_path, 0o600)
-
-
-def _generate_signed_certificate(certificate_path: Path, key_path: Path, common_name: str, extensions: list[str],
-                                 authority_certificate: Path, *, authority_key: Path) -> None:
-    """Make a key and a certificate for it signed by the certificate authority, with the X.509 extensions given."""
-    request_path = certificate_path.with_suffix(".csr")
-    extensions_path = certificate_path.with_suffix(".ext")
-    try:
-        subprocess.run(
-            ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key_path), "-out", str(request_path), "-subj", f"/CN={common_name}"],
-            check=True,
-            capture_output=True,
-        )
-        extensions_path.write_text("\n".join(extensions) + "\n", encoding="utf-8")
-        subprocess.run(
-            [
-                "openssl", "x509", "-req",
-                "-in",       str(request_path),
-                "-CA",       str(authority_certificate),
-                "-CAkey",    str(authority_key),
-                "-set_serial", str(secrets.randbits(63)),
-                "-days",     "3650",
-                "-extfile",  str(extensions_path),
-                "-out",      str(certificate_path),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        os.chmod(key_path, 0o600)
-    finally:
-        request_path.unlink(missing_ok=True)
-        extensions_path.unlink(missing_ok=True)
-
-
 def generate_operator_certificates(env: dict, install_dir: Path, force: bool) -> None:
     """Make the certificates an operator halts trading, or lifts a halt, with (docs/availability/voided_commands.md, 6.2).
 
@@ -488,7 +476,7 @@ def generate_operator_certificates(env: dict, install_dir: Path, force: bool) ->
     authority_key = directory / "operator_ca.key"
     renew_every_certificate = force or not authority_certificate.exists() or not authority_key.exists()
     if renew_every_certificate:
-        _generate_certificate_authority(authority_certificate, authority_key)
+        certificates.generate_certificate_authority(authority_certificate, authority_key, "pubsub operator certificate authority")
         print(f"  generated: {authority_certificate.relative_to(install_dir)}")
     else:
         print(f"  {authority_certificate.relative_to(install_dir)}: already exists — skipping (use --force-certs to regenerate)")
@@ -496,9 +484,10 @@ def generate_operator_certificates(env: dict, install_dir: Path, force: bool) ->
     operator_certificate = directory / "operator.crt"
     operator_key = directory / "operator.key"
     if renew_every_certificate or not operator_certificate.exists() or not operator_key.exists():
-        _generate_signed_certificate(operator_certificate, operator_key, settings["operator_name"],
-                                     ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment", "extendedKeyUsage=clientAuth"],
-                                     authority_certificate, authority_key=authority_key)
+        certificates.generate_signed_certificate(operator_certificate, operator_key, settings["operator_name"],
+                                                 ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment",
+                                                  "extendedKeyUsage=clientAuth"],
+                                                 authority_certificate, authority_key=authority_key)
         print(f"  generated: {operator_certificate.relative_to(install_dir)} (operator {settings['operator_name']})")
 
     for listener in settings.get("listeners", []):
@@ -525,10 +514,10 @@ def generate_operator_certificates(env: dict, install_dir: Path, force: bool) ->
             names.append(f"DNS:{socket.getfqdn()}" if address.is_unspecified else f"IP:{host}")
         except ValueError:
             names.append(f"DNS:{host}")
-        _generate_signed_certificate(certificate, key, f"{listener} listener for operators",
-                                     ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment", "extendedKeyUsage=serverAuth",
-                                      "subjectAltName=" + ",".join(dict.fromkeys(names))],
-                                     authority_certificate, authority_key=authority_key)
+        certificates.generate_signed_certificate(certificate, key, f"{listener} listener for operators",
+                                                 ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment",
+                                                  "extendedKeyUsage=serverAuth", "subjectAltName=" + ",".join(dict.fromkeys(names))],
+                                                 authority_certificate, authority_key=authority_key)
         print(f"  generated: {certificate.relative_to(install_dir)}")
 
 
@@ -739,7 +728,8 @@ def resolve_cpu_layout(env: dict, install_dir: Path, run_dir: Path, no_ha: bool 
         sys.exit(f"error: {exc}")
 
     components = env.get("components", {})
-    on_machine = machine.get("components", [])
+    # A component the environment does not run, such as the order activity recorder while it is switched off, takes no core.
+    on_machine = [name for name in machine.get("components", []) if name not in components or environment_components.is_switched_on(env, name)]
 
     # Without high availability the layout is computed over the reduced set, not
     # over everything with the absentees skipped at start-up.  Skipping at
@@ -1152,10 +1142,12 @@ def main() -> None:
     namespace.update(technical_events_publishers(env))
     # The file of each firm's share and each comp id's firm, which db/export_credentials.py writes and the leading sequencer
     # reads at start (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
-    namespace["sequencer_firm_shares_file"] = str(install_dir / "etc" / "sequencer" / "firm_shares.toml")
     # Where the administration service asks the sequencers, as an operator, to change a firm's share for today (section 5.1).
-    # And the drop copy service's file of sessions, written here, and the directory of its files of numbers (docs/venue/drop_copy.md).
-    namespace.update({**sequencer_operator_listeners(env, install_dir), **drop_copy_namespace(env, install_dir)})
+    # And the drop copy service's file of sessions, written here, and the directory of its files of numbers (docs/venue/drop_copy.md). And
+    # the order activity recorder's files of trusted certificates, made absolute.
+    namespace.update({"sequencer_firm_shares_file": str(install_dir / "etc" / "sequencer" / "firm_shares.toml"),
+                      **sequencer_operator_listeners(env, install_dir), **drop_copy_namespace(env, install_dir),
+                      **recorder_namespace(env, install_dir)})
     # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
     # made absolute as the install directory is, or the installation's own when one is given on the command line
     # (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).
@@ -1293,6 +1285,9 @@ def main() -> None:
         print("=== exporting credentials ===")
         run_export_credentials(env, install_dir)
         print()
+
+    # Step 8: Kafka
+    set_up_kafka(env, install_dir, renew_certificates=args.force_certs)
 
     print("=== done ===")
 
