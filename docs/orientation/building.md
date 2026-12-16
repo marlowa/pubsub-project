@@ -48,7 +48,23 @@ build makes the test program but does not run it. Run them after changing anythi
 ./scripts/kafka_recorder_test.py --kafka <directory of an unpacked Kafka release>
 ```
 
-**So are the tests of what a deployment does to Kafka and to the schema registry.** They also need an unpacked Apicurio Registry release,
+**Logging in to Kafka with Kerberos is left out of the normal build.** It needs a second build of librdkafka, which needs Cyrus SASL's
+development package, and the tests need a Kerberos server. On Mint the packages are `libsasl2-dev`, `krb5-kdc`, `krb5-admin-server` and `krb5-user`; on Rocky 8
+they are `cyrus-sasl-devel`, `cyrus-sasl-gssapi`, `krb5-server` and `krb5-workstation`. Use a build directory of its own for it. The versions of the other
+libraries have to be in the environment, as `scripts/devsetup.sh` sets them:
+
+```bash
+./scripts/build_librdkafka.sh --kerberos <directory of an unpacked librdkafka release>
+cmake -S . -B build-kerberos -DCMAKE_BUILD_TYPE=Release -DENABLE_KAFKA_KERBEROS=ON
+cmake --build build-kerberos --parallel --target external_messaging_tests order_activity_recorder order_activity_recorder_kafka_test
+./scripts/kafka_recorder_test.py --kafka <directory of an unpacked Kafka release> --kerberos --build build-kerberos --tests '*Kerberos*'
+```
+
+The tests run a Kerberos server of their own, which needs no special permission, and do not use the machine's `/etc/krb5.conf`. One of them
+prints how many SIGCHLD signals librdkafka's renewals caused (section 10.2 of
+[oar_external_stream.md](../pubsub/oar_external_stream.md#oar_external_stream)).
+
+**The tests of what a deployment does to Kafka and to the schema registry are run by hand too.** They also need an unpacked Apicurio Registry release,
 Java 21 and Apache httpd: the packages `openjdk-21-jre-headless`, `apache2` and `apache2-utils` on Mint, and `java-21-openjdk-headless`, `httpd`, `httpd-tools`
 and `mod_ssl` on Rocky 8. Run them after changing `scripts/kafka_administration.py`, `scripts/schema_registry.py`,
 `scripts/development_kafka.py`, `scripts/development_schema_registry.py` or the recorder's configuration file. Run the second also after changing how

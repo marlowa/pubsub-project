@@ -1233,7 +1233,7 @@ bootstrap_servers = ${oar_kafka_bootstrap_servers}
 # Every declared topic is named <prefix><declared name>, for example "prod.venue.order_events".
 topic_prefix = "${external_messaging_kafka_topic_prefix}"
 trusted_certificates_file = "${oar_kafka_trusted_certificates_file}"
-# "scram_sha_512" or "tls_certificate".
+# "scram_sha_512" or "tls_certificate"; or "kerberos", where that is built in.
 authentication = "scram_sha_512"
 username = "${oar_kafka_username}"
 password_environment_variable = "PUBSUB_OAR_KAFKA_PASSWORD"
@@ -1258,9 +1258,34 @@ registry_id = 17
 ```
 
 Pulsar is authenticated with a token or a TLS client certificate; Kafka
-with SCRAM, which the venue already uses for its own logins, or a TLS client certificate. Kafka is also to be offered
-with Kerberos, as a third choice that nothing selects unless a deployment asks for it. That is not built yet: it is step 8a of
-[oar_build_plan.md](oar_build_plan.md).
+with SCRAM, which the venue already uses for its own logins, or a TLS client certificate. A program built with the CMake option
+`ENABLE_KAFKA_KERBEROS` can also log in to Kafka with Kerberos. No deployment uses it.
+
+**Logging in to Kafka with Kerberos.** Kerberos has a server that knows a key for each program. A program proves to that server that it
+has its key, and is given a ticket that is good for a limited time, often some hours. It shows Kafka the ticket. The connection is
+encrypted, and Kafka's certificate is checked, as with the other two choices. Kerberos replaces this part of `[external_messaging.kafka]`:
+
+```toml
+authentication = "kerberos"
+# The program's Kerberos name, which Kerberos calls its principal.
+kerberos_principal = "oar@EXAMPLE.ORG"
+# The file that holds the program's key, which Kerberos calls a keytab.
+kerberos_keytab_file = "/etc/pubsub/oar.keytab"
+# How often the ticket is renewed. At most 24 hours, and it has to be shorter than the life of a ticket.
+kerberos_renewal_interval = "60s"
+```
+
+- The environment variable `KRB5CCNAME` has to name the file in which the program keeps its tickets. Without it Kerberos uses one file under
+  `/tmp` for every program of the same user, so OAR refuses to start.
+- Kafka's own Kerberos name has to begin with `kafka/`, followed by the name of the host.
+- librdkafka does not renew the ticket itself. It runs the program `kinit`, through the shell, when the client is made and then once in each
+  interval. So `kinit` has to be installed, and OAR refuses a principal or a file name that holds anything the shell would act on.
+- **Each renewal sends the program a SIGCHLD signal**, because librdkafka runs `kinit` with the C library's `system()`, and the kernel tells a process
+  when a child of its own ends. With a renewal every 3 seconds, a program that counted the signals received 8 in 25 seconds. The venue's
+  framework does not handle SIGCHLD, so in OAR the signal has no effect. A program with a handler of its own for SIGCHLD has it called
+  for a child process it did not start. This is librdkafka's issue 4830.
+- The deployment gives permissions only to a program that logs in with a user name and password (section 10.5), so it refuses an OAR
+  configured for Kerberos. Somebody has to give such a program's Kerberos user its permissions by hand.
 
 ### 10.3 The settings a consumer adds
 
@@ -1415,6 +1440,9 @@ Connection and security:
 | `security.protocol` | `plaintext` | Derived | From `authentication` and the certificates; never unencrypted |
 | `sasl.mechanisms` | `GSSAPI` (Kerberos) | Named | `authentication` |
 | `sasl.username`, `sasl.password` | none | Named | `username`, and the password from `password_environment_variable` |
+| `sasl.kerberos.service.name` | `kafka` | Fixed | `kafka`; only with Kerberos, as are the next two |
+| `sasl.kerberos.principal`, `sasl.kerberos.keytab` | `kafkaclient`, none | Named | `kerberos_principal` and `kerberos_keytab_file` |
+| `sasl.kerberos.min.time.before.relogin` | 60000 ms | Named | `kerberos_renewal_interval` |
 | `ssl.ca.location` | platform dependent | Named | `trusted_certificates_file` |
 | `ssl.certificate.location`, `ssl.key.location` | none | Named | The client certificate and key, when certificate authentication is chosen |
 | `ssl.endpoint.identification.algorithm` | `https` | Fixed | `https`: the broker's certificate must match its host name |
@@ -1532,7 +1560,7 @@ The considerations that were weighed:
   network access, using `scripts/build_librdkafka.sh`. It needs zlib, zstd, curl and OpenSSL 1.1 from the
   system, and so does every machine it runs on. It is built with TLS and SCRAM, which librdkafka implements itself; with every kind of
   compression; and with OAuth, for which it fetches a token from a web server with curl. It is built without Cyrus SASL,
-  so Kerberos is not part of it. Step 8a of [oar_build_plan.md](oar_build_plan.md) adds a build that has it.
+  so Kerberos is not part of it. `scripts/build_librdkafka.sh --kerberos` makes a second build that has it, in a directory of its own.
 - librdkafka does not run cleanly under ThreadSanitizer, so the Kafka implementation is not built in
   the ThreadSanitizer configuration. Section 3.3 explains how the hand-over of confirmations to OAR's
   thread is still checked there.

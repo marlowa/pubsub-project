@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -154,6 +156,40 @@ void read_schemas(ConfigurationSectionReader& reader, const std::vector<ProgramT
     }
 }
 
+// The ways of logging in to Kafka that this build of the library has.
+std::vector<KafkaAuthentication> authentications_built() {
+#ifdef EXTERNAL_MESSAGING_HAS_KERBEROS
+    return {KafkaAuthentication::ScramSha512, KafkaAuthentication::TlsCertificate, KafkaAuthentication::Kerberos};
+#else
+    return {KafkaAuthentication::ScramSha512, KafkaAuthentication::TlsCertificate};
+#endif
+}
+
+// librdkafka runs kinit through the shell, with the principal as it is and the file's name in double quotes, so neither may hold anything that
+// the shell would act on.
+void read_kerberos(ConfigurationSectionReader& reader, KafkaConnectionConfiguration& kafka) {
+    constexpr std::string_view letters_of_a_principal = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/@";
+    constexpr std::chrono::hours longest_renewal_interval{24};
+    if (reader.read_text("kerberos_principal", kafka.kerberos_principal) &&
+        (kafka.kerberos_principal.front() == '-' || kafka.kerberos_principal.find_first_not_of(letters_of_a_principal) != std::string::npos)) {
+        reader.add_problem("kerberos_principal",
+                           fmt::format("'{}' may hold only letters, digits and . _ - / @, and may not begin with -", kafka.kerberos_principal));
+    }
+    reader.read_file_name("kerberos_keytab_file", kafka.kerberos_keytab_file);
+    if (kafka.kerberos_keytab_file.find_first_of("\"$`\\\n") != std::string::npos) {
+        reader.add_problem("kerberos_keytab_file", fmt::format("'{}' holds a character that has a meaning to the shell", kafka.kerberos_keytab_file));
+    }
+    reader.read_positive("kerberos_renewal_interval", kafka.kerberos_renewal_interval);
+    if (kafka.kerberos_renewal_interval > longest_renewal_interval) {
+        reader.add_problem("kerberos_renewal_interval", "must be at most 24 hours");
+    }
+    const char* tickets = std::getenv("KRB5CCNAME"); // NOLINT(concurrency-mt-unsafe) -- read while the program is starting
+    if (tickets == nullptr || *tickets == '\0') {
+        reader.add_problem("authentication", "'kerberos' needs the environment variable KRB5CCNAME, which names the file to keep the program's tickets in. "
+                                             "Without it, Kerberos keeps them in a file under /tmp that every program of the same user shares");
+    }
+}
+
 KafkaConnectionConfiguration read_kafka(ConfigurationSectionReader& reader, const std::vector<ProgramTopic>& produces) {
     KafkaConnectionConfiguration kafka;
     if (reader.read("bootstrap_servers", kafka.bootstrap_servers)) {
@@ -168,16 +204,18 @@ KafkaConnectionConfiguration read_kafka(ConfigurationSectionReader& reader, cons
     }
     reader.read_text("topic_prefix", kafka.topic_prefix);
     reader.read_file_name("trusted_certificates_file", kafka.trusted_certificates_file);
-    const bool authentication_read =
-        read_choice(reader, "authentication", {KafkaAuthentication::ScramSha512, KafkaAuthentication::TlsCertificate}, kafka.authentication);
+    const bool authentication_read = read_choice(reader, "authentication", authentications_built(), kafka.authentication);
     if (authentication_read && kafka.authentication == KafkaAuthentication::ScramSha512) {
         reader.read_text("username", kafka.username);
         reader.read_password("password_environment_variable", kafka.password);
+    } else if (authentication_read && kafka.authentication == KafkaAuthentication::Kerberos) {
+        read_kerberos(reader, kafka);
     } else if (authentication_read) {
         reader.read_file_name("client_certificate_file", kafka.client_certificate_file);
         reader.read_file_name("client_key_file", kafka.client_key_file);
     } else {
-        for (const std::string_view key : {"username", "password_environment_variable", "client_certificate_file", "client_key_file"}) {
+        for (const std::string_view key : {"username", "password_environment_variable", "client_certificate_file", "client_key_file", "kerberos_principal",
+                                           "kerberos_keytab_file", "kerberos_renewal_interval"}) {
             reader.leave_unchecked(key);
         }
     }

@@ -8,12 +8,16 @@
  * scripts/kafka_recorder_test.py starts Kafka and runs this program. It is not run by the build, which has no Kafka.
  */
 
+#include <signal.h>
+#include <stdlib.h>
+
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <string>
@@ -69,6 +73,36 @@ void tell_kafka(const std::string& command) {
     const std::string full_command = setting("PUBSUB_KAFKA_TEST_CONTROL") + " " + command;
     ASSERT_EQ(std::system(full_command.c_str()), 0) << command;
 }
+
+#ifdef EXTERNAL_MESSAGING_HAS_KERBEROS
+std::atomic<int> child_signals{0};
+
+// Counts the SIGCHLD signals this process receives while it exists. The kernel sends one when a child process ends.
+class ChildSignalCounter {
+  public:
+    ~ChildSignalCounter() {
+        ::sigaction(SIGCHLD, &before_, nullptr);
+    }
+
+    ChildSignalCounter() {
+        child_signals.store(0, std::memory_order_relaxed);
+        struct sigaction action {};
+        action.sa_handler = [](int) { child_signals.fetch_add(1, std::memory_order_relaxed); };
+        action.sa_flags = SA_RESTART;
+        EXPECT_EQ(::sigaction(SIGCHLD, &action, &before_), 0);
+    }
+
+    ChildSignalCounter(const ChildSignalCounter&) = delete;
+    ChildSignalCounter& operator=(const ChildSignalCounter&) = delete;
+
+    static int count() {
+        return child_signals.load(std::memory_order_relaxed);
+    }
+
+  private:
+    struct sigaction before_ {};
+};
+#endif
 
 struct StoredMessage {
     KafkaMessagePosition position;
@@ -328,6 +362,62 @@ TEST_F(RecorderKafkaTest, ItCanProveWhoItIsWithACertificate) {
     ASSERT_TRUE(wait_until_everything_is_finished_with());
     EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
 }
+
+#ifdef EXTERNAL_MESSAGING_HAS_KERBEROS
+class RecorderKerberosTest : public RecorderKafkaTest {
+  protected:
+    // Each test keeps its tickets in a file of its own, so that none finds another's.
+    void log_in_with(const std::string& keytab, std::chrono::milliseconds renewal_interval) {
+        const std::string tickets =
+            "FILE:" + setting("PUBSUB_KAFKA_TEST_KERBEROS_TICKETS") + "/" + ::testing::UnitTest::GetInstance()->current_test_info()->name();
+        ASSERT_EQ(::setenv("KRB5CCNAME", tickets.c_str(), 1), 0);
+        messaging_.kafka->authentication = external_messaging::KafkaAuthentication::Kerberos;
+        messaging_.kafka->bootstrap_servers = {setting("PUBSUB_KAFKA_TEST_KERBEROS_SERVER")};
+        messaging_.kafka->kerberos_principal = setting("PUBSUB_KAFKA_TEST_KERBEROS_PRINCIPAL");
+        messaging_.kafka->kerberos_keytab_file = keytab;
+        messaging_.kafka->kerberos_renewal_interval = renewal_interval;
+        messaging_.kafka->username.clear();
+        messaging_.kafka->password.clear();
+    }
+};
+
+// The recorder publishes half of its events, outlasts its first ticket, loses its connection, and publishes the rest over a new connection, for
+// which it needs a ticket that is still good.
+TEST_F(RecorderKerberosTest, ItKeepsItsTicketRenewedAndEachRenewalCausesASigchld) {
+    create_topic();
+    log_in_with(setting("PUBSUB_KAFKA_TEST_KERBEROS_KEYTAB"), std::chrono::seconds(3));
+    // Nothing is given up on while the recorder's thread waits below, so the same client is used throughout.
+    producer_.confirmation_timeout = std::chrono::minutes(3);
+    const std::chrono::seconds ticket_life(std::stoi(setting("PUBSUB_KAFKA_TEST_KERBEROS_TICKET_SECONDS")));
+    int signals = 0;
+    publish_day(2000);
+    start_recorder_disturbed_at(1000, [&signals, ticket_life]() {
+        {
+            const ChildSignalCounter counter;
+            std::this_thread::sleep_for(ticket_life + std::chrono::seconds(5));
+            signals = ChildSignalCounter::count();
+        }
+        tell_kafka("kill");
+        tell_kafka("start");
+    });
+    ASSERT_TRUE(wait_until_everything_is_finished_with(std::chrono::minutes(3)));
+    std::ignore = expect_every_event_once_repeats_are_discarded();
+    EXPECT_EQ(records_containing("Kerberos ticket refresh failed"), 0U);
+    // One for each time librdkafka ran kinit.
+    EXPECT_GE(signals, ticket_life.count() / 3);
+    std::cout << "SIGCHLD signals received in " << (ticket_life + std::chrono::seconds(5)).count() << " seconds, with a renewal every 3 seconds: " << signals
+              << "\n";
+}
+
+TEST_F(RecorderKerberosTest, AKeyThatHasBeenReplacedIsReportedAndNothingIsPublished) {
+    create_topic();
+    log_in_with(setting("PUBSUB_KAFKA_TEST_KERBEROS_OLD_KEYTAB"), std::chrono::seconds(3));
+    publish_day(1000);
+    start_recorder();
+    EXPECT_TRUE(wait_for_record("Kerberos ticket refresh failed"));
+    EXPECT_EQ(records_containing("RecorderThread: connected to the external messaging system"), 0U);
+}
+#endif
 
 // The server's certificate is not signed by an authority the recorder trusts. The recorder's own certificate stands in for another authority's.
 TEST_F(RecorderKafkaTest, AServerWhoseCertificateIsNotTrustedIsSentNothing) {

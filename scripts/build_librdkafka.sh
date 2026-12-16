@@ -5,6 +5,12 @@
 #
 # Usage:
 #   scripts/build_librdkafka.sh /path/to/librdkafka-2.15.1
+#   scripts/build_librdkafka.sh --kerberos /path/to/librdkafka-2.15.1
+#
+# With --kerberos the library can also log in to Kafka with Kerberos, through Cyrus SASL. It goes into a
+# directory of its own, installed/librdkafka/<version>-kerberos, beside the library the venue uses. The project
+# is built with it by the CMake option ENABLE_KAFKA_KERBEROS. It needs the Cyrus SASL development package:
+# libsasl2-dev on Mint, cyrus-sasl-devel on Rocky 8.
 #
 # Nothing is downloaded, so this runs on a build host with no network. The source is only read:
 # the build happens in tmp/ under the directory the script is run from, not the shared /tmp, so
@@ -18,11 +24,16 @@
 set -euo pipefail
 
 usage() {
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
 }
 if [ "$#" -eq 1 ] && { [ "$1" = "--help" ] || [ "$1" = "-h" ]; }; then
     usage
     exit 0
+fi
+KERBEROS=0
+if [ "$#" -ge 1 ] && [ "$1" = "--kerberos" ]; then
+    KERBEROS=1
+    shift
 fi
 if [ "$#" -ne 1 ]; then
     usage >&2
@@ -58,16 +69,34 @@ case "${ID}${VERSION_ID}" in
         ;;
 esac
 
-INSTALL_PREFIX="${THIRDPARTY_DIR}/installed/librdkafka/${RDKAFKA_VERSION}"
-BUILD_DIR="${PWD}/tmp/librdkafka-${RDKAFKA_VERSION}-build"
+BUILD_NAME="${RDKAFKA_VERSION}"
+if [ "${KERBEROS}" -eq 1 ]; then
+    BUILD_NAME="${RDKAFKA_VERSION}-kerberos"
+fi
+INSTALL_PREFIX="${THIRDPARTY_DIR}/installed/librdkafka/${BUILD_NAME}"
+BUILD_DIR="${PWD}/tmp/librdkafka-${BUILD_NAME}-build"
+SOURCE_COPY="${PWD}/tmp/librdkafka-${BUILD_NAME}-source"
 
 echo "============================================================"
-echo "Building librdkafka ${RDKAFKA_VERSION}"
+echo "Building librdkafka ${BUILD_NAME}"
 echo "Source:         ${SOURCE_DIR}"
 echo "Install prefix: ${INSTALL_PREFIX}"
 echo "============================================================"
 
-rm -rf "${BUILD_DIR}"
+rm -rf "${BUILD_DIR}" "${SOURCE_COPY}"
+mkdir -p "${PWD}/tmp"
+cp -r "${SOURCE_DIR}" "${SOURCE_COPY}"
+chmod -R u+w "${SOURCE_COPY}"
+
+# librdkafka links Cyrus SASL, which brings Kerberos with it, whenever it finds its development files, and has no
+# switch to refuse it. The line of its CMakeLists.txt that decides is given one, in a copy of the source.
+CYRUS_LINE='  if(NOT WIN32 AND (SASL_FOUND OR WITH_SASL_CYRUS_BOOL))'
+if [ "$(grep -cxF "${CYRUS_LINE}" "${SOURCE_COPY}/CMakeLists.txt")" -ne 1 ]; then
+    echo "ERROR: the line of librdkafka's CMakeLists.txt that decides whether to use Cyrus SASL is not the one this script expects" >&2
+    exit 1
+fi
+sed -i 's/^  if(NOT WIN32 AND (SASL_FOUND OR WITH_SASL_CYRUS_BOOL))$/  if(PUBSUB_KERBEROS AND (SASL_FOUND OR WITH_SASL_CYRUS_BOOL))/' \
+    "${SOURCE_COPY}/CMakeLists.txt"
 
 # librdkafka switches most of its optional features on by itself whenever CMake happens to find
 # the library each needs, so the same source built on two machines can produce two different
@@ -79,9 +108,7 @@ rm -rf "${BUILD_DIR}"
 #   cheaper to find out now whether it builds on RHEL8 than later.
 # - SASL on, for signing in with a user name and password (SCRAM-SHA-512), which the OAR design
 #   offers alongside TLS certificates. librdkafka implements SCRAM itself, on top of OpenSSL.
-#   What must stay out is Cyrus SASL, which brings Kerberos with it and which nothing here needs.
-#   librdkafka links Cyrus whenever it finds its development files, and has no switch to refuse
-#   it, so the check after configuring below stops the build if it was found.
+# - Cyrus SASL, and with it Kerberos, only with --kerberos. The check after configuring confirms it.
 # - curl on, from the system package libcurl-devel. It serves signing in to the cluster with
 #   OAuth, where librdkafka fetches a token from a web server.
 # - zstd on (compression), from the system package libzstd-devel.
@@ -90,7 +117,7 @@ rm -rf "${BUILD_DIR}"
 # - Tests off; the examples are built, for trying the library against a broker.
 # - lib, not lib64, so the layout is the same on both platforms. librdkafka++ is given an RPATH
 #   of its own directory so it finds librdkafka beside it without a library path.
-cmake -S "${SOURCE_DIR}" -B "${BUILD_DIR}" \
+cmake -S "${SOURCE_COPY}" -B "${BUILD_DIR}" \
     -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_LIBDIR=lib \
@@ -101,6 +128,7 @@ cmake -S "${SOURCE_DIR}" -B "${BUILD_DIR}" \
     -DWITH_ZLIB=ON \
     -DWITH_SSL=ON \
     -DWITH_SASL=ON \
+    -DPUBSUB_KERBEROS="${KERBEROS}" \
     -DWITH_CURL=ON \
     -DWITH_ZSTD=ON \
     -DENABLE_LZ4_EXT=OFF \
@@ -111,9 +139,9 @@ if ! grep -q '^#define WITH_SASL_SCRAM 1' "${CONFIG_H}"; then
     echo "ERROR: librdkafka was configured without SCRAM, so a user name and password cannot be used to sign in" >&2
     exit 1
 fi
-if ! grep -q '^#define WITH_SASL_CYRUS 0' "${CONFIG_H}"; then
-    echo "ERROR: librdkafka found Cyrus SASL and would link it, bringing Kerberos with it." >&2
-    echo "       Build on a machine without the Cyrus SASL development package (cyrus-sasl-devel, libsasl2-dev)." >&2
+if ! grep -q "^#define WITH_SASL_CYRUS ${KERBEROS}" "${CONFIG_H}"; then
+    echo "ERROR: librdkafka was configured with Cyrus SASL when it should not be, or without it when it should be." >&2
+    echo "       --kerberos needs the Cyrus SASL development package (cyrus-sasl-devel, libsasl2-dev)." >&2
     exit 1
 fi
 
@@ -131,7 +159,7 @@ cmake --install "${BUILD_DIR}"
 
 echo ""
 echo "============================================================"
-echo "librdkafka ${RDKAFKA_VERSION} installed to ${INSTALL_PREFIX}"
+echo "librdkafka ${BUILD_NAME} installed to ${INSTALL_PREFIX}"
 echo "============================================================"
 echo ""
 echo "Installed libraries:"

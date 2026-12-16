@@ -7,6 +7,7 @@
  */
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -30,6 +31,8 @@ namespace external_messaging {
 
 namespace {
 
+constexpr std::array every_authentication{KafkaAuthentication::ScramSha512, KafkaAuthentication::TlsCertificate, KafkaAuthentication::Kerberos};
+
 KafkaConnectionConfiguration make_connection(KafkaAuthentication authentication) {
     KafkaConnectionConfiguration connection;
     connection.bootstrap_servers = {"first:9093", "second:9093"};
@@ -39,6 +42,9 @@ KafkaConnectionConfiguration make_connection(KafkaAuthentication authentication)
     connection.password = "a password";
     connection.client_certificate_file = "recorder.crt";
     connection.client_key_file = "recorder.key";
+    connection.kerberos_principal = "recorder@VENUE";
+    connection.kerberos_keytab_file = "recorder.keytab";
+    connection.kerberos_renewal_interval = std::chrono::milliseconds(60'000);
     return connection;
 }
 
@@ -64,17 +70,17 @@ std::unique_ptr<KafkaRequest> make_request(const std::string& topic) {
 } // un-named namespace
 
 TEST(KafkaPropertiesTest, LibrdkafkaKnowsEveryPropertyAndAcceptsItsValue) {
-    for (const KafkaAuthentication authentication : {KafkaAuthentication::ScramSha512, KafkaAuthentication::TlsCertificate}) {
+    for (const KafkaAuthentication authentication : every_authentication) {
         expect_accepted(make_producer_properties(make_connection(authentication), "client"));
         expect_accepted(make_reader_properties(make_connection(authentication), "client"));
     }
 }
 
 TEST(KafkaPropertiesTest, EveryConnectionIsEncryptedAndTheServersCertificateIsChecked) {
-    for (const KafkaAuthentication authentication : {KafkaAuthentication::ScramSha512, KafkaAuthentication::TlsCertificate}) {
+    for (const KafkaAuthentication authentication : every_authentication) {
         const KafkaConnectionConfiguration connection = make_connection(authentication);
         for (const KafkaProperties& properties : {make_producer_properties(connection, "client"), make_reader_properties(connection, "client")}) {
-            EXPECT_EQ(value_of(properties, "security.protocol"), authentication == KafkaAuthentication::ScramSha512 ? "SASL_SSL" : "SSL");
+            EXPECT_EQ(value_of(properties, "security.protocol"), authentication == KafkaAuthentication::TlsCertificate ? "SSL" : "SASL_SSL");
             EXPECT_EQ(value_of(properties, "enable.ssl.certificate.verification"), "true");
             EXPECT_EQ(value_of(properties, "ssl.endpoint.identification.algorithm"), "https");
             EXPECT_EQ(value_of(properties, "bootstrap.servers"), "first:9093,second:9093");
@@ -84,6 +90,15 @@ TEST(KafkaPropertiesTest, EveryConnectionIsEncryptedAndTheServersCertificateIsCh
 
 TEST(KafkaPropertiesTest, APasswordIsGivenOnlyWhenItIsUsed) {
     const KafkaProperties properties = make_producer_properties(make_connection(KafkaAuthentication::TlsCertificate), "client");
+    EXPECT_EQ(value_of(properties, "sasl.password"), "not set");
+}
+
+TEST(KafkaPropertiesTest, KerberosIsGivenThePrincipalItsKeyAndHowOftenToRenewTheTicket) {
+    const KafkaProperties properties = make_producer_properties(make_connection(KafkaAuthentication::Kerberos), "client");
+    EXPECT_EQ(value_of(properties, "sasl.mechanisms"), "GSSAPI");
+    EXPECT_EQ(value_of(properties, "sasl.kerberos.principal"), "recorder@VENUE");
+    EXPECT_EQ(value_of(properties, "sasl.kerberos.keytab"), "recorder.keytab");
+    EXPECT_EQ(value_of(properties, "sasl.kerberos.min.time.before.relogin"), "60000");
     EXPECT_EQ(value_of(properties, "sasl.password"), "not set");
 }
 

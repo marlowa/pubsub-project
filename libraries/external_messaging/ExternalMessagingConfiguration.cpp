@@ -42,6 +42,10 @@ std::vector<std::string> ExternalMessagingConfiguration::describe() const {
         if (kafka->authentication == KafkaAuthentication::ScramSha512) {
             lines.push_back(fmt::format("kafka.username = {}", kafka->username));
             lines.push_back(fmt::format("kafka password = {}", hidden(kafka->password)));
+        } else if (kafka->authentication == KafkaAuthentication::Kerberos) {
+            lines.push_back(fmt::format("kafka.kerberos_principal = {}", kafka->kerberos_principal));
+            lines.push_back(fmt::format("kafka.kerberos_keytab_file = {}", kafka->kerberos_keytab_file));
+            lines.push_back(fmt::format("kafka.kerberos_renewal_interval = {}ms", kafka->kerberos_renewal_interval.count()));
         } else {
             lines.push_back(fmt::format("kafka.client_certificate_file = {}", kafka->client_certificate_file));
             lines.push_back(fmt::format("kafka.client_key_file = {}", kafka->client_key_file));

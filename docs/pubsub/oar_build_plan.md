@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7 and 8 are done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8 and 8a are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -144,23 +144,17 @@ tests and others. The build does not, because they need a Kafka release and an A
 
 ### Step 8a: logging in to Kafka with Kerberos
 
-Add `kerberos` to the choices for `authentication`, beside `scram_sha_512` and `tls_certificate` (section 10.2). Nothing uses it unless
-a deployment asks for it, and the connection is encrypted as it is for the other two. Its settings are the program's Kerberos name
-(its principal) and the file that holds its key (its keytab).
-
-librdkafka leaves Kerberos to the Cyrus SASL library, and `scripts/build_librdkafka.sh` leaves that library out. So this step adds a
-second build of librdkafka, in a directory of its own, and the venue can be built with either. The normal build stays as it is.
+Add `kerberos` to the choices for `authentication`, beside `scram_sha_512` and `tls_certificate` (section 10.2). It is there only in a
+build made with the CMake option `ENABLE_KAFKA_KERBEROS`, which uses a second build of librdkafka, in a directory of its own. The normal
+build stays as it is, and no deployment uses Kerberos.
 
 **What this step is for** is to study what librdkafka does to a program when it renews a Kerberos ticket. It runs the program `kinit` with
 the C library's `system()`, so the kernel sends the program a SIGCHLD signal each time, which a program that handles that signal
 for its own purposes does not expect. This is librdkafka's issue 4830.
 
-*Tested by* OAR publishing to a Kafka that accepts only Kerberos, past several renewals of its ticket; by a wrong key, which must be
-reported; and by a program that counts the SIGCHLD signals it receives, which must rise with each renewal. The tests
-run a Kerberos server of their own, and do not run in the build.
-
-**What is needed from Andrew:** the Kerberos server, its tools and the Cyrus SASL development files installed on the development machine, which needs an
-administrator's password. On Mint they are the packages `krb5-kdc`, `krb5-admin-server`, `krb5-user` and `libsasl2-dev`.
+*Tested by* OAR publishing to a Kafka that accepts only Kerberos, for longer than its first ticket lasts and over a new connection after
+that; by a key that has been replaced, which is reported; and by a count of the SIGCHLD signals, which rises with each
+renewal. `scripts/kafka_recorder_test.py --kerberos` runs these tests, with a Kerberos server of its own. The build does not.
 
 ### Step 9: the test consumer, and the whole path from an order to a consumer
 
@@ -236,8 +230,7 @@ the code. Write the component's own document and its operations guide.
 
 ## What is needed from Andrew
 
-Three decisions arise on the way, in steps 9, 11 and 12. Each is put to Andrew separately when its step is reached. Step 8a needs
-packages installed.
+Three decisions arise on the way, in steps 9, 11 and 12. Each is put to Andrew separately when its step is reached.
 
 ---
 

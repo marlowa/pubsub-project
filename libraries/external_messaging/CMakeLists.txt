@@ -30,6 +30,9 @@ if(ENABLE_KAFKA)
     )
     target_compile_definitions(external_messaging PUBLIC EXTERNAL_MESSAGING_HAS_KAFKA)
     target_link_libraries(external_messaging PUBLIC RdKafka::rdkafka CURL::libcurl)
+    if(ENABLE_KAFKA_KERBEROS)
+        target_compile_definitions(external_messaging PUBLIC EXTERNAL_MESSAGING_HAS_KERBEROS)
+    endif()
 endif()
 
 # A DSL file with a field of every type an external message can hold, so that the tests check the generated encoder for

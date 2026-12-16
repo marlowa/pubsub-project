@@ -44,6 +44,11 @@ ENV PATH="${JAVA_HOME}/bin:${PATH}"
 RUN dnf install -y java-21-openjdk-headless httpd httpd-tools mod_ssl \
     && dnf clean all
 
+# What logging in to Kafka with Kerberos needs, in a build made with the CMake option ENABLE_KAFKA_KERBEROS: Cyrus SASL, for
+# scripts/build_librdkafka.sh --kerberos, and a Kerberos server and kinit for the tests.
+RUN dnf install -y cyrus-sasl-devel cyrus-sasl-gssapi krb5-server krb5-workstation \
+    && dnf clean all
+
 # Maven — use the version from the Rocky 8 repos (3.5.x) to match the RHEL8 target environment
 RUN dnf install -y maven \
     && dnf clean all

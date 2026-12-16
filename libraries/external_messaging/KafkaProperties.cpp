@@ -40,6 +40,16 @@ KafkaProperties make_connection_properties(const KafkaConnectionConfiguration& c
                                                  {"ssl.certificate.location", connection.client_certificate_file},
                                                  {"ssl.key.location", connection.client_key_file}});
             break;
+        case KafkaAuthentication::Kerberos:
+            // librdkafka puts the name and the file into a command for the shell. The configuration loader refuses any that the shell
+            // would read as more than a name.
+            properties.insert(properties.end(), {{"security.protocol", "SASL_SSL"},
+                                                 {"sasl.mechanisms", "GSSAPI"},
+                                                 {"sasl.kerberos.service.name", "kafka"},
+                                                 {"sasl.kerberos.principal", connection.kerberos_principal},
+                                                 {"sasl.kerberos.keytab", connection.kerberos_keytab_file},
+                                                 {"sasl.kerberos.min.time.before.relogin", std::to_string(connection.kerberos_renewal_interval.count())}});
+            break;
     }
     return properties;
 }

@@ -9,8 +9,9 @@ namespace external_messaging {
 
 /// How a program proves to Kafka who it is.
 enum class KafkaAuthentication {
-    ScramSha512,   ///< With a user name and password.
-    TlsCertificate ///< With a client certificate.
+    ScramSha512,    ///< With a user name and password.
+    TlsCertificate, ///< With a client certificate.
+    Kerberos        ///< With a Kerberos ticket. Only where the CMake option ENABLE_KAFKA_KERBEROS is on.
 };
 
 /// The name that chooses it in a configuration file.
@@ -20,6 +21,8 @@ enum class KafkaAuthentication {
             return "scram_sha_512";
         case KafkaAuthentication::TlsCertificate:
             return "tls_certificate";
+        case KafkaAuthentication::Kerberos:
+            return "kerberos";
     }
     return "<unknown>";
 }

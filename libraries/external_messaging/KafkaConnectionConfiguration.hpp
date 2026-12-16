@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,11 @@ struct KafkaConnectionConfiguration {
     /// For TlsCertificate only.
     std::string client_certificate_file;
     std::string client_key_file;
+    /// For Kerberos only: the program's Kerberos name, and the file that holds its key, which Kerberos calls a keytab.
+    std::string kerberos_principal;
+    std::string kerberos_keytab_file;
+    /// For Kerberos only: how often librdkafka runs kinit to renew the program's ticket.
+    std::chrono::milliseconds kerberos_renewal_interval{0};
     bool compress_events{true};
     SchemaRegistryConfiguration registry;
     /// One for each message type the program writes.

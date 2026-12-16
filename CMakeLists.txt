@@ -43,6 +43,7 @@ option(ENABLE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(ENABLE_ASAN "Build with AddressSanitizer" OFF)
 option(ENABLE_TSAN "Build with ThreadSanitizer" OFF)
 option(ENABLE_KAFKA "Build the part of the external messaging library that publishes to Kafka" ON)
+option(ENABLE_KAFKA_KERBEROS "Let a program log in to Kafka with Kerberos, with the librdkafka that scripts/build_librdkafka.sh --kerberos builds" OFF)
 if(ENABLE_TSAN AND ENABLE_KAFKA)
     # librdkafka is not built with ThreadSanitizer, which would report a data race wherever its threads and the venue's meet.
     message(STATUS "ThreadSanitizer is on, so the part that publishes to Kafka is not built")
@@ -212,7 +213,11 @@ list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/tomlplusplus/${TOMLPL
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/tsl-robin-map/${ROBINMAP_VERSION}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/prometheus-cpp/${PROMETHEUS_VERSION}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/cpptrace/${CPPTRACE_VERSION}")
-list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/librdkafka/${RDKAFKA_VERSION}")
+set(RDKAFKA_PREFIX "${THIRDPARTY_DIR}/installed/librdkafka/${RDKAFKA_VERSION}")
+if(ENABLE_KAFKA_KERBEROS)
+    string(APPEND RDKAFKA_PREFIX "-kerberos")
+endif()
+list(APPEND CMAKE_PREFIX_PATH "${RDKAFKA_PREFIX}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/benchmark/${BENCHMARK_VERSION}")
 list(APPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}/installed/avro-cpp/${AVRO_CPP_VERSION}")
 # Second candidate prefix for the same package. An RHEL8 target's third-party tree holds it
@@ -249,6 +254,10 @@ if("${RDKAFKA_VERSION}" STREQUAL "")
                         "scripts/devsetup.sh and scripts/build.sh set it")
 endif()
 find_package(RdKafka "${RDKAFKA_VERSION}" EXACT REQUIRED CONFIG)
+if(ENABLE_KAFKA_KERBEROS AND NOT RdKafka_DIR MATCHES "-kerberos/")
+    message(FATAL_ERROR "ENABLE_KAFKA_KERBEROS is on, and the librdkafka found is ${RdKafka_DIR}. Build the one with Kerberos with "
+                        "scripts/build_librdkafka.sh --kerberos, and use a build directory of its own")
+endif()
 find_package(OpenSSL REQUIRED)
 # libcurl, with which a program that publishes to Kafka asks the schema registry about its schemas as it starts. It is the operating
 # system's own package, libcurl4-openssl-dev on Mint and libcurl-devel on RHEL8, and is never built by this project.

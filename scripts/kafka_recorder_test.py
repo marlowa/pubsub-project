@@ -15,6 +15,10 @@ Every connection the recorder makes is encrypted, and proves who it is with a us
 certificate. Kafka gives the recorder's
 user permission to write to its topic and to read it, and nothing else.
 
+With --kerberos it also starts a Kerberos server, and runs the tests of a recorder that logs in to Kafka with Kerberos. One of them
+counts the SIGCHLD signals that librdkafka causes by running kinit, and prints the count. That needs a build tree made with the CMake
+option ENABLE_KAFKA_KERBEROS (docs/orientation/building.md).
+
 scripts/kafka_client_test.py is different: it tests librdkafka alone, and is run with every new version of it.
 
 What it needs
@@ -28,6 +32,7 @@ The exit status is 0 only if every test passed.
 Usage:
     ./scripts/kafka_recorder_test.py --kafka ~/kafka_2.13-4.3.1
     ./scripts/kafka_recorder_test.py --kafka ~/kafka_2.13-4.3.1 --tests '*Frozen*' --repeat 10
+    ./scripts/kafka_recorder_test.py --kafka ~/kafka_2.13-4.3.1 --kerberos --build build-kerberos --tests '*Kerberos*'
 """
 
 from __future__ import annotations
@@ -45,6 +50,7 @@ import sys
 import time
 from pathlib import Path
 
+import kerberos_server
 from kafka_client_test import TestFailure, free_ports, kafka_environment, run_kafka_tool
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -55,6 +61,8 @@ ADMINISTRATOR = "administrator"
 ADMINISTRATOR_PASSWORD = "the-administrators-password"
 # Smaller than a batch of a hundred events, and larger than one event.
 SMALL_BATCH_LIMIT = 2000
+# Short, so that a test can outlast a ticket.
+TICKET_SECONDS = 20
 
 
 class SecureKafka:
@@ -68,6 +76,7 @@ class SecureKafka:
         self._administrator_file = directory / "administrator.properties"
         self._process_file = directory / "server.pid"
         self._certificates = directory / "authority.pem"
+        self._kerberos_directory = directory / "kerberos"
 
     @property
     def _address(self) -> str:
@@ -86,17 +95,60 @@ class SecureKafka:
             "PUBSUB_KAFKA_TEST_CERTIFICATES": str(self._certificates),
         }
 
-    def create(self) -> None:
-        """Makes the certificates, the configuration and the users, and starts the server for the first time."""
+    def settings_for_kerberos_tests(self) -> dict[str, str]:
+        """The environment variables that tell the test program how to connect with Kerberos, and where Kerberos's own settings are."""
+        return {
+            "PUBSUB_KAFKA_TEST_KERBEROS_SERVER": (self._directory / "kerberos_address").read_text(encoding="utf-8"),
+            "PUBSUB_KAFKA_TEST_KERBEROS_PRINCIPAL": f"{RECORDER}@{kerberos_server.REALM}",
+            "PUBSUB_KAFKA_TEST_KERBEROS_KEYTAB": str(self._directory / "recorder.keytab"),
+            "PUBSUB_KAFKA_TEST_KERBEROS_OLD_KEYTAB": str(self._directory / "old_recorder.keytab"),
+            "PUBSUB_KAFKA_TEST_KERBEROS_TICKETS": str(self._directory / "tickets"),
+            "PUBSUB_KAFKA_TEST_KERBEROS_TICKET_SECONDS": str(TICKET_SECONDS),
+            "KRB5_CONFIG": str(self._kerberos_directory / kerberos_server.SETTINGS_FILE),
+        }
+
+    def create(self, with_kerberos: bool) -> contextlib.AbstractContextManager[None]:
+        """Makes the certificates, the configuration and the users, but starts nothing. Returns what runs the Kerberos server, if one is
+        wanted, which has to be running while Kafka does."""
         self._directory.mkdir(parents=True)
         self._make_certificates()
-        ports = free_ports(3)
-        clients, certificate_clients, controller = ports[0], ports[1], ports[2]
+        ports = free_ports(5)
+        kerberos = self._make_kerberos(ports[3], ports[4]).running() if with_kerberos else contextlib.nullcontext()
+        self._configure(ports[0], ports[1], ports[2], self._kerberos_properties(ports[4]) if with_kerberos else {})
+        return kerberos
+
+    def _make_kerberos(self, port: int, kafka_port: int) -> kerberos_server.KerberosServer:
+        """Makes a Kerberos server that knows Kafka and the recorder, whose name Kafka takes to be that of the user with permission to write.
+        It leaves the recorder two files: one with its key, and one with a key that has been replaced."""
+        (self._directory / "kerberos_address").write_text(f"localhost:{kafka_port}", encoding="utf-8")
+        (self._directory / "tickets").mkdir()
+        kerberos = kerberos_server.KerberosServer(self._kerberos_directory, port, TICKET_SECONDS)
+        for name, files in {"kafka/localhost": ["kafka.keytab"], RECORDER: ["old_recorder.keytab", "recorder.keytab"]}.items():
+            kerberos.add_principal(name)
+            for file in files:
+                kerberos.write_key(name, self._directory / file)
+        return kerberos
+
+    def _kerberos_properties(self, port: int) -> dict[str, str]:
+        """The server's settings for another address, where it accepts only Kerberos."""
+        return {
+            "listeners": f"KERBEROS://localhost:{port}",
+            "advertised.listeners": f"KERBEROS://localhost:{port}",
+            "listener.security.protocol.map": "KERBEROS:SASL_SSL",
+            "listener.name.kerberos.sasl.enabled.mechanisms": "GSSAPI",
+            "listener.name.kerberos.sasl.kerberos.service.name": "kafka",
+            "listener.name.kerberos.gssapi.sasl.jaas.config":
+                "com.sun.security.auth.module.Krb5LoginModule required useKeyTab=true storeKey=true "
+                f'keyTab="{self._directory / "kafka.keytab"}" principal="kafka/localhost@{kerberos_server.REALM}";',
+        }
+
+    def _configure(self, clients: int, certificate_clients: int, controller: int, more: dict[str, str]) -> None:
+        """Makes the server's configuration and users. A setting in `more` that the server has already is added to it."""
         (self._directory / "address").write_text(f"localhost:{clients}", encoding="utf-8")
         (self._directory / "certificate_address").write_text(f"localhost:{certificate_clients}", encoding="utf-8")
         login = 'org.apache.kafka.common.security.scram.ScramLoginModule required username="{}" password="{}";'
         administrator_login = login.format(ADMINISTRATOR, ADMINISTRATOR_PASSWORD)
-        self._write_properties(self._properties_file, {
+        properties = {
             "process.roles": "broker,controller",
             "node.id": "1",
             "controller.quorum.voters": f"1@localhost:{controller}",
@@ -120,7 +172,10 @@ class SecureKafka:
             "log.dirs": str(self._directory / "data"),
             "offsets.topic.replication.factor": "1",
             "auto.create.topics.enable": "false",
-        })
+        }
+        for name, value in more.items():
+            properties[name] = f"{properties[name]},{value}" if name in properties else value
+        self._write_properties(self._properties_file, properties)
         self._write_properties(self._administrator_file, {
             "security.protocol": "SASL_SSL",
             "sasl.mechanism": "SCRAM-SHA-512",
@@ -132,7 +187,6 @@ class SecureKafka:
         self._tool("kafka-storage.sh", "format", "-t", cluster_id, "-c", str(self._properties_file),
                    "--add-scram", f'SCRAM-SHA-512=[name="{ADMINISTRATOR}",password="{ADMINISTRATOR_PASSWORD}"]',
                    "--add-scram", f'SCRAM-SHA-512=[name="{RECORDER}",password="{RECORDER_PASSWORD}"]')
-        self.start()
 
     def start(self) -> None:
         """Starts the server, or lets it continue if it is frozen, and waits until it answers."""
@@ -143,7 +197,7 @@ class SecureKafka:
             with open(self._directory / "server.out", "ab") as output:
                 # The start script replaces itself with the Java process, so signals sent to this process reach Kafka itself.
                 server = subprocess.Popen([str(self._kafka / "bin" / "kafka-server-start.sh"), str(self._properties_file)],
-                                          env=kafka_environment(self._directory), stdout=output, stderr=output, start_new_session=True)
+                                          env=self._server_environment(), stdout=output, stderr=output, start_new_session=True)
             self._process_file.write_text(str(server.pid), encoding="utf-8")
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
@@ -152,6 +206,12 @@ class SecureKafka:
                 return
             time.sleep(0.5)
         raise TestFailure(f"Kafka did not become ready within 90 seconds; see {self._directory / 'server.out'}")
+
+    def _server_environment(self) -> dict[str, str]:
+        """The environment to run the server in, which tells Java where the Kerberos server is, if there is one."""
+        settings_file = self._kerberos_directory / kerberos_server.SETTINGS_FILE
+        java = {"KAFKA_OPTS": f"-Djava.security.krb5.conf={settings_file}"} if settings_file.is_file() else {}
+        return {**kafka_environment(self._directory), **java}
 
     def kill(self) -> None:
         """Kills the server with no chance to tidy up, and waits until it is gone."""
@@ -267,24 +327,27 @@ def control(server: SecureKafka, command: list[str]) -> None:
     commands[command[0]](*command[1:])
 
 
-def run_tests(kafka: Path, program: Path, tests: str, repeat: int) -> int:
-    """Starts Kafka, runs the test program and stops Kafka. Returns the program's exit status."""
+def run_tests(kafka: Path, program: Path, arguments: argparse.Namespace) -> int:
+    """Starts Kafka, and a Kerberos server if it is wanted, runs the test program and stops them. Returns the program's exit status."""
     directory = Path.cwd() / "tmp" / "kafka_recorder_test"
     if directory.exists():
         shutil.rmtree(directory)
     server = SecureKafka(kafka, directory / "kafka")
-    try:
-        server.create()
-        environment = {
-            **os.environ,
-            "PUBSUB_KAFKA_TEST_CONTROL": shlex.join([sys.executable, str(Path(__file__).resolve()), "--kafka", str(kafka), "--server-directory",
-                                                     str(directory / "kafka"), "--control"]),
-            **server.settings_for_tests(),
-        }
-        return subprocess.run([str(program), f"--gtest_filter={tests}", f"--gtest_repeat={repeat}", "--gtest_break_on_failure=0"], env=environment,
-                              check=False, cwd=directory).returncode
-    finally:
-        server.kill()
+    environment = {
+        **os.environ,
+        "PUBSUB_KAFKA_TEST_CONTROL": shlex.join([sys.executable, str(Path(__file__).resolve()), "--kafka", str(kafka), "--server-directory",
+                                                 str(directory / "kafka"), "--control"]),
+    }
+    with server.create(arguments.kerberos):
+        try:
+            server.start()
+            environment.update(server.settings_for_tests())
+            if arguments.kerberos:
+                environment.update(server.settings_for_kerberos_tests())
+            return subprocess.run([str(program), f"--gtest_filter={arguments.tests}", f"--gtest_repeat={arguments.repeat}",
+                                   "--gtest_break_on_failure=0"], env=environment, check=False, cwd=directory).returncode
+        finally:
+            server.kill()
 
 
 def main() -> int:
@@ -294,6 +357,8 @@ def main() -> int:
     parser.add_argument("--build", type=Path, default=PROJECT_ROOT / "build", help="the build tree (default: build in the project)")
     parser.add_argument("--tests", default="*", help="which tests to run, as GoogleTest's --gtest_filter names them (default: all)")
     parser.add_argument("--repeat", type=int, default=1, help="how many times to run them (default: 1)")
+    parser.add_argument("--kerberos", action="store_true",
+                        help="start a Kerberos server too. Needs a build tree made with -DENABLE_KAFKA_KERBEROS=ON, which --build names")
     parser.add_argument("--server-directory", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--control", nargs="+", help=argparse.SUPPRESS)
     arguments = parser.parse_args()
@@ -307,8 +372,8 @@ def main() -> int:
         program = arguments.build.resolve() / TEST_PROGRAM
         if not program.is_file():
             parser.error(f"{program} does not exist: build the project first, with ENABLE_KAFKA on")
-        return run_tests(kafka, program, arguments.tests, arguments.repeat)
-    except TestFailure as failure:
+        return run_tests(kafka, program, arguments)
+    except (TestFailure, kerberos_server.KerberosError) as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
 

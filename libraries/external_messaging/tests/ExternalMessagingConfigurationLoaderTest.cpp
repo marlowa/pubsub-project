@@ -35,6 +35,13 @@ const std::vector<ProgramTopic> no_topics;
 const std::vector<ProgramTopic> order_events{{DeclaredTopic(ExternalTopic::order_events), "OrderEvent", 3}};
 const std::vector<ExternalMessagingSystem> every_system{ExternalMessagingSystem::Test, ExternalMessagingSystem::Kafka};
 
+// What an error message that lists the ways of logging in to Kafka ends with.
+#ifdef EXTERNAL_MESSAGING_HAS_KERBEROS
+const std::string and_kerberos = ", kerberos";
+#else
+const std::string and_kerberos;
+#endif
+
 const std::string password_variable = "EXTERNAL_MESSAGING_TEST_PASSWORD";
 const std::string password = "correct-horse";
 
@@ -205,8 +212,8 @@ TEST_F(ExternalMessagingConfigurationLoaderTest, AValueThatMakesNoSenseIsRefused
     expect_one_problem(
         "= 50000", "= 100000",
         "external_messaging.unconfirmed_high_watermark: 100000 is not below 100000, the most unconfirmed events the Kafka client library may hold");
-    expect_one_problem("\"scram_sha_512\"", "\"kerberos\"",
-                       "external_messaging.kafka.authentication: 'kerberos' is not one of: scram_sha_512, tls_certificate");
+    expect_one_problem("\"scram_sha_512\"", "\"plain\"",
+                       std::string("external_messaging.kafka.authentication: 'plain' is not one of: scram_sha_512, tls_certificate") + and_kerberos);
     expect_one_problem("https://registry", "http://registry", "external_messaging.kafka.registry.url: 'http://registry:8443' does not begin with https://");
     expect_one_problem("registry_id = 17", "registry_id = 0", "external_messaging.kafka.schemas[0].registry_id: must be more than zero, and is 0");
 }
@@ -250,6 +257,38 @@ TEST_F(ExternalMessagingConfigurationLoaderTest, ACertificateCanBeUsedInsteadOfA
     EXPECT_EQ(configuration.kafka->client_certificate_file, certificates_);
     EXPECT_EQ(configuration.kafka->client_key_file, certificates_);
 }
+
+#ifdef EXTERNAL_MESSAGING_HAS_KERBEROS
+TEST_F(ExternalMessagingConfigurationLoaderTest, KerberosCanBeUsedInsteadOfAPassword) {
+    ASSERT_EQ(::setenv("KRB5CCNAME", "FILE:tickets", 1), 0);
+    replace("authentication = \"scram_sha_512\"\nusername = \"oar_user\"\npassword_environment_variable = \"EXTERNAL_MESSAGING_TEST_PASSWORD\"",
+            "authentication = \"kerberos\"\nkerberos_principal = \"oar/host-1@VENUE\"\nkerberos_keytab_file = \"" + certificates_ +
+                "\"\nkerberos_renewal_interval = \"60s\"");
+    const ExternalMessagingConfiguration configuration = load();
+    EXPECT_EQ(configuration.kafka->authentication, KafkaAuthentication::Kerberos);
+    EXPECT_EQ(configuration.kafka->kerberos_principal, "oar/host-1@VENUE");
+    EXPECT_EQ(configuration.kafka->kerberos_keytab_file, certificates_);
+    EXPECT_EQ(configuration.kafka->kerberos_renewal_interval, std::chrono::seconds(60));
+
+    for (const std::string& name : std::vector<std::string>{"oar; date", "oar$(date)", "oar`date`", "oar|date", "oar date", "-c"}) {
+        expect_one_problem("oar/host-1@VENUE", name,
+                           "external_messaging.kafka.kerberos_principal: '" + name + "' may hold only letters, digits and . _ - / @, and may not begin with -");
+    }
+    expect_one_problem("kerberos_renewal_interval = \"60s\"", "kerberos_renewal_interval = \"25h\"",
+                       "external_messaging.kafka.kerberos_renewal_interval: must be at most 24 hours");
+    const std::string oddly_named = directory_ + "/$(date)";
+    std::ofstream(oddly_named) << "a key";
+    expect_one_problem("kerberos_keytab_file = \"" + certificates_, "kerberos_keytab_file = \"" + oddly_named,
+                       "external_messaging.kafka.kerberos_keytab_file: '" + oddly_named + "' holds a character that has a meaning to the shell");
+    ASSERT_EQ(::unsetenv("KRB5CCNAME"), 0);
+    EXPECT_THROW(load(), pubsub_itc_fw::ConfigurationException);
+}
+#else
+TEST_F(ExternalMessagingConfigurationLoaderTest, KerberosIsRefusedByABuildWithoutIt) {
+    expect_one_problem("\"scram_sha_512\"", "\"kerberos\"",
+                       "external_messaging.kafka.authentication: 'kerberos' is not one of: scram_sha_512, tls_certificate");
+}
+#endif
 
 TEST_F(ExternalMessagingConfigurationLoaderTest, AProgramThatConsumesHasSettingsOfItsOwn) {
     text_ = "[external_messaging]\nsystem = \"test\"\nconsumer_topics = [\"order_events\"]\nconsumer_name = \"checker\"\n"
