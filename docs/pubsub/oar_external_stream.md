@@ -864,6 +864,8 @@ uses **Apicurio Registry**, which implements that interface and has the Apache 2
 consumers use only Confluent's interface, which Apicurio serves at the path `/apis/ccompat/v7`, so
 nothing in them depends on which registry is running.
 
+[schema_registry.md](../operations/schema_registry.md) tells whoever runs the registry how to install, check, restore and upgrade it.
+
 **What Apicurio needs.** These are the results of running Apicurio Registry 3.4.0 in the Rocky 8
 container with no network, against Kafka 4.3.1:
 
