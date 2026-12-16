@@ -63,9 +63,10 @@ def argument_parser() -> argparse.ArgumentParser:
     avro_group = parser.add_argument_group("External topic output", "For a schema that declares an external_topic, and only for one")
     avro_group.add_argument("--avro-encoder", metavar="OUTPUT",
                             help="Output .hpp file holding the external topics, and the structs and functions that encode their messages. "
-                                 "Requires --namespace.")
+                                 "Requires --namespace and --avro-namespace.")
     avro_group.add_argument("--avro-schema-dir", metavar="DIR",
-                            help="Directory to write the Avro schema of each external topic's message to, as <message>.avsc. "
+                            help="Directory to write the Avro schema of each external topic's message to, as <message>.avsc, and a list of the "
+                                 "topics, external_topics.toml. "
                                  "Requires --avro-namespace.")
     avro_group.add_argument("--avro-namespace", help="Avro namespace of the types in the schemas; Java programs generated from them use it as the package.")
 
@@ -88,8 +89,8 @@ def check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -
                  "must be specified")
     if args.avro_encoder and not args.namespace:
         parser.error("--namespace is required when --avro-encoder is specified")
-    if args.avro_schema_dir and not args.avro_namespace:
-        parser.error("--avro-namespace is required when --avro-schema-dir is specified")
+    if (args.avro_schema_dir or args.avro_encoder) and not args.avro_namespace:
+        parser.error("--avro-namespace is required when --avro-schema-dir or --avro-encoder is specified")
     if args.cpp and not args.namespace:
         parser.error("--namespace is required when --cpp is specified")
     if args.topics_registry and not args.namespace:
@@ -121,11 +122,14 @@ def check_outputs_suit_schema(args: argparse.Namespace, schema, input_path: Path
 
 def write_outputs(args: argparse.Namespace, schema, input_path: Path) -> None:
     """Write each output the command line asked for, from the checked schema."""
-    if args.avro_encoder:
-        write(args.avro_encoder, AvroEncoderGenerator(namespace=args.namespace).emit(schema))
-    if args.avro_schema_dir:
-        for message_name, text in AvroSchemaGenerator(avro_namespace=args.avro_namespace, source=input_path.name).emit(schema).items():
-            write(str(Path(args.avro_schema_dir) / f"{message_name}.avsc"), text)
+    if args.avro_encoder or args.avro_schema_dir:
+        avro_schemas = AvroSchemaGenerator(avro_namespace=args.avro_namespace, source=input_path.name).emit(schema)
+        if args.avro_encoder:
+            write(args.avro_encoder, AvroEncoderGenerator(namespace=args.namespace, schemas=avro_schemas).emit(schema))
+        if args.avro_schema_dir:
+            for message_name, text in avro_schemas.items():
+                write(str(Path(args.avro_schema_dir) / f"{message_name}.avsc"), text)
+            write(str(Path(args.avro_schema_dir) / "external_topics.toml"), AvroSchemaGenerator.emit_topics(schema))
     if args.cpp:
         write(args.cpp, CppGenerator(namespace=args.namespace).emit(schema, pdu_id_enum=args.pdu_id_enum))
     if args.java:

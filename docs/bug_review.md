@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 52 open entries, and each is judged below. The figures:
+There are 54 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 52 open entries, and each is judged below. The figures:
 | New requirement | 10 |
 | Investigation | 17 |
 | Test or tool | 9 |
-| Defect that breaks no principle | 4: BUG-0309, BUG-0328, BUG-0334, BUG-0341 |
+| Defect that breaks no principle | 6: BUG-0309, BUG-0328, BUG-0334, BUG-0341, BUG-0342, BUG-0343 |
 
 **The decisions that would unblock the most.**
 
@@ -103,6 +103,8 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0334](bug_list.md#bug_0334) | The setting has no effect, and having none is what the venue needs: no subscriber is dropped for being behind |
 | [BUG-0341](bug_list.md#bug_0341) | The day itself ends correctly. An operator has to stop two processes and archive their files with a command that exists |
+| [BUG-0343](bug_list.md#bug_0343) | It needs someone with access to the venue's own network. It is to be put right before a production deployment, which this release is not |
+| [BUG-0342](bug_list.md#bug_0342) | No program of the venue makes an outgoing TLS connection through the library |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
 | [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0305](bug_list.md#bug_0305), [BUG-0321](bug_list.md#bug_0321), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312) | Each is in a test, a script, a model check or the build, not in the venue |
@@ -260,7 +262,7 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Six entries.
+Nine entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -270,6 +272,8 @@ Six entries.
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
 | [BUG-0047](bug_list.md#bug_0047): disaster recovery is not modelled | **New requirement**, deliberately deferred | Not designed | Nothing until Andrew says |
 | [BUG-0341](bug_list.md#bug_0341): the drop copy gateways do not stop at the end of the trading day | **Defect** | The gateway does not subscribe to the `technical_events` topic, from which every other component learns that the day has ended | Subscribe to it, and stop as the order gateways do |
+| [BUG-0343](bug_list.md#bug_0343): the administration service and the authentication service do not check who they are talking to when a member's password is set | **Defect** | `PduChannel.connectTls` accepts every certificate, and the authentication service's configuration asks for none | Certificates checked by both sides, as on the operator's connection to the sequencers |
+| [BUG-0342](bug_list.md#bug_0342): an outgoing TLS connection made by the library does not check that the certificate names the server | **Defect** | `TlsContext::create_client` turns on the check of the signature, and nothing gives OpenSSL the host name | Give OpenSSL the configured host, and test it with a certificate that names another |
 | [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription

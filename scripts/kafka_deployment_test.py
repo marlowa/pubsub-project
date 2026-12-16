@@ -15,177 +15,41 @@ into an install directory of its own. That makes and starts a Kafka server. It t
     the recorder publishing, whether it was set on the topic or for the whole server; and that it then changes no setting and gives
     no permission;
   - the deployment is refused if Kafka does not accept the administrator's password, or cannot be reached;
-  - clearing the WALs empties the topic, and leaves its settings and permissions as they were;
-  - the recorder accepts the configuration that was deployed for it, except that the schema's number is missing from it, because
-    the deployment does not register schemas.
+  - clearing the WALs empties the topic, and leaves its settings and permissions as they were.
+
+What a deployment does to the schema registry is tested by scripts/schema_registry_test.py.
 
 What it needs
 -------------
-An unpacked Kafka release and Java 17 or later to run it, openssl, and a finished build. It is not part of the build, because it
-needs a Kafka release. It downloads nothing. It takes free ports, so it does not disturb a Kafka already running. It writes only to
-tmp/kafka_deployment_test under the directory it is run from, which it empties first. It takes about four minutes.
+An unpacked Kafka release and an unpacked Apicurio Registry release, Java 21 to run them, Apache httpd, openssl, and a finished build.
+It is not part of the build, because it needs those releases. It downloads nothing. It takes free ports, so it does not disturb a Kafka
+already running. It writes only to tmp/kafka_deployment_test under the directory it is run from, which it empties first. It takes
+about four minutes.
 
 The exit status is 0 only if every test passed.
 
 Usage:
-    ./scripts/kafka_deployment_test.py --kafka ~/kafka_2.13-4.3.1
-    ./scripts/kafka_deployment_test.py --kafka ~/kafka_2.13-4.3.1 two_partitions compaction
+    ./scripts/kafka_deployment_test.py --kafka ~/kafka_2.13-4.3.1 --apicurio ~/apicurio-registry-app-3.4.0
+    ./scripts/kafka_deployment_test.py --kafka ~/kafka_2.13-4.3.1 --apicurio ~/apicurio-registry-app-3.4.0 two_partitions compaction
 """
 
 from __future__ import annotations
 
-import argparse
-import os
-import re
-import shutil
-import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
 import devenv
 import development_kafka
-import kafka_administration
-from kafka_client_test import TestFailure, free_ports
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-RECORDER_PROGRAM = Path("applications") / "order_activity_recorder" / "order_activity_recorder"
-TOPIC = "dev.venue.order_events"
-PASSWORDS = {"PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD": 'the "administrator\'s" pass\\word', "PUBSUB_OAR_KAFKA_PASSWORD": "the recorder's password",
-             "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD": "not used"}
-
-
-def require(condition: bool, what: str) -> None:
-    """Fails the test, saying what was expected, unless condition holds."""
-    if not condition:
-        raise TestFailure(what)
-
-
-class Deployment:
-    """An install directory, the environment file it is deployed from, and the Kafka server of that environment."""
-
-    def __init__(self, directory: Path, build: Path) -> None:
-        self.install_dir = directory / "installed"
-        self._build = build
-        self._environment_file = directory / "environment.toml"
-        self._stage_configurations()
-        ports = free_ports(2)
-        # What to replace in the development environment's file so that Kafka listens at ports that are free.
-        self.ports = {"localhost:11310": f"localhost:{ports[0]}", "controller_port = 11311": f"controller_port = {ports[1]}"}
-        self.change_environment(self.ports)
-
-    def _stage_configurations(self) -> None:
-        """Copies each component's configuration, as scripts/release.py puts them in a release."""
-        for source in (PROJECT_ROOT / "applications").rglob("*.toml"):
-            destination = self.install_dir / "etc" / source.parent.name / source.name
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination)
-
-    def change_environment(self, changes: dict[str, str]) -> None:
-        """Writes the environment file: the development environment's, with the recorder switched on, the install directory this one, and each
-        piece of text in changes replaced by the other."""
-        text = (PROJECT_ROOT / "environments" / "dev.toml").read_text(encoding="utf-8")
-        for old, new in {"deploy.py does nothing to Kafka, and devenv.py starts neither the recorder nor Kafka.\nenabled = false":
-                         "deploy.py sets up Kafka.\nenabled = true",
-                         '"installed': f'"{self.install_dir}', **changes}.items():
-            require(old in text, f"environments/dev.toml does not contain {old!r}, which this test replaces")
-            text = text.replace(old, new)
-        self._environment_file.write_text(text, encoding="utf-8")
-
-    @property
-    def env(self) -> dict:
-        """The environment, as the scripts read it."""
-        return devenv.load_env(self._environment_file)
-
-    def deploy(self, **variables: str) -> subprocess.CompletedProcess:
-        """Runs scripts/deploy.py, with the given environment variables changed."""
-        return subprocess.run([sys.executable, str(PROJECT_ROOT / "scripts" / "deploy.py"), "--env", str(self._environment_file), "--skip-db",
-                               "--skip-certs", "--install-dir", str(self.install_dir)], env={**os.environ, **variables}, text=True,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
-
-    def administration(self) -> kafka_administration.KafkaAdministration:
-        """Kafka, as its administrator sees it."""
-        return kafka_administration.KafkaAdministration(self.env, self.install_dir)
-
-    def _tool_environment(self, variable: str) -> dict[str, str]:
-        return {**kafka_administration.tool_environment(self.install_dir / "log" / "kafka_tools"),
-                "PUBSUB_KAFKA_TOOL_PASSWORD": kafka_administration.password_for_login(PASSWORDS[variable])}
-
-    @property
-    def _server(self) -> str:
-        return self.env["oar"]["kafka"]["bootstrap_servers"][0]
-
-    @property
-    def _administrator_file(self) -> Path:
-        return self.install_dir / "run" / "kafka_administrator.properties"
-
-    def tool(self, script: str, *arguments: str) -> str:
-        """Runs one of Kafka's tools as the administrator."""
-        return kafka_administration.run_tool(kafka_administration.kafka_directory(), self._tool_environment("PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD"), script,
-                                             "--bootstrap-server", self._server, "--command-config", str(self._administrator_file), *arguments)
-
-    def publish_as_recorder(self, events: str) -> None:
-        """Publishes each line of some text, as the recorder's user."""
-        settings = self._administrator_file.with_name("kafka_recorder.properties")
-        settings.write_text(self._administrator_file.read_text(encoding="utf-8").replace('username="administrator"', 'username="oar"'), encoding="utf-8")
-        result = subprocess.run([str(kafka_administration.kafka_directory() / "bin" / "kafka-console-producer.sh"), "--bootstrap-server", self._server,
-                                 "--command-config", str(settings), "--topic", TOPIC], env=self._tool_environment("PUBSUB_OAR_KAFKA_PASSWORD"),
-                                input=events, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=60)
-        require(result.returncode == 0 and "ERROR" not in result.stdout, f"the recorder's user could not publish: {result.stdout[-1000:]}")
-
-    def events_held(self) -> int:
-        """How many events the topic holds."""
-        offsets = [int(self.tool("kafka-get-offsets.sh", "--topic", TOPIC, "--time", time).strip().rsplit(":", 1)[1]) for time in ("earliest", "latest")]
-        return offsets[1] - offsets[0]
-
-    def permissions(self) -> set[tuple[str, str, str]]:
-        """Every permission there is: who has it, for what, and to do what."""
-        found = set()
-        resource = ""
-        for line in self.tool("kafka-acls.sh", "--list").splitlines():
-            named = re.search(r"resourceType=(\w+), name=([^,]+), patternType=(\w+)", line)
-            if named is not None:
-                resource = " ".join(named.groups())
-            granted = re.search(r"principal=([^,]+), host=\*, operation=(\w+), permissionType=ALLOW", line)
-            if granted is not None:
-                found.add((granted.group(1), resource, granted.group(2)))
-        return found
-
-    def replace_topic(self, partitions: int, *settings: str) -> None:
-        """Deletes the topic and its permissions, and creates it as an administrator might have."""
-        if self.administration().topic_exists(TOPIC):
-            self.tool("kafka-topics.sh", "--delete", "--topic", TOPIC)
-            self.tool("kafka-acls.sh", "--remove", "--force", "--topic", TOPIC)
-        self.tool("kafka-topics.sh", "--create", "--topic", TOPIC, "--partitions", str(partitions),
-                  *[argument for setting in settings for argument in ("--config", setting)])
-
-    def expect_refusal(self, *expected: str) -> None:
-        """Deploys, and checks that it is refused, with a message that names the topic and contains each text expected, and nothing is changed."""
-        before = self.administration().describe_topic(TOPIC)
-        result = self.deploy()
-        require(result.returncode != 0, f"the deployment was accepted: {result.stdout[-1000:]}")
-        refusal = result.stdout.partition("error: ")[2]
-        for text in (TOPIC, *expected):
-            require(text in refusal, f"the refusal does not say {text!r}: {refusal or result.stdout[-1000:]}")
-        require(refusal.count("\n  - ") == 1, f"the refusal names more than the one thing that is wrong: {refusal}")
-        require(self.administration().describe_topic(TOPIC) == before, "the deployment changed the topic")
-        require(not self.permissions(), "the deployment gave permission to use a topic it refused")
-
-    def recorder_refusal(self) -> str:
-        """What the recorder says is wrong with the configuration deployed for it."""
-        program = self._build / RECORDER_PROGRAM
-        configuration = self.install_dir / "etc" / "order_activity_recorder" / "order_activity_recorder_primary.toml"
-        log = self.install_dir / "log" / "recorder.log"
-        result = subprocess.run([str(program), str(log), str(configuration), "--trading-day", "20260105"], check=False, timeout=30)
-        require(result.returncode != 0, "the recorder ran, although its configuration has no schema number")
-        return log.read_text(encoding="utf-8").partition("configuration error: ")[2]
-
+import development_schema_registry
+from deployment_under_test import TOPIC, Deployment, new_deployment, read_command_line, require, run_test
+from kafka_client_test import TestFailure
 
 def first_deployment(deployment: Deployment) -> None:
     """The first deployment makes a Kafka server, creates the topic, and stops the server again."""
     result = deployment.deploy()
     require(result.returncode == 0 and f"topic {TOPIC}: created" in result.stdout, f"the deployment failed: {result.stdout[-1500:]}")
-    require("stopped Kafka" in result.stdout, "the deployment left Kafka running")
+    require("stopped kafka" in result.stdout, "the deployment left Kafka running")
 
 
 def topic_was_created(deployment: Deployment) -> None:
@@ -201,13 +65,6 @@ def deploying_again_changes_nothing(deployment: Deployment) -> None:
     result = deployment.deploy()
     require(result.returncode == 0 and f"topic {TOPIC}: already exists" in result.stdout, f"the deployment failed: {result.stdout[-1500:]}")
     require((deployment.tool("kafka-topics.sh", "--describe", "--topic", TOPIC), deployment.permissions()) == before, "the topic changed")
-
-
-def recorder_accepts_its_configuration(deployment: Deployment) -> None:
-    """The recorder finds one thing missing, the number the registry gives its schema, and nothing else."""
-    refusal = deployment.recorder_refusal()
-    require("external_messaging.kafka.schemas: there is no entry for 'OrderEvent'" in refusal, f"the recorder said: {refusal}")
-    require(len(re.findall(r"external_messaging[\w.]*: ", refusal)) == 1, f"the recorder found something else wrong: {refusal}")
 
 
 def clearing_the_wals_empties_the_topic(deployment: Deployment) -> None:
@@ -308,32 +165,20 @@ def unreachable(deployment: Deployment) -> None:
 
 
 WHILE_KAFKA_RUNS: list[Callable[[Deployment], None]] = [
-    topic_was_created, deploying_again_changes_nothing, recorder_accepts_its_configuration, clearing_the_wals_empties_the_topic, two_partitions,
+    topic_was_created, deploying_again_changes_nothing, clearing_the_wals_empties_the_topic, two_partitions,
     batch_limit_of_the_topic, batch_limit_of_the_server, unsafe_choice_of_leader, compaction, more_copies_required_than_exist,
     one_copy_where_there_should_be_more, topic_put_right, wrong_password]
 
 
-def run_test(test: Callable[[Deployment], None], deployment: Deployment) -> bool:
-    """Runs one test and prints how it came out. Returns whether it passed."""
-    try:
-        test(deployment)
-    except (TestFailure, kafka_administration.KafkaError) as failure:
-        print(f"FAILED  {test.__name__}: {failure}", flush=True)
-        return False
-    print(f"passed  {test.__name__}", flush=True)
-    return True
-
-
 def run_tests(build: Path, names: list[str]) -> int:
     """Runs the tests named, or every test if none is, after the first deployment, which all of them need. Returns how many failed."""
-    directory = Path.cwd() / "tmp" / "kafka_deployment_test"
-    if directory.exists():
-        shutil.rmtree(directory)
-    deployment = Deployment(directory, build)
-    # The first deployment makes the server, and starts and stops it. The tests after it share one that is left running.
+    deployment = new_deployment("kafka_deployment_test", build)
+    # The first deployment makes Kafka and the schema registry, and starts and stops them. The tests after it share those left running.
     if not run_test(first_deployment, deployment):
         return 1
-    with development_kafka.running(deployment.env, deployment.install_dir, deployment.install_dir / "run"):
+    run_dir = deployment.install_dir / "run"
+    with development_kafka.running(deployment.env, deployment.install_dir, run_dir), \
+         development_schema_registry.running(deployment.env, deployment.install_dir, run_dir):
         results = [run_test(test, deployment) for test in WHILE_KAFKA_RUNS if not names or test.__name__ in names]
     if not names or unreachable.__name__ in names:
         results.append(run_test(unreachable, deployment))
@@ -344,25 +189,8 @@ def run_tests(build: Path, names: list[str]) -> int:
 
 def main() -> int:
     """Reads the command line and runs the tests."""
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--kafka", type=Path, required=True, help="directory of an unpacked Kafka release")
-    parser.add_argument("--build", type=Path, default=PROJECT_ROOT / "build", help="the build tree (default: build in the project)")
-    parser.add_argument("tests", nargs="*", metavar="TEST", help="which tests to run (default: all): " +
-                        ", ".join(test.__name__ for test in [*WHILE_KAFKA_RUNS, unreachable]))
-    arguments = parser.parse_args()
-    unknown = set(arguments.tests) - {test.__name__ for test in [*WHILE_KAFKA_RUNS, unreachable]}
-    if unknown:
-        parser.error(f"there is no test called {', '.join(sorted(unknown))}")
-    kafka = arguments.kafka.expanduser().resolve()
-    build = arguments.build.resolve()
-    if not (kafka / "bin" / "kafka-server-start.sh").is_file():
-        parser.error(f"{kafka} is not an unpacked Kafka release")
-    if not (build / RECORDER_PROGRAM).is_file():
-        parser.error(f"{build / RECORDER_PROGRAM} does not exist: build the project first")
-    os.environ.update({kafka_administration.KAFKA_DIRECTORY_VARIABLE: str(kafka), **PASSWORDS})
-    # The install directory must hold everything the tests write.
-    os.environ.pop("PUBSUB_WAL_ROOT", None)
-    return 1 if run_tests(build, arguments.tests) else 0
+    build, names = read_command_line(__doc__, [*WHILE_KAFKA_RUNS, unreachable])
+    return 1 if run_tests(build, names) else 0
 
 
 if __name__ == "__main__":

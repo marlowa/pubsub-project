@@ -296,15 +296,31 @@ def stage_environments(stage: Path) -> None:
         print(f"  environments/schedules/  {schedules} file(s)")
 
 
+def stage_schemas(install_dir: Path, stage: Path) -> None:
+    """Copies into schemas/ in the staging tree what consumers need in order to read what the venue publishes outside itself, and what
+    deploy.py registers with the schema registry: every schema that has been released, the schema of each message this build writes, with
+    the list of the topics, and the DSL files that declare them (docs/pubsub/oar_external_stream.md, section 6.4)."""
+    declared = install_dir / "schemas" / "declared"
+    if not (declared / "external_topics.toml").is_file():
+        sys.exit(f"error: {declared} does not hold the schemas of the external topics: build the project first")
+    shutil.copytree(declared, stage / "schemas" / "declared")
+    released = _PROJECT_ROOT / "schemas" / "released"
+    if released.is_dir():
+        shutil.copytree(released, stage / "schemas" / "released")
+    shutil.copy2(_PROJECT_ROOT / "applications" / "order_activity_recorder" / "order_events.dsl", stage / "schemas")
+    print(f"  schemas/  {len(list((stage / 'schemas').rglob('*.avsc')))} schema(s)")
+
+
 def stage_scripts(stage: Path) -> None:
     """Copies into the release every script it ships, and each module of this project that one of them imports."""
     # Every script a release ships, and every module of this project that one of them imports: deploy.py imports
     # cpu_layout and target_platform; devenv.py and the operator's tools import operator_requests and target_platform; both
-    # import development_kafka, which imports certificates, environment_components and kafka_administration; and launch.py,
+    # import development_kafka, development_schema_registry and schema_registry, which import certificates, development_servers,
+    # environment_components and kafka_administration; and launch.py,
     # which devenv.py --supervised starts from its own directory, imports devenv and trading_day.
     scripts = ["devenv.py", "deploy.py", "launch.py", "operator_halt.py", "operator_firm_share.py", "trading_phase.py", "trading_day.py",
                "operator_requests.py", "cpu_layout.py", "target_platform.py", "toml_parser.py", "certificates.py", "environment_components.py",
-               "kafka_administration.py", "development_kafka.py"]
+               "kafka_administration.py", "development_kafka.py", "development_servers.py", "development_schema_registry.py", "schema_registry.py"]
     for script_name in scripts:
         source = _SCRIPT_DIR / script_name
         if source.is_file():
@@ -438,6 +454,7 @@ def main() -> None:
         stage_java_configs(stage)
         stage_db(stage)
         stage_environments(stage)
+        stage_schemas(install_dir, stage)
         stage_scripts(stage)
         print()
 

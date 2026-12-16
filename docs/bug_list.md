@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 341 |
-| Open | 52 (23 defects, 29 tasks) |
+| Bugs recorded | 343 |
+| Open | 54 (25 defects, 29 tasks) |
 | Closed | 289 |
-| Next id | BUG-0342 |
+| Next id | BUG-0344 |
 
 ## Open bugs by severity
 
-1 high, 33 medium, 18 low.
+1 high, 34 medium, 19 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -47,6 +47,7 @@
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0341](#bug_0341) | medium | defect | The drop copy gateways do not stop at the end of the trading day |
+| [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -65,6 +66,7 @@
 | [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
 | [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
 | [BUG-0334](#bug_0334) | low | defect | The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it |
+| [BUG-0342](#bug_0342) | low | defect | An outgoing TLS connection made by the library does not check that the certificate names the server |
 
 ---
 
@@ -184,6 +186,50 @@ both.
 **What is wanted.** The drop copy gateway learns of the end of the day, stops and keeps its last trading state as the order gateways do
 ([start_and_end_of_day.md](venue/start_and_end_of_day.md), section 4.4). `scripts/trading_day_test.py` then passes.
 No build or regular test run includes that test, which is why nothing reported this.
+
+### BUG-0343: The administration service and the authentication service do not check who they are talking to when a member's password is set {#bug_0343}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-16 |
+| Recorded | 2026-12-16 |
+| How | Reading the code that makes TLS connections, while recording BUG-0342 |
+| Impact | Anyone who can connect to the authentication service's port for administration can set the password of any member, and then log on as that member. Anyone who can stand between the two services can read each password as it is set |
+| Description | The administration service sends the authentication service each new member's password over an encrypted connection. Encryption alone does not say who is at the other end. The sender accepts any certificate at all, and the receiver does not ask for one |
+
+- **The administration service.** `PduChannel.connectTls` in `java/admin-service` installs a trust manager that accepts every certificate,
+  and does not compare the certificate with the host's name. `AuthServiceClient` then sends `SetCredentialRequest`, which holds
+  the password itself.
+- **The authentication service.** Its configuration files set `tls_ca_path` to nothing and `tls_require_client_certificate` to `false`, so it accepts a
+  connection from any client. `AuthenticationThread` acts on a request without any other check of who sent it. The C++ code can already require
+  a certificate.
+
+**What is wanted.** The connection is made as the operator's connection to the sequencers is. The administration service presents a certificate, and
+checks that the authentication service's certificate was signed by the configured authority and names the host. The authentication service requires
+a certificate signed by that authority, and does not start without one configured. `SequencerOperatorClient`, in the same Java service, already does the
+first half, and `deploy.py` already makes certificates of this kind. Tests show that each side refuses a stranger.
+
+### BUG-0342: An outgoing TLS connection made by the library does not check that the certificate names the server {#bug_0342}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-16 |
+| Recorded | 2026-12-16 |
+| How | Reading `TlsContext::create_client` while choosing how the order activity recorder reaches the schema registry |
+| Impact | None in the venue, because none of its programs makes an outgoing TLS connection through the library. A program that did would accept any server whose certificate the same authority had signed, so another server of the same organisation could pass itself off as the intended one |
+| Description | A TLS client has to check two things: that an authority it trusts signed the server's certificate, and that the certificate names the host the client meant to reach. The library checks only the first |
+
+`TlsContext::create_client` in `libraries/pubsub_itc_fw/src/TlsContext.cpp` turns on OpenSSL's check of the certificate's signature. Nothing
+gives OpenSSL the name of the host, so OpenSSL does not compare it. A service is registered with `ServiceRegistry::add_tls`.
+
+**What is wanted.** `OutboundConnectionManager` gives OpenSSL the configured host of each TLS connection, as a name or as an IP address, and the
+handshake fails if the certificate does not hold it. A test connects to a server whose certificate is signed by the right authority and names
+another host, and is refused.
+
+The order activity recorder does not use this code. Its connections to Kafka and to the schema registry are made by librdkafka and libcurl,
+and check both things.
 
 ### BUG-0332: With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages {#bug_0332}
 

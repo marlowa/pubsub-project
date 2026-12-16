@@ -39,6 +39,11 @@ RUN dnf install -y java-17-openjdk-devel \
 ENV JAVA_HOME=/usr/lib/jvm/java-17-current
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
+# What the development environment's schema registry needs (docs/pubsub/oar_external_stream.md, section 8.2): Java 21 for Apicurio
+# Registry, and Apache httpd, which stands in front of it. After Java 17, so that JAVA_HOME and the java on PATH stay Java 17.
+RUN dnf install -y java-21-openjdk-headless httpd httpd-tools mod_ssl \
+    && dnf clean all
+
 # Maven — use the version from the Rocky 8 repos (3.5.x) to match the RHEL8 target environment
 RUN dnf install -y maven \
     && dnf clean all

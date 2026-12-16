@@ -250,6 +250,11 @@ if("${RDKAFKA_VERSION}" STREQUAL "")
 endif()
 find_package(RdKafka "${RDKAFKA_VERSION}" EXACT REQUIRED CONFIG)
 find_package(OpenSSL REQUIRED)
+# libcurl, with which a program that publishes to Kafka asks the schema registry about its schemas as it starts. It is the operating
+# system's own package, libcurl4-openssl-dev on Mint and libcurl-devel on RHEL8, and is never built by this project.
+if(ENABLE_KAFKA)
+    find_package(CURL REQUIRED)
+endif()
 if("${AVRO_CPP_VERSION}" STREQUAL "")
     message(WARNING "AVRO_CPP_VERSION is not set, so the tests that check the venue's Avro encoder against Avro's own library are not built")
 else()
@@ -747,7 +752,7 @@ set(ORDER_EVENTS_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/order_events.hpp")
 set(AVRO_SCHEMA_DIR "${CMAKE_BINARY_DIR}/generated_avro" CACHE INTERNAL "Where the Avro schemas of external topics live")
 
 add_custom_command(
-    OUTPUT "${ORDER_EVENTS_GENERATED_HPP}" "${AVRO_SCHEMA_DIR}/OrderEvent.avsc"
+    OUTPUT "${ORDER_EVENTS_GENERATED_HPP}" "${AVRO_SCHEMA_DIR}/OrderEvent.avsc" "${AVRO_SCHEMA_DIR}/external_topics.toml"
     COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             "${ORDER_EVENTS_DSL_SOURCE}"
             --namespace order_events
@@ -759,8 +764,10 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(order_events_generated ALL
-    DEPENDS "${ORDER_EVENTS_GENERATED_HPP}" "${AVRO_SCHEMA_DIR}/OrderEvent.avsc"
+    DEPENDS "${ORDER_EVENTS_GENERATED_HPP}" "${AVRO_SCHEMA_DIR}/OrderEvent.avsc" "${AVRO_SCHEMA_DIR}/external_topics.toml"
 )
+# scripts/release.py takes them from here, and scripts/deploy.py registers the schema with the schema registry.
+install(FILES "${AVRO_SCHEMA_DIR}/OrderEvent.avsc" "${AVRO_SCHEMA_DIR}/external_topics.toml" DESTINATION schemas/declared)
 
 # Pub/sub topic catalog: the generated Topic enum + pdu-id/topic membership table
 # (topics_registry.hpp) and the human-readable catalog (topics_catalog.md). Both

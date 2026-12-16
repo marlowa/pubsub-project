@@ -100,6 +100,16 @@ def test_every_other_change_fails(released_dir, old, new, expected):
     assert any(problem.startswith(f"Event: version 2 compared with version 1: {expected}") for problem in found), found
 
 
+def test_a_version_that_changes_only_descriptions_fails(released_dir):
+    """The schema registry takes it to be the version before it, so it could not be deployed. With a field added as well, it passes."""
+    schema = json.loads(schema_of(VERSION_1))
+    schema["fields"][0]["doc"] = "Another description"
+    found = check_declared_schema(DeclaredSchema("Event", 2, json.dumps(schema)), released_dir)
+    assert len(found) == 1 and "differs from version 1 only in its descriptions" in found[0]
+    schema["fields"].append({"name": "day", "type": ["null", "long"], "default": None})
+    assert not check_declared_schema(DeclaredSchema("Event", 2, json.dumps(schema)), released_dir)
+
+
 def test_a_changed_default_fails(released_dir):
     """The generator gives every default itself, so this schema is changed by hand."""
     schema = json.loads(schema_of(VERSION_1))

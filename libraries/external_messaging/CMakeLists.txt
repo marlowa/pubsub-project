@@ -7,6 +7,8 @@ add_library(external_messaging STATIC
         ExternalMessagingConfiguration.cpp
         ExternalMessagingConfigurationLoader.cpp
         ProducerFactory.cpp
+        RegisteredSchemaCheck.cpp
+        SchemaRegistryStartupCheck.cpp
         TestMessagingSystem.cpp
         TestProducer.cpp
 )
@@ -24,9 +26,10 @@ if(ENABLE_KAFKA)
             KafkaProducer.cpp
             KafkaProperties.cpp
             KafkaReportThread.cpp
+            SchemaRegistryClient.cpp
     )
     target_compile_definitions(external_messaging PUBLIC EXTERNAL_MESSAGING_HAS_KAFKA)
-    target_link_libraries(external_messaging PUBLIC RdKafka::rdkafka)
+    target_link_libraries(external_messaging PUBLIC RdKafka::rdkafka CURL::libcurl)
 endif()
 
 # A DSL file with a field of every type an external message can hold, so that the tests check the generated encoder for
@@ -48,6 +51,7 @@ add_custom_command(
 add_executable(external_messaging_tests
         tests/AvroBinaryWriterTest.cpp
         tests/ExternalMessagingConfigurationLoaderTest.cpp
+        tests/RegisteredSchemaCheckTest.cpp
         tests/TestProducerTest.cpp
         "${EVERY_AVRO_TYPE_DIR}/every_avro_type.hpp"
 )
@@ -61,7 +65,7 @@ target_link_libraries(external_messaging_tests PRIVATE
 )
 
 if(ENABLE_KAFKA)
-    target_sources(external_messaging_tests PRIVATE tests/KafkaPartsTest.cpp)
+    target_sources(external_messaging_tests PRIVATE tests/KafkaPartsTest.cpp tests/SchemaRegistryClientTest.cpp)
 endif()
 
 if(avro-cpp_FOUND)

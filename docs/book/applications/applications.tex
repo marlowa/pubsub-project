@@ -961,13 +961,19 @@ program was built with. The venue uses Apicurio Registry.
 No program can detect a change to the meaning of a field that keeps its name and
 type. The person reviewing a change to the schema has to check for that.
 
+A new version has to add something. The schema registry takes two schemas that
+differ only in their descriptions to be one version, so the build also fails if
+a new version changes nothing else.
+
 \subsection{Who may use the schema registry}
 
 The deployment of a release registers the schema before the recorder starts. The
 recorder and the consumers only read from the schema registry. Apicurio does not
 check passwords, so an Apache httpd web server stands in front of it. The web
 server accepts only encrypted connections, checks each user's name and password,
-and tells Apicurio which user is asking and what that user may do.
+and tells Apicurio which user is asking and what that user may do. A deployment
+registers a version of the schema that has not been released only in a
+development environment, because a registered version can never be withdrawn.
 
 \begin{requirement}{R-0214}{Only a deployment may change the schema registry}
   The schema registry shall accept a new schema, or any other change, only from
@@ -984,7 +990,9 @@ and tells Apicurio which user is asking and what that user may do.
 
 The recorder checks with the schema registry once, when it starts, that its
 configured number belongs to the schema it was built with. It does not use the
-schema registry while it is publishing.
+schema registry while it is publishing. It sends its password only to a server
+whose certificate was signed by the configured certificate authority and names
+the host in the configured address.
 
 \begin{requirement}{R-0215}{The recorder never publishes under the number of a different schema}
   Where the schema registry holds a different schema under the recorder's
@@ -1020,6 +1028,14 @@ schema registry while it is publishing.
   the older events or would misread them.}
   \uncovered{no scenario, and none is possible until the venue is deployed with a recorder}
 \end{requirement}
+
+\subsection{How the recorder logs in to Kafka}
+
+The recorder connects to Kafka only over encrypted connections, and checks that
+Kafka's certificate was signed by the configured certificate authority and names
+the host it connected to. It identifies itself with a user name and password, or
+with a certificate of its own. A third choice, Kerberos, is planned and is not
+built.
 
 \subsection{The size of what Kafka accepts}
 

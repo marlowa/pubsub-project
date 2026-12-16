@@ -67,13 +67,14 @@ def test_every_problem_is_reported_at_once():
     assert len(kafka_administration.problems_with(topic, single_machine=False)) == 6
 
 
-def test_the_recorder_and_kafka_are_started_only_when_the_recorder_is_switched_on():
-    """Neither is in the order of starting while [oar] enabled is false. When it is true, Kafka is started before the recorder."""
+def test_the_recorder_and_its_servers_are_started_only_when_the_recorder_is_switched_on():
+    """None is in the order of starting while [oar] enabled is false. When it is true, the recorder is started last."""
+    started = ["kafka", "schema_registry", "schema_registry_web_server", RECORDER]
     switched_off = devenv.startup_order(environment_with_recorder(False), ha_enabled=True)
-    assert "kafka" not in switched_off and RECORDER not in switched_off
+    assert not set(started) & set(switched_off)
     switched_on = devenv.startup_order(environment_with_recorder(True), ha_enabled=True)
-    assert switched_on.index("kafka") < switched_on.index(RECORDER)
-    assert [name for name in switched_on if name not in ("kafka", RECORDER)] == switched_off
+    assert [name for name in switched_on if name in started] == started
+    assert [name for name in switched_on if name not in started] == switched_off
 
 
 def test_the_recorder_is_switched_off_in_the_development_environment():
@@ -86,7 +87,7 @@ def test_a_component_is_given_the_password_the_environment_holds_unless_one_is_s
     environment = environment_with_recorder(True)
     monkeypatch.delenv("PUBSUB_OAR_KAFKA_PASSWORD", raising=False)
     monkeypatch.setenv("PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD", "set already")
-    given = devenv.component_environment(environment, environment["components"][RECORDER], tmp_path)
+    given = devenv.component_environment(environment, RECORDER, environment["components"][RECORDER], tmp_path)
     assert given == {"PUBSUB_OAR_KAFKA_PASSWORD": environment["development_passwords"]["PUBSUB_OAR_KAFKA_PASSWORD"],
                      "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD": "set already"}
     assert environment_components.password({}, "PUBSUB_A_VARIABLE_NOBODY_SETS") is None
@@ -111,7 +112,8 @@ def test_the_programs_that_publish_to_kafka_are_found_in_their_deployed_configur
                              'topic_prefix = "dev.venue."\nauthentication = "scram_sha_512"\nusername = "oar"\n'
                              'password_environment_variable = "PUBSUB_OAR_KAFKA_PASSWORD"\n', encoding="utf-8")
     found = kafka_administration.publishers(environment, tmp_path)
-    assert found == [kafka_administration.Publisher(RECORDER, "oar", "PUBSUB_OAR_KAFKA_PASSWORD", ["dev.venue.order_events"])]
+    assert found == [kafka_administration.Publisher(RECORDER, "oar", "PUBSUB_OAR_KAFKA_PASSWORD", configuration, "dev.venue.",
+                                                    ["dev.venue.order_events"])]
     assert not kafka_administration.publishers(environment_with_recorder(False), tmp_path)
 
 

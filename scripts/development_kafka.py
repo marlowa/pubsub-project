@@ -14,20 +14,18 @@ from __future__ import annotations
 
 import contextlib
 import os
-import signal
 import subprocess
 import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import certificates
-import environment_components
+import development_servers
 import kafka_administration
 from kafka_administration import KafkaError
 
 COMPONENT = "kafka"
 _READY_TIMEOUT = 90.0  # seconds
-_STOP_TIMEOUT = 20.0  # seconds
 
 
 def _settings_file(install_dir: Path) -> Path:
@@ -52,13 +50,13 @@ def server_environment(env: dict, install_dir: Path) -> dict[str, str]:
     the administrator's password, which its configuration refers to."""
     variable = env["kafka_administrator"]["password_environment_variable"]
     return {"LOG_DIR": str(install_dir / "log" / "kafka"), "KAFKA_HEAP_OPTS": "-Xmx512m",
-            variable: kafka_administration.password_for_login(_password(env, variable))}
+            variable: kafka_administration.password_for_login(kafka_administration.required_password(env, variable))}
 
 
 def prepare(env: dict, install_dir: Path, renew_certificates: bool) -> None:
     """Makes what the server needs and does not have: its certificate, signed by a certificate authority of its own, and its data directory,
-    whose users are the administrator and each program that publishes. The programs' deployed configurations say who they are. The
-    server's own configuration is written every time."""
+    whose users are the administrator, the schema registry and each program that publishes. The programs' deployed configurations say
+    who they are. The server's own configuration is written every time."""
     directory = _settings_file(install_dir).parent
     directory.mkdir(parents=True, exist_ok=True)
     authority = install_dir / env["oar"]["kafka"]["trusted_certificates_file"]
@@ -88,6 +86,11 @@ def _make_certificates(authority: Path, server_certificate: Path) -> None:
         both.write(key.read_text(encoding="utf-8") + certificate.read_text(encoding="utf-8"))
 
 
+def _schema_registry_user(env: dict) -> list[str]:
+    """The user the development environment's schema registry connects as, if it has a registry of its own."""
+    return [env["schema_registry"]["kafka_username"]] if "schema_registry" in env else []
+
+
 def _server_settings(env: dict, install_dir: Path, authority: Path, server_certificate: Path) -> dict[str, str]:
     clients = env["oar"]["kafka"]["bootstrap_servers"][0]
     controller = f"localhost:{env['kafka_server']['controller_port']}"
@@ -110,8 +113,8 @@ def _server_settings(env: dict, install_dir: Path, authority: Path, server_certi
         "ssl.truststore.type": "PEM",
         "ssl.truststore.location": str(authority),
         "authorizer.class.name": "org.apache.kafka.metadata.authorizer.StandardAuthorizer",
-        # The controller's listener does not ask who its clients are.
-        "super.users": f"User:{administrator['username']};User:ANONYMOUS",
+        # The controller's listener does not ask who its clients are. The schema registry makes and uses topics of its own.
+        "super.users": ";".join(f"User:{name}" for name in [administrator["username"], "ANONYMOUS", *_schema_registry_user(env)]),
         "log.dirs": str(_data_directory(env, install_dir)),
         "log.retention.hours": str(env["kafka_server"]["retention_hours"]),
         # Kafka's own topics need as many machines as these say, and there is one.
@@ -132,61 +135,26 @@ def _make_data_directory(env: dict, install_dir: Path) -> None:
     administrator = env["kafka_administrator"]
     users = {administrator["username"]: administrator["password_environment_variable"]}
     users.update({publisher.username: publisher.password_environment_variable for publisher in kafka_administration.publishers(env, install_dir)})
+    if "schema_registry" in env:
+        users[env["schema_registry"]["kafka_username"]] = env["schema_registry"]["kafka_password_environment_variable"]
     user_arguments = [argument for username, variable in users.items()
-                      for argument in ("--add-scram", f'SCRAM-SHA-512=[name="{username}",password="{_password(env, variable)}"]')]
+                      for argument in ("--add-scram", f'SCRAM-SHA-512=[name="{username}",password="{kafka_administration.required_password(env, variable)}"]')]
     kafka_administration.run_tool(kafka, environment, "kafka-storage.sh", "format", "--cluster-id", cluster, "--config", str(_settings_file(install_dir)),
                                   *user_arguments)
     print(f"  made Kafka's data directory, {_data_directory(env, install_dir)}")
-
-
-def _password(env: dict, variable: str) -> str:
-    password = environment_components.password(env, variable)
-    if password is None:
-        raise KafkaError(f"the environment variable {variable} must hold a password for the development Kafka, or [development_passwords] must give one")
-    return password
 
 
 @contextlib.contextmanager
 def running(env: dict, install_dir: Path, run_dir: Path) -> Iterator[None]:
     """Has the development Kafka running inside a with block. If it is not running already, it is started, and stopped again at the end. An
     environment with no [kafka_server] section uses a Kafka that somebody else runs, and for that nothing is started."""
-    process_file = run_dir / f"{COMPONENT}.pid"
-    if "kafka_server" not in env or _is_running(process_file):
+    if "kafka_server" not in env or development_servers.is_running(run_dir, COMPONENT):
         yield
         return
-    run_dir.mkdir(parents=True, exist_ok=True)
-    log_directory = install_dir / "log" / "kafka"
-    log_directory.mkdir(parents=True, exist_ok=True)
-    output_file = log_directory / "started_for_a_script.out"
-    command = server_command(install_dir)
-    environment = {**os.environ, **server_environment(env, install_dir)}
-    print("  starting Kafka")
-    with output_file.open("w", encoding="utf-8") as output, \
-         subprocess.Popen(command, env=environment, stdout=output, stderr=subprocess.STDOUT, start_new_session=True) as server:
-        # Written where devenv.py keeps it, so that "devenv.py stop" stops the server if this script is killed.
-        process_file.write_text(f"{server.pid}\n", encoding="utf-8")
-        try:
-            _wait_until_ready(env, install_dir, server, output_file)
-            yield
-        finally:
-            server.terminate()
-            try:
-                server.wait(_STOP_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                server.send_signal(signal.SIGKILL)
-                server.wait()
-            process_file.unlink(missing_ok=True)
-            print("  stopped Kafka")
-
-
-def _is_running(process_file: Path) -> bool:
-    if not process_file.is_file():
-        return False
-    try:
-        os.kill(int(process_file.read_text(encoding="utf-8")), 0)
-    except (ValueError, ProcessLookupError, PermissionError):
-        return False
-    return True
+    output_file = install_dir / "log" / "kafka" / "started_for_a_script.out"
+    with development_servers.started(COMPONENT, server_command(install_dir), server_environment(env, install_dir), run_dir, output_file) as server:
+        _wait_until_ready(env, install_dir, server, output_file)
+        yield
 
 
 def _wait_until_ready(env: dict, install_dir: Path, server: subprocess.Popen, output_file: Path) -> None:

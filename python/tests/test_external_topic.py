@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+import tomllib
 
 import pytest
 
@@ -177,9 +178,10 @@ def test_the_schema_is_the_same_text_every_time():
 
 def test_the_encoder_gives_the_topic_and_the_version():
     """The topics are an enum, so that a mistyped one does not compile, and the message says which version it is."""
-    header = AvroEncoderGenerator(namespace="trades").emit(_checked(VALID))
+    header = AvroEncoderGenerator(namespace="trades", schemas={"Trade": "the schema"}).emit(_checked(VALID))
     assert "    trades = 0, ///< Carries Trade." in header
     assert "static constexpr int32_t schema_version = 3;" in header
+    assert header.count("avro_schema") == 1 and 'avro_schema = R"avro(the schema)avro";' in header
     assert header.index("struct Leg {") < header.index("struct Trade {")
 
 
@@ -198,6 +200,10 @@ def test_the_command_line_writes_both_outputs(tmp_path):
     assert finished.returncode == 0, finished.stderr
     assert "append_avro" in (tmp_path / "trades.hpp").read_text()
     assert json.loads((tmp_path / "schemas" / "Trade.avsc").read_text())["name"] == "Trade"
+    # What a program checks the schema registry with must be the schema that is registered.
+    assert f'R"avro({(tmp_path / "schemas" / "Trade.avsc").read_text()})avro"' in (tmp_path / "trades.hpp").read_text()
+    topics = tomllib.loads((tmp_path / "schemas" / "external_topics.toml").read_text())
+    assert topics == {"topics": [{"name": "trades", "message": "Trade", "version": 3}]}
 
 
 def test_the_command_line_refuses_outputs_that_do_not_suit_the_file(tmp_path):

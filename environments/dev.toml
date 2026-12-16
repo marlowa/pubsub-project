@@ -184,6 +184,8 @@ listeners     = ["sequencer_primary", "sequencer_secondary"]
 components = [
     # First, so that it is stopped last, and the order activity recorder can still reach it as it stops.
     "kafka",
+    "schema_registry",
+    "schema_registry_web_server",
     "auth_service_a",
     "auth_service_b",
     "witness",
@@ -385,15 +387,32 @@ workdir   = "etc/order_activity_recorder"
 ha_only   = false
 only_with = "oar"
 passwords = ["PUBSUB_OAR_KAFKA_PASSWORD", "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD"]
+waits_for_schema_registry = true
 
 # The development environment's own Kafka server, which scripts/development_kafka.py describes. It is run from an
 # unpacked Kafka release, whose directory the environment variable PUBSUB_KAFKA_DIRECTORY names. [kafka_server] below
 # holds its settings. An environment that uses a Kafka run by somebody else has neither.
 [components.kafka]
-development_kafka = true
-workdir           = "etc/kafka"
-ha_only           = false
-only_with         = "oar"
+development_server = true
+workdir            = "etc/kafka"
+ha_only            = false
+only_with          = "oar"
+
+# The development environment's own schema registry, which scripts/development_schema_registry.py describes: Apicurio, and
+# the Apache httpd in front of it that checks passwords. Apicurio is run from an unpacked release, whose directory the
+# environment variable PUBSUB_APICURIO_DIRECTORY names, and needs Java 21. [schema_registry] below holds the settings. An
+# environment that uses a registry run by somebody else has none of these.
+[components.schema_registry]
+development_server = true
+workdir            = "etc/schema_registry"
+ha_only            = false
+only_with          = "oar"
+
+[components.schema_registry_web_server]
+development_server = true
+workdir            = "etc/schema_registry"
+ha_only            = false
+only_with          = "oar"
 
 [components.admin_service]
 jar     = "lib/admin-service.jar"
@@ -1418,7 +1437,7 @@ comp_ids = []
 
 [oar]
 # Whether this environment runs the order activity recorder. When false, its configuration is still written, but
-# deploy.py does nothing to Kafka, and devenv.py starts neither the recorder nor Kafka.
+# deploy.py does nothing to Kafka or the schema registry, and devenv.py starts none of them.
 enabled = false
 external_messaging_system = "kafka"
 # Every event carries this, and consumers use it to recognise a repeated event. It must never change while a
@@ -1433,7 +1452,8 @@ trusted_certificates_file = "etc/kafka/authority.crt"
 username = "oar"
 
 [oar.kafka.registry]
-url = "https://localhost:11312"
+# The address at which the schema registry serves the interface Confluent defined.
+url = "https://localhost:11312/apis/ccompat/v7"
 trusted_certificates_file = "etc/kafka/authority.crt"
 username = "oar"
 
@@ -1458,6 +1478,29 @@ password_environment_variable = "PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD"
 # deploy.py refuses that unless this says true. Only a development environment may.
 single_machine = true
 
+# The schema registry's user that deploy.py connects as, to register the schema of the recorder's events. It is the only
+# user that may change anything in the registry.
+[schema_registry_administrator]
+username = "deployment"
+password_environment_variable = "PUBSUB_SCHEMA_REGISTRY_ADMINISTRATOR_PASSWORD"
+# Where each deployment saves an export of the registry, from which it can be restored with the same numbers. A relative
+# path is taken from the install directory. Anywhere but in development, it must survive the loss of the Kafka machines.
+export_directory = "var/schema_registry_exports"
+# Whether a version of the schema that has not been released may be registered. Only a development environment may say
+# true, because what has been registered can never be taken back, and a version may change until it is released.
+register_unreleased_schemas = true
+
+# The schema registry this environment runs for itself. Its web server listens at the port in [oar.kafka.registry] url, and
+# Apicurio at these two, for connections from this machine only.
+[schema_registry]
+port = 11313
+management_port = 11314
+# The Kafka user it keeps its data as.
+kafka_username = "schema_registry"
+kafka_password_environment_variable = "PUBSUB_SCHEMA_REGISTRY_KAFKA_PASSWORD"
+# The password of the recorder's user, named in [oar.kafka.registry].
+reader_password_environment_variable = "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD"
+
 # The Kafka server this environment runs for itself. It listens for clients at [oar.kafka] bootstrap_servers.
 [kafka_server]
 controller_port = 11311
@@ -1469,5 +1512,7 @@ retention_hours = 168
 # that a development environment needs no preparation. Other environments must not have this section.
 [development_passwords]
 PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD = "pubsub_dev_administrator"
-PUBSUB_OAR_KAFKA_PASSWORD           = "pubsub_dev_oar"
-PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD  = "pubsub_dev_oar_registry"
+PUBSUB_OAR_KAFKA_PASSWORD = "pubsub_dev_oar"
+PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD = "pubsub_dev_oar_registry"
+PUBSUB_SCHEMA_REGISTRY_ADMINISTRATOR_PASSWORD = "pubsub_dev_deployment"
+PUBSUB_SCHEMA_REGISTRY_KAFKA_PASSWORD = "pubsub_dev_schema_registry"

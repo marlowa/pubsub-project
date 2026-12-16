@@ -14,6 +14,7 @@
 
 #include <external_messaging/ProducerFactory.hpp>
 #include <external_messaging/ProducerReportSender.hpp>
+#include <external_messaging/SchemaRegistryStartupCheck.hpp>
 #include <pubsub_itc_fw/ApplicationAnnouncer.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ComponentArguments.hpp>
@@ -117,6 +118,13 @@ int main(int argc, char* argv[]) {
     }
     logger->set_log_level(config.applog_level);
     logger->set_syslog_level(config.syslog_level);
+
+    const std::string schema_refusal = external_messaging::check_registered_schemas(
+        *logger, config.external_messaging, order_activity_recorder::OrderActivityRecorderConfigurationLoader::published_topics());
+    if (!schema_refusal.empty()) {
+        PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Error, "OrderActivityRecorder: {}", schema_refusal);
+        return 1;
+    }
 
     if (config.cpu_pinning_enabled) {
         const auto [masked, mask_error] = pubsub_itc_fw::apply_background_affinity(config.cpu_layout_file, config.cpu_layout_component);

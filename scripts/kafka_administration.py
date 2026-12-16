@@ -47,10 +47,13 @@ class Topic:
 @dataclasses.dataclass(frozen=True)
 class Publisher:
     """A program that publishes to Kafka: the component it is deployed as, the user it connects as, the environment variable it takes that
-    user's password from, and the full names of its topics."""
+    user's password from, its deployed configuration, what comes before each topic's declared name in its full name, and the full names of its
+    topics."""
     component: str
     username: str
     password_environment_variable: str
+    config_file: Path
+    topic_prefix: str
     topics: list[str]
 
 
@@ -79,6 +82,15 @@ def run_tool(kafka: Path, environment: dict[str, str], script: str, *arguments: 
     if result.returncode != 0:
         raise KafkaError(f"{script} failed: {result.stdout.strip()[-1500:]}")
     return result.stdout
+
+
+def required_password(env: dict, variable: str) -> str:
+    """The password for a server the development environment runs, from where environment_components.password() finds it."""
+    password = environment_components.password(env, variable)
+    if password is None:
+        raise KafkaError(f"the environment variable {variable} must hold a password for a server of the development environment, or "
+                         "[development_passwords] must give one")
+    return password
 
 
 def password_for_login(password: str) -> str:
@@ -220,8 +232,8 @@ def publishers(env: dict, install_dir: Path) -> list[Publisher]:
         if connection["authentication"] != "scram_sha_512":
             raise KafkaError(f"{config_file}: the deployment can give permissions only to a program that connects with a user name and password, and "
                              f"authentication is {connection['authentication']}")
-        found.append(Publisher(name, connection["username"], connection["password_environment_variable"],
-                               [connection["topic_prefix"] + topic for topic in messaging["producer_topics"]]))
+        found.append(Publisher(name, connection["username"], connection["password_environment_variable"], config_file,
+                               connection["topic_prefix"], [connection["topic_prefix"] + topic for topic in messaging["producer_topics"]]))
     return found
 
 

@@ -63,6 +63,16 @@ class AvroSchemaGenerator:
             schemas[topic.message] = json.dumps(schema, indent=2) + "\n"
         return schemas
 
+    @staticmethod
+    def emit_topics(tree: DslFile) -> str:
+        """A TOML file that lists each external topic, with the message it carries and the version declared for that message. A deployment
+        learns from it which schema belongs to a topic."""
+        versions = {message.name: message.metadata["version"] for message in _declared(tree, MessageDecl) if "version" in message.metadata}
+        lines = ["# The topics of the external messaging system. Generated; do not edit."]
+        for topic in _declared(tree, ExternalTopicDecl):
+            lines += ["", "[[topics]]", f'name = "{topic.name}"', f'message = "{topic.message}"', f"version = {versions[topic.message]}"]
+        return "\n".join(lines) + "\n"
+
     def _named_type(self, declaration: Any, definitions: Dict[str, Any], defined: Set[str]) -> Any:
         """The schema of an enum or a message: its whole definition the first time it is met, and its name after that,
         because Avro allows a name to be defined only once in a schema."""
@@ -103,8 +113,11 @@ class AvroEncoderGenerator:
     """Writes the C++ header that holds the external topics, a struct for each message, and the function that encodes
     each in Avro's binary encoding."""
 
-    def __init__(self, namespace: str):
+    def __init__(self, namespace: str, schemas: Dict[str, str]):
+        """schemas is what AvroSchemaGenerator.emit() returned for the same file. Each is put in the header, so that a program can check
+        that a schema registry holds the one it was built with."""
         self._namespace = namespace
+        self._schemas = schemas
         self._lines: List[str] = []
         self._enums: Set[str] = set()
 
@@ -184,6 +197,9 @@ class AvroEncoderGenerator:
         if "version" in message.metadata:
             write(f'    static constexpr std::string_view schema_name = "{message.name}";')
             write(f"    static constexpr int32_t schema_version = {message.metadata['version']};")
+            if message.name in self._schemas:
+                write("    /// The message's Avro schema.")
+                write(f'    static constexpr std::string_view avro_schema = R"avro({self._schemas[message.name]})avro";')
             write("")
         for field in message.fields:
             cpp_type = self._cpp_type(field.type)

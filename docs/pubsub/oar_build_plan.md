@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6 and 7 are done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7 and 8 are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -133,16 +133,34 @@ OAR does not start from the configuration this step writes until step 8 has adde
 ### Step 8: the schema registry
 
 Run Apicurio with Apache httpd in front of it. The deploy step registers the schema, writes its number into OAR's configuration
-and saves an export of the registry. OAR checks its number when it starts (section 8.2). Java 21, httpd and `mod_ssl` are added to
-the Rocky 8 image.
+and saves an export of the registry. OAR checks its number when it starts (section 8.2), with libcurl. Java 21, httpd and `mod_ssl`
+are added to the Rocky 8 image. The release contains the schemas (section 6.4).
 
 *Tested by* a user without permission trying to register a schema, OAR started with the wrong number, OAR started while the
-registry is down, and a registry that has lost its data and is restored from the export.
+registry is down, and a registry that has lost its data and is restored from the export. `scripts/schema_registry_test.py` runs these
+tests and others. The build does not, because they need a Kafka release and an Apicurio release.
 
 *Meets* R-0211 and R-0214 to R-0217.
 
-**One decision is needed here:** OAR needs a way to make an encrypted web request in C++. I expect to recommend libcurl, which
-RHEL8 supplies.
+### Step 8a: logging in to Kafka with Kerberos
+
+Add `kerberos` to the choices for `authentication`, beside `scram_sha_512` and `tls_certificate` (section 10.2). Nothing uses it unless
+a deployment asks for it, and the connection is encrypted as it is for the other two. Its settings are the program's Kerberos name
+(its principal) and the file that holds its key (its keytab).
+
+librdkafka leaves Kerberos to the Cyrus SASL library, and `scripts/build_librdkafka.sh` leaves that library out. So this step adds a
+second build of librdkafka, in a directory of its own, and the venue can be built with either. The normal build stays as it is.
+
+**What this step is for** is to study what librdkafka does to a program when it renews a Kerberos ticket. It runs the program `kinit` with
+the C library's `system()`, so the kernel sends the program a SIGCHLD signal each time, which a program that handles that signal
+for its own purposes does not expect. This is librdkafka's issue 4830.
+
+*Tested by* OAR publishing to a Kafka that accepts only Kerberos, past several renewals of its ticket; by a wrong key, which must be
+reported; and by a program that counts the SIGCHLD signals it receives, which must rise with each renewal. The tests
+run a Kerberos server of their own, and do not run in the build.
+
+**What is needed from Andrew:** the Kerberos server, its tools and the Cyrus SASL development files installed on the development machine, which needs an
+administrator's password. On Mint they are the packages `krb5-kdc`, `krb5-admin-server`, `krb5-user` and `libsasl2-dev`.
 
 ### Step 9: the test consumer, and the whole path from an order to a consumer
 
@@ -213,12 +231,13 @@ OAR's own work is fast enough. The figures for production have to be measured on
 
 ### Step 15: finishing
 
-Mark version 1 of the schema as released, and put the schemas into the release. Check the book's and the design's claims against
+Mark version 1 of the schema as released. Check the book's and the design's claims against
 the code. Write the component's own document and its operations guide.
 
 ## What is needed from Andrew
 
-Four decisions arise on the way, in steps 8, 9, 11 and 12. Each is put to Andrew separately when its step is reached.
+Three decisions arise on the way, in steps 9, 11 and 12. Each is put to Andrew separately when its step is reached. Step 8a needs
+packages installed.
 
 ---
 

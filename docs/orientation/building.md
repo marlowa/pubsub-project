@@ -33,6 +33,9 @@ network. It needs the development packages of zlib, zstd, curl and OpenSSL: `zli
 `libssl-dev` on Mint, and `zlib-devel`, `libzstd-devel`, `libcurl-devel` and `openssl-devel` on Rocky 8. Before changing the version, run `scripts/kafka_client_test.py` with the new one, which its `--librdkafka` option names:
 it finds out whether the library can lose events.
 
+**The order activity recorder uses libcurl itself,** to ask the schema registry about its schema when it starts. CMake finds the
+operating system's own libcurl, whatever its version. The project never builds libcurl.
+
 **The part of the venue that publishes to Kafka is built unless `ENABLE_KAFKA` is off.** `cmake . -DENABLE_KAFKA=OFF` leaves it out, and the
 order activity recorder then offers only its implementation for tests. The ThreadSanitizer build always leaves it out, because librdkafka
 does not run cleanly under ThreadSanitizer.
@@ -45,11 +48,15 @@ build makes the test program but does not run it. Run them after changing anythi
 ./scripts/kafka_recorder_test.py --kafka <directory of an unpacked Kafka release>
 ```
 
-**So are the tests of what a deployment does to Kafka.** Run them after changing `scripts/kafka_administration.py`,
-`scripts/development_kafka.py` or the recorder's configuration file:
+**So are the tests of what a deployment does to Kafka and to the schema registry.** They also need an unpacked Apicurio Registry release,
+Java 21 and Apache httpd: the packages `openjdk-21-jre-headless`, `apache2` and `apache2-utils` on Mint, and `java-21-openjdk-headless`, `httpd`, `httpd-tools`
+and `mod_ssl` on Rocky 8. Run them after changing `scripts/kafka_administration.py`, `scripts/schema_registry.py`,
+`scripts/development_kafka.py`, `scripts/development_schema_registry.py` or the recorder's configuration file. Run the second also after changing how
+the recorder checks its schema:
 
 ```bash
-./scripts/kafka_deployment_test.py --kafka <directory of an unpacked Kafka release>
+./scripts/kafka_deployment_test.py --kafka <directory of an unpacked Kafka release> --apicurio <directory of an unpacked Apicurio release>
+./scripts/schema_registry_test.py --kafka <directory of an unpacked Kafka release> --apicurio <directory of an unpacked Apicurio release>
 ```
 
 **Apache Avro's C++ library is needed only by tests.** They decode the events the order activity recorder is to publish with Avro's own

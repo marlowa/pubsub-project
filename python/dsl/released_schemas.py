@@ -8,7 +8,8 @@ released: schemas/released/<message>/v<version>.avsc. Programs outside the venue
 - a released file never changes. Beside the files, released_files.sha256 holds the SHA-256 digest of each, so that a change
   to one is found;
 - a version that has been released is never declared differently: the schema the DSL file makes must be the released one;
-- a new version only adds, at the end: fields at the end of a record, each with a default, and symbols at the end of an enum.
+- a new version only adds, at the end: fields at the end of a record, each with a default, and symbols at the end of an enum. It does add
+  something: a change of nothing but descriptions is not a new version.
 
 Avro's own rules are less strict than the last, and are checked separately, by the program in java/avro-schema-compatibility.
 """
@@ -99,6 +100,9 @@ def check_declared_schema(declared: DeclaredSchema, released_dir: Path) -> List[
 def _problems_with_next_version(declared: DeclaredSchema, highest_released: Path, highest: int) -> List[str]:
     """What is wrong with a new version, compared with the highest released one."""
     earlier = json.loads(highest_released.read_text(encoding="utf-8"))
+    if _without_descriptions(earlier) == _without_descriptions(json.loads(declared.text)):
+        return [f"{declared.message}: version {declared.version} differs from version {highest} only in its descriptions. The schema registry takes the two "
+                f"to be one version, so version {declared.version} could not be deployed. Change the descriptions together with the next change to the fields"]
     return [f"{declared.message}: version {declared.version} compared with version {highest}: {problem}"
             for problem in changes_other_than_additions(earlier, json.loads(declared.text))]
 
@@ -119,6 +123,15 @@ def changes_other_than_additions(earlier: Any, later: Any) -> List[str]:
     """Every difference between two versions of a schema that is not a field added at the end of a record, with a default,
     or a symbol added at the end of an enum."""
     return _Comparison(_named_types(earlier), _named_types(later)).compare(earlier, later, "the event")
+
+
+def _without_descriptions(schema: Any) -> Any:
+    """A schema with the text that programs ignore taken out of it."""
+    if isinstance(schema, list):
+        return [_without_descriptions(node) for node in schema]
+    if isinstance(schema, dict):
+        return {name: _without_descriptions(node) for name, node in schema.items() if name != "doc"}
+    return schema
 
 
 def _named_types(schema: Any) -> Dict[str, Any]:

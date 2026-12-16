@@ -76,7 +76,8 @@ deployment that enables TLS currently uses TLS 1.2.
 
 The admin service sends credential changes to the authentication service over
 its TLS admin connection. Client-certificate verification can be enabled, but
-it is disabled by default. The gateway-facing authentication connection is a
+it is disabled by default. The admin service does not check the authentication
+service's certificate. The gateway-facing authentication connection is a
 separate plain TCP listener and does not use TLS. SCRAM protects the COMPID
 password on that connection, but does not encrypt the rest of its traffic.
 

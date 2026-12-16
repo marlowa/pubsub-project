@@ -34,8 +34,10 @@ Steps (in order):
      permission to use it. The deployment stops with an error if the topic's
      settings could lose events or stop the recorder publishing. It needs an
      unpacked Kafka release, whose directory the environment variable
-     PUBSUB_KAFKA_DIRECTORY names (docs/pubsub/oar_external_stream.md,
-     section 10.5).
+     PUBSUB_KAFKA_DIRECTORY names. Then register the schema of those events with
+     the schema registry, save an export of the registry, and write the schema's
+     number into the recorder's configuration (docs/pubsub/oar_external_stream.md,
+     sections 8.2 and 10.5).
 
 Usage:
   ./deploy.py [options]
@@ -61,8 +63,10 @@ from pathlib import Path
 import certificates
 import cpu_layout
 import development_kafka
+import development_schema_registry
 import environment_components
 import kafka_administration
+import schema_registry
 import target_platform
 from toml_parser import read_toml
 
@@ -235,9 +239,9 @@ def recorder_namespace(env: dict, install_dir: Path) -> dict[str, str]:
 
 
 def set_up_kafka(env: dict, install_dir: Path, renew_certificates: bool) -> None:
-    """Sets up the topics that the environment's programs publish to (docs/pubsub/oar_external_stream.md, section 10.5). In an
-    environment that runs a Kafka of its own, that Kafka is first made ready, and it runs only for as long as this takes unless it was
-    running already."""
+    """Sets up the topics that the environment's programs publish to (docs/pubsub/oar_external_stream.md, section 10.5), and registers the
+    schemas of what they publish (section 8.2). In an environment that runs a Kafka and a schema registry of its own, they are first made
+    ready, and run only for as long as this takes unless they were running already."""
     print("=== setting up Kafka ===")
     if not env.get("oar", {}).get("enabled", False):
         print("  [oar] enabled is not true in the environment file, so the order activity recorder is not run — skipping\n")
@@ -247,6 +251,11 @@ def set_up_kafka(env: dict, install_dir: Path, renew_certificates: bool) -> None
             development_kafka.prepare(env, install_dir, renew_certificates)
         with development_kafka.running(env, install_dir, install_dir / "run"):
             kafka_administration.set_up_topics(env, install_dir)
+            # After the topics, because a deployment that refuses a topic must not have registered anything.
+            if "schema_registry" in env:
+                development_schema_registry.prepare(env, install_dir)
+            with development_schema_registry.running(env, install_dir, install_dir / "run"):
+                schema_registry.register_schemas(env, install_dir)
     except kafka_administration.KafkaError as error:
         sys.exit(f"error: {error}")
     print()

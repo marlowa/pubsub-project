@@ -777,6 +777,8 @@ The project's check compares the generated schema with the highest released vers
   must have the same name, type and default. Any further fields come after them, and each must have a
   default.
 - The same is required of every record inside the event.
+- The new version must differ in more than its descriptions (Avro's `doc`). Apicurio takes two schemas that differ only in those to be
+  one version, so such a version could be released but not deployed. A description is changed together with the next change to the fields.
 - Each enum must begin with every symbol of the released version, in the same order, and must have the
   same default symbol.
 
@@ -791,8 +793,9 @@ change.
 
 ### 6.4 What a release contains
 
-The release artefact contains every file in `schemas/released/` and the DSL file that declares
-`OrderEvent`. Consumers need the `.avsc` files, which every Avro library reads. A registry that has lost
+The release artefact contains, in its `schemas` directory, every file in `schemas/released/` and the DSL file that declares
+`OrderEvent`. It also contains the schema this build writes, whether or not that version has been released, with a list of the topics and of the
+message and version each carries. The deploy step reads that list. Consumers need the `.avsc` files, which every Avro library reads. A registry that has lost
 its data can be given the schemas again from these files, but not the numbers it had given them, which
 events already in Kafka carry. The export described in section 8.2 restores both.
 
@@ -933,12 +936,11 @@ decimal digits, so that any Kafka tool can show them and a consumer in any langu
 message type OAR writes, it:
 
 1. Sets the subject's compatibility rule to `FULL_TRANSITIVE`.
-2. Registers each released version in order. Registering a version that is already registered
-   returns its existing number and changes nothing, so running the deploy step again is harmless. If
-   the registry refuses a version as incompatible, the deploy stops with an error.
-3. Checks that the registry's version number for the last one equals the version the DSL declares.
+2. Registers each released version in order, leaving alone those already registered, so running the deploy step
+   again is harmless. If the registry refuses a version as incompatible, the deploy stops with an error.
+3. Checks, for each version, that the registry holds this release's schema, with the same text, under that version.
    If it does not, something else has been registered under that subject, and the deploy stops.
-4. Writes the result into OAR's configuration:
+4. Writes the result, after it has saved the export described below, at the end of OAR's configuration:
 
 ```toml
 [[external_messaging.kafka.schemas]]
@@ -956,9 +958,10 @@ number and the compatibility rules.
 
 - The deploy step fetches the export from `/apis/registry/v3/admin/export`, which is part of Apicurio's own
   interface, not Confluent's. It is one zip file, holding everything in the registry.
-- It writes the file to the directory the environment file names as `oar_kafka_registry_export_directory`, under
-  a name containing the date and time, so that it never overwrites an earlier export. If it cannot save the
-  export, the deploy stops with an error. Running the deploy step again is harmless.
+- It writes the file to the directory the environment file names, `export_directory` in
+  `[schema_registry_administrator]`, under a name containing the date and time, so that it never overwrites an
+  earlier export. It checks that it can write there before it registers anything. If it cannot save the
+  export, the deploy stops with an error.
 - Schemas are registered only by the deploy step, so the latest export is always up to date.
 - The directory must survive the loss of the Kafka machines. Whoever runs the system arranges that, by putting
   it on another machine or including it in the normal backups.
@@ -966,11 +969,38 @@ number and the compatibility rules.
 **Restoring a registry that has lost its data.** An administrator loads the latest export into the empty Apicurio,
 through `/apis/registry/v3/admin/import`, before anything is registered in it. The request carries the headers
 `X-Registry-Preserve-GlobalId: true` and `X-Registry-Preserve-ContentId: true`, which ask Apicurio to keep the
-numbers.
+numbers:
+
+```bash
+curl --cacert <certificate authority> --user deployment --data-binary @<the export> \
+     --header 'Content-Type: application/zip' \
+     --header 'X-Registry-Preserve-GlobalId: true' --header 'X-Registry-Preserve-ContentId: true' \
+     https://<registry>/apis/registry/v3/admin/import
+```
 
 **The deploy step does not register schemas in a registry that has lost its data**, because that would give them
 new numbers. Before it registers anything, it checks whether the export directory holds an export while the
 registry has no schema for OAR's topic. If so, it stops with an error saying that the export must be loaded first.
+
+**A version that has not been released is registered only in a development environment**, whose file says
+`register_unreleased_schemas = true` in `[schema_registry_administrator]`. Until a version is released it may still change, and what
+has been registered can never be taken back. Any other environment refuses to deploy such a release. If an unreleased version does
+change after a development environment has registered it, the next deployment there is refused. The remedy is to remove that
+environment's Kafka data and the exports of its registry, and to deploy again.
+
+**How the deploy step reaches the registry.** It connects as the user that `[schema_registry_administrator]` names, whose password
+comes from an environment variable. The address, `url` in `[oar.kafka.registry]`, is the one OAR uses too. It ends with
+`/apis/ccompat/v7`, and the deploy step works out Apicurio's own addresses from what comes before that. Both refuse a web server whose
+certificate was not signed by the configured authority, or does not name the host in the address, before they send a password.
+
+**The development environment runs a registry of its own,** as the components `schema_registry`, which is Apicurio, and
+`schema_registry_web_server`, which is httpd. `scripts/development_schema_registry.py` describes them, and the environment file's
+`[schema_registry]` section holds their settings. They need an unpacked Apicurio release, whose directory the environment variable
+`PUBSUB_APICURIO_DIRECTORY` names, Java 21, and httpd with `mod_ssl`. Before `devenv.py` starts OAR it waits for this registry to be ready, so
+that OAR can check its schema. If the registry does not become ready, `devenv.py` says so and starts OAR.
+
+`scripts/schema_registry_test.py` tests all of this with a real Kafka, Apicurio and httpd. It is not part of the build, because it
+needs their releases.
 
 An OAR binary writes exactly one version of each message type: the version compiled into it. So its
 configuration holds one entry for each message type it writes. It never needs the numbers of older
@@ -983,10 +1013,12 @@ versions. A consumer reading an older event finds that event's number in the eve
    in. If it does not, the configuration came from a different release's deploy. OAR refuses to
    start and logs an error.
 2. **It checks with the registry, if the registry can be reached.** It fetches the schema for each
-   configured number and compares it with the schema compiled in. If they differ, OAR refuses to
+   configured number and compares it with the schema compiled in, which the DSL generator puts in the header that encodes the events.
+   The comparison is of the text, ignoring only the white space that lays it out. Apicurio gives back exactly the text that was
+   registered, and the deploy step checks that it does. If the schemas differ, OAR refuses to
    start and logs an error. Publishing would label every event with the wrong schema, and every
    consumer would misread every event, which is worse than not publishing. If the registry cannot
-   be reached within a few seconds, OAR logs a warning and continues, because check 1 has already
+   be reached within `startup_check_timeout`, or refuses OAR's password, OAR logs a warning and continues, because check 1 has already
    shown that the configuration came from the matching deploy.
    **If the registry answers that it has no schema with the configured number**, OAR asks again until
    the check's limit of time (`startup_check_timeout`) has passed, because Apicurio gives that answer
@@ -998,6 +1030,8 @@ versions. A consumer reading an older event finds that event's number in the eve
    whereas refusing to start would halt trading (R-0053).
 3. **It publishes.** Every payload starts with a byte of 0 and the four bytes of the configured
    number.
+
+OAR asks with libcurl, the operating system's own version of it. librdkafka already needs libcurl on every machine OAR runs on.
 
 OAR contacts the registry only in check 2, so a registry that is down, or has lost its data, when OAR
 restarts does not stop OAR publishing. This matters because trading halts when OAR cannot publish (R-0053).
@@ -1208,6 +1242,7 @@ password_environment_variable = "PUBSUB_OAR_KAFKA_PASSWORD"
 compress_events = true
 
 [external_messaging.kafka.registry]
+# Where the registry serves Confluent's interface, for example "https://registry:8443/apis/ccompat/v7".
 url = "${oar_kafka_registry_url}"
 trusted_certificates_file = "${oar_kafka_registry_trusted_certificates_file}"
 username = "${oar_kafka_registry_username}"
@@ -1222,8 +1257,10 @@ version = 3
 registry_id = 17
 ```
 
-Kerberos is not offered. Pulsar is authenticated with a token or a TLS client certificate; Kafka
-with SCRAM, which the venue already uses for its own logins, or a TLS client certificate.
+Pulsar is authenticated with a token or a TLS client certificate; Kafka
+with SCRAM, which the venue already uses for its own logins, or a TLS client certificate. Kafka is also to be offered
+with Kerberos, as a third choice that nothing selects unless a deployment asks for it. That is not built yet: it is step 8a of
+[oar_build_plan.md](oar_build_plan.md).
 
 ### 10.3 The settings a consumer adds
 
@@ -1350,7 +1387,8 @@ for as long as it needs to set up the topic. `devenv.py` then starts and stops i
 An environment that uses a Kafka run by somebody else has no such component and no such section.
 
 **Whether an environment runs OAR** is one setting, `enabled` in the `[oar]` section of its environment file. When it is false,
-OAR's configuration is still written, but the deploy step does nothing to Kafka and `devenv.py` starts neither OAR nor Kafka.
+OAR's configuration is still written, but the deploy step does nothing to Kafka or the schema registry, and `devenv.py` starts none of
+them.
 
 `scripts/kafka_deployment_test.py` tests all of this with a real Kafka, including a topic with each setting wrong in turn. It is not
 part of the build, because it needs a Kafka release.
@@ -1494,7 +1532,7 @@ The considerations that were weighed:
   network access, using `scripts/build_librdkafka.sh`. It needs zlib, zstd, curl and OpenSSL 1.1 from the
   system, and so does every machine it runs on. It is built with TLS and SCRAM, which librdkafka implements itself; with every kind of
   compression; and with OAuth, for which it fetches a token from a web server with curl. It is built without Cyrus SASL,
-  so Kerberos is not part of it.
+  so Kerberos is not part of it. Step 8a of [oar_build_plan.md](oar_build_plan.md) adds a build that has it.
 - librdkafka does not run cleanly under ThreadSanitizer, so the Kafka implementation is not built in
   the ThreadSanitizer configuration. Section 3.3 explains how the hand-over of confirmations to OAR's
   thread is still checked there.

@@ -63,9 +63,11 @@ import time
 from pathlib import Path
 
 import development_kafka
+import development_schema_registry
 import environment_components
 import kafka_administration
 import operator_requests
+import schema_registry
 import target_platform
 from toml_parser import read_toml, toml_module
 
@@ -209,13 +211,14 @@ def build_command(
     the component defines a 'config' key in the env TOML, and the trading day only when it sets
     takes_trading_day = true.  When debug=True, the JVM
     flag -Djavax.net.debug=ssl:handshake:data is added to expose MINA/SSL details.
-    The development environment's Kafka server has a command of its own, from development_kafka.server_command().
+    The servers the development environment runs for itself, Kafka and the schema registry, have commands of their own.
     For 'command' components the tool is taken from PATH and its args used verbatim.
     """
     workdir = (install_dir / comp["workdir"]).resolve()
-    if comp.get("development_kafka", False):
+    if "development_server" in comp:
         try:
-            command = development_kafka.server_command(install_dir)
+            command = (development_kafka.server_command(install_dir) if name == development_kafka.COMPONENT
+                       else development_schema_registry.server_command(name, install_dir))
         except kafka_administration.KafkaError as error:
             sys.exit(f"error: {error}")
     elif "command" in comp:
@@ -250,16 +253,17 @@ def build_command(
     return command, workdir
 
 
-def component_environment(env: dict, comp: dict, install_dir: Path) -> dict[str, str]:
+def component_environment(env: dict, name: str, comp: dict, install_dir: Path) -> dict[str, str]:
     """The environment variables a component is given besides those of this script: the passwords its entry names that are not set
-    already, and what the development environment's Kafka server needs."""
+    already, and what the development environment's own servers need."""
     variables = {}
     for variable in comp.get("passwords", []):
         password = environment_components.password(env, variable)
         if password is not None:
             variables[variable] = password
-    if comp.get("development_kafka", False):
-        variables.update(development_kafka.server_environment(env, install_dir))
+    if "development_server" in comp:
+        variables.update(development_kafka.server_environment(env, install_dir) if name == development_kafka.COMPONENT
+                         else development_schema_registry.server_environment(name, env))
     return variables
 
 
@@ -389,7 +393,7 @@ def start_one(
     # GNUInstallDirs uses lib64 on RHEL8; include both so the .so is found
     # regardless of platform without needing to probe which one CMake chose.
     lib_dirs = [str(d) for d in (install_dir / "lib64", install_dir / "lib") if d.is_dir()]
-    child_env = {**os.environ, **component_environment(env, comp, install_dir)}
+    child_env = {**os.environ, **component_environment(env, name, comp, install_dir)}
     existing_ldpath = child_env.get("LD_LIBRARY_PATH", "")
     ldpath = ":".join(lib_dirs)
     child_env["LD_LIBRARY_PATH"] = f"{ldpath}:{existing_ldpath}" if existing_ldpath else ldpath
@@ -1065,9 +1069,24 @@ def start_components(
     print(f"=== starting components for trading day {trading_day} ===")
     for name in order:
         comp = env["components"][name]
+        if comp.get("waits_for_schema_registry", False):
+            wait_for_schema_registry(env, install_dir)
         start_one(name, comp, install_dir, log_dir, run_dir, delay=delay, debug=debug, supervised=supervised, env=env)
     print()
     print(f"all components started.  logs → {log_dir}/")
+
+
+def wait_for_schema_registry(env: dict, install_dir: Path) -> None:
+    """Waits until the development environment's schema registry can answer, if it runs one, so that the order activity recorder can check
+    its schema as it starts. The recorder does not need the registry in order to publish, so it is started even if the registry never
+    becomes ready."""
+    if "schema_registry" not in env:
+        return
+    print("  waiting for the schema registry")
+    try:
+        schema_registry.SchemaRegistry(env, install_dir).wait_until_ready()
+    except kafka_administration.KafkaError as error:
+        print(f"  warning: {error}")
 
 
 def cmd_stop(env: dict) -> None:

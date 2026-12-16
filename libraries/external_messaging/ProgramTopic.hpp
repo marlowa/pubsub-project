@@ -15,6 +15,8 @@ struct ProgramTopic {
     DeclaredTopic topic;
     std::string_view message_type;
     int32_t schema_version{0};
+    /// The text of the Avro schema of that version.
+    std::string_view avro_schema{};
 };
 
 } // namespaces

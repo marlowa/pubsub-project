@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <fmt/format.h>
 
@@ -48,6 +49,11 @@ pubsub_itc_fw::FwLogLevel log_level_from(const pubsub_itc_fw::TomlConfiguration&
 
 } // namespaces
 
+std::vector<external_messaging::ProgramTopic> OrderActivityRecorderConfigurationLoader::published_topics() {
+    return {{external_messaging::DeclaredTopic(order_events::ExternalTopic::order_events), order_events::OrderEvent::schema_name,
+             order_events::OrderEvent::schema_version, order_events::OrderEvent::avro_schema}};
+}
+
 OrderActivityRecorderConfiguration OrderActivityRecorderConfigurationLoader::load(const std::string& file_path) {
     pubsub_itc_fw::TomlConfiguration toml;
     const auto [ok, error] = toml.load_file(file_path);
@@ -71,9 +77,7 @@ OrderActivityRecorderConfiguration OrderActivityRecorderConfigurationLoader::loa
         refuse("[technical_events] names no publisher, so the trading day could never be learnt and nothing would be published");
     }
 
-    const external_messaging::ProgramTopic order_events_topic{external_messaging::DeclaredTopic(order_events::ExternalTopic::order_events),
-                                                              order_events::OrderEvent::schema_name, order_events::OrderEvent::schema_version};
-    config.external_messaging = external_messaging::ExternalMessagingConfigurationLoader::load(toml, {order_events_topic}, {});
+    config.external_messaging = external_messaging::ExternalMessagingConfigurationLoader::load(toml, published_topics(), {});
 
     config.applog_level = log_level_from(toml, "logging.applog_level");
     config.syslog_level = log_level_from(toml, "logging.syslog_level");
