@@ -12,8 +12,8 @@
 #include <utility>
 #include <vector>
 
-#include <external_messaging/ExternalMessagingSystem.hpp>
-#include <external_messaging/TestProducer.hpp>
+#include <external_messaging/ProducerFactory.hpp>
+#include <external_messaging/ProducerReportSender.hpp>
 #include <pubsub_itc_fw/ApplicationAnnouncer.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ComponentArguments.hpp>
@@ -24,6 +24,7 @@
 #include <pubsub_itc_fw/HotPathThreadCount.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
+#include <pubsub_itc_fw/ThreadID.hpp>
 
 namespace order_activity_recorder {
 
@@ -60,8 +61,10 @@ OrderActivityRecorder::OrderActivityRecorder(OrderActivityRecorderConfiguration 
     const std::vector<std::string> technical_event_services = config_.technical_events.register_publishers(service_registry_);
 
     reactor_ = std::make_unique<pubsub_itc_fw::Reactor>(reactor_configuration_, service_registry_, *logger_);
+    // The RecorderThread is number 1.
+    producer_factory_ = std::make_unique<external_messaging::ProducerFactory>(*logger_, *reactor_, config_.external_messaging, pubsub_itc_fw::ThreadID{2});
     thread_ = pubsub_itc_fw::ApplicationThread::create<RecorderThread>(
-        *logger_, *reactor_, config_, [this](external_messaging::ProducerReportSender sender) { return make_producer(sender); });
+        *logger_, *reactor_, config_, [this](external_messaging::ProducerReportSender sender) { return producer_factory_->make(sender); });
     reactor_->register_thread(thread_);
 
     for (const std::string& line : config_.external_messaging.describe()) {
@@ -72,21 +75,6 @@ OrderActivityRecorder::OrderActivityRecorder(OrderActivityRecorderConfiguration 
                config_.publisher_primary_port,
                config_.ha_enabled ? fmt::format(" and {}:{}", config_.publisher_secondary_host, config_.publisher_secondary_port) : std::string(),
                technical_event_services.size());
-}
-
-std::unique_ptr<external_messaging::ExternalMessagingProducerInterface> OrderActivityRecorder::make_producer(external_messaging::ProducerReportSender sender) {
-    switch (config_.external_messaging.system) {
-        case external_messaging::ExternalMessagingSystem::Test:
-            PUBSUB_LOG_STR(*logger_, pubsub_itc_fw::FwLogLevel::Warning,
-                           "OrderActivityRecorder: the external messaging system is the one for tests -- events are kept in this process's memory and reach "
-                           "nobody");
-            return std::make_unique<external_messaging::TestProducer>(test_system_, sender, config_.external_messaging.producer->producer_identity);
-        case external_messaging::ExternalMessagingSystem::Kafka:
-            break;
-    }
-    // The configuration loader refuses a system this build does not have.
-    throw pubsub_itc_fw::ConfigurationException("OrderActivityRecorder: this build cannot publish to " +
-                                                std::string(to_string(config_.external_messaging.system)));
 }
 
 int OrderActivityRecorder::run() const {

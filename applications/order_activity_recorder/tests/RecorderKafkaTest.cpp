@@ -1,0 +1,609 @@
+// Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * @file RecorderKafkaTest.cpp
+ * @brief Tests of the recorder's thread with a real publisher, over TCP, and a real Kafka, which the tests disturb.
+ *
+ * scripts/kafka_recorder_test.py starts Kafka and runs this program. It is not run by the build, which has no Kafka.
+ */
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include <fmt/format.h>
+#include <gtest/gtest.h>
+#include <librdkafka/rdkafka.h>
+
+#include <external_messaging/DeclaredTopic.hpp>
+#include <external_messaging/ExternalMessage.hpp>
+#include <external_messaging/ExternalMessagingConfiguration.hpp>
+#include <external_messaging/ExternalMessagingProducerInterface.hpp>
+#include <external_messaging/ExternalMessagingSystem.hpp>
+#include <external_messaging/KafkaConnectionConfiguration.hpp>
+#include <external_messaging/KafkaDeleter.hpp>
+#include <external_messaging/KafkaMessagePosition.hpp>
+#include <external_messaging/KafkaProperties.hpp>
+#include <external_messaging/ProducerFactory.hpp>
+#include <external_messaging/ProducerReportSender.hpp>
+#include <external_messaging/PublishOutcome.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/ThreadID.hpp>
+
+#include "DayOfRecords.hpp"
+#include "RecorderThread.hpp"
+#include "RecorderWithPublisherTest.hpp"
+
+namespace order_activity_recorder {
+
+namespace {
+
+using external_messaging::KafkaMessagePosition;
+
+constexpr int32_t today = DayOfRecords::trading_day;
+constexpr int32_t registry_id = 0x0102'0304;
+
+std::string setting(const char* name) {
+    const char* value = std::getenv(name);
+    if (value == nullptr) {
+        ADD_FAILURE() << name << " is not set. Run this program with scripts/kafka_recorder_test.py";
+        return "";
+    }
+    return value;
+}
+
+// Does one thing to Kafka. See control() in scripts/kafka_recorder_test.py.
+void tell_kafka(const std::string& command) {
+    const std::string full_command = setting("PUBSUB_KAFKA_TEST_CONTROL") + " " + command;
+    ASSERT_EQ(std::system(full_command.c_str()), 0) << command;
+}
+
+struct StoredMessage {
+    KafkaMessagePosition position;
+    std::string producer_identity;
+    std::string key;
+    std::vector<uint8_t> payload;
+};
+
+// Passes everything on to the Kafka producer, and does something just before a chosen event is published.
+class DisturbingProducer : public external_messaging::ExternalMessagingProducerInterface {
+  public:
+    DisturbingProducer(std::unique_ptr<external_messaging::ExternalMessagingProducerInterface> producer, int64_t disturb_at, std::function<void()> disturb)
+        : producer_(std::move(producer)), disturb_at_(disturb_at), disturb_(std::move(disturb)) {}
+
+    std::tuple<external_messaging::PublishOutcome, std::string> publish(const external_messaging::ExternalMessage& message) override {
+        if (disturb_ != nullptr && message.seq_no >= disturb_at_) {
+            std::exchange(disturb_, nullptr)();
+        }
+        return producer_->publish(message);
+    }
+
+    void request_last_stored_event(external_messaging::DeclaredTopic topic) override {
+        producer_->request_last_stored_event(topic);
+    }
+
+    int64_t start_again() override {
+        return producer_->start_again();
+    }
+
+    int64_t producer_number() const override {
+        return producer_->producer_number();
+    }
+
+  private:
+    std::unique_ptr<external_messaging::ExternalMessagingProducerInterface> producer_;
+    int64_t disturb_at_;
+    std::function<void()> disturb_;
+};
+
+} // un-named namespace
+
+class RecorderKafkaTest : public RecorderWithPublisherTest {
+  protected:
+    void SetUp() override {
+        RecorderWithPublisherTest::SetUp();
+        external_messaging::KafkaConnectionConfiguration connection;
+        connection.bootstrap_servers = {setting("PUBSUB_KAFKA_TEST_SERVER")};
+        // Each test has a topic of its own.
+        connection.topic_prefix =
+            fmt::format("{}.{}.", ::testing::UnitTest::GetInstance()->current_test_info()->name(), std::chrono::system_clock::now().time_since_epoch().count());
+        connection.trusted_certificates_file = setting("PUBSUB_KAFKA_TEST_CERTIFICATES");
+        connection.username = setting("PUBSUB_KAFKA_TEST_USERNAME");
+        connection.password = setting("PUBSUB_KAFKA_TEST_PASSWORD");
+        connection.schemas = {{"OrderEvent", 1, registry_id}};
+        messaging_.system = external_messaging::ExternalMessagingSystem::Kafka;
+        messaging_.kafka = connection;
+        topic_ = connection.topic_prefix + "order_events";
+        producer_.retry_delay = std::chrono::milliseconds(200);
+        // A test that failed may have left Kafka frozen or dead.
+        tell_kafka("start");
+    }
+
+    void TearDown() override {
+        RecorderWithPublisherTest::TearDown();
+        factory_.reset();
+    }
+
+    void create_topic() const {
+        tell_kafka("create-topic " + topic_);
+    }
+
+    void start_recorder() {
+        start_recorder_disturbed_at(0, nullptr);
+    }
+
+    // `disturb` is called on the recorder's thread, just before the first event numbered `seq_no` or later is published.
+    void start_recorder_disturbed_at(int64_t seq_no, const std::function<void()>& disturb) {
+        messaging_.producer = producer_;
+        start_recorder_with([this, seq_no, &disturb](pubsub_itc_fw::Reactor& reactor) -> RecorderThread::ProducerMaker {
+            factory_ = std::make_unique<external_messaging::ProducerFactory>(logger_->logger, reactor, messaging_, pubsub_itc_fw::ThreadID{2});
+            return [this, seq_no, disturb](external_messaging::ProducerReportSender sender) {
+                return std::make_unique<DisturbingProducer>(factory_->make(sender), seq_no, disturb);
+            };
+        });
+    }
+
+    bool wait_until_everything_is_finished_with(std::chrono::seconds limit = std::chrono::seconds(60)) const {
+        return wait_for([this]() { return publisher_->recorder_finished_with.load(std::memory_order_acquire) >= last_record_; }, limit);
+    }
+
+    void publish_day(int64_t last_record) {
+        last_record_ = last_record;
+        start_publisher(last_record);
+    }
+
+    // Stores a message as if an earlier run had published it.
+    void store_event(int32_t trading_day, int64_t seq_no) const {
+        rd_kafka_headers_t* headers = rd_kafka_headers_new(2);
+        rd_kafka_header_add(headers, KafkaMessagePosition::trading_day_header, -1, std::to_string(trading_day).c_str(), -1);
+        rd_kafka_header_add(headers, KafkaMessagePosition::seq_no_header, -1, std::to_string(seq_no).c_str(), -1);
+        store_message(headers);
+    }
+
+    // Stores a message with these headers, which librdkafka then owns.
+    void store_message(rd_kafka_headers_t* headers) const {
+        const std::unique_ptr<rd_kafka_t, KafkaClientDeleter> client =
+            make_client(RD_KAFKA_PRODUCER, external_messaging::make_producer_properties(*messaging_.kafka, "test"));
+        ASSERT_NE(client, nullptr);
+        ASSERT_EQ(rd_kafka_producev(client.get(), RD_KAFKA_V_TOPIC(topic_.c_str()), RD_KAFKA_V_HEADERS(headers), RD_KAFKA_V_END), RD_KAFKA_RESP_ERR_NO_ERROR);
+        ASSERT_EQ(rd_kafka_flush(client.get(), 20'000), RD_KAFKA_RESP_ERR_NO_ERROR);
+    }
+
+    // Everything on the topic, read as a consumer does.
+    std::vector<StoredMessage> stored() const {
+        std::vector<StoredMessage> messages;
+        external_messaging::KafkaProperties properties = external_messaging::make_reader_properties(*messaging_.kafka, "test");
+        const std::unique_ptr<rd_kafka_t, KafkaClientDeleter> client = make_client(RD_KAFKA_CONSUMER, properties);
+        EXPECT_NE(client, nullptr);
+        rd_kafka_topic_t* topic = rd_kafka_topic_new(client.get(), topic_.c_str(), nullptr);
+        EXPECT_EQ(rd_kafka_consume_start(topic, 0, RD_KAFKA_OFFSET_BEGINNING), 0);
+        bool finished = false;
+        while (!finished) {
+            rd_kafka_message_t* message = rd_kafka_consume(topic, 0, 20'000);
+            if (message == nullptr) {
+                ADD_FAILURE() << "Kafka sent nothing for 20 seconds";
+                break;
+            }
+            if (message->err == RD_KAFKA_RESP_ERR__PARTITION_EOF) {
+                finished = true;
+            } else if (message->err != RD_KAFKA_RESP_ERR_NO_ERROR) {
+                ADD_FAILURE() << rd_kafka_message_errstr(message);
+                finished = true;
+            } else {
+                messages.push_back(copy_of(*message));
+            }
+            rd_kafka_message_destroy(message);
+        }
+        rd_kafka_consume_stop(topic, 0);
+        rd_kafka_topic_destroy(topic);
+        return messages;
+    }
+
+    // Does what a consumer does, which is to discard an event no later than the last, and checks that what is left is every event
+    // there should be, in order. Checks too that every repeat is identical to the first copy. Returns how many repeats there are.
+    size_t expect_every_event_once_repeats_are_discarded() const {
+        const std::vector<StoredMessage> messages = stored();
+        std::vector<int64_t> kept;
+        std::map<int64_t, const StoredMessage*> first_copies;
+        size_t repeats = 0;
+        for (const StoredMessage& message : messages) {
+            if (message.position.trading_day != today) {
+                continue;
+            }
+            const auto [first, inserted] = first_copies.emplace(message.position.seq_no, &message);
+            if (!inserted) {
+                ++repeats;
+                EXPECT_TRUE(first->second->payload == message.payload && first->second->key == message.key)
+                    << "the copies of event " << message.position.seq_no << " differ";
+            }
+            if (kept.empty() || message.position.seq_no > kept.back()) {
+                kept.push_back(message.position.seq_no);
+            }
+        }
+        EXPECT_TRUE(kept == expected_) << "kept " << kept.size() << " events, and there should be " << expected_.size();
+        return repeats;
+    }
+
+    bool wait_for_record(const std::string& text, std::chrono::seconds limit = std::chrono::seconds(30)) const {
+        return wait_for([this, &text]() { return records_containing(text) > 0; }, limit);
+    }
+
+    external_messaging::ExternalMessagingConfiguration messaging_;
+    std::string topic_;
+    int64_t last_record_{0};
+
+  private:
+    struct KafkaClientDeleter {
+        void operator()(rd_kafka_t* client) const {
+            rd_kafka_destroy(client);
+        }
+    };
+
+    static std::unique_ptr<rd_kafka_t, KafkaClientDeleter> make_client(rd_kafka_type_t type, const external_messaging::KafkaProperties& properties) {
+        std::unique_ptr<rd_kafka_conf_t, external_messaging::KafkaDeleter> configuration(rd_kafka_conf_new());
+        std::string error(512, '\0');
+        for (const auto& [name, value] : properties) {
+            EXPECT_EQ(rd_kafka_conf_set(configuration.get(), name.c_str(), value.c_str(), error.data(), error.size()), RD_KAFKA_CONF_OK) << error;
+        }
+        std::unique_ptr<rd_kafka_t, KafkaClientDeleter> client(rd_kafka_new(type, configuration.get(), error.data(), error.size()));
+        if (client != nullptr) {
+            configuration.release();
+        }
+        return client;
+    }
+
+    static StoredMessage copy_of(const rd_kafka_message_t& message) {
+        StoredMessage copy;
+        std::string problem;
+        std::tie(copy.position, problem) = KafkaMessagePosition::read_from(message);
+        EXPECT_EQ(problem, "");
+        rd_kafka_headers_t* headers = nullptr;
+        const void* identity = nullptr;
+        size_t size = 0;
+        if (rd_kafka_message_headers(&message, &headers) == RD_KAFKA_RESP_ERR_NO_ERROR &&
+            rd_kafka_header_get_last(headers, KafkaMessagePosition::producer_identity_header, &identity, &size) == RD_KAFKA_RESP_ERR_NO_ERROR) {
+            copy.producer_identity.assign(static_cast<const char*>(identity), size);
+        }
+        copy.key.assign(static_cast<const char*>(message.key), message.key_len);
+        const auto* payload = static_cast<const uint8_t*>(message.payload);
+        copy.payload.assign(payload, payload + message.len);
+        return copy;
+    }
+
+    // Outlives the recorder, whose thread uses it.
+    std::unique_ptr<external_messaging::ProducerFactory> factory_;
+};
+
+TEST_F(RecorderKafkaTest, EveryEventIsPublishedInOrderAndOnlyOnce) {
+    create_topic();
+    publish_day(5000);
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+
+    const std::vector<StoredMessage> messages = stored();
+    ASSERT_FALSE(messages.empty());
+    const StoredMessage& first = messages.front();
+    EXPECT_EQ(first.position.seq_no, 2);
+    EXPECT_EQ(first.position.trading_day, today);
+    EXPECT_EQ(first.producer_identity, "venue-oar");
+    EXPECT_EQ(first.key, "VOD");
+    ASSERT_GT(first.payload.size(), 5U);
+    EXPECT_EQ(std::vector<uint8_t>(first.payload.begin(), first.payload.begin() + 5), (std::vector<uint8_t>{0, 1, 2, 3, 4}));
+    tell_kafka("expect-compression " + topic_ + " lz4");
+}
+
+TEST_F(RecorderKafkaTest, CompressionCanBeTurnedOff) {
+    create_topic();
+    messaging_.kafka->compress_events = false;
+    publish_day(1000);
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+    tell_kafka("expect-compression " + topic_ + " none");
+}
+
+TEST_F(RecorderKafkaTest, ItCanProveWhoItIsWithACertificate) {
+    create_topic();
+    messaging_.kafka->authentication = external_messaging::KafkaAuthentication::TlsCertificate;
+    messaging_.kafka->bootstrap_servers = {setting("PUBSUB_KAFKA_TEST_CERTIFICATE_SERVER")};
+    messaging_.kafka->client_certificate_file = setting("PUBSUB_KAFKA_TEST_CLIENT_CERTIFICATE");
+    messaging_.kafka->client_key_file = setting("PUBSUB_KAFKA_TEST_CLIENT_KEY");
+    messaging_.kafka->username.clear();
+    messaging_.kafka->password.clear();
+    publish_day(1000);
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+}
+
+// The server's certificate is not signed by an authority the recorder trusts. The recorder's own certificate stands in for another authority's.
+TEST_F(RecorderKafkaTest, AServerWhoseCertificateIsNotTrustedIsSentNothing) {
+    create_topic();
+    messaging_.kafka->trusted_certificates_file = setting("PUBSUB_KAFKA_TEST_CLIENT_CERTIFICATE");
+    publish_day(1000);
+    start_recorder();
+    EXPECT_TRUE(wait_for_record("certificate verify failed"));
+    EXPECT_EQ(records_containing("RecorderThread: connected to the external messaging system"), 0U);
+}
+
+TEST_F(RecorderKafkaTest, AfterARestartNothingStoredIsPublishedAgain) {
+    create_topic();
+    publish_day(2000);
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    stop_recorder();
+    start_recorder();
+    EXPECT_TRUE(wait_for_record(fmt::format("publishing the events of trading day {} after {}", today, expected_.back())));
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+}
+
+// Nothing is confirmed while Kafka is frozen, so the recorder stops reading at its limit, with most of the day still to read.
+TEST_F(RecorderKafkaTest, WhileKafkaIsFrozenReadingStopsAtTheLimitAndThenStartsAgain) {
+    create_topic();
+    publish_day(60'000);
+    producer_.unconfirmed_high_watermark = 500;
+    producer_.unconfirmed_low_watermark = 250;
+    start_recorder_disturbed_at(10'000, []() { tell_kafka("freeze"); });
+    ASSERT_TRUE(wait_for_record("reading stops after record"));
+    std::this_thread::sleep_for(std::chrono::seconds(3));
+    EXPECT_LT(publisher_->recorder_finished_with.load(std::memory_order_acquire), 10'002);
+    tell_kafka("thaw");
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U) << "events were published again although none failed";
+}
+
+// Far more events wait than librdkafka has sent, so most are still in its own queue. It must not give up on any of them.
+TEST_F(RecorderKafkaTest, HoweverManyEventsWaitForAFrozenKafkaNoneIsGivenUp) {
+    create_topic();
+    publish_day(60'000);
+    start_recorder_disturbed_at(10'000, []() { tell_kafka("freeze"); });
+    std::this_thread::sleep_for(std::chrono::seconds(6));
+    tell_kafka("thaw");
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(records_containing("The producer is replaced"), 0U);
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U) << "events were published again although none failed";
+}
+
+TEST_F(RecorderKafkaTest, TheRecorderIsStoppedWhileKafkaIsFrozenAndStartedAgain) {
+    create_topic();
+    publish_day(20'000);
+    std::atomic<bool> frozen{false};
+    start_recorder_disturbed_at(10'000, [&frozen]() {
+        tell_kafka("freeze");
+        frozen.store(true, std::memory_order_release);
+    });
+    ASSERT_TRUE(wait_for([&frozen]() { return frozen.load(std::memory_order_acquire); }));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    const auto started = std::chrono::steady_clock::now();
+    stop_recorder();
+    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(3)) << "stopping waited for Kafka";
+    tell_kafka("thaw");
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    expect_every_event_once_repeats_are_discarded();
+}
+
+TEST_F(RecorderKafkaTest, EventsNotConfirmedInTimeArePublishedAgain) {
+    create_topic();
+    publish_day(20'000);
+    producer_.confirmation_timeout = std::chrono::seconds(2);
+    start_recorder_disturbed_at(10'000, []() { tell_kafka("freeze"); });
+    ASSERT_TRUE(wait_for_record("the oldest unconfirmed event has waited longer than 2000 ms"));
+    tell_kafka("thaw");
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    expect_every_event_once_repeats_are_discarded();
+}
+
+TEST_F(RecorderKafkaTest, KafkaIsKilledAndRestartedWhileEventsArePublished) {
+    create_topic();
+    publish_day(20'000);
+    start_recorder_disturbed_at(10'000, []() { tell_kafka("kill"); });
+    ASSERT_TRUE(wait_for_record("lost the connection to the external messaging system"));
+    tell_kafka("start");
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    expect_every_event_once_repeats_are_discarded();
+}
+
+// Kafka refuses batches of more than a few events for good. librdkafka must not go on to store the events after the refused ones.
+TEST_F(RecorderKafkaTest, EventsRefusedForGoodArePublishedAgainAndNoneAfterThemIsStoredFirst) {
+    create_topic();
+    publish_day(20'000);
+    start_recorder_disturbed_at(10'000, [this]() { tell_kafka("limit-batches " + topic_); });
+    ASSERT_TRUE(wait_for_record("The producer is replaced"));
+    // The recorder learns of it from a report, or from the next event it tries to publish, whichever comes first.
+    EXPECT_GE(records_containing("Message size too large"), 1U);
+    const std::vector<StoredMessage> before = stored();
+    ASSERT_LT(before.size(), expected_.size());
+    for (size_t index = 0; index < before.size(); ++index) {
+        ASSERT_EQ(before[index].position.seq_no, expected_[index]) << "an event was stored although one before it was refused";
+    }
+    EXPECT_LT(publisher_->recorder_finished_with.load(std::memory_order_acquire), expected_[before.size()])
+        << "the recorder told the publisher that it had finished with an event that Kafka refused";
+    tell_kafka("remove-batch-limit " + topic_);
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    expect_every_event_once_repeats_are_discarded();
+}
+
+TEST_F(RecorderKafkaTest, PermissionToWriteIsTakenAwayAndGivenBack) {
+    create_topic();
+    publish_day(20'000);
+    start_recorder_disturbed_at(10'000, [this]() { tell_kafka("forbid-writing " + topic_); });
+    ASSERT_TRUE(wait_for_record("uthorization failed"));
+    EXPECT_LT(publisher_->recorder_finished_with.load(std::memory_order_acquire), last_record_);
+    tell_kafka("allow-writing " + topic_);
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    expect_every_event_once_repeats_are_discarded();
+}
+
+// Nothing is published after the refused event, so only Kafka's report of it can show that it was not stored.
+TEST_F(RecorderKafkaTest, WhenTheLastEventIsRefusedItIsNotTakenToBeStored) {
+    create_topic();
+    publish_day(1000);
+    start_recorder_disturbed_at(expected_.back(), [this]() { tell_kafka("forbid-writing " + topic_); });
+    ASSERT_TRUE(wait_for_record("was not stored"));
+    EXPECT_LT(publisher_->recorder_finished_with.load(std::memory_order_acquire), expected_.back());
+    tell_kafka("allow-writing " + topic_);
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+}
+
+TEST_F(RecorderKafkaTest, AnEventAlreadyStoredTodayIsWhereItResumes) {
+    create_topic();
+    store_event(today, 501);
+    publish_day(1000);
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    const std::vector<StoredMessage> messages = stored();
+    ASSERT_GE(messages.size(), 2U);
+    EXPECT_EQ(messages[1].position.seq_no, 502);
+    EXPECT_EQ(messages.back().position.seq_no, expected_.back());
+}
+
+TEST_F(RecorderKafkaTest, AnEventOfAnEarlierDayIsNotWhereItResumes) {
+    create_topic();
+    store_event(today - 1, 500);
+    publish_day(1000);
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+}
+
+TEST_F(RecorderKafkaTest, AnEventOfALaterDayStopsAnythingBeingPublished) {
+    create_topic();
+    store_event(today + 1, 5);
+    publish_day(1000);
+    start_recorder();
+    ASSERT_TRUE(wait_for_record("later than the venue's trading day"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(stored().size(), 1U);
+}
+
+TEST_F(RecorderKafkaTest, AMessageThatIsNotTheRecordersStopsAnythingBeingPublished) {
+    create_topic();
+    store_message(rd_kafka_headers_new(0));
+    publish_day(1000);
+    start_recorder();
+    ASSERT_TRUE(wait_for_record("the last message on the topic is not one of this program's"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_LT(publisher_->recorder_finished_with.load(std::memory_order_acquire), 2) << "the first event is record 2";
+}
+
+// Kafka keeps the order only within a partition, so a topic with two cannot be used.
+TEST_F(RecorderKafkaTest, ATopicWithTwoPartitionsIsNoticed) {
+    tell_kafka("create-topic " + topic_ + " 2");
+    publish_day(20'000);
+    start_recorder();
+    EXPECT_TRUE(wait_for_record("Kafka confirmed messages out of order"));
+}
+
+// The topic's next offset is far from 0, and nothing is before it.
+TEST_F(RecorderKafkaTest, WhenEveryEventHasBeenRemovedTheWholeDayIsPublished) {
+    create_topic();
+    publish_day(2000);
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    stop_recorder();
+    tell_kafka("empty-topic " + topic_);
+    ASSERT_TRUE(stored().empty());
+    start_recorder();
+    ASSERT_TRUE(wait_for([this]() { return records_containing("the external messaging system holds no event") == 2; }));
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_TRUE(wait_for([this]() { return stored().size() == expected_.size(); }));
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+}
+
+// A topic that does not exist is not a topic that holds no event. Kafka says which it is only to a user with permission for it.
+TEST_F(RecorderKafkaTest, WithoutItsTopicItSaysSoOnceAndWaits) {
+    tell_kafka("allow-writing " + topic_);
+    publish_day(1000);
+    start_recorder();
+    ASSERT_TRUE(wait_for_record("cannot say what the last event stored is: topic " + topic_));
+    EXPECT_EQ(records_containing("Unknown topic or partition"), 1U) << "the reason given is not that the topic does not exist";
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    EXPECT_EQ(records_containing("nothing is published until it can"), 1U);
+    EXPECT_EQ(records_containing("holds no event"), 0U);
+    create_topic();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+}
+
+TEST_F(RecorderKafkaTest, WithNoPermissionForItsTopicItSaysSoOnceAndWaits) {
+    publish_day(1000);
+    start_recorder();
+    ASSERT_TRUE(wait_for_record("cannot say what the last event stored is: topic " + topic_));
+    EXPECT_EQ(records_containing("Topic authorization failed (Kafka says this too of a topic that does not exist"), 1U);
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    EXPECT_EQ(records_containing("nothing is published until it can"), 1U);
+    create_topic();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+}
+
+TEST_F(RecorderKafkaTest, KafkaIsNotRunningWhenTheRecorderStarts) {
+    create_topic();
+    tell_kafka("kill");
+    publish_day(2000);
+    producer_.cannot_store_alarm_after = std::chrono::seconds(3);
+    start_recorder();
+    EXPECT_TRUE(wait_for_record("events have not been stored in the external messaging system"));
+    EXPECT_EQ(records_containing("holds no event"), 0U);
+    tell_kafka("start");
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    EXPECT_EQ(expect_every_event_once_repeats_are_discarded(), 0U);
+    EXPECT_TRUE(wait_for_record("events can be stored in the external messaging system again"));
+}
+
+TEST_F(RecorderKafkaTest, AWrongPasswordIsReported) {
+    create_topic();
+    messaging_.kafka->password = "not the password";
+    publish_day(1000);
+    producer_.cannot_store_alarm_after = std::chrono::seconds(3);
+    start_recorder();
+    EXPECT_TRUE(wait_for_record("uthentication failed"));
+    EXPECT_TRUE(wait_for_record("events have not been stored in the external messaging system"));
+    EXPECT_EQ(records_containing("not the password"), 0U) << "a password was logged";
+}
+
+// There is nothing to publish, so only librdkafka's own exchanges with Kafka can show that Kafka has gone.
+TEST_F(RecorderKafkaTest, AnIdleRecorderNoticesThatKafkaHasGone) {
+    create_topic();
+    publish_day(1000);
+    producer_.cannot_store_alarm_after = std::chrono::seconds(3);
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    ASSERT_TRUE(wait_for_record("connected to the external messaging system"));
+    tell_kafka("kill");
+    EXPECT_TRUE(wait_for_record("lost the connection to the external messaging system", std::chrono::seconds(5)));
+    EXPECT_TRUE(wait_for_record("events have not been stored in the external messaging system"));
+    tell_kafka("start");
+    EXPECT_TRUE(wait_for_record("events can be stored in the external messaging system again"));
+    EXPECT_EQ(records_containing("events have not been stored in the external messaging system"), 1U);
+}
+
+TEST_F(RecorderKafkaTest, AnIdleRecorderNoticesThatKafkaHasStoppedAnswering) {
+    create_topic();
+    publish_day(1000);
+    start_recorder();
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    ASSERT_TRUE(wait_for_record("connected to the external messaging system"));
+    tell_kafka("freeze");
+    EXPECT_TRUE(wait_for_record("lost the connection to the external messaging system", std::chrono::seconds(40)));
+    tell_kafka("thaw");
+    EXPECT_TRUE(wait_for([this]() { return records_containing("connected to the external messaging system") == 2; }));
+}
+
+} // namespaces

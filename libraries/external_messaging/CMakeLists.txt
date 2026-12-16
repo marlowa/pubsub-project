@@ -1,11 +1,12 @@
 # What the venue's programs use to publish to a messaging system outside the venue (docs/pubsub/oar_external_stream.md).
 # It holds the writer of Avro's binary encoding, which the code the DSL generator makes for external topics uses; the interface
-# a program publishes through; the reading of its configuration; and the implementation for tests. It knows nothing of orders
-# or of any one program.
+# a program publishes through; the reading of its configuration; the implementation for Kafka, unless ENABLE_KAFKA is off; and
+# the implementation for tests. It knows nothing of orders or of any one program.
 add_library(external_messaging STATIC
         ConfigurationSectionReader.cpp
         ExternalMessagingConfiguration.cpp
         ExternalMessagingConfigurationLoader.cpp
+        ProducerFactory.cpp
         TestMessagingSystem.cpp
         TestProducer.cpp
 )
@@ -15,6 +16,18 @@ target_include_directories(external_messaging PUBLIC
 )
 
 target_link_libraries(external_messaging PUBLIC pubsub_itc_fw)
+
+if(ENABLE_KAFKA)
+    target_sources(external_messaging PRIVATE
+            KafkaClient.cpp
+            KafkaMessagePosition.cpp
+            KafkaProducer.cpp
+            KafkaProperties.cpp
+            KafkaReportThread.cpp
+    )
+    target_compile_definitions(external_messaging PUBLIC EXTERNAL_MESSAGING_HAS_KAFKA)
+    target_link_libraries(external_messaging PUBLIC RdKafka::rdkafka)
+endif()
 
 # A DSL file with a field of every type an external message can hold, so that the tests check the generated encoder for
 # each of them and not only for those the venue's real events use.
@@ -46,6 +59,10 @@ target_link_libraries(external_messaging_tests PRIVATE
         pubsub_itc_fw_test_helpers
         GTest::gtest_main
 )
+
+if(ENABLE_KAFKA)
+    target_sources(external_messaging_tests PRIVATE tests/KafkaPartsTest.cpp)
+endif()
 
 if(avro-cpp_FOUND)
     target_sources(external_messaging_tests PRIVATE tests/GeneratedAvroEncoderTest.cpp)

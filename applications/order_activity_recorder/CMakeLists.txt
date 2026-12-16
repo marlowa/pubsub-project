@@ -69,6 +69,21 @@ if(avro-cpp_FOUND)
     target_link_libraries(order_activity_recorder_tests PRIVATE avro-cpp::avrocpp_shared)
 endif()
 
+# Tests with a real Kafka. The build has none, so it does not run these: scripts/kafka_recorder_test.py does.
+if(ENABLE_KAFKA)
+    add_executable(order_activity_recorder_kafka_test
+            tests/RecorderKafkaTest.cpp
+    )
+    target_include_directories(order_activity_recorder_kafka_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../fix_common
+    )
+    target_link_libraries(order_activity_recorder_kafka_test PRIVATE
+            order_activity_recorder_core
+            pubsub_itc_fw_test_helpers
+            GTest::gtest_main
+    )
+endif()
+
 include(GoogleTest)
 if(ENABLE_TSAN)
     gtest_discover_tests(order_activity_recorder_tests DISCOVERY_MODE PRE_TEST)

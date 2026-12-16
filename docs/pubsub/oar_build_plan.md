@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3, 4 and 5 are done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4, 5 and 6 are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -105,11 +105,13 @@ In each, no event may be missing, the order must be right, and every repeat must
 ### Step 6: the Kafka implementation
 
 Build the part of the library that uses librdkafka: its settings (section 10.6), its helper thread (section 3.3), reading the last
-event stored (section 12.1), and noticing that the connection is lost (section 13.7). Building it is a CMake option.
+event stored (section 12.1), and noticing that the connection is lost (section 13.7). It is built unless the CMake option
+`ENABLE_KAFKA` is off.
 Every build already finds librdkafka, version 2.15.1 ([building.md](../orientation/building.md)).
 
 *Tested by* the tests of step 5 run again with a real Kafka. Kafka is also killed and restarted, frozen, and made to refuse
-events, as `scripts/kafka_client_test.py` already does to librdkafka alone. All connections are encrypted and use a password.
+events, as `scripts/kafka_client_test.py` already does to librdkafka alone. All connections are encrypted, and use a password or a
+certificate. `scripts/kafka_recorder_test.py` runs these tests. The build does not, because they need a Kafka release.
 
 *Meets* R-0223 and R-0229.
 

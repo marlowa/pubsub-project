@@ -756,8 +756,8 @@ the events.
 \label{sec:order_activity_recorder}
 
 \textbf{The order activity recorder is being built, and no environment runs it
-yet.} It runs as one instance and publishes to an implementation for tests; the
-part that publishes to Kafka is not written. This section states what is required
+yet.} It runs as one instance and can publish to Kafka, but the deploy step does not yet
+set up Kafka or start the recorder. This section states what is required
 of it, and grows as its design is settled. What is
 required when the recorder fails, or falls behind, is stated in
 \cref{sec:ha:disabled:oar} and \cref{sec:ha:enabled:publishing}.

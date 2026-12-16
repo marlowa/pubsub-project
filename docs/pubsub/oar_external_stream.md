@@ -1,7 +1,7 @@
 # The order activity recorder's external stream {#oar_external_stream}
 
-**Status: being built.** The event and its schema, the library OAR publishes through, and OAR itself as one instance are built,
-with an implementation for tests in place of Kafka or Pulsar. No environment runs OAR yet. The order of the work is in
+**Status: being built.** The event and its schema, the library OAR publishes through, and OAR itself as one instance are built.
+It can publish to Kafka, or to an implementation for tests. Pulsar is not built. No environment runs OAR yet. The order of the work is in
 [oar_build_plan.md](oar_build_plan.md). Several decisions are still open. They are listed together in
 [section 14](#oar_external_stream_open), and the sections that depend on them say so.
 
@@ -129,7 +129,8 @@ bytes, with the information needed to publish them correctly.
 | `ExternalMessagingConfigurationLoader` | Reads and checks the configuration (section 10). |
 | The test implementation | `TestProducer` publishes to a `TestMessagingSystem`, which records what it is given and confirms when the test says so. Always built. |
 | The Pulsar implementation | Publishes with the Apache Pulsar C++ client. Built only when a CMake option enables it. |
-| The Kafka implementation | Publishes with librdkafka. Built only when a CMake option enables it. |
+| The Kafka implementation | `KafkaProducer` publishes with librdkafka, and `KafkaReportThread` collects what librdkafka has to say. Built unless the CMake option `ENABLE_KAFKA` is off. |
+| `ProducerFactory` | Makes the implementation that the configuration chooses. |
 
 Which implementation OAR uses is chosen at run time from its configuration, from among those
 compiled into the binary. A build without the Pulsar or Kafka client libraries still builds and
@@ -201,8 +202,21 @@ confirmation is collected as soon as it arrives, with no polling interval, and n
 inside librdkafka, where the thread could not handle its own queue or the framework's termination
 event. A slow recurring timer, about every 100 milliseconds, runs the same loop as a safety net, in
 case a wake-up is ever missed; when there is nothing waiting, its first poll returns at once.
-Whether `register_handler` is safe to call from application code at the point the Kafka
-implementation calls it is to be checked when it is built.
+
+`register_handler` may be called only before the reactor runs, or on the reactor's own thread. So OAR makes its `ProducerFactory`
+before it starts the reactor, and the factory registers both the helper thread and the handler at that point.
+
+**How OAR's thread asks the helper thread for something.** It asks for two things: that a new librdkafka client's reports be
+collected, and that the last event stored be looked up. Each request goes on a list that needs no lock, and OAR's thread then writes to the same
+file descriptor that librdkafka uses, which wakes the helper thread. The thread's ordinary queue would not do, because OAR makes
+its producer just before the reactor has finished starting, and no thread can be sent a message until it has.
+
+**The helper thread is also where a librdkafka client is destroyed,** because that can take a moment, and OAR's thread must not wait.
+With Kafka frozen, OAR still stops within 3 seconds.
+
+**librdkafka's own threads run on the processors kept for background work.** librdkafka starts them when a client is made, and a new thread
+runs where the thread that started it may run. OAR's thread is tied to one processor, so for the moment in which it makes a client
+it takes on the helper thread's choice of processors.
 
 The test implementation reports its confirmations the same way, from a thread of its own created
 with `ThreadWithJoinTimeout`. This is deliberate. It means the ThreadSanitizer build exercises the
@@ -912,7 +926,8 @@ registries' serializers use, and every Java deserializer and Kafka tool that wor
 understands it.
 
 The trading day, the sequence number and the producer identity travel in Kafka record headers, separately from the
-schema.
+schema. The headers are named `trading_day`, `seq_no` and `producer_identity`. Each holds text, and the two numbers are written in
+decimal digits, so that any Kafka tool can show them and a consumer in any language can read them.
 
 **The deploy step** first waits until Apicurio's `/health/ready` address reports success. Then, for each
 message type OAR writes, it:
@@ -1331,7 +1346,7 @@ Connection and security:
 | Property | librdkafka default | Source | Value |
 |----------|--------------------|--------|-------|
 | `bootstrap.servers` | empty | Named | `bootstrap_servers` |
-| `client.id` | `rdkafka` | Derived | The producer identity and the instance, so the broker's logs show which process it is |
+| `client.id` | `rdkafka` | Derived | The producer identity, the host name and the process identifier, for example `venue-oar-host1-4242`, so the broker's logs show which process it is |
 | `security.protocol` | `plaintext` | Derived | From `authentication` and the certificates; never unencrypted |
 | `sasl.mechanisms` | `GSSAPI` (Kerberos) | Named | `authentication` |
 | `sasl.username`, `sasl.password` | none | Named | `username`, and the password from `password_environment_variable` |
@@ -1350,7 +1365,7 @@ Delivery, which decides correctness:
 | `message.send.max.retries` | 2147483647 | Fixed | Left effectively unlimited; OAR's own limit of time ends retrying |
 | `enable.gapless.guarantee` | false | Fixed | true. When Kafka refuses a batch for good, the producer stops with a fatal error instead of going on to store later events, which is the rule of section 2. It does not cover events that run out of time, which is why `message.timeout.ms` is 0. librdkafka marks it experimental, so the tests in section 12.2 are repeated with every new version of librdkafka. |
 | `message.timeout.ms` | 300000 | Fixed | 0, meaning that librdkafka never gives up on an event. OAR enforces `confirmation_timeout` itself (section 13.5). With any other value librdkafka can lose events (section 12.2). |
-| `partitioner` | `consistent_random` | Fixed | Set so that the key always decides the partition, although with one partition it makes no difference |
+| `partitioner` | `consistent_random` | Fixed | `murmur2`, so that the key always decides the partition, as it does with Kafka's Java library. With one partition it makes no difference |
 
 Tuning:
 
@@ -1366,6 +1381,7 @@ Tuning:
 | `statistics.interval.ms` | 0 (off) | Fixed | 1000. Once a second, librdkafka tells OAR the state of its connection to each broker (section 13.7). |
 | `topic.metadata.refresh.interval.ms` | 300000 | Fixed | 10000. How often librdkafka asks the brokers for news of the topic. With the default, a broker that has stopped responding goes unnoticed for minutes while OAR has nothing to publish (section 13.7). |
 | `socket.timeout.ms` | 60000 | Fixed | 10000. How long librdkafka waits for an answer before it closes the connection and sends the request again. It is needed together with the setting above (section 13.7), and does not cause events to be lost or stored twice (section 12.2). |
+| `socket.connection.setup.timeout.ms` | 30000 | Fixed | 10000. How long a new connection may take, including the exchange that starts encryption. When a broker is frozen its machine still accepts connections, so after the two settings above have closed the old connection, librdkafka opens another and waits this long before it reports the broker as down (section 13.7). |
 | `debug` | empty | Named | A diagnostic setting. It switches on librdkafka's internal tracing when a problem is being investigated and affects nothing else. The output goes to the program's own log. |
 
 **librdkafka waits 1 millisecond to fill a batch.** A longer wait puts more events in each batch, which compresses them slightly better,
@@ -1392,6 +1408,15 @@ read everything OAR publishes, whichever way the setting is.
   consumers need no change. This was tested: events were published with lz4, then without compression, then with lz4
   again, and Kafka's Java consumer read all 90,000 back in order. With compression off, the disks need room for
   more than twice as much.
+
+To read the last event stored (section 12.1), OAR uses a second librdkafka client for as long as that takes:
+
+| Property | librdkafka default | Source | Value |
+|----------|--------------------|--------|-------|
+| `enable.partition.eof` | false | Fixed | true. librdkafka reports the end of the topic, which is how OAR knows that a topic holds no event. |
+| `auto.offset.reset` | `largest` (the newest) | Fixed | `latest`. When every event has been removed, the place just before the end no longer exists, and OAR goes to the end. |
+| `enable.auto.commit` | true | Fixed | false. OAR saves no position in Kafka. |
+| `fetch.wait.max.ms` | 500 | Fixed | 10. Kafka waits this long for an event to arrive before it answers that there are none. |
 
 A consumer adds:
 
@@ -1710,9 +1735,21 @@ nothing about the position is kept on OAR's machine. It needs the external messa
 reachable, which costs nothing, because OAR cannot publish without it anyway; until it can reach it,
 OAR waits.
 
+**OAR reads the last event without a consumer group.** It names the topic's one partition and asks for the last event in it. It saves
+no position in Kafka, so it needs no permission for a consumer group, only permission to read the topic.
+
 **No answer is not the same as no event.** If the external messaging system cannot be reached, or
 answers with an error, such as that the topic does not exist, OAR does not know its position. It reports
-the error and asks again every `retry_delay`. It publishes nothing until it has an answer.
+the error and asks again every `retry_delay`. It publishes nothing until it has an answer. With Kafka it waits up to 10 seconds
+for each answer.
+
+librdkafka does not tell a program that reads when Kafka refuses to let it read a topic: it goes on asking. So OAR also asks
+Kafka to describe the topic, which permission to read or write it allows, and reports at once what Kafka says. To a user with no
+permission for a topic, Kafka gives the same answer whether or not the topic exists, "Topic authorization failed", and OAR's
+message says so.
+
+**A message that OAR did not write stops it.** If the last message on the topic lacks the headers of section 8.2, OAR reports that
+and publishes nothing, because it cannot tell where to resume.
 
 **When the external messaging system holds no event from OAR**, on the very first start or if every
 event has passed its retention period, OAR starts from the oldest record the matching engine
@@ -1817,7 +1854,19 @@ and then did nothing, noticed the stopped machines within about 1 second and the
 connected again within 2.5 seconds of Kafka being ready, in 3 runs of 3. This is what the instance of OAR that is not
 leading relies on (section 12).
 
-The program used here is not part of `scripts/kafka_client_test.py`; OAR's own tests must cover this behaviour.
+These connections were not encrypted. With encryption, a frozen broker was noticed after about 50 seconds, because librdkafka then
+waited 30 seconds more for the exchange that starts encryption on a new connection. With `socket.connection.setup.timeout.ms` at 10000
+it was noticed after about 30 seconds (section 10.6).
+
+The program used here is not part of `scripts/kafka_client_test.py`. OAR's own tests with Kafka cover the stopped, restarted and
+frozen broker.
+
+**OAR itself is tested with a real Kafka.** `scripts/kafka_recorder_test.py` starts a Kafka that accepts only encrypted connections and
+gives OAR's user no permission beyond its topic, and runs OAR's thread against it with a real publisher. While OAR publishes, Kafka is
+frozen, killed and restarted, made to refuse batches for good, and told to withdraw OAR's permission. In every case no event was
+missing, the order was right and every repeat was identical to the first copy. OAR gave up on no event while Kafka was frozen, and did
+not tell the publisher that it had finished with an event that Kafka had refused. The build does not run these tests, because they
+need a Kafka release.
 
 **Reading the last event works.** The program found the right number in a topic that held one event, 50000 events,
 and one remaining event after all the others were removed, and after Kafka was killed and restarted. It
@@ -1998,7 +2047,7 @@ librdkafka's limit of 100,000.
 | Stopping and restarting the topic's connections from a class derived from `TopicSubscriberThread` | Yes: `pause_topic()` and `resume_topic()` stop and restart reading on both publishers' connections, and a connection made meanwhile is stopped too |
 | Acknowledging only what Kafka has confirmed | Yes: `finish_through()` (section 2) |
 | Asking the publisher for records again after a failed publish | Yes: `ask_again_after()`, which names the record to start after. It closes the connections to both publishers and ignores what is still to come on them, because pages waiting in OAR's queue hold later records, and applying them would miss the ones between |
-| A test of all of it together | Yes, with the implementation for tests: `RecorderIntegrationTest` has the system confirm nothing until OAR stops reading, and checks that every event is stored in the end. The same test has still to be run with Kafka |
+| A test of all of it together | Yes, with the implementation for tests: `RecorderIntegrationTest` has the system confirm nothing until OAR stops reading, and checks that every event is stored in the end. `RecorderKafkaTest` does the same with Kafka frozen until OAR stops reading |
 
 **The publisher keeps every record of the trading day, whether or not OAR has acknowledged it.** The pub/sub library can limit
 how far behind a subscriber may fall: past a retention window, the publisher stops serving old records, disconnects the subscriber, and on reconnection tells it where its stream now begins. For

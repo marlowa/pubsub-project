@@ -33,6 +33,18 @@ network. It needs the development packages of zlib, zstd, curl and OpenSSL: `zli
 `libssl-dev` on Mint, and `zlib-devel`, `libzstd-devel`, `libcurl-devel` and `openssl-devel` on Rocky 8. Before changing the version, run `scripts/kafka_client_test.py` with the new one, which its `--librdkafka` option names:
 it finds out whether the library can lose events.
 
+**The part of the venue that publishes to Kafka is built unless `ENABLE_KAFKA` is off.** `cmake . -DENABLE_KAFKA=OFF` leaves it out, and the
+order activity recorder then offers only its implementation for tests. The ThreadSanitizer build always leaves it out, because librdkafka
+does not run cleanly under ThreadSanitizer.
+
+**The order activity recorder's tests with a real Kafka are run by hand,** because they need an unpacked Kafka release and Java 17. The
+build makes the test program but does not run it. Run them after changing anything in `libraries/external_messaging` or
+`applications/order_activity_recorder`, and with every new version of librdkafka:
+
+```bash
+./scripts/kafka_recorder_test.py --kafka <directory of an unpacked Kafka release>
+```
+
 **Apache Avro's C++ library is needed only by tests.** They decode the events the order activity recorder is to publish with Avro's own
 library, to check the venue's encoder. `scripts/build_avro_cpp.sh` builds it from a release tarball, with no network. To build on a
 machine that lacks it, without those tests, set its version to nothing: `AVRO_CPP_VERSION= ./scripts/build.sh`.

@@ -97,6 +97,20 @@ def free_ports(count: int) -> list[int]:
     raise TestFailure("too few free ports")
 
 
+def kafka_environment(directory: Path) -> dict[str, str]:
+    """The environment to run Kafka and its tools in, so that what they log goes under a directory."""
+    return {**os.environ, "LOG_DIR": str(directory / "kafka_logs"), "KAFKA_HEAP_OPTS": "-Xmx512m"}
+
+
+def run_kafka_tool(kafka: Path, directory: Path, script: str, *arguments: str) -> str:
+    """Runs one of Kafka's own command-line tools and returns what it printed."""
+    result = subprocess.run([str(kafka / "bin" / script), *arguments], env=kafka_environment(directory), text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=120)
+    if result.returncode != 0:
+        raise TestFailure(f"{script} failed: {result.stdout.strip()[-500:]}")
+    return result.stdout
+
+
 class KafkaMachine:
     """One Kafka server, standing for one machine of a cluster. It can be killed, restarted and frozen."""
 
@@ -111,11 +125,7 @@ class KafkaMachine:
 
     def command(self, script: str, *arguments: str) -> str:
         """Runs one of Kafka's own command-line tools and returns what it printed."""
-        result = subprocess.run([str(self._kafka / "bin" / script), *arguments], env=self._environment(), text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=120)
-        if result.returncode != 0:
-            raise TestFailure(f"{script} failed: {result.stdout.strip()[-500:]}")
-        return result.stdout
+        return run_kafka_tool(self._kafka, self._directory, script, *arguments)
 
     def format_storage(self, cluster_id: str) -> None:
         """Prepares the server's data directory, which Kafka requires before its first start."""
@@ -126,7 +136,7 @@ class KafkaMachine:
         with open(self._directory / "server.out", "ab") as output:
             # The start script replaces itself with the Java process, so signals sent to this process reach Kafka itself.
             self._process = subprocess.Popen([str(self._kafka / "bin" / "kafka-server-start.sh"), str(self._properties_file)],
-                                             env=self._environment(), stdout=output, stderr=output)
+                                             env=kafka_environment(self._directory), stdout=output, stderr=output)
 
     def kill(self) -> None:
         """Kills the server with no chance to tidy up, and waits until it is gone."""
@@ -148,9 +158,6 @@ class KafkaMachine:
         self._process.send_signal(signal.SIGSTOP)
         time.sleep(seconds)
         self._process.send_signal(signal.SIGCONT)
-
-    def _environment(self) -> dict[str, str]:
-        return {**os.environ, "LOG_DIR": str(self._directory / "kafka_logs"), "KAFKA_HEAP_OPTS": "-Xmx512m"}
 
 
 class KafkaCluster:

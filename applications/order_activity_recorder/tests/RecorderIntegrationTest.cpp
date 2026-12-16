@@ -29,143 +29,29 @@
 #include <external_messaging/DeclaredTopic.hpp>
 #include <external_messaging/ExternalMessage.hpp>
 #include <external_messaging/ExternalMessagingProducerInterface.hpp>
-#include <external_messaging/ProducerConfiguration.hpp>
 #include <external_messaging/ProducerReport.hpp>
 #include <external_messaging/ProducerReportSender.hpp>
 #include <external_messaging/PublishOutcome.hpp>
 #include <external_messaging/StoredTestMessage.hpp>
 #include <external_messaging/TestMessagingSystem.hpp>
 #include <external_messaging/TestProducer.hpp>
-#include <pubsub_itc_fw/ApplicationThread.hpp>
-#include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
-#include <pubsub_itc_fw/BumpAllocator.hpp>
-#include <pubsub_itc_fw/ConnectionID.hpp>
-#include <pubsub_itc_fw/EventMessage.hpp>
-#include <pubsub_itc_fw/FwLogLevel.hpp>
-#include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
-#include <pubsub_itc_fw/ReactorConfiguration.hpp>
-#include <pubsub_itc_fw/ReactorControlCommand.hpp>
-#include <pubsub_itc_fw/ServiceRegistry.hpp>
-#include <pubsub_itc_fw/ThreadID.hpp>
-#include <pubsub_itc_fw/ThreadWithJoinTimeout.hpp>
-#include <pubsub_itc_fw/TopicPublisher.hpp>
-#include <pubsub_itc_fw/WalEntryContents.hpp>
-#include <pubsub_itc_fw/WalWriter.hpp>
-#include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
-#include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
-#include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
 
-#include <PublishedRecordFromEnvelope.hpp>
-#include <fix_orders.hpp>
-#include <leader_follower.hpp>
-#include <topics.hpp>
-
-#include "OrderActivityRecorderConfiguration.hpp"
+#include "DayOfRecords.hpp"
 #include "RecorderThread.hpp"
+#include "RecorderWithPublisherTest.hpp"
 
 namespace order_activity_recorder {
 
 namespace {
 
-namespace venue = pubsub_itc_fw_app;
 using external_messaging::ProducerReport;
 using external_messaging::PublishOutcome;
 using external_messaging::StoredTestMessage;
 using external_messaging::TestMessagingSystem;
 using Handling = external_messaging::TestMessagingSystem::Handling;
 
-constexpr int32_t today = 20'261'215;
-constexpr size_t envelope_arena_size = 64 * 1024;
-
-// Serves both topics on one listener.
-class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_itc_fw::TopicPublisherHost {
-  public:
-    PublisherThread(ConstructorToken token, pubsub_itc_fw::QuillLogger& logger, pubsub_itc_fw::Reactor& reactor, const std::string& wal_directory)
-        : ApplicationThread(token, logger, reactor, "PublisherThread", pubsub_itc_fw::ThreadID{2}, pubsub_itc_fw::tests_common::make_queue_config(),
-                            pubsub_itc_fw::tests_common::make_allocator_config("PublisherPool"), pubsub_itc_fw::ApplicationThreadConfiguration{})
-        , reports_(
-              *this, "execution_reports", [](int16_t pdu_id) { return pdu_id == venue::ExecutionReport::message_pdu_id; }, wal_directory, 0,
-              pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_size))
-        , technical_events_(
-              *this, "technical_events", [](int16_t pdu_id) { return pdu_id == venue::TechnicalEvent::message_pdu_id; }, wal_directory, 0,
-              pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_size)) {}
-
-    // The last execution report the recorder has said it has finished with, or that it asked to start after.
-    std::atomic<int64_t> recorder_finished_with{-1};
-
-    void topic_send_subscribe_ack(pubsub_itc_fw::ConnectionID connection_id, const pubsub_itc_fw::TopicSubscribeAck& ack) override {
-        send_pdu(connection_id, pubsub_itc_fw::TopicSubscribeAck::message_pdu_id, 0, ack);
-    }
-    void topic_send_page(pubsub_itc_fw::ConnectionID connection_id, int64_t seq_no, const pubsub_itc_fw::TopicPage& page) override {
-        send_pdu(connection_id, pubsub_itc_fw::TopicPage::message_pdu_id, seq_no, page);
-    }
-    void topic_send_not_leader(pubsub_itc_fw::ConnectionID connection_id, const pubsub_itc_fw::TopicNotLeader& not_leader) override {
-        send_pdu(connection_id, pubsub_itc_fw::TopicNotLeader::message_pdu_id, 0, not_leader);
-    }
-    void topic_send_lagged(pubsub_itc_fw::ConnectionID connection_id, const pubsub_itc_fw::TopicLagged& lagged) override {
-        send_pdu(connection_id, pubsub_itc_fw::TopicLagged::message_pdu_id, 0, lagged);
-    }
-    void topic_disconnect(pubsub_itc_fw::ConnectionID connection_id) override {
-        pubsub_itc_fw::ReactorControlCommand command(pubsub_itc_fw::ReactorControlCommand::CommandTag::Disconnect);
-        command.connection_id_ = connection_id;
-        get_reactor().enqueue_control_command(command);
-    }
-    void topic_request_writable_notification(pubsub_itc_fw::ConnectionID connection_id) override {
-        request_writable_notification(connection_id);
-    }
-    void topic_truncate_wal([[maybe_unused]] int64_t safe_seq_no) override {}
-
-  protected:
-    void on_connection_writable(pubsub_itc_fw::ConnectionID id) override {
-        publisher_of(id).on_connection_writable(id);
-    }
-
-    void on_connection_lost(const pubsub_itc_fw::ConnectionID& id, [[maybe_unused]] const std::string& reason) override {
-        publisher_of(id).on_connection_lost(id);
-        topic_of_.erase(id.get_value());
-    }
-
-    void on_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) override {
-        const pubsub_itc_fw::ConnectionID id = message.connection_id();
-        pubsub_itc_fw::BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
-        const size_t size = static_cast<size_t>(message.payload_size());
-        size_t consumed = 0;
-        size_t arena_needed = 0;
-        if (message.pdu_id() == pubsub_itc_fw::TopicSubscribeRequest::message_pdu_id) {
-            pubsub_itc_fw::TopicSubscribeRequestView view{};
-            if (pubsub_itc_fw::decode(view, message.payload(), size, consumed, arena, arena_needed)) {
-                topic_of_[id.get_value()] = std::string(view.topic_name);
-                publisher_of(id).on_subscribe_request(id, view);
-                note_finished(id, view.from_seq_no);
-            }
-        } else if (message.pdu_id() == pubsub_itc_fw::TopicAck::message_pdu_id) {
-            pubsub_itc_fw::TopicAckView view{};
-            if (pubsub_itc_fw::decode(view, message.payload(), size, consumed, arena, arena_needed)) {
-                publisher_of(id).on_ack(id, view);
-                note_finished(id, view.last_seq_no);
-            }
-        }
-        release_pdu_payload(message);
-    }
-
-    void on_itc_message([[maybe_unused]] const pubsub_itc_fw::EventMessage& message) override {}
-
-  private:
-    pubsub_itc_fw::TopicPublisher& publisher_of(const pubsub_itc_fw::ConnectionID& id) {
-        return topic_of_[id.get_value()] == "technical_events" ? technical_events_ : reports_;
-    }
-
-    void note_finished(const pubsub_itc_fw::ConnectionID& id, int64_t seq_no) {
-        if (topic_of_[id.get_value()] == "execution_reports") {
-            recorder_finished_with.store(seq_no, std::memory_order_release);
-        }
-    }
-
-    std::map<int64_t, std::string> topic_of_;
-    pubsub_itc_fw::TopicPublisher reports_;
-    pubsub_itc_fw::TopicPublisher technical_events_;
-};
+constexpr int32_t today = DayOfRecords::trading_day;
 
 // What a ScriptedProducer has been asked to do, for the test's thread to read.
 struct ProducerScript {
@@ -218,136 +104,10 @@ class ScriptedProducer : public external_messaging::ExternalMessagingProducerInt
     ProducerScript& script_;
 };
 
-// One message in the sequencer's envelope, as the matching engine publisher's WAL holds it.
-std::vector<uint8_t> wal_entry(int64_t seq_no, int16_t pdu_id, const std::vector<uint8_t>& payload, const std::string& comp_id) {
-    venue::WalRecord envelope{};
-    envelope.seq_no = seq_no;
-    envelope.pdu_id = pdu_id;
-    envelope.payload = venue::BytesView{payload.data(), payload.size()};
-    envelope.has_sender_comp_id = !comp_id.empty();
-    envelope.sender_comp_id = comp_id;
-    std::vector<uint8_t> entry(pubsub_itc_fw::wal_entry_header_size + venue::encoded_size(envelope));
-    pubsub_itc_fw::write_wal_entry_header(entry.data(), 1'797'235'200'000'000'000 + seq_no, 0, pdu_id);
-    size_t written = 0;
-    size_t needed = 0;
-    EXPECT_TRUE(
-        venue::encode(envelope, entry.data() + pubsub_itc_fw::wal_entry_header_size, entry.size() - pubsub_itc_fw::wal_entry_header_size, written, needed));
-    return entry;
-}
-
-template <typename Message> std::vector<uint8_t> encoded(const Message& message) {
-    std::vector<uint8_t> bytes(venue::encoded_size(message));
-    size_t written = 0;
-    size_t needed = 0;
-    EXPECT_TRUE(venue::encode(message, bytes.data(), bytes.size(), written, needed));
-    return bytes;
-}
-
-std::vector<uint8_t> execution_report(int64_t seq_no, venue::ExecType exec_type) {
-    const std::string order_id = "ORD-" + std::to_string(seq_no);
-    const std::string exec_id = "EXEC-" + std::to_string(seq_no);
-    venue::ExecutionReport report{};
-    report.order_id = order_id;
-    report.exec_id = exec_id;
-    report.exec_type = exec_type;
-    report.symbol = seq_no % 2 == 0 ? "VOD" : "BARC";
-    report.side = venue::Side::Buy;
-    report.leaves_qty = "100";
-    report.cum_qty = "0";
-    report.avg_px = "0";
-    report.transact_time = 1'797'235'200'000'000'000 + seq_no;
-    return encoded(report);
-}
-
-// What the record with this number is. The first is the start of the day. Of every ten after it, one is an order, which is not in
-// the topic, two are rejections, for which there is no event, two are cancellations, and five are new orders.
-enum class RecordKind { StartOfDay, NewOrder, Rejection, Cancellation, Acceptance };
-
-RecordKind kind_of(int64_t seq_no) {
-    if (seq_no == 1) {
-        return RecordKind::StartOfDay;
-    }
-    switch (static_cast<int>(seq_no % 10)) {
-        case 3:
-            return RecordKind::NewOrder;
-        case 4:
-        case 0:
-            return RecordKind::Rejection;
-        case 5:
-        case 8:
-            return RecordKind::Cancellation;
-        default:
-            return RecordKind::Acceptance;
-    }
-}
-
 } // un-named namespace
 
-class RecorderIntegrationTest : public ::testing::Test {
+class RecorderIntegrationTest : public RecorderWithPublisherTest {
   protected:
-    void SetUp() override {
-        logger_ = std::make_unique<pubsub_itc_fw::tests_common::LoggerWithSink>(pubsub_itc_fw::FwLogLevel::Info);
-        wal_directory_ = pubsub_itc_fw::tests_common::make_scratch_directory("order_activity_recorder_test");
-        producer_.producer_identity = "venue-oar";
-        producer_.topics = {"order_events"};
-        producer_.confirmation_timeout = std::chrono::seconds(60);
-        producer_.retry_delay = std::chrono::milliseconds(20);
-        producer_.cannot_store_alarm_after = std::chrono::seconds(60);
-        producer_.unconfirmed_high_watermark = 1'000'000;
-        producer_.unconfirmed_low_watermark = 500'000;
-    }
-
-    void TearDown() override {
-        stop_recorder();
-        stop(publisher_reactor_, publisher_runner_);
-        publisher_.reset();
-        logger_.reset();
-        pubsub_itc_fw::tests_common::remove_scratch_directory(wal_directory_);
-    }
-
-    static bool wait_for(const std::function<bool()>& condition, std::chrono::seconds limit = std::chrono::seconds(30)) {
-        const auto deadline = std::chrono::steady_clock::now() + limit;
-        while (!condition()) {
-            if (std::chrono::steady_clock::now() > deadline) {
-                return false;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-        return true;
-    }
-
-    static pubsub_itc_fw::ReactorConfiguration reactor_configuration() {
-        pubsub_itc_fw::ReactorConfiguration configuration{};
-        configuration.inactivity_check_interval_ = std::chrono::milliseconds(100);
-        configuration.shutdown_timeout_ = std::chrono::milliseconds(2000);
-        configuration.connect_timeout = std::chrono::milliseconds(2000);
-        configuration.metrics_configuration.enabled = false;
-        return configuration;
-    }
-
-    // Writes records 1 to `last` and starts the publisher. The record numbered `unreadable`, if there is one, is not an execution
-    // report although its type says so.
-    void start_publisher(int64_t last, int64_t unreadable = 0) {
-        {
-            pubsub_itc_fw::WalWriter writer;
-            writer.open(wal_directory_, 16UL * 1024UL * 1024UL, {0, 0});
-            for (int64_t seq_no = 1; seq_no <= last; ++seq_no) {
-                const std::vector<uint8_t> entry =
-                    seq_no == unreadable ? wal_entry(seq_no, venue::ExecutionReport::message_pdu_id, {1, 2, 3}, "MEMBER1") : entry_for(seq_no);
-                writer.append(seq_no, entry.data(), entry.size());
-                if (seq_no != unreadable && (kind_of(seq_no) == RecordKind::Cancellation || kind_of(seq_no) == RecordKind::Acceptance)) {
-                    expected_.push_back(seq_no);
-                }
-            }
-        }
-        publisher_reactor_ = std::make_unique<pubsub_itc_fw::Reactor>(reactor_configuration(), publisher_services_, logger_->logger);
-        publisher_reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{"127.0.0.1", 0}, pubsub_itc_fw::ThreadID{2});
-        publisher_ = pubsub_itc_fw::ApplicationThread::create<PublisherThread>(logger_->logger, *publisher_reactor_, wal_directory_);
-        publisher_reactor_->register_thread(publisher_);
-        publisher_runner_ = run(*publisher_reactor_);
-        ASSERT_TRUE(wait_for([this]() { return publisher_reactor_->is_initialized(); }));
-    }
-
     void start_recorder() {
         start_recorder([this](external_messaging::ProducerReportSender sender) {
             return std::make_unique<external_messaging::TestProducer>(system_, sender, producer_.producer_identity);
@@ -355,26 +115,7 @@ class RecorderIntegrationTest : public ::testing::Test {
     }
 
     void start_recorder(RecorderThread::ProducerMaker make_producer) {
-        const uint16_t port = publisher_reactor_->get_inbound_listener_port(0);
-        OrderActivityRecorderConfiguration config;
-        config.publisher_primary_host = "127.0.0.1";
-        config.publisher_primary_port = port;
-        config.technical_events.primary_host = "127.0.0.1";
-        config.technical_events.primary_port = port;
-        config.external_messaging.producer = producer_;
-        recorder_services_ = std::make_unique<pubsub_itc_fw::ServiceRegistry>();
-        recorder_services_->add(RecorderThread::publisher_primary_service, pubsub_itc_fw::NetworkEndpointConfiguration{"127.0.0.1", port},
-                                pubsub_itc_fw::NetworkEndpointConfiguration{});
-        ASSERT_EQ(config.technical_events.register_publishers(*recorder_services_).size(), 1U);
-        recorder_reactor_ = std::make_unique<pubsub_itc_fw::Reactor>(reactor_configuration(), *recorder_services_, logger_->logger);
-        recorder_ = pubsub_itc_fw::ApplicationThread::create<RecorderThread>(logger_->logger, *recorder_reactor_, config, std::move(make_producer));
-        recorder_reactor_->register_thread(recorder_);
-        recorder_runner_ = run(*recorder_reactor_);
-    }
-
-    void stop_recorder() {
-        stop(recorder_reactor_, recorder_runner_);
-        recorder_.reset();
+        start_recorder_with([&make_producer](pubsub_itc_fw::Reactor& /*reactor*/) { return std::move(make_producer); });
     }
 
     // Waits until as many events are stored as there should be, then gives a duplicate that should not be there time to arrive.
@@ -418,10 +159,6 @@ class RecorderIntegrationTest : public ::testing::Test {
         }
     }
 
-    bool wait_until_finished_with(int64_t seq_no) const {
-        return wait_for([this, seq_no]() { return publisher_->recorder_finished_with.load(std::memory_order_acquire) == seq_no; });
-    }
-
     // Has the first event refused, and checks that it and those that arrived behind it are then published once each, in order.
     void expect_first_event_is_offered_again_after(PublishOutcome outcome, const std::string& why) {
         start_publisher(3000);
@@ -434,14 +171,6 @@ class RecorderIntegrationTest : public ::testing::Test {
         EXPECT_EQ(records_containing("event 2 was refused because " + why), 1U);
     }
 
-    size_t records_containing(const std::string& text) const {
-        size_t count = 0;
-        for (const std::string& record : logger_->records()) {
-            count += record.find(text) != std::string::npos ? 1U : 0U;
-        }
-        return count;
-    }
-
     static StoredTestMessage event_stored_before(int32_t trading_day, int64_t seq_no) {
         StoredTestMessage message;
         message.topic = "order_events";
@@ -450,57 +179,7 @@ class RecorderIntegrationTest : public ::testing::Test {
         return message;
     }
 
-    std::unique_ptr<pubsub_itc_fw::tests_common::LoggerWithSink> logger_;
-    std::string wal_directory_;
-    external_messaging::ProducerConfiguration producer_;
     TestMessagingSystem system_;
-    // The records there should be an event for, in order.
-    std::vector<int64_t> expected_;
-    std::shared_ptr<PublisherThread> publisher_;
-
-  private:
-    static std::vector<uint8_t> entry_for(int64_t seq_no) {
-        switch (kind_of(seq_no)) {
-            case RecordKind::StartOfDay: {
-                venue::TechnicalEvent event{};
-                event.phase = venue::TradingPhase::StartOfDay;
-                event.trading_day = today;
-                event.reason = venue::TechnicalEventReason::Scheduled;
-                return wal_entry(seq_no, venue::TechnicalEvent::message_pdu_id, encoded(event), "");
-            }
-            case RecordKind::NewOrder:
-                return wal_entry(seq_no, venue::NewOrderSingle::message_pdu_id, {1, 2, 3}, "MEMBER1");
-            case RecordKind::Rejection:
-                return wal_entry(seq_no, venue::ExecutionReport::message_pdu_id, execution_report(seq_no, venue::ExecType::Rejected), "MEMBER1");
-            case RecordKind::Cancellation:
-                return wal_entry(seq_no, venue::ExecutionReport::message_pdu_id, execution_report(seq_no, venue::ExecType::Canceled), "MEMBER2");
-            case RecordKind::Acceptance:
-                break;
-        }
-        return wal_entry(seq_no, venue::ExecutionReport::message_pdu_id, execution_report(seq_no, venue::ExecType::New), "MEMBER1");
-    }
-
-    static std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> run(pubsub_itc_fw::Reactor& reactor) {
-        return std::make_unique<pubsub_itc_fw::ThreadWithJoinTimeout>([&reactor]() { reactor.run(); });
-    }
-
-    static void stop(std::unique_ptr<pubsub_itc_fw::Reactor>& reactor, std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout>& runner) {
-        if (runner == nullptr) {
-            return;
-        }
-        reactor->shutdown("test complete");
-        runner->join();
-        runner.reset();
-        reactor.reset();
-    }
-
-    const pubsub_itc_fw::ServiceRegistry publisher_services_;
-    std::unique_ptr<pubsub_itc_fw::Reactor> publisher_reactor_;
-    std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> publisher_runner_;
-    std::unique_ptr<pubsub_itc_fw::ServiceRegistry> recorder_services_;
-    std::unique_ptr<pubsub_itc_fw::Reactor> recorder_reactor_;
-    std::shared_ptr<RecorderThread> recorder_;
-    std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> recorder_runner_;
 };
 
 TEST_F(RecorderIntegrationTest, EveryEventIsPublishedInOrderAndOnlyOnce) {

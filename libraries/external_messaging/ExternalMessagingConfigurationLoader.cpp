@@ -203,7 +203,11 @@ KafkaConnectionConfiguration read_kafka(ConfigurationSectionReader& reader, cons
 } // un-named namespace
 
 std::vector<ExternalMessagingSystem> ExternalMessagingConfigurationLoader::systems_built() {
+#ifdef EXTERNAL_MESSAGING_HAS_KAFKA
+    return {ExternalMessagingSystem::Test, ExternalMessagingSystem::Kafka};
+#else
     return {ExternalMessagingSystem::Test};
+#endif
 }
 
 ExternalMessagingConfiguration ExternalMessagingConfigurationLoader::load(const pubsub_itc_fw::TomlConfiguration& toml,
