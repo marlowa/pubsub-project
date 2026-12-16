@@ -1283,7 +1283,8 @@ kerberos_renewal_interval = "60s"
 - **Each renewal sends the program a SIGCHLD signal**, because librdkafka runs `kinit` with the C library's `system()`, and the kernel tells a process
   when a child of its own ends. With a renewal every 3 seconds, a program that counted the signals received 8 in 25 seconds. The venue's
   framework does not handle SIGCHLD, so in OAR the signal has no effect. A program with a handler of its own for SIGCHLD has it called
-  for a child process it did not start. This is librdkafka's issue 4830.
+  for a child process it did not start. This is a fault in librdkafka, its issue 4830, and has to be put right there. A program cannot be
+  expected to ignore SIGCHLD to avoid it, because many programs need the signal for children of their own.
 - The deployment gives permissions only to a program that logs in with a user name and password (section 10.5), so it refuses an OAR
   configured for Kerberos. Somebody has to give such a program's Kerberos user its permissions by hand.
 
@@ -1338,7 +1339,9 @@ example, would break ordering. The deploy step fixes these, and none of them is 
 **Permissions.** From each program's `producer_topics` and `consumer_topics`, the deploy step grants
 that program's identity permission to write exactly its producer topics and read exactly its
 consumer topics, and nothing else. A producer is also granted permission to read its own producer
-topics, because OAR finds where to resume by reading the last event it stored (section 12.1).
+topics, because OAR finds where to resume by reading the last event it stored (section 12.1). A consumer is also granted permission to
+save its position under its own name, and to write to its topic for events it cannot process, which the deploy step creates and checks as it
+does the others. It cannot write to the topic it reads.
 
 **What whoever runs the external messaging system decides.** How the system stores events is
 decided and configured by whoever runs it, not by this project, because it depends on things
@@ -1735,9 +1738,34 @@ things of them.
   retried instead, or one outage fills that topic with good events. A consumer that sets an order's
   event aside must also set aside the later events for that order, or stop.
 
-This project includes a test consumer that checks OAR's output and does each of these things. It is
-part of the first implementation, not a later addition: it is how OAR's promises in this section are
-checked.
+**The order event checker** is this project's own consumer. It does each of these things, and checks OAR's output as it does so. It is a
+Java program, `java/order-event-checker`, because Kafka's own library, Avro's and the registry's interface are all at their most widely
+used in Java. `scripts/check_order_events.py` runs it. It reads from where it last stopped until nothing has come for a few seconds, and
+then says what was wrong:
+
+- **An event out of order.** An event arrives for the first time after a later one. An ordinary consumer, which remembers only the last
+  event, would take it for a repeat and lose it. The checker remembers a digest of every event of the latest trading day, so it can tell
+  the two apart.
+- **A repeat that differs from the first copy.** The digests show this too. A repeat of an event that an earlier run of the checker
+  read is recognised, but cannot be compared.
+- **A missing event.** The sequence numbers have gaps, so the events alone cannot show that one is missing. The checker is given a list of
+  the ExecIDs that must each have an event, which a test takes from the execution reports its member was sent.
+- **An event it cannot process**, which it sets aside.
+
+**How the checker sets an event aside.** It copies the event, with its key and headers, to the topic for such events (section 10.3). The
+event may not say which order it was about, because it cannot be decoded. But its key is the order's symbol, so the checker also sets
+aside every later event of that symbol until the next trading day, when every order is a new one.
+
+**What it saves.** Kafka keeps a short text with each saved position. The checker puts there the trading day and sequence number of the
+last event that was not a repeat, and the symbols it is setting aside. The position and what goes with it are therefore always saved
+together, and the checker needs no storage of its own. The development environment deletes this position when it empties the topic,
+because the sequence numbers then start again at 1 on the same trading day.
+
+`scripts/order_event_checker_test.py` gives it streams that are wrong, through a real Kafka. `scripts/ha_test.py` runs the whole venue with
+OAR and has the checker read the result: scenario 150 kills OAR twice under load, 151 kills each matching engine publisher, 152 kills
+Kafka, and 153 runs two trading days against one Kafka. None of the four produced a repeated event, so it is the streams made for the purpose
+that show repeats are recognised and compared. The scenarios need the environment variables `PUBSUB_KAFKA_DIRECTORY` and
+`PUBSUB_APICURIO_DIRECTORY`; without them, `--scenario all` leaves these four out, and says so.
 
 ---
 

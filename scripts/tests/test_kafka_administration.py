@@ -3,6 +3,7 @@
 """Tests for the parts of setting up Kafka that need no Kafka. scripts/kafka_deployment_test.py tests the rest with a real one."""
 
 import dataclasses
+import string
 from pathlib import Path
 
 import pytest
@@ -115,6 +116,23 @@ def test_the_programs_that_publish_to_kafka_are_found_in_their_deployed_configur
     assert found == [kafka_administration.Publisher(RECORDER, "oar", "PUBSUB_OAR_KAFKA_PASSWORD", configuration, "dev.venue.",
                                                     ["dev.venue.order_events"])]
     assert not kafka_administration.publishers(environment_with_recorder(False), tmp_path)
+
+
+def test_the_order_event_checker_is_the_consumer_and_only_with_the_recorder(tmp_path):
+    """Its topics, and the topic beside each for events it cannot process, come from the configuration this project deploys for it."""
+    environment = environment_with_recorder(True)
+    configuration = tmp_path / environment["order_event_checker"]["config"]
+    configuration.parent.mkdir(parents=True)
+    template = (Path(__file__).resolve().parents[2] / "java" / "order-event-checker" / "config" / "order_event_checker.toml").read_text(encoding="utf-8")
+    configuration.write_text(string.Template(template).substitute(
+        oar_kafka_bootstrap_servers='["localhost:1"]', external_messaging_kafka_topic_prefix="dev.venue.", oar_kafka_trusted_certificates_file="a",
+        oar_kafka_registry_url="https://localhost:2", oar_kafka_registry_trusted_certificates_file="b"), encoding="utf-8")
+    consumer, = kafka_administration.consumers(environment, tmp_path)
+    assert consumer == kafka_administration.Consumer("oar_output_checker", "PUBSUB_CHECKER_KAFKA_PASSWORD", "oar_output_checker",
+                                                     "PUBSUB_CHECKER_REGISTRY_PASSWORD", "oar_output_checker", ["dev.venue.order_events"])
+    assert consumer.dead_letter_topics() == ["dev.venue.order_events.oar_output_checker.dead_letter"]
+    assert set(environment["order_event_checker"]["passwords"]) == {consumer.password_environment_variable, consumer.registry_password_environment_variable}
+    assert not kafka_administration.consumers(environment_with_recorder(False), tmp_path)
 
 
 def test_without_a_kafka_release_the_message_says_what_to_set(monkeypatch):

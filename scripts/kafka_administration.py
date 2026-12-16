@@ -57,6 +57,23 @@ class Publisher:
     topics: list[str]
 
 
+@dataclasses.dataclass(frozen=True)
+class Consumer:
+    """A program that reads events from Kafka: the user it connects as, the environment variable it takes that user's password from, the
+    user it connects to the schema registry as, with that one's password variable, the name Kafka keeps its position under, and the full
+    names of its topics."""
+    username: str
+    password_environment_variable: str
+    registry_username: str
+    registry_password_environment_variable: str
+    name: str
+    topics: list[str]
+
+    def dead_letter_topics(self) -> list[str]:
+        """The topic beside each of its topics that it copies events to when it cannot process them."""
+        return [f"{topic}.{self.name}.dead_letter" for topic in self.topics]
+
+
 def kafka_directory() -> Path:
     """The unpacked Kafka release whose tools are used."""
     configured = os.environ.get(KAFKA_DIRECTORY_VARIABLE, "")
@@ -174,6 +191,26 @@ class KafkaAdministration:
         nothing."""
         self._tool("kafka-acls.sh", "--add", "--allow-principal", f"User:{username}", "--operation", "Write", "--operation", "Read", "--topic", topic)
 
+    def allow_consuming(self, consumer: Consumer) -> None:
+        """Lets a consumer read its topics, save its position, and write to its topics for events it cannot process. Doing it again changes
+        nothing."""
+        principal = ("--add", "--allow-principal", f"User:{consumer.username}")
+        for topic in consumer.topics:
+            self._tool("kafka-acls.sh", *principal, "--operation", "Read", "--topic", topic)
+        for topic in consumer.dead_letter_topics():
+            self._tool("kafka-acls.sh", *principal, "--operation", "Write", "--topic", topic)
+        self._tool("kafka-acls.sh", *principal, "--operation", "Read", "--group", consumer.name)
+
+    def events_held(self, topic: str) -> int:
+        """How many events a topic of one partition holds."""
+        offsets = [int(self._tool("kafka-get-offsets.sh", "--topic", topic, "--time", time).strip().rsplit(":", 1)[1]) for time in ("earliest", "latest")]
+        return offsets[1] - offsets[0]
+
+    def forget_position(self, consumer: Consumer) -> None:
+        """Deletes what Kafka remembers of how far a consumer has read, if it remembers anything. The consumer must not be running."""
+        if consumer.name in self._tool("kafka-consumer-groups.sh", "--list").split():
+            self._tool("kafka-consumer-groups.sh", "--delete", "--group", consumer.name)
+
     def empty_topic(self, name: str) -> None:
         """Deletes every event in a topic. The topic itself stays, with its settings and permissions."""
         request = self._settings_file.with_name("kafka_delete_records.json")
@@ -237,32 +274,62 @@ def publishers(env: dict, install_dir: Path) -> list[Publisher]:
     return found
 
 
+def consumers(env: dict, install_dir: Path) -> list[Consumer]:
+    """The programs of the environment that read events from Kafka, from their deployed configurations. There is one, the order event
+    checker, and only where the environment runs the order activity recorder."""
+    settings = env.get("order_event_checker")
+    if settings is None or not env.get("oar", {}).get("enabled", False):
+        return []
+    messaging = read_toml(install_dir / settings["config"])["external_messaging"]
+    connection = messaging["kafka"]
+    registry = connection["registry"]
+    return [Consumer(connection["username"], connection["password_environment_variable"], registry["username"], registry["password_environment_variable"],
+                     messaging["consumer_name"], [connection["topic_prefix"] + topic for topic in messaging["consumer_topics"]])]
+
+
+def _prepare_topic(administration: KafkaAdministration, env: dict, name: str) -> None:
+    """Creates a topic if it is missing, and checks its settings."""
+    if administration.topic_exists(name):
+        print(f"  topic {name}: already exists")
+    else:
+        administration.create_topic(name)
+        print(f"  topic {name}: created")
+    problems = problems_with(administration.describe_topic(name), env["kafka_administrator"].get("single_machine", False))
+    if problems:
+        raise KafkaError(f"topic {name} must not be used as it is:\n" + "\n".join(f"  - {problem}." for problem in problems) +
+                         "\nThe deployment has not changed these settings. Kafka's administrator must put this right, and the venue be deployed again")
+
+
 def set_up_topics(env: dict, install_dir: Path) -> None:
     """Creates each topic that a program of the environment publishes to, if it is missing, checks its settings and gives the program its
-    permissions. Raises KafkaError, naming the topic and each setting that is wrong, before it gives permission to use such a topic."""
+    permissions. Then it does the same for each consumer's topics for events it cannot process, and gives the consumer its permissions.
+    Raises KafkaError, naming the topic and each setting that is wrong, before it gives permission to use such a topic."""
     administration = KafkaAdministration(env, install_dir)
     for publisher in publishers(env, install_dir):
         for name in publisher.topics:
-            if administration.topic_exists(name):
-                print(f"  topic {name}: already exists")
-            else:
-                administration.create_topic(name)
-                print(f"  topic {name}: created")
-            problems = problems_with(administration.describe_topic(name), env["kafka_administrator"].get("single_machine", False))
-            if problems:
-                raise KafkaError(f"topic {name} must not be used as it is:\n" + "\n".join(f"  - {problem}." for problem in problems) +
-                                 "\nThe deployment has not changed these settings. Kafka's administrator must put this right, and the venue be deployed again")
+            _prepare_topic(administration, env, name)
             administration.allow_publishing(publisher.username, name)
             print(f"  topic {name}: its settings are right, and {publisher.component} may write to it and read it, as user {publisher.username}")
+    for consumer in consumers(env, install_dir):
+        for name in consumer.dead_letter_topics():
+            _prepare_topic(administration, env, name)
+        administration.allow_consuming(consumer)
+        print(f"  consumer {consumer.name}: may read {', '.join(consumer.topics)}, as user {consumer.username}")
 
 
 def empty_topics(env: dict, install_dir: Path) -> None:
-    """Deletes every event in each topic that a program of the environment publishes to."""
+    """Deletes every event in each topic that a program of the environment publishes to, and in each consumer's topics for events it could
+    not process. Each consumer's position is deleted too, because it holds the sequence number of the last event read, and a consumer that
+    kept it would take new events with lower numbers for repeats."""
     administration = KafkaAdministration(env, install_dir)
-    for publisher in publishers(env, install_dir):
-        for name in publisher.topics:
-            if administration.topic_exists(name):
-                administration.empty_topic(name)
-                print(f"  emptied {name}")
-            else:
-                print(f"  {name} (absent already)")
+    readers = consumers(env, install_dir)
+    for name in [topic for publisher in publishers(env, install_dir) for topic in publisher.topics] + \
+                [topic for consumer in readers for topic in consumer.dead_letter_topics()]:
+        if administration.topic_exists(name):
+            administration.empty_topic(name)
+            print(f"  emptied {name}")
+        else:
+            print(f"  {name} (absent already)")
+    for consumer in readers:
+        administration.forget_position(consumer)
+        print(f"  deleted the position of {consumer.name}")

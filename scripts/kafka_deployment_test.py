@@ -45,6 +45,13 @@ import development_schema_registry
 from deployment_under_test import TOPIC, Deployment, new_deployment, read_command_line, require, run_test
 from kafka_client_test import TestFailure
 
+CHECKER = "oar_output_checker"
+DEAD_LETTER_TOPIC = f"{TOPIC}.{CHECKER}.dead_letter"
+RECORDER_PERMISSIONS = {("User:oar", f"TOPIC {TOPIC} LITERAL", "READ"), ("User:oar", f"TOPIC {TOPIC} LITERAL", "WRITE")}
+CHECKER_PERMISSIONS = {(f"User:{CHECKER}", f"TOPIC {TOPIC} LITERAL", "READ"), (f"User:{CHECKER}", f"TOPIC {DEAD_LETTER_TOPIC} LITERAL", "WRITE"),
+                       (f"User:{CHECKER}", f"GROUP {CHECKER} LITERAL", "READ")}
+
+
 def first_deployment(deployment: Deployment) -> None:
     """The first deployment makes a Kafka server, creates the topic, and stops the server again."""
     result = deployment.deploy()
@@ -53,10 +60,11 @@ def first_deployment(deployment: Deployment) -> None:
 
 
 def topic_was_created(deployment: Deployment) -> None:
-    """It has one partition, and the recorder has exactly the permissions it needs."""
+    """It has one partition, and so has the topic for events the checker cannot process. The recorder and the checker have exactly the
+    permissions they need."""
     require(deployment.administration().describe_topic(TOPIC).partitions == 1, "the topic does not have one partition")
-    expected = {("User:oar", f"TOPIC {TOPIC} LITERAL", operation) for operation in ("READ", "WRITE")}
-    require(deployment.permissions() == expected, f"the permissions are {deployment.permissions()}")
+    require(deployment.administration().describe_topic(DEAD_LETTER_TOPIC).partitions == 1, "the topic for events set aside does not have one partition")
+    require(deployment.permissions() == RECORDER_PERMISSIONS | CHECKER_PERMISSIONS, f"the permissions are {deployment.permissions()}")
 
 
 def deploying_again_changes_nothing(deployment: Deployment) -> None:
@@ -70,10 +78,13 @@ def deploying_again_changes_nothing(deployment: Deployment) -> None:
 def clearing_the_wals_empties_the_topic(deployment: Deployment) -> None:
     """Events the recorder's user has published are gone, and the topic is otherwise the same."""
     deployment.publish_as_recorder("first\nsecond\nthird\n")
+    deployment.tool("kafka-consumer-groups.sh", "--group", CHECKER, "--topic", f"{TOPIC}:0", "--reset-offsets", "--to-latest", "--execute")
+    require(CHECKER in deployment.tool("kafka-consumer-groups.sh", "--list").split(), "the checker's position was not saved")
     before = (deployment.administration().describe_topic(TOPIC), deployment.permissions())
     require(deployment.events_held() == 3, f"the topic holds {deployment.events_held()} events, not the 3 published")
     devenv.clear_durable_state(deployment.env, deployment.install_dir, fresh_book=False, fresh_wal=True)
     require(deployment.events_held() == 0, f"the topic still holds {deployment.events_held()} events")
+    require(CHECKER not in deployment.tool("kafka-consumer-groups.sh", "--list").split(), "the checker's position was not deleted")
     require((deployment.administration().describe_topic(TOPIC), deployment.permissions()) == before, "the topic changed")
 
 
@@ -126,7 +137,7 @@ def one_copy_where_there_should_be_more(deployment: Deployment) -> None:
     deployment.change_environment(deployment.ports)
     refusal = result.stdout.partition("error: ")[2]
     require(result.returncode != 0 and TOPIC in refusal and "min.insync.replicas is 1," in refusal, f"the deployment said: {result.stdout[-1000:]}")
-    require(not deployment.permissions(), "the deployment gave permission to use a topic it refused")
+    require(not deployment.permissions_on_topic(), "the deployment gave permission to use a topic it refused")
 
 
 def topic_put_right(deployment: Deployment) -> None:
@@ -136,7 +147,7 @@ def topic_put_right(deployment: Deployment) -> None:
     deployment.tool("kafka-configs.sh", "--alter", "--topic", TOPIC, "--delete-config", "max.message.bytes")
     result = deployment.deploy()
     require(result.returncode == 0, f"the deployment failed: {result.stdout[-1500:]}")
-    require(len(deployment.permissions()) == 2, f"the permissions are {deployment.permissions()}")
+    require(deployment.permissions() == RECORDER_PERMISSIONS | CHECKER_PERMISSIONS, f"the permissions are {deployment.permissions()}")
 
 
 def wrong_password(deployment: Deployment) -> None:

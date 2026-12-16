@@ -229,6 +229,8 @@ from fix_raw_client import FixRawClient, utc_timestamp
 from toml_parser import read_toml
 from wal_reading import (numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, wal_end_position, wal_entries, wal_problems,
                          wal_record_ids, wal_records_after)
+from kafka_administration import KafkaError
+from recorder_kafka import RECORDER, RecorderKafka, missing_variables
 from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
 from scram_credentials import write_scram_credential
 from test_event_listener import (ReceivedEvent, TestEventListener, catch_up, connection_made, follows, granted_to, introduced, lease_changed,
@@ -239,6 +241,8 @@ STARTUP_DELAY          = 1.0   # seconds between app launches
 # The trading day every sequencer is started for, and which the harness starts once the venue is up: today's date, fixed
 # when the harness starts so that a run passing midnight keeps one day (docs/venue/start_and_end_of_day.md).
 TRADING_DAY            = int(time.strftime("%Y%m%d"))
+# The trading day every scenario starts on. One that goes on to the next day changes TRADING_DAY.
+_FIRST_TRADING_DAY     = TRADING_DAY
 # How long the harness keeps asking for the start of day and pre-open once the venue is up.
 _START_DAY_TIMEOUT     = 60.0
 # Upper bound on how long a logon may take, not an expectation of how long it does take:
@@ -1296,6 +1300,14 @@ class DropCopyCheck(Enum):
     MOVED_TO_THE_OTHER_INSTANCE = "moved to the other instance"
 
 
+class RecorderCheck(Enum):
+    """What a scenario that runs the order activity recorder does to it: see the check_recorder functions."""
+    RECORDER_KILLED = 1
+    PUBLISHERS_KILLED = 2
+    KAFKA_KILLED = 3
+    TWO_TRADING_DAYS = 4
+
+
 class Scenario(NamedTuple):
     """One scenario: its number and names, what it is expected to show, the steps it takes, and the settings and checks
     that make it the scenario it is. The comment beside each field says what it does."""
@@ -1512,6 +1524,10 @@ class Scenario(NamedTuple):
     # which the service reads the reports from. See run_scenario's "drop copy" block, and docs/venue/drop_copy.md.
     with_drop_copy: bool = False
     drop_copy_check: DropCopyCheck | None = None
+    # When given, the order activity recorder is started too, with a Kafka and a schema registry, and the scenario does what this says
+    # and then has the order event checker read what Kafka holds. Needs with_publishers, which the recorder reads from, and the
+    # environment variables PUBSUB_KAFKA_DIRECTORY and PUBSUB_APICURIO_DIRECTORY. See docs/pubsub/oar_external_stream.md, section 11.
+    recorder_check: RecorderCheck | None = None
     # When True, restart a publisher during the day, then make the leading sequencer die holding records
     # its follower never received, and require each publisher's write-ahead log to hold every record once,
     # without a gap, each the same as the record the leading sequencer's log holds under that number. Needs
@@ -6753,6 +6769,92 @@ _SCENARIOS: list[Scenario] = [
             ),
         ],
     ),
+
+    # 150 -- the order activity recorder is killed and started again, twice, while orders arrive.
+    #
+    # docs/pubsub/oar_external_stream.md, sections 11 and 12. A member sends a long run of orders. While their events are being published
+    # the recorder is killed. The member's orders must go on being accepted with no recorder running (R-0052). The recorder is started
+    # again, killed again before it has caught up, and started once more. Then the order event checker reads the events from Kafka, as a
+    # consumer outside the venue would: there must be an event for every execution report the member was sent, in order, and any repeat
+    # must be the same as the first copy.
+    Scenario(
+        number=150,
+        short_name="recorder_killed_under_load",
+        description="The order activity recorder killed twice under load: trading goes on, and no event is missing or out of order",
+        expected_outcome=(
+            "every order is accepted while no recorder runs, and once it has caught up Kafka holds an event for every execution report the "
+            "member was sent, in order, any repeat being the same as the first copy"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.RECORDER_KILLED,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 151 -- each matching engine publisher in turn is killed while the recorder reads from it.
+    #
+    # docs/pubsub/oar_external_stream.md, section 12. The recorder reads its records from whichever publisher leads. The primary is killed
+    # while orders arrive, and started again; then the secondary is killed while more arrive. Whichever the recorder was reading from, it
+    # must go on from the other without losing an event.
+    Scenario(
+        number=151,
+        short_name="recorder_publisher_killed_under_load",
+        description="Each matching engine publisher killed in turn under load: the order activity recorder loses no event",
+        expected_outcome=(
+            "after each publisher is killed, every order is accepted and Kafka comes to hold an event for every execution report the member "
+            "was sent, in order, any repeat being the same as the first copy"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.PUBLISHERS_KILLED,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 152 -- Kafka is killed while the recorder publishes to it, and started again.
+    #
+    # docs/pubsub/oar_external_stream.md, section 13. Orders must go on being accepted while Kafka is down, and once it is back the
+    # recorder, which is never restarted, must publish everything it could not.
+    Scenario(
+        number=152,
+        short_name="recorder_kafka_killed_under_load",
+        description="Kafka killed under load and started again: trading goes on, and the order activity recorder loses no event",
+        expected_outcome=(
+            "every order is accepted while Kafka is down, the recorder keeps running, and once Kafka is back it comes to hold an event for "
+            "every execution report the member was sent, in order, any repeat being the same as the first copy"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.KAFKA_KILLED,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 153 -- two trading days against one Kafka.
+    #
+    # docs/pubsub/oar_external_stream.md, sections 9 and 11. The venue's sequence numbers start again at 1 each day, while the topic keeps
+    # both days' events. The venue trades, ends its day, cancelling every order still open, and is started for the next one with new
+    # WALs. The recorder must not take yesterday's last event for its position in today's records, and the checker, which remembers where
+    # it stopped, must not take today's events for repeats of yesterday's.
+    Scenario(
+        number=153,
+        short_name="recorder_two_trading_days",
+        description="Two trading days against one Kafka: the second day's events follow the first's, and none is missing",
+        expected_outcome=(
+            "for each of the two days, Kafka holds an event for every execution report the member was sent that day, in order, and the "
+            "checker takes none of the second day's events for a repeat of the first day's"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.TWO_TRADING_DAYS,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
 ]
 
 _SCENARIO_MAP: dict[int, Scenario] = {s.number: s for s in _SCENARIOS}
@@ -9881,6 +9983,218 @@ def keep_logs_of_failed_scenario(scenario: Scenario, args) -> Path | None:
     return destination
 
 
+# The orders sent in one go to the scenarios that run the order activity recorder: enough that the recorder is still publishing their events
+# when something is killed.
+_RECORDER_LOAD = 20000
+# How long Kafka may take to hold every event, once everything is running again.
+_RECORDER_CATCH_UP_TIMEOUT = 120.0
+
+
+class RecorderScenario:
+    """What the checks of the order activity recorder's scenarios share: the venue's processes, and the Kafka it publishes to."""
+
+    def __init__(self, what: str, prefix: Path, args, kafka: RecorderKafka, *, processes: dict, app_procs: list, launch_table: list) -> None:
+        self.what = what
+        self.prefix = prefix
+        self.args = args
+        self.kafka = kafka
+        self.processes = processes
+        self.app_procs = app_procs
+        self.launch_table = launch_table
+        self.member: subprocess.Popen | None = None
+
+    @property
+    def _log_dir(self) -> Path:
+        return self.prefix / "log"
+
+    def log_member_on(self) -> None:
+        """Has the member log on, whose orders make the events, and place a few, whose events have to reach Kafka. That shows that the
+        recorder is publishing, before anything is done to it."""
+        self.member = send_burst(0, self._log_dir / "fix_order_gateway_a.log")
+        self.require_every_order_accepted("with everything running")
+        self.wait_for_every_event()
+
+    def exec_ids(self) -> set[str]:
+        """The ExecID of each execution report the member has been sent that has to have an event: those that say an order was accepted,
+        cancelled or replaced."""
+        messages, _position = _received_lines(client_reports(self.member).path, 0)
+        return {fields["17"] for fields in messages if fields.get("35") == "8" and fields.get("150") in ("0", "4", "5")}
+
+    def send_load(self) -> None:
+        """Sends a long run of orders, and returns when some have been accepted and most have not."""
+        self.held_before_load = self.kafka.events_held()
+        sent_before = send_orders(self.member, _RECORDER_LOAD)
+        found, _elapsed = await_new_orders(self.member, _RECORDER_LOAD // 10, sent_before, self.args.recovery_timeout)
+        if not found:
+            die(f"{self.what}: the first {_RECORDER_LOAD // 10:,} of {_RECORDER_LOAD:,} orders were not accepted within {self.args.recovery_timeout:.0f}s")
+
+    def require_every_order_accepted(self, while_what: str) -> None:
+        """Sends a few more orders, and requires them and every one before them to be accepted."""
+        send_orders(self.member, 100)
+        sent = client_reports(self.member).orders_sent
+        found, elapsed = await_new_orders(self.member, sent, 0, self.args.recovery_timeout)
+        if not found:
+            die(f"{self.what}: {while_what}, not every one of the member's {sent:,} orders was accepted within {self.args.recovery_timeout:.0f}s")
+        log(f"  {while_what}, every one of the member's {sent:,} orders was accepted ({elapsed:.1f}s) -- OK")
+
+    def kill(self, name: str) -> None:
+        """Kills a component with SIGKILL, and confirms that it is gone."""
+        process = self.processes[name]
+        if process.poll() is not None:
+            die(f"{self.what}: {name} had already exited, with status {process.returncode}")
+        log(f"  SIGKILL -> {name} (PID {process.pid})")
+        process.kill()
+        process.wait()
+        if Path(f"/proc/{process.pid}").exists():
+            die(f"{self.what}: {name} (PID {process.pid}) is still running after SIGKILL")
+
+    def start(self, name: str) -> None:
+        """Starts a component as it was started at first."""
+        bin_name, config = next((bin_name, config) for entry, bin_name, config in self.launch_table if entry == name)
+        process = launch_app(name, bin_name, config, self.prefix / "bin", self._log_dir,
+                             extra_environment=self.kafka.recorder_environment() if name == RECORDER else None)
+        self.processes[name] = process
+        self.app_procs[:] = [entry for entry in self.app_procs if entry[0] != name] + [(name, process)]
+
+    def require_events_still_to_come(self) -> int:
+        """Requires that Kafka holds some of the load's events and not all, so that what was just killed was killed in the middle of publishing them.
+        Returns how many it holds."""
+        held, sent = self.kafka.events_held(), client_reports(self.member).orders_sent
+        if not self.held_before_load < held < self.events_of_earlier_days + sent:
+            die(f"{self.what}: Kafka holds {held:,} events for {sent:,} orders, so nothing was interrupted and the scenario would prove nothing")
+        log(f"  Kafka holds {held:,} events for the {sent:,} orders sent")
+        return held
+
+    def wait_for_every_event(self) -> int:
+        """Waits until Kafka holds as many events of this day as the member has been sent execution reports that have one, and returns how
+        many it holds in all."""
+        wanted = self.events_of_earlier_days + len(self.exec_ids())
+        held = self.kafka.wait_for_events(wanted, _RECORDER_CATCH_UP_TIMEOUT)
+        if held < wanted:
+            die(f"{self.what}: Kafka holds {held:,} events, and not {wanted:,}, {_RECORDER_CATCH_UP_TIMEOUT:.0f}s after everything was running")
+        log(f"  Kafka holds {held:,} events")
+        return held
+
+    def check_events(self) -> None:
+        """Waits until Kafka holds an event for every execution report the member was sent, and has the checker read them."""
+        wanted = self.exec_ids()
+        held = self.wait_for_every_event()
+        result = self.kafka.check_events(TRADING_DAY, wanted)
+        for line in result.stdout.splitlines()[-20:]:
+            log(f"    checker: {line}")
+        counted = re.search(r": (\d+) events, (\d+) repeats", result.stdout)
+        if result.returncode != 0 or counted is None:
+            die(f"{self.what}: the order event checker exited {result.returncode}; Kafka holds {held:,} events")
+        if int(counted.group(1)) != len(wanted):
+            die(f"{self.what}: the checker read {int(counted.group(1)):,} different events for the member's {len(wanted):,} execution reports")
+        if self.processes[RECORDER].poll() is not None:
+            die(f"{self.what}: the recorder has exited, with status {self.processes[RECORDER].returncode}")
+        log(f"  the checker read one event for each of the {len(wanted):,} execution reports, in order, and {counted.group(2)} identical repeats -- OK")
+        self.events_of_earlier_days = held
+
+    # How many events the topic held when the checker last read it, and when the last long run of orders was sent.
+    events_of_earlier_days = 0
+    held_before_load = 0
+
+
+def check_recorder_killed(scenario: RecorderScenario) -> None:
+    """Scenario 150."""
+    scenario.log_member_on()
+    scenario.send_load()
+    scenario.kill(RECORDER)
+    held = scenario.require_events_still_to_come()
+    scenario.require_every_order_accepted("with no recorder running")
+    scenario.start(RECORDER)
+    if scenario.kafka.wait_for_events(held + 1, _RECORDER_CATCH_UP_TIMEOUT) == held:
+        die(f"{scenario.what}: the recorder, started again, published nothing within {_RECORDER_CATCH_UP_TIMEOUT:.0f}s")
+    scenario.send_load()
+    scenario.kill(RECORDER)
+    scenario.require_events_still_to_come()
+    scenario.require_every_order_accepted("with no recorder running again")
+    scenario.start(RECORDER)
+    scenario.check_events()
+
+
+def check_recorder_publishers_killed(scenario: RecorderScenario) -> None:
+    """Scenario 151."""
+    scenario.log_member_on()
+    for name in ("matching_engine_publisher_primary", "matching_engine_publisher_secondary"):
+        scenario.send_load()
+        scenario.kill(name)
+        scenario.require_events_still_to_come()
+        scenario.require_every_order_accepted(f"with {name} dead")
+        scenario.wait_for_every_event()
+        scenario.start(name)
+    scenario.check_events()
+
+
+def check_recorder_kafka_killed(scenario: RecorderScenario) -> None:
+    """Scenario 152."""
+    scenario.log_member_on()
+    scenario.send_load()
+    log(f"  killed Kafka (PID {scenario.kafka.kill_kafka()})")
+    scenario.require_every_order_accepted("with Kafka down")
+    scenario.kafka.start_kafka()
+    log("  Kafka is started again")
+    scenario.require_events_still_to_come()
+    scenario.check_events()
+
+
+def check_recorder_two_trading_days(scenario: RecorderScenario) -> None:
+    """Scenario 153."""
+    global TRADING_DAY
+    scenario.log_member_on()
+    scenario.send_load()
+    scenario.require_every_order_accepted("on the first day")
+    asked = operator_requests.enter_phases(scenario.prefix, TRADING_DAY, ("Closed", "EndOfDayBegin"), "ha_test", timeout=60.0, say=log)
+    if not operator_requests.entered(scenario.prefix, asked):
+        die(f"{scenario.what}: the first day could not be ended: {asked.lines}")
+    others = {name: process for name, process in scenario.app_procs if name != RECORDER}
+    deadline = time.monotonic() + 60.0
+    while time.monotonic() < deadline and any(process.poll() is None for process in others.values()):
+        time.sleep(0.2)
+    statuses = {name: process.poll() for name, process in others.items()}
+    if any(status != 3 for status in statuses.values()):
+        die(f"{scenario.what}: every component but the recorder was to stop for the end of day, with status 3; their statuses are {statuses}")
+    # The member stayed logged on, so it was also told of each of its orders that the venue cancelled as the day ended.
+    if scenario.member.poll() is None:
+        stop_member_client(scenario.member)
+    cancelled = client_reports(scenario.member).count("4")
+    if cancelled != client_reports(scenario.member).orders_sent:
+        die(f"{scenario.what}: the member was told of {cancelled:,} cancels at the end of the day, and sent "
+            f"{client_reports(scenario.member).orders_sent:,} orders, all of which were open")
+    log(f"  the first day has ended, with {cancelled:,} orders cancelled")
+    scenario.check_events()
+    scenario.kill(RECORDER)
+
+    TRADING_DAY = int((datetime.strptime(str(TRADING_DAY), "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d"))
+    log(f"  === the second trading day, {TRADING_DAY} ===")
+    clear_open_order_regions(scenario.prefix)
+    clear_write_ahead_logs(scenario.prefix)
+    clear_lease_promise_records(scenario.prefix)
+    since = _TEST_EVENTS.mark()
+    for name, _bin_name, _config in scenario.launch_table:
+        scenario.start(name)
+        time.sleep(STARTUP_DELAY)
+    for name in ("sequencer_primary", "matching_engine"):
+        if not await_expectation(expect_leads(name), _ME_LEADER_TIMEOUT, since)[0]:
+            die(f"{scenario.what}: {name} did not lead on the second day within {_ME_LEADER_TIMEOUT:.0f}s")
+    if not operator_requests.start_trading_day(scenario.prefix, TRADING_DAY, "ha_test", timeout=_START_DAY_TIMEOUT, say=log):
+        die(f"{scenario.what}: the second trading day did not open within {_START_DAY_TIMEOUT:.0f}s")
+    scenario.log_member_on()
+    scenario.send_load()
+    scenario.require_every_order_accepted("on the second day")
+    scenario.check_events()
+
+
+_RECORDER_CHECKS: dict[RecorderCheck, Callable[[RecorderScenario], None]] = {
+    RecorderCheck.RECORDER_KILLED: check_recorder_killed,
+    RecorderCheck.PUBLISHERS_KILLED: check_recorder_publishers_killed,
+    RecorderCheck.KAFKA_KILLED: check_recorder_kafka_killed,
+    RecorderCheck.TWO_TRADING_DAYS: check_recorder_two_trading_days,
+}
+
+
 def place_orders_then_log_out(prefix: Path, count: int, tag: str, timeout: float) -> int:
     """A member logs on afresh through FIX gateway instance a, places @p count orders, waits for every acceptance, and
     logs out cleanly, which cancels them at once (docs/bug_list.md, BUG-0289). Returns the number the member sends next,
@@ -9920,6 +10234,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
     Run one scenario end-to-end.  Returns True on PASS, False on FAIL.
     Always prints a RESULT: PASS / RESULT: FAIL summary block.
     """
+    global TRADING_DAY
+    TRADING_DAY = _FIRST_TRADING_DAY
     # Numbering faults recorded by a test FIX client in an earlier scenario belong to that scenario.
     raw_client_module = sys.modules.get("fix_raw_client")
     if raw_client_module is not None:
@@ -10123,6 +10439,16 @@ def run_scenario(scenario: Scenario, args) -> bool:
         for instance in ("a", "b"):
             launch_table.append((f"drop_copy_gateway_{instance}", "drop_copy_gateway", drop_copy_config(prefix, instance)))
 
+    recorder_kafka: RecorderKafka | None = None
+    if scenario.recorder_check is not None:
+        log("  starting a Kafka and a schema registry for the order activity recorder ...")
+        try:
+            recorder_kafka = RecorderKafka(prefix)
+        except KafkaError as error:
+            log(f"FAIL: Kafka could not be set up: {error}")
+            return False
+        launch_table.append((RECORDER, "order_activity_recorder", recorder_kafka.recorder_config))
+
     if scenario.gateway_b:
         gateway_a_index = next(index for index, entry in enumerate(launch_table)
                                if entry[0] == "fix_order_gateway_a")
@@ -10312,6 +10638,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
         for name, bin_name, config in launch_table:
             log(f"  Starting {name} ...")
             extra_environment = None
+            if recorder_kafka is not None and name == RECORDER:
+                extra_environment = recorder_kafka.recorder_environment()
             if scenario.block_leader_peer_sends and name == "sequencer_primary":
                 extra_environment = blocked_peer_environment(prefix, block_flag)
             if (scenario.assert_kept_reports_forwarded or scenario.assert_answered_from_wal) and name == "sequencer_primary":
@@ -10352,7 +10680,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if scenario.assert_commands_resent_after_reconnection and name == "fix_order_gateway_a":
                 config = config_with_small_send_queue(config)
                 log(f"  {name} allows only {_SMALL_SEND_QUEUE} sends to wait on a connection, with a {_SMALL_SEND_BUFFER}-byte socket send buffer")
-            if extra_environment is not None:
+            if extra_environment is not None and "PUBSUB_TEST_BLOCK_PORTS" in extra_environment:
                 log(f"  {name} has libblock_sends_to_ports.so preloaded, blocking ports "
                     f"{extra_environment['PUBSUB_TEST_BLOCK_PORTS']} once {block_flag.name} exists")
             proc = launch_app(name, bin_name, config, bin_dir, log_dir,
@@ -13638,6 +13966,18 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_heartbeats_and_test_requests(prefix)
             else:
                 die(f"scenario {scenario.number} starts the drop copy service but names no drop_copy_check")
+
+        # ── What the order activity recorder publishes ──
+        if recorder_kafka is not None:
+            recorder_scenario = RecorderScenario(scenario.short_name, prefix, args, recorder_kafka, processes=proc_by_name, app_procs=app_procs,
+                                                 launch_table=launch_table)
+            try:
+                _RECORDER_CHECKS[scenario.recorder_check](recorder_scenario)
+            except KafkaError as error:
+                die(f"{scenario.short_name}: {error}")
+            finally:
+                # Stopped with the venue's processes. Logged off any earlier, it would leave cancels for its orders to be waited for.
+                member_proc = recorder_scenario.member
 
         # ── A firm's share, shared by its comp ids, raised for the day and kept across a change of leader ──
         if scenario.assert_firm_share:
@@ -17893,6 +18233,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if member_proc is not None:
             stop_member_client(member_proc)
         shutdown_all(app_procs)
+        if recorder_kafka is not None:
+            recorder_kafka.stop()
 
     # Once every process has stopped, so that nothing is written to the WAL while it is read. The engines run on the WAL
     # are not to die applying any order.
@@ -18040,6 +18382,11 @@ def main() -> None:
         scenarios_to_run = ([scenario for scenario in _SCENARIOS
                              if scenario.me_ha and not scenario.engine_started_first and scenario.number not in _LOAD_SCENARIOS_RUN_PRIMARY_FIRST_ONLY]
                             if args.secondary_engine_first else _SCENARIOS)
+        left_out = [scenario.number for scenario in scenarios_to_run if scenario.recorder_check is not None]
+        if missing_variables() and left_out:
+            log(f"NOT RUN: scenarios {', '.join(str(number) for number in left_out)}, which need a Kafka and a schema registry: "
+                f"{' and '.join(missing_variables())} must name them")
+            scenarios_to_run = [scenario for scenario in scenarios_to_run if scenario.recorder_check is None]
     else:
         scenario = _SCENARIO_MAP.get(args.scenario)
         if scenario is None:

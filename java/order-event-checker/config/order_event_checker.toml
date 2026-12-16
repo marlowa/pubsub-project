@@ -1,0 +1,25 @@
+# The order event checker, which reads the order activity recorder's events from Kafka as any consumer outside the venue would, and
+# reports any that is missing, out of order or different from an earlier copy of itself. scripts/check_order_events.py runs it.
+# docs/pubsub/oar_external_stream.md, sections 10 and 11, explains every setting.
+
+[external_messaging]
+system = "kafka"
+consumer_topics = ["order_events"]
+# The name under which Kafka remembers how far the checker has read. It must stay the same from one run to the next.
+consumer_name = "oar_output_checker"
+# Where to start when Kafka remembers nothing under that name: "oldest", the oldest event Kafka still holds, or "newest".
+start_when_no_saved_position = "oldest"
+
+[external_messaging.kafka]
+bootstrap_servers = ${oar_kafka_bootstrap_servers}
+topic_prefix = "${external_messaging_kafka_topic_prefix}"
+trusted_certificates_file = "${oar_kafka_trusted_certificates_file}"
+authentication = "scram_sha_512"
+username = "oar_output_checker"
+password_environment_variable = "PUBSUB_CHECKER_KAFKA_PASSWORD"
+
+[external_messaging.kafka.registry]
+url = "${oar_kafka_registry_url}"
+trusted_certificates_file = "${oar_kafka_registry_trusted_certificates_file}"
+username = "oar_output_checker"
+password_environment_variable = "PUBSUB_CHECKER_REGISTRY_PASSWORD"

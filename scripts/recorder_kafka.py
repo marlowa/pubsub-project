@@ -1,0 +1,117 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""The Kafka, the schema registry and the order event checker of those scenarios of scripts/ha_test.py that run the order activity recorder.
+
+Each scenario has a Kafka of its own, empty at the start, in var/ha_test_kafka under the install directory. The deployed configurations of
+the recorder and the checker are copied there, so that nothing the deployment made is changed, whether or not the environment runs the
+recorder. The servers listen at the development environment's ports."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import re
+import shutil
+import signal
+import subprocess
+import time
+from pathlib import Path
+
+import check_order_events
+import development_kafka
+import development_schema_registry
+import development_servers
+import devenv
+import kafka_administration
+import schema_registry
+from kafka_administration import KafkaError
+
+RECORDER = "order_activity_recorder_primary"
+_NEEDED = (kafka_administration.KAFKA_DIRECTORY_VARIABLE, development_schema_registry.APICURIO_DIRECTORY_VARIABLE)
+
+
+def missing_variables() -> list[str]:
+    """Which of the environment variables that name the Kafka and Apicurio releases are not set."""
+    return [variable for variable in _NEEDED if not os.environ.get(variable)]
+
+
+class RecorderKafka:
+    """A running Kafka with its schema registry, set up for the recorder and the checker as a deployment does it."""
+
+    def __init__(self, prefix: Path) -> None:
+        """Makes the directory afresh and starts both servers. Raises KafkaError if that fails, having stopped what it started."""
+        self.directory = prefix / "var" / "ha_test_kafka"
+        self._run_dir = self.directory / "run"
+        self._env = devenv.load_env(devenv.DEFAULT_ENV_FILE)
+        self._env["oar"]["enabled"] = True
+        self._env[check_order_events.SECTION]["jar"] = str(prefix / "lib" / "order-event-checker.jar")
+        shutil.rmtree(self.directory, ignore_errors=True)
+        shutil.copytree(prefix / "schemas", self.directory / "schemas")
+        self.recorder_config = self._copy_of_configuration(prefix, self._env["components"][RECORDER]["config"])
+        # The machine's layout of processor cores has no entry for the recorder unless the environment runs it.
+        text, replaced = re.subn(r"^cpu_pinning_enabled\s*=\s*true$", "cpu_pinning_enabled = false",
+                                 self.recorder_config.read_text(encoding="utf-8"), flags=re.M)
+        if replaced != 1:
+            raise KafkaError(f"{self.recorder_config} has {replaced} settings cpu_pinning_enabled = true, not one")
+        self.recorder_config.write_text(text, encoding="utf-8")
+        self._copy_of_configuration(prefix, self._env[check_order_events.SECTION]["config"])
+        self._kafka = contextlib.ExitStack()
+        self._registry = contextlib.ExitStack()
+        try:
+            development_kafka.prepare(self._env, self.directory, False)
+            self.start_kafka()
+            kafka_administration.set_up_topics(self._env, self.directory)
+            development_schema_registry.prepare(self._env, self.directory)
+            self._registry.enter_context(development_schema_registry.running(self._env, self.directory, self._run_dir))
+            schema_registry.register_schemas(self._env, self.directory)
+        except BaseException:
+            self.stop()
+            raise
+        self._administration = kafka_administration.KafkaAdministration(self._env, self.directory)
+
+    def _copy_of_configuration(self, prefix: Path, name: str) -> Path:
+        """Copies a deployed configuration, naming this Kafka's certificate authority in it."""
+        copy = self.directory / name
+        copy.parent.mkdir(parents=True)
+        copy.write_text((prefix / name).read_text(encoding="utf-8").replace(str(prefix / "etc" / "kafka"), str(self.directory / "etc" / "kafka")),
+                        encoding="utf-8")
+        return copy
+
+    def recorder_environment(self) -> dict[str, str]:
+        """The environment variables the recorder takes its passwords from."""
+        return {variable: kafka_administration.required_password(self._env, variable) for variable in self._env["components"][RECORDER]["passwords"]}
+
+    def start_kafka(self) -> None:
+        """Starts Kafka, and returns once it answers."""
+        self._kafka.enter_context(development_kafka.running(self._env, self.directory, self._run_dir))
+
+    def kill_kafka(self) -> int:
+        """Kills Kafka with SIGKILL, and returns the number its process had once it is gone."""
+        pid = int(development_servers.process_file(self._run_dir, development_kafka.COMPONENT).read_text(encoding="utf-8"))
+        os.kill(pid, signal.SIGKILL)
+        self._kafka.close()
+        if Path(f"/proc/{pid}").exists():
+            raise KafkaError(f"Kafka (PID {pid}) is still running after SIGKILL")
+        return pid
+
+    def events_held(self) -> int:
+        """How many events the recorder's topic holds, repeats included."""
+        return self._administration.events_held(kafka_administration.publishers(self._env, self.directory)[0].topics[0])
+
+    def wait_for_events(self, count: int, timeout: float) -> int:
+        """Waits until the topic holds at least count events, and returns how many it holds then, or when timeout seconds have passed."""
+        deadline = time.monotonic() + timeout
+        while (held := self.events_held()) < count and time.monotonic() < deadline:
+            time.sleep(0.5)
+        return held
+
+    def check_events(self, trading_day: int, exec_ids: set[str]) -> subprocess.CompletedProcess:
+        """Runs the order event checker, from where it last stopped, telling it that each of exec_ids must have an event."""
+        expected = self.directory / f"expected_{trading_day}.txt"
+        expected.write_text("".join(f"{exec_id}\n" for exec_id in sorted(exec_ids)), encoding="utf-8")
+        return check_order_events.run_checker(self._env, self.directory, 5, (trading_day, expected))
+
+    def stop(self) -> None:
+        """Stops both servers. The registry is first, because it keeps its data in Kafka."""
+        self._registry.close()
+        self._kafka.close()

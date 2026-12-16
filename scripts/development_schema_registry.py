@@ -126,16 +126,17 @@ def prepare(env: dict, install_dir: Path) -> None:
                                                   "extendedKeyUsage=serverAuth", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
                                                  authority, authority_key=authority.with_suffix(".key"))
         print(f"  generated: {certificate.relative_to(install_dir)}")
-    _write_users(env, directory / "users")
+    _write_users(env, install_dir, directory / "users")
     kafka_administration.write_settings(_settings_file(install_dir), _apicurio_settings(env, install_dir))
     _web_server_file(install_dir).write_text(_web_server_settings(env, install_dir), encoding="utf-8")
 
 
-def _write_users(env: dict, users_file: Path) -> None:
+def _write_users(env: dict, install_dir: Path, users_file: Path) -> None:
     """Writes the file of users, which holds hashes of their passwords and not the passwords."""
     administrator = env["schema_registry_administrator"]
     users = {administrator["username"]: administrator["password_environment_variable"],
-             env["oar"]["kafka"]["registry"]["username"]: env["schema_registry"]["reader_password_environment_variable"]}
+             env["oar"]["kafka"]["registry"]["username"]: env["schema_registry"]["reader_password_environment_variable"],
+             **{consumer.registry_username: consumer.registry_password_environment_variable for consumer in kafka_administration.consumers(env, install_dir)}}
     users_file.unlink(missing_ok=True)
     users_file.touch(mode=0o600)
     for username, variable in users.items():

@@ -135,6 +135,7 @@ def _make_data_directory(env: dict, install_dir: Path) -> None:
     administrator = env["kafka_administrator"]
     users = {administrator["username"]: administrator["password_environment_variable"]}
     users.update({publisher.username: publisher.password_environment_variable for publisher in kafka_administration.publishers(env, install_dir)})
+    users.update({consumer.username: consumer.password_environment_variable for consumer in kafka_administration.consumers(env, install_dir)})
     if "schema_registry" in env:
         users[env["schema_registry"]["kafka_username"]] = env["schema_registry"]["kafka_password_environment_variable"]
     user_arguments = [argument for username, variable in users.items()

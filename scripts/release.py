@@ -144,6 +144,9 @@ def deployment_jar_paths(env: dict) -> set[str]:
         comp = env["components"][component_name]
         if "jar" in comp:
             paths.add(comp["jar"])
+    # The order event checker is run by hand or by a test, and not started with the venue, so it is not a component.
+    if "order_event_checker" in env:
+        paths.add(env["order_event_checker"]["jar"])
     return paths
 
 

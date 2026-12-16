@@ -1470,6 +1470,13 @@ publishers_secondary_port = 11043
 metrics_listen_host       = "127.0.0.1"
 metrics_listen_port       = 9217
 
+# The program that reads the recorder's events from Kafka, as a consumer outside the venue would, and checks them.
+# scripts/check_order_events.py runs it; it is not started with the venue. deploy.py gives it its permissions.
+[order_event_checker]
+jar = "lib/order-event-checker.jar"
+config = "etc/order_event_checker/config/order_event_checker.toml"
+passwords = ["PUBSUB_CHECKER_KAFKA_PASSWORD", "PUBSUB_CHECKER_REGISTRY_PASSWORD"]
+
 # The Kafka user deploy.py connects as, to create the topic, check its settings and give the recorder its permissions.
 [kafka_administrator]
 username = "administrator"
@@ -1511,6 +1518,8 @@ retention_hours = 168
 # The passwords used when the environment variable of the same name is not set. They protect nothing: they are here so
 # that a development environment needs no preparation. Other environments must not have this section.
 [development_passwords]
+PUBSUB_CHECKER_KAFKA_PASSWORD = "pubsub_dev_checker"
+PUBSUB_CHECKER_REGISTRY_PASSWORD = "pubsub_dev_checker_registry"
 PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD = "pubsub_dev_administrator"
 PUBSUB_OAR_KAFKA_PASSWORD = "pubsub_dev_oar"
 PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD = "pubsub_dev_oar_registry"

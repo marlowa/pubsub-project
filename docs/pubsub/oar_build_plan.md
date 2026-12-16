@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8 and 8a are done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8, 8a and 9 are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -165,10 +165,10 @@ earlier copy. The deploy step also gives the consumer its permissions, to read t
 trading days against one Kafka. The consumer itself is tested by giving it a stream with an event missing, two exchanged, one
 repeated and one repeat altered.
 
-*Meets* R-0052 and R-0234, and gives many earlier requirements their first scenario.
+The consumer is written in Java, in `java/order-event-checker`. `scripts/order_event_checker_test.py` gives it the faulty streams through a
+real Kafka, and the scenarios are 150 to 153. Until step 12, OAR does not stop by itself at the end of the trading day, so scenario 153 stops it.
 
-**One decision is needed here:** the language of the consumer. I expect to recommend Java, because the Java libraries for Kafka,
-Avro and the registry are the most widely used, and the project already builds Java.
+*Meets* R-0052 and R-0234, and gives R-0049, R-0051 and R-0232 their first scenarios.
 
 ### Step 10: two instances
 

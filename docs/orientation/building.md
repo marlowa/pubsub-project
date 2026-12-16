@@ -73,6 +73,7 @@ the recorder checks its schema:
 ```bash
 ./scripts/kafka_deployment_test.py --kafka <directory of an unpacked Kafka release> --apicurio <directory of an unpacked Apicurio release>
 ./scripts/schema_registry_test.py --kafka <directory of an unpacked Kafka release> --apicurio <directory of an unpacked Apicurio release>
+./scripts/order_event_checker_test.py --kafka <directory of an unpacked Kafka release> --apicurio <directory of an unpacked Apicurio release>
 ```
 
 **Apache Avro's C++ library is needed only by tests.** They decode the events the order activity recorder is to publish with Avro's own

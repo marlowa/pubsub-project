@@ -22,7 +22,9 @@ from kafka_client_test import TestFailure, free_ports
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RECORDER_PROGRAM = Path("applications") / "order_activity_recorder" / "order_activity_recorder"
 TOPIC = "dev.venue.order_events"
-PASSWORDS = {"PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD": 'the "administrator\'s" pass\\word', "PUBSUB_OAR_KAFKA_PASSWORD": "the recorder's password",
+PASSWORDS = {"PUBSUB_CHECKER_KAFKA_PASSWORD": 'the "checker\'s" pass\\word',
+             "PUBSUB_CHECKER_REGISTRY_PASSWORD": "the checker's password for the registry: \\ \" $",
+             "PUBSUB_KAFKA_ADMINISTRATOR_PASSWORD": 'the "administrator\'s" pass\\word', "PUBSUB_OAR_KAFKA_PASSWORD": "the recorder's password",
              "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD": "the recorder's password for the registry: \\ \" $",
              "PUBSUB_SCHEMA_REGISTRY_ADMINISTRATOR_PASSWORD": "the deployment's password",
              "PUBSUB_SCHEMA_REGISTRY_KAFKA_PASSWORD": 'the "registry\'s" pass\\word'}
@@ -53,6 +55,10 @@ class Deployment:
         """Copies each component's configuration, and the schemas, as scripts/release.py puts them in a release."""
         for source in (PROJECT_ROOT / "applications").rglob("*.toml"):
             destination = self.install_dir / "etc" / source.parent.name / source.name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+        for source in (PROJECT_ROOT / "java").glob("*/config/*.toml"):
+            destination = self.install_dir / "etc" / source.parent.parent.name.replace("-", "_") / "config" / source.name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
         shutil.copytree(self.build / "generated_avro", self.install_dir / "schemas" / "declared")
@@ -111,8 +117,7 @@ class Deployment:
 
     def events_held(self) -> int:
         """How many events the topic holds."""
-        offsets = [int(self.tool("kafka-get-offsets.sh", "--topic", TOPIC, "--time", time).strip().rsplit(":", 1)[1]) for time in ("earliest", "latest")]
-        return offsets[1] - offsets[0]
+        return self.administration().events_held(TOPIC)
 
     def permissions(self) -> set[tuple[str, str, str]]:
         """Every permission there is: who has it, for what, and to do what."""
@@ -126,6 +131,10 @@ class Deployment:
             if granted is not None:
                 found.add((granted.group(1), resource, granted.group(2)))
         return found
+
+    def permissions_on_topic(self) -> set[tuple[str, str, str]]:
+        """Every permission there is for the recorder's topic."""
+        return {permission for permission in self.permissions() if permission[1] == f"TOPIC {TOPIC} LITERAL"}
 
     def replace_topic(self, partitions: int, *settings: str) -> None:
         """Deletes the topic and its permissions, and creates it as an administrator might have."""
@@ -145,7 +154,7 @@ class Deployment:
             require(text in refusal, f"the refusal does not say {text!r}: {refusal or result.stdout[-1000:]}")
         require(refusal.count("\n  - ") == 1, f"the refusal names more than the one thing that is wrong: {refusal}")
         require(self.administration().describe_topic(TOPIC) == before, "the deployment changed the topic")
-        require(not self.permissions(), "the deployment gave permission to use a topic it refused")
+        require(not self.permissions_on_topic(), "the deployment gave permission to use a topic it refused")
 
 
 def run_test(test: Callable[[Deployment], None], deployment: Deployment) -> bool:

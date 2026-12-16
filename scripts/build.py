@@ -1319,6 +1319,26 @@ def build_avro_schema_compatibility(source_dir: Path, skip_tests: bool, clean: b
     run_released_schema_checks(source_dir, compatibility_checker=jars[0])
 
 
+def build_order_event_checker(source_dir: Path, install_dir: Path, skip_tests: bool, clean: bool):
+    """Build the Java program that checks the order activity recorder's events, and copy it to install_dir/lib/order-event-checker.jar."""
+    check_mvn()
+
+    java_dir = source_dir / "java" / "order-event-checker"
+    mvn_cmd = ["mvn"] + maven_goals(clean, False)
+    if skip_tests:
+        mvn_cmd.append("-DskipTests")
+    run_command(mvn_cmd, cwd=java_dir, description="Building the order event checker")
+
+    jars = [jar for jar in (java_dir / "target").glob("order-event-checker-*.jar") if not jar.name.startswith("original-")]
+    if len(jars) != 1:
+        print(f"ERROR: expected exactly one order-event-checker JAR in {java_dir / 'target'}, found: {[jar.name for jar in jars]}", file=sys.stderr)
+        sys.exit(1)
+    lib_dir = install_dir / "lib"
+    lib_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(jars[0], lib_dir / "order-event-checker.jar")
+    print(f"\n✓ Order event checker installed: {lib_dir / 'order-event-checker.jar'}")
+
+
 def build_java_service(source_dir: Path, install_dir: Path, skip_tests: bool, clean: bool, coverage: bool = False):
     """Build the Java admin service fat JAR and copy it to install_dir/lib/."""
     check_mvn()
@@ -1692,6 +1712,7 @@ Examples:
     if not args.no_java and not clang_tidy_enabled(args):
         java_coverage = args.coverage_report or args.java_coverage
         build_avro_schema_compatibility(source_dir, skip_tests=skip_java_tests, clean=args.clean)
+        build_order_event_checker(source_dir, staging_dir, skip_tests=skip_java_tests, clean=args.clean)
         build_java_service(source_dir, staging_dir,
                            skip_tests=skip_java_tests, clean=args.clean,
                            coverage=java_coverage)
