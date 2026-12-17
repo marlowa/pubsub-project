@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 344 |
-| Open | 55 (26 defects, 29 tasks) |
+| Bugs recorded | 345 |
+| Open | 56 (27 defects, 29 tasks) |
 | Closed | 289 |
-| Next id | BUG-0345 |
+| Next id | BUG-0346 |
 
 ## Open bugs by severity
 
-1 high, 34 medium, 20 low.
+1 high, 34 medium, 21 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -68,6 +68,7 @@
 | [BUG-0334](#bug_0334) | low | defect | The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it |
 | [BUG-0342](#bug_0342) | low | defect | An outgoing TLS connection made by the library does not check that the certificate names the server |
 | [BUG-0344](#bug_0344) | low | defect | The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support |
+| [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
 
 ---
 
@@ -187,6 +188,20 @@ both.
 **What is wanted.** The drop copy gateway learns of the end of the day, stops and keeps its last trading state as the order gateways do
 ([start_and_end_of_day.md](venue/start_and_end_of_day.md), section 4.4). `scripts/trading_day_test.py` then passes.
 No build or regular test run includes that test, which is why nothing reported this.
+
+### BUG-0345: Five unit test files write their files to /tmp, through GoogleTest's temporary directory {#bug_0345}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-17 |
+| Recorded | 2026-12-17 |
+| How | Reading the output of `scripts/devsetup.sh`, in which `FixCaptureTest` logs that it writes `/tmp/fix_capture_test.bin` |
+| Impact | Two builds or test runs on one machine at the same time can write over each other's files, and a file left behind by one run can be read by the next |
+| Description | Nothing the project runs may write to a directory the whole machine shares, tests included. `testing::TempDir()` returns `/tmp/` unless the environment variable `TEST_TMPDIR` is set, and nothing sets it. These tests use it: `FixCaptureTest.cpp` (FIX gateway), `DropCopyConfigurationLoaderTest.cpp`, `SessionNumbersTest.cpp` and `DropCopyScopeTest.cpp` (drop copy gateway), and `ReportIdentifiersTest.cpp` (matching engine) |
+
+**What is wanted.** Each test makes its own directory under the directory it is run from, with `mkdtemp`, as the other unit tests do, and
+removes it at the end. Making one fail on purpose, by leaving a file in `/tmp`, shows the check finds it, if a check is added.
 
 ### BUG-0344: The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support {#bug_0344}
 
