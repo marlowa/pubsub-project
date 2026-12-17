@@ -145,3 +145,44 @@ TEST_F(TradingDayOfFileTest, AComponentIsGivenItsTradingDayOnItsCommandLine) {
     EXPECT_FALSE(pubsub_itc_fw::parse_component_arguments(5, not_a_day, "arbiter", errors).has_value());
     EXPECT_NE(errors.str().find("is not a date written as YYYYMMDD"), std::string::npos);
 }
+
+TEST_F(TradingDayOfFileTest, AComponentThatDoesNotReplayRefusesTheReplayOption) {
+    const char* const replay[] = {"arbiter", "arbiter.log", "arbiter.toml", "--trading-day", "20261116", "--replay", "recovery."};
+    std::ostringstream errors;
+    EXPECT_FALSE(pubsub_itc_fw::parse_component_arguments(7, replay, "arbiter", errors).has_value());
+    EXPECT_NE(errors.str().find("Usage: arbiter"), std::string::npos);
+}
+
+TEST_F(TradingDayOfFileTest, AComponentThatCanReplayIsNotReplayingWithoutTheOption) {
+    const char* const everyday[] = {"recorder", "recorder.log", "recorder.toml", "--trading-day", "20261116"};
+    std::ostringstream errors;
+    const std::optional<pubsub_itc_fw::ComponentArguments> arguments =
+        pubsub_itc_fw::parse_replayable_component_arguments(5, everyday, "recorder", "topic prefix", errors);
+    ASSERT_TRUE(arguments.has_value());
+    EXPECT_EQ(arguments->trading_day, today);
+    EXPECT_FALSE(arguments->replay.has_value());
+}
+
+TEST_F(TradingDayOfFileTest, AComponentThatCanReplayIsGivenWhatFollowsTheOption) {
+    const char* const replay[] = {"recorder", "recorder.log", "recorder.toml", "--trading-day", "20261116", "--replay", "recovery."};
+    std::ostringstream errors;
+    const std::optional<pubsub_itc_fw::ComponentArguments> arguments =
+        pubsub_itc_fw::parse_replayable_component_arguments(7, replay, "recorder", "topic prefix", errors);
+    ASSERT_TRUE(arguments.has_value());
+    EXPECT_EQ(arguments->trading_day, today);
+    EXPECT_EQ(arguments->replay, std::optional<std::string>("recovery."));
+}
+
+TEST_F(TradingDayOfFileTest, TheReplayOptionNeedsAValueAndNothingElseIsAccepted) {
+    std::ostringstream errors;
+    const char* const empty[] = {"recorder", "recorder.log", "recorder.toml", "--trading-day", "20261116", "--replay", ""};
+    EXPECT_FALSE(pubsub_itc_fw::parse_replayable_component_arguments(7, empty, "recorder", "topic prefix", errors).has_value());
+    EXPECT_NE(errors.str().find("--replay is given nothing; it needs the topic prefix"), std::string::npos);
+    const char* const missing_value[] = {"recorder", "recorder.log", "recorder.toml", "--trading-day", "20261116", "--replay"};
+    EXPECT_FALSE(pubsub_itc_fw::parse_replayable_component_arguments(6, missing_value, "recorder", "topic prefix", errors).has_value());
+    const char* const other_option[] = {"recorder", "recorder.log", "recorder.toml", "--trading-day", "20261116", "--other", "x"};
+    EXPECT_FALSE(pubsub_itc_fw::parse_replayable_component_arguments(7, other_option, "recorder", "topic prefix", errors).has_value());
+    const char* const not_a_day[] = {"recorder", "recorder.log", "recorder.toml", "--trading-day", "20261131", "--replay", "recovery."};
+    EXPECT_FALSE(pubsub_itc_fw::parse_replayable_component_arguments(7, not_a_day, "recorder", "topic prefix", errors).has_value());
+    EXPECT_NE(errors.str().find("[--replay <topic prefix>]"), std::string::npos);
+}
