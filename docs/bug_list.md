@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 347 |
-| Open | 58 (29 defects, 29 tasks) |
-| Closed | 289 |
+| Open | 57 (28 defects, 29 tasks) |
+| Closed | 290 |
 | Next id | BUG-0348 |
 
 ## Open bugs by severity
 
-1 high, 34 medium, 23 low.
+1 high, 34 medium, 22 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -69,7 +69,6 @@
 | [BUG-0342](#bug_0342) | low | defect | An outgoing TLS connection made by the library does not check that the certificate names the server |
 | [BUG-0344](#bug_0344) | low | defect | The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support |
 | [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
-| [BUG-0346](#bug_0346) | low | defect | Scenario 150 can fail saying events were published with no recorder leading, while one was about to lead |
 | [BUG-0347](#bug_0347) | low | defect | A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted |
 
 ---
@@ -208,20 +207,6 @@ busy; they had also passed 200 times without it, so this does not show the chang
 
 **What is wanted.** No recurrence over the developer loop's runs in the coming weeks, after which this entry is closed. If it fails
 again, the explanation above is wrong, and the test's times are to be logged to find the real one.
-
-### BUG-0346: Scenario 150 can fail saying events were published with no recorder leading, while one was about to lead {#bug_0346}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-17 |
-| Recorded | 2026-12-17 |
-| How | Once in two runs of scenario 150 of `ha_test.py`, run as part of a set of scenarios; the run straight after passed |
-| Impact | Scenario 150 fails now and then although both recorders behaved correctly, so a real failure of it is easy to dismiss as this one |
-| Description | Scenario 150 kills both recorders under load, counts the events Kafka holds, starts both again, waits until Kafka holds one event more than it counted, and then requires that one of the recorders has said that it leads. In the run that failed, the recorders were started at 09:18:06, the primary took the lead at 09:18:09.78 and began publishing half a second later, and the scenario failed at 09:18:11. Either Kafka's count after the kill was too low, so that events the killed leader had already sent were counted as new ones, or the scenario looked for the leader's report before reading it. Which, is not yet known |
-
-**What is wanted.** Find which of the two it is, from the times at which the count was taken and the report was read, and make the scenario
-wait for the report that a recorder leads before it counts what was published, so that the order of the two no longer matters.
 
 ### BUG-0345: Five unit test files write their files to /tmp, through GoogleTest's temporary directory {#bug_0345}
 
@@ -2347,6 +2332,18 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0346: Scenario 150 can fail saying events were published with no recorder leading, while one was about to lead {#bug_0346}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-17 |
+| Recorded | 2026-12-17 |
+| How | Once in two runs of scenario 150 of `ha_test.py`, run as part of a set of scenarios; the run straight after passed |
+| Impact | Scenario 150 fails now and then although both recorders behaved correctly, so a real failure of it is easy to dismiss as this one |
+| Fixed | 2026-12-17 -- `TestEventListener.pump()` reads a connection in the same call that accepts it (1447d120). A unit test of a component that connects and sends an event before the test asks about it fails without the change; six runs of scenario 150 in a row pass, where one run in four failed before |
+| Description | Scenario 150 starts both recorders again, waits until Kafka holds an event more than before, and then asks whether either recorder has said that it leads. The test's listener reads its sockets only while the test waits on it, and it was not read while the test waited on Kafka. `pump()` made one pass over what was ready, and a connection accepted in that pass could only be read in the next. So when the scenario asked, the recorder started again had a connection accepted but had not yet introduced itself; the listener took it to have no connection, asked it for no checkpoint, and found no report that it leads. Kafka's count was not too low: it does not change after the recorders are killed, in six kills measured |
 
 ### BUG-0340: The FIX gateways leave out of an execution report fields that the report has {#bug_0340}
 
