@@ -60,7 +60,9 @@ The program is `quarkus-run.jar` in that directory.
 ### 2. Give it a user in Kafka
 
 Apicurio logs in to Kafka as a user of its own, with SCRAM-SHA-512, over an encrypted connection. It keeps its data in two topics,
-`kafkasql-journal` and `kafkasql-snapshots`, which it creates itself. Afterwards, check three things about them:
+`kafkasql-journal` and `kafkasql-snapshots`, which it creates itself. It also creates a third, `registry-events`, on which it announces
+each change made to it, such as a schema registered, for any program that wants to follow them. That topic is not its data. Afterwards,
+check three things about the two that are:
 
 - **They are on as many machines as the recorder's topic is.** The events cannot be decoded without them.
 - **Kafka never deletes their contents by age or by size.** They are Apicurio's data, not a record of passing events.
@@ -70,9 +72,40 @@ Apicurio logs in to Kafka as a user of its own, with SCRAM-SHA-512, over an encr
 kafka-topics.sh --bootstrap-server <kafka> --command-config <administrator's settings> --describe --topic kafkasql-journal
 ```
 
-> **Not yet tested: the permissions it needs.** In the development environment Apicurio's user is a Kafka superuser, which may do anything. In
-> production it should have permission only for those two topics and for the consumer groups it uses. Which permissions those are has not been
-> established. Find them in a test system before production, by giving the user only what Kafka's log says it was refused.
+**Give its user these permissions, and make it no superuser.** Anyone who gets onto the registry's machine can read its settings file,
+which holds this user's password (rule 3 above). A superuser may do anything in Kafka, including deleting the recorder's topic; this user
+may touch only Apicurio's own three topics and its own consumer groups.
+
+```bash
+ACL="kafka-acls.sh --bootstrap-server <kafka> --command-config <administrator's settings> --add --allow-principal User:<registry user>"
+for topic in kafkasql-journal kafkasql-snapshots registry-events; do
+    $ACL --operation Create --operation Describe --operation DescribeConfigs --topic $topic
+done
+$ACL --operation Read --operation Write --topic kafkasql-journal
+$ACL --operation Read --operation Write --topic kafkasql-snapshots
+$ACL --operation Write --topic registry-events
+$ACL --operation Read --operation Describe --group apicurio- --resource-pattern-type prefixed
+```
+
+What each is for:
+
+| Permission | Why Apicurio needs it |
+|---|---|
+| Create, Describe and DescribeConfigs on its three topics | It creates each topic if it is missing, and checks its settings every time it starts |
+| Read on `kafkasql-journal` and `kafkasql-snapshots` | It holds nothing on disk, so each time it starts it reads its data back from them |
+| Write on `kafkasql-journal` | Every change, such as a schema registered, is written there. Kafka also refuses to start its producer without some Write permission, and says only "Cluster authorization failed", without logging a refusal |
+| Write on `registry-events` | It announces each change there, and the change fails if it cannot |
+| Write on `kafkasql-snapshots` | For a snapshot of its data, which saves reading the whole journal when it starts. See below |
+| Read and Describe on every consumer group whose name starts `apicurio-` | It reads its topics back through a new consumer group each time it starts, named `apicurio-` and a random suffix. It ignores a fixed group name, by design; `apicurio.kafkasql.consumer.group-prefix` changes the prefix, and the permission must change with it |
+
+All of these except Write on `kafkasql-snapshots` were found by giving the user no permissions and granting only what Kafka refused, until
+Apicurio started, registered the recorder's schema, and, started again, still held it. Apicurio 3.4.0 took no snapshot in that test, even
+when set to take one every ten seconds, so Write on `kafkasql-snapshots` has not been needed in a test. It is granted because a snapshot is
+written to that topic, and without it a snapshot would fail.
+
+Whether Create can be left out, if the Kafka administrator makes the three topics before Apicurio first starts, has not been tried.
+Apicurio writes snapshot files to the directory `apicurio.storage.snapshot.location` names, which is
+the machine's shared temporary directory unless it is set.
 
 ### 3. Configure Apicurio
 
