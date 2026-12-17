@@ -227,7 +227,9 @@ refused.
   The venue shall end the trading day without waiting for the external messaging
   system. After the end of the day, the recorder shall go on until the external
   messaging system has confirmed every event of the day, for no longer than a
-  configured time. Where that time passes first, the recorder, and the publisher
+  time configured for each environment, and shall then stop. Only the leading
+  recorder shall wait; the other shall stop when the end of the day arrives.
+  Where that time passes first, the recorder, and the publisher
   whose records it reads, shall each report at Critical that the day's external
   record is incomplete, naming the trading day and the last event confirmed, and
   saying that the day's archived WALs must be kept until the record has been
@@ -240,8 +242,9 @@ refused.
   day is incomplete, and has to keep its archive until it is complete. The publisher
   reports it as well as the recorder, because the recorder itself may be what has
   failed. Production monitoring raises its alarms from Critical records
-  (\cref{sec:syslog-for-alarms}).}
-  \uncovered{no scenario checks it}
+  (\cref{sec:syslog-for-alarms}). The recorder that is not leading has nothing to
+  publish, so it does not wait.}
+  \uncovered{only the recorder's own tests check it, until the scenarios of the end of day are built}
 \end{requirement}
 
 \subsection{Who is told}

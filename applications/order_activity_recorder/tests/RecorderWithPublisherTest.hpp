@@ -88,17 +88,46 @@ class RecorderWithPublisherTest : public ::testing::Test {
     // Writes records 1 to `last` and starts the publisher. The record numbered `unreadable`, if there is one, is not an execution
     // report although its type says so.
     void start_publisher(int64_t last, int64_t unreadable = 0) {
-        {
-            pubsub_itc_fw::WalWriter writer;
-            writer.open(wal_directory_, 16UL * 1024UL * 1024UL, {0, 0});
-            for (int64_t seq_no = 1; seq_no <= last; ++seq_no) {
-                const std::vector<uint8_t> entry = seq_no == unreadable ? DayOfRecords::unreadable_entry(seq_no) : DayOfRecords::entry_for(seq_no);
-                writer.append(seq_no, entry.data(), entry.size());
-                if (seq_no != unreadable && DayOfRecords::has_event(seq_no)) {
-                    expected_.push_back(seq_no);
-                }
+        write_day(last, unreadable, DayEnds::No);
+        start_publisher_of_what_is_written();
+    }
+
+    // Writes records 1 to `last`, then the end-of-day begin, naming the latest execution report among them, and the end-of-day end;
+    // and starts the publisher.
+    void start_publisher_of_a_day_that_ends(int64_t last) {
+        write_day(last, 0, DayEnds::Yes);
+        start_publisher_of_what_is_written();
+    }
+
+    // Whether the recorder has stopped of its own accord, or is stopping.
+    bool recorder_stopped(int instance = primary) const {
+        const RunningRecorder& recorder = recorders_.at(static_cast<size_t>(instance) - 1);
+        return recorder.reactor != nullptr && recorder.reactor->is_finished();
+    }
+
+  private:
+    enum class DayEnds { No, Yes };
+
+    void write_day(int64_t last, int64_t unreadable, DayEnds ends) {
+        pubsub_itc_fw::WalWriter writer;
+        writer.open(wal_directory_, 16UL * 1024UL * 1024UL, {0, 0});
+        for (int64_t seq_no = 1; seq_no <= last; ++seq_no) {
+            const std::vector<uint8_t> entry = seq_no == unreadable ? DayOfRecords::unreadable_entry(seq_no) : DayOfRecords::entry_for(seq_no);
+            writer.append(seq_no, entry.data(), entry.size());
+            if (seq_no != unreadable && DayOfRecords::has_event(seq_no)) {
+                expected_.push_back(seq_no);
             }
         }
+        if (ends == DayEnds::Yes) {
+            const std::vector<uint8_t> begin =
+                DayOfRecords::phase_entry(last + 1, pubsub_itc_fw_app::TradingPhase::EndOfDayBegin, DayOfRecords::last_execution_report_up_to(last));
+            writer.append(last + 1, begin.data(), begin.size());
+            const std::vector<uint8_t> end = DayOfRecords::phase_entry(last + 2, pubsub_itc_fw_app::TradingPhase::EndOfDayEnd, 0);
+            writer.append(last + 2, end.data(), end.size());
+        }
+    }
+
+    void start_publisher_of_what_is_written() {
         publisher_reactor_ = std::make_unique<pubsub_itc_fw::Reactor>(reactor_configuration(), publisher_services_, logger_->logger);
         publisher_reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{"127.0.0.1", 0}, pubsub_itc_fw::ThreadID{2});
         publisher_ = pubsub_itc_fw::ApplicationThread::create<PublisherThread>(logger_->logger, *publisher_reactor_, wal_directory_);
@@ -107,6 +136,7 @@ class RecorderWithPublisherTest : public ::testing::Test {
         ASSERT_TRUE(wait_for([this]() { return publisher_reactor_->is_initialized(); }));
     }
 
+  protected:
     // Turns high availability on, for the recorders started after this. It grants nothing for the first lease period.
     void start_arbiter() {
         lease_.period = std::chrono::milliseconds(1000);
@@ -135,6 +165,7 @@ class RecorderWithPublisherTest : public ::testing::Test {
         config.technical_events.primary_host = "127.0.0.1";
         config.technical_events.primary_port = port;
         config.external_messaging.producer = producer_;
+        config.end_of_day_wait = end_of_day_wait_;
         config.instance_id = instance;
         recorder.services = std::make_unique<pubsub_itc_fw::ServiceRegistry>();
         add_service(recorder, RecorderThread::publisher_primary_service, port);
@@ -183,6 +214,8 @@ class RecorderWithPublisherTest : public ::testing::Test {
     std::unique_ptr<pubsub_itc_fw::tests_common::LoggerWithSink> logger_;
     std::string wal_directory_;
     external_messaging::ProducerConfiguration producer_;
+    // How long a recorder started after this is set goes on after the end-of-day end.
+    std::chrono::milliseconds end_of_day_wait_{std::chrono::seconds(30)};
     // The records there should be an event for, in order.
     std::vector<int64_t> expected_;
     std::shared_ptr<PublisherThread> publisher_;

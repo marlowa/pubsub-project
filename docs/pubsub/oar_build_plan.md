@@ -231,6 +231,11 @@ OAR knows it has every execution report of the day from the end-of-day begin, wh
 execution report, written by the leading sequencer (section 13.6, R-0242). This step adds that field to the technical event and
 has the sequencer fill it in.
 
+Progress: the field in the end-of-day begin, filled in by the sequencer, is done. OAR's own end of day is done: the leading
+instance stops once every execution report up to the one the begin names is finished with, or reports the day incomplete at
+Critical once `end_of_day_wait` has passed and stops; the instance that is not leading stops at once; and `deploy.py` takes
+`end_of_day_wait` from `[oar] end_of_day_wait` in the environment file. Still to do: the publisher's wait, and the scenarios.
+
 ### Step 12a: publishing a past day from its archived WALs
 
 OAR publishes a trading day that has ended, from that day's archived WALs, to recover a record that was not complete, or to give a

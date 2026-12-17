@@ -109,6 +109,9 @@ cpu_pinning_enabled = false
 cpu_pinning_reserve_cpu0 = true
 connect_retry_warning_interval = "15m"
 
+[end_of_day]
+wait = "90s"
+
 [event_queue_pool]
 objects_per_slab = 64
 initial_slabs = 1
@@ -146,6 +149,7 @@ TEST_F(OrderActivityRecorderConfigurationLoaderTest, EverySettingIsRead) {
     EXPECT_EQ(config.external_messaging.producer->producer_identity, "venue-oar");
     EXPECT_EQ(config.external_messaging.producer->unconfirmed_high_watermark, 50'000);
     EXPECT_EQ(config.connect_retry_warning_interval, std::chrono::minutes(15));
+    EXPECT_EQ(config.end_of_day_wait, std::chrono::seconds(90));
     EXPECT_EQ(config.event_queue_pool_objects_per_slab, 64);
     EXPECT_EQ(config.command_queue_pool_objects_per_slab, 32);
     EXPECT_EQ(config.command_queue_pool_initial_slabs, 2);
@@ -188,6 +192,16 @@ TEST_F(OrderActivityRecorderConfigurationLoaderTest, LeavingOutTheTopicItPublish
 TEST_F(OrderActivityRecorderConfigurationLoaderTest, ALogLevelThatDoesNotExistIsRefused) {
     replace("applog_level = \"info\"", "applog_level = \"loud\"");
     expect_refusal_naming("logging.applog_level 'loud'");
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, NoTimeToFinishTheDayIsRefused) {
+    replace("wait = \"90s\"", "wait = \"0s\"");
+    expect_refusal_naming("end_of_day.wait must be more than nothing");
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, LeavingOutTheTimeToFinishTheDayIsRefused) {
+    replace("[end_of_day]\nwait = \"90s\"\n", "");
+    expect_refusal_naming("end_of_day.wait");
 }
 
 } // namespaces

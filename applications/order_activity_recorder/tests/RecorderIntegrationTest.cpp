@@ -561,4 +561,44 @@ TEST_F(RecorderIntegrationTest, EachRecorderReportsALostConnectionInTheWordsForI
     EXPECT_EQ(records_containing("this instance leads"), 1U) << "losing the external messaging system changed which recorder leads";
 }
 
+// At the end of the day the leader goes on until every event of the day is stored, and then stops of its own accord (R-0222).
+TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayTheRecorderStopsOnceEveryEventIsStored) {
+    start_publisher_of_a_day_that_ends(3000);
+    start_recorder();
+    ASSERT_TRUE(wait_for([this]() { return recorder_stopped(); }));
+    EXPECT_EQ(system_.stored().size(), expected_.size()) << "it stopped before every event was stored";
+    expect_every_event_once_repeats_are_discarded();
+    EXPECT_EQ(records_containing("shutdown entered. Reason: every event of trading day 20261215 is stored, up to the day's last execution report, "
+                                 "record 3000"),
+              1U);
+    EXPECT_EQ(records_containing("is incomplete"), 0U);
+}
+
+// With nothing being stored, the leader waits only for end_of_day_wait, reports the day incomplete at Critical once, and stops.
+TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayWithEventsNotStoredItReportsTheDayIncompleteAndStops) {
+    end_of_day_wait_ = std::chrono::milliseconds(500);
+    system_.disconnect();
+    start_publisher_of_a_day_that_ends(1000);
+    const auto started = std::chrono::steady_clock::now();
+    start_recorder();
+    ASSERT_TRUE(wait_for([this]() { return recorder_stopped(); }));
+    EXPECT_GE(std::chrono::steady_clock::now() - started, end_of_day_wait_) << "it stopped before end_of_day_wait had passed";
+    EXPECT_EQ(records_containing("the external record of trading day 20261215 is incomplete"), 1U) << "said once, at Critical";
+    EXPECT_EQ(records_containing("the day's last execution report is record 1000. The day's archived WALs must be kept"), 1U);
+    EXPECT_EQ(records_containing("shutdown entered. Reason: the end-of-day end of trading day 20261215, with the day's external record incomplete"), 1U);
+}
+
+// Of two recorders, both stop, and every event is stored once. The secondary is started after the primary leads, and the day's
+// end is in the WAL from the start, so the secondary receives it before its role is decided: it waits, and once the primary has
+// finished the day and stopped, it leads, finds every event stored, and stops too. A follower whose role is decided when the day
+// ends, which stops at once, is shown by the high availability scenarios of the end of the day.
+TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayBothRecordersStopAndEveryEventIsStoredOnce) {
+    start_publisher_of_a_day_that_ends(3000);
+    start_pair_led_by_primary();
+    ASSERT_TRUE(wait_for([this]() { return recorder_stopped(primary) && recorder_stopped(secondary); }));
+    EXPECT_EQ(system_.stored().size(), expected_.size());
+    expect_every_event_once_repeats_are_discarded();
+    EXPECT_EQ(records_containing("is incomplete"), 0U);
+}
+
 } // namespaces

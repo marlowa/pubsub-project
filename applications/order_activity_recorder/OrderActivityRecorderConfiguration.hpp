@@ -52,6 +52,11 @@ struct OrderActivityRecorderConfiguration {
     /// [technical_events]: the technical_events topic of each publisher, from which the trading day is learnt.
     pubsub_itc_fw::TechnicalEventsSubscription technical_events;
 
+    /// [end_of_day] wait: how long the leading instance goes on after the end-of-day end, for the external messaging system to
+    /// confirm every event of the day, before it reports the day's external record incomplete and stops
+    /// (docs/pubsub/oar_external_stream.md, section 13.6).
+    std::chrono::milliseconds end_of_day_wait{std::chrono::seconds(60)};
+
     /// [external_messaging]. It always has a producer, because the recorder publishes.
     external_messaging::ExternalMessagingConfiguration external_messaging;
 

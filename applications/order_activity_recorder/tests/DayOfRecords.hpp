@@ -73,6 +73,31 @@ class DayOfRecords {
         return wal_entry(seq_no, pubsub_itc_fw_app::ExecutionReport::message_pdu_id, execution_report(seq_no, pubsub_itc_fw_app::ExecType::New), "MEMBER1");
     }
 
+    /// Whether the record is an execution report: every record but the start of the day and the members' orders.
+    static bool is_execution_report(int64_t seq_no) {
+        return kind_of(seq_no) != RecordKind::StartOfDay && kind_of(seq_no) != RecordKind::NewOrder;
+    }
+
+    /// The latest execution report among the records 1 to @p last, as the end-of-day begin names it; 0 if there is none.
+    static int64_t last_execution_report_up_to(int64_t last) {
+        for (int64_t seq_no = last; seq_no > 0; --seq_no) {
+            if (is_execution_report(seq_no)) {
+                return seq_no;
+            }
+        }
+        return 0;
+    }
+
+    /// The technical event entering @p phase, as an entry in the WAL. @p last_report is what the end-of-day begin names.
+    static std::vector<uint8_t> phase_entry(int64_t seq_no, pubsub_itc_fw_app::TradingPhase phase, int64_t last_report) {
+        pubsub_itc_fw_app::TechnicalEvent event{};
+        event.phase = phase;
+        event.trading_day = trading_day;
+        event.reason = pubsub_itc_fw_app::TechnicalEventReason::Scheduled;
+        event.last_execution_report_seq_no = phase == pubsub_itc_fw_app::TradingPhase::EndOfDayBegin ? last_report : 0;
+        return wal_entry(seq_no, pubsub_itc_fw_app::TechnicalEvent::message_pdu_id, encoded(event), "");
+    }
+
     /// An entry that says it is an execution report but does not decode as one.
     static std::vector<uint8_t> unreadable_entry(int64_t seq_no) {
         return wal_entry(seq_no, pubsub_itc_fw_app::ExecutionReport::message_pdu_id, {1, 2, 3}, "MEMBER1");

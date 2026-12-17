@@ -1473,6 +1473,12 @@ producer_identity = "dev-venue-oar"
 # way. It must be longer than a restart of the leading recorder, the time the recorder then takes to publish what built up
 # meanwhile, and the other instance taking the lead, each measured on this environment's machines.
 backlog_alarm_after = "120s"
+# How long the leading recorder goes on after the end-of-day end, for Kafka to confirm every event of the day
+# (docs/pubsub/oar_external_stream.md, section 13.6). It stops as soon as every one is confirmed. If this time passes first, it
+# logs at Critical that the day's record in Kafka is incomplete, and stops; the rest is published from the day's archived WALs.
+# The end of the day never waits for the recorder. It should be longer than Kafka takes, on this environment's machines, to
+# confirm what is left unconfirmed in an ordinary day's last seconds.
+end_of_day_wait = "60s"
 
 [oar.kafka]
 bootstrap_servers = ["localhost:11310"]

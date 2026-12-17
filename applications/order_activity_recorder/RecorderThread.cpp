@@ -121,6 +121,7 @@ RecorderThread::RecorderThread(ConstructorToken token, pubsub_itc_fw::QuillLogge
                             make_thread_config(), publisher_services(config), subscriber_id(config), "execution_reports", 0, acknowledge_interval,
                             pubsub_itc_fw::TopicAcknowledgeWhen::Finished)
     , producer_config_(config.external_messaging.producer.value())
+    , end_of_day_wait_(config.end_of_day_wait)
     , ha_enabled_(config.ha_enabled)
     , instance_id_(config.instance_id)
     , lease_timing_(config.lease)
@@ -395,7 +396,7 @@ void RecorderThread::report_storing_to_test() {
 }
 
 void RecorderThread::on_technical_event(const pubsub_itc_fw::TopicRecordView& record) {
-    if (trading_day_.has_value() || record.pdu_id != pubsub_itc_fw_app::TechnicalEvent::message_pdu_id) {
+    if (record.pdu_id != pubsub_itc_fw_app::TechnicalEvent::message_pdu_id) {
         return;
     }
     // A technical event holds no list, so decoding it needs no scratch space.
@@ -407,9 +408,71 @@ void RecorderThread::on_technical_event(const pubsub_itc_fw::TopicRecordView& re
         PUBSUB_LOG(get_logger(), FwLogLevel::Error, "RecorderThread: record {} is not a technical event that decodes", record.seq_no);
         return;
     }
+    if (event.phase == pubsub_itc_fw_app::TradingPhase::EndOfDayBegin) {
+        last_report_of_the_day_ = event.last_execution_report_seq_no;
+        PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: the end-of-day begin, at record {}, says that the day's last execution report is record {}",
+                   record.seq_no, event.last_execution_report_seq_no);
+    } else if (event.phase == pubsub_itc_fw_app::TradingPhase::EndOfDayEnd) {
+        on_end_of_day_end(record.seq_no);
+    }
+    if (trading_day_.has_value()) {
+        return;
+    }
     trading_day_ = event.trading_day;
     PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: the trading day is {}, from record {}", event.trading_day, record.seq_no);
     start_publishing_when_ready();
+}
+
+void RecorderThread::on_end_of_day_end(int64_t seq_no) {
+    if (day_ended_at_.has_value()) {
+        return;
+    }
+    // An instance whose role is not yet decided waits as the leader does, and stops once it is known to follow
+    // (finish_the_day_if_done).
+    day_ended_at_ = Clock::now();
+    PUBSUB_LOG(get_logger(), FwLogLevel::Info,
+               "RecorderThread: the end-of-day end, at record {}: the leading instance goes on until every execution report of the day, up to record {}, "
+               "is finished with, for no longer than {} ms, and the other stops",
+               seq_no, last_report_of_the_day_.has_value() ? fmt::format("{}", *last_report_of_the_day_) : std::string("an unknown one"),
+               end_of_day_wait_.count());
+    finish_the_day_if_done(*day_ended_at_);
+}
+
+void RecorderThread::record_finished_through(int64_t seq_no) {
+    finish_through(seq_no);
+    finished_through_ = std::max(finished_through_, seq_no);
+    if (day_ended_at_.has_value()) {
+        finish_the_day_if_done(Clock::now());
+    }
+}
+
+void RecorderThread::finish_the_day_if_done(Clock::time_point now) {
+    if (!day_ended_at_.has_value()) {
+        return;
+    }
+    const int32_t day = trading_day_.value_or(0);
+    if (role_ == pubsub_itc_fw::LeadershipRole::Follower) {
+        day_ended_at_.reset();
+        stop_for_end_of_day(fmt::format("the end-of-day end of trading day {}; this instance does not lead, so it has nothing to publish", day));
+        return;
+    }
+    if (last_report_of_the_day_.has_value() && finished_through_ >= *last_report_of_the_day_) {
+        day_ended_at_.reset();
+        stop_for_end_of_day(
+            fmt::format("every event of trading day {} is stored, up to the day's last execution report, record {}", day, *last_report_of_the_day_));
+        return;
+    }
+    if (now - *day_ended_at_ < end_of_day_wait_) {
+        return;
+    }
+    day_ended_at_.reset();
+    PUBSUB_LOG(get_logger(), FwLogLevel::Critical,
+               "RecorderThread: the external record of trading day {} is incomplete: the day ended, and {} ms later the external messaging system had "
+               "confirmed its events only up to record {}, while the day's last execution report is record {}. The day's archived WALs must be kept "
+               "until the record has been completed from them",
+               day, end_of_day_wait_.count(), known_stored_seq_no_,
+               last_report_of_the_day_.has_value() ? fmt::format("{}", *last_report_of_the_day_) : std::string("not known"));
+    stop_for_end_of_day(fmt::format("the end-of-day end of trading day {}, with the day's external record incomplete", day));
 }
 
 void RecorderThread::find_position() {
@@ -476,6 +539,8 @@ void RecorderThread::start_publishing_after(int64_t seq_no) {
         alarm_.no_event_waiting();
     }
     known_stored_seq_no_ = seq_no;
+    // Everything up to the last event stored is in the external messaging system already.
+    finished_through_ = std::max(finished_through_, seq_no);
     state_ = State::Publishing;
     PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: publishing the events of trading day {} after {}", *trading_day_, seq_no);
     ask_again_after(seq_no);
@@ -505,7 +570,7 @@ void RecorderThread::on_topic_record(const pubsub_itc_fw::TopicRecordView& recor
 RecorderThread::HandOver RecorderThread::hand_over(const EncodedRecord& record) {
     if (record.contents == EncodedRecord::Contents::NothingToSay) {
         if (unconfirmed_.pass_over(record.seq_no)) {
-            finish_through(record.seq_no);
+            record_finished_through(record.seq_no);
         }
         return HandOver::Finished;
     }
@@ -635,7 +700,7 @@ void RecorderThread::on_confirmed(const ProducerReport& report) {
         return;
     }
     known_stored_seq_no_ = report.seq_no;
-    finish_through(*finished);
+    record_finished_through(*finished);
     if (unconfirmed_.count() == 0 && waiting_.empty()) {
         alarm_.no_event_waiting();
     } else {
@@ -730,6 +795,7 @@ void RecorderThread::on_check_timer() {
     }
     // After the alarm, so that a person is told the leader cannot store events before being told that it gives up the lead.
     give_way_if_the_peer_can_store(now);
+    finish_the_day_if_done(now);
 }
 
 void RecorderThread::send_connection_report_to_peer() {

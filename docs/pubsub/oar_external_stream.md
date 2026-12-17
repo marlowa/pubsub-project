@@ -2378,9 +2378,24 @@ event of the day, or until `end_of_day_wait`, a limit of time in its configurati
 day OAR is a fraction of a second behind, so the day's external record is complete before OAR stops, and nothing has to be
 published from the archive. The waiting is part of OAR's normal work, done before the process is told to stop, so the
 framework's limit on how long a thread may take to stop does not come into it. OAR does not call `rd_kafka_flush()` to
-wait, because librdkafka delivers the confirmations it collects to whichever thread calls it; OAR waits until its count of
-unconfirmed events reaches zero, while the helper thread goes on collecting them (section 3.3). While it waits it reports
-any problem and keeps trying, and never treats an unconfirmed event as done.
+wait, because librdkafka delivers the confirmations it collects to whichever thread calls it; OAR goes on as it does all day,
+while the helper thread goes on collecting the confirmations (section 3.3), and stops once every execution report up to the
+day's last one, which the end-of-day begin names (below), is finished with: its event is confirmed, or it has no event.
+While it waits it reports any problem and keeps trying, and never treats an unconfirmed event as done. When it stops, it
+stops as every other component does at the end of the day: its process exits with the status that tells its launcher to
+archive its files.
+
+**Only the leading OAR instance waits.** The instance that is not leading has nothing to publish, so it stops as soon as the
+end-of-day end arrives. An instance whose role is not yet settled when the end-of-day end arrives waits as the leader does,
+and stops as soon as it learns it is not leading. One consequence is accepted: if the leading instance is lost while it
+waits, the other has already stopped, so nobody takes over the last events of the day. They are not lost, because they are
+in the day's archived WALs, and the matching engine publisher reports the day incomplete (below), so a person knows to have
+them published from there (section 13.8).
+
+**How long OAR waits is set for each environment.** `end_of_day_wait` is in the `[end_of_day]` section of OAR's
+configuration. `deploy.py` takes it from `[oar] end_of_day_wait` in the environment file, and refuses to deploy an
+environment that runs OAR and does not set it, because the right time depends on how fast that environment's external
+messaging system confirms what it is given. It must be more than nothing.
 
 **The end-of-day begin names the day's last execution report, and that is how OAR knows it has them all.** OAR reads
 the execution reports and the technical events from two separate topics of the publisher, which the publisher sends

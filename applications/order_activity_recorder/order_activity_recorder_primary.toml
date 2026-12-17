@@ -83,6 +83,14 @@ password_environment_variable = "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD"
 # How long the recorder waits, as it starts, for the registry to answer with the schema before it carries on without.
 startup_check_timeout = "5s"
 
+[end_of_day]
+# How long the leading recorder goes on after the end-of-day end, for the external messaging system to confirm every event of
+# the day. Once every execution report up to the day's last, which the end-of-day begin names, is finished with, it stops at once.
+# If this time passes first, it reports at Critical that the day's external record is incomplete, naming the trading day and the
+# last event confirmed, and stops; the rest is published from the day's archived WALs. The end of the day never waits for it.
+# The recorder that does not lead stops as soon as the end-of-day end arrives, because it has nothing to publish.
+wait = "${recorder_end_of_day_wait}"
+
 [logging]
 applog_level = "info"
 syslog_level = "critical"

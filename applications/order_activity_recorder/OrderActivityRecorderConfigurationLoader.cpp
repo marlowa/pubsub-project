@@ -120,6 +120,12 @@ OrderActivityRecorderConfiguration OrderActivityRecorderConfigurationLoader::loa
         toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
     }
     toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
+    toml.get_required_except("end_of_day.wait", config.end_of_day_wait);
+    if (config.end_of_day_wait <= std::chrono::milliseconds::zero()) {
+        refuse(fmt::format("end_of_day.wait must be more than nothing, because the external messaging system needs some time to confirm the last "
+                           "events of the day, got {} ms",
+                           config.end_of_day_wait.count()));
+    }
 
     toml.get_required_except("event_queue_pool.objects_per_slab", config.event_queue_pool_objects_per_slab);
     toml.get_required_except("event_queue_pool.initial_slabs", config.event_queue_pool_initial_slabs);

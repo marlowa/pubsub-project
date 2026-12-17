@@ -165,6 +165,13 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     void report_storing_to_test();
 
     void on_technical_event(const pubsub_itc_fw::TopicRecordView& record);
+    // The end-of-day end has arrived: an instance that follows stops at once, and the leader goes on until the day is done.
+    void on_end_of_day_end(int64_t seq_no);
+    // Tells the publisher how far this instance has finished, and remembers it, for knowing when the day is done.
+    void record_finished_through(int64_t seq_no);
+    // After the end-of-day end: stops once every execution report of the day is finished with, or once end_of_day_wait has passed,
+    // reporting the day's external record incomplete at Critical in the second case (docs/pubsub/oar_external_stream.md, 13.6).
+    void finish_the_day_if_done(Clock::time_point now);
 
     void find_position();
     void on_last_stored_event(const StoredEvent& stored);
@@ -194,6 +201,7 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     void give_way_if_the_peer_can_store(Clock::time_point now);
 
     const external_messaging::ProducerConfiguration producer_config_;
+    const std::chrono::milliseconds end_of_day_wait_;
     const bool ha_enabled_;
     const int64_t instance_id_;
     const pubsub_itc_fw::LeaseTiming lease_timing_;
@@ -213,6 +221,12 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     // to be stored; 0 for none.
     int64_t known_stored_seq_no_{0};
     int64_t last_wanted_seq_no_{0};
+    // How far this instance has finished with the execution reports: every one up to here is stored, or has no event.
+    int64_t finished_through_{0};
+    // The day's last execution report, as the end-of-day begin names it (R-0242); nothing until the begin has arrived.
+    std::optional<int64_t> last_report_of_the_day_;
+    // When the end-of-day end arrived; nothing before then, and nothing once this instance has decided to stop for it.
+    std::optional<Clock::time_point> day_ended_at_;
 
     std::unique_ptr<external_messaging::ExternalMessagingProducerInterface> producer_;
     int64_t producer_number_{0};

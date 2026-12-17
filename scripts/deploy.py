@@ -258,6 +258,28 @@ def recorder_backlog_namespace(env: dict) -> dict[str, str]:
     return {"recorder_backlog_enabled": "true", "recorder_backlog_alarm_after": alarm_after}
 
 
+def recorder_end_of_day_namespace(env: dict) -> dict[str, str]:
+    """The placeholder of how long the leading order activity recorder goes on after the end-of-day end, for the external messaging
+    system to confirm every event of the day, before it reports the day's external record incomplete at Critical and stops
+    (docs/pubsub/oar_external_stream.md, section 13.6).
+
+    An environment that runs the recorder, one whose [oar] section says enabled = true, must say how long, as [oar] end_of_day_wait,
+    because the right time depends on how fast the environment's external messaging system confirms what it is given. The end of the
+    day never waits for the recorder, so this decides only how complete the day's external record is when the recorder stops. An
+    environment that does not run the recorder needs no such setting, and its recorder configuration is given a time nothing reads.
+    Exits with an error if the recorder runs and the setting is missing or is not a string such as "60s".
+    """
+    oar = env.get("oar", {})
+    if not oar.get("enabled", False):
+        return {"recorder_end_of_day_wait": "60s"}
+    wait = oar.get("end_of_day_wait")
+    if not isinstance(wait, str) or not wait:
+        sys.exit("error: [oar] enabled is true, so [oar] end_of_day_wait must say how long the leading order activity recorder goes on after "
+                 "the end of the day, for the external messaging system to confirm the day's last events, as a string such as \"60s\" "
+                 "(docs/pubsub/oar_external_stream.md, section 13.6)")
+    return {"recorder_end_of_day_wait": wait}
+
+
 def set_up_kafka(env: dict, install_dir: Path, renew_certificates: bool) -> None:
     """Sets up the topics that the environment's programs publish to (docs/pubsub/oar_external_stream.md, section 10.5), and registers the
     schemas of what they publish (section 8.2). In an environment that runs a Kafka and a schema registry of its own, they are first made
@@ -1174,10 +1196,11 @@ def main() -> None:
     # Where the administration service asks the sequencers, as an operator, to change a firm's share for today (section 5.1).
     # And the drop copy service's file of sessions, written here, and the directory of its files of numbers (docs/venue/drop_copy.md). And
     # the order activity recorder's files of trusted certificates, made absolute. And whether the matching engine publishers measure how far
-    # behind the recorder is, and the age at which they report it.
+    # behind the recorder is, and the age at which they report it. And how long the leading recorder goes on after the end of the day.
     namespace.update({"sequencer_firm_shares_file": str(install_dir / "etc" / "sequencer" / "firm_shares.toml"),
                       **sequencer_operator_listeners(env, install_dir), **drop_copy_namespace(env, install_dir),
-                      **recorder_namespace(env, install_dir), **recorder_backlog_namespace(env)})
+                      **recorder_namespace(env, install_dir), **recorder_backlog_namespace(env),
+                      **recorder_end_of_day_namespace(env)})
     # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
     # made absolute as the install directory is, or the installation's own when one is given on the command line
     # (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).
