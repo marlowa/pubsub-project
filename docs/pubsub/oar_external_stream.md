@@ -1864,9 +1864,14 @@ passed.** The second limit is for the case in which the other instance also lose
 asks again under the ordinary rules, so that the pair is not left without a leader for long. The two cannot hand the lead back and forth
 quickly, because an instance gives way only after it has been without a connection for the whole of the Critical alarm time.
 
-The instance that is not leading has to tell the leader whether it is connected, which needs a message between the two instances that
-does not exist yet. What that message carries, and where it is defined, is still to be decided; it is built in step 11 of
-[oar_build_plan.md](oar_build_plan.md). Until this is built the leader keeps the lead, and reports the fault at Critical.
+**Each instance tells the other, once a second, whether it has a connection to the external messaging system.** The message belongs to
+the recorder alone. It is defined in the recorder's own message definitions, not with the messages by which every pair of the venue's
+components decides which instance leads, because a connection to Kafka means nothing to a sequencer or a matching engine. It travels on
+the connection the two recorder instances already have to each other for their leases. The lease library gains nothing that knows about
+the external messaging system: the recorder decides when to give way, and asks the library only to stop renewing its lease. The leader
+counts the other instance as connected only if a message received in the last 3 seconds said so, so an instance that has died, or that
+the leader cannot reach, is never given the lead this way. It is built in step 11 of [oar_build_plan.md](oar_build_plan.md); until then
+the leader keeps the lead, and reports the fault at Critical.
 
 **The instance that is not leading keeps a connection that only reads, and publishes nothing.** Without one,
 a firewall rule or an expired certificate that affected only its machine would go unnoticed until it had to take over.

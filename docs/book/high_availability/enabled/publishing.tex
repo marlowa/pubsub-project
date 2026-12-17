@@ -104,7 +104,9 @@ failure from delaying the record that systems outside the venue read.
   hands over leadership by the path already used when a leader dies, so the voting
   rules need no change. The limit of three lease periods keeps the pair from being
   left without a leader if the other instance also loses its connection before it
-  takes over.}
+  takes over. Each instance tells the other whether it is connected in a message of
+  the recorder's own, so that the rules by which every pair decides its leader stay
+  free of anything that concerns only the recorder.}
   \uncovered{not yet built}
 \end{requirement}
 
