@@ -261,9 +261,6 @@ loads the export, and checks that every schema has its old number.
 
 ## Upgrading Apicurio
 
-> **No upgrade has been tested.** Version 3.4.0 is the only one this project has run. Try the steps below in a test system, with a copy of the
-> production export, before doing them in production.
-
 The registry may be down while this is done, because trading and publishing do not need it.
 
 1. Make an export by hand, as described above, and keep it apart from the others. It is the way back.
