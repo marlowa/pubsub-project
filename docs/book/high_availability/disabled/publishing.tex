@@ -301,7 +301,10 @@ published again (\reqref{R-0241}).
   no external messaging system could be reached, or may be found incomplete
   afterwards. Publishing the day again from the archive completes it. Consumers
   discard the records they already hold (\reqref{R-0049}), so doing it more than
-  once is safe. A problem seen in production can be investigated by giving a
+  once is safe. The day is read by a matching engine publisher run over the
+  archived WAL, with no sequencer, to which the recorder subscribes as it does
+  every day, both started for the day being published; recovery is rare, so it
+  uses the route that runs and is tested every day. A problem seen in production can be investigated by giving a
   development environment's consumers exactly what production's consumers were
   given. That is a special case: developers are not allowed near production's
   machines or data, so they make a special request, and if it is granted the

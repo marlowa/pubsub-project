@@ -256,8 +256,11 @@ which Kafka holds every event once with repeats discarded; and one that publishe
 
 *Meets* R-0241.
 
-**The two points section 13.8 leaves open are put to Andrew before this step is built:** which WAL OAR reads and how, and how a
-consumer accepts a past day's events. Who may see production's events in a development environment is settled: no developer, except
+The day is read by a matching engine publisher started in a replay mode over the archived publisher WAL, with no sequencer and no
+partner instance, to which OAR, in a replay mode of its own, subscribes as it does every day; both are started with `--trading-day`
+set to the day being published (section 13.8). A procedure starts the two, as `trading_day.py start` starts a trading day.
+
+**The point section 13.8 leaves open is put to Andrew before this step is built:** how a consumer accepts a past day's events. Who may see production's events in a development environment is settled: no developer, except
 through a special request which, if granted, is carried out by the people who run production, outside trading hours.
 
 ### Step 13: withdrawn
@@ -286,8 +289,8 @@ because until then the schema may still change without a new version.
 
 ## What is needed from Andrew
 
-The decisions for steps 9 and 12 have been made, and are recorded in the design. Step 12a still needs Andrew's decisions on the
-two points section 13.8 leaves open, which are put to him before that step is built.
+The decisions for steps 9 and 12 have been made, and are recorded in the design. Step 12a still needs Andrew's decision on the
+point section 13.8 leaves open, which is put to him before that step is built.
 
 ---
 

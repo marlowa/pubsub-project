@@ -2485,16 +2485,28 @@ that has ended, from that day's archived WALs (R-0241). This is wanted for two r
 is identical byte for byte each time it is published (section 11). A consumer that already holds an event discards it as a
 repeat, so publishing the whole day again adds only the events a consumer did not have.
 
+**How the day is read: a matching engine publisher runs over the archived WAL, and OAR subscribes to it as it does every
+day.** The publisher is started in a replay mode, over one of the publisher's own archived WALs of the day. It follows no
+sequencer, because there is none, and needs no partner instance or arbiters to lead, because it is the only one. It offers
+the day's records on its topics as usual. OAR is started in a replay mode too: it subscribes to that publisher, publishes each
+execution report, and stops when it reaches the day's end-of-day events. Both are started with `--trading-day` set to the
+day being published, as every component is on a trading day, so the archived files are of the day they are told and nothing
+is refused. Everything from the subscription onwards is the code that runs every trading day, which is the reason for this
+choice: recovery is rare, so it uses the route that runs and is tested every day rather than a second route of its own, such
+as OAR reading the WAL file itself. Both ways would make the same events, because OAR makes each event from the execution
+report with its own encoder either way. A procedure for this, as `trading_day.py start` is for a trading day, is part of
+the step that builds it.
+
 **What is still to be designed,** in the step of [oar_build_plan.md](oar_build_plan.md) that builds this. Who may see
 production's events in a development environment is settled above: no developer, except through a granted special request.
 
-- **Which archived WAL OAR reads, and how.** One way is a matching engine publisher started over the archived WAL, with
-  no matching engine, which OAR subscribes to as it does every day. That uses the code OAR already runs. The other is OAR
-  reading the WAL file itself.
 - **How a consumer accepts a past day's events.** A consumer remembers, for each producer identity, the trading day and
   sequence number of the last event it processed, and discards any event that is not later (section 11). A past day's
   events, published after the next day's have begun, would all be discarded. Either the past day is published to a topic of
-  its own, or a consumer remembers the last sequence number for each trading day.
+  its own, or a consumer remembers the last sequence number for each trading day. OAR also stops publishing if the topic
+  already holds an event of a later trading day (section 12.1), which a past day published to the everyday topic would meet.
+  One proposal is that in replay mode the topic name is given a prefix, so that consumers that do not ask for it never read
+  it, as is done for end-to-end tests run at weekends, whose messages must not be read on Monday morning.
 
 ## 14. Open decisions {#oar_external_stream_open}
 
