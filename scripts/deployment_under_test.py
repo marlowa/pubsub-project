@@ -66,12 +66,11 @@ class Deployment:
         shutil.copytree(self.build / "generated_avro", self.install_dir / "schemas" / "declared")
 
     def change_environment(self, changes: dict[str, str]) -> None:
-        """Writes the environment file: the development environment's, with the recorder switched on, the install directory this one, and each
+        """Writes the environment file: the development environment's, which runs the recorder, with the install directory this one, and each
         piece of text in changes replaced by the other."""
         text = (PROJECT_ROOT / "environments" / "dev.toml").read_text(encoding="utf-8")
-        for old, new in {"deploy.py does nothing to Kafka or the schema registry, and devenv.py starts none of them.\nenabled = false":
-                         "deploy.py sets up both.\nenabled = true",
-                         '"installed': f'"{self.install_dir}', **changes}.items():
+        require("\nenabled = true\nexternal_messaging_system" in text, "environments/dev.toml does not run the order activity recorder, which this test needs")
+        for old, new in {'"installed': f'"{self.install_dir}', **changes}.items():
             require(old in text, f"environments/dev.toml does not contain {old!r}, which this test replaces")
             text = text.replace(old, new)
         self._environment_file.write_text(text, encoding="utf-8")

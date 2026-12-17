@@ -44,6 +44,13 @@ ENV PATH="${JAVA_HOME}/bin:${PATH}"
 RUN dnf install -y java-21-openjdk-headless httpd httpd-tools mod_ssl \
     && dnf clean all
 
+# The Kafka and Apicurio Registry releases that the development environment runs for the order activity recorder. They are
+# not installed in the image. They are unpacked in the third-party directory of the machine running the container, which
+# the container mounts at /development/3rdparty: Kafka 4.3.1 as kafka_2.13-4.3.1, which runs on the Java 17 above, and
+# Apicurio Registry 3.4.0 as apicurio-registry-3.4.0, which runs on Java 21. scripts/devsetup.sh names the same directories.
+ENV PUBSUB_KAFKA_DIRECTORY=/development/3rdparty/kafka_2.13-4.3.1
+ENV PUBSUB_APICURIO_DIRECTORY=/development/3rdparty/apicurio-registry-3.4.0
+
 # What logging in to Kafka with Kerberos needs, in a build made with the CMake option ENABLE_KAFKA_KERBEROS: Cyrus SASL, for
 # scripts/build_librdkafka.sh --kerberos, and a Kerberos server and kinit for the tests.
 RUN dnf install -y cyrus-sasl-devel cyrus-sasl-gssapi krb5-server krb5-workstation \

@@ -72,11 +72,18 @@ case "${PLATFORM_ID}" in
         ;;
 esac
 
+# The unpacked Kafka and Apicurio Registry releases that the development environment runs for the order activity recorder
+# (scripts/development_kafka.py and scripts/development_schema_registry.py). The deploy step starts both to set up the topics
+# and the schemas. They are kept in the third-party directory on every platform, and a value already set in the shell is kept.
+export PUBSUB_KAFKA_DIRECTORY="${PUBSUB_KAFKA_DIRECTORY:-${THIRDPARTY_DIR}/kafka_2.13-4.3.1}"
+export PUBSUB_APICURIO_DIRECTORY="${PUBSUB_APICURIO_DIRECTORY:-${THIRDPARTY_DIR}/apicurio-registry-3.4.0}"
+
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 # The same variables, written to tmp/cmake_env.sh for a cmake command run by hand, such as "cmake --build build" to
 # rebuild one target. CMake needs them whenever it configures, and "cmake --build" configures again by itself when a
-# CMake file has changed. Load the file with ". tmp/cmake_env.sh" first. It is written on every run, so it always holds
+# CMake file has changed. Load the file with ". tmp/cmake_env.sh" first. It also holds the two directories of the Kafka
+# and Apicurio releases, which devenv.py, deploy.py and the scripts that test the recorder need when run by hand. It is written on every run, so it always holds
 # the values above, and tmp/ may be cleared at any time.
 CMAKE_ENV_FILE="${SCRIPT_DIR}/../tmp/cmake_env.sh"
 mkdir -p "$(dirname "${CMAKE_ENV_FILE}")"
@@ -84,7 +91,8 @@ mkdir -p "$(dirname "${CMAKE_ENV_FILE}")"
     echo "# Written by scripts/devsetup.sh on every run: the variables it gives CMake. Load it with \". tmp/cmake_env.sh\""
     echo "# before a cmake command run by hand, including \"cmake --build\"."
     for name in THIRDPARTY_DIR FMT_VERSION QUILL_VERSION ARGPARSE_VERSION GOOGLETEST_VERSION TOMLPLUSPLUS_VERSION ROBINMAP_VERSION \
-                PROMETHEUS_VERSION CPPTRACE_VERSION RDKAFKA_VERSION BENCHMARK_VERSION AVRO_CPP_VERSION PUBSUB_WAL_ROOT; do
+                PROMETHEUS_VERSION CPPTRACE_VERSION RDKAFKA_VERSION BENCHMARK_VERSION AVRO_CPP_VERSION PUBSUB_WAL_ROOT \
+                PUBSUB_KAFKA_DIRECTORY PUBSUB_APICURIO_DIRECTORY; do
         if [ -n "${!name+set}" ]; then
             echo "export ${name}=$(printf '%q' "${!name}")"
         else

@@ -1460,8 +1460,10 @@ comp_ids = []
 
 [oar]
 # Whether this environment runs the order activity recorder. When false, its configuration is still written, but
-# deploy.py does nothing to Kafka or the schema registry, and devenv.py starts none of them.
-enabled = false
+# deploy.py does nothing to Kafka or the schema registry, and devenv.py starts none of them. When true, deploy.py and devenv.py
+# need the unpacked Kafka and Apicurio releases that the environment variables PUBSUB_KAFKA_DIRECTORY and
+# PUBSUB_APICURIO_DIRECTORY name.
+enabled = true
 external_messaging_system = "kafka"
 # Every event carries this, and consumers use it to recognise a repeated event. It must never change while a
 # consumer may still read events that carry the old one.

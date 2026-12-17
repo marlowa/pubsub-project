@@ -98,9 +98,9 @@ def test_the_two_recorders_connect_to_each_other_and_to_the_same_arbiters():
     assert environment["components"][RECORDER]["passwords"] == environment["components"][SECOND_RECORDER]["passwords"]
 
 
-def test_the_recorder_is_switched_off_in_the_development_environment():
-    """Until the venue waits for the recorder at the end of the day, and halts when it cannot publish, no environment runs it."""
-    assert deploy.load_env(ENVIRONMENTS / "dev.toml")["oar"]["enabled"] is False
+def test_the_development_environment_runs_the_recorder():
+    """The development environment runs the recorder, so that every venue started by devenv.py publishes its orders to Kafka."""
+    assert deploy.load_env(ENVIRONMENTS / "dev.toml")["oar"]["enabled"] is True
 
 
 def test_a_component_is_given_the_password_the_environment_holds_unless_one_is_set_already(monkeypatch, tmp_path):

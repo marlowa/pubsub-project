@@ -204,7 +204,8 @@ trading, since it has no way to do so now.
 ### Step 12: the end of the trading day, and switching OAR on
 
 OAR reports that every event of the day is confirmed, and the leading sequencer waits for that before it ends the day. It says at
-Critical when the wait is long (section 13.6). OAR is then switched on in the development environment and in the normal test runs.
+Critical when the wait is long (section 13.6). OAR then runs in the normal test runs of `ha_test.py`, as it already runs in the development
+environment.
 
 *Tested by* scenarios that end a normal day, end a day while Kafka is stopped and then start Kafka again, and change the leading
 sequencer during the wait.
