@@ -381,6 +381,14 @@ TradingPhaseRequests::Attempt TradingPhaseRequests::move_on(pubsub_itc_fw_app::T
                                                 waits_on_name, waits_on_seq_no)};
         }
     }
+    // The end-of-day begin says where the day's last execution report is (R-0242). That is not known only when records
+    // discarded from the end of the WAL took the latest report with them and none has been written since; as for the
+    // engine's reports above, the begin then waits rather than guess.
+    if (phase == pubsub_itc_fw_app::TradingPhase::EndOfDayBegin && !links_.last_execution_report_seq_no().has_value()) {
+        return Attempt{pubsub_itc_fw_app::TradingPhaseOutcome::NotReady, 0, 0,
+                       "records discarded from the end of the WAL took the latest execution report with them, and none has been written since, so "
+                       "where the day's last execution report is in the WAL is not known; nothing was written"};
+    }
     const int32_t trading_day = state.trading_day();
     const int64_t seq_no = write_phase(phase, trading_day, reason);
     if (seq_no == 0) {
@@ -398,6 +406,11 @@ int64_t TradingPhaseRequests::write_phase(pubsub_itc_fw_app::TradingPhase phase,
     event.halted = links_.trading_halt().halted();
     event.trading_day = trading_day;
     event.reason = reason;
+    // No execution report follows the end-of-day begin (R-0173), so the latest one in the WAL now is the day's last. A reader
+    // that takes the execution reports on another topic knows it has them all once it has received this one (R-0242).
+    if (phase == pubsub_itc_fw_app::TradingPhase::EndOfDayBegin) {
+        event.last_execution_report_seq_no = links_.last_execution_report_seq_no().value_or(0);
+    }
     const int64_t seq_no = links_.next_seq_no();
     return links_.write_technical_event(event) ? seq_no : 0;
 }

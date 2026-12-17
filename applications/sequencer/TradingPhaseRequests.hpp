@@ -47,6 +47,10 @@ class TradingPhaseRequestsLinksInterface {
     [[nodiscard]] virtual int64_t next_seq_no() const = 0;
     /// The latest of the matching engine's reports in the WAL, by the engine's epoch and its number for the report.
     [[nodiscard]] virtual std::optional<EngineReportPosition> latest_engine_report_in_wal() const = 0;
+    /// The sequence number of the latest execution report in the WAL, 0 when it holds none, or nothing when it is not known
+    /// (VenueStateFromTheWal::last_execution_report_seq_no). Written into the end-of-day begin, which no execution report
+    /// follows (R-0242).
+    [[nodiscard]] virtual std::optional<int64_t> last_execution_report_seq_no() const = 0;
     /// Whether a matching engine takes orders now.
     [[nodiscard]] virtual bool an_engine_takes_orders() const = 0;
     /// Asks the matching engine orders are routed to for the highest command it has acted on (EnginePositionQuery); its

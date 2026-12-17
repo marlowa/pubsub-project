@@ -44,6 +44,7 @@
 #include <lease_messages.hpp>
 #include <replication_messages.hpp>
 #include <sequencer_test_events.hpp>
+#include <topics_registry.hpp>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
@@ -2376,6 +2377,10 @@ int64_t SequencerThread::PhaseLinks::next_seq_no() const {
 
 std::optional<EngineReportPosition> SequencerThread::PhaseLinks::latest_engine_report_in_wal() const {
     return owner_.venue_state_.latest_engine_report();
+}
+
+std::optional<int64_t> SequencerThread::PhaseLinks::last_execution_report_seq_no() const {
+    return owner_.venue_state_.last_execution_report_seq_no();
 }
 
 bool SequencerThread::PhaseLinks::an_engine_takes_orders() const {

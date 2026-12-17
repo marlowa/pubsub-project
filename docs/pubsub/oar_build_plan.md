@@ -272,7 +272,8 @@ because until then the schema may still change without a new version.
 
 ## What is needed from Andrew
 
-Decisions arise on the way, in steps 9, 12 and 12a. Each is put to Andrew separately when its step is reached.
+The decisions for steps 9 and 12 have been made, and are recorded in the design. Step 12a still needs Andrew's decisions on the
+three points section 13.8 leaves open, which are put to him before that step is built.
 
 ---
 

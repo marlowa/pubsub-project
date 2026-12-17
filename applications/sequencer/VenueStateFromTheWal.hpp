@@ -134,6 +134,23 @@ class VenueStateFromTheWal {
         return highest_command_answered_;
     }
 
+    /**
+     * @brief Where the latest execution report in the WAL is: the record with the highest sequence number of the kind the
+     *        execution_reports topic carries.
+     *
+     * Records are noted in the order of their sequence numbers, so the latest report noted is the latest in the WAL. When
+     * records are discarded from the end of the WAL and the latest report is among them, the one before it cannot be found
+     * without reading the WAL again, so the answer is then unknown until the next report is noted, which is again the latest.
+     *
+     * @return The sequence number; 0 when the WAL holds no execution report; nothing when it is not known.
+     */
+    [[nodiscard]] std::optional<int64_t> last_execution_report_seq_no() const {
+        if (!last_execution_report_known_) {
+            return std::nullopt;
+        }
+        return last_execution_report_seq_no_;
+    }
+
     /// The latest of the matching engine's reports in the WAL, by the engine's epoch and its number for the report; none
     /// when the WAL holds no numbered report. Every report the engine sent before it, under the same epoch, is in the WAL
     /// too, because the engine sends its reports in the order it numbers them and the sequencer writes them as they come.
@@ -166,6 +183,10 @@ class VenueStateFromTheWal {
     std::optional<EngineReportPosition> latest_engine_report_;
     // The position in the WAL of the record holding latest_engine_report_.
     int64_t latest_engine_report_seq_no_{0};
+    // The sequence number of the latest execution report in the WAL, 0 for none, and whether it is known: it is not after a
+    // discard that removed it, until the next report is noted (last_execution_report_seq_no()).
+    int64_t last_execution_report_seq_no_{0};
+    bool last_execution_report_known_{true};
     SessionCancelsPending session_cancels_;
     // Scratch space for decoding a void, a TechnicalEvent or a TradingSchedule. A record of the sequencer's own is small, and decoding one
     // needs no more space than this.

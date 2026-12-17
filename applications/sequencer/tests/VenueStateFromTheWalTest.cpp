@@ -162,6 +162,28 @@ TEST_F(VenueStateFromTheWalTest, TheHighestCommandAnsweredRisesWithReportsAndNev
     EXPECT_EQ(state_->highest_command_answered(), 7) << "not lowered by records discarded";
 }
 
+// The latest execution report is the last one noted, however it is held; other records do not move it (R-0242).
+TEST_F(VenueStateFromTheWalTest, TheLatestExecutionReportIsTheLastNoted) {
+    EXPECT_EQ(state_->last_execution_report_seq_no(), std::optional<int64_t>{0}) << "no report yet";
+    static_cast<void>(state_->note_record(10, report_answering(7), How::read_at_open));
+    static_cast<void>(state_->note_record(11, report_answering(8), How::written_as_follower));
+    static_cast<void>(state_->note_record(12, members_order(), How::written_by_this_leader));
+    EXPECT_EQ(state_->last_execution_report_seq_no(), std::optional<int64_t>{11}) << "a member's order is not a report";
+}
+
+// A discard that removes the latest report leaves it unknown, until the next report is noted.
+TEST_F(VenueStateFromTheWalTest, ADiscardOfTheLatestExecutionReportLeavesItUnknownUntilTheNext) {
+    static_cast<void>(state_->note_record(10, report_answering(7), How::written_by_this_leader));
+    static_cast<void>(state_->note_record(11, members_order(), How::written_by_this_leader));
+    static_cast<void>(state_->note_record(12, report_answering(11), How::written_by_this_leader));
+    static_cast<void>(state_->discard_after(12));
+    EXPECT_EQ(state_->last_execution_report_seq_no(), std::optional<int64_t>{12}) << "a discard after it leaves it";
+    static_cast<void>(state_->discard_after(11));
+    EXPECT_FALSE(state_->last_execution_report_seq_no().has_value()) << "the one before 12 is not known without reading the WAL";
+    static_cast<void>(state_->note_record(12, report_answering(11), How::written_as_follower));
+    EXPECT_EQ(state_->last_execution_report_seq_no(), std::optional<int64_t>{12});
+}
+
 TEST_F(VenueStateFromTheWalTest, AVoidIsNotedHoweverItIsHeldAndOnlyOnce) {
     EXPECT_TRUE(state_->note_record(20, void_of_5(), How::read_at_open).void_added);
     EXPECT_FALSE(state_->note_record(20, void_of_5(), How::written_as_follower).void_added) << "held already";

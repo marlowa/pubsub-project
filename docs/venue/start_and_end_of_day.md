@@ -302,7 +302,12 @@ and apply each record as it arrives.
    **Agreed: the end of day is two events.**
    - **The end-of-day begin** (`EndOfDayBegin`) is the phase called `EndOfDay` today, entered at the time in the
      schedule or on an operator's request. It means the day's trading is over: nothing more is traded, and the
-     copies of the WAL are completed. No component shuts down on it.
+     copies of the WAL are completed. No component shuts down on it. It carries the sequence number of the day's last
+     execution report in the WAL, or 0 if the day had none, so that a reader taking the execution reports on another
+     topic, at that topic's own pace, can tell when it has them all (R-0242). The leading sequencer knows the number
+     from the records it notes as it writes them. In the rare case that records discarded from the end of the WAL took
+     the latest report with them and none has been written since, the number is not known, and the begin is not
+     written until it is, as it already waits when the WAL's latest report from the matching engine is not known.
    - **The end-of-day end** (`EndOfDayEnd`) is a new phase, the last of the day. The leading sequencer writes it
      once the follower sequencer and both publishers have confirmed they hold every record up to the end-of-day
      begin, or the limit of time in decision 4 has passed. It does not wait for the order activity recorder, which goes on

@@ -52,6 +52,9 @@ struct RecordingLinks : public TradingPhaseRequestsLinksInterface {
     [[nodiscard]] std::optional<EngineReportPosition> latest_engine_report_in_wal() const override {
         return reports_in_wal;
     }
+    [[nodiscard]] std::optional<int64_t> last_execution_report_seq_no() const override {
+        return last_report;
+    }
     [[nodiscard]] bool an_engine_takes_orders() const override {
         return engine_takes_orders;
     }
@@ -127,6 +130,8 @@ struct RecordingLinks : public TradingPhaseRequestsLinksInterface {
     bool cannot_write_firm_shares{false};
     bool cannot_write_schedule{false};
     std::optional<EngineReportPosition> reports_in_wal;
+    // Where the WAL's latest execution report is; nothing when it is not known.
+    std::optional<int64_t> last_report{0};
     std::vector<pubsub_itc_fw_app::TechnicalEvent> written;
     std::vector<Outcome> answers;
     pubsub_itc_fw_app::TradingPhaseAnswer last_answer{};
@@ -333,6 +338,42 @@ TEST_F(TradingPhaseRequestsTest, EveryPhaseIsEnteredOnRequestInOrder) {
     EXPECT_EQ(links_.answers, (std::vector<Outcome>(5, Outcome::Written)));
     EXPECT_EQ(links_.last_answer.phase, Phase::EndOfDayBegin);
     EXPECT_EQ(links_.last_answer.technical_event_seq_no, 6) << "the start of day, its schedule, and four phases";
+}
+
+// The end-of-day begin says where the day's last execution report is in the WAL, and no other technical event does
+// (R-0242).
+TEST_F(TradingPhaseRequestsTest, TheEndOfDayBeginNamesTheDaysLastExecutionReport) {
+    links_.last_report = 4321;
+    in_the_end_of_day_begin();
+    ASSERT_FALSE(links_.written.empty());
+    EXPECT_EQ(links_.written.back().phase, Phase::EndOfDayBegin);
+    EXPECT_EQ(links_.written.back().last_execution_report_seq_no, 4321);
+    for (size_t index = 0; index + 1 < links_.written.size(); ++index) {
+        EXPECT_EQ(links_.written[index].last_execution_report_seq_no, 0) << "record " << index + 1 << ", which is not the begin";
+    }
+}
+
+// When where the latest report is not known, the begin is not written, and is once it is known again.
+TEST_F(TradingPhaseRequestsTest, TheEndOfDayBeginWaitsWhileTheLastExecutionReportIsNotKnown) {
+    links_.last_report.reset();
+    closed_and_applied();
+    const size_t written_before = links_.written.size();
+    ask(Phase::EndOfDayBegin);
+    EXPECT_EQ(links_.answers.back(), Outcome::NotReady);
+    EXPECT_EQ(links_.written.size(), written_before) << "nothing written while the last report is not known";
+    links_.last_report = 77;
+    ask(Phase::EndOfDayBegin);
+    EXPECT_EQ(links_.answers.back(), Outcome::Written);
+    ASSERT_EQ(links_.written.size(), written_before + 1);
+    EXPECT_EQ(links_.written.back().last_execution_report_seq_no, 77);
+}
+
+// A day with no execution report: the begin says 0.
+TEST_F(TradingPhaseRequestsTest, TheEndOfDayBeginOfADayWithNoReportSaysZero) {
+    in_the_end_of_day_begin();
+    ASSERT_FALSE(links_.written.empty());
+    EXPECT_EQ(links_.written.back().phase, Phase::EndOfDayBegin);
+    EXPECT_EQ(links_.written.back().last_execution_report_seq_no, 0);
 }
 
 TEST_F(TradingPhaseRequestsTest, APhaseFurtherAheadThanTheNextIsRefused) {

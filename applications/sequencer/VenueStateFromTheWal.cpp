@@ -15,6 +15,7 @@
 
 #include <fix_orders.hpp>
 #include <leader_follower.hpp>
+#include <topics_registry.hpp>
 
 #include "VoidFromWal.hpp"
 
@@ -24,6 +25,10 @@ VenueStateFromTheWal::Noted VenueStateFromTheWal::note_record(int64_t seq_no, co
     Noted noted{};
     if (record.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport) && record.has_answers_seq_no) {
         highest_command_answered_ = std::max(highest_command_answered_, record.answers_seq_no);
+    }
+    if (pubsub_itc_fw_app::pdu_in_topic(record.pdu_id, pubsub_itc_fw_app::Topic::execution_reports)) {
+        last_execution_report_seq_no_ = seq_no;
+        last_execution_report_known_ = true;
     }
     if (record.has_report_position && (!latest_engine_report_.has_value() || record.report_position.is_after(*latest_engine_report_))) {
         latest_engine_report_ = record.report_position;
@@ -236,6 +241,10 @@ bool VenueStateFromTheWal::discard_after(int64_t seq_no) {
     if (latest_engine_report_seq_no_ > seq_no) {
         latest_engine_report_.reset();
         latest_engine_report_seq_no_ = 0;
+    }
+    // The same for the latest execution report: the one before it is not known without reading the WAL again.
+    if (last_execution_report_seq_no_ > seq_no) {
+        last_execution_report_known_ = false;
     }
     // As for a void: a TechnicalEvent whose record is discarded is no longer in the WAL, and the phase and whether
     // trading is halted are what the latest one left says.

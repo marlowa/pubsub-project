@@ -910,12 +910,19 @@ enum TechnicalEventReason : i8 {
 #  not halted, and still carries out cancels. One whose trading
 #  day is older than the trading day the engine holds is refused.
 #  See docs/venue/trading_phases.md.
+#
+#  The one that enters EndOfDayBegin also says where the day's last
+#  execution report is in the WAL. No execution report follows it,
+#  so a reader that takes the execution reports on another topic,
+#  at that topic's own pace, knows it has them all once it has
+#  received that one.
 # ------------------------------------------------------------
 message TechnicalEvent (id=153, version=1)
     TradingPhase phase
     bool halted
     i32 trading_day                 # YYYYMMDD
     TechnicalEventReason reason
+    i64 last_execution_report_seq_no # in the one entering EndOfDayBegin: the sequence number of the day's last execution report in the WAL, or 0 if the day had none; 0 in every other
 end
 
 # ------------------------------------------------------------

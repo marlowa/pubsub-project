@@ -708,6 +708,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         [[nodiscard]] int64_t last_seq_no() const override;
         [[nodiscard]] int64_t next_seq_no() const override;
         [[nodiscard]] std::optional<EngineReportPosition> latest_engine_report_in_wal() const override;
+        [[nodiscard]] std::optional<int64_t> last_execution_report_seq_no() const override;
         [[nodiscard]] bool an_engine_takes_orders() const override;
         void ask_engine_position() override;
         [[nodiscard]] std::optional<int64_t> follower_sequencer_holds_through() const override;
