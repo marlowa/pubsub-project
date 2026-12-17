@@ -296,7 +296,10 @@ published again (\reqref{R-0241}).
   The recorder shall be able to publish the records of a trading day that has
   ended, from that day's archived WALs, to an external messaging system that may
   already hold some or all of them. It shall publish them to a topic of their own,
-  named as the everyday topic with a prefix, and never to the everyday topic. It shall be able to do so in an environment
+  named as the everyday topic with a prefix, and never to the everyday topic.
+  That topic shall exist, ready for the recorder to publish to, from the time
+  the venue is deployed, so that nothing need be set up when a day is found
+  incomplete. It shall be able to do so in an environment
   other than the one that produced the WALs.
   \rationale{A day's record may still be incomplete when its files are archived, if
   no external messaging system could be reached, or may be found incomplete

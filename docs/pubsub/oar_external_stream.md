@@ -2519,6 +2519,15 @@ read the recovery topic is not disturbed, and simply does not receive the missin
 published, so OAR never finds an event of a later trading day on it, and its check of section 12.1 needs no exception. Recovery and
 investigation are the same mechanism with different prefixes.
 
+**The topic for a past day is made by every deployment, before it is needed.** Deploying makes the `recovery.` topic beside each
+topic OAR publishes to, as it makes the everyday one (section 10.5): with the same settings, with OAR's user allowed to write to it
+and read it, and with its schemas registered in the schema registry under its own name. A development environment that is used to
+investigate a problem lists the prefixes it uses in its environment file, and deploying makes those topics too. So a recovery
+needs nothing from the people who run Kafka on the day the record is found incomplete, and every deployment checks that the
+topic is there and right. The cost is a topic that is usually empty. OAR and consumers find an event's schema by the number the
+event carries, which is the same on every topic, so the registration under the topic's own name serves the tools that look a
+schema up by topic.
+
 The venue does not control what consumers do with a recovery. It publishes the day whole, tells the people who run the consumers
 that it has done so and which day it is, and section 11 tells them what to expect. How each consumer copes is for its owners to
 decide.
