@@ -240,8 +240,11 @@ reports the day incomplete at Critical otherwise. The scenarios are written: 153
 accord at the end of its first day with the day's record complete, 159 ends a day with Kafka stopped, and 160 ends a day with no
 recorder running; all three pass. Because the arbiters stop at the end of the day, the recorder and the publisher that lead when
 the end arrives go on leading until they stop although their leases run out, and a recorder not leading then stops at once
-(section 13.6). OAR is to run in every normal test run of `ha_test.py`, as Andrew decided on 17 Dec 2026. Still to do: making
-it run there.
+(section 13.6). OAR runs in every scenario of `ha_test.py` that runs the matching engine publishers, when the Kafka and Apicurio
+releases are named, as Andrew decided on 17 Dec 2026. In the 13 such scenarios that are not about OAR, both recorders
+must still be running at the end, or have stopped for the end of the day. One Kafka and schema registry serve the whole
+run of the suite and are emptied at the start of each scenario, because starting them takes about a minute. All 24
+scenarios that run OAR pass in one run of the suite, in 30 minutes.
 
 ### Step 12a: publishing a past day from its archived WALs
 
@@ -258,7 +261,7 @@ consumer accepts a past day's events, and who may see production's events in a d
 
 ### Step 13: withdrawn
 
-A site has one Kafka cluster, made larger if it is not thought large enough, so there is no second Kafka to move to. What the venue
+A site has one Kafka cluster, whose size is a balance between robustness and cost, so there is no second Kafka to move to. What the venue
 does when the whole cluster is lost is to be decided later, and is not part of building OAR; the book and section 12.3 of the
 design mark it as to be decided. The later steps keep their numbers.
 

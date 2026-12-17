@@ -2,13 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """The Kafka, the schema registry and the order event checker of those scenarios of scripts/ha_test.py that run the order activity recorder.
 
-Each scenario has a Kafka of its own, empty at the start, in var/ha_test_kafka under the install directory. The deployed configurations of
+One Kafka is started for a whole run of the suite, in var/ha_test_kafka under the install directory, and is emptied at the start of each
+scenario that runs the recorder. The deployed configurations of
 both recorders and the checker are copied there, so that nothing the deployment made is changed, whether or not the environment runs the
 recorder. The servers listen at the development environment's ports."""
 
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import re
 import shutil
@@ -43,8 +45,14 @@ def missing_variables() -> list[str]:
     return [variable for variable in _NEEDED if not os.environ.get(variable)]
 
 
+# How often, in milliseconds, the suite's Kafka writes down the first offset of each topic.
+_START_OF_EACH_TOPIC_WRITTEN_EVERY_MS = 1000
+
+
 class RecorderKafka:
-    """A running Kafka with its schema registry, set up for the recorder and the checker as a deployment does it."""
+    """A running Kafka with its schema registry, set up for the recorder and the checker as a deployment does it. One is started for a
+    whole run of ha_test.py, because starting one takes about a minute, and each scenario that runs the recorder calls begin_scenario()
+    to have it as if it had just been started."""
 
     def __init__(self, prefix: Path) -> None:
         """Makes the directory afresh and starts both servers. Raises KafkaError if that fails, having stopped what it started."""
@@ -59,10 +67,12 @@ class RecorderKafka:
         self._copy_of_configuration(prefix, self._env[check_order_events.SECTION]["config"])
         # The order viewer is not run, but its user is set up with the others, from its configuration.
         self._copy_of_configuration(prefix, self._env["components"]["order_viewer"]["config"])
-        self._kafka = contextlib.ExitStack()
+        # Kafka's process while it runs, and nothing while it does not: a scenario can kill it.
+        self._kafka: contextlib.ExitStack | None = None
         self._registry = contextlib.ExitStack()
         try:
             development_kafka.prepare(self._env, self.directory, False)
+            self._write_the_start_of_each_topic_down_often()
             self.start_kafka()
             kafka_administration.set_up_topics(self._env, self.directory)
             development_schema_registry.prepare(self._env, self.directory)
@@ -72,6 +82,28 @@ class RecorderKafka:
             self.stop()
             raise
         self._administration = kafka_administration.KafkaAdministration(self._env, self.directory)
+
+    def _write_the_start_of_each_topic_down_often(self) -> None:
+        """Has Kafka write the first offset of each topic to its file every second, not every minute. Emptying a topic moves its first
+        offset on, and a Kafka killed before it next writes that file starts again with the old offset, so that the events of an earlier
+        scenario come back. Scenarios kill Kafka."""
+        settings = self.directory / "etc" / "kafka" / "server.properties"
+        with settings.open("a", encoding="utf-8") as file:
+            file.write(f"log.flush.start.offset.checkpoint.interval.ms={_START_OF_EACH_TOPIC_WRITTEN_EVERY_MS}\n")
+
+    def _wait_until_the_start_is_written_down(self, topic: str) -> None:
+        """Waits until Kafka's file of the first offset of each topic holds the topic's first offset as it is now. Raises KafkaError if
+        that takes more than ten times as long as Kafka should take to write the file."""
+        first = self._administration.first_offset(topic)
+        written_down = self.directory / self._env["kafka_server"]["data_directory"] / "log-start-offset-checkpoint"
+        deadline = time.monotonic() + 10 * _START_OF_EACH_TOPIC_WRITTEN_EVERY_MS / 1000
+        while True:
+            lines = written_down.read_text(encoding="utf-8").splitlines() if written_down.exists() else []
+            if any(line.split() == [topic, "0", str(first)] for line in lines):
+                return
+            if time.monotonic() > deadline:
+                raise KafkaError(f"Kafka has not written down that the first event of {topic} is now at offset {first}: {written_down} holds {lines}")
+            time.sleep(0.2)
 
     def _copy_of_configuration(self, prefix: Path, name: str) -> Path:
         """Copies a deployed configuration, naming this Kafka's certificate authority in it."""
@@ -105,13 +137,27 @@ class RecorderKafka:
 
     def start_kafka(self) -> None:
         """Starts Kafka, and returns once it answers."""
+        self._kafka = contextlib.ExitStack()
         self._kafka.enter_context(development_kafka.running(self._env, self.directory, self._run_dir))
+
+    def begin_scenario(self) -> None:
+        """Makes Kafka as it was when it had just been started: running, which a scenario that killed it may have left it not, with its
+        topics empty and no consumer's position remembered. The schemas stay registered, as they would in a deployment."""
+        if self._kafka is None:
+            self.start_kafka()
+        with contextlib.redirect_stdout(io.StringIO()):
+            kafka_administration.empty_topics(self._env, self.directory)
+        topic = kafka_administration.publishers(self._env, self.directory)[0].topics[0]
+        if self._administration.next_offset(topic) > 0:
+            self._wait_until_the_start_is_written_down(topic)
 
     def kill_kafka(self) -> int:
         """Kills Kafka with SIGKILL, and returns the number its process had once it is gone."""
         pid = int(development_servers.process_file(self._run_dir, development_kafka.COMPONENT).read_text(encoding="utf-8"))
         os.kill(pid, signal.SIGKILL)
-        self._kafka.close()
+        if self._kafka is not None:
+            self._kafka.close()
+            self._kafka = None
         if Path(f"/proc/{pid}").exists():
             raise KafkaError(f"Kafka (PID {pid}) is still running after SIGKILL")
         return pid
@@ -141,4 +187,6 @@ class RecorderKafka:
     def stop(self) -> None:
         """Stops both servers. The registry is first, because it keeps its data in Kafka."""
         self._registry.close()
-        self._kafka.close()
+        if self._kafka is not None:
+            self._kafka.close()
+            self._kafka = None

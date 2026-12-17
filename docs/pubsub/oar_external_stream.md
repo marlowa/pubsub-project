@@ -2093,9 +2093,10 @@ consumer that follows section 11 discarded all the old ones.
 
 ### 12.3 When the whole external messaging system is lost
 
-**To be decided.** A site has one cluster of the external messaging system. It is made large enough that the loss of
-machines it is sized for does not stop it (section 10.8); if that is not thought enough, the cluster is made larger, and a
-second cluster is not kept. The loss of the whole cluster, however large it is, is serious, and what the venue does then is
+**To be decided.** A site has one cluster of the external messaging system, and a second cluster is not kept. The cluster
+survives the loss of the machines it is sized for (section 10.8). Its size is a balance between the robustness required and the
+cost, which rises with the number of machines: Kafka itself is open source, but a firm may pay for a supported product, such as
+Confluent's, that is priced by the size of the cluster. The loss of the whole cluster, however large it is, is serious, and what the venue does then is
 not yet decided.
 
 What already holds when it happens: trading goes on (R-0240), the day ends as usual, OAR and the publisher report the day's

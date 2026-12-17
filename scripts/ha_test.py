@@ -201,6 +201,7 @@ Failover timing:
 
 from __future__ import annotations
 import argparse
+import atexit
 import hashlib
 import json
 import os
@@ -9707,9 +9708,9 @@ def clear_write_ahead_logs(prefix: Path) -> None:
     clears the lease promise records and the arbiters' statements that belong to the day the WAL held.
 
     devenv.clear_durable_state also empties the order activity recorder's topic in the development environment's Kafka when the
-    environment runs the recorder. The suite never uses that Kafka: each scenario that runs the recorder starts a Kafka of its own,
-    empty, in var/ha_test_kafka, on the same port. So that step is left out here. Done, it would start a second Kafka on a port the
-    scenario's own is already using, and that Kafka would stop at once.
+    environment runs the recorder. The suite never uses that Kafka: it starts one of its own, in var/ha_test_kafka, on the same port,
+    kept for the whole run and emptied at the start of each scenario that runs the recorder. So that step is left out here. Done, it
+    would start a second Kafka on a port the suite's own may already be using, and that Kafka would stop at once.
     """
     environment = devenv.load_env(devenv.DEFAULT_ENV_FILE)
     environment.setdefault("oar", {})["enabled"] = False
@@ -10231,6 +10232,48 @@ _RECORDS_MORE_THAN_THE_ORDERS_SENT_DURING_THE_OUTAGE = 1000
 _PUBLISHERS = ("matching_engine_publisher_primary", "matching_engine_publisher_secondary")
 # How long Kafka may take to hold every event, once everything is running again.
 _RECORDER_CATCH_UP_TIMEOUT = 120.0
+
+
+# The one Kafka and schema registry of this run of the suite, started by the first scenario that runs the order activity recorder, and
+# stopped as the suite exits. Starting one takes about a minute, so each scenario uses this one, made as new by begin_scenario().
+_SHARED_RECORDER_KAFKA: RecorderKafka | None = None
+
+
+def shared_recorder_kafka(prefix: Path) -> RecorderKafka:
+    """The Kafka and schema registry of this run of the suite, started now if no scenario has started them yet."""
+    global _SHARED_RECORDER_KAFKA
+    if _SHARED_RECORDER_KAFKA is None:
+        log("  starting a Kafka and a schema registry for the order activity recorder, kept for the rest of this run ...")
+        _SHARED_RECORDER_KAFKA = RecorderKafka(prefix)
+        atexit.register(_SHARED_RECORDER_KAFKA.stop)
+    return _SHARED_RECORDER_KAFKA
+
+
+def scenario_numbers_or_all(value: str):
+    """The --scenario argument @p value: "all", or one scenario number or several separated by commas, as a list. Raises
+    argparse.ArgumentTypeError for anything else, so that argparse reports it."""
+    if value == "all":
+        return "all"
+    numbers = [scenario_number_or_all(part) for part in value.split(",")]
+    if "all" in numbers:
+        raise argparse.ArgumentTypeError(f"'{value}': 'all' cannot be one of several")
+    return numbers
+
+
+def runs_the_recorder(scenario: Scenario) -> bool:
+    """Whether a scenario runs the order activity recorder: each of the recorder's own scenarios, and, as in the development environment,
+    every other scenario that runs the matching engine publishers it reads from, when the Kafka and Apicurio releases are named."""
+    return scenario.recorder_check is not None or (scenario.with_publishers and not missing_variables())
+
+
+def require_the_recorders_ran_alongside(processes: dict) -> None:
+    """In a scenario that is not about the recorder, requires each recorder to be still running, or to have stopped for the end of the
+    day, so that a recorder that failed alongside the venue is noticed."""
+    for name in RECORDERS:
+        status = processes[name].poll()
+        if status not in (None, _STOPPED_FOR_THE_END_OF_DAY):
+            die(f"{name}, run alongside the venue, exited with status {status}")
+    log("  both order activity recorders ran alongside the venue without failing -- OK")
 
 
 class RecorderScenario:
@@ -11109,15 +11152,17 @@ def run_scenario(scenario: Scenario, args) -> bool:
             launch_table.append((f"drop_copy_gateway_{instance}", "drop_copy_gateway", drop_copy_config(prefix, instance)))
 
     recorder_kafka: RecorderKafka | None = None
-    if scenario.recorder_check is not None:
-        log("  starting a Kafka and a schema registry for the order activity recorder ...")
+    if runs_the_recorder(scenario):
         try:
-            recorder_kafka = RecorderKafka(prefix)
+            recorder_kafka = shared_recorder_kafka(prefix)
+            recorder_kafka.begin_scenario()
         except KafkaError as error:
             log(f"FAIL: Kafka could not be set up: {error}")
             return False
         for recorder, config in recorder_kafka.recorder_configs.items():
             launch_table.append((recorder, "order_activity_recorder", config))
+    elif scenario.with_publishers:
+        log(f"  the order activity recorder is not run, because {' and '.join(missing_variables())} must name the Kafka and Apicurio releases")
 
     if scenario.gateway_b:
         gateway_a_index = next(index for index, entry in enumerate(launch_table)
@@ -11254,7 +11299,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         _FIX_UNANSWERED_LIMIT_NOW = scenario.fix_gateway_unanswered_limit
         _LEASE_TICK_NOT_CHECKED_NOW = scenario.sequencer_lease_tick_not_checked_between_messages
         _SEND_EVERY_REPORT_NOW = scenario.sequencer_sends_every_report
-        _RECORDER_BACKLOG_ALARM_AFTER_NOW = RECORDER_BACKLOG_ALARM_AFTER if scenario.recorder_check is not None else 0
+        _RECORDER_BACKLOG_ALARM_AFTER_NOW = RECORDER_BACKLOG_ALARM_AFTER if runs_the_recorder(scenario) else 0
         # The engine that leads at the start is the one started first, which must lead before the other starts, and
         # otherwise the primary.
         dies_first = engine_first or "matching_engine_primary"
@@ -14639,7 +14684,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die(f"scenario {scenario.number} starts the drop copy service but names no drop_copy_check")
 
         # ── What the order activity recorder publishes ──
-        if recorder_kafka is not None:
+        if recorder_kafka is not None and scenario.recorder_check is None:
+            require_the_recorders_ran_alongside(proc_by_name)
+        elif recorder_kafka is not None:
             recorder_scenario = RecorderScenario(scenario.short_name, prefix, args, recorder_kafka, processes=proc_by_name, app_procs=app_procs,
                                                  launch_table=launch_table)
             try:
@@ -18904,8 +18951,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if member_proc is not None:
             stop_member_client(member_proc)
         shutdown_all(app_procs)
-        if recorder_kafka is not None:
-            recorder_kafka.stop()
 
     # Once every process has stopped, so that nothing is written to the WAL while it is read. The engines run on the WAL
     # are not to die applying any order.
@@ -18971,9 +19016,10 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--scenario", type=scenario_number_or_all, required=True, metavar="N|all",
+        "--scenario", type=scenario_numbers_or_all, required=True, metavar="N|N,N,...|all",
         help=(
-            "Scenario to run, or 'all' to run every scenario in order.  "
+            "Scenario to run, several separated by commas, run in the order given in one run of the suite, or 'all' to run every "
+            "scenario in order.  "
             "Valid numbers: "
             + ", ".join(str(n) for n in valid_scenario_numbers)
             + ".  Run with --help for full scenario descriptions."
@@ -19006,6 +19052,10 @@ def main() -> None:
     parser.add_argument(
         "--recovery-timeout", type=float, default=30.0, metavar="SECS",
         help="Seconds Phase 5 waits with no report arriving at the client before it gives up on the recovery orders (default: 30)",
+    )
+    parser.add_argument(
+        "--stop-at-first-failure", action="store_true",
+        help="When several scenarios are run, run none after the first that fails",
     )
     parser.add_argument(
         "--secondary-engine-first", action="store_true",
@@ -19059,17 +19109,19 @@ def main() -> None:
                 f"{' and '.join(missing_variables())} must name them")
             scenarios_to_run = [scenario for scenario in scenarios_to_run if scenario.recorder_check is None]
     else:
-        scenario = _SCENARIO_MAP.get(args.scenario)
-        if scenario is None:
-            parser.error(
-                f"unknown scenario {args.scenario}; valid values: "
-                + ", ".join(str(n) for n in valid_scenario_numbers)
-            )
-        if args.secondary_engine_first and not scenario.me_ha:
-            parser.error(f"--secondary-engine-first applies only to scenarios that run both matching engines, and scenario {args.scenario} runs one")
-        if args.secondary_engine_first and scenario.engine_started_first:
-            parser.error(f"scenario {args.scenario} starts {scenario.engine_started_first} first itself, so --secondary-engine-first does not apply to it")
-        scenarios_to_run = [scenario]
+        scenarios_to_run = []
+        for number in args.scenario:
+            scenario = _SCENARIO_MAP.get(number)
+            if scenario is None:
+                parser.error(
+                    f"unknown scenario {number}; valid values: "
+                    + ", ".join(str(n) for n in valid_scenario_numbers)
+                )
+            if args.secondary_engine_first and not scenario.me_ha:
+                parser.error(f"--secondary-engine-first applies only to scenarios that run both matching engines, and scenario {number} runs one")
+            if args.secondary_engine_first and scenario.engine_started_first:
+                parser.error(f"scenario {number} starts {scenario.engine_started_first} first itself, so --secondary-engine-first does not apply to it")
+            scenarios_to_run.append(scenario)
 
     overall_pass = True
     results: list[tuple[int, str, bool]] = []
@@ -19104,6 +19156,9 @@ def main() -> None:
         results.append((scenario.number, scenario.short_name, passed))
         if not passed:
             overall_pass = False
+            if args.stop_at_first_failure:
+                log(f"  no further scenario is run, because scenario {scenario.number} failed and --stop-at-first-failure was given")
+                break
 
     log_summary(results, {scenario.number for scenario in scenarios_to_run if scenario.expected_failure})
     sys.exit(0 if overall_pass else 1)

@@ -204,8 +204,18 @@ class KafkaAdministration:
 
     def events_held(self, topic: str) -> int:
         """How many events a topic of one partition holds."""
-        offsets = [int(self._tool("kafka-get-offsets.sh", "--topic", topic, "--time", time).strip().rsplit(":", 1)[1]) for time in ("earliest", "latest")]
-        return offsets[1] - offsets[0]
+        return self.next_offset(topic) - self.first_offset(topic)
+
+    def first_offset(self, topic: str) -> int:
+        """The offset of the first event a topic of one partition holds, or, if it holds none, the offset the next event will have."""
+        return self._offset(topic, "earliest")
+
+    def next_offset(self, topic: str) -> int:
+        """The offset the next event published to a topic of one partition will have."""
+        return self._offset(topic, "latest")
+
+    def _offset(self, topic: str, time: str) -> int:
+        return int(self._tool("kafka-get-offsets.sh", "--topic", topic, "--time", time).strip().rsplit(":", 1)[1])
 
     def forget_position(self, consumer: Consumer) -> None:
         """Deletes what Kafka remembers of how far a consumer has read, if it remembers anything. The consumer must not be running."""

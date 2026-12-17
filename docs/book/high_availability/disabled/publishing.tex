@@ -255,8 +255,10 @@ among them.
 \end{requirement}
 
 \paragraph{When the whole external messaging system is lost.} To be decided. A site
-has one cluster of the external messaging system, and if it is not thought large enough it is made
-larger; a second cluster is not kept. The loss of the whole cluster, however large it is, is serious,
+has one cluster of the external messaging system, and a second cluster is not kept. The cluster's
+size is a balance between the robustness required and the cost, which rises with the number of
+machines: Kafka itself is open source, but a firm may pay for a supported product, such as
+Confluent's, that is priced by the size of the cluster. The loss of the whole cluster, however large it is, is serious,
 and what the venue does then is not yet decided. What already holds is that trading goes on
 (\reqref{R-0240}), and that every record is in the archived WALs, from which the day can be
 published again (\reqref{R-0241}).
