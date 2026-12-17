@@ -2494,7 +2494,12 @@ repeat, so publishing the whole day again adds only the events a consumer did no
 **How the day is read: a matching engine publisher runs over the archived WAL, and OAR subscribes to it as it does every
 day.** The publisher is started in a replay mode, over one of the publisher's own archived WALs of the day. It follows no
 sequencer, because there is none, and needs no partner instance or arbiters to lead, because it is the only one. It offers
-the day's records on its topics as usual. OAR is started in a replay mode too: it subscribes to that publisher, publishes each
+the day's records on its topics as usual. It is told it is replaying by a command-line option, `--replay` followed by the archived
+WAL's directory, given with `--trading-day`; everything else comes from its deployed configuration file, unchanged. With that
+option it reads the WAL there instead of the one its configuration names, follows no sequencer, takes no lease, does not consult
+its last-state file, which would say the day is over, and finds the day's last execution report and its end from the records the
+WAL holds, which on a trading day it learns as they arrive from the sequencer. The option is on the command line because the
+archive differs from one replay to the next, as the trading day does, and so that a replay is plain from the command that started it. OAR is started in a replay mode too: it subscribes to that publisher, publishes each
 execution report, and stops when it reaches the day's end-of-day events. Both are started with `--trading-day` set to the
 day being published, as every component is on a trading day, so the archived files are of the day they are told and nothing
 is refused. Everything from the subscription onwards is the code that runs every trading day, which is the reason for this
