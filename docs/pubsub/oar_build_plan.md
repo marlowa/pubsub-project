@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8, 8a, 9 and 10 are done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8, 8a, 9, 10 and 11 are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -14,8 +14,8 @@ parts are built, and how each is tested. "Section" below means a section of the 
 - **OAR is first built against the test implementation of the external messaging library, and Kafka is added afterwards.** The
   rules that keep events from being lost are then tested without Kafka, where a test can choose the exact moment at which
   something fails.
-- **OAR runs in the development environment, and only there, until step 12.** Before then, the end of the day does not wait for
-  it.
+- **OAR runs in the development environment, and in the scenarios of `ha_test.py` written for it, until step 12.** Step 12 makes it
+  run in the normal test runs too. The end of the day never waits for it (section 13.6).
 - **Only Kafka is built.** Pulsar follows later, and has an open question of its own (section 14).
 
 ## The steps

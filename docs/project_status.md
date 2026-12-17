@@ -27,7 +27,7 @@ what is known to be wrong, and where anyone picking it up should start.
   voided, orders held while no engine leads, reports held for a gateway surviving the death of
   the sequencer holding them, a follower sequencer that has lost the first file of its WAL being
   sent every record again, a trading day run by its schedule through a change of the schedule and of leader, a restarted matching engine replaying the day without sending its reports again, a FIX gateway overloaded beyond its limit on unanswered commands, a returning member sent its undelivered reports in order and without holding up other members' orders, a member sent the reports of its cancelled orders before the acknowledgement of an order it sent after them, a FIX member's resend reaching back to the start of its session holding up no other member's orders, and each component refusing the files of another trading day. Every scenario passed in the release check of version 0.7.0,
-  apart from scenarios 140 to 146, the drop copy gateway's, and 150 to 157, the order activity recorder's, which are newer and pass when run on their own; the 54 that
+  apart from scenarios 140 to 146, the drop copy gateway's, and 150 to 158, the order activity recorder's, which are newer and pass when run on their own; the 54 that
   also run with the secondary matching engine leading first pass that way too. After each scenario both matching engines are run on its WAL and must give the reports the
   WAL holds, with a sequencer that reads their reports more slowly than they send them, so that each
   run depends on the engine pacing its reports ([BUG-0234](bug_list.md#bug_0234)).
