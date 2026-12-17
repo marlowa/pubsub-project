@@ -2524,8 +2524,10 @@ day being published, as every component is on a trading day, so the archived fil
 is refused. Everything from the subscription onwards is the code that runs every trading day, which is the reason for this
 choice: recovery is rare, so it uses the route that runs and is tested every day rather than a second route of its own, such
 as OAR reading the WAL file itself. Both ways would make the same events, because OAR makes each event from the execution
-report with its own encoder either way. A procedure for this, as `trading_day.py start` is for a trading day, is part of
-the step that builds it.
+report with its own encoder either way. The procedure is the third of `trading_day.py`, beside `start` and `end`:
+`trading_day.py replay --trading-day D --prefix recovery. --operator NAME`. It refuses while any program of the installation runs,
+copies the publisher's archived WAL of day D to a working directory, starts the publisher and OAR for the replay, waits for both to
+stop at the day's end, reports whether OAR had every execution report of the day confirmed, and deletes the copy.
 
 **A past day is published to a topic of its own, never to the everyday topic.** Its name is the everyday topic's name with a
 prefix: `recovery.` when production's record is being completed, and a prefix of the developer's choosing, such as `replay.`, in an

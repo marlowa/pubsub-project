@@ -301,7 +301,8 @@ published again (\reqref{R-0241}).
   the venue is deployed, so that nothing need be set up when a day is found
   incomplete. A later trading day already on that topic shall not stop the
   recorder publishing the day it is given. A day shall be published again only
-  while the venue is stopped, never while orders are being matched. It shall be able to do so in an environment
+  while the venue is stopped, never while orders are being matched, by a
+  procedure of the same tool that starts and ends a trading day. It shall be able to do so in an environment
   other than the one that produced the WALs.
   \rationale{A day's record may still be incomplete when its files are archived, if
   no external messaging system could be reached, or may be found incomplete
