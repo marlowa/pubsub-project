@@ -1850,10 +1850,23 @@ until it was connected again or somebody stopped it, although the other instance
 - the other instance has recently said that it has a connection.
 
 If neither instance has a connection, the leader keeps the lead, so that the two do not hand it back and forth while the external
-messaging system itself cannot be reached. The instance that is not leading has to tell the leader whether it is connected, which needs a
-message between the two instances that does not exist yet. How the leader gives up its lease, how long it then stays out of the vote, and
-what that message carries are designed in step 11 of [oar_build_plan.md](oar_build_plan.md), which builds this. Until then the leader
-keeps the lead, and reports the fault at Critical.
+messaging system itself cannot be reached.
+
+**The leader gives up the lead by letting its lease run out.** It stops publishing at once and stops renewing its lease. The voters see
+the lease expire after one lease period, and the other instance then asks to lead and is granted it, exactly as when a leader dies or is
+cut off from the voters. The voting rules, the arbiters and the model of the lease rules are unchanged: the only addition to the lease
+library is a way for a leader to stop renewing and then not ask to lead for a while. With a lease of 3 seconds, renewed every second, the
+other instance leads about 4 seconds after the leader decides to give way, which is small beside the time the leader has already been
+without a connection.
+
+**The instance that gave up the lead does not ask to lead again until the other instance leads, or until three lease periods have
+passed.** The second limit is for the case in which the other instance also loses its connection before it takes over: the first then
+asks again under the ordinary rules, so that the pair is not left without a leader for long. The two cannot hand the lead back and forth
+quickly, because an instance gives way only after it has been without a connection for the whole of the Critical alarm time.
+
+The instance that is not leading has to tell the leader whether it is connected, which needs a message between the two instances that
+does not exist yet. What that message carries, and where it is defined, is still to be decided; it is built in step 11 of
+[oar_build_plan.md](oar_build_plan.md). Until this is built the leader keeps the lead, and reports the fault at Critical.
 
 **The instance that is not leading keeps a connection that only reads, and publishes nothing.** Without one,
 a firewall rule or an expired certificate that affected only its machine would go unnoticed until it had to take over.

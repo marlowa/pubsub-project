@@ -91,14 +91,20 @@ failure from delaying the record that systems outside the venue read.
   messaging system for longer than a configured time, and the other instance says
   that it has one, the leading instance shall give up leadership so that the other
   can take over. Where neither instance has a connection, the leading instance
-  shall keep leadership.
+  shall keep leadership. The leading instance shall give up leadership by ceasing
+  to publish and to renew its lease, and shall not ask to lead again until the other
+  instance leads or three lease periods have passed.
   \rationale{Which instance leads is decided by voters that know only whether each
   instance is running and can be reached, not whether it can reach the external
   messaging system. Without this, a fault on the leader's machine alone would stop
   records being stored, and systems outside the venue would receive nothing, although the
   other instance could have published them. Giving way only to an instance that has
   a connection keeps the two from handing leadership back and forth when the
-  external messaging system itself cannot be reached.}
+  external messaging system itself cannot be reached. Letting the lease run out
+  hands over leadership by the path already used when a leader dies, so the voting
+  rules need no change. The limit of three lease periods keeps the pair from being
+  left without a leader if the other instance also loses its connection before it
+  takes over.}
   \uncovered{not yet built}
 \end{requirement}
 
