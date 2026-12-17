@@ -229,6 +229,8 @@ refused.
   messaging system has confirmed every event of the day, for no longer than a
   time configured for each environment, and shall then stop. Only the leading
   recorder shall wait; the other shall stop when the end of the day arrives.
+  The leading publisher shall stay up until the recorder has acknowledged the
+  day's last execution report, for no longer than the same time and a margin.
   Where that time passes first, the recorder, and the publisher
   whose records it reads, shall each report at Critical that the day's external
   record is incomplete, naming the trading day and the last event confirmed, and

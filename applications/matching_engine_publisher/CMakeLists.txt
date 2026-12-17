@@ -28,6 +28,7 @@ target_sources(matching_engine_publisher PRIVATE
         MatchingEnginePublisherThread.hpp
         MatchingEnginePublisher.hpp
         RecorderBacklogAlarm.hpp
+        EndOfDayStop.hpp
 )
 
 install(TARGETS matching_engine_publisher
@@ -42,6 +43,7 @@ install(FILES
 
 add_executable(matching_engine_publisher_tests
         tests/RecorderBacklogAlarmTest.cpp
+        tests/EndOfDayStopTest.cpp
 )
 
 target_include_directories(matching_engine_publisher_tests PRIVATE

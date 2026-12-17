@@ -234,7 +234,9 @@ has the sequencer fill it in.
 Progress: the field in the end-of-day begin, filled in by the sequencer, is done. OAR's own end of day is done: the leading
 instance stops once every execution report up to the one the begin names is finished with, or reports the day incomplete at
 Critical once `end_of_day_wait` has passed and stops; the instance that is not leading stops at once; and `deploy.py` takes
-`end_of_day_wait` from `[oar] end_of_day_wait` in the environment file. Still to do: the publisher's wait, and the scenarios.
+`end_of_day_wait` from `[oar] end_of_day_wait` in the environment file. The publisher's wait is done: the leading publisher stays
+up until OAR has acknowledged the day's last execution report, for no longer than the same time and five seconds more, and
+reports the day incomplete at Critical otherwise. Still to do: the scenarios.
 
 ### Step 12a: publishing a past day from its archived WALs
 

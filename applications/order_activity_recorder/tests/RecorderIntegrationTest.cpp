@@ -568,6 +568,7 @@ TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayTheRecorderStopsOnceEveryEventIs
     ASSERT_TRUE(wait_for([this]() { return recorder_stopped(); }));
     EXPECT_EQ(system_.stored().size(), expected_.size()) << "it stopped before every event was stored";
     expect_every_event_once_repeats_are_discarded();
+    EXPECT_TRUE(wait_until_finished_with(3000)) << "the publisher was not told, before the recorder stopped, that the day's last report is finished with";
     EXPECT_EQ(records_containing("shutdown entered. Reason: every event of trading day 20261215 is stored, up to the day's last execution report, "
                                  "record 3000"),
               1U);

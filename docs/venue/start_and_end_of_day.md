@@ -260,7 +260,10 @@ and apply each record as it arrives.
      by publishing the end on the `technical_events` topic. A publisher cannot know whether a subscriber has received
      a message, so after publishing the end it stays up for a fixed time, so that a subscriber reconnecting at that
      moment still receives it. The time is a setting of the publisher's configuration, 10 seconds. A
-     subscriber that still misses the end keeps its files (decision 6).
+     subscriber that still misses the end keeps its files (decision 6). In an environment that runs the order
+     activity recorder, the leading publisher may stay up longer, until the recorder has acknowledged the day's last
+     execution report, for no longer than the recorder's `end_of_day_wait` and five seconds more; nothing else
+     waits for it ([oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.6).
 
    The gateways are told of the end once its record is committed, as of every change of phase
    ([BUG-0249](../bug_list.md#bug_0249)), so a gateway never shuts down on an end that a change of leader then loses.

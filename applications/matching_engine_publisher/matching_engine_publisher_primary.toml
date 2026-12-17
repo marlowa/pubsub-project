@@ -49,6 +49,11 @@ enabled = ${recorder_backlog_enabled}
 # without anyone being told: a restart of the leading recorder, the time it then takes to publish what built up meanwhile, and the
 # other instance taking the lead. Read only when enabled is true.
 alarm_after = "${recorder_backlog_alarm_after}"
+# Set in the environment's [oar] end_of_day_wait: how long the recorder goes on after the end-of-day end, for the external
+# messaging system to confirm every event of the day. The leading publisher stays up for that long and five seconds more, until
+# the recorder has acknowledged the day's last execution report; if it has not by then, the publisher reports at Critical that
+# the day's external record is incomplete, and stops. Read only when enabled is true.
+end_of_day_wait = "${recorder_end_of_day_wait}"
 
 [ha]
 ha_enabled                      = ${ha_enabled}

@@ -96,6 +96,13 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
                     "measured once a second; got " +
                     std::to_string(config.recorder_backlog_alarm_after.count()) + " ms");
             }
+            toml.get_required_except("recorder_backlog.end_of_day_wait", config.recorder_end_of_day_wait);
+            if (config.recorder_end_of_day_wait <= std::chrono::milliseconds::zero()) {
+                throw pubsub_itc_fw::ConfigurationException(
+                    "MatchingEnginePublisherConfigurationLoader: recorder_backlog.end_of_day_wait must be more than nothing, because the "
+                    "recorder needs some time to finish the day; got " +
+                    std::to_string(config.recorder_end_of_day_wait.count()) + " ms");
+            }
         }
 
         toml.get_required_except("ha.ha_enabled", config.ha_enabled);

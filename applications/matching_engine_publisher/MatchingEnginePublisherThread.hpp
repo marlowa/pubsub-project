@@ -26,6 +26,7 @@
 #include <topics.hpp>
 #include <topics_registry.hpp>
 
+#include "EndOfDayStop.hpp"
 #include "MatchingEnginePublisherConfiguration.hpp"
 #include "RecorderBacklogAlarm.hpp"
 
@@ -140,6 +141,14 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     std::optional<pubsub_itc_fw_app::TradingPhase> last_phase_recorded_;
     pubsub_itc_fw::TimerID end_of_day_timer_id_{};
     int64_t end_of_day_seq_no_{0};
+    // When to stop after the end-of-day end: once the time to stay up has passed and, in the leading publisher of an environment
+    // that runs the order activity recorder, once the recorder has acknowledged the day's last execution report, or has not in
+    // the time allowed (docs/pubsub/oar_external_stream.md, section 13.6).
+    EndOfDayStop end_of_day_stop_{std::chrono::seconds(config_.stay_up_after_the_end_seconds),
+                                  config_.recorder_backlog_enabled ? std::optional<std::chrono::milliseconds>(config_.recorder_end_of_day_wait) : std::nullopt};
+    // Asks end_of_day_stop_ whether to stop now, and stops, reporting at Critical first if the day's external record is
+    // incomplete. Called when the time to stay up passes, at each check of the recorder's backlog, and on each acknowledgement.
+    void stop_if_the_day_is_done();
     // Records the phase of the TechnicalEvent at @p seq_no, just written to the copy of the WAL, and on the end-of-day end
     // starts the wait before stopping.
     void note_technical_event(int64_t seq_no, const uint8_t* bytes, size_t size);

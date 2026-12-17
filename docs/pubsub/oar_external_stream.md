@@ -2414,11 +2414,18 @@ either may be unable to:
 
 - **OAR**, if `end_of_day_wait` passes before every event has been confirmed. It names the trading day and the last event
   the external messaging system confirmed, so that a person knows from where the record has to be completed.
-- **The matching engine publisher**, which knows the last record OAR acknowledged, and OAR acknowledges an event only once
-  it has been confirmed. The publisher already stays up for a short time after the end-of-day end, so that a subscriber
-  reconnecting meanwhile still receives it. It stays up until OAR has acknowledged every execution report of the day, or
-  until `end_of_day_wait` has passed. If OAR has not by then, the publisher names the trading day and the last record OAR
-  acknowledged. It reports even when OAR is not running at all.
+- **The leading matching engine publisher**, which knows the last record OAR acknowledged, and OAR acknowledges an
+  execution report only once it is finished with it: its event is confirmed, or it has no event. The publisher already
+  stays up for a short time after the end-of-day end, so that a subscriber reconnecting meanwhile still receives it. The
+  leading publisher stays up longer if it has to, until OAR has acknowledged the day's last execution report, the one the
+  end-of-day begin names, for no longer than `end_of_day_wait` and five seconds more. The five seconds are because OAR counts
+  its own `end_of_day_wait` from when it receives the end-of-day end, which is a little after the publisher writes it; without
+  them, an OAR that finishes at the very end of its own wait would be reported as having failed. If OAR has not acknowledged
+  the day's last execution report by then, the publisher names the trading day, the last execution report OAR acknowledged,
+  the day's last one, and whether any OAR was subscribed, and stops. It reports even when OAR is not running at all. The
+  publisher that is not leading serves no OAR, so it does not wait. The publisher takes the time from
+  `[recorder_backlog] end_of_day_wait` in its configuration, which `deploy.py` fills in from the same `[oar] end_of_day_wait`
+  as OAR's own.
 
 Each says that the day's archived WALs must be kept until the record has been completed from them (section 13.8). Critical
 records go to syslog, which production monitoring watches.

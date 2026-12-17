@@ -381,12 +381,12 @@ void MatchingEnginePublisherThread::on_timer_event(pubsub_itc_fw::TimerID id) {
 
     if (id == recorder_backlog_timer_id_) {
         check_recorder_backlog();
+        stop_if_the_day_is_done();
         return;
     }
 
     if (id == end_of_day_timer_id_) {
-        stop_for_end_of_day(fmt::format("the end-of-day end of trading day {} at seq={}, published, and the time to stay up after it passed",
-                                        config_.trading_day, end_of_day_seq_no_));
+        stop_if_the_day_is_done();
         return;
     }
 }
@@ -700,19 +700,65 @@ void MatchingEnginePublisherThread::note_technical_event(int64_t seq_no, const u
     }
     last_state_.record(pubsub_itc_fw_app::to_string(event.phase));
     last_phase_recorded_ = event.phase;
+    if (event.phase == pubsub_itc_fw_app::TradingPhase::EndOfDayBegin) {
+        end_of_day_stop_.last_execution_report_is(event.last_execution_report_seq_no);
+        return;
+    }
     if (event.phase != pubsub_itc_fw_app::TradingPhase::EndOfDayEnd) {
         return;
     }
     end_of_day_seq_no_ = seq_no;
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-               "MepThread: the end-of-day end of trading day {} at seq={} is in this publisher's copy of the WAL -- staying up {} s, so that a subscriber "
-               "reconnecting meanwhile still receives it, then stopping for the end of day",
-               config_.trading_day, seq_no, config_.stay_up_after_the_end_seconds);
-    if (config_.stay_up_after_the_end_seconds == 0) {
-        stop_for_end_of_day(fmt::format("the end-of-day end of trading day {} at seq={}", config_.trading_day, seq_no));
+    end_of_day_stop_.day_ended(std::chrono::steady_clock::now());
+    if (end_of_day_stop_.waits_for_the_recorder()) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                   "MepThread: the end-of-day end of trading day {} at seq={} is in this publisher's copy of the WAL -- staying up {} s, so that a "
+                   "subscriber reconnecting meanwhile still receives it, and, while this publisher leads, until the order activity recorder has "
+                   "acknowledged the day's last execution report, seq={}, for no longer than {} ms; then stopping for the end of day",
+                   config_.trading_day, seq_no, config_.stay_up_after_the_end_seconds,
+                   end_of_day_stop_.last_execution_report(recorder_backlog_->newest_written()),
+                   std::chrono::duration_cast<std::chrono::milliseconds>(end_of_day_stop_.longest_wait_for_the_recorder()).count());
+    } else {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                   "MepThread: the end-of-day end of trading day {} at seq={} is in this publisher's copy of the WAL -- staying up {} s, so that a "
+                   "subscriber reconnecting meanwhile still receives it, then stopping for the end of day",
+                   config_.trading_day, seq_no, config_.stay_up_after_the_end_seconds);
+    }
+    if (config_.stay_up_after_the_end_seconds > 0) {
+        end_of_day_timer_id_ = start_one_off_timer(std::chrono::seconds(config_.stay_up_after_the_end_seconds));
+    }
+    stop_if_the_day_is_done();
+}
+
+void MatchingEnginePublisherThread::stop_if_the_day_is_done() {
+    const bool leads = role_ == pubsub_itc_fw_app::Role::leader;
+    const int64_t acknowledged_through = recorder_backlog_.has_value() ? recorder_backlog_->acknowledged_through() : 0;
+    const int64_t newest_written = recorder_backlog_.has_value() ? recorder_backlog_->newest_written() : 0;
+    const EndOfDayStop::Decision decision = end_of_day_stop_.decide(std::chrono::steady_clock::now(), leads, acknowledged_through, newest_written);
+    if (decision == EndOfDayStop::Decision::NothingYet) {
         return;
     }
-    end_of_day_timer_id_ = start_one_off_timer(std::chrono::seconds(config_.stay_up_after_the_end_seconds));
+    const std::string the_end = fmt::format("the end-of-day end of trading day {} at seq={}, published, and the time to stay up after it passed",
+                                            config_.trading_day, end_of_day_seq_no_);
+    if (decision == EndOfDayStop::Decision::Stop) {
+        stop_for_end_of_day(end_of_day_stop_.waits_for_the_recorder() && leads
+                                ? fmt::format("{}, and the order activity recorder acknowledged every execution report of the day", the_end)
+                                : the_end);
+        return;
+    }
+    const int64_t last_report = end_of_day_stop_.last_execution_report(newest_written);
+    // Critical, because that is what production monitoring watches for in syslog. The day has ended as usual; only the record
+    // in the external messaging system is incomplete, and the rest of it is in the day's archived WALs.
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+               "MepThread: the external record of trading day {} is incomplete: {} ms after the end of the day, the order activity recorder had "
+               "acknowledged the execution reports only up to seq={}, while the day's last execution report is seq={}. {}. The day's archived WALs "
+               "must be kept until the record has been completed from them",
+               config_.trading_day, std::chrono::duration_cast<std::chrono::milliseconds>(end_of_day_stop_.longest_wait_for_the_recorder()).count(),
+               acknowledged_through, last_report,
+               execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id)
+                   ? "A recorder is subscribed to the execution_reports topic, so it is running, but did not get every event confirmed by the "
+                     "external messaging system in time"
+                   : "No recorder is subscribed to the execution_reports topic, so none is running, or none can reach this publisher");
+    stop_for_end_of_day(fmt::format("{}, with the day's external record incomplete", the_end));
 }
 
 void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_itc_fw::ConnectionID& connection_id,
@@ -754,6 +800,7 @@ void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_
             // everything up to that one has been published.
             if (recorder_backlog_.has_value() && fix_common::is_recorder_subscriber_id(subscriber_id)) {
                 recorder_backlog_->acknowledged(view.from_seq_no);
+                stop_if_the_day_is_done();
             }
             execution_report_publisher_.on_subscribe_request(connection_id, view);
             return;
@@ -782,6 +829,7 @@ void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::Connec
         const std::optional<std::string> subscriber = execution_report_publisher_.subscriber_using(connection_id);
         if (subscriber.has_value() && fix_common::is_recorder_subscriber_id(*subscriber)) {
             recorder_backlog_->acknowledged(view.last_seq_no);
+            stop_if_the_day_is_done();
         }
     }
     orders_publisher_.on_ack(connection_id, view);

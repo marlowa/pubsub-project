@@ -87,6 +87,11 @@ struct MatchingEnginePublisherConfiguration {
     /// How old the oldest execution report that no recorder has acknowledged may become before the publisher reports it at
     /// Critical, from `[recorder_backlog] alarm_after`. Read only when recorder_backlog_enabled is true.
     std::chrono::milliseconds recorder_backlog_alarm_after{std::chrono::minutes(2)};
+    /// The order activity recorder's end_of_day_wait, from `[recorder_backlog] end_of_day_wait`: how long the recorder goes on
+    /// after the end-of-day end for the external messaging system to confirm every event of the day. The leading publisher stays
+    /// up for that long and a margin more, for the recorder to acknowledge the day's last execution report (EndOfDayStop.hpp).
+    /// Read only when recorder_backlog_enabled is true.
+    std::chrono::milliseconds recorder_end_of_day_wait{std::chrono::minutes(1)};
 
     // HA -- leader-follower via arbiter pool
 
