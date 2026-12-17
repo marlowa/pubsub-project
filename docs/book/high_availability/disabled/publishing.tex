@@ -307,7 +307,9 @@ published again (\reqref{R-0241}).
   whole, says that it has, and leaves each consumer's owners to decide whether
   and how to read it. The day is read by a matching engine publisher run over the
   archived WAL, with no sequencer, named on its command line, so that its
-  deployed configuration is unchanged, to which the recorder subscribes as it does
+  deployed configuration is unchanged. It reads a copy, and the archive is left
+  exactly as the end of day left it, because until the record is complete the
+  archive is the only complete copy of the day. The recorder subscribes to that publisher as it does
   every day, both started for the day being published; recovery is rare, so it
   uses the route that runs and is tested every day. A problem seen in production can be investigated by giving a
   development environment's consumers exactly what production's consumers were

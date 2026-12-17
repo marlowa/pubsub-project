@@ -257,7 +257,7 @@ which Kafka holds every event once with repeats discarded; and one that publishe
 *Meets* R-0241.
 
 The day is read by a matching engine publisher started in a replay mode over the archived publisher WAL, with no sequencer and no
-partner instance, told so by the command-line option `--replay` with the archived WAL's directory, to which OAR, in a replay mode of its own, subscribes as it does every day; both are started with `--trading-day`
+partner instance, told so by the command-line option `--replay` with the directory of a copy of the archived WAL, the archive itself never being opened, to which OAR, in a replay mode of its own, subscribes as it does every day; both are started with `--trading-day`
 set to the day being published (section 13.8). A procedure starts the two, as `trading_day.py start` starts a trading day.
 
 The day is published to a topic of its own, named as the everyday topic with a prefix: `recovery.` to complete production's record,
