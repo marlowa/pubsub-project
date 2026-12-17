@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 57 open entries, and each is judged below. The figures:
+There are 58 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 57 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
 | Investigation | 17 |
-| Test or tool | 11 |
+| Test or tool | 12 |
 | Defect that breaks no principle | 7: BUG-0309, BUG-0328, BUG-0334, BUG-0341, BUG-0342, BUG-0343, BUG-0344 |
 
 **The decisions that would unblock the most.**
@@ -108,7 +108,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0342](bug_list.md#bug_0342) | No program of the venue makes an outgoing TLS connection through the library |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
-| [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0305](bug_list.md#bug_0305), [BUG-0321](bug_list.md#bug_0321), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312), [BUG-0345](bug_list.md#bug_0345), [BUG-0346](bug_list.md#bug_0346) | Each is in a test, a script, a model check or the build, not in the venue |
+| [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0305](bug_list.md#bug_0305), [BUG-0321](bug_list.md#bug_0321), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312), [BUG-0345](bug_list.md#bug_0345), [BUG-0346](bug_list.md#bug_0346), [BUG-0347](bug_list.md#bug_0347) | Each is in a test, a script, a model check or the build, not in the venue |
 | [BUG-0069](bug_list.md#bug_0069) | The arbiters, the witness and the authentication services report no metrics; their state is in their logs and test events |
 | [BUG-0322](bug_list.md#bug_0322) | The security matters it lists are to be decided before a production deployment, which this release is not |
 
@@ -259,6 +259,7 @@ Eleven entries.
 | [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | A scheduled run at the committed configuration, recording the fingerprint function |
 | [BUG-0345](bug_list.md#bug_0345): five unit test files write their files to /tmp, through GoogleTest's temporary directory | **Test or tool** | `testing::TempDir()` returns `/tmp/` when `TEST_TMPDIR` is not set, and nothing sets it; `FixCaptureTest` logs `/tmp/fix_capture_test.bin` on every build | A directory of each test's own under the directory it is run from, made with `mkdtemp` |
 | [BUG-0346](bug_list.md#bug_0346): scenario 150 can fail saying events were published with no recorder leading, while one was about to lead | **Test or tool** | Failed once in two runs on 17 Dec 2026; the primary took the lead about a second before the scenario looked, so the recorders were right and the check's order of steps is in question | Wait for the report that a recorder leads before counting what was published |
+| [BUG-0347](bug_list.md#bug_0347): a unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted | **Test or tool** | Failed once in the developer loop on 17 Dec 2026, and not since; the test now closes the WAL before it checks which segments are gone | No recurrence in the coming weeks, then closed |
 
 **Recommended order in this area.** BUG-0267 is a large change with no effect on what is tested, best done
 when the suite is not otherwise being changed. BUG-0301 changes only developer tools, and can be done a function at

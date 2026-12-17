@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 346 |
-| Open | 57 (28 defects, 29 tasks) |
+| Bugs recorded | 347 |
+| Open | 58 (29 defects, 29 tasks) |
 | Closed | 289 |
-| Next id | BUG-0347 |
+| Next id | BUG-0348 |
 
 ## Open bugs by severity
 
-1 high, 34 medium, 22 low.
+1 high, 34 medium, 23 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -70,6 +70,7 @@
 | [BUG-0344](#bug_0344) | low | defect | The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support |
 | [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
 | [BUG-0346](#bug_0346) | low | defect | Scenario 150 can fail saying events were published with no recorder leading, while one was about to lead |
+| [BUG-0347](#bug_0347) | low | defect | A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted |
 
 ---
 
@@ -189,6 +190,24 @@ both.
 **What is wanted.** The drop copy gateway learns of the end of the day, stops and keeps its last trading state as the order gateways do
 ([start_and_end_of_day.md](venue/start_and_end_of_day.md), section 4.4). `scripts/trading_day_test.py` then passes.
 No build or regular test run includes that test, which is why nothing reported this.
+
+### BUG-0347: A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted {#bug_0347}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-17 |
+| Recorded | 2026-12-17 |
+| How | Once, in the unit tests of the developer loop at 11:50 on 17 Dec 2026; the same test passed 200 times in a row run on its own straight after |
+| Impact | The developer loop stops at its build step now and then although nothing is wrong with the code being tested |
+| Description | `LoggedCommandIdentifiersBuilderTest.SegmentsDeletedByCuttingTheWalBackArePassedOverAndTheBuildFinishes` lists the WAL's segments, cuts the WAL back so that the later segments are deleted, checks that at least one listed segment is gone, and then has the build read the listed segments, expecting it to pass over at least one it cannot read. The WAL's helper thread keeps segments ready ahead of the one being written, so after the cut it creates again some of the segments the cut deleted, at a time of its own. When the machine is busy it can do so after the test has checked and before the build reads them, so every listed segment can be read, and the test's last two checks fail. That is the explanation the code gives; the failure has not been made to happen on demand |
+
+The test now closes the WAL, and its helper thread with it, straight after the cut, so that which segments are missing cannot change
+between the check and the build. With that change the builder's tests passed 300 times in a row while four other processes kept the disk
+busy; they had also passed 200 times without it, so this does not show the change cures the failure.
+
+**What is wanted.** No recurrence over the developer loop's runs in the coming weeks, after which this entry is closed. If it fails
+again, the explanation above is wrong, and the test's times are to be logged to find the real one.
 
 ### BUG-0346: Scenario 150 can fail saying events were published with no recorder leading, while one was about to lead {#bug_0346}
 

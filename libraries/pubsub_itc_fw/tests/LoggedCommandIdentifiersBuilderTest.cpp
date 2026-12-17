@@ -177,6 +177,10 @@ TEST_F(LoggedCommandIdentifiersBuilderTest, SegmentsDeletedByCuttingTheWalBackAr
     ASSERT_GT(listed.size(), 3U) << "the WAL should span several segments for this to test anything";
     constexpr int kept = 20;
     wal_->truncate_after(kept);
+    // The WAL's helper thread makes segments ready ahead of the one being written, so after the cut it creates again some of the
+    // segments the cut deleted, at a time of its own. The WAL is closed, and the helper with it, so that which segments are missing no
+    // longer changes between counting them here and the build reading them.
+    wal_.reset();
     int deleted = 0;
     for (const LoggedCommandIdentifiersBuilder::Segment& segment : listed) {
         deleted += std::filesystem::exists(segment.path) ? 0 : 1;
