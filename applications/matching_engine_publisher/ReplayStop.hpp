@@ -17,7 +17,8 @@ namespace matching_engine_publisher {
  * decides when the day is done. It stops once the external messaging system has confirmed every event of the day, or once its
  * own end_of_day_wait has passed after the day's end. The publisher follows it: once the recorder has subscribed and then is no
  * longer subscribed, the publisher stops. If the recorder had acknowledged the day's last execution report, the day has been
- * published again; if not, the publisher reports that it is still incomplete.
+ * published again, and the publisher stops as at the end of a day. If not, it reports that the day is still incomplete, and
+ * stops as for a failure, so that its exit status tells the procedure that started the replay.
  *
  * Until the recorder has subscribed, there is nothing to decide. The procedure that started the replay stops the publisher if
  * the recorder stops without ever subscribing.

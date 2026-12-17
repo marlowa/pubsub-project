@@ -196,6 +196,7 @@ class RecorderWithPublisherTest : public ::testing::Test {
         config.technical_events.primary_port = port;
         config.external_messaging.producer = producer_;
         config.end_of_day_wait = end_of_day_wait_;
+        config.replay = replay_;
         config.instance_id = instance;
         config.test_events.enabled = true;
         config.test_events.host = "127.0.0.1";
@@ -349,6 +350,8 @@ class RecorderWithPublisherTest : public ::testing::Test {
     external_messaging::ProducerConfiguration producer_;
     // How long a recorder started after this is set goes on after the end-of-day end.
     std::chrono::milliseconds end_of_day_wait_{std::chrono::seconds(30)};
+    // Whether the recorder is started as for --replay, publishing a day that has ended again.
+    bool replay_{false};
     // The records there should be an event for, in order.
     std::vector<int64_t> expected_;
     std::shared_ptr<PublisherThread> publisher_;

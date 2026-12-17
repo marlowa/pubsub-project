@@ -251,7 +251,10 @@ void MatchingEnginePublisherThread::stop_when_the_replay_is_done() {
                "only up to seq={}, while the day's last execution report is seq={}. The day's archived WALs must be kept, and the replay run again",
                config_.trading_day, acknowledged_through, last_report);
     report_stopping_for_the_end_of_day_to_test(IncompleteDay::Reported, acknowledged_through, last_report);
-    stop_for_end_of_day(fmt::format("the order activity recorder stopped before acknowledging every execution report of trading day {}", config_.trading_day));
+    // A replay exists only to complete the day, so one that did not has failed, and the publisher's exit status says so to the
+    // procedure that started it.
+    get_reactor().shutdown_for_a_failure(
+        fmt::format("the order activity recorder stopped before acknowledging every execution report of trading day {}", config_.trading_day));
 }
 
 void MatchingEnginePublisherThread::on_app_ready_event() {

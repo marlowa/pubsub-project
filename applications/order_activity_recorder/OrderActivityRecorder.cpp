@@ -116,7 +116,7 @@ int main(int argc, char* argv[]) {
     }
 
     const std::optional<pubsub_itc_fw::ComponentArguments> arguments =
-        pubsub_itc_fw::parse_component_arguments(argc, argv, "order_activity_recorder", std::cerr);
+        pubsub_itc_fw::parse_replayable_component_arguments(argc, argv, "order_activity_recorder", "topic prefix", std::cerr);
     if (!arguments.has_value()) {
         return 1;
     }
@@ -141,6 +141,26 @@ int main(int argc, char* argv[]) {
     }
     logger->set_log_level(config.applog_level);
     logger->set_syslog_level(config.syslog_level);
+
+    if (arguments->replay.has_value()) {
+        // A replay publishes a day that has ended again, from a matching engine publisher started with --replay, to the topic
+        // named with this prefix in front, while the venue is stopped (docs/pubsub/oar_external_stream.md, section 13.8). It
+        // runs alone, so high availability is off for it.
+        if (!config.external_messaging.kafka.has_value()) {
+            PUBSUB_LOG_STR(
+                *logger, pubsub_itc_fw::FwLogLevel::Error,
+                "OrderActivityRecorder: refusing to replay -- --replay names a prefix for a Kafka topic, and this recorder does not publish to Kafka");
+            return 1;
+        }
+        config.replay = true;
+        config.ha_enabled = false;
+        config.ha_role = "primary";
+        config.external_messaging.kafka->topic_prefix = *arguments->replay + config.external_messaging.kafka->topic_prefix;
+        PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Info,
+                   "OrderActivityRecorder: started to publish trading day {} again, to the topics named with the prefix {}, without a lease, from the "
+                   "matching engine publisher started to replay it",
+                   arguments->trading_day, config.external_messaging.kafka->topic_prefix);
+    }
 
     if (!config.ha_enabled && config.ha_role == "secondary") {
         PUBSUB_LOG_STR(

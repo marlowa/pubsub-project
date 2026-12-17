@@ -123,6 +123,7 @@ RecorderThread::RecorderThread(ConstructorToken token, pubsub_itc_fw::QuillLogge
     , producer_config_(config.external_messaging.producer.value())
     , end_of_day_wait_(config.end_of_day_wait)
     , ha_enabled_(config.ha_enabled)
+    , replay_(config.replay)
     , instance_id_(config.instance_id)
     , lease_timing_(config.lease)
     , peer_inbound_service_(fmt::format("inbound:{}", config.peer_listen_port))
@@ -552,7 +553,9 @@ void RecorderThread::start_publishing_when_ready() {
     if (state_ != State::FindingPosition || !trading_day_.has_value() || !last_stored_.has_value()) {
         return;
     }
-    if (last_stored_->trading_day > *trading_day_) {
+    // On a replay topic a later trading day is no mistake: Kafka keeps its events for some days, and days are found incomplete
+    // in no particular order. The day is published from its first record, as after an earlier day.
+    if (last_stored_->trading_day > *trading_day_ && !replay_) {
         state_ = State::WrongTradingDay;
         const std::string problem = fmt::format("the last event stored is of trading day {}, which is later than the venue's trading day, {}",
                                                 last_stored_->trading_day, *trading_day_);

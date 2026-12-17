@@ -370,6 +370,39 @@ TEST_F(RecorderIntegrationTest, AnEventOfALaterDayStopsAnythingBeingPublished) {
     EXPECT_TRUE(system_.given().empty());
 }
 
+// A replay topic keeps several days, found incomplete in no particular order, so there a later day is no mistake, and the day is
+// published from its first record.
+TEST_F(RecorderIntegrationTest, InAReplayAnEventOfALaterDayDoesNotStopTheDayBeingPublished) {
+    start_publisher(1000);
+    replay_ = true;
+    system_.add_stored(event_stored_before(today + 1, 5));
+    start_recorder();
+    ASSERT_TRUE(wait_until_all_stored(1));
+    EXPECT_EQ(system_.given().size(), expected_.size());
+    expect_every_event_once_repeats_are_discarded();
+    EXPECT_TRUE((recorder_events<pubsub_itc_fw_app::PublishingStopped, pubsub_itc_fw_app::PublishingStoppedView>().empty()));
+}
+
+// In a replay the day is resumed after its last event, as on every day, when a replay of it was cut short.
+TEST_F(RecorderIntegrationTest, InAReplayAnEventOfTheSameDayIsWhereItResumes) {
+    start_publisher(1000);
+    replay_ = true;
+    system_.add_stored(event_stored_before(today, 501));
+    std::vector<int64_t> later;
+    for (const int64_t seq_no : expected_) {
+        if (seq_no > 501) {
+            later.push_back(seq_no);
+        }
+    }
+    start_recorder();
+    EXPECT_TRUE(wait_until_finished_with(1000));
+    std::vector<int64_t> published;
+    for (const StoredTestMessage& message : system_.given()) {
+        published.push_back(message.seq_no);
+    }
+    EXPECT_EQ(published, later);
+}
+
 // No report says that anything is wrong. The recorder's own limit of time is what notices.
 TEST_F(RecorderIntegrationTest, EventsNotConfirmedInTimeArePublishedAgain) {
     start_publisher(2000);

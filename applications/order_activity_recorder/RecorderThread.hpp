@@ -218,6 +218,8 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     const external_messaging::ProducerConfiguration producer_config_;
     const std::chrono::milliseconds end_of_day_wait_;
     const bool ha_enabled_;
+    // Whether this recorder publishes a day that has ended again, to a replay topic.
+    const bool replay_;
     const int64_t instance_id_;
     const pubsub_itc_fw::LeaseTiming lease_timing_;
     const std::string peer_inbound_service_;

@@ -24,6 +24,10 @@ struct OrderActivityRecorderConfiguration {
     std::string publisher_secondary_host;
     uint16_t publisher_secondary_port{0};
 
+    /// Whether it was started with --replay, to publish a trading day that has ended again, to the topic named with the prefix given
+    /// after --replay, which is put in front of [external_messaging.kafka] topic_prefix (docs/pubsub/oar_external_stream.md, section
+    /// 13.8). A replaying recorder runs alone, and a later trading day already on its topic does not stop it.
+    bool replay{false};
     // [ha]
     /// Whether the venue runs two instances of each component, this one included.
     bool ha_enabled{false};
