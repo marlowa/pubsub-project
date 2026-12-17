@@ -73,13 +73,15 @@ TEST(KafkaPropertiesTest, LibrdkafkaKnowsEveryPropertyAndAcceptsItsValue) {
     for (const KafkaAuthentication authentication : every_authentication) {
         expect_accepted(make_producer_properties(make_connection(authentication), "client"));
         expect_accepted(make_reader_properties(make_connection(authentication), "client"));
+        expect_accepted(make_watching_properties(make_connection(authentication), "client"));
     }
 }
 
 TEST(KafkaPropertiesTest, EveryConnectionIsEncryptedAndTheServersCertificateIsChecked) {
     for (const KafkaAuthentication authentication : every_authentication) {
         const KafkaConnectionConfiguration connection = make_connection(authentication);
-        for (const KafkaProperties& properties : {make_producer_properties(connection, "client"), make_reader_properties(connection, "client")}) {
+        for (const KafkaProperties& properties :
+             {make_producer_properties(connection, "client"), make_reader_properties(connection, "client"), make_watching_properties(connection, "client")}) {
             EXPECT_EQ(value_of(properties, "security.protocol"), authentication == KafkaAuthentication::TlsCertificate ? "SSL" : "SASL_SSL");
             EXPECT_EQ(value_of(properties, "enable.ssl.certificate.verification"), "true");
             EXPECT_EQ(value_of(properties, "ssl.endpoint.identification.algorithm"), "https");

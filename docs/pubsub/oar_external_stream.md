@@ -1,6 +1,6 @@
 # The order activity recorder's external stream {#oar_external_stream}
 
-**Status: being built.** The event and its schema, the library OAR publishes through, and OAR itself as one instance are built.
+**Status: being built.** The event and its schema, the library OAR publishes through, and OAR itself, as a pair of instances, are built.
 It can publish to Kafka, or to an implementation for tests. Pulsar is not built. No environment runs OAR yet. The order of the work is in
 [oar_build_plan.md](oar_build_plan.md). Several decisions are still open. They are listed together in
 [section 14](#oar_external_stream_open), and the sections that depend on them say so.
@@ -1803,6 +1803,16 @@ it: by a majority of three voters granting leases, as
 [majority_leases.md](../availability/majority_leases.md) describes. The voters are OAR's two
 instances and the arbiter pool, and OAR uses the same `pubsub_itc_fw::PairLeaseAgent` as the other
 components. So which instance publishes needs no mechanism of its own, and no configuration.
+OAR's pair is number 5 among the pairs the arbiters vote for.
+
+Each instance subscribes to the matching engine publisher under an identifier of its own, which ends in its instance number. The
+publisher keeps one subscription for each identifier, so under one identifier each instance would end the other's. An instance first
+subscribes when it first leads.
+
+An instance keeps no record of its votes on disk. After a restart it has forgotten what it promised, so it votes for nobody, and does not ask
+to lead, for one lease period.
+
+With high availability off there is one instance, the primary. It always leads, and the secondary refuses to start.
 
 **Why there are two instances.** Trading halts when OAR cannot publish for long (section 13). With one instance, the failure of
 one machine could stop the venue.
@@ -1825,6 +1835,15 @@ the first is connected.
 events to the client library, discards what it has handed over but not had confirmed, and closes
 its producer. Events already on their way to the external messaging system may still arrive after
 that. They are duplicates, and consumers discard them.
+
+**The leader looks at its lease before it publishes each event.** An instance that was paused for longer than its lease lasts can
+run again before it has been told that it no longer leads. It publishes nothing while its lease is not in force. It keeps the event, and
+publishes it only if it renews the lease.
+
+**An instance that leads but cannot reach the external messaging system keeps the lead.** The vote depends on whether an instance is
+running and can be reached by the other voters, and not on whether it can reach the external messaging system. So if only the leader's
+machine has lost its connection, no events are stored until it is connected again or somebody stops it, although the other instance could
+store them. It reports this at Critical (section 13.7).
 
 **The instance that is not leading keeps a connection that only reads, and publishes nothing.** Without one,
 a firewall rule or an expired certificate that affected only its machine would go unnoticed until it had to take over.

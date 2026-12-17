@@ -35,31 +35,37 @@ void write_schema_prefix(int32_t registry_id, std::vector<uint8_t>& buffer) {
 } // un-named namespace
 
 KafkaProducer::~KafkaProducer() {
-    if (client_ != nullptr) {
-        client_->discard_messages();
-    }
+    let_go_of_client();
 }
 
-KafkaProducer::KafkaProducer(KafkaConnectionConfiguration connection, KafkaProperties properties, std::shared_ptr<KafkaReportThread> report_thread,
-                             ProducerReportSender sender, std::string producer_identity)
+KafkaProducer::KafkaProducer(KafkaConnectionConfiguration connection, KafkaProperties producer_properties, KafkaProperties watching_properties,
+                             std::shared_ptr<KafkaReportThread> report_thread, ProducerReportSender sender, std::string producer_identity)
     : connection_(std::move(connection))
-    , properties_(std::move(properties))
+    , producer_properties_(std::move(producer_properties))
+    , watching_properties_(std::move(watching_properties))
     , report_thread_(std::move(report_thread))
     , sender_(sender)
-    , producer_identity_(std::move(producer_identity)) {
-    make_client();
+    , producer_identity_(std::move(producer_identity)) {}
+
+void KafkaProducer::let_go_of_client() {
+    if (publishing_ && client_ != nullptr) {
+        client_->discard_messages();
+    }
 }
 
 void KafkaProducer::make_client() {
     std::unique_ptr<KafkaClient> client;
     {
         const BorrowedAffinity background_cores(report_thread_->get_pthread_id());
-        std::tie(client, no_client_reason_) = KafkaClient::create(KafkaClient::Role::Producer, properties_, report_thread_->wake_up());
+        std::tie(client, no_client_reason_) = publishing_ ? KafkaClient::create(KafkaClient::Role::Producer, producer_properties_, report_thread_->wake_up())
+                                                          : KafkaClient::create(KafkaClient::Role::Reader, watching_properties_, report_thread_->wake_up());
     }
-    // The report thread holds the old client too, until it takes the request, so the old client is never destroyed here.
+    // The report thread holds the old client too, until it takes the request made below, so the old client is never destroyed here.
     client_ = std::move(client);
     messages_accepted_ = 0;
+}
 
+void KafkaProducer::collect_from_client() {
     auto request = std::make_unique<KafkaRequest>();
     request->kind = KafkaRequest::Kind::CollectReports;
     request->producer_number = producer_number_;
@@ -69,6 +75,9 @@ void KafkaProducer::make_client() {
 }
 
 std::tuple<PublishOutcome, std::string> KafkaProducer::publish(const ExternalMessage& message) {
+    if (!publishing_) {
+        throw pubsub_itc_fw::PreconditionAssertion("KafkaProducer: a message was given to it when no producer had been started", __FILE__, __LINE__);
+    }
     if (client_ == nullptr) {
         return {PublishOutcome::ProducerBroken, no_client_reason_};
     }
@@ -136,6 +145,7 @@ std::tuple<PublishOutcome, std::string> KafkaProducer::outcome_of(rd_kafka_resp_
 void KafkaProducer::request_last_stored_event(DeclaredTopic topic) {
     if (client_ == nullptr) {
         make_client();
+        collect_from_client();
     }
     auto request = std::make_unique<KafkaRequest>();
     request->kind = KafkaRequest::Kind::FindLastStoredEvent;
@@ -145,16 +155,24 @@ void KafkaProducer::request_last_stored_event(DeclaredTopic topic) {
     report_thread_->ask(std::move(request));
 }
 
-int64_t KafkaProducer::start_again() {
-    if (client_ != nullptr) {
-        client_->discard_messages();
-    }
+int64_t KafkaProducer::start_producer() {
+    let_go_of_client();
+    publishing_ = true;
     ++producer_number_;
     make_client();
+    collect_from_client();
     return producer_number_;
 }
 
-int64_t KafkaProducer::producer_number() const {
+int64_t KafkaProducer::only_read(DeclaredTopic topic) {
+    let_go_of_client();
+    publishing_ = false;
+    ++producer_number_;
+    make_client();
+    if (client_ != nullptr) {
+        no_client_reason_ = client_->watch(full_name(topic));
+    }
+    collect_from_client();
     return producer_number_;
 }
 

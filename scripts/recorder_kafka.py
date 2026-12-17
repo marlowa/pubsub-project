@@ -3,7 +3,7 @@
 """The Kafka, the schema registry and the order event checker of those scenarios of scripts/ha_test.py that run the order activity recorder.
 
 Each scenario has a Kafka of its own, empty at the start, in var/ha_test_kafka under the install directory. The deployed configurations of
-the recorder and the checker are copied there, so that nothing the deployment made is changed, whether or not the environment runs the
+both recorders and the checker are copied there, so that nothing the deployment made is changed, whether or not the environment runs the
 recorder. The servers listen at the development environment's ports."""
 
 from __future__ import annotations
@@ -26,7 +26,11 @@ import kafka_administration
 import schema_registry
 from kafka_administration import KafkaError
 
-RECORDER = "order_activity_recorder_primary"
+# The two instances of the recorder.
+RECORDERS = ("order_activity_recorder_primary", "order_activity_recorder_secondary")
+# How long the recorder may be unable to store events before it says so, in place of the deployed 60 seconds, so that a scenario can wait
+# for it to.
+CANNOT_STORE_ALARM_AFTER = 5
 _NEEDED = (kafka_administration.KAFKA_DIRECTORY_VARIABLE, development_schema_registry.APICURIO_DIRECTORY_VARIABLE)
 
 
@@ -47,13 +51,7 @@ class RecorderKafka:
         self._env[check_order_events.SECTION]["jar"] = str(prefix / "lib" / "order-event-checker.jar")
         shutil.rmtree(self.directory, ignore_errors=True)
         shutil.copytree(prefix / "schemas", self.directory / "schemas")
-        self.recorder_config = self._copy_of_configuration(prefix, self._env["components"][RECORDER]["config"])
-        # The machine's layout of processor cores has no entry for the recorder unless the environment runs it.
-        text, replaced = re.subn(r"^cpu_pinning_enabled\s*=\s*true$", "cpu_pinning_enabled = false",
-                                 self.recorder_config.read_text(encoding="utf-8"), flags=re.M)
-        if replaced != 1:
-            raise KafkaError(f"{self.recorder_config} has {replaced} settings cpu_pinning_enabled = true, not one")
-        self.recorder_config.write_text(text, encoding="utf-8")
+        self.recorder_configs = {name: self._copy_of_recorder_configuration(prefix, name) for name in RECORDERS}
         self._copy_of_configuration(prefix, self._env[check_order_events.SECTION]["config"])
         # The order viewer is not run, but its user is set up with the others, from its configuration.
         self._copy_of_configuration(prefix, self._env["components"]["order_viewer"]["config"])
@@ -79,9 +77,26 @@ class RecorderKafka:
                         encoding="utf-8")
         return copy
 
+    def _copy_of_recorder_configuration(self, prefix: Path, name: str) -> Path:
+        """Copies a recorder's deployed configuration, changed for the scenarios."""
+        copy = self._copy_of_configuration(prefix, self._env["components"][name]["config"])
+        text = copy.read_text(encoding="utf-8")
+        # The machine's layout of processor cores has no entry for the recorder unless the environment runs it.
+        for setting, deployed, wanted in (("cpu_pinning_enabled", "true", "false"),
+                                          ("cannot_store_alarm_after", '"60s"', f'"{CANNOT_STORE_ALARM_AFTER}s"')):
+            text, replaced = re.subn(rf"^{setting}\s*=\s*{deployed}$", f"{setting} = {wanted}", text, flags=re.M)
+            if replaced != 1:
+                raise KafkaError(f"{copy} has {replaced} settings {setting} = {deployed}, not one")
+        copy.write_text(text, encoding="utf-8")
+        return copy
+
     def recorder_environment(self) -> dict[str, str]:
-        """The environment variables the recorder takes its passwords from."""
-        return {variable: kafka_administration.required_password(self._env, variable) for variable in self._env["components"][RECORDER]["passwords"]}
+        """The environment variables either recorder takes its passwords from."""
+        return {variable: kafka_administration.required_password(self._env, variable) for variable in self._env["components"][RECORDERS[0]]["passwords"]}
+
+    def port(self) -> int:
+        """The port Kafka listens on."""
+        return int(self._env["oar"]["kafka"]["bootstrap_servers"][0].rsplit(":", 1)[1])
 
     def start_kafka(self) -> None:
         """Starts Kafka, and returns once it answers."""

@@ -329,8 +329,9 @@ def empty_topics(env: dict, install_dir: Path) -> None:
     kept it would take new events with lower numbers for repeats."""
     administration = KafkaAdministration(env, install_dir)
     readers = consumers(env, install_dir)
-    for name in [topic for publisher in publishers(env, install_dir) for topic in publisher.topics] + \
-                [topic for consumer in readers for topic in consumer.dead_letter_topics()]:
+    # Two instances of one program publish to the same topic, which is emptied once.
+    for name in dict.fromkeys([topic for publisher in publishers(env, install_dir) for topic in publisher.topics] +
+                              [topic for consumer in readers for topic in consumer.dead_letter_topics()]):
         if administration.topic_exists(name):
             administration.empty_topic(name)
             print(f"  emptied {name}")

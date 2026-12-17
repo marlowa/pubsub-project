@@ -16,14 +16,19 @@
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/LeaderStatement.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/PeerStatementsFlag.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/TopicAcknowledgeWhen.hpp>
 #include <pubsub_itc_fw/WalFollowing.hpp>
 
+#include <LeasePairNumbers.hpp>
 #include <leader_follower.hpp>
+#include <lease_messages.hpp>
+#include <order_activity_recorder_test_events.hpp>
 #include <order_events.hpp>
 
 namespace order_activity_recorder {
@@ -34,7 +39,25 @@ using external_messaging::ProducerReport;
 using external_messaging::PublishOutcome;
 using pubsub_itc_fw::FwLogLevel;
 
-constexpr const char* subscriber_id = "order_activity_recorder";
+// What this instance's publishers know it by. The two instances' names must differ: a publisher takes a second connection with the
+// same name for the same subscriber connecting again, and closes the first.
+std::string subscriber_id(const OrderActivityRecorderConfiguration& config) {
+    return fmt::format("order_activity_recorder_{}", config.instance_id);
+}
+
+// The number by which the arbiters, which have one vote between them, name themselves in lease messages.
+constexpr int64_t arbiter_pool_voter_id = 3;
+
+constexpr const char* thread_name = "RecorderThread";
+
+// What a decoding of a lease message needs beside the message itself: none of them holds a list.
+template <typename View> bool decode_lease_message(View& view, const pubsub_itc_fw::EventMessage& message) {
+    pubsub_itc_fw::BumpAllocator arena(nullptr, 0);
+    size_t consumed = 0;
+    size_t arena_needed = 0;
+    return pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed) &&
+           view.pair_id == fix_common::pair_id_of(pubsub_itc_fw_app::ComponentGroup::order_activity_recorder);
+}
 
 // How often the time limits are looked at. Being a little late with them does no harm.
 constexpr auto check_interval = std::chrono::milliseconds{100};
@@ -83,16 +106,49 @@ external_messaging::DeclaredTopic order_events_topic() {
 
 RecorderThread::RecorderThread(ConstructorToken token, pubsub_itc_fw::QuillLogger& logger, pubsub_itc_fw::Reactor& reactor,
                                const OrderActivityRecorderConfiguration& config, ProducerMaker make_producer)
-    : TopicSubscriberThread(token, logger, reactor, "RecorderThread", pubsub_itc_fw::ThreadID{1}, make_queue_config(), make_allocator_config(config, logger),
-                            make_thread_config(), publisher_services(config), subscriber_id, "execution_reports", 0, acknowledge_interval,
+    : TopicSubscriberThread(token, logger, reactor, thread_name, pubsub_itc_fw::ThreadID{1}, make_queue_config(), make_allocator_config(config, logger),
+                            make_thread_config(), publisher_services(config), subscriber_id(config), "execution_reports", 0, acknowledge_interval,
                             pubsub_itc_fw::TopicAcknowledgeWhen::Finished)
     , producer_config_(config.external_messaging.producer.value())
+    , ha_enabled_(config.ha_enabled)
+    , instance_id_(config.instance_id)
+    , lease_timing_(config.lease)
+    , peer_inbound_service_(fmt::format("inbound:{}", config.peer_listen_port))
+    , test_events_config_(config.test_events)
     , technical_event_services_(config.technical_events.publisher_services())
     , make_producer_(std::move(make_producer))
     , encoder_(logger, producer_config_.producer_identity)
     , alarm_(producer_config_.cannot_store_alarm_after)
-    , technical_events_(*this, subscriber_id, std::string(pubsub_itc_fw::TechnicalEventsSubscription::topic_name), 0,
+    , technical_events_(*this, subscriber_id(config), std::string(pubsub_itc_fw::TechnicalEventsSubscription::topic_name), 0,
                         [this](const pubsub_itc_fw::TopicRecordView& record) { on_technical_event(record); }) {}
+
+void RecorderThread::LeaseLinks::send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) {
+    const pubsub_itc_fw::ConnectionID& peer = owner_.peer_connection_.is_valid() ? owner_.peer_connection_ : owner_.peer_inbound_connection_;
+    if (peer.is_valid()) {
+        owner_.send_pdu(peer, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
+    }
+}
+
+// Only the active arbiter answers, and which of the two that is may have changed, so both are asked.
+void RecorderThread::LeaseLinks::send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) {
+    for (const pubsub_itc_fw::ConnectionID& arbiter : {owner_.arbiter_primary_connection_, owner_.arbiter_secondary_connection_}) {
+        if (arbiter.is_valid()) {
+            owner_.send_pdu(arbiter, pubsub_itc_fw::LeaseRequest::message_pdu_id, 0, request);
+        }
+    }
+}
+
+void RecorderThread::LeaseLinks::send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
+}
+
+void RecorderThread::LeaseLinks::send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) {
+    owner_.send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
+}
+
+void RecorderThread::TestEventLinks::send_test_event(const pubsub_itc_fw::ConnectionID& connection, int16_t pdu_id, const uint8_t* bytes, size_t size) {
+    owner_.send_pdu_payload(connection, pdu_id, 0, bytes, size);
+}
 
 // The base class's version connects to the publishers of the execution reports. start_publishing_after() calls it, when it is
 // known which record to start after.
@@ -101,13 +157,35 @@ void RecorderThread::on_initial_event() {
         connect_to_service(service);
     }
     check_timer_ = start_recurring_timer(check_interval);
+    if (test_events_config_.enabled) {
+        test_events_.emplace(test_event_links_, test_events_config_.component, instance_id_, thread_name);
+    }
+    if (ha_enabled_) {
+        // Nothing about leading is kept on disk, so it starts knowing no epoch.
+        lease_agent_.emplace(thread_name, get_logger(), lease_links_, fix_common::pair_id_of(pubsub_itc_fw_app::ComponentGroup::order_activity_recorder),
+                             instance_id_, instance_id_ == 1 ? 2 : 1, arbiter_pool_voter_id, "the arbiter", lease_timing_, Clock::now(), 0,
+                             pubsub_itc_fw::PeerStatementsFlag{pubsub_itc_fw::PeerStatementsFlag::PeerAlwaysMayLead});
+        if (test_events_.has_value()) {
+            lease_agent_->report_test_events_to(*test_events_);
+        }
+    }
 }
 
 void RecorderThread::on_app_ready_event() {
     alarm_.disconnected(Clock::now(), "no connection to the external messaging system has been made yet");
     producer_ = make_producer_(external_messaging::ProducerReportSender(get_reactor(), get_thread_id()));
-    producer_number_ = producer_->producer_number();
-    find_position();
+    if (test_events_.has_value()) {
+        connect_to_service(std::string(pubsub_itc_fw::TestEventChannel::service_name));
+    }
+    if (!ha_enabled_) {
+        start_leading();
+        return;
+    }
+    producer_number_ = producer_->only_read(order_events_topic());
+    for (const char* service : {peer_service, arbiter_primary_service, arbiter_secondary_service}) {
+        connect_to_service(service);
+    }
+    lease_tick_timer_ = start_recurring_timer_checked_between_messages(pubsub_itc_fw::LeaseTiming::tick_interval);
 }
 
 void RecorderThread::on_termination_event([[maybe_unused]] const std::string& reason) {
@@ -115,17 +193,55 @@ void RecorderThread::on_termination_event([[maybe_unused]] const std::string& re
 }
 
 void RecorderThread::on_connection_established(pubsub_itc_fw::ConnectionID id) {
+    if (test_events_.has_value() && test_events_->on_connection_established(id)) {
+        // A role taken before the connection was made.
+        if (role_ != pubsub_itc_fw::LeadershipRole::Unknown) {
+            report_role_to_test(pubsub_itc_fw::LeadershipRole::Unknown);
+        }
+        return;
+    }
+    if (pubsub_itc_fw::ConnectionID* voter = voter_connection(id.service_name()); voter != nullptr) {
+        *voter = id;
+        PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: connection {} established ({})", id.get_value(), id.service_name());
+        return;
+    }
     limit_messages_waiting(id, most_pages_waiting);
     TopicSubscriberThread::on_connection_established(id);
 }
 
-// The only other connections this thread makes are to the publishers' technical_events listeners. One that is lost is made again
-// by the reactor, and the channel then asks for the events after the last it has.
+// The reactor makes again every connection this thread made.
+void RecorderThread::on_connection_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) {
+    if (test_events_.has_value() && test_events_->on_connection_lost(id, reason)) {
+        PUBSUB_LOG(get_logger(), departure_level(), "RecorderThread: the connection to the test's event listener is lost ({}) -- no more test events are sent",
+                   reason);
+        return;
+    }
+    for (pubsub_itc_fw::ConnectionID* voter : voter_connections()) {
+        if (id == *voter) {
+            *voter = pubsub_itc_fw::ConnectionID{};
+            PUBSUB_LOG(get_logger(), departure_level(), "RecorderThread: connection {} to the other recorder or an arbiter lost: {}", id.get_value(), reason);
+            return;
+        }
+    }
+    TopicSubscriberThread::on_connection_lost(id, reason);
+}
+
+// The connections this is called for are to the publishers' technical_events listeners. When one is made again, the channel asks for
+// the events after the last it has.
 void RecorderThread::on_other_connection_established(pubsub_itc_fw::ConnectionID id) {
     technical_events_.on_connected(id);
 }
 
 void RecorderThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
+    if (test_events_.has_value() && test_events_->on_framework_pdu_message(message)) {
+        release_pdu_payload(message);
+        return;
+    }
+    if (is_from_voter(message.connection_id())) {
+        on_message_from_voter(message);
+        release_pdu_payload(message);
+        return;
+    }
     const size_t size = static_cast<size_t>(message.payload_size());
     std::vector<uint8_t>& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.capacity());
@@ -133,6 +249,130 @@ void RecorderThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMe
         technical_events_.on_page_from(message.connection_id(), message.payload(), size, arena);
     }
     release_pdu_payload(message);
+}
+
+std::array<pubsub_itc_fw::ConnectionID*, 4> RecorderThread::voter_connections() {
+    return {&peer_connection_, &peer_inbound_connection_, &arbiter_primary_connection_, &arbiter_secondary_connection_};
+}
+
+pubsub_itc_fw::ConnectionID* RecorderThread::voter_connection(std::string_view service) {
+    if (service == peer_service) {
+        return &peer_connection_;
+    }
+    if (service == peer_inbound_service_) {
+        return &peer_inbound_connection_;
+    }
+    if (service == arbiter_primary_service) {
+        return &arbiter_primary_connection_;
+    }
+    return service == arbiter_secondary_service ? &arbiter_secondary_connection_ : nullptr;
+}
+
+bool RecorderThread::is_from_voter(const pubsub_itc_fw::ConnectionID& id) {
+    const std::array<pubsub_itc_fw::ConnectionID*, 4> voters = voter_connections();
+    return std::any_of(voters.begin(), voters.end(), [&id](const pubsub_itc_fw::ConnectionID* voter) { return *voter == id; });
+}
+
+void RecorderThread::on_message_from_voter(const pubsub_itc_fw::EventMessage& message) {
+    const Clock::time_point now = Clock::now();
+    if (message.pdu_id() == pubsub_itc_fw::LeaseRequest::message_pdu_id) {
+        pubsub_itc_fw::LeaseRequestView request{};
+        if (decode_lease_message(request, message)) {
+            act_on(lease_agent_->on_request(
+                message.connection_id(), request.candidate_instance_id, request.epoch, request.request_id,
+                pubsub_itc_fw::LeaderStatement{request.statement_leader_id, request.statement_epoch, request.statement_number, request.peer_may_lead}, now));
+            return;
+        }
+    } else if (message.pdu_id() == pubsub_itc_fw::LeaseGrant::message_pdu_id) {
+        pubsub_itc_fw::LeaseGrantView grant{};
+        if (decode_lease_message(grant, message)) {
+            act_on(lease_agent_->on_grant(grant.voter_instance_id, grant.epoch, grant.request_id, grant.echoed_statement_number, now));
+            return;
+        }
+    } else if (message.pdu_id() == pubsub_itc_fw::LeaseRefusal::message_pdu_id) {
+        pubsub_itc_fw::LeaseRefusalView refusal{};
+        if (decode_lease_message(refusal, message)) {
+            act_on(lease_agent_->on_refusal(refusal.voter_instance_id, refusal.highest_epoch, refusal.request_id, refusal.reason, now));
+            return;
+        }
+    }
+    PUBSUB_LOG(get_logger(), FwLogLevel::Warning,
+               "RecorderThread: message {} on connection {}, from the other recorder or an arbiter, is not a lease message for the recorders -- dropped",
+               message.pdu_id(), message.connection_id().get_value());
+}
+
+void RecorderThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
+    switch (change) {
+        case pubsub_itc_fw::PairLeaseAgent::Change::BecameLeader:
+            start_leading();
+            break;
+        case pubsub_itc_fw::PairLeaseAgent::Change::StoppedLeading:
+            stop_leading();
+            break;
+        case pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads:
+            if (leading()) {
+                stop_leading();
+            } else {
+                change_role(pubsub_itc_fw::LeadershipRole::Follower);
+            }
+            break;
+        case pubsub_itc_fw::PairLeaseAgent::Change::Nothing:
+            break;
+    }
+}
+
+void RecorderThread::start_leading() {
+    PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: this instance leads{}, and publishes",
+               lease_agent_.has_value() ? fmt::format(", at epoch {}", lease_agent_->highest_epoch()) : "");
+    producer_number_ = producer_->start_producer();
+    alarm_.role_changed();
+    alarm_.disconnected(Clock::now(), "the producer has not connected since this instance began to lead");
+    find_position();
+    change_role(pubsub_itc_fw::LeadershipRole::Leader);
+}
+
+void RecorderThread::stop_leading() {
+    PUBSUB_LOG(get_logger(), FwLogLevel::Warning,
+               "RecorderThread: this instance no longer leads, and publishes nothing more. {} events had not been confirmed, and whichever instance leads "
+               "next publishes any of them that were not stored",
+               unconfirmed_.count());
+    producer_number_ = producer_->only_read(order_events_topic());
+    forget_what_is_not_confirmed();
+    state_ = State::NotLeading;
+    alarm_.role_changed();
+    alarm_.disconnected(Clock::now(), "there has been no connection since this instance stopped leading");
+    change_role(pubsub_itc_fw::LeadershipRole::Follower);
+}
+
+void RecorderThread::change_role(pubsub_itc_fw::LeadershipRole role) {
+    if (role == role_) {
+        return;
+    }
+    const pubsub_itc_fw::LeadershipRole from = role_;
+    role_ = role;
+    report_role_to_test(from);
+}
+
+bool RecorderThread::leading() const {
+    return role_ == pubsub_itc_fw::LeadershipRole::Leader;
+}
+
+// A lease can run out up to one tick before the lease rules are next applied, and until then a grant that arrives late can extend it.
+bool RecorderThread::may_publish(Clock::time_point now) const {
+    return !lease_agent_.has_value() || lease_agent_->acting(now);
+}
+
+void RecorderThread::report_role_to_test(pubsub_itc_fw::LeadershipRole from) {
+    if (test_events_.has_value()) {
+        test_events_->role_changed(thread_name, instance_id_, from, role_, lease_agent_.has_value() ? lease_agent_->highest_epoch() : 0);
+    }
+}
+
+void RecorderThread::report_storing_to_test() {
+    if (test_events_.has_value()) {
+        test_events_->send_event(pubsub_itc_fw_app::StoringChanged::message_pdu_id,
+                                 pubsub_itc_fw_app::StoringChanged{!cannot_store_, leading(), cannot_store_ ? alarm_.why() : std::string()});
+    }
 }
 
 void RecorderThread::on_technical_event(const pubsub_itc_fw::TopicRecordView& record) {
@@ -269,6 +509,10 @@ RecorderThread::HandOver RecorderThread::hand_over(const EncodedRecord& record) 
                                                       order_events::OrderEvent::schema_version,
                                                       *trading_day_,
                                                       record.seq_no};
+    if (!may_publish(now)) {
+        try_again_later();
+        return HandOver::KeepIt;
+    }
     const auto [outcome, reason] = producer_->publish(message);
     if (outcome == PublishOutcome::Accepted) {
         unconfirmed_.add(record.seq_no, now);
@@ -386,20 +630,24 @@ void RecorderThread::start_again(const std::string& reason) {
     PUBSUB_LOG(get_logger(), FwLogLevel::Warning,
                "RecorderThread: {} -- {} events had not been confirmed. The producer is replaced, and publishing starts again after the last event stored",
                reason, unconfirmed_.count());
-    producer_number_ = producer_->start_again();
+    producer_number_ = producer_->start_producer();
     // The new producer makes a connection of its own, and says so.
     alarm_.disconnected(Clock::now(), "the new producer has not connected: the last one was replaced because " + reason);
+    forget_what_is_not_confirmed();
+    state_ = State::WaitingToStartAgain;
+    try_again_later();
+}
+
+void RecorderThread::forget_what_is_not_confirmed() {
     unconfirmed_.clear();
     waiting_.clear();
     stuck_ = false;
     refusal_logged_.reset();
-    state_ = State::WaitingToStartAgain;
     pause_topic();
     if (retry_timer_.has_value()) {
         cancel_timer(*retry_timer_);
         retry_timer_.reset();
     }
-    try_again_later();
 }
 
 void RecorderThread::try_again_later() {
@@ -419,6 +667,7 @@ void RecorderThread::on_retry_timer() {
             stop_or_resume_reading();
             break;
         case State::WrongTradingDay:
+        case State::NotLeading:
             break;
     }
 }
@@ -433,14 +682,31 @@ void RecorderThread::on_check_timer() {
         case CannotStoreAlarm::Change::None:
             break;
         case CannotStoreAlarm::Change::Raised:
-            PUBSUB_LOG(
-                get_logger(), FwLogLevel::Critical,
-                "RecorderThread: events have not been stored in the external messaging system for {} ms or longer: {}. Systems outside the venue are not "
-                "receiving them. The recorder goes on trying",
-                producer_config_.cannot_store_alarm_after.count(), alarm_.why());
+            cannot_store_ = true;
+            if (leading()) {
+                PUBSUB_LOG(
+                    get_logger(), FwLogLevel::Critical,
+                    "RecorderThread: events have not been stored in the external messaging system for {} ms or longer: {}. Systems outside the venue are not "
+                    "receiving them. The recorder goes on trying",
+                    producer_config_.cannot_store_alarm_after.count(), alarm_.why());
+            } else {
+                PUBSUB_LOG(get_logger(), FwLogLevel::Critical,
+                           "RecorderThread: this recorder has had no connection to the external messaging system for {} ms or longer: {}. It is not the "
+                           "leader, so events are still published by the recorder that is, but this one could not take over. It goes on trying to connect",
+                           producer_config_.cannot_store_alarm_after.count(), alarm_.why());
+            }
+            report_storing_to_test();
             break;
         case CannotStoreAlarm::Change::Cleared:
-            PUBSUB_LOG_STR(get_logger(), FwLogLevel::Info, "RecorderThread: events can be stored in the external messaging system again");
+            cannot_store_ = false;
+            if (leading()) {
+                PUBSUB_LOG_STR(get_logger(), FwLogLevel::Info, "RecorderThread: events can be stored in the external messaging system again");
+            } else {
+                PUBSUB_LOG_STR(
+                    get_logger(), FwLogLevel::Info,
+                    "RecorderThread: this recorder, which is not the leader, is connected to the external messaging system again, and could take over");
+            }
+            report_storing_to_test();
             break;
     }
 }
@@ -448,7 +714,9 @@ void RecorderThread::on_check_timer() {
 void RecorderThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     if (id == check_timer_) {
         on_check_timer();
-    } else if (retry_timer_.has_value() && id == *retry_timer_) {
+    } else if (id == lease_tick_timer_) {
+        act_on(lease_agent_->on_tick(Clock::now()));
+    } else if (id == retry_timer_) {
         retry_timer_.reset();
         on_retry_timer();
     }

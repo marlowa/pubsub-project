@@ -3,13 +3,16 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <external_messaging/ExternalMessagingProducerInterface.hpp>
@@ -19,12 +22,18 @@
 #include <external_messaging/PublishOutcome.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/LeaseLinksInterface.hpp>
+#include <pubsub_itc_fw/LeaseTiming.hpp>
+#include <pubsub_itc_fw/PairLeaseAgent.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/TestEventChannel.hpp>
+#include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
 #include <pubsub_itc_fw/TopicSubscriberChannel.hpp>
 #include <pubsub_itc_fw/TopicSubscriberThread.hpp>
 
+#include <test_events.hpp>
 #include <topics.hpp>
 
 #include "CannotStoreAlarm.hpp"
@@ -47,6 +56,10 @@ namespace order_activity_recorder {
  * and after every failure, having first replaced the producer and forgotten every event not confirmed. The publisher has every
  * record of the day, so nothing is lost by forgetting them.
  *
+ * With high availability on there are two instances, and only the one that leads does any of that. Which one leads is decided by
+ * leases, as for the venue's other pairs (section 12). The other reads nothing and keeps a connection to the external messaging
+ * system that only reads, so that it can report that it could not take over.
+ *
  * It tells the publisher that it has finished with a record only when the record's event, and every event before it, is confirmed.
  */
 class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
@@ -58,6 +71,11 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     /// The names under which the publishers' execution_reports listeners are registered as services.
     static constexpr const char* publisher_primary_service = "execution_reports_primary";
     static constexpr const char* publisher_secondary_service = "execution_reports_secondary";
+
+    /// The names under which the other instance, and the two arbiters, are registered as services. Only with high availability on.
+    static constexpr const char* peer_service = "peer";
+    static constexpr const char* arbiter_primary_service = "arbiter_primary";
+    static constexpr const char* arbiter_secondary_service = "arbiter_secondary";
 
     /// The most pages of records that may wait in this thread's queue. With 256 records in a page, it keeps the events that
     /// arrive after reading stops to a number that librdkafka's limit on unconfirmed events has room for (section 13.4).
@@ -77,6 +95,7 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     void on_timer_event(pubsub_itc_fw::TimerID id) override;
     void on_itc_message(const pubsub_itc_fw::EventMessage& message) override;
     void on_connection_established(pubsub_itc_fw::ConnectionID id) override;
+    void on_connection_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) override;
 
     void on_other_connection_established(pubsub_itc_fw::ConnectionID id) override;
     void on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) override;
@@ -86,6 +105,7 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     using Clock = std::chrono::steady_clock;
 
     enum class State {
+        NotLeading,      ///< Nothing is read or published.
         FindingPosition, ///< It is not yet known where to start. Nothing is read.
         Publishing,
         WaitingToStartAgain, ///< A publish failed, and retry_delay has not passed since.
@@ -105,6 +125,45 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
         int64_t seq_no{0};
     };
 
+    // How the lease rules reach the other two voters: the other instance, and the arbiters.
+    class LeaseLinks : public pubsub_itc_fw::LeaseLinksInterface {
+      public:
+        explicit LeaseLinks(RecorderThread& owner) : owner_(owner) {}
+        void send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) override;
+        void send_request_to_third_voter(const pubsub_itc_fw::LeaseRequest& request) override;
+        void send_grant(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseGrant& grant) override;
+        void send_refusal(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRefusal& refusal) override;
+
+      private:
+        RecorderThread& owner_;
+    };
+
+    // How test events are sent, when a test started this recorder (docs/availability/test_events.md).
+    class TestEventLinks : public pubsub_itc_fw::TestEventLinksInterface {
+      public:
+        explicit TestEventLinks(RecorderThread& owner) : owner_(owner) {}
+        void send_test_event(const pubsub_itc_fw::ConnectionID& connection, int16_t pdu_id, const uint8_t* bytes, size_t size) override;
+
+      private:
+        RecorderThread& owner_;
+    };
+
+    // Where the number of this thread's connection to a voter is kept, or null if the service is not a voter's.
+    [[nodiscard]] pubsub_itc_fw::ConnectionID* voter_connection(std::string_view service);
+    [[nodiscard]] std::array<pubsub_itc_fw::ConnectionID*, 4> voter_connections();
+    [[nodiscard]] bool is_from_voter(const pubsub_itc_fw::ConnectionID& id);
+    void on_message_from_voter(const pubsub_itc_fw::EventMessage& message);
+    void act_on(pubsub_itc_fw::PairLeaseAgent::Change change);
+
+    void start_leading();
+    void stop_leading();
+    [[nodiscard]] bool leading() const;
+    [[nodiscard]] bool may_publish(Clock::time_point now) const;
+
+    void change_role(pubsub_itc_fw::LeadershipRole role);
+    void report_role_to_test(pubsub_itc_fw::LeadershipRole from);
+    void report_storing_to_test();
+
     void on_technical_event(const pubsub_itc_fw::TopicRecordView& record);
 
     void find_position();
@@ -120,17 +179,25 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
 
     void on_confirmed(const external_messaging::ProducerReport& report);
     void start_again(const std::string& reason);
+    void forget_what_is_not_confirmed();
 
     void try_again_later();
     void on_retry_timer();
     void on_check_timer();
 
     const external_messaging::ProducerConfiguration producer_config_;
+    const bool ha_enabled_;
+    const int64_t instance_id_;
+    const pubsub_itc_fw::LeaseTiming lease_timing_;
+    const std::string peer_inbound_service_;
+    const pubsub_itc_fw::TestEventsConfiguration test_events_config_;
     std::vector<std::string> technical_event_services_;
     ProducerMaker make_producer_;
     OrderEventEncoder encoder_;
 
-    State state_{State::FindingPosition};
+    // Unknown until a lease has been granted to either instance.
+    pubsub_itc_fw::LeadershipRole role_{pubsub_itc_fw::LeadershipRole::Unknown};
+    State state_{State::NotLeading};
     bool connecting_to_publishers_{false};
     std::optional<int32_t> trading_day_;
     std::optional<StoredEvent> last_stored_;
@@ -154,8 +221,24 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     EncodedRecord encoded_;
 
     CannotStoreAlarm alarm_;
+    // Whether the alarm was last raised, and not cleared.
+    bool cannot_store_{false};
     std::optional<pubsub_itc_fw::TimerID> retry_timer_;
     pubsub_itc_fw::TimerID check_timer_{};
+
+    // Made at the initial event, if a test started this recorder, and before lease_agent_, which is given it.
+    TestEventLinks test_event_links_{*this};
+    std::optional<pubsub_itc_fw::TestEventChannel> test_events_;
+
+    // Decides whether this instance leads. Made at the initial event, with high availability on.
+    LeaseLinks lease_links_{*this};
+    std::optional<pubsub_itc_fw::PairLeaseAgent> lease_agent_;
+    std::optional<pubsub_itc_fw::TimerID> lease_tick_timer_;
+    // Each instance connects to the other, so there are two connections between them, and either will do.
+    pubsub_itc_fw::ConnectionID peer_connection_;
+    pubsub_itc_fw::ConnectionID peer_inbound_connection_;
+    pubsub_itc_fw::ConnectionID arbiter_primary_connection_;
+    pubsub_itc_fw::ConnectionID arbiter_secondary_connection_;
 
     pubsub_itc_fw::TopicSubscriberChannel technical_events_;
 };

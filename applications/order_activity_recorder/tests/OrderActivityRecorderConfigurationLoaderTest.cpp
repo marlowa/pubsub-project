@@ -55,6 +55,21 @@ class OrderActivityRecorderConfigurationLoaderTest : public ::testing::Test {
     std::string directory_;
     std::string text_ = R"([ha]
 enabled = true
+instance_id = 2
+role = "secondary"
+arbiter_primary_host = "127.0.0.3"
+arbiter_primary_port = 11308
+arbiter_secondary_host = "127.0.0.4"
+arbiter_secondary_port = 11309
+peer_listen_host = "127.0.0.5"
+peer_listen_port = 11310
+peer_host = "127.0.0.6"
+peer_port = 11311
+
+[lease]
+period_milliseconds = 4000
+drift_allowance_milliseconds = 300
+renewal_interval_milliseconds = 1100
 
 [publishers]
 primary_host = "127.0.0.1"
@@ -107,6 +122,19 @@ initial_slabs = 2
 TEST_F(OrderActivityRecorderConfigurationLoaderTest, EverySettingIsRead) {
     const OrderActivityRecorderConfiguration config = load();
     EXPECT_TRUE(config.ha_enabled);
+    EXPECT_EQ(config.instance_id, 2);
+    EXPECT_EQ(config.ha_role, "secondary");
+    EXPECT_EQ(config.arbiter_primary_host, "127.0.0.3");
+    EXPECT_EQ(config.arbiter_primary_port, 11'308);
+    EXPECT_EQ(config.arbiter_secondary_host, "127.0.0.4");
+    EXPECT_EQ(config.arbiter_secondary_port, 11'309);
+    EXPECT_EQ(config.peer_listen_host, "127.0.0.5");
+    EXPECT_EQ(config.peer_listen_port, 11'310);
+    EXPECT_EQ(config.peer_host, "127.0.0.6");
+    EXPECT_EQ(config.peer_port, 11'311);
+    EXPECT_EQ(config.lease.period, std::chrono::milliseconds(4000));
+    EXPECT_EQ(config.lease.renewal_interval, std::chrono::milliseconds(1100));
+    EXPECT_FALSE(config.test_events.enabled);
     EXPECT_EQ(config.publisher_primary_host, "127.0.0.1");
     EXPECT_EQ(config.publisher_primary_port, 11'303);
     EXPECT_EQ(config.publisher_secondary_host, "127.0.0.2");
@@ -123,10 +151,22 @@ TEST_F(OrderActivityRecorderConfigurationLoaderTest, EverySettingIsRead) {
     EXPECT_EQ(config.command_queue_pool_initial_slabs, 2);
 }
 
-TEST_F(OrderActivityRecorderConfigurationLoaderTest, WithoutASecondPublisherItsAddressIsNotNeeded) {
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, WithHighAvailabilityOffNoOtherInstancesAddressIsNeeded) {
     replace("enabled = true", "enabled = false");
     replace("secondary_host = \"127.0.0.2\"\nsecondary_port = 11304\n", "");
+    replace("arbiter_primary_host = \"127.0.0.3\"\narbiter_primary_port = 11308\n", "");
+    replace("peer_port = 11311\n", "");
     EXPECT_FALSE(load().ha_enabled);
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, AnInstanceThatIsNotOneOfAPairIsRefused) {
+    replace("instance_id = 2", "instance_id = 3");
+    expect_refusal_naming("ha.instance_id must be 1 or 2, got 3");
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, ARoleThatDoesNotExistIsRefused) {
+    replace("role = \"secondary\"", "role = \"spare\"");
+    expect_refusal_naming("ha.role must be 'primary' or 'secondary', got 'spare'");
 }
 
 TEST_F(OrderActivityRecorderConfigurationLoaderTest, APublisherThatCannotBeConnectedToIsRefused) {

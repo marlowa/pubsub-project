@@ -32,8 +32,9 @@
 //
 // It replaces send() and sendmsg(), the two calls the framework uses to write to a TCP socket: the
 // reactor writes a connection's messages several at a time with one sendmsg() call
-// (TcpSocket::send_gathered), and TcpSocket::send and the TLS handler use send(). Both follow the same
-// rules below. By default a blocked send reports every byte as sent, so
+// (TcpSocket::send_gathered), and TcpSocket::send and the TLS handler use send(). It replaces write()
+// too, which OpenSSL uses for the encrypted connections librdkafka makes to Kafka. All three follow the
+// same rules below. By default a blocked send reports every byte as sent, so
 // the process does not retry or fail. Blocking is all at once and never undone: once the flag
 // has been seen, no later send on a blocked connection arrives, so the other end receives a whole
 // number of the frames sent before the flag appeared and nothing after.
@@ -74,6 +75,7 @@ namespace {
 
 using SendFunction = ssize_t (*)(int, const void*, size_t, int);
 using SendMessageFunction = ssize_t (*)(int, const msghdr*, int);
+using WriteFunction = ssize_t (*)(int, const void*, size_t);
 
 struct Configuration {
     std::set<uint16_t> blocked_ports;
@@ -83,6 +85,7 @@ struct Configuration {
     bool break_connections{false};
     SendFunction real_send{nullptr};
     SendMessageFunction real_send_message{nullptr};
+    WriteFunction real_write{nullptr};
 };
 
 std::set<uint16_t> parse_ports(const char* text) {
@@ -121,6 +124,7 @@ const Configuration& configuration() {
         result.break_connections = mode != nullptr && std::string_view(mode) == "break";
         result.real_send = reinterpret_cast<SendFunction>(dlsym(RTLD_NEXT, "send"));
         result.real_send_message = reinterpret_cast<SendMessageFunction>(dlsym(RTLD_NEXT, "sendmsg"));
+        result.real_write = reinterpret_cast<WriteFunction>(dlsym(RTLD_NEXT, "write"));
         return result;
     }();
     return loaded;
@@ -226,6 +230,25 @@ extern "C" ssize_t send(int file_descriptor, const void* data, size_t size, int 
             break;
     }
     return config.real_send(file_descriptor, data, size, flags);
+}
+
+// Most of what a process writes this way goes to files. connection_is_blocked() is false for those, because they have no port.
+extern "C" ssize_t write(int file_descriptor, const void* data, size_t size) {
+    const Configuration& config = configuration();
+    if (config.real_write == nullptr) {
+        errno = ENOSYS;
+        return -1;
+    }
+    switch (outcome_of_send(config, file_descriptor)) {
+        case SendOutcome::Discard:
+            return static_cast<ssize_t>(size);
+        case SendOutcome::Fail:
+            errno = ECONNRESET;
+            return -1;
+        case SendOutcome::PassThrough:
+            break;
+    }
+    return config.real_write(file_descriptor, data, size);
 }
 
 extern "C" ssize_t sendmsg(int file_descriptor, const msghdr* message, int flags) {

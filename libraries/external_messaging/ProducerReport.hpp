@@ -28,7 +28,8 @@ struct ProducerReport {
 
     uint32_t identity{marker};
     Kind kind{Kind::ConfirmedThrough};
-    /// Which producer the report is from. A report from any but the present one must be ignored.
+    /// The number returned by the call to start_producer() or only_read() that the report belongs to. A report that does not
+    /// belong to the latest of those calls must be ignored.
     int64_t producer_number{0};
     /// ConfirmedThrough, Failed and LastStoredEvent: the message the report is about.
     int32_t trading_day{0};

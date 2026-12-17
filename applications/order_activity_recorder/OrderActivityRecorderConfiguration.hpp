@@ -9,8 +9,10 @@
 
 #include <external_messaging/ExternalMessagingConfiguration.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/MetricsConfiguration.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
+#include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 
 namespace order_activity_recorder {
 
@@ -23,8 +25,29 @@ struct OrderActivityRecorderConfiguration {
     uint16_t publisher_secondary_port{0};
 
     // [ha]
-    /// Whether the secondary publisher runs.
+    /// Whether the venue runs two instances of each component, this one included.
     bool ha_enabled{false};
+    /// 1 for the primary and 2 for the secondary.
+    int32_t instance_id{1};
+    /// "primary" or "secondary". With high availability off, a secondary refuses to start.
+    std::string ha_role{"primary"};
+
+    // The rest of [ha], and [lease], are read only when high availability is on.
+    std::string arbiter_primary_host;
+    uint16_t arbiter_primary_port{0};
+    std::string arbiter_secondary_host;
+    uint16_t arbiter_secondary_port{0};
+    /// Where this instance listens for the other one.
+    std::string peer_listen_host;
+    uint16_t peer_listen_port{0};
+    /// Where the other instance listens for this one.
+    std::string peer_host;
+    uint16_t peer_port{0};
+    /// [lease]. Every voter must use the same values.
+    pubsub_itc_fw::LeaseTiming lease{};
+
+    /// [test_events], which only a test gives the recorder (docs/availability/test_events.md).
+    pubsub_itc_fw::TestEventsConfiguration test_events;
 
     /// [technical_events]: the technical_events topic of each publisher, from which the trading day is learnt.
     pubsub_itc_fw::TechnicalEventsSubscription technical_events;

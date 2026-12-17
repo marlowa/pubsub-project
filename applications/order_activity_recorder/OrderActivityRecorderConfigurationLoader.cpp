@@ -13,7 +13,9 @@
 #include <external_messaging/ExternalMessagingConfigurationLoader.hpp>
 #include <external_messaging/ProgramTopic.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
+#include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
 #include <order_events.hpp>
@@ -47,6 +49,30 @@ pubsub_itc_fw::FwLogLevel log_level_from(const pubsub_itc_fw::TomlConfiguration&
     return level;
 }
 
+void load_high_availability(const pubsub_itc_fw::TomlConfiguration& toml, OrderActivityRecorderConfiguration& config) {
+    toml.get_required_except("ha.enabled", config.ha_enabled);
+    toml.get_required_except("ha.instance_id", config.instance_id);
+    if (config.instance_id != 1 && config.instance_id != 2) {
+        refuse(fmt::format("ha.instance_id must be 1 or 2, got {}", config.instance_id));
+    }
+    toml.get_required_except("ha.role", config.ha_role);
+    if (config.ha_role != "primary" && config.ha_role != "secondary") {
+        refuse(fmt::format("ha.role must be 'primary' or 'secondary', got '{}'", config.ha_role));
+    }
+    if (!config.ha_enabled) {
+        return;
+    }
+    toml.get_required_except("ha.arbiter_primary_host", config.arbiter_primary_host);
+    config.arbiter_primary_port = port_from(toml, "ha.arbiter_primary_port");
+    toml.get_required_except("ha.arbiter_secondary_host", config.arbiter_secondary_host);
+    config.arbiter_secondary_port = port_from(toml, "ha.arbiter_secondary_port");
+    toml.get_required_except("ha.peer_listen_host", config.peer_listen_host);
+    config.peer_listen_port = port_from(toml, "ha.peer_listen_port");
+    toml.get_required_except("ha.peer_host", config.peer_host);
+    config.peer_port = port_from(toml, "ha.peer_port");
+    config.lease = pubsub_itc_fw::LeaseTiming::load(toml, loader_name);
+}
+
 } // namespaces
 
 std::vector<external_messaging::ProgramTopic> OrderActivityRecorderConfigurationLoader::published_topics() {
@@ -63,7 +89,8 @@ OrderActivityRecorderConfiguration OrderActivityRecorderConfigurationLoader::loa
 
     OrderActivityRecorderConfiguration config;
 
-    toml.get_required_except("ha.enabled", config.ha_enabled);
+    load_high_availability(toml, config);
+    config.test_events = pubsub_itc_fw::TestEventsConfigurationLoader::load(toml);
 
     toml.get_required_except("publishers.primary_host", config.publisher_primary_host);
     config.publisher_primary_port = port_from(toml, "publishers.primary_port");

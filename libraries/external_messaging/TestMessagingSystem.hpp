@@ -75,6 +75,12 @@ class TestMessagingSystem {
     /// Every message stored, in order.
     [[nodiscard]] std::vector<StoredTestMessage> stored() const;
 
+    /// How many producers there are now, not counting programs that only read.
+    [[nodiscard]] int producers() const;
+
+    /// The most producers there have been at one time.
+    [[nodiscard]] int most_producers_at_once() const;
+
     /**
      * @param[in] count   How many messages to wait for.
      * @param[in] timeout How long to wait.
@@ -92,6 +98,8 @@ class TestMessagingSystem {
     bool connected_{true};
     std::optional<int64_t> message_to_fail_;
     std::optional<PublishOutcome> refusal_;
+    int producers_{0};
+    int most_producers_at_once_{0};
     std::vector<StoredTestMessage> given_;
     std::vector<StoredTestMessage> stored_;
 };

@@ -65,6 +65,15 @@ class KafkaClient {
      */
     [[nodiscard]] std::string read_last_message(const std::string& topic);
 
+    /**
+     * @brief For a reader that is to read nothing: has librdkafka keep itself informed about a topic. With no topic to ask
+     *        about, librdkafka would have no reason to stay connected.
+     *
+     * @param[in] topic The topic's full name.
+     * @return What went wrong, or nothing.
+     */
+    [[nodiscard]] std::string watch(const std::string& topic);
+
     /// For a producer: records that it can publish nothing more. Callable from any thread, as is_broken() is.
     void mark_broken() {
         broken_.store(true, std::memory_order_release);
@@ -87,7 +96,9 @@ class KafkaClient {
     std::shared_ptr<WakeUpDescriptor> wake_up_;
     rd_kafka_t* client_;
     std::unique_ptr<rd_kafka_queue_t, KafkaDeleter> queue_;
-    rd_kafka_topic_t* topic_being_read_{nullptr};
+    rd_kafka_topic_t* topic_{nullptr};
+    // Whether reading of the topic was begun, and so has to be stopped.
+    bool reading_{false};
     std::atomic<bool> broken_{false};
 };
 

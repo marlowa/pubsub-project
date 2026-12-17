@@ -1,6 +1,9 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <string>
+#include <utility>
+
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
@@ -12,6 +15,9 @@
 namespace external_messaging {
 
 namespace {
+
+// Makes librdkafka say once a second which brokers it is connected to, which is how the program learns whether any can be reached.
+const std::pair<std::string, std::string> report_connections_every_second{"statistics.interval.ms", "1000"};
 
 KafkaProperties make_connection_properties(const KafkaConnectionConfiguration& connection, const std::string& client_id) {
     KafkaProperties properties{
@@ -79,8 +85,7 @@ KafkaProperties make_producer_properties(const KafkaConnectionConfiguration& con
                                             {"batch.size", "1000000"},
                                             {"compression.codec", connection.compress_events ? "lz4" : "none"},
                                             {"request.timeout.ms", "30000"},
-                                            // How the program learns whether any broker can be reached.
-                                            {"statistics.interval.ms", "1000"},
+                                            report_connections_every_second,
                                         });
     return properties;
 }
@@ -96,6 +101,12 @@ KafkaProperties make_reader_properties(const KafkaConnectionConfiguration& conne
                                             // Kafka waits this long for a message to arrive before it says that the end has been reached.
                                             {"fetch.wait.max.ms", "10"},
                                         });
+    return properties;
+}
+
+KafkaProperties make_watching_properties(const KafkaConnectionConfiguration& connection, const std::string& client_id) {
+    KafkaProperties properties = make_connection_properties(connection, client_id);
+    properties.insert(properties.end(), {{"enable.auto.commit", "false"}, report_connections_every_second});
     return properties;
 }
 

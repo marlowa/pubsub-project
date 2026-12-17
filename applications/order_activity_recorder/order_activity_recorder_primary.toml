@@ -2,8 +2,29 @@
 # docs/pubsub/oar_external_stream.md explains every setting under [external_messaging].
 
 [ha]
-# With high availability on, the recorder reads its topics from both matching engine publishers.
+# With high availability on there are two recorders, of which the one that leads publishes, and each reads its topics from both
+# matching engine publishers.
 enabled = ${ha_enabled}
+instance_id = 1
+# Which instance of the pair this is. With high availability off, the secondary refuses to start.
+role = "primary"
+# Read only when enabled is true, like the rest of this section.
+arbiter_primary_host   = "${order_activity_recorder_primary_ha_arbiter_primary_host}"
+arbiter_primary_port   = ${order_activity_recorder_primary_ha_arbiter_primary_port}
+arbiter_secondary_host = "${order_activity_recorder_primary_ha_arbiter_secondary_host}"
+arbiter_secondary_port = ${order_activity_recorder_primary_ha_arbiter_secondary_port}
+# Where this recorder listens for the other, and where the other listens for it.
+peer_listen_host = "${order_activity_recorder_primary_ha_peer_listen_host}"
+peer_listen_port = ${order_activity_recorder_primary_ha_peer_listen_port}
+peer_host        = "${order_activity_recorder_primary_ha_peer_host}"
+peer_port        = ${order_activity_recorder_primary_ha_peer_port}
+
+# How long a lease lasts, how much shorter an instance takes a lease it holds to be, and how often a leader renews. Shared
+# across the venue, because every voter must agree; see environments/*.toml. Read only when [ha] enabled is true.
+[lease]
+period_milliseconds = ${shared_lease_period_milliseconds}
+drift_allowance_milliseconds = ${shared_lease_drift_allowance_milliseconds}
+renewal_interval_milliseconds = ${shared_lease_renewal_interval_milliseconds}
 
 [publishers]
 # The execution_reports topic of each matching engine publisher. The one that leads sends the records; the other
@@ -34,7 +55,8 @@ producer_topics = ["order_events"]
 confirmation_timeout = "30s"
 # How long the recorder waits after a failure before it tries again.
 retry_delay = "500ms"
-# How long the recorder may be unable to store events before it says so at Critical.
+# How long the recorder may be unable to store events before it says so at Critical. A recorder that does not lead has none to
+# store, and says so when it has had no connection for this long.
 cannot_store_alarm_after = "60s"
 # The recorder stops reading from the publisher when this many events are unconfirmed, and reads again when no more
 # than the low watermark are.

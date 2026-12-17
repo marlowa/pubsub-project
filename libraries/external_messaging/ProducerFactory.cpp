@@ -56,11 +56,12 @@ ProducerFactory::ProducerFactory(pubsub_itc_fw::QuillLogger& logger, [[maybe_unu
 #ifdef EXTERNAL_MESSAGING_HAS_KAFKA
             const KafkaConnectionConfiguration connection = configuration.kafka.value();
             const std::string client_id = make_client_id(identity);
-            const KafkaProperties properties = make_producer_properties(connection, client_id);
+            const KafkaProperties producer_properties = make_producer_properties(connection, client_id);
+            const KafkaProperties watching_properties = make_watching_properties(connection, client_id);
             const std::shared_ptr<KafkaReportThread> thread =
                 KafkaReportThread::add_to(logger, reactor, helper_thread, make_reader_properties(connection, client_id));
-            make_ = [connection, properties, thread, identity](ProducerReportSender sender) {
-                return std::make_unique<KafkaProducer>(connection, properties, thread, sender, identity);
+            make_ = [connection, producer_properties, watching_properties, thread, identity](ProducerReportSender sender) {
+                return std::make_unique<KafkaProducer>(connection, producer_properties, watching_properties, thread, sender, identity);
             };
             return;
 #else

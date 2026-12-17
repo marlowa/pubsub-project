@@ -16,6 +16,7 @@ from kafka_administration import Topic
 
 ENVIRONMENTS = Path(__file__).resolve().parent.parent.parent / "environments"
 RECORDER = "order_activity_recorder_primary"
+SECOND_RECORDER = "order_activity_recorder_secondary"
 
 PRODUCTION_TOPIC = Topic("prod.venue.order_events", 1, 3, {"min.insync.replicas": "2", "unclean.leader.election.enable": "false",
                                                            "cleanup.policy": "delete", "max.message.bytes": "1048588"})
@@ -71,12 +72,30 @@ def test_every_problem_is_reported_at_once():
 def test_the_recorder_and_its_servers_are_started_only_when_the_recorder_is_switched_on():
     """None is in the order of starting while [oar] enabled is false. When it is true, the recorder is started after
     the servers, and the order viewer after the recorder."""
-    started = ["kafka", "schema_registry", "schema_registry_web_server", RECORDER, "order_viewer"]
+    started = ["kafka", "schema_registry", "schema_registry_web_server", RECORDER, SECOND_RECORDER, "order_viewer"]
     switched_off = devenv.startup_order(environment_with_recorder(False), ha_enabled=True)
     assert not set(started) & set(switched_off)
     switched_on = devenv.startup_order(environment_with_recorder(True), ha_enabled=True)
     assert [name for name in switched_on if name in started] == started
     assert [name for name in switched_on if name not in started] == switched_off
+
+
+def test_with_high_availability_off_only_the_first_recorder_is_started():
+    """A second instance of any component runs only with high availability on."""
+    started = devenv.startup_order(environment_with_recorder(True), ha_enabled=False)
+    assert RECORDER in started and SECOND_RECORDER not in started
+
+
+def test_the_two_recorders_connect_to_each_other_and_to_the_same_arbiters():
+    """Each one's address for the other is where the other listens. Both publish as the same user, and have a metrics port of their own."""
+    environment = environment_with_recorder(True)
+    first, second = environment[RECORDER], environment[SECOND_RECORDER]
+    for one, other in ((first, second), (second, first)):
+        assert (one["ha_peer_host"], one["ha_peer_port"]) == (other["ha_peer_listen_host"], other["ha_peer_listen_port"])
+    assert first["ha_peer_listen_port"] != second["ha_peer_listen_port"] and first["metrics_listen_port"] != second["metrics_listen_port"]
+    for which in ("primary", "secondary"):
+        assert first[f"ha_arbiter_{which}_port"] == second[f"ha_arbiter_{which}_port"] == environment[f"arbiter_{which}"]["network_listen_port"]
+    assert environment["components"][RECORDER]["passwords"] == environment["components"][SECOND_RECORDER]["passwords"]
 
 
 def test_the_recorder_is_switched_off_in_the_development_environment():

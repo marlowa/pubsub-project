@@ -109,7 +109,7 @@ void KafkaReportThread::collect() {
     take_requests();
     if (client_ != nullptr) {
         while (const KafkaClient::Event event = client_->next_event()) {
-            on_producer_event(*event);
+            on_client_event(*event);
         }
     }
     while (reader_ != nullptr && !last_event_reported_) {
@@ -173,7 +173,7 @@ void KafkaReportThread::look_for_last_event(const KafkaRequest& request) {
     give_up_reading_at_ = Clock::now() + last_event_time_limit;
 }
 
-void KafkaReportThread::on_producer_event(rd_kafka_event_t& event) {
+void KafkaReportThread::on_client_event(rd_kafka_event_t& event) {
     switch (rd_kafka_event_type(&event)) {
         case RD_KAFKA_EVENT_DR:
             on_delivery_reports(event);
@@ -183,7 +183,7 @@ void KafkaReportThread::on_producer_event(rd_kafka_event_t& event) {
             break;
         case RD_KAFKA_EVENT_ERROR:
             last_error_ = rd_kafka_event_error_string(&event);
-            PUBSUB_LOG(get_logger(), FwLogLevel::Info, "KafkaReportThread: the producer says: {}", last_error_);
+            PUBSUB_LOG(get_logger(), FwLogLevel::Info, "KafkaReportThread: librdkafka says: {}", last_error_);
             break;
         case RD_KAFKA_EVENT_LOG:
             log_from_kafka(event);

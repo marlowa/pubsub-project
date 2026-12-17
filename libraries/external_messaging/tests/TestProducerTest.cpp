@@ -33,6 +33,7 @@
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
@@ -91,6 +92,7 @@ class PublishingThread : public pubsub_itc_fw::ApplicationThread {
   protected:
     void on_app_ready_event() override {
         producer_ = std::make_unique<TestProducer>(system_, ProducerReportSender(get_reactor(), get_thread_id()), "oar");
+        ASSERT_EQ(producer_->start_producer(), 1);
         start_recurring_timer(std::chrono::milliseconds(1));
         ready.store(true, std::memory_order_release);
     }
@@ -289,7 +291,7 @@ TEST_F(TestProducerTest, NothingIsStoredAfterAMessageThatFailedUntilTheProducerI
     EXPECT_EQ(publish(6, 6), 0) << "a broken producer accepted a message";
 
     int64_t number = 0;
-    thread_->run_on_thread([&number](TestProducer& producer) { number = producer.start_again(); });
+    thread_->run_on_thread([&number](TestProducer& producer) { number = producer.start_producer(); });
     EXPECT_EQ(number, 2);
     ASSERT_EQ(publish(3, 6), 4);
     ASSERT_TRUE(wait_until_confirmed(6));
@@ -303,10 +305,7 @@ TEST_F(TestProducerTest, StartingAgainDiscardsWhatIsWaitingAndReportsCarryTheirP
     ASSERT_TRUE(wait_until_confirmed(2));
     system_.set_handling(TestMessagingSystem::Handling::StoreNothing);
     ASSERT_EQ(publish(3, 5), 3);
-    thread_->run_on_thread([](TestProducer& producer) {
-        EXPECT_EQ(producer.start_again(), 2);
-        EXPECT_EQ(producer.producer_number(), 2);
-    });
+    thread_->run_on_thread([](TestProducer& producer) { EXPECT_EQ(producer.start_producer(), 2); });
     system_.set_handling(TestMessagingSystem::Handling::StoreAndConfirm);
     ASSERT_TRUE(wait_for_report(Kind::Connected, 2));
     // Message 6 is stored after anything that was left waiting, so once it is confirmed nothing else is still to come.
@@ -362,6 +361,29 @@ TEST_F(TestProducerTest, APublishCanBeRefused) {
     EXPECT_EQ(publish(2, 4), 0) << "a broken producer accepted a message";
     ASSERT_TRUE(wait_until_confirmed(1));
     EXPECT_EQ(numbers_of(system_.given()), (std::vector<int64_t>{1}));
+}
+
+TEST_F(TestProducerTest, WhileItOnlyReadsItReportsItsConnectionAndPublishesNothing) {
+    system_.set_handling(TestMessagingSystem::Handling::StoreNothing);
+    ASSERT_EQ(publish(1, 3), 3);
+    EXPECT_EQ(system_.producers(), 1);
+    thread_->run_on_thread([](TestProducer& producer) {
+        EXPECT_EQ(producer.only_read(DeclaredTopic(ExternalTopic::order_events)), 2);
+        EXPECT_THROW(static_cast<void>(publish_one(producer, 4)), pubsub_itc_fw::PreconditionAssertion);
+    });
+    EXPECT_EQ(system_.producers(), 0);
+    system_.set_handling(TestMessagingSystem::Handling::StoreAndConfirm);
+    ASSERT_TRUE(wait_for_report(Kind::Connected, 2));
+    system_.disconnect();
+    ASSERT_TRUE(wait_for_report(Kind::Disconnected));
+    EXPECT_EQ(reports_of(Kind::Disconnected)[0].producer_number, 2);
+    system_.connect();
+    ASSERT_TRUE(wait_for_report(Kind::Connected, 3));
+    EXPECT_TRUE(system_.stored().empty()) << "messages given before it went over to only reading were stored";
+    thread_->run_on_thread([](TestProducer& producer) { EXPECT_EQ(producer.start_producer(), 3); });
+    ASSERT_EQ(publish(1, 3), 3);
+    ASSERT_TRUE(wait_until_confirmed(3));
+    EXPECT_EQ(system_.most_producers_at_once(), 1);
 }
 
 TEST_F(TestProducerTest, WhatIsStoredOutlivesTheProgramThatPublishedIt) {

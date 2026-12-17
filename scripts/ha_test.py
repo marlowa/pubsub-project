@@ -230,7 +230,7 @@ from toml_parser import read_toml
 from wal_reading import (numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, wal_end_position, wal_entries, wal_problems,
                          wal_record_ids, wal_records_after)
 from kafka_administration import KafkaError
-from recorder_kafka import RECORDER, RecorderKafka, missing_variables
+from recorder_kafka import CANNOT_STORE_ALARM_AFTER, RECORDERS, RecorderKafka, missing_variables
 from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
 from scram_credentials import write_scram_credential
 from test_event_listener import (ReceivedEvent, TestEventListener, catch_up, connection_made, follows, granted_to, introduced, lease_changed,
@@ -1302,10 +1302,14 @@ class DropCopyCheck(Enum):
 
 class RecorderCheck(Enum):
     """What a scenario that runs the order activity recorder does to it: see the check_recorder functions."""
-    RECORDER_KILLED = 1
+    BOTH_RECORDERS_KILLED = 1
     PUBLISHERS_KILLED = 2
     KAFKA_KILLED = 3
     TWO_TRADING_DAYS = 4
+    LEADER_KILLED = 5
+    LEADER_FROZEN = 6
+    CUT_OFF_FROM_KAFKA = 7
+    ARBITERS_RESTARTED = 8
 
 
 class Scenario(NamedTuple):
@@ -6770,23 +6774,23 @@ _SCENARIOS: list[Scenario] = [
         ],
     ),
 
-    # 150 -- the order activity recorder is killed and started again, twice, while orders arrive.
+    # 150 -- both order activity recorders are killed and started again, twice, while orders arrive.
     #
     # docs/pubsub/oar_external_stream.md, sections 11 and 12. A member sends a long run of orders. While their events are being published
-    # the recorder is killed. The member's orders must go on being accepted with no recorder running (R-0052). The recorder is started
-    # again, killed again before it has caught up, and started once more. Then the order event checker reads the events from Kafka, as a
+    # both recorders are killed. The member's orders must go on being accepted with no recorder running (R-0052). They are started
+    # again, killed again before they have caught up, and started once more. Then the order event checker reads the events from Kafka, as a
     # consumer outside the venue would: there must be an event for every execution report the member was sent, in order, and any repeat
     # must be the same as the first copy.
     Scenario(
         number=150,
         short_name="recorder_killed_under_load",
-        description="The order activity recorder killed twice under load: trading goes on, and no event is missing or out of order",
+        description="Both order activity recorders killed twice under load: trading goes on, and no event is missing or out of order",
         expected_outcome=(
-            "every order is accepted while no recorder runs, and once it has caught up Kafka holds an event for every execution report the "
+            "every order is accepted while no recorder runs, and once one has caught up Kafka holds an event for every execution report the "
             "member was sent, in order, any repeat being the same as the first copy"
         ),
         with_publishers=True,
-        recorder_check=RecorderCheck.RECORDER_KILLED,
+        recorder_check=RecorderCheck.BOTH_RECORDERS_KILLED,
         skip_baseline_orders=True,
         orders_during_override=0,
         orders_after_override=0,
@@ -6817,13 +6821,13 @@ _SCENARIOS: list[Scenario] = [
     # 152 -- Kafka is killed while the recorder publishes to it, and started again.
     #
     # docs/pubsub/oar_external_stream.md, section 13. Orders must go on being accepted while Kafka is down, and once it is back the
-    # recorder, which is never restarted, must publish everything it could not.
+    # recorders, which are never restarted, must publish everything they could not.
     Scenario(
         number=152,
         short_name="recorder_kafka_killed_under_load",
         description="Kafka killed under load and started again: trading goes on, and the order activity recorder loses no event",
         expected_outcome=(
-            "every order is accepted while Kafka is down, the recorder keeps running, and once Kafka is back it comes to hold an event for "
+            "every order is accepted while Kafka is down, both recorders keep running, and once Kafka is back it comes to hold an event for "
             "every execution report the member was sent, in order, any repeat being the same as the first copy"
         ),
         with_publishers=True,
@@ -6850,6 +6854,94 @@ _SCENARIOS: list[Scenario] = [
         ),
         with_publishers=True,
         recorder_check=RecorderCheck.TWO_TRADING_DAYS,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 154 -- the order activity recorder that leads is killed while it publishes, first one instance and then the other.
+    #
+    # docs/pubsub/oar_external_stream.md, sections 12 and 12.1. The other recorder must take the lead, find the last event stored and
+    # go on from there, publishing again whatever it cannot tell was stored (R-0078). The member's orders must be accepted throughout
+    # (R-0079). The recorder that was killed is started again and must follow. Then the same is done to the one that took over.
+    Scenario(
+        number=154,
+        short_name="recorder_leader_killed_under_load",
+        description="The leading order activity recorder killed under load, each instance in turn: the other goes on from the last event stored",
+        expected_outcome=(
+            "each time the other recorder leads, every order is accepted, and Kafka comes to hold an event for every execution report the "
+            "member was sent, in order, any repeat being the same as the first copy; the recorder started again follows"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.LEADER_KILLED,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 155 -- the order activity recorder that leads is frozen while it publishes, and runs again while the other publishes.
+    #
+    # docs/pubsub/oar_external_stream.md, section 12. A frozen leader holds events it has handed to librdkafka and not had confirmed, and
+    # believes that it leads. The other must take the lead when the frozen one's lease runs out. When the frozen one runs again it must
+    # stop leading and publish nothing more (R-0225). Events already on their way to Kafka may still arrive, as repeats.
+    Scenario(
+        number=155,
+        short_name="recorder_leader_frozen_under_load",
+        description="The leading order activity recorder frozen under load and let run again: it stops publishing, and the other keeps the lead",
+        expected_outcome=(
+            "the other recorder leads while the first is frozen and keeps the lead, the first follows once it runs again, and Kafka comes to "
+            "hold an event for every execution report the member was sent, in order, any repeat being the same as the first copy"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.LEADER_FROZEN,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 156 -- each order activity recorder in turn is cut off from Kafka, which the other can still reach.
+    #
+    # docs/pubsub/oar_external_stream.md, sections 12 and 13.7. Every send to Kafka fails in one recorder, as if a firewall rule had
+    # changed on its machine. The one that does not lead must say so, and that it is not the leader, while the other goes on publishing
+    # (R-0226). The leader must say that it cannot store events. It keeps the lead, and publishes what it could not once it is connected
+    # again. The member's orders must be accepted throughout.
+    Scenario(
+        number=156,
+        short_name="recorder_cut_off_from_kafka",
+        description="Each order activity recorder cut off from Kafka in turn under load: each says so, and no event is lost",
+        expected_outcome=(
+            "each recorder reports that it cannot reach Kafka, saying whether it leads, and later that it can again; leadership does not "
+            "change; every order is accepted, and Kafka comes to hold an event for every execution report the member was sent, in order"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.CUT_OFF_FROM_KAFKA,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 157 -- both arbiters are killed and started again while the order activity recorder publishes.
+    #
+    # docs/availability/majority_leases.md. The leading recorder renews its lease with the other recorder, so it must keep the lead with
+    # no arbiter running. Once an arbiter is active again the leading recorder is killed. The other can then lead only with the
+    # arbiter's vote, so this shows that the arbiters vote for the recorders after a restart. Both matching engines run, because one
+    # without the other would have nobody to renew its lease while no arbiter runs.
+    Scenario(
+        number=157,
+        short_name="recorder_arbiters_restarted",
+        description="Both arbiters killed and started again under load: the leading order activity recorder keeps the lead until it is killed",
+        expected_outcome=(
+            "the leading recorder keeps the lead with no arbiter running, the other leads when it is killed after the restart, and Kafka "
+            "comes to hold an event for every execution report the member was sent, in order, any repeat being the same as the first copy"
+        ),
+        with_publishers=True,
+        me_ha=True,
+        recovery_on_primary=True,
+        recorder_check=RecorderCheck.ARBITERS_RESTARTED,
         skip_baseline_orders=True,
         orders_during_override=0,
         orders_after_override=0,
@@ -8780,7 +8872,7 @@ _SEND_EVERY_REPORT_NOW = False
 _ENGINES_ON_THE_WAL_READ_REPORTS_SLOWLY_US = 20
 
 # The components that send test events so far. Others are added as their checks move onto test events.
-_TEST_EVENT_COMPONENTS = ("sequencer", "matching_engine", "arbiter", "fix_order_gateway", "binary_order_gateway")
+_TEST_EVENT_COMPONENTS = ("sequencer", "matching_engine", "arbiter", "fix_order_gateway", "binary_order_gateway", "order_activity_recorder")
 
 
 def config_with_test_events(config: Path, listener: TestEventListener, name: str, report_orders_of: tuple = (),
@@ -9138,6 +9230,25 @@ def blocked_peer_environment(prefix: Path, flag: Path) -> dict[str, str]:
 def block_confirmation(flag: Path) -> Path:
     """The file libblock_sends_to_ports.so creates when it begins blocking, beside the flag file that tells it to."""
     return flag.with_suffix(".blocking")
+
+
+def recorder_environment(prefix: Path, kafka: RecorderKafka, name: str) -> dict[str, str]:
+    """The environment a recorder is started with: its passwords, and what lets a scenario cut it off from Kafka.
+
+    While the file recorder_cut_off_flag() names exists, libblock_sends_to_ports.so makes each of the recorder's sends to Kafka's port fail, as a send
+    on a reset connection does. Each recorder has a flag of its own, so that one can be cut off while the other is not.
+    """
+    library = prefix / "lib" / "libblock_sends_to_ports.so"
+    if not library.is_file():
+        die(f"{library} is not installed; it is built with the sequencer and installed by devsetup.sh")
+    flag = recorder_cut_off_flag(kafka, name)
+    return {**kafka.recorder_environment(), "LD_PRELOAD": str(library), "PUBSUB_TEST_BLOCK_PORTS": str(kafka.port()), "PUBSUB_TEST_BLOCK_FLAG": str(flag),
+            "PUBSUB_TEST_BLOCK_CONFIRMATION": str(block_confirmation(flag)), "PUBSUB_TEST_BLOCK_MODE": "break"}
+
+
+def recorder_cut_off_flag(kafka: RecorderKafka, name: str) -> Path:
+    """The file that cuts a recorder off from Kafka while it exists. Its directory is made afresh for each scenario."""
+    return kafka.directory / f"{name}_cut_off.flag"
 
 
 def _segment_holds_a_record(segment: Path) -> bool:
@@ -10052,9 +10163,40 @@ class RecorderScenario:
         """Starts a component as it was started at first."""
         bin_name, config = next((bin_name, config) for entry, bin_name, config in self.launch_table if entry == name)
         process = launch_app(name, bin_name, config, self.prefix / "bin", self._log_dir,
-                             extra_environment=self.kafka.recorder_environment() if name == RECORDER else None)
+                             extra_environment=recorder_environment(self.prefix, self.kafka, name) if name in RECORDERS else None)
         self.processes[name] = process
         self.app_procs[:] = [entry for entry in self.app_procs if entry[0] != name] + [(name, process)]
+
+    def leading_recorder(self) -> tuple[str, str]:
+        """The recorder that leads, and the other, by the last role each has reported."""
+        deadline = time.monotonic() + self.args.recovery_timeout
+        library_events = _TEST_EVENTS.modules["test_events"]
+        while time.monotonic() < deadline:
+            _TEST_EVENTS.pump(0.05)
+            _TEST_EVENTS.check()
+            roles = {name: None for name in RECORDERS}
+            for event in _TEST_EVENTS.events:
+                if event.component in roles and isinstance(event.message, library_events.RoleChanged):
+                    roles[event.component] = event.message.to_role
+            leaders = [name for name, role in roles.items() if role == library_events.LeadershipRole.Leader]
+            if len(leaders) == 1:
+                return leaders[0], next(name for name in RECORDERS if name != leaders[0])
+        die(f"{self.what}: no one recorder led within {self.args.recovery_timeout:.0f}s")
+        return "", ""  # unreachable; die() exits
+
+    def require(self, expect: Expect, timeout: float, since: int) -> None:
+        """Requires something to happen, at or after since, within timeout seconds."""
+        found, elapsed = await_expectation(expect, timeout, since)
+        if not found:
+            die(f"{self.what}: not seen within {timeout:.0f}s: {expect.what}")
+        log(f"  {expect.what} ({elapsed:.1f}s) -- OK")
+
+    def require_no_change_of_leader(self, leader: str, other: str, since: int) -> None:
+        """Requires that neither recorder has changed its role since."""
+        for expect in (expect_follows(leader), expect_leads(other)):
+            if expectation_seen(expect, since):
+                die(f"{self.what}: {expect.what}, and leadership was not to change")
+        log(f"  {leader} has led throughout -- OK")
 
     def require_events_still_to_come(self) -> int:
         """Requires that Kafka holds some of the load's events and not all, so that what was just killed was killed in the middle of publishing them.
@@ -10087,8 +10229,9 @@ class RecorderScenario:
             die(f"{self.what}: the order event checker exited {result.returncode}; Kafka holds {held:,} events")
         if int(counted.group(1)) != len(wanted):
             die(f"{self.what}: the checker read {int(counted.group(1)):,} different events for the member's {len(wanted):,} execution reports")
-        if self.processes[RECORDER].poll() is not None:
-            die(f"{self.what}: the recorder has exited, with status {self.processes[RECORDER].returncode}")
+        for name in RECORDERS:
+            if self.processes[name].poll() is not None:
+                die(f"{self.what}: {name} has exited, with status {self.processes[name].returncode}")
         log(f"  the checker read one event for each of the {len(wanted):,} execution reports, in order, and {counted.group(2)} identical repeats -- OK")
         self.events_of_earlier_days = held
 
@@ -10097,21 +10240,137 @@ class RecorderScenario:
     held_before_load = 0
 
 
-def check_recorder_killed(scenario: RecorderScenario) -> None:
+def _kill_both_recorders(scenario: RecorderScenario) -> None:
+    """Kills the one that follows first, so that it does not take over from the other."""
+    leader, other = scenario.leading_recorder()
+    scenario.kill(other)
+    scenario.kill(leader)
+
+
+def check_both_recorders_killed(scenario: RecorderScenario) -> None:
     """Scenario 150."""
     scenario.log_member_on()
     scenario.send_load()
-    scenario.kill(RECORDER)
+    _kill_both_recorders(scenario)
     held = scenario.require_events_still_to_come()
     scenario.require_every_order_accepted("with no recorder running")
-    scenario.start(RECORDER)
+    since = _TEST_EVENTS.mark()
+    for name in RECORDERS:
+        scenario.start(name)
     if scenario.kafka.wait_for_events(held + 1, _RECORDER_CATCH_UP_TIMEOUT) == held:
-        die(f"{scenario.what}: the recorder, started again, published nothing within {_RECORDER_CATCH_UP_TIMEOUT:.0f}s")
+        die(f"{scenario.what}: the recorders, started again, published nothing within {_RECORDER_CATCH_UP_TIMEOUT:.0f}s")
+    if not any(expectation_seen(expect_leads(name), since) for name in RECORDERS):
+        die(f"{scenario.what}: events were published although neither recorder reported that it leads")
     scenario.send_load()
-    scenario.kill(RECORDER)
+    _kill_both_recorders(scenario)
     scenario.require_events_still_to_come()
     scenario.require_every_order_accepted("with no recorder running again")
-    scenario.start(RECORDER)
+    for name in RECORDERS:
+        scenario.start(name)
+    scenario.check_events()
+
+
+def check_leading_recorder_killed(scenario: RecorderScenario) -> None:
+    """Scenario 154."""
+    scenario.log_member_on()
+    for _instance in RECORDERS:
+        leader, other = scenario.leading_recorder()
+        scenario.send_load()
+        since = _TEST_EVENTS.mark()
+        scenario.kill(leader)
+        scenario.require_events_still_to_come()
+        scenario.require(expect_leads(other), scenario.args.recovery_timeout, since)
+        scenario.require_every_order_accepted(f"with {leader} dead")
+        scenario.wait_for_every_event()
+        scenario.start(leader)
+        scenario.require(expect_follows(leader), scenario.args.recovery_timeout, since)
+    scenario.check_events()
+
+
+def check_leading_recorder_frozen(scenario: RecorderScenario) -> None:
+    """Scenario 155."""
+    scenario.log_member_on()
+    leader, other = scenario.leading_recorder()
+    scenario.send_load()
+    since = _TEST_EVENTS.mark()
+    log(f"  SIGSTOP -> {leader} (PID {scenario.processes[leader].pid})")
+    os.kill(scenario.processes[leader].pid, signal.SIGSTOP)
+    scenario.require_events_still_to_come()
+    scenario.require(expect_leads(other), scenario.args.recovery_timeout, since)
+    scenario.require_every_order_accepted(f"with {leader} frozen")
+    # The other recorder is publishing this load when the frozen one runs again.
+    scenario.send_load()
+    log(f"  SIGCONT -> {leader}")
+    os.kill(scenario.processes[leader].pid, signal.SIGCONT)
+    scenario.require(expect_follows(leader), scenario.args.recovery_timeout, since)
+    scenario.require_every_order_accepted(f"with {leader} running again")
+    scenario.check_events()
+    scenario.require_no_change_of_leader(other, leader, since_first_lead(other, since))
+
+
+def since_first_lead(component: str, since: int) -> int:
+    """The position just after component's first report, at or after since, that it leads."""
+    led = leads(_TEST_EVENTS.messages, component)
+    return next(index for index, event in enumerate(_TEST_EVENTS.events) if index >= since and led(event)) + 1
+
+
+def check_recorders_cut_off_from_kafka(scenario: RecorderScenario) -> None:
+    """Scenario 156."""
+    scenario.log_member_on()
+    leader, other = scenario.leading_recorder()
+    start = _TEST_EVENTS.mark()
+    for name in (other, leader):
+        what = "leads" if name == leader else "does not lead"
+        fields = {"leading": name == leader}
+        flag = recorder_cut_off_flag(scenario.kafka, name)
+        scenario.send_load()
+        since = _TEST_EVENTS.mark()
+        flag.touch()
+        if not await_blocking(flag, 15.0):
+            die(f"{scenario.what}: {name} sent Kafka nothing for 15s, so it was not cut off")
+        log(f"  {name}, which {what}, is cut off from Kafka")
+        if name == leader:
+            scenario.require_events_still_to_come()
+        else:
+            scenario.wait_for_every_event()
+        scenario.require(expect_message(name, "reported that it cannot reach Kafka", "StoringChanged", "order_activity_recorder_test_events",
+                                        lambda _module, fields=fields: {"able": False, **fields}), CANNOT_STORE_ALARM_AFTER + 30.0, since)
+        scenario.require_every_order_accepted(f"with {name} cut off from Kafka")
+        flag.unlink()
+        scenario.require(expect_message(name, "reported that it can reach Kafka again", "StoringChanged", "order_activity_recorder_test_events",
+                                        lambda _module, fields=fields: {"able": True, **fields}), 60.0, since)
+        scenario.wait_for_every_event()
+    scenario.require_no_change_of_leader(leader, other, start)
+    scenario.check_events()
+
+
+def check_recorders_with_arbiters_restarted(scenario: RecorderScenario) -> None:
+    """Scenario 157."""
+    arbiters = ("arbiter_primary", "arbiter_secondary")
+    scenario.log_member_on()
+    leader, other = scenario.leading_recorder()
+    scenario.send_load()
+    since = _TEST_EVENTS.mark()
+    for name in arbiters:
+        scenario.kill(name)
+    # Longer than a lease lasts, so every leader has had to renew its lease with no arbiter running.
+    time.sleep(5.0)
+    scenario.require_every_order_accepted("with no arbiter running")
+    scenario.wait_for_every_event()
+    scenario.require_no_change_of_leader(leader, other, since)
+    for name in arbiters:
+        scenario.start(name)
+    deadline = time.monotonic() + scenario.args.recovery_timeout
+    while not any(await_expectation(expect_leads(name), 0.2, since)[0] for name in arbiters):
+        if time.monotonic() > deadline:
+            die(f"{scenario.what}: neither arbiter became active within {scenario.args.recovery_timeout:.0f}s of being started again")
+    scenario.require_no_change_of_leader(leader, other, since)
+    scenario.send_load()
+    scenario.kill(leader)
+    scenario.require_events_still_to_come()
+    scenario.require(expect_leads(other), scenario.args.recovery_timeout, since)
+    scenario.require_every_order_accepted(f"with {leader} dead")
+    scenario.start(leader)
     scenario.check_events()
 
 
@@ -10149,13 +10408,13 @@ def check_recorder_two_trading_days(scenario: RecorderScenario) -> None:
     asked = operator_requests.enter_phases(scenario.prefix, TRADING_DAY, ("Closed", "EndOfDayBegin"), "ha_test", timeout=60.0, say=log)
     if not operator_requests.entered(scenario.prefix, asked):
         die(f"{scenario.what}: the first day could not be ended: {asked.lines}")
-    others = {name: process for name, process in scenario.app_procs if name != RECORDER}
+    others = {name: process for name, process in scenario.app_procs if name not in RECORDERS}
     deadline = time.monotonic() + 60.0
     while time.monotonic() < deadline and any(process.poll() is None for process in others.values()):
         time.sleep(0.2)
     statuses = {name: process.poll() for name, process in others.items()}
     if any(status != 3 for status in statuses.values()):
-        die(f"{scenario.what}: every component but the recorder was to stop for the end of day, with status 3; their statuses are {statuses}")
+        die(f"{scenario.what}: every component but the recorders was to stop for the end of day, with status 3; their statuses are {statuses}")
     # The member stayed logged on, so it was also told of each of its orders that the venue cancelled as the day ended.
     if scenario.member.poll() is None:
         stop_member_client(scenario.member)
@@ -10165,7 +10424,8 @@ def check_recorder_two_trading_days(scenario: RecorderScenario) -> None:
             f"{client_reports(scenario.member).orders_sent:,} orders, all of which were open")
     log(f"  the first day has ended, with {cancelled:,} orders cancelled")
     scenario.check_events()
-    scenario.kill(RECORDER)
+    for name in RECORDERS:
+        scenario.kill(name)
 
     TRADING_DAY = int((datetime.strptime(str(TRADING_DAY), "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d"))
     log(f"  === the second trading day, {TRADING_DAY} ===")
@@ -10188,10 +10448,14 @@ def check_recorder_two_trading_days(scenario: RecorderScenario) -> None:
 
 
 _RECORDER_CHECKS: dict[RecorderCheck, Callable[[RecorderScenario], None]] = {
-    RecorderCheck.RECORDER_KILLED: check_recorder_killed,
+    RecorderCheck.BOTH_RECORDERS_KILLED: check_both_recorders_killed,
     RecorderCheck.PUBLISHERS_KILLED: check_recorder_publishers_killed,
     RecorderCheck.KAFKA_KILLED: check_recorder_kafka_killed,
     RecorderCheck.TWO_TRADING_DAYS: check_recorder_two_trading_days,
+    RecorderCheck.LEADER_KILLED: check_leading_recorder_killed,
+    RecorderCheck.LEADER_FROZEN: check_leading_recorder_frozen,
+    RecorderCheck.CUT_OFF_FROM_KAFKA: check_recorders_cut_off_from_kafka,
+    RecorderCheck.ARBITERS_RESTARTED: check_recorders_with_arbiters_restarted,
 }
 
 
@@ -10447,7 +10711,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
         except KafkaError as error:
             log(f"FAIL: Kafka could not be set up: {error}")
             return False
-        launch_table.append((RECORDER, "order_activity_recorder", recorder_kafka.recorder_config))
+        for recorder, config in recorder_kafka.recorder_configs.items():
+            launch_table.append((recorder, "order_activity_recorder", config))
 
     if scenario.gateway_b:
         gateway_a_index = next(index for index, entry in enumerate(launch_table)
@@ -10638,8 +10903,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
         for name, bin_name, config in launch_table:
             log(f"  Starting {name} ...")
             extra_environment = None
-            if recorder_kafka is not None and name == RECORDER:
-                extra_environment = recorder_kafka.recorder_environment()
+            if recorder_kafka is not None and name in RECORDERS:
+                extra_environment = recorder_environment(prefix, recorder_kafka, name)
             if scenario.block_leader_peer_sends and name == "sequencer_primary":
                 extra_environment = blocked_peer_environment(prefix, block_flag)
             if (scenario.assert_kept_reports_forwarded or scenario.assert_answered_from_wal) and name == "sequencer_primary":

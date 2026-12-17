@@ -14,6 +14,7 @@
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorControlCommand.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -88,6 +89,7 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
             pubsub_itc_fw::TopicSubscribeRequestView view{};
             if (pubsub_itc_fw::decode(view, message.payload(), size, consumed, arena, arena_needed)) {
                 topic_of_[id.get_value()] = std::string(view.topic_name);
+                PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "PublisherThread: '{}' asks for the topic {}", view.subscriber_id, view.topic_name);
                 publisher_of(id).on_subscribe_request(id, view);
                 note_finished(id, view.from_seq_no);
             }

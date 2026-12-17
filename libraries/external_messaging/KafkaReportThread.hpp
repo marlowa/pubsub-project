@@ -74,7 +74,7 @@ class KafkaReportThread : public pubsub_itc_fw::ApplicationThread {
   private:
     using Clock = std::chrono::steady_clock;
 
-    // What the present producer has been told about the connection.
+    // What has been reported about the present client's connection.
     enum class ConnectionReported { Nothing, Connected, Disconnected };
 
     void collect();
@@ -82,7 +82,7 @@ class KafkaReportThread : public pubsub_itc_fw::ApplicationThread {
     void collect_from(KafkaRequest& request);
     void look_for_last_event(const KafkaRequest& request);
 
-    void on_producer_event(rd_kafka_event_t& event);
+    void on_client_event(rd_kafka_event_t& event);
     void on_delivery_reports(rd_kafka_event_t& event);
     void on_not_stored(const rd_kafka_message_t& message);
     void on_statistics(const std::string& statistics);
@@ -101,7 +101,7 @@ class KafkaReportThread : public pubsub_itc_fw::ApplicationThread {
     const std::shared_ptr<WakeUpDescriptor> wake_up_;
     KafkaRequestList requests_;
 
-    // The present producer's client, whose reports go to sender_.
+    // The client that publishes, or that only watches while this program is not publishing. Its reports go to sender_.
     std::shared_ptr<KafkaClient> client_;
     std::unique_ptr<ProducerReportSender> sender_;
     int64_t producer_number_{0};

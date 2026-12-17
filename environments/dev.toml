@@ -204,6 +204,7 @@ components = [
     "drop_copy_gateway_a",
     "drop_copy_gateway_b",
     "order_activity_recorder_primary",
+    "order_activity_recorder_secondary",
     "order_viewer",
     "admin_service",
     "fix_test_client",
@@ -262,6 +263,7 @@ components = [
     "drop_copy_gateway_a",
     "drop_copy_gateway_b",
     "order_activity_recorder_primary",
+    "order_activity_recorder_secondary",
     "order_viewer",
     "admin_service",
     "fix_test_client",
@@ -387,6 +389,15 @@ binary    = "bin/order_activity_recorder"
 config    = "etc/order_activity_recorder/order_activity_recorder_primary.toml"
 workdir   = "etc/order_activity_recorder"
 ha_only   = false
+only_with = "oar"
+passwords = ["PUBSUB_OAR_KAFKA_PASSWORD", "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD"]
+waits_for_schema_registry = true
+
+[components.order_activity_recorder_secondary]
+binary    = "bin/order_activity_recorder"
+config    = "etc/order_activity_recorder/order_activity_recorder_secondary.toml"
+workdir   = "etc/order_activity_recorder"
+ha_only   = true
 only_with = "oar"
 passwords = ["PUBSUB_OAR_KAFKA_PASSWORD", "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD"]
 waits_for_schema_registry = true
@@ -1481,6 +1492,31 @@ publishers_secondary_host = "127.0.0.1"
 publishers_secondary_port = 11043
 metrics_listen_host       = "127.0.0.1"
 metrics_listen_port       = 9217
+ha_arbiter_primary_host   = "127.0.0.1"
+ha_arbiter_primary_port   = 11200
+ha_arbiter_secondary_host = "127.0.0.1"
+ha_arbiter_secondary_port = 11201
+ha_peer_listen_host       = "127.0.0.1"
+ha_peer_listen_port       = 11048
+ha_peer_host              = "127.0.0.1"
+ha_peer_port              = 11049
+
+[order_activity_recorder_secondary]
+# The ports must match the topics_execution_reports_listen_port of matching_engine_publisher_primary and _secondary.
+publishers_primary_host   = "127.0.0.1"
+publishers_primary_port   = 11041
+publishers_secondary_host = "127.0.0.1"
+publishers_secondary_port = 11043
+metrics_listen_host       = "127.0.0.1"
+metrics_listen_port       = 9218
+ha_arbiter_primary_host   = "127.0.0.1"
+ha_arbiter_primary_port   = 11200
+ha_arbiter_secondary_host = "127.0.0.1"
+ha_arbiter_secondary_port = 11201
+ha_peer_listen_host       = "127.0.0.1"
+ha_peer_listen_port       = 11049
+ha_peer_host              = "127.0.0.1"
+ha_peer_port              = 11048
 
 # The web page that shows the orders the recorder has published. It shows every member's orders and asks for no password, so
 # the viewer refuses a listen_host that other machines could reach.

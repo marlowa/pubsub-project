@@ -80,4 +80,26 @@ TEST_F(CannotStoreAlarmTest, TheAlarmIsOverOnlyWhenEveryCauseIs) {
     EXPECT_EQ(alarm_.check(at(62)), Change::Cleared);
 }
 
+TEST_F(CannotStoreAlarmTest, AChangeOfRoleHasAProblemThatLastsToldAgain) {
+    alarm_.disconnected(at(0), "down");
+    EXPECT_EQ(alarm_.check(at(60)), Change::Raised);
+    alarm_.role_changed();
+    EXPECT_EQ(alarm_.check(at(61)), Change::Raised);
+    EXPECT_EQ(alarm_.check(at(62)), Change::None);
+    alarm_.connected();
+    EXPECT_EQ(alarm_.check(at(63)), Change::Cleared);
+}
+
+TEST_F(CannotStoreAlarmTest, AChangeOfRoleEndsWhatOnlyMattersToALeader) {
+    alarm_.position_unknown(at(0), "no such topic");
+    alarm_.event_waiting(at(0));
+    EXPECT_EQ(alarm_.check(at(60)), Change::Raised);
+    alarm_.role_changed();
+    EXPECT_EQ(alarm_.check(at(61)), Change::Cleared);
+    EXPECT_EQ(alarm_.check(at(200)), Change::None);
+    // A change of role with nothing wrong is not a problem.
+    alarm_.role_changed();
+    EXPECT_EQ(alarm_.check(at(300)), Change::None);
+}
+
 } // namespaces

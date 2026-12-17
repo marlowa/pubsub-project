@@ -74,14 +74,15 @@ def registry_of(deployment: Deployment) -> schema_registry.SchemaRegistry:
     return schema_registry.SchemaRegistry(deployment.env, deployment.install_dir)
 
 
-def configuration_file(deployment: Deployment) -> Path:
-    """The recorder's deployed configuration."""
-    return deployment.install_dir / "etc" / "order_activity_recorder" / "order_activity_recorder_primary.toml"
+def configuration_file(deployment: Deployment, instance: str = "primary") -> Path:
+    """The deployed configuration of one of the two recorders."""
+    return deployment.install_dir / "etc" / "order_activity_recorder" / f"order_activity_recorder_{instance}.toml"
 
 
 def configured_number(deployment: Deployment) -> int:
-    """The number the deployment wrote into the recorder's configuration."""
-    schemas = read_toml(configuration_file(deployment))["external_messaging"]["kafka"]["schemas"]
+    """The number the deployment wrote into the configurations of both recorders."""
+    schemas, others = (read_toml(configuration_file(deployment, instance))["external_messaging"]["kafka"]["schemas"] for instance in ("primary", "secondary"))
+    require(schemas == others, f"the two recorders are given different schemas: {schemas} and {others}")
     require(len(schemas) == 1 and schemas[0]["message"] == "OrderEvent" and schemas[0]["version"] == 1, f"the configuration holds {schemas}")
     return schemas[0]["registry_id"]
 

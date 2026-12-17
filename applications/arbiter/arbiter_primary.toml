@@ -34,6 +34,10 @@ pair_id = 2
 name    = "matching_engine_publisher"
 pair_id = 3
 
+[[voting_pair]]
+name    = "order_activity_recorder"
+pair_id = 5
+
 # The pair the two arbiters form, to decide which of them is active. The witness is configured with
 # the same number.
 [own_pair]

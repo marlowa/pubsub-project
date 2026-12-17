@@ -124,7 +124,7 @@ class TestEventChannel {
      * @brief Sends an event an application defines in a DSL file of its own, for the venue's ideas the library does
      *        not name.
      *
-     * The application's message ids must lie in the range set aside for test events (140 to 199) and must not be one
+     * The application's message ids must lie in the range set aside for test events (140 to 229) and must not be one
      * the library's `test_events.dsl` uses, so that the test can decode every message on the connection. Nothing is
      * sent while there is no connection to the test.
      *

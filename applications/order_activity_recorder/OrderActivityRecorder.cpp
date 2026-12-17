@@ -23,8 +23,11 @@
 #include <pubsub_itc_fw/FileOpenMode.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/HotPathThreadCount.hpp>
+#include <pubsub_itc_fw/IdleTimeoutFlag.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
+#include <pubsub_itc_fw/ProtocolType.hpp>
+#include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 
 namespace order_activity_recorder {
@@ -60,6 +63,21 @@ OrderActivityRecorder::OrderActivityRecorder(OrderActivityRecorderConfiguration 
                               pubsub_itc_fw::NetworkEndpointConfiguration{});
     }
     const std::vector<std::string> technical_event_services = config_.technical_events.register_publishers(service_registry_);
+    if (config_.ha_enabled) {
+        service_registry_.add(RecorderThread::peer_service, pubsub_itc_fw::NetworkEndpointConfiguration{config_.peer_host, config_.peer_port},
+                              pubsub_itc_fw::NetworkEndpointConfiguration{});
+        service_registry_.add(RecorderThread::arbiter_primary_service,
+                              pubsub_itc_fw::NetworkEndpointConfiguration{config_.arbiter_primary_host, config_.arbiter_primary_port},
+                              pubsub_itc_fw::NetworkEndpointConfiguration{});
+        service_registry_.add(RecorderThread::arbiter_secondary_service,
+                              pubsub_itc_fw::NetworkEndpointConfiguration{config_.arbiter_secondary_host, config_.arbiter_secondary_port},
+                              pubsub_itc_fw::NetworkEndpointConfiguration{});
+    }
+    if (config_.test_events.enabled) {
+        service_registry_.add(std::string(pubsub_itc_fw::TestEventChannel::service_name),
+                              pubsub_itc_fw::NetworkEndpointConfiguration{config_.test_events.host, config_.test_events.port},
+                              pubsub_itc_fw::NetworkEndpointConfiguration{});
+    }
 
     reactor_ = std::make_unique<pubsub_itc_fw::Reactor>(reactor_configuration_, service_registry_, *logger_);
     // The RecorderThread is number 1.
@@ -67,6 +85,11 @@ OrderActivityRecorder::OrderActivityRecorder(OrderActivityRecorderConfiguration 
     thread_ = pubsub_itc_fw::ApplicationThread::create<RecorderThread>(
         *logger_, *reactor_, config_, [this](external_messaging::ProducerReportSender sender) { return producer_factory_->make(sender); });
     reactor_->register_thread(thread_);
+    if (config_.ha_enabled) {
+        reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{config_.peer_listen_host, config_.peer_listen_port},
+                                            pubsub_itc_fw::ThreadID{1}, pubsub_itc_fw::ProtocolType{pubsub_itc_fw::ProtocolType::FrameworkPdu}, 0,
+                                            pubsub_itc_fw::IdleTimeoutFlag{pubsub_itc_fw::IdleTimeoutFlag::BypassIdleTimeout});
+    }
 
     for (const std::string& line : config_.external_messaging.describe()) {
         PUBSUB_LOG(*logger_, pubsub_itc_fw::FwLogLevel::Info, "OrderActivityRecorder: external messaging: {}", line);
@@ -118,6 +141,14 @@ int main(int argc, char* argv[]) {
     }
     logger->set_log_level(config.applog_level);
     logger->set_syslog_level(config.syslog_level);
+
+    if (!config.ha_enabled && config.ha_role == "secondary") {
+        PUBSUB_LOG_STR(
+            *logger, pubsub_itc_fw::FwLogLevel::Error,
+            "OrderActivityRecorder: refusing to start -- this venue has [ha] enabled = false in its environment, and this is the secondary instance: with "
+            "high availability off only the primary of each pair runs. Start the primary, or set [ha] enabled = true and redeploy.");
+        return 1;
+    }
 
     const std::string schema_refusal = external_messaging::check_registered_schemas(
         *logger, config.external_messaging, order_activity_recorder::OrderActivityRecorderConfigurationLoader::published_topics());

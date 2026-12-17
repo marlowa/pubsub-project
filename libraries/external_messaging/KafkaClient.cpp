@@ -20,9 +20,11 @@ using ErrorText = std::array<char, 512>;
 } // un-named namespace
 
 KafkaClient::~KafkaClient() {
-    if (topic_being_read_ != nullptr) {
-        rd_kafka_consume_stop(topic_being_read_, only_partition);
-        rd_kafka_topic_destroy(topic_being_read_);
+    if (reading_) {
+        rd_kafka_consume_stop(topic_, only_partition);
+    }
+    if (topic_ != nullptr) {
+        rd_kafka_topic_destroy(topic_);
     }
     rd_kafka_queue_io_event_enable(queue_.get(), -1, nullptr, 0);
     // librdkafka requires everything of the client's to be freed before the client is.
@@ -55,7 +57,7 @@ std::tuple<std::unique_ptr<KafkaClient>, std::string> KafkaClient::create(Role r
     if (!set("log.queue", "true")) {
         return {nullptr, error.data()};
     }
-    const int events = RD_KAFKA_EVENT_ERROR | RD_KAFKA_EVENT_LOG | (role == Role::Producer ? RD_KAFKA_EVENT_DR | RD_KAFKA_EVENT_STATS : RD_KAFKA_EVENT_FETCH);
+    const int events = RD_KAFKA_EVENT_ERROR | RD_KAFKA_EVENT_LOG | RD_KAFKA_EVENT_STATS | (role == Role::Producer ? RD_KAFKA_EVENT_DR : RD_KAFKA_EVENT_FETCH);
     rd_kafka_conf_set_events(configuration.get(), events);
 
     rd_kafka_t* client = rd_kafka_new(role == Role::Producer ? RD_KAFKA_PRODUCER : RD_KAFKA_CONSUMER, configuration.get(), error.data(), error.size());
@@ -68,18 +70,24 @@ std::tuple<std::unique_ptr<KafkaClient>, std::string> KafkaClient::create(Role r
 }
 
 std::string KafkaClient::read_last_message(const std::string& topic) {
-    topic_being_read_ = rd_kafka_topic_new(client_, topic.c_str(), nullptr);
+    topic_ = rd_kafka_topic_new(client_, topic.c_str(), nullptr);
     // The partition is named directly, and no position is saved, so Kafka is told of no consumer group and no permission for one
     // is needed.
-    if (topic_being_read_ == nullptr || rd_kafka_consume_start_queue(topic_being_read_, only_partition, RD_KAFKA_OFFSET_TAIL(1), queue_.get()) != 0) {
+    if (topic_ == nullptr || rd_kafka_consume_start_queue(topic_, only_partition, RD_KAFKA_OFFSET_TAIL(1), queue_.get()) != 0) {
         return rd_kafka_err2str(rd_kafka_last_error());
     }
+    reading_ = true;
     // librdkafka does not say so when Kafka refuses to let a topic be read: it goes on asking. Kafka's answer to this is passed on.
     const char* name = topic.c_str();
     rd_kafka_TopicCollection_t* topics = rd_kafka_TopicCollection_of_topic_names(&name, 1);
     rd_kafka_DescribeTopics(client_, topics, nullptr, queue_.get());
     rd_kafka_TopicCollection_destroy(topics);
     return "";
+}
+
+std::string KafkaClient::watch(const std::string& topic) {
+    topic_ = rd_kafka_topic_new(client_, topic.c_str(), nullptr);
+    return topic_ == nullptr ? rd_kafka_err2str(rd_kafka_last_error()) : "";
 }
 
 void KafkaClient::discard_messages() {

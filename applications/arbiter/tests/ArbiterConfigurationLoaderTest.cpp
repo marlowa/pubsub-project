@@ -85,6 +85,10 @@ pair_id = 2
 [[voting_pair]]
 name    = "matching_engine_publisher"
 pair_id = 3
+
+[[voting_pair]]
+name    = "order_activity_recorder"
+pair_id = 5
 )";
 
 arbiter::ArbiterConfiguration load_with_pairs(const std::string& pair_tables) {
@@ -109,13 +113,15 @@ std::string refusal_for(const std::string& pair_tables) {
 TEST(ArbiterConfigurationLoaderTest, ReadsEveryPairInOrderAndTheArbitersOwnPair) {
     const arbiter::ArbiterConfiguration config = load_with_pairs(venue_pairs);
 
-    ASSERT_EQ(config.voting_pairs.size(), 3U);
+    ASSERT_EQ(config.voting_pairs.size(), 4U);
     EXPECT_EQ(config.voting_pairs[0].name, "sequencer");
     EXPECT_EQ(config.voting_pairs[0].pair_id, 1);
     EXPECT_EQ(config.voting_pairs[1].name, "matching_engine");
     EXPECT_EQ(config.voting_pairs[1].pair_id, 2);
     EXPECT_EQ(config.voting_pairs[2].name, "matching_engine_publisher");
     EXPECT_EQ(config.voting_pairs[2].pair_id, 3);
+    EXPECT_EQ(config.voting_pairs[3].name, "order_activity_recorder");
+    EXPECT_EQ(config.voting_pairs[3].pair_id, 5);
     EXPECT_EQ(config.own_pair.name, "arbiter");
     EXPECT_EQ(config.own_pair.pair_id, 4);
 }

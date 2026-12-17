@@ -42,15 +42,22 @@ class TestProducer : public ExternalMessagingProducerInterface {
 
     [[nodiscard]] std::tuple<PublishOutcome, std::string> publish(const ExternalMessage& message) override;
     void request_last_stored_event(DeclaredTopic topic) override;
-    [[nodiscard]] int64_t start_again() override;
-    [[nodiscard]] int64_t producer_number() const override;
+    [[nodiscard]] int64_t start_producer() override;
+    [[nodiscard]] int64_t only_read(DeclaredTopic topic) override;
 
   private:
     using Reports = std::vector<std::unique_ptr<ProducerReport>>;
 
+    enum class Use {
+        Nothing, // Neither start_producer() nor only_read() has been called.
+        Publishing,
+        OnlyReading
+    };
+
     void run();
 
     // The functions from here to the data are called with the system's mutex held.
+    [[nodiscard]] int64_t start(Use use);
     [[nodiscard]] Reports take_reports();
     void answer_requests(Reports& reports);
     void store_waiting(Reports& reports);
@@ -61,7 +68,8 @@ class TestProducer : public ExternalMessagingProducerInterface {
     const std::string producer_identity_;
 
     // All of this is guarded by the system's mutex.
-    int64_t producer_number_{1};
+    Use use_{Use::Nothing};
+    int64_t producer_number_{0};
     std::deque<StoredTestMessage> waiting_;
     std::vector<std::string> topics_asked_about_;
     int64_t messages_stored_{0};

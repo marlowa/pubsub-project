@@ -720,7 +720,7 @@ add_custom_target(sequencer_test_events_generated ALL
 )
 install(FILES "${SEQ_TEST_EVENTS_DSL_GENERATED_PY}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/python")
 
-# FIX gateway test events (IDs 190-199), for the high availability tests only (docs/availability/test_events.md). The
+# FIX gateway test events (IDs 190-208), for the high availability tests only (docs/availability/test_events.md). The
 # Python module is installed into lib/python beside the library's, for the tests' listener.
 set(GW_TEST_EVENTS_DSL_SOURCE "${CMAKE_SOURCE_DIR}/applications/fix_order_gateway/fix_order_gateway_test_events.dsl")
 set(GW_TEST_EVENTS_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/fix_order_gateway_test_events.hpp")
@@ -752,6 +752,39 @@ add_custom_target(fix_order_gateway_test_events_generated ALL
     DEPENDS "${GW_TEST_EVENTS_DSL_GENERATED_HPP}" "${GW_TEST_EVENTS_DSL_GENERATED_PY}"
 )
 install(FILES "${GW_TEST_EVENTS_DSL_GENERATED_PY}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/python")
+
+# Order activity recorder test events (ID 209), for the high availability tests only (docs/availability/test_events.md). The
+# Python module is installed into lib/python beside the library's, for the tests' listener.
+set(OAR_TEST_EVENTS_DSL_SOURCE "${CMAKE_SOURCE_DIR}/applications/order_activity_recorder/order_activity_recorder_test_events.dsl")
+set(OAR_TEST_EVENTS_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/order_activity_recorder_test_events.hpp")
+set(OAR_TEST_EVENTS_PYTHON_DIR "${CMAKE_BINARY_DIR}/applications/order_activity_recorder/python")
+set(OAR_TEST_EVENTS_DSL_GENERATED_PY "${OAR_TEST_EVENTS_PYTHON_DIR}/order_activity_recorder_test_events.py")
+
+add_custom_command(
+    OUTPUT "${OAR_TEST_EVENTS_DSL_GENERATED_HPP}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
+            --namespace pubsub_itc_fw_app
+            "${OAR_TEST_EVENTS_DSL_SOURCE}"
+            --cpp "${OAR_TEST_EVENTS_DSL_GENERATED_HPP}"
+    DEPENDS "${OAR_TEST_EVENTS_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
+    COMMENT "Generating order_activity_recorder_test_events.hpp from order_activity_recorder_test_events.dsl"
+    VERBATIM
+)
+add_custom_command(
+    OUTPUT "${OAR_TEST_EVENTS_DSL_GENERATED_PY}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${OAR_TEST_EVENTS_PYTHON_DIR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
+            "${OAR_TEST_EVENTS_DSL_SOURCE}"
+            --python "${OAR_TEST_EVENTS_DSL_GENERATED_PY}"
+    DEPENDS "${OAR_TEST_EVENTS_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
+    COMMENT "Generating order_activity_recorder_test_events.py from order_activity_recorder_test_events.dsl"
+    VERBATIM
+)
+add_custom_target(order_activity_recorder_test_events_generated ALL
+    DEPENDS "${OAR_TEST_EVENTS_DSL_GENERATED_HPP}" "${OAR_TEST_EVENTS_DSL_GENERATED_PY}"
+)
+install(FILES "${OAR_TEST_EVENTS_DSL_GENERATED_PY}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/python")
 
 # The events the order activity recorder publishes outside the venue: the header that encodes them in Avro's binary
 # encoding, and their Avro schema, which consumers decode them with. The namespace given to the schema is part of what

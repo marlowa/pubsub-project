@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -18,6 +19,7 @@
 #include <external_messaging/ProducerConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
@@ -28,6 +30,7 @@
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 
+#include "ArbiterStandInThread.hpp"
 #include "DayOfRecords.hpp"
 #include "OrderActivityRecorderConfiguration.hpp"
 #include "PublisherThread.hpp"
@@ -35,7 +38,8 @@
 
 namespace order_activity_recorder {
 
-/// A recorder's thread and a publisher for it to read from, each in a reactor of its own and connected over TCP.
+/// A recorder's thread and a publisher for it to read from, each in a reactor of its own and connected over TCP. With start_arbiter(),
+/// high availability is on, and there can be a second recorder.
 class RecorderWithPublisherTest : public ::testing::Test {
   protected:
     void SetUp() override {
@@ -51,7 +55,10 @@ class RecorderWithPublisherTest : public ::testing::Test {
     }
 
     void TearDown() override {
-        stop_recorder();
+        stop_recorder(primary);
+        stop_recorder(secondary);
+        stop(arbiter_reactor_, arbiter_runner_);
+        arbiter_.reset();
         stop(publisher_reactor_, publisher_runner_);
         publisher_.reset();
         logger_.reset();
@@ -100,10 +107,27 @@ class RecorderWithPublisherTest : public ::testing::Test {
         ASSERT_TRUE(wait_for([this]() { return publisher_reactor_->is_initialized(); }));
     }
 
+    // Turns high availability on, for the recorders started after this. It grants nothing for the first lease period.
+    void start_arbiter() {
+        lease_.period = std::chrono::milliseconds(1000);
+        lease_.drift_allowance = std::chrono::milliseconds(200);
+        lease_.renewal_interval = std::chrono::milliseconds(300);
+        arbiter_reactor_ = std::make_unique<pubsub_itc_fw::Reactor>(reactor_configuration(), publisher_services_, logger_->logger);
+        arbiter_reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{"127.0.0.1", 0}, pubsub_itc_fw::ThreadID{2});
+        arbiter_ = pubsub_itc_fw::ApplicationThread::create<ArbiterStandInThread>(logger_->logger, *arbiter_reactor_, lease_.period);
+        arbiter_reactor_->register_thread(arbiter_);
+        arbiter_runner_ = run(*arbiter_reactor_);
+        ASSERT_TRUE(wait_for([this]() { return arbiter_reactor_->is_initialized(); }));
+    }
+
     // Given the reactor before it runs, says how the recorder is to make its producer.
     using ProducerChooser = std::function<RecorderThread::ProducerMaker(pubsub_itc_fw::Reactor& reactor)>;
 
-    void start_recorder_with(const ProducerChooser& choose_producer) {
+    static constexpr int primary = 1;
+    static constexpr int secondary = 2;
+
+    void start_recorder_with(const ProducerChooser& choose_producer, int instance = primary) {
+        RunningRecorder& recorder = recorders_.at(static_cast<size_t>(instance) - 1);
         const uint16_t port = publisher_reactor_->get_inbound_listener_port(0);
         OrderActivityRecorderConfiguration config;
         config.publisher_primary_host = "127.0.0.1";
@@ -111,19 +135,37 @@ class RecorderWithPublisherTest : public ::testing::Test {
         config.technical_events.primary_host = "127.0.0.1";
         config.technical_events.primary_port = port;
         config.external_messaging.producer = producer_;
-        recorder_services_ = std::make_unique<pubsub_itc_fw::ServiceRegistry>();
-        recorder_services_->add(RecorderThread::publisher_primary_service, pubsub_itc_fw::NetworkEndpointConfiguration{"127.0.0.1", port},
-                                pubsub_itc_fw::NetworkEndpointConfiguration{});
-        ASSERT_EQ(config.technical_events.register_publishers(*recorder_services_).size(), 1U);
-        recorder_reactor_ = std::make_unique<pubsub_itc_fw::Reactor>(reactor_configuration(), *recorder_services_, logger_->logger);
-        recorder_ = pubsub_itc_fw::ApplicationThread::create<RecorderThread>(logger_->logger, *recorder_reactor_, config, choose_producer(*recorder_reactor_));
-        recorder_reactor_->register_thread(recorder_);
-        recorder_runner_ = run(*recorder_reactor_);
+        config.instance_id = instance;
+        recorder.services = std::make_unique<pubsub_itc_fw::ServiceRegistry>();
+        add_service(recorder, RecorderThread::publisher_primary_service, port);
+        ASSERT_EQ(config.technical_events.register_publishers(*recorder.services).size(), 1U);
+        if (arbiter_ != nullptr) {
+            config.ha_enabled = true;
+            config.lease = lease_;
+            const RunningRecorder& other = recorders_.at(static_cast<size_t>(instance == primary ? secondary : primary) - 1);
+            add_service(recorder, RecorderThread::publisher_secondary_service, port_nothing_listens_on);
+            // One connection between the two recorders is enough, so only the one started second needs to know where the other is.
+            add_service(recorder, RecorderThread::peer_service,
+                        other.reactor == nullptr ? port_nothing_listens_on : other.reactor->get_inbound_listener_port(0));
+            add_service(recorder, RecorderThread::arbiter_primary_service, arbiter_reactor_->get_inbound_listener_port(0));
+            add_service(recorder, RecorderThread::arbiter_secondary_service, port_nothing_listens_on);
+        }
+        recorder.reactor = std::make_unique<pubsub_itc_fw::Reactor>(reactor_configuration(), *recorder.services, logger_->logger);
+        if (config.ha_enabled) {
+            recorder.reactor->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{"127.0.0.1", config.peer_listen_port},
+                                                        pubsub_itc_fw::ThreadID{1});
+        }
+        recorder.thread =
+            pubsub_itc_fw::ApplicationThread::create<RecorderThread>(logger_->logger, *recorder.reactor, config, choose_producer(*recorder.reactor));
+        recorder.reactor->register_thread(recorder.thread);
+        recorder.runner = run(*recorder.reactor);
+        ASSERT_TRUE(wait_for([&recorder]() { return recorder.reactor->is_initialized(); }));
     }
 
-    void stop_recorder() {
-        stop(recorder_reactor_, recorder_runner_);
-        recorder_.reset();
+    void stop_recorder(int instance = primary) {
+        RunningRecorder& recorder = recorders_.at(static_cast<size_t>(instance) - 1);
+        stop(recorder.reactor, recorder.runner);
+        recorder.thread.reset();
     }
 
     bool wait_until_finished_with(int64_t seq_no) const {
@@ -144,8 +186,23 @@ class RecorderWithPublisherTest : public ::testing::Test {
     // The records there should be an event for, in order.
     std::vector<int64_t> expected_;
     std::shared_ptr<PublisherThread> publisher_;
+    std::shared_ptr<ArbiterStandInThread> arbiter_;
 
   private:
+    // Only a program with special permission can listen on a port this low.
+    static constexpr uint16_t port_nothing_listens_on = 1;
+
+    struct RunningRecorder {
+        std::unique_ptr<pubsub_itc_fw::ServiceRegistry> services;
+        std::unique_ptr<pubsub_itc_fw::Reactor> reactor;
+        std::shared_ptr<RecorderThread> thread;
+        std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> runner;
+    };
+
+    static void add_service(const RunningRecorder& recorder, const char* name, uint16_t port) {
+        recorder.services->add(name, pubsub_itc_fw::NetworkEndpointConfiguration{"127.0.0.1", port}, pubsub_itc_fw::NetworkEndpointConfiguration{});
+    }
+
     static std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> run(pubsub_itc_fw::Reactor& reactor) {
         return std::make_unique<pubsub_itc_fw::ThreadWithJoinTimeout>([&reactor]() { reactor.run(); });
     }
@@ -163,10 +220,11 @@ class RecorderWithPublisherTest : public ::testing::Test {
     const pubsub_itc_fw::ServiceRegistry publisher_services_;
     std::unique_ptr<pubsub_itc_fw::Reactor> publisher_reactor_;
     std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> publisher_runner_;
-    std::unique_ptr<pubsub_itc_fw::ServiceRegistry> recorder_services_;
-    std::unique_ptr<pubsub_itc_fw::Reactor> recorder_reactor_;
-    std::shared_ptr<RecorderThread> recorder_;
-    std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> recorder_runner_;
+    pubsub_itc_fw::LeaseTiming lease_;
+    std::unique_ptr<pubsub_itc_fw::Reactor> arbiter_reactor_;
+    std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> arbiter_runner_;
+    // The primary, then the secondary.
+    std::array<RunningRecorder, 2> recorders_;
 };
 
 } // namespaces

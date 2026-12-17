@@ -86,6 +86,7 @@ enum ComponentGroup : i32 {
     matching_engine           = 2
     matching_engine_publisher = 3
     arbiter                   = 4    # the two arbiters, deciding which of them is active
+    order_activity_recorder   = 5
 }
 
 # ------------------------------------------------------------

@@ -28,4 +28,11 @@ using KafkaProperties = std::vector<std::pair<std::string, std::string>>;
  */
 [[nodiscard]] KafkaProperties make_reader_properties(const KafkaConnectionConfiguration& connection, const std::string& client_id);
 
+/**
+ * @param[in] connection How to reach Kafka.
+ * @param[in] client_id  What the brokers' logs call this program.
+ * @return The properties of the client that a program which is not publishing keeps connected, to learn whether it could publish.
+ */
+[[nodiscard]] KafkaProperties make_watching_properties(const KafkaConnectionConfiguration& connection, const std::string& client_id);
+
 } // namespaces

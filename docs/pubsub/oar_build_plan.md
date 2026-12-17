@@ -1,6 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8, 8a and 9 are done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8, 8a, 9 and 10 are done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -178,7 +178,7 @@ Add the secondary instance. The two decide which leads as the venue's other pair
 connection that only reads, and reports when it loses it (section 12).
 
 *Tested by* scenarios that kill the leader under load, freeze it and let it continue, cut each instance off from Kafka in turn, and
-restart the arbiters.
+restart the arbiters. They are scenarios 154 to 157 of `ha_test.py`. Scenarios 150 to 153 run both instances too.
 
 *Meets* R-0078, R-0079, R-0225 and R-0226.
 
@@ -191,8 +191,11 @@ passed (sections 13.1 and 13.2).
 
 *Meets* R-0053.
 
-**One design decision is needed here:** how the publisher asks the sequencer, since it has no way to do so now. I will put it to
-Andrew before building it.
+**Two design decisions are needed here,** and Andrew makes both before this step is built:
+
+- How the publisher asks the sequencer, since it has no way to do so now.
+- Whether a leading OAR that cannot reach Kafka should give up the lead when the other instance can reach it. As designed it keeps the
+  lead (section 12). Once this step is built, that would halt trading although the other instance could have published.
 
 ### Step 12: the end of the trading day, and switching OAR on
 

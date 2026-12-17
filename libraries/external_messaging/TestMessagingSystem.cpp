@@ -56,6 +56,16 @@ std::vector<StoredTestMessage> TestMessagingSystem::stored() const {
     return stored_;
 }
 
+int TestMessagingSystem::producers() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return producers_;
+}
+
+int TestMessagingSystem::most_producers_at_once() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return most_producers_at_once_;
+}
+
 bool TestMessagingSystem::wait_until_stored(size_t count, std::chrono::milliseconds timeout) const {
     std::unique_lock<std::mutex> lock(mutex_);
     return changed_.wait_for(lock, timeout, [this, count]() { return stored_.size() >= count; });

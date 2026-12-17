@@ -14,7 +14,8 @@ namespace fix_common {
  *
  * The lease messages belong to the library, which knows nothing of the venue's pairs, so they name a
  * pair by a plain number (pair_id). The venue's pairs are the values of ComponentGroup, and the number
- * for each is its value: sequencer 1, matching engine 2, matching engine publisher 3, arbiter 4.
+ * for each is its value: sequencer 1, matching engine 2, matching engine publisher 3, arbiter 4, order
+ * activity recorder 5.
  */
 inline int32_t pair_id_of(pubsub_itc_fw_app::ComponentGroup group) {
     return static_cast<int32_t>(group);

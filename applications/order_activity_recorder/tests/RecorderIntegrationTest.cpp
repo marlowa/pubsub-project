@@ -57,7 +57,7 @@ constexpr int32_t today = DayOfRecords::trading_day;
 struct ProducerScript {
     std::atomic<int64_t> published{0};
     std::atomic<int64_t> positions_requested{0};
-    std::atomic<int64_t> producer_number{1};
+    std::atomic<int64_t> producer_number{0};
     std::unique_ptr<external_messaging::ProducerReportSender> sender;
     std::atomic<bool> ready{false};
     // How long the first publish takes. Set before the recorder starts.
@@ -92,12 +92,12 @@ class ScriptedProducer : public external_messaging::ExternalMessagingProducerInt
         script_.positions_requested.fetch_add(1, std::memory_order_acq_rel);
     }
 
-    int64_t start_again() override {
+    int64_t start_producer() override {
         return script_.producer_number.fetch_add(1, std::memory_order_acq_rel) + 1;
     }
 
-    int64_t producer_number() const override {
-        return script_.producer_number.load(std::memory_order_acquire);
+    int64_t only_read([[maybe_unused]] external_messaging::DeclaredTopic topic) override {
+        return script_.producer_number.fetch_add(1, std::memory_order_acq_rel) + 1;
     }
 
   private:
@@ -108,14 +108,24 @@ class ScriptedProducer : public external_messaging::ExternalMessagingProducerInt
 
 class RecorderIntegrationTest : public RecorderWithPublisherTest {
   protected:
-    void start_recorder() {
-        start_recorder([this](external_messaging::ProducerReportSender sender) {
-            return std::make_unique<external_messaging::TestProducer>(system_, sender, producer_.producer_identity);
-        });
+    void start_recorder(int instance = primary) {
+        start_recorder(
+            [this](external_messaging::ProducerReportSender sender) {
+                return std::make_unique<external_messaging::TestProducer>(system_, sender, producer_.producer_identity);
+            },
+            instance);
     }
 
-    void start_recorder(RecorderThread::ProducerMaker make_producer) {
-        start_recorder_with([&make_producer](pubsub_itc_fw::Reactor& /*reactor*/) { return std::move(make_producer); });
+    void start_recorder(RecorderThread::ProducerMaker make_producer, int instance = primary) {
+        start_recorder_with([&make_producer](pubsub_itc_fw::Reactor& /*reactor*/) { return std::move(make_producer); }, instance);
+    }
+
+    // Starts the arbiter and the primary, and then the secondary once the primary leads.
+    void start_pair_led_by_primary() {
+        start_arbiter();
+        start_recorder(primary);
+        ASSERT_TRUE(wait_for([this]() { return records_containing("this instance leads") == 1; }));
+        start_recorder(secondary);
     }
 
     // Waits until as many events are stored as there should be, then gives a duplicate that should not be there time to arrive.
@@ -429,6 +439,126 @@ TEST_F(RecorderIntegrationTest, WithTheSystemOutOfReachItWaitsAndTellsAPersonOnc
     ASSERT_TRUE(wait_until_all_stored());
     expect_every_event_once_repeats_are_discarded();
     EXPECT_TRUE(wait_for([this]() { return records_containing("events can be stored in the external messaging system again") == 1; }));
+}
+
+TEST_F(RecorderIntegrationTest, OfTwoRecordersOnlyTheLeaderPublishes) {
+    start_publisher(5000);
+    start_pair_led_by_primary();
+    ASSERT_TRUE(wait_until_all_stored());
+    EXPECT_EQ(system_.given().size(), expected_.size());
+    expect_every_event_once_repeats_are_discarded();
+    // Longer than a lease lasts, so the leader has had to renew it.
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    EXPECT_EQ(system_.most_producers_at_once(), 1);
+    EXPECT_EQ(records_containing("this instance leads"), 1U);
+    EXPECT_EQ(records_containing("no longer leads"), 0U);
+}
+
+// Half of what the leader handed over is stored when it stops, and none of that was confirmed to it.
+TEST_F(RecorderIntegrationTest, WhenTheLeaderStopsTheOtherPublishesWhatWasNotStored) {
+    start_publisher(4000);
+    system_.set_handling(Handling::StoreWithoutConfirming);
+    system_.fail_message(2002);
+    start_arbiter();
+    // The primary does not try again before it is stopped.
+    const std::chrono::milliseconds usual_delay = std::exchange(producer_.retry_delay, std::chrono::seconds(60));
+    start_recorder(primary);
+    ASSERT_TRUE(wait_for([this]() { return records_containing("The producer is replaced") == 1; }));
+    producer_.retry_delay = usual_delay;
+    start_recorder(secondary);
+    const size_t stored_by_primary = system_.stored().size();
+    ASSERT_EQ(system_.stored().back().seq_no, 2001);
+    stop_recorder(primary);
+
+    system_.set_handling(Handling::StoreAndConfirm);
+    ASSERT_TRUE(wait_until_all_stored());
+    EXPECT_EQ(records_containing("this instance leads"), 2U);
+    // The publisher keeps one subscription for each name, so under one name each recorder would end the other's.
+    EXPECT_GT(records_containing("'order_activity_recorder_1' asks for the topic execution_reports"), 0U);
+    EXPECT_GT(records_containing("'order_activity_recorder_2' asks for the topic execution_reports"), 0U);
+    EXPECT_EQ(system_.stored().size(), expected_.size()) << stored_by_primary << " events were stored by the first leader";
+    expect_every_event_once_repeats_are_discarded();
+    EXPECT_TRUE(wait_until_finished_with(4000));
+    EXPECT_EQ(system_.most_producers_at_once(), 1);
+}
+
+// With no other recorder and no answer from the arbiter, the lease runs out. Nothing the recorder had handed over is stored after
+// that, and it publishes all of it again when it is granted another.
+TEST_F(RecorderIntegrationTest, ARecorderThatStopsLeadingPublishesNothingUntilItLeadsAgain) {
+    start_publisher(2000);
+    system_.set_handling(Handling::StoreNothing);
+    start_arbiter();
+    start_recorder();
+    ASSERT_TRUE(wait_for([this]() { return system_.given().size() == expected_.size(); }));
+    arbiter_->answering.store(false, std::memory_order_release);
+    ASSERT_TRUE(wait_for([this]() { return records_containing("no longer leads") == 1; }));
+    system_.set_handling(Handling::StoreAndConfirm);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(system_.producers(), 0);
+    EXPECT_TRUE(system_.stored().empty());
+
+    arbiter_->answering.store(true, std::memory_order_release);
+    ASSERT_TRUE(wait_until_all_stored());
+    EXPECT_EQ(system_.given().size(), 2 * expected_.size());
+    expect_every_event_once_repeats_are_discarded();
+    EXPECT_TRUE(wait_until_finished_with(2000));
+    EXPECT_EQ(records_containing("this instance leads"), 2U);
+}
+
+// The first event takes longer to hand over than the lease lasts, and the rest of its page is still to be handed over then. The other
+// recorder may lead by that time, so none of it may be published.
+TEST_F(RecorderIntegrationTest, NothingIsPublishedOnceTheLeaseHasRunOutAlthoughThatIsNotYetNoticed) {
+    ProducerScript script;
+    script.first_publish_takes = std::chrono::seconds(2);
+    start_publisher(2000);
+    start_arbiter();
+    start_recorder([&script](external_messaging::ProducerReportSender sender) { return std::make_unique<ScriptedProducer>(script, sender); });
+    ASSERT_TRUE(wait_for([&script]() { return script.positions_requested.load(std::memory_order_acquire) == 1; }));
+    script.send(ProducerReport::Kind::NoEventStored, 2);
+    ASSERT_TRUE(wait_for([&script]() { return script.published.load(std::memory_order_acquire) == 1; }));
+    arbiter_->answering.store(false, std::memory_order_release);
+    ASSERT_TRUE(wait_for([this]() { return records_containing("no longer leads") == 1; }));
+    EXPECT_EQ(script.published.load(std::memory_order_acquire), 1);
+    stop_recorder();
+}
+
+// It reports the fault once while it waits to be made the leader, once as the leader, and once more when it has stopped. It is not told
+// its position while it leads, and does not look for one after that, so a position it does not know must not then count against it.
+TEST_F(RecorderIntegrationTest, ARecorderThatCannotStoreEventsSaysSoAgainWheneverItsRoleChanges) {
+    const std::string as_leader = "events have not been stored in the external messaging system";
+    const std::string as_other = "It is not the leader, so events are still published by the recorder that is";
+    start_publisher(1000);
+    producer_.cannot_store_alarm_after = std::chrono::milliseconds(300);
+    system_.disconnect();
+    start_arbiter();
+    start_recorder();
+    ASSERT_TRUE(wait_for([&]() { return records_containing(as_leader) == 1; }));
+    EXPECT_EQ(records_containing(as_other), 1U);
+    arbiter_->answering.store(false, std::memory_order_release);
+    ASSERT_TRUE(wait_for([&]() { return records_containing(as_other) == 2; }));
+    system_.connect();
+    EXPECT_TRUE(wait_for([this]() { return records_containing("is connected to the external messaging system again, and could take over") == 1; }));
+    EXPECT_EQ(records_containing(as_leader), 1U);
+}
+
+TEST_F(RecorderIntegrationTest, EachRecorderReportsALostConnectionInTheWordsForItsRole) {
+    const std::string as_leader = "events have not been stored in the external messaging system";
+    const std::string as_other = "It is not the leader, so events are still published by the recorder that is";
+    start_publisher(1000);
+    producer_.cannot_store_alarm_after = std::chrono::milliseconds(300);
+    start_pair_led_by_primary();
+    ASSERT_TRUE(wait_until_all_stored());
+    EXPECT_EQ(records_containing(as_leader) + records_containing(as_other), 0U);
+    system_.disconnect();
+    EXPECT_TRUE(wait_for([&]() { return records_containing(as_leader) == 1 && records_containing(as_other) == 1; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    EXPECT_EQ(records_containing(as_leader), 1U);
+    EXPECT_EQ(records_containing(as_other), 1U);
+
+    system_.connect();
+    EXPECT_TRUE(wait_for([this]() { return records_containing("events can be stored in the external messaging system again") == 1; }));
+    EXPECT_TRUE(wait_for([this]() { return records_containing("is connected to the external messaging system again, and could take over") == 1; }));
+    EXPECT_EQ(records_containing("this instance leads"), 1U) << "losing the external messaging system changed which recorder leads";
 }
 
 } // namespaces

@@ -391,7 +391,9 @@ identifier too long), whether the engine was catching up, and the sequence numbe
 229 are theirs, and the listener refuses two event modules that define one id.
 Within that range the matching engine has 170 to 179, 216 to 218 and 223, and also 163 and 169, lent from the
 library's range, whose own events use 140 to 153; the sequencer has 180 to 189, 210 to 215 and 219 to 222; and the FIX
-gateway 190 to 209.
+gateway 190 to 208. The order activity recorder has 209, `StoringChanged`, defined in
+`applications/order_activity_recorder/order_activity_recorder_test_events.dsl`: whether it can store events in the external messaging
+system, whether it leads, and the reason. It is sent when the recorder logs the same change at Critical or Info.
 
 The engine sends `OrderOutcome` only for the comp ids its `[test_events]` section lists in `report_orders_of`. The
 test always lists `INJECT-TEST`, the comp id of `inject_order`, whose orders reach no member. It adds the member's
@@ -717,7 +719,7 @@ gain. Kind H adds nothing to the path of an order, and it does not slow the roun
 
 **The gateway's events.** `fix_order_gateway_test_events.dsl` has five, at message ids 201 to 205, because the
 gateway's first ten ids are used and no message definition in the project uses the ids 200 to 299. Applications' test
-events now have the ids 170 to 229, and the FIX gateway has 190 to 209. The five are: a logon refused, with the reason
+events now have the ids 170 to 229, and the FIX gateway has 190 to 208. The five are: a logon refused, with the reason
 (authentication failed, the authentication service not proved genuine, throttle limits out of range, or the comp id
 not permitted to use an order gateway) (`LogonRefused`); a session established, with whether the sequencer reported the
 session's numbering before the gateway opened it (`SessionEstablished`); a member's limits per second on new orders,

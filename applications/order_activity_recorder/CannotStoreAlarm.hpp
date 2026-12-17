@@ -18,6 +18,8 @@ namespace order_activity_recorder {
  * The recorder cannot store events while it has no connection, while it does not know where to resume, or while events are waiting
  * and none is being stored. When any one of these has lasted for the time given, a person is told, once, and is told again when
  * all of them are over. This object only decides; the recorder writes the log records.
+ *
+ * An instance that does not lead has nothing to store and nowhere to resume, so only its connection matters.
  */
 class CannotStoreAlarm {
   public:
@@ -87,6 +89,18 @@ class CannotStoreAlarm {
     }
 
     /**
+     * @brief This instance has begun to lead, or has stopped. Nothing is now known of a position or of events waiting.
+     *
+     * A person who had been told of a problem is told again of one that is still there, because what it means depends on whether
+     * this instance leads.
+     */
+    void role_changed() {
+        position_unknown_.since.reset();
+        nothing_stored_.since.reset();
+        tell_again_ = raised_;
+    }
+
+    /**
      * @param[in] now The time.
      * @return Whether there is something to tell a person since the last call.
      */
@@ -100,13 +114,15 @@ class CannotStoreAlarm {
                 overdue = cause;
             }
         }
-        if (!raised_ && overdue != nullptr) {
+        if ((!raised_ || tell_again_) && overdue != nullptr) {
             raised_ = true;
+            tell_again_ = false;
             why_ = overdue->reason;
             return Change::Raised;
         }
         if (raised_ && able) {
             raised_ = false;
+            tell_again_ = false;
             return Change::Cleared;
         }
         return Change::None;
@@ -138,6 +154,8 @@ class CannotStoreAlarm {
     // Whether an event has been stored since events began to wait.
     bool some_stored_{false};
     bool raised_{false};
+    // Whether the role has changed since a person was told of a problem.
+    bool tell_again_{false};
     std::string why_;
 };
 

@@ -1220,12 +1220,14 @@ _PERMITTED_LOCKS = [
     ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::add_stored', _FOR_TESTS_ONLY),
     ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::given', _FOR_TESTS_ONLY),
     ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::stored', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::producers', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::most_producers_at_once', _FOR_TESTS_ONLY),
     ('libraries/external_messaging/TestMessagingSystem.cpp', 'TestMessagingSystem::wait_until_stored', _FOR_TESTS_ONLY),
     ('libraries/external_messaging/TestProducer.cpp', 'stopping_lock', _FOR_TESTS_ONLY),
     ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::publish', _FOR_TESTS_ONLY),
     ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::request_last_stored_event', _FOR_TESTS_ONLY),
-    ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::start_again', _FOR_TESTS_ONLY),
-    ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::producer_number', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::start_producer', _FOR_TESTS_ONLY),
+    ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::only_read', _FOR_TESTS_ONLY),
     ('libraries/external_messaging/TestProducer.cpp', 'TestProducer::run', _FOR_TESTS_ONLY),
 ]
 

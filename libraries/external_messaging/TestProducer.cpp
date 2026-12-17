@@ -7,13 +7,15 @@
 
 #include <external_messaging/TestProducer.hpp>
 
+#include <pubsub_itc_fw/PreconditionAssertion.hpp>
+
 namespace external_messaging {
 
 TestProducer::~TestProducer() {
     {
         const std::lock_guard<std::mutex> stopping_lock(system_.mutex_);
         stopping_ = true;
-        system_.changed_.notify_all();
+        static_cast<void>(start(Use::Nothing));
     }
     thread_.join();
 }
@@ -25,6 +27,9 @@ TestProducer::TestProducer(TestMessagingSystem& system, ProducerReportSender sen
 
 std::tuple<PublishOutcome, std::string> TestProducer::publish(const ExternalMessage& message) {
     const std::lock_guard<std::mutex> lock(system_.mutex_);
+    if (use_ != Use::Publishing) {
+        throw pubsub_itc_fw::PreconditionAssertion("TestProducer: a message was given to it when no producer had been started", __FILE__, __LINE__);
+    }
     if (broken_) {
         return {PublishOutcome::ProducerBroken, "an earlier message failed, and the producer has not been started again"};
     }
@@ -55,22 +60,34 @@ void TestProducer::request_last_stored_event(DeclaredTopic topic) {
     system_.changed_.notify_all();
 }
 
-int64_t TestProducer::start_again() {
+int64_t TestProducer::start_producer() {
     const std::lock_guard<std::mutex> lock(system_.mutex_);
+    return start(Use::Publishing);
+}
+
+int64_t TestProducer::only_read([[maybe_unused]] DeclaredTopic topic) {
+    const std::lock_guard<std::mutex> lock(system_.mutex_);
+    return start(Use::OnlyReading);
+}
+
+int64_t TestProducer::start(Use use) {
+    if (use_ == Use::Publishing) {
+        --system_.producers_;
+    }
+    use_ = use;
+    if (use_ == Use::Publishing) {
+        ++system_.producers_;
+        system_.most_producers_at_once_ = std::max(system_.most_producers_at_once_, system_.producers_);
+    }
     waiting_.clear();
     topics_asked_about_.clear();
     messages_stored_ = 0;
     messages_confirmed_ = 0;
     broken_ = false;
-    // The new producer makes its own connection, and says so.
+    // Each makes a connection of its own, and says so.
     connection_reported_ = false;
     ++producer_number_;
     system_.changed_.notify_all();
-    return producer_number_;
-}
-
-int64_t TestProducer::producer_number() const {
-    const std::lock_guard<std::mutex> lock(system_.mutex_);
     return producer_number_;
 }
 
@@ -93,6 +110,9 @@ void TestProducer::run() {
 
 TestProducer::Reports TestProducer::take_reports() {
     Reports reports;
+    if (use_ == Use::Nothing) {
+        return reports;
+    }
     if (system_.connected_ != connection_reported_) {
         connection_reported_ = system_.connected_;
         reports.push_back(make_report(connection_reported_ ? ProducerReport::Kind::Connected : ProducerReport::Kind::Disconnected));

@@ -8,6 +8,7 @@ add_library(order_activity_recorder_core STATIC
 
 target_include_directories(order_activity_recorder_core PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/../fix_common
         ${FIX_DSL_INCLUDE_DIR}
 )
 
@@ -16,9 +17,9 @@ target_link_libraries(order_activity_recorder_core PUBLIC
         pubsub_itc_fw
 )
 
-# order_events.hpp, fix_orders.hpp and leader_follower.hpp are generated, as are the topic messages; all must exist before this
-# compiles.
-add_dependencies(order_activity_recorder_core order_events_generated fix_orders_generated leader_follower_generated pubsub_itc_fw_dsl)
+# These headers are generated, and all must exist before this compiles.
+add_dependencies(order_activity_recorder_core order_events_generated order_activity_recorder_test_events_generated fix_orders_generated
+        leader_follower_generated pubsub_itc_fw_dsl)
 
 add_executable(order_activity_recorder
         OrderActivityRecorder.cpp
@@ -52,10 +53,6 @@ add_executable(order_activity_recorder_tests
         tests/UnconfirmedEventsTest.cpp
 )
 
-target_include_directories(order_activity_recorder_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../fix_common
-)
-
 target_link_libraries(order_activity_recorder_tests PRIVATE
         order_activity_recorder_core
         pubsub_itc_fw_test_helpers
@@ -73,9 +70,6 @@ endif()
 if(ENABLE_KAFKA)
     add_executable(order_activity_recorder_kafka_test
             tests/RecorderKafkaTest.cpp
-    )
-    target_include_directories(order_activity_recorder_kafka_test PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../fix_common
     )
     target_link_libraries(order_activity_recorder_kafka_test PRIVATE
             order_activity_recorder_core

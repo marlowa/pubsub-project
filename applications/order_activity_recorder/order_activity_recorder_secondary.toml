@@ -1,0 +1,111 @@
+# The order activity recorder, which publishes what happens to each order outside the venue. Section 10 of
+# docs/pubsub/oar_external_stream.md explains every setting under [external_messaging].
+
+[ha]
+# With high availability on there are two recorders, of which the one that leads publishes, and each reads its topics from both
+# matching engine publishers.
+enabled = ${ha_enabled}
+instance_id = 2
+# Which instance of the pair this is. With high availability off, the secondary refuses to start.
+role = "secondary"
+# Read only when enabled is true, like the rest of this section.
+arbiter_primary_host   = "${order_activity_recorder_secondary_ha_arbiter_primary_host}"
+arbiter_primary_port   = ${order_activity_recorder_secondary_ha_arbiter_primary_port}
+arbiter_secondary_host = "${order_activity_recorder_secondary_ha_arbiter_secondary_host}"
+arbiter_secondary_port = ${order_activity_recorder_secondary_ha_arbiter_secondary_port}
+# Where this recorder listens for the other, and where the other listens for it.
+peer_listen_host = "${order_activity_recorder_secondary_ha_peer_listen_host}"
+peer_listen_port = ${order_activity_recorder_secondary_ha_peer_listen_port}
+peer_host        = "${order_activity_recorder_secondary_ha_peer_host}"
+peer_port        = ${order_activity_recorder_secondary_ha_peer_port}
+
+# How long a lease lasts, how much shorter an instance takes a lease it holds to be, and how often a leader renews. Shared
+# across the venue, because every voter must agree; see environments/*.toml. Read only when [ha] enabled is true.
+[lease]
+period_milliseconds = ${shared_lease_period_milliseconds}
+drift_allowance_milliseconds = ${shared_lease_drift_allowance_milliseconds}
+renewal_interval_milliseconds = ${shared_lease_renewal_interval_milliseconds}
+
+[publishers]
+# The execution_reports topic of each matching engine publisher. The one that leads sends the records; the other
+# answers that it does not lead, until it does.
+primary_host   = "${order_activity_recorder_secondary_publishers_primary_host}"
+primary_port   = ${order_activity_recorder_secondary_publishers_primary_port}
+secondary_host = "${order_activity_recorder_secondary_publishers_secondary_host}"
+secondary_port = ${order_activity_recorder_secondary_publishers_secondary_port}
+
+[technical_events]
+# Where each matching engine publisher serves the technical_events topic, from which the recorder learns the trading
+# day and when it ends. deploy.py fills these in from the environment; a publisher the environment does not start has
+# an empty host, and is not connected to.
+primary_host   = "${technical_events_publisher_primary_host}"
+primary_port   = ${technical_events_publisher_primary_port}
+secondary_host = "${technical_events_publisher_secondary_host}"
+secondary_port = ${technical_events_publisher_secondary_port}
+
+[external_messaging]
+# Which messaging system to publish to: "kafka", or "test" for the implementation that keeps events in memory.
+system = "${oar_external_messaging_system}"
+# Every event carries this. Consumers use it, with the trading day and the sequence number, to recognise a repeated
+# event, so it must be the same for both instances of the recorder.
+producer_identity = "${oar_producer_identity}"
+producer_topics = ["order_events"]
+# How long an event may wait to be confirmed before the recorder starts again after the last event stored. It must be
+# comfortably shorter than the backlog bound after which trading halts.
+confirmation_timeout = "30s"
+# How long the recorder waits after a failure before it tries again.
+retry_delay = "500ms"
+# How long the recorder may be unable to store events before it says so at Critical. A recorder that does not lead has none to
+# store, and says so when it has had no connection for this long.
+cannot_store_alarm_after = "60s"
+# The recorder stops reading from the publisher when this many events are unconfirmed, and reads again when no more
+# than the low watermark are.
+unconfirmed_high_watermark = 50000
+unconfirmed_low_watermark = 25000
+
+[external_messaging.kafka]
+bootstrap_servers = ${oar_kafka_bootstrap_servers}
+# The full name of every topic is this followed by its declared name, for example "dev.venue.order_events".
+topic_prefix = "${external_messaging_kafka_topic_prefix}"
+trusted_certificates_file = "${oar_kafka_trusted_certificates_file}"
+authentication = "scram_sha_512"
+username = "${oar_kafka_username}"
+password_environment_variable = "PUBSUB_OAR_KAFKA_PASSWORD"
+# When true, events are compressed with lz4. When false they are not compressed.
+compress_events = true
+
+[external_messaging.kafka.registry]
+url = "${oar_kafka_registry_url}"
+trusted_certificates_file = "${oar_kafka_registry_trusted_certificates_file}"
+username = "${oar_kafka_registry_username}"
+password_environment_variable = "PUBSUB_OAR_KAFKA_REGISTRY_PASSWORD"
+# How long the recorder waits, as it starts, for the registry to answer with the schema before it carries on without.
+startup_check_timeout = "5s"
+
+[logging]
+applog_level = "info"
+syslog_level = "critical"
+
+[metrics]
+enabled     = ${shared_metrics_enabled}
+application = "${shared_metrics_application}"
+component   = "${component_name}"
+listen_host = "${order_activity_recorder_secondary_metrics_listen_host}"
+listen_port = ${order_activity_recorder_secondary_metrics_listen_port}
+
+[reactor]
+cpu_pinning_enabled    = true
+cpu_pinning_reserve_cpu0   = ${shared_reactor_cpu_pinning_reserve_cpu0}
+cpu_registry_shm_path  = "${shared_reactor_cpu_registry_shm_path}"
+cpu_registry_lock_file = "${shared_reactor_cpu_registry_lock_file}"
+cpu_layout_file = "${shared_reactor_cpu_layout_file}"
+cpu_layout_component = "${component_name}"
+connect_retry_warning_interval = "15m"
+
+[event_queue_pool]
+objects_per_slab = 4096
+initial_slabs    = 1
+
+[command_queue_pool]
+objects_per_slab = 4096
+initial_slabs    = 1

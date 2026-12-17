@@ -128,12 +128,12 @@ class DisturbingProducer : public external_messaging::ExternalMessagingProducerI
         producer_->request_last_stored_event(topic);
     }
 
-    int64_t start_again() override {
-        return producer_->start_again();
+    int64_t start_producer() override {
+        return producer_->start_producer();
     }
 
-    int64_t producer_number() const override {
-        return producer_->producer_number();
+    int64_t only_read(external_messaging::DeclaredTopic topic) override {
+        return producer_->only_read(topic);
     }
 
   private:
@@ -694,6 +694,61 @@ TEST_F(RecorderKafkaTest, AnIdleRecorderNoticesThatKafkaHasStoppedAnswering) {
     EXPECT_TRUE(wait_for_record("lost the connection to the external messaging system", std::chrono::seconds(40)));
     tell_kafka("thaw");
     EXPECT_TRUE(wait_for([this]() { return records_containing("connected to the external messaging system") == 2; }));
+}
+
+// The arbiter does not answer, so this recorder never leads.
+TEST_F(RecorderKafkaTest, ARecorderThatDoesNotLeadNoticesThatKafkaHasGoneAndIsBack) {
+    create_topic();
+    publish_day(1000);
+    start_arbiter();
+    arbiter_->answering.store(false, std::memory_order_release);
+    producer_.cannot_store_alarm_after = std::chrono::seconds(3);
+    start_recorder();
+    ASSERT_TRUE(wait_for_record("connected to the external messaging system"));
+    // Longer than librdkafka goes without refreshing what it knows of the topic, so the connection is one that lasts.
+    std::this_thread::sleep_for(std::chrono::seconds(25));
+    EXPECT_EQ(records_containing("lost the connection"), 0U);
+    tell_kafka("kill");
+    EXPECT_TRUE(wait_for_record("lost the connection to the external messaging system", std::chrono::seconds(5)));
+    EXPECT_TRUE(wait_for_record("It is not the leader"));
+    tell_kafka("start");
+    EXPECT_TRUE(wait_for_record("is connected to the external messaging system again, and could take over"));
+    EXPECT_EQ(records_containing("It is not the leader"), 1U);
+    EXPECT_TRUE(stored().empty());
+}
+
+TEST_F(RecorderKafkaTest, ARecorderThatDoesNotLeadNoticesThatKafkaHasStoppedAnswering) {
+    create_topic();
+    publish_day(1000);
+    start_arbiter();
+    arbiter_->answering.store(false, std::memory_order_release);
+    start_recorder();
+    ASSERT_TRUE(wait_for_record("connected to the external messaging system"));
+    tell_kafka("freeze");
+    EXPECT_TRUE(wait_for_record("lost the connection to the external messaging system", std::chrono::seconds(40)));
+    tell_kafka("thaw");
+    EXPECT_TRUE(wait_for([this]() { return records_containing("connected to the external messaging system") == 2; }));
+}
+
+// The lease is lost while events are on their way to Kafka, so some of them may be stored afterwards.
+TEST_F(RecorderKafkaTest, ARecorderStopsLeadingWhileItPublishesAndThenLeadsAgain) {
+    create_topic();
+    publish_day(60'000);
+    start_arbiter();
+    start_recorder_disturbed_at(20'000, [this]() {
+        arbiter_->answering.store(false, std::memory_order_release);
+        // Longer than a lease lasts.
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+    });
+    ASSERT_TRUE(wait_for_record("no longer leads"));
+    const size_t stored_by_then = stored().size();
+    EXPECT_LT(stored_by_then, expected_.size());
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_EQ(stored().size(), stored_by_then) << "events were published by a recorder that does not lead";
+    arbiter_->answering.store(true, std::memory_order_release);
+    ASSERT_TRUE(wait_until_everything_is_finished_with());
+    static_cast<void>(expect_every_event_once_repeats_are_discarded());
+    EXPECT_EQ(records_containing("this instance leads"), 2U);
 }
 
 } // namespaces
