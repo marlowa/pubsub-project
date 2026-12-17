@@ -112,8 +112,9 @@ def server_environment(component: str, env: dict) -> dict[str, str]:
 
 
 def prepare(env: dict, install_dir: Path) -> None:
-    """Makes what the two servers need. The web server's certificate is signed by the certificate authority of the development Kafka, which
-    must have been made already, and is made again when that authority is newer."""
+    """Makes what the two servers need, and gives Apicurio's user its permissions in Kafka, which must be running. The web server's certificate
+    is signed by the certificate authority of the development Kafka, which must have been made already, and is made again when that authority
+    is newer."""
     directory = _directory(install_dir)
     directory.mkdir(parents=True, exist_ok=True)
     (install_dir / "log" / "schema_registry").mkdir(parents=True, exist_ok=True)
@@ -127,6 +128,8 @@ def prepare(env: dict, install_dir: Path) -> None:
                                                  authority, authority_key=authority.with_suffix(".key"))
         print(f"  generated: {certificate.relative_to(install_dir)}")
     _write_users(env, install_dir, directory / "users")
+    # Apicurio's user is no superuser, here as in production, so that every run shows that these permissions are enough.
+    kafka_administration.KafkaAdministration(env, install_dir).allow_schema_registry(env["schema_registry"]["kafka_username"])
     kafka_administration.write_settings(_settings_file(install_dir), _apicurio_settings(env, install_dir))
     _web_server_file(install_dir).write_text(_web_server_settings(env, install_dir), encoding="utf-8")
 

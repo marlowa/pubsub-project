@@ -74,6 +74,12 @@ class Consumer:
         return [f"{topic}.{self.name}.dead_letter" for topic in self.topics if self.name is not None]
 
 
+# The topics Apicurio keeps its data in and announces its changes on, and the start of the name of each consumer group it reads them
+# through. These are Apicurio's own defaults, which the venue does not change.
+SCHEMA_REGISTRY_TOPICS = ("kafkasql-journal", "kafkasql-snapshots", "registry-events")
+SCHEMA_REGISTRY_GROUP_PREFIX = "apicurio-"
+
+
 def kafka_directory() -> Path:
     """The unpacked Kafka release whose tools are used."""
     configured = os.environ.get(KAFKA_DIRECTORY_VARIABLE, "")
@@ -190,6 +196,19 @@ class KafkaAdministration:
         """Lets a user write to a topic, and read it, which a publisher does to find the last event it stored. Doing it again changes
         nothing."""
         self._tool("kafka-acls.sh", "--add", "--allow-principal", f"User:{username}", "--operation", "Write", "--operation", "Read", "--topic", topic)
+
+    def allow_schema_registry(self, username: str) -> None:
+        """Gives Apicurio's user the permissions it needs and no others: its three topics, and every consumer group named with its prefix,
+        because it reads its topics back through a new group with a random name each time it starts. docs/operations/schema_registry.md
+        says what each is for, and how the list was found. Doing it again changes nothing."""
+        principal = ("--add", "--allow-principal", f"User:{username}")
+        for topic in SCHEMA_REGISTRY_TOPICS:
+            self._tool("kafka-acls.sh", *principal, "--operation", "Create", "--operation", "Describe", "--operation", "DescribeConfigs", "--topic", topic)
+        for topic in ("kafkasql-journal", "kafkasql-snapshots"):
+            self._tool("kafka-acls.sh", *principal, "--operation", "Read", "--operation", "Write", "--topic", topic)
+        self._tool("kafka-acls.sh", *principal, "--operation", "Write", "--topic", "registry-events")
+        self._tool("kafka-acls.sh", *principal, "--operation", "Read", "--operation", "Describe", "--group", SCHEMA_REGISTRY_GROUP_PREFIX,
+                   "--resource-pattern-type", "prefixed")
 
     def allow_consuming(self, consumer: Consumer) -> None:
         """Lets a consumer read its topics and, if it saves its position, do that and write to its topics for events it cannot process. Doing

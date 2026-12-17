@@ -86,11 +86,6 @@ def _make_certificates(authority: Path, server_certificate: Path) -> None:
         both.write(key.read_text(encoding="utf-8") + certificate.read_text(encoding="utf-8"))
 
 
-def _schema_registry_user(env: dict) -> list[str]:
-    """The user the development environment's schema registry connects as, if it has a registry of its own."""
-    return [env["schema_registry"]["kafka_username"]] if "schema_registry" in env else []
-
-
 def _server_settings(env: dict, install_dir: Path, authority: Path, server_certificate: Path) -> dict[str, str]:
     clients = env["oar"]["kafka"]["bootstrap_servers"][0]
     controller = f"localhost:{env['kafka_server']['controller_port']}"
@@ -113,8 +108,9 @@ def _server_settings(env: dict, install_dir: Path, authority: Path, server_certi
         "ssl.truststore.type": "PEM",
         "ssl.truststore.location": str(authority),
         "authorizer.class.name": "org.apache.kafka.metadata.authorizer.StandardAuthorizer",
-        # The controller's listener does not ask who its clients are. The schema registry makes and uses topics of its own.
-        "super.users": ";".join(f"User:{name}" for name in [administrator["username"], "ANONYMOUS", *_schema_registry_user(env)]),
+        # The administrator sets up topics and permissions, and the controller's listener does not ask who its clients are. Every other
+        # user, the schema registry's among them, has only the permissions it is given.
+        "super.users": f"User:{administrator['username']};User:ANONYMOUS",
         "log.dirs": str(_data_directory(env, install_dir)),
         "log.retention.hours": str(env["kafka_server"]["retention_hours"]),
         # Kafka's own topics need as many machines as these say, and there is one.
