@@ -1310,6 +1310,7 @@ class RecorderCheck(Enum):
     LEADER_FROZEN = 6
     CUT_OFF_FROM_KAFKA = 7
     ARBITERS_RESTARTED = 8
+    BOTH_CUT_OFF_FROM_KAFKA = 9
 
 
 class Scenario(NamedTuple):
@@ -6912,15 +6913,17 @@ _SCENARIOS: list[Scenario] = [
     #
     # docs/pubsub/oar_external_stream.md, sections 12 and 13.7. Every send to Kafka fails in one recorder, as if a firewall rule had
     # changed on its machine. The one that does not lead must say so, and that it is not the leader, while the other goes on publishing
-    # (R-0226). The leader must say that it cannot store events. It keeps the lead, and publishes what it could not once it is connected
-    # again. The member's orders must be accepted throughout.
+    # (R-0226). The leader must say that it cannot store events. Once it has had no connection for longer than its Critical alarm time,
+    # it must give up the lead, because the other instance says that it is connected, and the other must take over and publish what the
+    # first could not (R-0239). The member's orders must be accepted throughout.
     Scenario(
         number=156,
         short_name="recorder_cut_off_from_kafka",
-        description="Each order activity recorder cut off from Kafka in turn under load: each says so, and no event is lost",
+        description="Each order activity recorder cut off from Kafka in turn under load: each says so, the leader gives way, and no event is lost",
         expected_outcome=(
-            "each recorder reports that it cannot reach Kafka, saying whether it leads, and later that it can again; leadership does not "
-            "change; every order is accepted, and Kafka comes to hold an event for every execution report the member was sent, in order"
+            "each recorder reports that it cannot reach Kafka, saying whether it leads, and later that it can again; the one that does not "
+            "lead stays a follower, and the leader, once cut off for longer than its Critical alarm time, gives up the lead to the other; "
+            "every order is accepted, and Kafka comes to hold an event for every execution report the member was sent, in order"
         ),
         with_publishers=True,
         recorder_check=RecorderCheck.CUT_OFF_FROM_KAFKA,
@@ -6948,6 +6951,29 @@ _SCENARIOS: list[Scenario] = [
         me_ha=True,
         recovery_on_primary=True,
         recorder_check=RecorderCheck.ARBITERS_RESTARTED,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 158 -- both order activity recorders are cut off from Kafka at once.
+    #
+    # docs/pubsub/oar_external_stream.md, section 12. The one that does not lead is cut off first, and then the leader. Neither can
+    # store events, so giving up the lead would gain nothing: the leader must keep it, however long it has been without a connection,
+    # and say that it cannot store events (R-0239). Once both can reach Kafka again, the leader publishes what it could not. The
+    # member's orders must be accepted throughout.
+    Scenario(
+        number=158,
+        short_name="recorder_both_cut_off_from_kafka",
+        description="Both order activity recorders cut off from Kafka under load: the leader keeps the lead, and no event is lost",
+        expected_outcome=(
+            "each recorder reports that it cannot reach Kafka; the leader keeps the lead for longer than its Critical alarm time, and "
+            "later reports that it can reach Kafka again; every order is accepted, and Kafka comes to hold an event for every execution "
+            "report the member was sent, in order"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.BOTH_CUT_OFF_FROM_KAFKA,
         skip_baseline_orders=True,
         orders_during_override=0,
         orders_after_override=0,
@@ -10402,33 +10428,94 @@ def since_first_lead(component: str, since: int) -> int:
     return next(index for index, event in enumerate(_TEST_EVENTS.events) if index >= since and led(event)) + 1
 
 
+def expect_storing(name: str, what: str, *, able: bool, leading: bool) -> Expect:
+    """name reports whether it can store events in Kafka (StoringChanged), with leading saying whether it leads as it reports."""
+    return expect_message(name, what, "StoringChanged", "order_activity_recorder_test_events",
+                          lambda _module: {"able": able, "leading": leading})
+
+
+def cut_off_from_kafka(scenario: RecorderScenario, name: str, what: str) -> Path:
+    """Cuts the recorder name off from Kafka, and waits until it has tried to send Kafka something and failed. Returns the flag file
+    whose removal connects it again."""
+    flag = recorder_cut_off_flag(scenario.kafka, name)
+    flag.touch()
+    if not await_blocking(flag, 15.0):
+        die(f"{scenario.what}: {name} sent Kafka nothing for 15s, so it was not cut off")
+    log(f"  {name}, which {what}, is cut off from Kafka")
+    return flag
+
+
 def check_recorders_cut_off_from_kafka(scenario: RecorderScenario) -> None:
     """Scenario 156."""
     scenario.log_member_on()
     leader, other = scenario.leading_recorder()
     start = _TEST_EVENTS.mark()
-    for name in (other, leader):
-        what = "leads" if name == leader else "does not lead"
-        fields = {"leading": name == leader}
-        flag = recorder_cut_off_flag(scenario.kafka, name)
-        scenario.send_load()
-        since = _TEST_EVENTS.mark()
-        flag.touch()
-        if not await_blocking(flag, 15.0):
-            die(f"{scenario.what}: {name} sent Kafka nothing for 15s, so it was not cut off")
-        log(f"  {name}, which {what}, is cut off from Kafka")
-        if name == leader:
-            scenario.require_events_still_to_come()
-        else:
-            scenario.wait_for_every_event()
-        scenario.require(expect_message(name, "reported that it cannot reach Kafka", "StoringChanged", "order_activity_recorder_test_events",
-                                        lambda _module, fields=fields: {"able": False, **fields}), CANNOT_STORE_ALARM_AFTER + 30.0, since)
-        scenario.require_every_order_accepted(f"with {name} cut off from Kafka")
-        flag.unlink()
-        scenario.require(expect_message(name, "reported that it can reach Kafka again", "StoringChanged", "order_activity_recorder_test_events",
-                                        lambda _module, fields=fields: {"able": True, **fields}), 60.0, since)
-        scenario.wait_for_every_event()
+
+    # The one that does not lead: it says so, and nothing else changes.
+    scenario.send_load()
+    since = _TEST_EVENTS.mark()
+    flag = cut_off_from_kafka(scenario, other, "does not lead")
+    scenario.wait_for_every_event()
+    scenario.require(expect_storing(other, "reported that it cannot reach Kafka", able=False, leading=False), CANNOT_STORE_ALARM_AFTER + 30.0, since)
+    scenario.require_every_order_accepted(f"with {other} cut off from Kafka")
+    flag.unlink()
+    scenario.require(expect_storing(other, "reported that it can reach Kafka again", able=True, leading=False), 60.0, since)
+    scenario.wait_for_every_event()
     scenario.require_no_change_of_leader(leader, other, start)
+
+    # The leader: it says that it cannot store events, and then gives up the lead to the other, which says that it is connected.
+    scenario.send_load()
+    since = _TEST_EVENTS.mark()
+    flag = cut_off_from_kafka(scenario, leader, "leads")
+    scenario.require_events_still_to_come()
+    scenario.require(expect_storing(leader, "reported that it cannot reach Kafka", able=False, leading=True), CANNOT_STORE_ALARM_AFTER + 30.0, since)
+    # The leader gives way once it has been without a connection for longer than its Critical alarm time, and the other leads once
+    # the leader's lease has run out: a few seconds.
+    scenario.require(expect_follows(leader), 30.0, since)
+    scenario.require(expect_leads(other), 30.0, since)
+    scenario.require_every_order_accepted(f"with {leader} cut off from Kafka and {other} leading")
+    # The other publishes what the leader could not, while the leader is still cut off.
+    scenario.wait_for_every_event()
+    # Still without a connection, the first is told again of the problem, now as an instance that does not lead.
+    scenario.require(expect_storing(leader, "reported, now that it does not lead, that it still cannot reach Kafka", able=False, leading=False),
+                     CANNOT_STORE_ALARM_AFTER + 30.0, since)
+    flag.unlink()
+    scenario.require(expect_storing(leader, "reported that it can reach Kafka again", able=True, leading=False), 60.0, since)
+    scenario.require_no_change_of_leader(other, leader, since_first_lead(other, since))
+    scenario.check_events()
+
+
+def check_recorders_both_cut_off_from_kafka(scenario: RecorderScenario) -> None:
+    """Scenario 158."""
+    scenario.log_member_on()
+    leader, other = scenario.leading_recorder()
+    scenario.send_load()
+    since = _TEST_EVENTS.mark()
+    # The other first, and its report that it cannot store events awaited, so that the leader is never cut off while the other
+    # can still say that it is connected.
+    other_flag = cut_off_from_kafka(scenario, other, "does not lead")
+    scenario.require(expect_storing(other, "reported that it cannot reach Kafka", able=False, leading=False), CANNOT_STORE_ALARM_AFTER + 30.0, since)
+    leader_flag = cut_off_from_kafka(scenario, leader, "leads")
+    cut_off_at = time.monotonic()
+    # The first load was stored while only the other was cut off; this one is sent with both cut off, so that events wait. None of it
+    # can be stored, so Kafka must hold fewer events than the member has been sent orders.
+    scenario.send_load()
+    held, sent = scenario.kafka.events_held(), client_reports(scenario.member).orders_sent
+    if held >= scenario.events_of_earlier_days + sent:
+        die(f"{scenario.what}: Kafka holds {held:,} events for {sent:,} orders with both recorders cut off, so nothing is waiting and the "
+            f"scenario would prove nothing")
+    log(f"  Kafka holds {held:,} events for the {sent:,} orders sent, so events are waiting")
+    scenario.require(expect_storing(leader, "reported that it cannot reach Kafka", able=False, leading=True), CANNOT_STORE_ALARM_AFTER + 30.0, since)
+    # Long enough past the Critical alarm time for the leader to have given way, had it been going to, and for the other to have
+    # taken the lead once the lease ran out.
+    time.sleep(max(0.0, cut_off_at + 3 * CANNOT_STORE_ALARM_AFTER + 10.0 - time.monotonic()))
+    scenario.require_no_change_of_leader(leader, other, since)
+    scenario.require_every_order_accepted("with both recorders cut off from Kafka")
+    other_flag.unlink()
+    leader_flag.unlink()
+    scenario.require(expect_storing(leader, "reported that it can reach Kafka again", able=True, leading=True), 60.0, since)
+    scenario.wait_for_every_event()
+    scenario.require_no_change_of_leader(leader, other, since)
     scenario.check_events()
 
 
@@ -10568,6 +10655,7 @@ _RECORDER_CHECKS: dict[RecorderCheck, Callable[[RecorderScenario], None]] = {
     RecorderCheck.LEADER_FROZEN: check_leading_recorder_frozen,
     RecorderCheck.CUT_OFF_FROM_KAFKA: check_recorders_cut_off_from_kafka,
     RecorderCheck.ARBITERS_RESTARTED: check_recorders_with_arbiters_restarted,
+    RecorderCheck.BOTH_CUT_OFF_FROM_KAFKA: check_recorders_both_cut_off_from_kafka,
 }
 
 

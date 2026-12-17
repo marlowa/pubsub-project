@@ -185,6 +185,14 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     void on_retry_timer();
     void on_check_timer();
 
+    // Tells the other instance whether this one has a connection to the external messaging system. Sent once a second.
+    void send_connection_report_to_peer();
+    // Records what the other instance last said about its connection to the external messaging system.
+    void on_connection_report_from_peer(const pubsub_itc_fw::EventMessage& message);
+    // Gives up the lead if this instance, which leads, has had no connection to the external messaging system for longer than its
+    // Critical alarm time, and the other instance said recently that it has one (docs/pubsub/oar_external_stream.md, section 12).
+    void give_way_if_the_peer_can_store(Clock::time_point now);
+
     const external_messaging::ProducerConfiguration producer_config_;
     const bool ha_enabled_;
     const int64_t instance_id_;
@@ -234,6 +242,11 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     LeaseLinks lease_links_{*this};
     std::optional<pubsub_itc_fw::PairLeaseAgent> lease_agent_;
     std::optional<pubsub_itc_fw::TimerID> lease_tick_timer_;
+    // The timer that sends this instance's connection report to the other instance, once a second.
+    std::optional<pubsub_itc_fw::TimerID> connection_report_timer_;
+    // When the other instance last said that it has a connection to the external messaging system; nothing if it has never said so,
+    // or if its latest report said that it has none.
+    std::optional<Clock::time_point> peer_said_connected_at_;
     // Each instance connects to the other, so there are two connections between them, and either will do.
     pubsub_itc_fw::ConnectionID peer_connection_;
     pubsub_itc_fw::ConnectionID peer_inbound_connection_;

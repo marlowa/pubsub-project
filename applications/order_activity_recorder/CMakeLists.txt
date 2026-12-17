@@ -18,7 +18,7 @@ target_link_libraries(order_activity_recorder_core PUBLIC
 )
 
 # These headers are generated, and all must exist before this compiles.
-add_dependencies(order_activity_recorder_core order_events_generated order_activity_recorder_test_events_generated fix_orders_generated
+add_dependencies(order_activity_recorder_core order_events_generated order_activity_recorder_test_events_generated order_activity_recorder_peer_generated fix_orders_generated
         leader_follower_generated pubsub_itc_fw_dsl)
 
 add_executable(order_activity_recorder

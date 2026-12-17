@@ -128,6 +128,15 @@ class CannotStoreAlarm {
         return Change::None;
     }
 
+    /**
+     * @return When the recorder lost its connection to the external messaging system, or, for an instance that has just started or
+     *         changed role, when it began waiting for its first connection; nothing while it has a connection. The leading
+     *         instance uses it to decide whether to give way to the other (docs/pubsub/oar_external_stream.md, section 12).
+     */
+    [[nodiscard]] std::optional<Clock::time_point> disconnected_since() const {
+        return disconnected_.since;
+    }
+
     /// The reason for the last alarm raised.
     [[nodiscard]] const std::string& why() const {
         return why_;

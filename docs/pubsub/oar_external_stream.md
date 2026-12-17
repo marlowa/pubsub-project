@@ -1870,8 +1870,8 @@ components decides which instance leads, because a connection to Kafka means not
 the connection the two recorder instances already have to each other for their leases. The lease library gains nothing that knows about
 the external messaging system: the recorder decides when to give way, and asks the library only to stop renewing its lease. The leader
 counts the other instance as connected only if a message received in the last 3 seconds said so, so an instance that has died, or that
-the leader cannot reach, is never given the lead this way. It is built in step 11 of [oar_build_plan.md](oar_build_plan.md); until then
-the leader keeps the lead, and reports the fault at Critical.
+the leader cannot reach, is never given the lead this way. The leader logs at Warning that it gives up the lead, and why, after its
+Critical report that it cannot store events. Step 11 of [oar_build_plan.md](oar_build_plan.md) says how this is tested.
 
 **The instance that is not leading keeps a connection that only reads, and publishes nothing.** Without one,
 a firewall rule or an expired certificate that affected only its machine would go unnoticed until it had to take over.

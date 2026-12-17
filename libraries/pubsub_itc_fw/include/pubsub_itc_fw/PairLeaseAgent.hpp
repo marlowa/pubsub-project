@@ -209,6 +209,11 @@ class PairLeaseAgent {
         write_statement_if_needed();
         report_whether_this_instance_may_lead();
         Change change = Change::Nothing;
+        // A lead given up can also end some other way than by the lease running out, such as a voter answering with a higher
+        // epoch; whichever way it ends, there is then no lead left to give up.
+        if (giving_up_lead_ && participant_.state() != LeaseHolder::State::Leading) {
+            giving_up_lead_ = false;
+        }
         if (!asks_to_lead_ && participant_.state() == LeaseHolder::State::Candidate) {
             // Asking when it was told to stop: the request is abandoned, so that a grant arriving for it finds no candidate.
             participant_.stop(now, wait_before_asking_again());
@@ -226,9 +231,11 @@ class PairLeaseAgent {
             }
             report(LeaseChange::RanOut, Voter::NoVoter, participant_.epoch());
             change = Change::StoppedLeading;
+            giving_up_lead_ = false;
         }
 
-        if (participant_.acting(now) && now - last_renewal_ >= timing_.renewal_interval) {
+        // An instance giving up the lead does not renew, so that its lease runs out and its peer can take over.
+        if (!giving_up_lead_ && participant_.acting(now) && now - last_renewal_ >= timing_.renewal_interval) {
             last_renewal_ = now;
             ask_voters(participant_.epoch(), now);
         }
@@ -262,7 +269,7 @@ class PairLeaseAgent {
             participant_.stop(now, wait_before_asking_again());
         }
 
-        if (asks_to_lead_ && participant_.may_ask_to_lead(now)) {
+        if (asks_to_lead_ && now >= staying_out_until_ && participant_.may_ask_to_lead(now)) {
             const int32_t epoch = participant_.begin_asking_to_lead();
             // The epoch goes to disk before the request is sent, and the request is noted as sent once the write has
             // finished, so that the lease, which is counted from that moment, does not run while the disk is waited for.
@@ -316,6 +323,9 @@ class PairLeaseAgent {
 
         if (covered) {
             reported_no_leader_ = false;
+            // The peer leads, or will once the other voter agrees, so an instance that gave up the lead need stay out no longer:
+            // the ordinary rules keep it from taking the lead back while the peer holds it.
+            staying_out_until_ = Clock::time_point{};
             write_statement_if_needed();
             report_whether_this_instance_may_lead();
             pubsub_itc_fw::LeaseGrant grant{};
@@ -473,9 +483,10 @@ class PairLeaseAgent {
         return participant_.state() == LeaseHolder::State::Leading;
     }
 
-    /// Whether this instance leads and holds an unexpired lease, and so may act as leader.
+    /// Whether this instance leads and holds an unexpired lease, and so may act as leader. False once it has begun to give up
+    /// the lead (give_up_leading), although its lease has not yet run out.
     [[nodiscard]] bool acting(Clock::time_point now) const {
-        return participant_.acting(now);
+        return !giving_up_lead_ && participant_.acting(now);
     }
 
     /// The epoch this instance leads in, or asks to lead in.
@@ -562,6 +573,49 @@ class PairLeaseAgent {
      */
     void stop_asking_to_lead() {
         asks_to_lead_ = false;
+    }
+
+    /**
+     * @brief This instance, which leads, gives up the lead so that its peer can take over, and does not ask to lead again for a
+     *        while.
+     *
+     * For an owner that leads but has found that it cannot do the work a leader does, while its peer can, such as an order
+     * activity recorder that has lost its connection to the external messaging system when the other instance has one
+     * (docs/pubsub/oar_external_stream.md, section 12). The lease rules know nothing of why.
+     *
+     * The lead is given up by letting the lease run out, which is how it passes when a leader dies or is cut off from the
+     * voters, so the voting rules are unchanged and two instances still cannot lead at once. From this call on, this instance
+     * no longer acts as leader (acting() is false), and it stops renewing its lease. The voters see the lease run out one lease
+     * period after the last renewal they granted, and the peer then asks to lead and is granted it. This instance's own lease
+     * runs out about then too, and on_tick() then returns StoppedLeading, as for any lease that runs out.
+     *
+     * This instance then does not ask to lead until @p stay_out_for has passed from now, or until it grants its peer a lease,
+     * whichever comes first. The first limit keeps the pair from being left without a leader for long if the peer cannot take
+     * over after all. Once the peer leads, the ordinary rules keep this instance from taking the lead back, so it may ask again.
+     *
+     * An instance that does not lead is left as it is: there is nothing to give up.
+     *
+     * @param[in] now          The time.
+     * @param[in] stay_out_for How long this instance does not ask to lead, unless its peer leads first.
+     * @return Whether this instance led, and so has given up the lead.
+     */
+    bool give_up_leading(Clock::time_point now, Clock::duration stay_out_for) {
+        if (participant_.state() != LeaseHolder::State::Leading || giving_up_lead_) {
+            return false;
+        }
+        giving_up_lead_ = true;
+        staying_out_until_ = now + stay_out_for;
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
+                   "{}: giving up the lead at epoch {} so that the peer can take over -- the lease is no longer renewed and runs out by {} ms from now, "
+                   "and this instance does not ask to lead again for {} ms unless the peer leads first",
+                   owner_name_, participant_.epoch(), std::chrono::duration_cast<std::chrono::milliseconds>(timing_.period).count(),
+                   std::chrono::duration_cast<std::chrono::milliseconds>(stay_out_for).count());
+        return true;
+    }
+
+    /// Whether this instance has given up the lead (give_up_leading) and its lease has not yet run out.
+    [[nodiscard]] bool giving_up_lead() const {
+        return giving_up_lead_;
     }
 
     /// Whether this instance asks to lead when the rules allow it; false once stop_asking_to_lead has been called.
@@ -915,6 +969,12 @@ class PairLeaseAgent {
     bool reported_may_not_lead_{false};
     // False once the owner has said this instance is not to lead (stop_asking_to_lead).
     bool asks_to_lead_{true};
+
+    // True from the moment this instance gives up the lead (give_up_leading) until its lease runs out. While it is true the
+    // instance does not act as leader and does not renew its lease.
+    bool giving_up_lead_{false};
+    // Until when this instance, having given up the lead, does not ask to lead; the start of the clock when it is free to ask.
+    Clock::time_point staying_out_until_{};
 
     // Whether a failure to write the record has been reported and has not since been cured.
     bool reported_write_failed_{false};

@@ -29,6 +29,7 @@
 #include <RecorderSubscriberId.hpp>
 #include <leader_follower.hpp>
 #include <lease_messages.hpp>
+#include <order_activity_recorder_peer.hpp>
 #include <order_activity_recorder_test_events.hpp>
 #include <order_events.hpp>
 
@@ -61,6 +62,16 @@ template <typename View> bool decode_lease_message(View& view, const pubsub_itc_
 
 // How often the time limits are looked at. Being a little late with them does no harm.
 constexpr auto check_interval = std::chrono::milliseconds{100};
+
+// How often each instance tells the other whether it has a connection to the external messaging system, and for how long the
+// leader believes a report that the other has one. A report is believed for three times the interval at which they are sent, so
+// that one or two reports delayed or lost do not matter, while one from an instance that has since died soon stops counting.
+constexpr auto connection_report_interval = std::chrono::milliseconds{1000};
+constexpr auto connection_report_believed_for = std::chrono::milliseconds{3000};
+
+// How many lease periods an instance that gave up the lead stays out of the vote, unless the other instance takes the lead first.
+// It keeps the pair from being left without a leader for long if the other instance cannot take over after all.
+constexpr int lease_periods_staying_out = 3;
 
 // While events are being confirmed the publisher is told of the progress once in this many records, and at once when everything
 // delivered is finished with.
@@ -186,6 +197,7 @@ void RecorderThread::on_app_ready_event() {
         connect_to_service(service);
     }
     lease_tick_timer_ = start_recurring_timer_checked_between_messages(pubsub_itc_fw::LeaseTiming::tick_interval);
+    connection_report_timer_ = start_recurring_timer(connection_report_interval);
 }
 
 void RecorderThread::on_termination_event([[maybe_unused]] const std::string& reason) {
@@ -275,6 +287,10 @@ bool RecorderThread::is_from_voter(const pubsub_itc_fw::ConnectionID& id) {
 
 void RecorderThread::on_message_from_voter(const pubsub_itc_fw::EventMessage& message) {
     const Clock::time_point now = Clock::now();
+    if (message.pdu_id() == pubsub_itc_fw_app::RecorderConnectionReport::message_pdu_id) {
+        on_connection_report_from_peer(message);
+        return;
+    }
     if (message.pdu_id() == pubsub_itc_fw::LeaseRequest::message_pdu_id) {
         pubsub_itc_fw::LeaseRequestView request{};
         if (decode_lease_message(request, message)) {
@@ -307,7 +323,10 @@ void RecorderThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
             start_leading();
             break;
         case pubsub_itc_fw::PairLeaseAgent::Change::StoppedLeading:
-            stop_leading();
+            // An instance that gave up the lead stopped leading at once, and its lease runs out later.
+            if (leading()) {
+                stop_leading();
+            }
             break;
         case pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads:
             if (leading()) {
@@ -709,6 +728,68 @@ void RecorderThread::on_check_timer() {
             report_storing_to_test();
             break;
     }
+    // After the alarm, so that a person is told the leader cannot store events before being told that it gives up the lead.
+    give_way_if_the_peer_can_store(now);
+}
+
+void RecorderThread::send_connection_report_to_peer() {
+    const pubsub_itc_fw::ConnectionID& peer = peer_connection_.is_valid() ? peer_connection_ : peer_inbound_connection_;
+    if (!peer.is_valid()) {
+        return;
+    }
+    pubsub_itc_fw_app::RecorderConnectionReport report{};
+    report.instance_id = instance_id_;
+    report.connected = !alarm_.disconnected_since().has_value();
+    send_pdu(peer, pubsub_itc_fw_app::RecorderConnectionReport::message_pdu_id, 0, report);
+}
+
+void RecorderThread::on_connection_report_from_peer(const pubsub_itc_fw::EventMessage& message) {
+    pubsub_itc_fw_app::RecorderConnectionReportView report{};
+    pubsub_itc_fw::BumpAllocator arena(nullptr, 0);
+    size_t consumed = 0;
+    size_t arena_needed = 0;
+    const int64_t peer_id = instance_id_ == 1 ? 2 : 1;
+    if (!pubsub_itc_fw_app::decode(report, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed) ||
+        report.instance_id != peer_id) {
+        PUBSUB_LOG(get_logger(), FwLogLevel::Warning,
+                   "RecorderThread: a report of the other recorder's connection to the external messaging system, on connection {}, could not be read or "
+                   "came from an instance other than {} -- dropped",
+                   message.connection_id().get_value(), peer_id);
+        return;
+    }
+    const bool was_connected = peer_said_connected_at_.has_value();
+    if (report.connected) {
+        peer_said_connected_at_ = Clock::now();
+    } else {
+        peer_said_connected_at_.reset();
+    }
+    if (was_connected != report.connected) {
+        PUBSUB_LOG(get_logger(), FwLogLevel::Info,
+                   "RecorderThread: the other recorder, instance {}, says that it {} a connection to the external messaging system", peer_id,
+                   report.connected ? "has" : "does not have");
+    }
+}
+
+void RecorderThread::give_way_if_the_peer_can_store(Clock::time_point now) {
+    if (!lease_agent_.has_value() || !leading() || lease_agent_->giving_up_lead()) {
+        return;
+    }
+    const std::optional<Clock::time_point> disconnected_since = alarm_.disconnected_since();
+    if (!disconnected_since.has_value() || now - *disconnected_since <= producer_config_.cannot_store_alarm_after) {
+        return;
+    }
+    if (!peer_said_connected_at_.has_value() || now - *peer_said_connected_at_ > connection_report_believed_for) {
+        return;
+    }
+    const auto milliseconds_without = std::chrono::duration_cast<std::chrono::milliseconds>(now - *disconnected_since).count();
+    if (!lease_agent_->give_up_leading(now, lease_periods_staying_out * lease_timing_.period)) {
+        return;
+    }
+    PUBSUB_LOG(get_logger(), FwLogLevel::Warning,
+               "RecorderThread: this instance leads, and has had no connection to the external messaging system for {} ms: {}. The other recorder says "
+               "that it has one, so this instance gives up the lead and the other takes over when this instance's lease runs out",
+               milliseconds_without, alarm_.why());
+    stop_leading();
 }
 
 void RecorderThread::on_timer_event(pubsub_itc_fw::TimerID id) {
@@ -716,6 +797,8 @@ void RecorderThread::on_timer_event(pubsub_itc_fw::TimerID id) {
         on_check_timer();
     } else if (id == lease_tick_timer_) {
         act_on(lease_agent_->on_tick(Clock::now()));
+    } else if (id == connection_report_timer_) {
+        send_connection_report_to_peer();
     } else if (id == retry_timer_) {
         retry_timer_.reset();
         on_retry_timer();

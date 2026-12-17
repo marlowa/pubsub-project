@@ -178,7 +178,7 @@ Add the secondary instance. The two decide which leads as the venue's other pair
 connection that only reads, and reports when it loses it (section 12).
 
 *Tested by* scenarios that kill the leader under load, freeze it and let it continue, cut each instance off from Kafka in turn, and
-restart the arbiters. They are scenarios 154 to 157 of `ha_test.py`. Scenarios 150 to 153 run both instances too.
+restart the arbiters. They are scenarios 154 to 157 of `ha_test.py`; scenario 156 also tests the hand-over of step 11. Scenarios 150 to 153 run both instances too.
 
 *Meets* R-0078, R-0079, R-0225 and R-0226.
 
@@ -203,7 +203,15 @@ does not change hands.
 (section 13.2). Scenario 152 keeps Kafka down until the leading publisher reports that the recorder is behind, and requires it to do
 so once, no sooner than the alarm age, and to report that the recorder has caught up once Kafka holds every event. Scenarios 150 and
 154 restart the recorders, and have the other instance take the lead, within the alarm age, and require that no publisher reports
-the recorder behind. Giving up the lead is still to be built.
+the recorder behind.
+
+**Giving up the lead is built.** The lease library's `PairLeaseAgent::give_up_leading` stops a leader acting and renewing its lease,
+and keeps it from asking to lead again until it grants its peer a lease or the time it was given has passed; its unit tests are in
+`libraries/pubsub_itc_fw/tests/PairLeaseAgentTest.cpp`. The recorder's message `RecorderConnectionReport`, in
+`applications/order_activity_recorder/order_activity_recorder_peer.dsl`, carries each instance's connection to the other once a
+second. The leading recorder gives way once it has had no connection for longer than `cannot_store_alarm_after` and the other said in
+the last 3 seconds that it has one. Scenario 156 cuts the leader off and requires the other to take over and Kafka to hold every
+event; scenario 158 cuts both off and requires the lead not to change for well past the alarm time.
 
 ### Step 12: the end of the trading day, and switching OAR on
 

@@ -38,6 +38,16 @@ TEST_F(CannotStoreAlarmTest, ALostConnectionIsReportedOnceWhenItHasLastedAndOnce
     EXPECT_EQ(alarm_.check(at(1002)), Change::None);
 }
 
+TEST_F(CannotStoreAlarmTest, ItSaysSinceWhenThereHasBeenNoConnection) {
+    EXPECT_FALSE(alarm_.disconnected_since().has_value());
+    alarm_.disconnected(at(10), "all brokers down");
+    alarm_.disconnected(at(20), "still down");
+    ASSERT_TRUE(alarm_.disconnected_since().has_value());
+    EXPECT_EQ(*alarm_.disconnected_since(), at(10)) << "a connection still lost keeps the time it was first lost";
+    alarm_.connected();
+    EXPECT_FALSE(alarm_.disconnected_since().has_value());
+}
+
 TEST_F(CannotStoreAlarmTest, AConnectionBackInTimeIsNotReported) {
     alarm_.disconnected(at(0), "restarting");
     alarm_.connected();

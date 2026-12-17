@@ -545,6 +545,72 @@ TEST_F(PairLeaseAgentTest, AFollowerThatStoppedAskingToLeadDoesNotTakeOver) {
     EXPECT_EQ(reported(1, pubsub_itc_fw::LeaseChange::AskingToLead), asked_before) << "it asked to lead after being told not to";
 }
 
+// A leader that gives up the lead stops acting at once, and its peer, which is still connected to every voter, takes over
+// once the lease runs out, with never two instances acting at once.
+TEST_F(PairLeaseAgentTest, ALeaderThatGivesUpTheLeadIsTakenOverByItsPeer) {
+    for (int i = 0; i < 40; ++i) {
+        step();
+    }
+    ASSERT_TRUE(agents_[0]->acting(now_));
+    const Clock::time_point gave_up_at = now_;
+    EXPECT_TRUE(agents_[0]->give_up_leading(now_, 3 * timing_.period));
+    EXPECT_TRUE(agents_[0]->giving_up_lead());
+    EXPECT_FALSE(agents_[0]->acting(now_)) << "an instance giving up the lead went on acting as leader";
+    bool both_acting = false;
+    std::optional<Clock::time_point> peer_acting_at;
+    for (int i = 0; i < 200; ++i) {
+        step();
+        both_acting = both_acting || (agents_[0]->acting(now_) && agents_[1]->acting(now_));
+        if (!peer_acting_at.has_value() && agents_[1]->acting(now_)) {
+            peer_acting_at = now_;
+        }
+    }
+    EXPECT_FALSE(both_acting);
+    EXPECT_FALSE(agents_[0]->acting(now_));
+    EXPECT_FALSE(agents_[0]->giving_up_lead()) << "the lead was given up, so nothing is left to give up";
+    ASSERT_TRUE(peer_acting_at.has_value()) << "the peer never took over";
+    // The peer can lead only once the lease runs out, and then takes over at once.
+    EXPECT_GE(*peer_acting_at - gave_up_at, timing_.period - timing_.renewal_interval);
+    EXPECT_LE(*peer_acting_at - gave_up_at, timing_.period + timing_.renewal_interval + std::chrono::milliseconds{500});
+    EXPECT_EQ(reported(0, pubsub_itc_fw::LeaseChange::RanOut), 1);
+}
+
+// While it stays out, the instance that gave up the lead does not ask for it, even when the peer cannot take over; once the time
+// has passed, it asks again, so that the pair is not left without a leader.
+TEST_F(PairLeaseAgentTest, AnInstanceThatGaveUpTheLeadStaysOutOnlyForTheTimeGiven) {
+    for (int i = 0; i < 40; ++i) {
+        step();
+    }
+    ASSERT_TRUE(agents_[0]->acting(now_));
+    down_[1] = true;
+    outboxes_[0].connected_to_peer = false;
+    const Clock::time_point gave_up_at = now_;
+    const Clock::duration stay_out_for = 3 * timing_.period;
+    ASSERT_TRUE(agents_[0]->give_up_leading(now_, stay_out_for));
+    const auto asked_before = reported(0, pubsub_itc_fw::LeaseChange::AskingToLead);
+    while (now_ < gave_up_at + stay_out_for - pubsub_itc_fw::LeaseTiming::tick_interval) {
+        step();
+    }
+    EXPECT_EQ(reported(0, pubsub_itc_fw::LeaseChange::AskingToLead), asked_before) << "it asked to lead while staying out";
+    EXPECT_FALSE(agents_[0]->acting(now_));
+    for (int i = 0; i < 40; ++i) {
+        step();
+    }
+    EXPECT_GT(reported(0, pubsub_itc_fw::LeaseChange::AskingToLead), asked_before) << "it never asked again once the time had passed";
+    EXPECT_TRUE(agents_[0]->acting(now_)) << "with the arbiter's vote it leads again, as no other instance can";
+}
+
+// An instance that does not lead has nothing to give up.
+TEST_F(PairLeaseAgentTest, AFollowerCannotGiveUpTheLead) {
+    for (int i = 0; i < 40; ++i) {
+        step();
+    }
+    ASSERT_TRUE(agents_[0]->acting(now_));
+    EXPECT_FALSE(agents_[1]->give_up_leading(now_, 3 * timing_.period));
+    EXPECT_FALSE(agents_[1]->giving_up_lead());
+    EXPECT_TRUE(agents_[0]->acting(now_));
+}
+
 TEST_F(PairLeaseAgentTest, WithTheArbiterAndTheLeaderGoneTheFollowerReportsThatTheGroupHasNoLeader) {
     for (int i = 0; i < 40; ++i) {
         step();
