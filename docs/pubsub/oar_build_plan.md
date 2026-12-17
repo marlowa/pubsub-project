@@ -14,8 +14,8 @@ parts are built, and how each is tested. "Section" below means a section of the 
 - **OAR is first built against the test implementation of the external messaging library, and Kafka is added afterwards.** The
   rules that keep events from being lost are then tested without Kafka, where a test can choose the exact moment at which
   something fails.
-- **OAR stays switched off in every environment until step 12.** Before then, the venue would go on trading when OAR could not
-  publish, and would end the day without waiting for it.
+- **OAR runs in the development environment, and only there, until step 12.** Before then, the end of the day does not wait for
+  it.
 - **Only Kafka is built.** Pulsar follows later, and has an open question of its own (section 14).
 
 ## The steps
@@ -182,24 +182,21 @@ restart the arbiters. They are scenarios 154 to 157 of `ha_test.py`. Scenarios 1
 
 *Meets* R-0078, R-0079, R-0225 and R-0226.
 
-### Step 11: halting trading when events cannot be published
+### Step 11: the backlog alarm, and giving up the lead
 
-The matching engine publisher measures how far behind OAR is, and asks the leading sequencer to halt trading when the bound is
-passed (sections 13.1 and 13.2).
-
-*Tested by* scenarios that stop Kafka until trading halts, and that restart OAR and show that trading does not halt.
-
-*Meets* R-0053 and R-0239.
+The matching engine publisher measures the age of the oldest record OAR has not acknowledged, and reports at Critical when it is
+older than `backlog_alarm_after`, and at Info when OAR has caught up (section 13.2). Trading goes on throughout (section 13.1).
 
 **A leading OAR that cannot reach Kafka gives up the lead when the other instance says it can reach it** (section 12, R-0239). This
 step builds that too: the message by which the instance that is not leading tells the leader whether it is connected, and the way the
 leader gives up its lease and stays out of the vote long enough for the other to take over.
 
-*Tested by,* in addition, a scenario that cuts only the leader off from Kafka and shows that the other instance takes over, and one that
-cuts both off and shows that the lead does not change hands.
+*Tested by* a scenario that stops Kafka for longer than `backlog_alarm_after` and shows that every order is still answered, that the
+alarm is raised once, and that Kafka afterwards holds every event; one that restarts OAR within that time and shows no alarm; one that
+cuts only the leader off from Kafka and shows that the other instance takes over; and one that cuts both off and shows that the lead
+does not change hands.
 
-**One design decision is needed here,** and Andrew makes it before this step is built: how the publisher asks the sequencer to halt
-trading, since it has no way to do so now.
+*Meets* R-0239 and R-0240.
 
 ### Step 12: the end of the trading day, and switching OAR on
 
@@ -212,7 +209,21 @@ sequencer during the wait.
 
 *Meets* R-0222.
 
-**One design decision is needed here:** how OAR's report reaches the leading sequencer. I will put it to Andrew before building it.
+**Two design decisions are needed here,** and Andrew makes both before this step is built: how OAR's report reaches the leading
+sequencer; and whether the end of the day still waits for OAR with no limit of time once step 12a is built (section 14, question 2).
+
+### Step 12a: publishing a past day from its archived WALs
+
+OAR publishes a trading day that has ended, from that day's archived WALs, to recover a record that was not complete, or to give a
+development environment's consumers what production's were given (section 13.8).
+
+*Tested by* a scenario that ends a day while Kafka is stopped, archives its files, and then publishes the day from the archive, after
+which Kafka holds every event once with repeats discarded; and one that publishes a whole day again to a topic that already holds it.
+
+*Meets* R-0241.
+
+**The three points section 13.8 leaves open are put to Andrew before this step is built:** which WAL OAR reads and how, how a
+consumer accepts a past day's events, and who may see production's events in a development environment.
 
 ### Step 13: moving to a second Kafka
 
@@ -222,11 +233,11 @@ Write the operator's procedure for moving to a second Kafka, and rehearse it (se
 
 *Meets* R-0224.
 
-### Step 14: metrics, speed, and the bound
+### Step 14: metrics, speed, and the backlog alarm
 
 Add the metrics of section 13.3 to OAR and the dashboard. Measure OAR at 100,000 events a second, reading from a publisher whose WAL
 has been filled beforehand, because the venue's gateways and engine are not the subject of the measurement. Measure how long a
-restart, a change of leader and the catching up take, and set the bound of step 11 from them.
+restart, a change of leader and the catching up take, and set `backlog_alarm_after` of step 11 from them.
 
 *Tested by* at least three runs of each measurement, at the target rate and with no limit. The development machine can show whether
 OAR's own work is fast enough. The figures for production have to be measured on the production machines.
@@ -240,7 +251,7 @@ the code. Write the component's own document and its operations guide.
 
 ## What is needed from Andrew
 
-Three decisions arise on the way, in steps 9, 11 and 12. Each is put to Andrew separately when its step is reached.
+Decisions arise on the way, in steps 9, 12 and 12a. Each is put to Andrew separately when its step is reached.
 
 ---
 

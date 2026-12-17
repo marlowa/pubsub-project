@@ -38,9 +38,9 @@ pair needs the coupling that the sequencer pair has.
 \subsubsection{What the member is told}
 \label{sec:ha:enabled:publishing:member}
 
-The publisher tells a member nothing. A failure of the recorder reaches members
-only through \reqref{R-0053}, and running two recorders is what keeps it from
-reaching them at all.
+The publisher tells a member nothing, and a failure of the recorder does not
+reach members (\reqref{R-0240}). Running two recorders is what keeps such a
+failure from delaying the record that systems outside the venue read.
 
 \begin{requirement}{R-0077}{A subscriber resumes at the surviving instance without loss}
   Where the instance a subscriber was reading from is lost, the venue shall
@@ -81,8 +81,8 @@ reaching them at all.
   is not the leader. Trading shall not be affected.
   \rationale{A firewall rule or an expired certificate can affect one machine only. If
   that machine's recorder connected only on taking over, the fault would be found
-  at the moment the second instance was needed, and trading would halt
-  (\reqref{R-0053}).}
+  at the moment the second instance was needed, and the second instance would
+  have given no protection.}
   \covers{ha_test:156}
 \end{requirement}
 
@@ -95,7 +95,7 @@ reaching them at all.
   \rationale{Which instance leads is decided by voters that know only whether each
   instance is running and can be reached, not whether it can reach the external
   messaging system. Without this, a fault on the leader's machine alone would stop
-  records being stored, and in time halt trading (\reqref{R-0053}), although the
+  records being stored, and systems outside the venue would receive nothing, although the
   other instance could have published them. Giving way only to an instance that has
   a connection keeps the two from handing leadership back and forth when the
   external messaging system itself cannot be reached.}
@@ -105,8 +105,10 @@ reaching them at all.
 \begin{requirement}{R-0079}{Losing one publisher or one recorder does not halt the venue}
   The loss of a single publisher instance, or of a single recorder instance,
   shall not stop members trading.
-  \rationale{\reqref{R-0053} halts the venue when no recorder is publishing. Running two
-  recorders is what makes that condition rare. Halting on the loss of one of them
-  would produce the outage that the second recorder exists to prevent.}
+  \rationale{The other instance carries on. The publishers serve the drop copy
+  gateways as well as the recorder, so the loss of both would reach members; the
+  loss of one must not. The loss of every recorder would not stop trading either
+  (\reqref{R-0240}), but it would stop the record that systems outside the venue
+  read, and running two recorders is what keeps the loss of one from doing that.}
   \covers{ha_test:151, ha_test:154}
 \end{requirement}

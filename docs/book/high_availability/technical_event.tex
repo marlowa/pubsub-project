@@ -213,7 +213,8 @@ refused.
   apply, and no command shall end the day without it. Where the wait is longer than a configured time, the leading sequencer shall report at
   Critical that the day cannot end, and why.
   \rationale{Each trading day starts with none of the previous day's files, so events that were
-  not published would be lost, which \reqref{R-0049} forbids. The venue is not trading while it
+  not published could then be recovered only by publishing the day from its archived WALs
+  (\reqref{R-0241}), and would reach systems outside the venue a day or more late. The venue is not trading while it
   waits, so waiting costs little. A person has to repair the external messaging system, so a
   person has to be told. An operator can move the recorder to a second system
   (\reqref{R-0224}). If that is lost too, the venue does not trade until one of them works again,

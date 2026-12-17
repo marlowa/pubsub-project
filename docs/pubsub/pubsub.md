@@ -115,8 +115,9 @@ the log would have to respect, never deleting what the slowest subscriber has no
 reclaims the log today.
 
 **No retention window may ever apply to the order activity recorder**: the publisher keeps every record of the trading day for it, however far behind it falls. For the recorder, a gap would be a permanent loss of
-events that R-0049 forbids, not something a consumer can recover from, and how far behind it can fall
-is limited instead by the backlog bound after which trading halts (R-0053). See
+events that R-0049 forbids, not something a consumer can recover from. However far behind it falls,
+trading goes on, and the publisher reports at Critical when the oldest event not yet published is older
+than a configured age (R-0240). See
 [oar_external_stream.md](oar_external_stream.md) section 13.4.
 
 ### D7 — Only the leader publishes; on demotion, subscribers are dropped to rediscover.

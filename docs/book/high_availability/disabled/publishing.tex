@@ -119,8 +119,10 @@ messaging system is required to cope with records it has already seen.
 \subsubsection{What the member is told}
 \label{sec:ha:disabled:oar:member}
 
-Nothing directly. The last requirement in this subsection is the exception,
-because it halts trading.
+Nothing directly. Members are answered by the gateways and the drop copy
+gateways whether or not the recorder is publishing. What the recorder's failure
+delays is the record that systems outside the venue read, regulatory reporting
+among them.
 
 \begin{requirement}{R-0049}{Nothing is lost from the external record, though it may appear more than once}
   Every record for which the recorder has to publish an event (\reqref{R-0230}) shall reach
@@ -205,8 +207,8 @@ because it halts trading.
   system for longer than a configured time, it shall report that once at Critical,
   whether or not it has a record to publish. It shall report again when it can
   store records. It shall go on trying to reconnect for as long as it runs.
-  \rationale{Trading halts when the recorder cannot publish (\reqref{R-0053}), and
-  the trading day cannot end (\reqref{R-0222}), so a person has to know early. On a
+  \rationale{Systems outside the venue receive nothing while the recorder cannot
+  publish, and the trading day cannot end (\reqref{R-0222}), so a person has to know early. On a
   quiet day, a recorder that waited for a record to fail could be silent for hours.
 
   This is not monitoring of the external messaging system, which is the work of
@@ -230,8 +232,8 @@ because it halts trading.
   accepted and later cancelled, that is 400 million records, or about 14,000 a second
   on average over eight hours, and less for a venue that trades for longer. The busiest moments are taken to be five times the
   average, about 70,000 a second, and the figure required leaves a margin above that. A
-  recorder that cannot keep up falls behind, and trading halts if it falls too far
-  behind (\reqref{R-0053}).}
+  recorder that cannot keep up falls behind, and systems outside the venue receive
+  the events late (\reqref{R-0240}).}
   \uncovered{no scenario checks it}
 \end{requirement}
 
@@ -243,9 +245,9 @@ because it halts trading.
   fails, let a machine that lacks confirmed records take over, or remove a record
   because a later one has the same key. Maintenance that takes a machine out of service shall be done
   while the venue is not trading.
-  \rationale{Trading halts when records cannot be published (\reqref{R-0053}), and
-  the venue cannot replace a confirmed record that is lost once the trading day is
-  over. With Apache Kafka this takes three machines, every record being stored on
+  \rationale{Systems outside the venue receive nothing while records cannot be
+  published, and a confirmed record that is lost cannot be replaced until the day is
+  published again from its archived WALs (\reqref{R-0241}). With Apache Kafka this takes three machines, every record being stored on
   all three and confirmed once two hold it. While one is out of service, the
   failure of another would stop publishing, so that is not done during trading.}
   \uncovered{no scenario checks it}
@@ -277,14 +279,35 @@ because it halts trading.
   \covers{ha_test:150}
 \end{requirement}
 
-\begin{requirement}{R-0053}{Where external publishing cannot resume, trading is halted}
-  Where no recorder is publishing and the unpublished backlog has passed a
-  stated bound, the venue shall halt trading, and shall say that it has.
-  \rationale{Nobody can reconstruct trading afterwards once it has outrun the record of it.
-  The venue can measure both parts of this condition: whether a recorder is
-  connected, and how large the backlog is. It can therefore act on the condition
-  without a person present. The bound must exceed the time a supervised restart and
-  catch-up take, or it would contradict \reqref{R-0052}, so the bound has to be
-  measured rather than chosen.}
-  \uncovered{no scenario checks it}
+\begin{requirement}{R-0240}{Trading goes on while the recorder cannot publish, and a person is told}
+  The venue shall go on trading however long no recorder is publishing. Where the
+  oldest record not yet published is older than a configured age, the venue shall
+  report that once at Critical, saying how old the record is and whether a recorder
+  is connected, and shall report again when the recorder has caught up.
+  \rationale{The record is not lost while the recorder cannot publish. Every record
+  is in the publisher's WAL, and what it was made from is in the sequencers' and
+  the matching engines' WALs, each on two machines. The recorder publishes it when
+  it can, or after the day from the archived WALs (\reqref{R-0241}). What an outage
+  costs is time: systems outside the venue receive the records late. Halting
+  trading would not make the record any more complete, and would turn that delay
+  into an outage for every member. The publisher reports the delay, because the
+  recorder may not be running at all. The age must exceed the time a supervised
+  restart and catch-up take, so that a routine restart (\reqref{R-0052}) raises no
+  alarm, and so it is measured rather than chosen.}
+  \uncovered{not yet built}
+\end{requirement}
+
+\begin{requirement}{R-0241}{A past trading day can be published from its archived WALs}
+  The recorder shall be able to publish the records of a trading day that has
+  ended, from that day's archived WALs, to an external messaging system that may
+  already hold some or all of them. It shall be able to do so in an environment
+  other than the one that produced the WALs.
+  \rationale{A day's record may still be incomplete when its files are archived, if
+  no external messaging system could be reached, or may be found incomplete
+  afterwards. Publishing the day again from the archive completes it. Consumers
+  discard the records they already hold (\reqref{R-0049}), so doing it more than
+  once is safe. A problem seen in production is investigated by giving a
+  development environment's consumers exactly what production's consumers were
+  given.}
+  \uncovered{not yet built}
 \end{requirement}

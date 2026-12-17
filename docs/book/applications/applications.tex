@@ -1015,8 +1015,9 @@ the host in the configured address.
   schema registry still reports after a configured time that it holds no schema
   under the configured number, the recorder shall report the fault and shall
   publish.
-  \rationale{Trading halts when the recorder cannot publish (\reqref{R-0053}), so refusing
-  to publish would let a fault in the schema registry stop the venue. The
+  \rationale{Systems outside the venue receive nothing while the recorder cannot
+  publish, so refusing to publish would let a fault in the schema registry stop
+  the record they depend on. The
   deployment has already established the number, so the events are numbered
   correctly. A consumer that lacks the schema has to wait for the schema registry
   to be repaired, but no event is lost. The recorder asks more than once because
@@ -1058,8 +1059,8 @@ not to each event. Kafka's default, 1\,048\,588 bytes, is large enough.
   and says what its administrator must change. The deployment shall not change
   the limit itself.
   \rationale{Kafka refuses a batch that is too large however often it is sent. No
-  event is lost, but the recorder can publish nothing more, and trading
-  eventually halts (\reqref{R-0053}). The fault would show itself only
+  event is lost, but the recorder can publish nothing more, and systems outside
+  the venue receive nothing until somebody changes the topic. The fault would show itself only
   when many events were waiting, so it is looked for before trading starts.}
   \uncovered{no scenario checks it}
 \end{requirement}

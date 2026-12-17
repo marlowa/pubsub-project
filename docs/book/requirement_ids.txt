@@ -55,7 +55,7 @@ R-0049     active    2026-08-30  Nothing is lost from the external record, thoug
 R-0050     active    2026-08-30  Every externally published record carries an identity a consumer can deduplicate on
 R-0051     active    2026-08-30  The recorder never resumes beyond its last confirmed publish
 R-0052     active    2026-08-30  A restart of the recorder does not stop trading
-R-0053     active    2026-08-30  Where external publishing cannot resume, trading is halted
+R-0053     retired   2026-08-30  Where external publishing cannot resume, trading is halted
 R-0054     active    2026-08-30  A member that returns in time finds its orders untouched
 R-0055     active    2026-08-30  A member that does not return has its orders cancelled as it asked, and is told when it comes back
 R-0056     active    2026-08-30  An order meant to outlive the session is not cancelled by a disconnection
@@ -242,3 +242,5 @@ R-0236     active    2026-12-13  A request to cancel that names the wrong symbol
 R-0237     active    2026-12-13  The record of an accepted order carries every field of the order
 R-0238     active    2026-12-13  The report accepting an order returns every field the member sent
 R-0239     active    2026-12-17  A leading recorder that cannot publish gives way to one that can
+R-0240     active    2026-12-17  Trading goes on while the recorder cannot publish, and a person is told
+R-0241     active    2026-12-17  A past trading day can be published from its archived WALs

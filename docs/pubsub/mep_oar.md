@@ -27,30 +27,24 @@ current system does not serve:
 
 Neither consumer has the low-latency requirements of the core order flow.
 
-**But the recorder is a participant in the order pipeline, and this document originally said it
-was not.** Corrected 2026-08-30. What was got wrong is that latency and availability were treated
-as the same question. The recorder does not need the core flow's latency --- a bus confirms an
-asynchronous publish in milliseconds, against microseconds elsewhere, and that is fine. What it
-needs is to be *present*: the venue may run only a few seconds ahead of the external record before
-it must stop, because trading that outruns the record of it cannot be reconstructed by anyone
-afterwards. Where no recorder is publishing and the backlog passes that bound, the market is
-halted.
+**The recorder does not decide whether the venue trades.** Members are answered by the gateways
+and the drop copy gateways whether or not the recorder is publishing. What depends on the recorder is
+the external record that systems outside the venue read, regulatory reporting among them. Three things
+follow.
 
-Three things follow, and they are not small.
-
-- **The recorder is mandatory in production.** Order acceptance depends on it, so it cannot be an
-  optional component there. See `../availability/design_notes.md` section 14 for what it costs to
-  make something depend on a component that could otherwise be absent.
-- **The bound cannot be chosen, only measured.** It must exceed a supervised restart of the
-  recorder plus the time it takes to catch up, or a routine restart stops the market --- which is
-  the same argument the promotion grace period settled in `design_notes.md` section 11.
+- **The recorder is required in production,** because systems outside the venue depend on its record.
+- **Trading goes on however long the recorder cannot publish.** Every event waits in the publisher's
+  WAL until the recorder publishes it, and once the day has ended it can be published from the
+  archived WALs. The matching engine publisher reports at Critical when the oldest event not yet
+  published is older than a configured age.
 - **A restart of the recorder must not stop trading.** It resumes from its last confirmed publish,
   republishes whatever it had not recorded, and catches up. Duplicates downstream are expected.
 
 Market data remains a downstream broadcast consumer, and nothing about order acceptance depends
 on it.
 
-Specified as R-0052 and R-0053 in the functional specification, `../book/`.
+Specified as R-0052, R-0240 and R-0241 in the functional specification, `../book/`, and designed in
+[oar_external_stream.md](oar_external_stream.md), section 13.
 
 The WAL-follower-per-consumer pattern (used for the secondary sequencer) does not scale cleanly
 to multiple consumers with fanout semantics. A topic-based pub/sub primitive is now justified

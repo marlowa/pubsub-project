@@ -32,7 +32,7 @@ This document describes how OAR publishes to that system. It covers:
 
 Related documents:
 
-- The requirements OAR must meet are R-0049 to R-0053 in the functional specification
+- The requirements OAR must meet are R-0049 to R-0052, R-0240 and R-0241, among others, in the functional specification
   (`docs/book`, the order activity recorder subsection of the high availability chapter).
 - [oar_bus_deduplication.md](oar_bus_deduplication.md) records the evidence on whether the outside
   system can be relied on to discard duplicate messages. It concludes that it cannot, and this
@@ -45,8 +45,8 @@ Related documents:
 **OAR guarantees:**
 
 - **No event is lost.** Every execution report that produces an event is published and confirmed at
-  least once (R-0049). If OAR cannot publish, the backlog grows until trading halts (R-0053), so the
-  venue never runs on without its record (sections 2 and 13).
+  least once (R-0049). If OAR cannot publish, trading goes on and the events wait in the WALs until it can, or
+  until the day is published from its archived WALs (sections 2 and 13).
 - **Events keep the venue's order.** On a topic, each event's first appearance comes in the order
   the venue sequenced the records (section 9).
 - **Every event carries an identity.** The producer identity, the trading day and the sequence number
@@ -67,7 +67,7 @@ Related documents:
 - **Consecutive sequence numbers.** The venue numbers other records from the same sequence, and
   rejected orders publish no event, so there are gaps (sections 4.4 and 9).
 - **How quickly any one event is published.** In normal running 99% of events are confirmed within 50 milliseconds (section
-  10.9), but a failure can delay them for much longer. How far behind OAR may fall is limited only by the backlog bound, after which trading halts (section 13).
+  10.9), but a failure can delay them for much longer. Trading goes on however far behind OAR falls, and a person is told when the oldest event not yet published is older than a configured age (section 13).
 - **An event for every execution report.** Rejected orders are not published. Fills are not
   published yet, because the venue produces none (section 4.4).
 - **How long events are kept.** That is set by whoever runs the external messaging system (section
@@ -503,8 +503,8 @@ no exponent and no limit on the number of digits. Both order gateways check ever
 and reject an order that fails.
 
 **The check has to be made in the gateways.** OAR itself cannot keep a malformed value out
-of the stream: it may not drop an event (R-0049), and refusing to publish one would stop publishing
-and, after the backlog bound, trading (section 13). The only place a malformed value can be refused
+of the stream: it may not drop an event (R-0049), and refusing to publish one would stop the external record for
+every consumer (section 13). The only place a malformed value can be refused
 is where it enters the venue, in the gateways.
 
 **What this asks of consumers.** A consumer that needs to calculate or compare with a price parses
@@ -1029,14 +1029,14 @@ versions. A consumer reading an older event finds that event's number in the eve
    that the number is the one the deploy step was given for this schema, so the events are labelled
    correctly. A consumer that does not already hold the schema cannot decode them until the registry
    has been repaired with the same numbers, as described below. That delays some consumers,
-   whereas refusing to start would halt trading (R-0053).
+   whereas refusing to start would delay every consumer.
 3. **It publishes.** Every payload starts with a byte of 0 and the four bytes of the configured
    number.
 
 OAR asks with libcurl, the operating system's own version of it. librdkafka already needs libcurl on every machine OAR runs on.
 
 OAR contacts the registry only in check 2, so a registry that is down, or has lost its data, when OAR
-restarts does not stop OAR publishing. This matters because trading halts when OAR cannot publish (R-0053).
+restarts does not stop OAR publishing. This matters because every consumer is delayed while OAR cannot publish.
 
 **The producer must be idempotent.** librdkafka's `enable.idempotence` setting defaults to false.
 Without it, a send that fails and is retried can land after later sends, and events are then out of
@@ -1154,8 +1154,8 @@ how the venue already handles its database password and the FIX gateways' certif
 
 **A replaced certificate, key or password takes effect when the program restarts.** The client
 libraries read them when the connection is made, so replacing one means restarting OAR. That is a
-routine event: R-0052 requires that it does not stop trading, provided the restart fits within the
-backlog bound (section 13). With two instances, the follower is restarted first, then the leader;
+routine event: R-0052 requires that it does not stop trading, and a restart that fits within
+`backlog_alarm_after` raises no alarm (section 13.2). With two instances, the follower is restarted first, then the leader;
 the leader's restart moves the lead to the follower.
 
 **Each environment's values live in one place:** that environment's file under `environments/`,
@@ -1198,13 +1198,13 @@ producer_topics = ["order_events"]
 
 # How long a publish may wait for the external messaging system to confirm it before it is treated
 # as failed, and OAR resumes after the last event stored. It must be comfortably
-# shorter than the backlog bound after which trading halts (R-0053). OAR enforces this limit itself;
+# shorter than the age at which the publisher reports that OAR is behind (section 13.2). OAR enforces this limit itself;
 # the client library is never given a limit of its own (section 13.5).
 confirmation_timeout = "30s"
 
 # How long OAR waits after a failed publish before it asks what the last event stored is and publishes
-# again after it (section 13.5). A tuning setting; it must be much shorter than the backlog bound, so
-# that OAR has many attempts before trading halts.
+# again after it (section 13.5). A tuning setting; it must be much shorter than the age at which the publisher
+# reports that OAR is behind (section 13.2), so that OAR has many attempts before that.
 retry_delay = "500ms"
 
 # How long OAR may be unable to store events before it tells a person, at Critical (section 13.7). It should be
@@ -1396,7 +1396,7 @@ if any of these applies, saying what its administrator must change:
   publishes before any consumer subscribes would be discarded.
 - **A Kafka topic that may refuse OAR's batches.** Kafka's `max.message.bytes` limits the size of a
   whole batch of events, not of one event. Kafka refuses a larger batch however often it is sent, so
-  OAR would stop publishing and trading would eventually halt (section 12.2). OAR's batches are up to
+  OAR would stop publishing until somebody changed the topic (section 12.2). OAR's batches are up to
   1000000 bytes (`batch.size`, section 10.6). The deploy step requires the limit to be at least
   1048588 bytes, which is Kafka's default and leaves room above OAR's largest batch. The value it
   reads is the one in force for the topic, whether it was set on the topic or comes from the brokers'
@@ -1640,7 +1640,7 @@ A venue that trades for longer, for example through the Asian, European and Amer
 hours, so its average is lower: about 6,000 a second over eighteen and a half hours. The eight-hour day is the harder case, and is the one used here.
 
 The five times is an assumption, and 100,000 leaves a margin above it. If OAR were slower than the busiest moments, it would fall
-behind during each one, and if it fell further behind than the backlog bound allows (section 13.1), trading would halt.
+behind during each one, and if it fell far enough behind, the publisher would report it at Critical (section 13.2).
 
 **This is not the most the venue can send.** In load tests on the development machine the venue has accepted about 110,000
 orders a second, and an order that is cancelled produces two events. OAR falls behind if such a rate is sustained, no event is
@@ -1814,8 +1814,8 @@ to lead, for one lease period.
 
 With high availability off there is one instance, the primary. It always leads, and the secondary refuses to start.
 
-**Why there are two instances.** Trading halts when OAR cannot publish for long (section 13). With one instance, the failure of
-one machine could stop the venue.
+**Why there are two instances.** While OAR cannot publish, systems outside the venue receive nothing (section 13). With one
+instance, the failure of one machine would stop the external record until the machine was repaired.
 
 **Why only one of them publishes at a time.** The rest of this design depends on it:
 
@@ -1843,8 +1843,7 @@ publishes it only if it renews the lease.
 **An instance that leads but cannot reach the external messaging system gives up the lead to the other instance, if the other says it
 can reach it.** The vote depends only on whether an instance is running and can be reached by the other voters, not on whether it can
 reach the external messaging system. So without this rule, if only the leader's machine had lost its connection, no events would be stored
-until it was connected again or somebody stopped it, although the other instance could store them, and trading would halt once the
-backlog passed its bound (section 13). The leader gives up the lead only when both of these are true:
+until it was connected again or somebody stopped it, although the other instance could store them. The leader gives up the lead only when both of these are true:
 
 - it has had no connection for longer than the time after which it reports the fault at Critical (section 13.7), and
 - the other instance has recently said that it has a connection.
@@ -1857,7 +1856,7 @@ keeps the lead, and reports the fault at Critical.
 
 **The instance that is not leading keeps a connection that only reads, and publishes nothing.** Without one,
 a firewall rule or an expired certificate that affected only its machine would go unnoticed until it had to take over.
-It would then be unable to publish, and trading would halt: the second instance would have given no protection. It
+It would then be unable to publish, and the second instance would have given no protection. It
 opens a client for reading, as any instance does to find the last event stored (section 12.1). It uses no producer, because
 a Pulsar broker allows only one with OAR's producer name. librdkafka tells it about a lost connection exactly as it tells
 the leader, and it reports one in the same way (section 13.7).
@@ -1867,7 +1866,7 @@ found as section 12.1 describes. With Pulsar there is one more thing to design (
 1): **waiting for the producer name.** The new leader's producer has the same name as the old one's,
 and the broker refuses it while it still believes the old producer is connected, as
 [oar_bus_deduplication.md](oar_bus_deduplication.md) records. The new leader keeps trying. How long
-the broker takes to release the name counts towards the backlog bound in section 13, and must be
+the broker takes to release the name counts towards the time from which `backlog_alarm_after` is set (section 13.2), and must be
 tested before it is relied on.
 
 A configured switch, saying in each instance's configuration whether it may publish, is not needed
@@ -2002,7 +2001,7 @@ topic, limits the size of a whole batch, not of one event. When many events are 
 outage, librdkafka gathers them into batches of up to `batch.size`, which is 1000000 bytes by default. With a topic
 that accepted only 200000 bytes, Kafka refused such a batch for good. The program replaced its producer, made
 the same batch again and was refused again, without end. No event was lost, but none was stored either, which for
-OAR means that trading halts. With `batch.size` at 100000 every event was stored. Kafka's default for
+OAR means that the external record stops. With `batch.size` at 100000 every event was stored. Kafka's default for
 `max.message.bytes` is 1048588, just above librdkafka's default batch, so this happens only where the topic's limit
 has been lowered. The deploy step therefore checks the limit, and refuses a topic whose limit is too low (section 10.5).
 
@@ -2106,8 +2105,8 @@ says that it cannot store events (section 13.7), and waits. The operator then:
    the old address would publish to the old cluster if it became the leader;
 4. restarts both instances.
 
-A restart of OAR does not stop trading (R-0052). Trading halts if the whole change takes longer than the backlog bound
-(section 13.1), and resumes when an operator lifts the halt once OAR has caught up. The procedure is written and
+Trading goes on throughout (R-0240). Systems outside the venue receive events late by as long as the change takes, and
+the publisher reports it at Critical if that is longer than `backlog_alarm_after` (section 13.2). The procedure is written and
 rehearsed before it is needed.
 
 **What has to be ready at the second site beforehand:**
@@ -2129,18 +2128,39 @@ day is not affected.
 
 ## 13. When publishing stops {#oar_external_stream_when_publishing_stops}
 
-OAR's availability decides whether the venue trades. Two requirements say how:
+Whether OAR can publish does not decide whether the venue trades. Members go on being answered by the order gateways and
+the drop copy gateways as usual. What a failure of OAR delays is the external record that systems outside the venue read,
+regulatory reporting among them. Three requirements say what happens:
 
 - **A restart of OAR does not stop trading (R-0052).** The venue goes on accepting orders while
   OAR restarts and catches up.
-- **Where external publishing cannot resume, trading is halted (R-0053).** When no instance of OAR
-  is publishing and the backlog of records not yet published passes a stated bound, the venue
-  halts trading and says that it has.
+- **Trading goes on however long OAR cannot publish, and a person is told (R-0240).** When the oldest event not yet
+  published is older than a configured age, the venue reports it at Critical.
+- **A past trading day can be published again from its archived WALs (R-0241).** Section 13.8 describes it.
 
-### 13.1 The backlog bound
+### 13.1 Why trading does not halt
 
-**The bound is measured, not chosen.** It must be longer than every interruption the venue is meant
-to ride through, or it contradicts R-0052. So it is set above the longest of these, with a margin:
+**The record is not lost while OAR cannot publish.** Every event is in the matching engine publisher's WAL, which both
+publisher instances hold. What the events are made from is in the sequencers' WALs and the matching engines' WALs, each also
+held on two machines. When OAR can publish again it resumes after the last event stored (section 12.1), and once the day
+has ended it can publish from the archived WALs (section 13.8). So the events are lost only if every one of those
+machines loses its disk.
+
+**What an outage of OAR costs is time.** Systems outside the venue receive the events late, by as long as the outage
+lasted. Halting trading would not make the record any more complete. It would turn a delay for the systems outside the
+venue into an outage for every member. So a consumer must be able to work with events that arrive late, in order, and
+complete (section 1.1), and the people who run the venue are told when that happens (section 13.2).
+
+### 13.2 The backlog alarm
+
+**The matching engine publisher raises the alarm,** because it can measure both whether OAR is connected to it and how
+far behind OAR's acknowledgements are, and because OAR itself may not be running at all. When the oldest record OAR has
+not acknowledged is older than `backlog_alarm_after`, set for each environment, the publisher logs at Critical, once,
+saying how old that record is and whether OAR is connected. It logs again, at Info, when OAR has caught up. Critical
+records go to syslog, which production monitoring watches.
+
+**The alarm is set from measurements.** It should not sound for an interruption the venue is meant to ride through, so it
+is set above the longest of these, with a margin:
 
 - a supervised restart of the leader;
 - the catch-up after that restart, publishing the records that built up while it was down, at the
@@ -2150,24 +2170,14 @@ to ride through, or it contradicts R-0052. So it is set above the longest of the
 
 Each is measured on the production hardware, and measured again whenever OAR, the client library or
 the external messaging system changes, as the restart period of the venue's other components is
-(R-0081). The bound can be stated as a number of records or as the age of the oldest record not yet
-published; which is to be decided with the measurements. The confirmation timeout in section 10.2
-must be well inside the bound, so that a publish that is never confirmed is retried before the
-bound is reached.
+(R-0081). The confirmation timeout in section 10.2 is well inside the alarm's age, so that a publish that is never
+confirmed is retried before the alarm sounds.
 
 **What it means for the size of the external messaging system.** With three Kafka machines,
-publishing continues when one dies and stops when two die (section 10.8). If the two are not back
-before the bound passes, trading halts. Moving to the second cluster (section 12.3) is the remedy if they cannot be brought back.
+publishing continues when one dies and stops when two die (section 10.8). Trading goes on either way. If the two are not
+back soon, moving to the second cluster (section 12.3) brings publishing back.
 
-### 13.2 Which component halts trading
-
-The matching engine publisher is the component that can measure both parts of R-0053's condition:
-whether OAR is connected to it, and how far behind OAR's acknowledgements are. So it decides when
-the bound has passed. The halt itself is a venue-wide trading halt, which the sequencer writes: an operator can ask for one, and the
-sequencer declares one itself when no matching engine can trade in time. The publisher has no way to ask the sequencer
-for one, so R-0053 cannot be met until that is built.
-
-The decision is made inside the venue from its own measurements. It must not depend on the metrics
+The alarm is raised inside the venue from its own measurements. It must not depend on the metrics
 described below, because collecting metrics is optional.
 
 ### 13.3 What operators can see
@@ -2175,7 +2185,7 @@ described below, because collecting metrics is optional.
 OAR and the matching engine publisher report, as metrics:
 
 - the backlog: how many records OAR has not had confirmed, and the age of the oldest of them,
-  alongside the bound;
+  alongside `backlog_alarm_after`;
 - how long each publish takes to be confirmed, as a histogram;
 - how many of the external messaging system's machines OAR is connected to;
 - how many publishes have failed or timed out.
@@ -2236,8 +2246,8 @@ subscriber; its setting `default_max_lag_records` has no effect ([BUG-0334](../b
 publisher keeps every record OAR has not acknowledged, however long that is. It also keeps the records OAR has
 acknowledged, until the end of the day, because OAR needs them again if the external messaging system is lost and OAR
 moves to a second one whose copy is behind (section 12.3). This asks nothing new of the publisher, which
-does not reclaim its log during the day. How far behind OAR can
-fall is limited instead by the backlog bound, after which trading halts (section 13.1).
+does not reclaim its WAL during the day. However far behind OAR falls, trading goes on, and the publisher reports it at
+Critical once the oldest record OAR has not acknowledged is older than `backlog_alarm_after` (section 13.2).
 
 ### 13.5 When a publish fails
 
@@ -2281,7 +2291,7 @@ own copy and reads it again from the publisher. librdkafka's produce call fails 
 | Failure | What it means | What OAR does |
 |---------|---------------|---------------|
 | `QUEUE_FULL` (`ENOBUFS`) | librdkafka already holds its limit of unconfirmed events | Keeps the event in hand, stops reading, lets the helper thread collect confirmations, and hands the same event over again. Records that had already been read wait behind it, in order. With the high watermark and the limit on messages waiting (section 13.4) this should not happen. |
-| `MSG_SIZE_TOO_LARGE` (`EMSGSIZE`) | The event, or the batch of events it was sent in, is larger than the topic accepts | Stops publishing, keeping the event, and reports an error naming the event, the topic and the topic's `max.message.bytes`. Trying again cannot help, and skipping it is forbidden (R-0049), so unless someone intervenes the backlog passes the bound and trading halts (section 13.1). This is prevented before OAR goes into service: the largest possible event is limited by the schema's fields, and is checked against the size limit; and the deploy step refuses a topic whose limit is below the size of OAR's batches (section 10.5). |
+| `MSG_SIZE_TOO_LARGE` (`EMSGSIZE`) | The event, or the batch of events it was sent in, is larger than the topic accepts | Stops publishing, keeping the event, and reports an error naming the event, the topic and the topic's `max.message.bytes`. Trying again cannot help, and skipping it is forbidden (R-0049), so unless someone intervenes the external record stops there, and the publisher reports at Critical that OAR is behind (section 13.2). This is prevented before OAR goes into service: the largest possible event is limited by the schema's fields, and is checked against the size limit; and the deploy step refuses a topic whose limit is below the size of OAR's batches (section 10.5). |
 | `UNKNOWN_TOPIC` (`ENOENT`), `UNKNOWN_PARTITION` (`ESRCH`) | The cluster says the topic or partition does not exist | Stops publishing, keeping the event, reports an error, and tries again every `retry_delay`, in case the topic is restored. The deploy step creates topics and OAR checks them when it starts (section 10.4), so this means something outside OAR is wrong. |
 | `FATAL` (`ECANCELED`) | The producer is permanently broken, for example because `enable.gapless.guarantee` detected a gap | Discards the broken producer and creates a new one, forgets every unconfirmed event, including the one in hand, and publishes again after the last event stored (section 12.1). |
 | `STATE` (`ENOEXEC`) | A Kafka transaction forbids producing | Cannot happen, because OAR uses no transactions (section 8.2). If it does, it is a defect, handled as `FATAL`. |
@@ -2290,7 +2300,8 @@ own copy and reads it again from the publisher. librdkafka's produce call fails 
 record, and reports an error with its sequence number, because it cannot tell what would be left out if it went on.
 
 **Repeated failures need no special handling.** OAR keeps trying, `retry_delay` apart. If it cannot
-succeed, the backlog passes the bound and trading halts (section 13.1); that is the escalation.
+succeed, the publisher reports at Critical that OAR is behind (section 13.2), and OAR reports that it cannot store
+events (section 13.7); that is the escalation.
 
 ### 13.6 The end of the trading day
 
@@ -2317,8 +2328,8 @@ Every component, OAR included, shuts down when it receives the end-of-day end, a
 **The end of day waits for OAR because the events could not be published later.** The next trading day starts with
 none of this day's files, so the matching engine publisher would no longer hold the records. Consumers would
 also discard events of this day that arrived after the first event of the next (section 11). Waiting costs little, because
-the venue is not trading. Ending the day on time would gain little, because if the external messaging system were
-still not working on the next trading day, trading would halt once the backlog passed its bound (section 13.1).
+the venue is not trading. Whether the wait is still needed once a past day can be published from its archived WALs (section 13.8) is open
+(section 14, question 2).
 
 In an environment that runs no OAR, the sequencer's configuration says so and the sequencer does not wait for
 it. `deploy.py` works this out from the environment file, as it already does for the number of publishers.
@@ -2337,9 +2348,9 @@ librdkafka delivers the confirmations it collects to whichever thread calls it; 
 count of unconfirmed events reaches zero, while the helper thread goes on collecting them (section
 3.3).
 
-**If the second external messaging system is lost as well, the venue does not trade until one of them is working
-again.** OAR moves to the second system if the first is lost for good (section 12.3). If neither can be used, trading halts
-when the backlog passes its bound, and the day does not end. There is deliberately no command that ends the day without
+**If the second external messaging system is lost as well, the day does not end, so the next cannot start, until one of
+them is working again.** OAR moves to the second system if the first is lost for good (section 12.3). If neither can be
+used, trading goes on until the close, and then the day does not end. There is deliberately no command that ends the day without
 OAR. Systems outside the venue depend on receiving every order event, so trading on without
 them would do more harm than not trading. The loss of both sites' systems would also need an extraordinary cause, and
 it would be dealt with by the people responsible for the venue and not by a command prepared beforehand. Nothing is lost in
@@ -2385,8 +2396,8 @@ every application adds load and gives conflicting reports.
 The answers can differ. If a firewall rule changes, a password is withdrawn or a certificate expires, Kafka's monitoring
 truthfully reports a healthy cluster while OAR can store nothing. A component that reports that it cannot do its own job is
 not monitoring Kafka, any more than a gateway that reports that it has lost its sequencer is monitoring the sequencer.
-The venue's operators also need to be told by the venue, because trading halts when OAR cannot publish (R-0053)
-and the trading day cannot end (section 13.6).
+The venue's operators also need to be told by the venue, because systems outside it receive nothing while OAR cannot
+publish (section 13), and the trading day cannot end (section 13.6).
 
 **Why OAR does not wait until an event fails.** On a quiet day there could be hours between one event and the next. The fault
 would come to light only when somebody traded, or at the end of the day. librdkafka already knows sooner, so
@@ -2411,6 +2422,35 @@ cases OAR reports the fault once it has an event to publish.
 
 ---
 
+### 13.8 Publishing a past day from its archived WALs
+
+At the end of each trading day the venue's files are archived, and the next day starts without them. OAR can publish a day
+that has ended, from that day's archived WALs (R-0241). This is wanted for two reasons:
+
+- **Recovery.** If the external record of a day is not complete when its files are archived, because neither external
+  messaging system could be reached or because events are found to be missing afterwards, OAR publishes the day again and
+  the record is completed.
+- **Investigation.** A problem seen in production is investigated by publishing the production day's events from its
+  archived WALs to a development environment's own Kafka, so that the consumers there are given what production's
+  consumers were given.
+
+**Publishing a day again is safe.** Each event carries the producer identity, the trading day and the sequence number, and
+is identical byte for byte each time it is published (section 11). A consumer that already holds an event discards it as a
+repeat, so publishing the whole day again adds only the events a consumer did not have.
+
+**What is still to be designed,** in the step of [oar_build_plan.md](oar_build_plan.md) that builds this:
+
+- **Which archived WAL OAR reads, and how.** One way is a matching engine publisher started over the archived WAL, with
+  no matching engine, which OAR subscribes to as it does every day. That uses the code OAR already runs. The other is OAR
+  reading the WAL file itself.
+- **How a consumer accepts a past day's events.** A consumer remembers, for each producer identity, the trading day and
+  sequence number of the last event it processed, and discards any event that is not later (section 11). A past day's
+  events, published after the next day's have begun, would all be discarded. Either the past day is published to a topic of
+  its own, or a consumer remembers the last sequence number for each trading day.
+- **Production's events in a development environment.** They must go only to that environment's own Kafka, never to
+  production's. They carry production's members' identities and orders, so who may see them in a development environment has
+  to be settled.
+
 ## 14. Open decisions {#oar_external_stream_open}
 
 Nothing remains open for Kafka. One question remains for Pulsar:
@@ -2423,3 +2463,9 @@ Nothing remains open for Kafka. One question remains for Pulsar:
    program that it has lost its connection (section 13.7). The size of a Pulsar
    deployment is also still to be settled, and how split-brain is prevented in each of its layers: the brokers, the
    separate storage layer and the metadata store.
+
+2. **Whether the end of the trading day still waits for OAR with no limit of time (R-0222), once a past day can be
+   published from its archived WALs (section 13.8).** The wait exists because the day's events could not otherwise be
+   published once its files were archived (section 13.6). If they can, the day could end after a limit of time, and OAR
+   publish the rest from the archive, so that a lasting outage of both external messaging systems would not keep the next
+   day from starting.
