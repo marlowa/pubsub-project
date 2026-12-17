@@ -300,7 +300,8 @@ published again (\reqref{R-0241}).
   That topic shall exist, ready for the recorder to publish to, from the time
   the venue is deployed, so that nothing need be set up when a day is found
   incomplete. A later trading day already on that topic shall not stop the
-  recorder publishing the day it is given. It shall be able to do so in an environment
+  recorder publishing the day it is given. A day shall be published again only
+  while the venue is stopped, never while orders are being matched. It shall be able to do so in an environment
   other than the one that produced the WALs.
   \rationale{A day's record may still be incomplete when its files are archived, if
   no external messaging system could be reached, or may be found incomplete
@@ -308,7 +309,10 @@ published again (\reqref{R-0241}).
   discard the records they already hold (\reqref{R-0049}), so doing it more than
   once is safe. A later day on the replay topic is not a mistake there, as it
   would be on the everyday topic, because Kafka keeps that topic's events for
-  some days and days are found incomplete in no particular order. A separate topic leaves every consumer's everyday handling
+  some days and days are found incomplete in no particular order. Publishing a
+  day again while the venue is stopped keeps the work off the machines while they
+  match orders, so recovering a record outside the venue can never slow or stop
+  trading. A separate topic leaves every consumer's everyday handling
   unchanged: the venue cannot control what consumers do, so it publishes the day
   whole, says that it has, and leaves each consumer's owners to decide whether
   and how to read it. The day is read by a matching engine publisher run over the

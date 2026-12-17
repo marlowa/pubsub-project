@@ -2507,6 +2507,14 @@ instance runs during a replay. It finds the replaying publisher at the addresses
 where the deployed one does, and it learns the trading day, finds its position in the topic and stops at the end of the day as it
 does every day.
 
+**A replay runs only while the venue is stopped,** between the end of one trading day and the start of the next. The replaying
+publisher serves its topics on the ports the everyday publisher uses, and the replaying OAR connects to those addresses, so while
+the venue runs the publisher could not open them, and OAR could connect to the venue's own publisher and publish the current day's
+events to the replay topic as if they were the day being published. The procedure therefore refuses to start while any program of
+the installation is running, as the start of a trading day does. The day's end is when the incomplete day is reported, so the
+evening is normally available; if it is missed, the replay waits until after the next day's end. A replay is never run while orders
+are being matched, so that recovering a downstream record cannot slow or stop trading.
+
 The archived WAL is copied to a working directory first, and the publisher is given the copy, which is deleted when the replay ends.
 The archive itself is never opened: opening a WAL opens it for writing, may add empty segment files kept ready for new records, and
 the publisher writes a snapshot file beside it, so a replay over the archive would leave it no longer as the end of day left it.

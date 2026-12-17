@@ -261,7 +261,7 @@ partner instance, told so by the command-line option `--replay` with the directo
 set to the day being published (section 13.8). A procedure starts the two, as `trading_day.py start` starts a trading day.
 
 The day is published to a topic of its own, named as the everyday topic with a prefix: `recovery.` to complete production's record,
-another of the developer's choosing in an investigation; never to the everyday topic (sections 11 and 13.8). On such a topic a later
+another of the developer's choosing in an investigation; never to the everyday topic (sections 11 and 13.8). A replay runs only while the venue is stopped, and the procedure refuses otherwise. On such a topic a later
 trading day does not stop OAR, which publishes the given day from its first record. Deploying makes each
 such topic beside the everyday one, with its settings, OAR's permissions and its schemas registered, so it is ready before it is needed. Who may see production's
 events in a development environment is settled: no developer, except through a special request which, if granted, is carried out by
