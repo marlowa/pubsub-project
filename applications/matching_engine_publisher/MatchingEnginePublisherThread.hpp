@@ -29,6 +29,7 @@
 #include "EndOfDayStop.hpp"
 #include "MatchingEnginePublisherConfiguration.hpp"
 #include "RecorderBacklogAlarm.hpp"
+#include "ReplayStop.hpp"
 
 namespace matching_engine_publisher {
 
@@ -160,6 +161,14 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     enum class IncompleteDay { NotReported, Reported };
     // Sends the test event PublisherStoppedForTheEndOfDay, when a test asked for test events.
     void report_stopping_for_the_end_of_day_to_test(IncompleteDay incomplete_day, int64_t acknowledged_through, int64_t last_report);
+    // Opens the copy of an archived WAL that a replay publishes again, reading every record, so that the day's last execution
+    // report is known; refuses one with no records. Returns the last record's sequence number.
+    int64_t open_the_day_to_replay();
+    // In a replay, once the order activity recorder has subscribed and then stopped, stops this publisher, reporting at Critical
+    // first if the recorder had not acknowledged the day's last execution report. Called at each check of the recorder's backlog.
+    void stop_when_the_replay_is_done();
+    // In a replay, when to stop: once the recorder has subscribed and then stopped.
+    ReplayStop replay_stop_;
     // Records the phase of the TechnicalEvent at @p seq_no, just written to the copy of the WAL, and on the end-of-day end
     // starts the wait before stopping.
     void note_technical_event(int64_t seq_no, const uint8_t* bytes, size_t size);

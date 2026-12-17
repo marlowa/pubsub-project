@@ -126,7 +126,7 @@ int main(int argc, char* argv[]) {
     }
 
     const std::optional<pubsub_itc_fw::ComponentArguments> arguments =
-        pubsub_itc_fw::parse_component_arguments(argc, argv, "matching_engine_publisher", std::cerr);
+        pubsub_itc_fw::parse_replayable_component_arguments(argc, argv, "matching_engine_publisher", "directory of a copy of the archived WAL", std::cerr);
     if (!arguments.has_value()) {
         return 1;
     }
@@ -154,11 +154,29 @@ int main(int argc, char* argv[]) {
     }
 
     config.trading_day = arguments->trading_day;
-    PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Info, "MatchingEnginePublisher: started for trading day {}", arguments->trading_day);
+    if (arguments->replay.has_value()) {
+        // A replay publishes a day that has ended again, from a copy of its archived WAL, while the venue is stopped
+        // (docs/pubsub/oar_external_stream.md, section 13.8). It runs alone, so high availability is off for it, and it does
+        // not read the last-state file, which says the day is over.
+        config.replay = true;
+        config.wal_directory = *arguments->replay;
+        config.ha_enabled = false;
+        config.ha_role = "primary";
+        PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Info, "MatchingEnginePublisher: started to publish trading day {} again, from the WAL in {}",
+                   arguments->trading_day, config.wal_directory);
+        if (!config.recorder_backlog_enabled) {
+            PUBSUB_LOG_STR((*logger), pubsub_itc_fw::FwLogLevel::Error,
+                           "MatchingEnginePublisher: refusing to replay -- this environment does not run the order activity recorder ([recorder_backlog] "
+                           "enabled is false), and a replay exists only to give the recorder a day again");
+            return 1;
+        }
+    } else {
+        PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Info, "MatchingEnginePublisher: started for trading day {}", arguments->trading_day);
+    }
     // A publisher started again after the end of its day has nothing to do: it exits at once for the end of day
     // (docs/venue/start_and_end_of_day.md, section 4.4).
-    if (pubsub_itc_fw::LastStateFile(config.last_state_file, config.trading_day)
-            .says(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::TradingPhase::EndOfDayEnd))) {
+    if (!config.replay && pubsub_itc_fw::LastStateFile(config.last_state_file, config.trading_day)
+                              .says(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::TradingPhase::EndOfDayEnd))) {
         PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Info,
                    "MatchingEnginePublisher: {} says the end of trading day {} has been reached -- nothing to do, exiting for the end of day",
                    config.last_state_file, config.trading_day);

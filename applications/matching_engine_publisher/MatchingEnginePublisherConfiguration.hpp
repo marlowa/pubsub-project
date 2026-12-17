@@ -64,6 +64,11 @@ struct MatchingEnginePublisherConfiguration {
     /// Every file it writes during the day records it, and a file from another day is refused at start-up
     /// (docs/venue/start_and_end_of_day.md, section 5).
     int32_t trading_day{0};
+    /// Whether it was started with --replay, to publish a trading day that has ended again, from a copy of an archived WAL of
+    /// that day; wal_directory is then the copy's directory, given on the command line (docs/pubsub/oar_external_stream.md,
+    /// section 13.8). A replaying publisher follows no sequencer, leads at once, and stops once the order activity recorder,
+    /// having subscribed, has stopped.
+    bool replay{false};
     size_t wal_segment_size{4 * 1024 * 1024};
     /// How many segments the WAL's helper keeps ready ahead of the one being written, from the optional
     /// `[wal] segments_kept_ready`; four when it is absent (docs/durability/keeping_segments_ready.md).

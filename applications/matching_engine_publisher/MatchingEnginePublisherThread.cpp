@@ -150,7 +150,7 @@ void MatchingEnginePublisherThread::on_initial_event() {
                    "MepThread: could not read the CPU layout, so the log's helper thread stays where it lands: {}", helper_layout_error);
     }
 
-    const int64_t recovered_seq = wal_.open(config_.wal_directory, config_.wal_segment_size, nullptr);
+    const int64_t recovered_seq = config_.replay ? open_the_day_to_replay() : wal_.open(config_.wal_directory, config_.wal_segment_size, nullptr);
     refuse_a_wal_of_another_day();
     // A publisher wants every record of the day, so one whose WAL is empty asks from the first record.
     follower_client_.emplace(follower_name_, true, recovered_seq > 0 ? recovered_seq : 0, follow_links_);
@@ -202,9 +202,65 @@ void MatchingEnginePublisherThread::on_initial_event() {
     }
 }
 
+int64_t MatchingEnginePublisherThread::open_the_day_to_replay() {
+    // Every record is read, whatever snapshot the WAL holds, because the newest execution report in it is the day's last, which
+    // the recorder must acknowledge before the day is published whole.
+    int64_t execution_reports = 0;
+    const int64_t last_seq_no = wal_.open(
+        config_.wal_directory, config_.wal_segment_size,
+        [this, &execution_reports](int64_t seq_no, int16_t pdu_id, const uint8_t* /*payload*/, size_t /*payload_size*/, int64_t /*wall_time_ns*/,
+                                   int32_t /*leader_epoch*/) {
+            if (pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::execution_reports)) {
+                recorder_backlog_->report_written(seq_no);
+                ++execution_reports;
+            }
+        },
+        pubsub_itc_fw::WalOpenMode{pubsub_itc_fw::WalOpenMode::IgnoreSnapshot});
+    if (last_seq_no == 0) {
+        const std::string problem = fmt::format("the WAL in {} holds no records, so there is no day to publish again", config_.wal_directory);
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: refusing to replay trading day {} -- {}", config_.trading_day, problem);
+        throw pubsub_itc_fw::ConfigurationException(problem);
+    }
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "MepThread: replaying trading day {} from the WAL in {}: {} records, of which {} are execution reports, the last at seq={}. This publisher "
+               "follows no sequencer and leads at once; it stops once the order activity recorder has subscribed and then stopped",
+               config_.trading_day, config_.wal_directory, last_seq_no, execution_reports, recorder_backlog_->newest_written());
+    return last_seq_no;
+}
+
+void MatchingEnginePublisherThread::stop_when_the_replay_is_done() {
+    const int64_t acknowledged_through = recorder_backlog_->acknowledged_through();
+    const int64_t last_report = recorder_backlog_->newest_written();
+    const ReplayStop::Decision decision =
+        replay_stop_.decide(execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id), acknowledged_through, last_report);
+    if (decision == ReplayStop::Decision::NothingYet) {
+        return;
+    }
+    recorder_subscribed_at_the_end_ = true;
+    if (decision == ReplayStop::Decision::Stop) {
+        report_stopping_for_the_end_of_day_to_test(IncompleteDay::NotReported, acknowledged_through, last_report);
+        stop_for_end_of_day(fmt::format("the order activity recorder acknowledged every execution report of trading day {}, up to seq={}, and stopped: "
+                                        "the day has been published again",
+                                        config_.trading_day, last_report));
+        return;
+    }
+    // Critical, as for an incomplete day at the end of a trading day: the people who run the venue must know the day's external
+    // record is still not complete.
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+               "MepThread: the replay of trading day {} is incomplete: the order activity recorder stopped having acknowledged the execution reports "
+               "only up to seq={}, while the day's last execution report is seq={}. The day's archived WALs must be kept, and the replay run again",
+               config_.trading_day, acknowledged_through, last_report);
+    report_stopping_for_the_end_of_day_to_test(IncompleteDay::Reported, acknowledged_through, last_report);
+    stop_for_end_of_day(fmt::format("the order activity recorder stopped before acknowledging every execution report of trading day {}", config_.trading_day));
+}
+
 void MatchingEnginePublisherThread::on_app_ready_event() {
     if (test_events_.has_value()) {
         connect_to_service(std::string(pubsub_itc_fw::TestEventChannel::service_name));
+    }
+    if (config_.replay) {
+        // The day is in the WAL already, and no sequencer runs during a replay.
+        return;
     }
     connect_to_service("sequencer");
     connect_to_service("sequencer_secondary");
@@ -380,6 +436,11 @@ void MatchingEnginePublisherThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     }
 
     if (id == recorder_backlog_timer_id_) {
+        if (config_.replay) {
+            // The whole day waits for the recorder from the start of a replay, so the backlog alarm would say nothing useful.
+            stop_when_the_replay_is_done();
+            return;
+        }
         check_recorder_backlog();
         stop_if_the_day_is_done();
         return;
