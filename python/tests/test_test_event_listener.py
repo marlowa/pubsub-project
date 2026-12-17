@@ -187,6 +187,20 @@ def test_settling_a_component_with_no_connection_needs_no_checkpoint(listener):
     assert not listener.failures
 
 
+def test_a_component_that_connected_while_the_test_was_not_reading_is_known_after_one_question(listener):
+    """A component started again connects, introduces itself and sends an event while the test is doing something else. The first
+    question the test then asks finds its connection open and its event read, so that a checkpoint is asked of it and nothing it
+    sent is missed."""
+    sock = _component(listener)
+    try:
+        sock.sendall(_role_changed(listener, listener.messages.LeadershipRole.Leader))
+        time.sleep(0.2)
+        assert listener.has_open_connection("sequencer_primary")
+        assert listener.find(test_event_listener.leads(listener.messages, "sequencer_primary")) is not None
+    finally:
+        sock.close()
+
+
 def test_a_message_id_that_is_not_a_test_event_fails_the_test(listener):
     """An event whose message id no event module defines makes the next wait fail, naming the id."""
     sock = _component(listener)

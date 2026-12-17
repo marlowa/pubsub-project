@@ -152,12 +152,23 @@ class TestEventListener:
     # ------------------------------------------------------------------------------------------------------------
 
     def pump(self, timeout: float = 0.0) -> None:
-        """Read whatever has arrived, waiting up to timeout seconds for something to."""
-        for key, _ in self._selector.select(timeout):
-            if key.data is None:
-                self._accept()
-            else:
-                self._read(key.data)
+        """Read whatever has arrived, waiting up to timeout seconds for something to.
+
+        A connection accepted on one pass can only be read on the next, so after a pass that accepted one it makes another at once. Then
+        a component that connected while the test was not reading has introduced itself, and what it sent since has been read, by the
+        time pump returns. Without that, a component started again would look as though it had no connection, and a test that asks
+        whether it has done something would not ask it for a checkpoint, and would find nothing.
+        """
+        ready = self._selector.select(timeout)
+        while ready:
+            accepted = False
+            for key, _ in ready:
+                if key.data is None:
+                    self._accept()
+                    accepted = True
+                else:
+                    self._read(key.data)
+            ready = self._selector.select(0) if accepted else []
 
     def _accept(self) -> None:
         sock, _ = self._server.accept()
