@@ -6,6 +6,9 @@
 # so the compiled-in defaults would apply, and most of the values that are here were never chosen for a real
 # deployment (BUG-0073). Before using it, bring it up to date with dev.toml and decide every value.
 #
+# Production runs the order activity recorder: when this file is brought up to date it has [oar] enabled = true, with the
+# matching engine publishers the recorder reads from, both recorders, and the address of the production Kafka cluster.
+#
 # deploy.py refuses this file unless it is given --placeholder-environment, because of the "placeholder = true"
 # line in the [env] section below.
 # ============================================================================================================

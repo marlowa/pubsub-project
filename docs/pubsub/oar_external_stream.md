@@ -1420,7 +1420,8 @@ An environment that uses a Kafka run by somebody else has no such component and 
 
 **Whether an environment runs OAR** is one setting, `enabled` in the `[oar]` section of its environment file. When it is false,
 OAR's configuration is still written, but the deploy step does nothing to Kafka or the schema registry, and `devenv.py` starts none of
-them.
+them. The development environment runs OAR, and production runs it too. `environments/prod.toml` is a placeholder that does not
+yet have the matching engine publishers OAR reads from, and says so.
 
 `scripts/kafka_deployment_test.py` tests all of this with a real Kafka, including a topic with each setting wrong in turn. It is not
 part of the build, because it needs a Kafka release.
