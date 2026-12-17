@@ -1840,10 +1840,20 @@ that. They are duplicates, and consumers discard them.
 run again before it has been told that it no longer leads. It publishes nothing while its lease is not in force. It keeps the event, and
 publishes it only if it renews the lease.
 
-**An instance that leads but cannot reach the external messaging system keeps the lead.** The vote depends on whether an instance is
-running and can be reached by the other voters, and not on whether it can reach the external messaging system. So if only the leader's
-machine has lost its connection, no events are stored until it is connected again or somebody stops it, although the other instance could
-store them. It reports this at Critical (section 13.7).
+**An instance that leads but cannot reach the external messaging system gives up the lead to the other instance, if the other says it
+can reach it.** The vote depends only on whether an instance is running and can be reached by the other voters, not on whether it can
+reach the external messaging system. So without this rule, if only the leader's machine had lost its connection, no events would be stored
+until it was connected again or somebody stopped it, although the other instance could store them, and trading would halt once the
+backlog passed its bound (section 13). The leader gives up the lead only when both of these are true:
+
+- it has had no connection for longer than the time after which it reports the fault at Critical (section 13.7), and
+- the other instance has recently said that it has a connection.
+
+If neither instance has a connection, the leader keeps the lead, so that the two do not hand it back and forth while the external
+messaging system itself cannot be reached. The instance that is not leading has to tell the leader whether it is connected, which needs a
+message between the two instances that does not exist yet. How the leader gives up its lease, how long it then stays out of the vote, and
+what that message carries are designed in step 11 of [oar_build_plan.md](oar_build_plan.md), which builds this. Until then the leader
+keeps the lead, and reports the fault at Critical.
 
 **The instance that is not leading keeps a connection that only reads, and publishes nothing.** Without one,
 a firewall rule or an expired certificate that affected only its machine would go unnoticed until it had to take over.

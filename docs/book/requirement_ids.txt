@@ -241,3 +241,4 @@ R-0235     active    2026-12-13  Every text field a member sends is valid UTF-8
 R-0236     active    2026-12-13  A request to cancel that names the wrong symbol or side is refused
 R-0237     active    2026-12-13  The record of an accepted order carries every field of the order
 R-0238     active    2026-12-13  The report accepting an order returns every field the member sent
+R-0239     active    2026-12-17  A leading recorder that cannot publish gives way to one that can

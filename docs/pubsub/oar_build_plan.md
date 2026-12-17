@@ -189,13 +189,17 @@ passed (sections 13.1 and 13.2).
 
 *Tested by* scenarios that stop Kafka until trading halts, and that restart OAR and show that trading does not halt.
 
-*Meets* R-0053.
+*Meets* R-0053 and R-0239.
 
-**Two design decisions are needed here,** and Andrew makes both before this step is built:
+**A leading OAR that cannot reach Kafka gives up the lead when the other instance says it can reach it** (section 12, R-0239). This
+step builds that too: the message by which the instance that is not leading tells the leader whether it is connected, and the way the
+leader gives up its lease and stays out of the vote long enough for the other to take over.
 
-- How the publisher asks the sequencer, since it has no way to do so now.
-- Whether a leading OAR that cannot reach Kafka should give up the lead when the other instance can reach it. As designed it keeps the
-  lead (section 12). Once this step is built, that would halt trading although the other instance could have published.
+*Tested by,* in addition, a scenario that cuts only the leader off from Kafka and shows that the other instance takes over, and one that
+cuts both off and shows that the lead does not change hands.
+
+**One design decision is needed here,** and Andrew makes it before this step is built: how the publisher asks the sequencer to halt
+trading, since it has no way to do so now.
 
 ### Step 12: the end of the trading day, and switching OAR on
 

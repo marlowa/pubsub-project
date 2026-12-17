@@ -86,6 +86,22 @@ reaching them at all.
   \covers{ha_test:156}
 \end{requirement}
 
+\begin{requirement}{R-0239}{A leading recorder that cannot publish gives way to one that can}
+  Where the leading recorder instance has had no connection to the external
+  messaging system for longer than a configured time, and the other instance says
+  that it has one, the leading instance shall give up leadership so that the other
+  can take over. Where neither instance has a connection, the leading instance
+  shall keep leadership.
+  \rationale{Which instance leads is decided by voters that know only whether each
+  instance is running and can be reached, not whether it can reach the external
+  messaging system. Without this, a fault on the leader's machine alone would stop
+  records being stored, and in time halt trading (\reqref{R-0053}), although the
+  other instance could have published them. Giving way only to an instance that has
+  a connection keeps the two from handing leadership back and forth when the
+  external messaging system itself cannot be reached.}
+  \uncovered{not yet built}
+\end{requirement}
+
 \begin{requirement}{R-0079}{Losing one publisher or one recorder does not halt the venue}
   The loss of a single publisher instance, or of a single recorder instance,
   shall not stop members trading.
