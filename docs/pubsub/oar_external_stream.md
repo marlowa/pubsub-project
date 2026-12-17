@@ -1769,8 +1769,9 @@ because the sequence numbers then start again at 1 on the same trading day.
 `scripts/order_event_checker_test.py` gives it streams that are wrong, through a real Kafka. `scripts/ha_test.py` runs the whole venue with
 OAR and has the checker read the result: scenario 150 kills OAR twice under load, 151 kills each matching engine publisher, 152 kills
 Kafka, and 153 runs two trading days against one Kafka. None of the four produced a repeated event, so it is the streams made for the purpose
-that show repeats are recognised and compared. The scenarios need the environment variables `PUBSUB_KAFKA_DIRECTORY` and
-`PUBSUB_APICURIO_DIRECTORY`; without them, `--scenario all` leaves these four out, and says so.
+that show repeats are recognised and compared. These scenarios, and every other scenario that runs the matching engine publishers, run the
+recorder, so they need the environment variables `PUBSUB_KAFKA_DIRECTORY` and `PUBSUB_APICURIO_DIRECTORY`. Without them `ha_test.py`
+refuses to start any of them, rather than run the venue without the recorder and pass.
 
 ### 11.1 The web page that shows the orders
 

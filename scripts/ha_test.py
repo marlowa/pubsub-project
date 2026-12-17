@@ -10262,8 +10262,9 @@ def scenario_numbers_or_all(value: str):
 
 def runs_the_recorder(scenario: Scenario) -> bool:
     """Whether a scenario runs the order activity recorder: each of the recorder's own scenarios, and, as in the development environment,
-    every other scenario that runs the matching engine publishers it reads from, when the Kafka and Apicurio releases are named."""
-    return scenario.recorder_check is not None or (scenario.with_publishers and not missing_variables())
+    every other scenario that runs the matching engine publishers it reads from. The suite refuses to start one of them unless the Kafka
+    and Apicurio releases are named."""
+    return scenario.recorder_check is not None or scenario.with_publishers
 
 
 def require_the_recorders_ran_alongside(processes: dict) -> None:
@@ -11161,8 +11162,6 @@ def run_scenario(scenario: Scenario, args) -> bool:
             return False
         for recorder, config in recorder_kafka.recorder_configs.items():
             launch_table.append((recorder, "order_activity_recorder", config))
-    elif scenario.with_publishers:
-        log(f"  the order activity recorder is not run, because {' and '.join(missing_variables())} must name the Kafka and Apicurio releases")
 
     if scenario.gateway_b:
         gateway_a_index = next(index for index, entry in enumerate(launch_table)
@@ -19103,11 +19102,6 @@ def main() -> None:
         scenarios_to_run = ([scenario for scenario in _SCENARIOS
                              if scenario.me_ha and not scenario.engine_started_first and scenario.number not in _LOAD_SCENARIOS_RUN_PRIMARY_FIRST_ONLY]
                             if args.secondary_engine_first else _SCENARIOS)
-        left_out = [scenario.number for scenario in scenarios_to_run if scenario.recorder_check is not None]
-        if missing_variables() and left_out:
-            log(f"NOT RUN: scenarios {', '.join(str(number) for number in left_out)}, which need a Kafka and a schema registry: "
-                f"{' and '.join(missing_variables())} must name them")
-            scenarios_to_run = [scenario for scenario in scenarios_to_run if scenario.recorder_check is None]
     else:
         scenarios_to_run = []
         for number in args.scenario:
@@ -19122,6 +19116,11 @@ def main() -> None:
             if args.secondary_engine_first and scenario.engine_started_first:
                 parser.error(f"scenario {number} starts {scenario.engine_started_first} first itself, so --secondary-engine-first does not apply to it")
             scenarios_to_run.append(scenario)
+    needing_kafka = [scenario.number for scenario in scenarios_to_run if runs_the_recorder(scenario)]
+    if needing_kafka and missing_variables():
+        parser.error(f"scenario(s) {', '.join(str(number) for number in needing_kafka)} run the order activity recorder, which needs a Kafka and a "
+                     f"schema registry, and {' and '.join(missing_variables())} must name their releases. scripts/devsetup.sh writes them into "
+                     f"tmp/cmake_env.sh: run '. tmp/cmake_env.sh' first")
 
     overall_pass = True
     results: list[tuple[int, str, bool]] = []
