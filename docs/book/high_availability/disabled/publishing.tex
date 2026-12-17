@@ -295,13 +295,17 @@ published again (\reqref{R-0241}).
 \begin{requirement}{R-0241}{A past trading day can be published from its archived WALs}
   The recorder shall be able to publish the records of a trading day that has
   ended, from that day's archived WALs, to an external messaging system that may
-  already hold some or all of them. It shall be able to do so in an environment
+  already hold some or all of them. It shall publish them to a topic of their own,
+  named as the everyday topic with a prefix, and never to the everyday topic. It shall be able to do so in an environment
   other than the one that produced the WALs.
   \rationale{A day's record may still be incomplete when its files are archived, if
   no external messaging system could be reached, or may be found incomplete
   afterwards. Publishing the day again from the archive completes it. Consumers
   discard the records they already hold (\reqref{R-0049}), so doing it more than
-  once is safe. The day is read by a matching engine publisher run over the
+  once is safe. A separate topic leaves every consumer's everyday handling
+  unchanged: the venue cannot control what consumers do, so it publishes the day
+  whole, says that it has, and leaves each consumer's owners to decide whether
+  and how to read it. The day is read by a matching engine publisher run over the
   archived WAL, with no sequencer, to which the recorder subscribes as it does
   every day, both started for the day being published; recovery is rare, so it
   uses the route that runs and is tested every day. A problem seen in production can be investigated by giving a

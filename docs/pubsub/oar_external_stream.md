@@ -1735,6 +1735,12 @@ things of them.
 - **Decode with the writer's schema**, found from the event itself as described in section 8, and
   resolve it against the schema the consumer was built with. A consumer that decodes every event
   with its own built-in schema fails when the schema changes.
+- **Expect a past day to be published again on a recovery topic.** When the venue's record of a day in Kafka is incomplete
+  when the day ends, the venue publishes that whole day again, after the day, on a topic named as the everyday topic with the
+  prefix `recovery.`, and says so to the people who run the consumers (section 13.8). Nothing of a past day is ever published
+  on the everyday topic. A consumer that wants the missing events reads the recovery topic for that day, and discards the
+  events it already holds by the rule above, remembering its own position in that day; one that does not read it receives
+  nothing more. How a consumer does this, or whether it does, is for its owners to decide.
 - **Never stop at an event that cannot be processed.** A consumer that retries such an event forever
   stops reading the partition behind it. The usual answer is to copy the event, unchanged, to a
   separate topic kept for events that could not be processed, wait until that copy is confirmed,
@@ -2497,16 +2503,16 @@ as OAR reading the WAL file itself. Both ways would make the same events, becaus
 report with its own encoder either way. A procedure for this, as `trading_day.py start` is for a trading day, is part of
 the step that builds it.
 
-**What is still to be designed,** in the step of [oar_build_plan.md](oar_build_plan.md) that builds this. Who may see
-production's events in a development environment is settled above: no developer, except through a granted special request.
+**A past day is published to a topic of its own, never to the everyday topic.** Its name is the everyday topic's name with a
+prefix: `recovery.` when production's record is being completed, and a prefix of the developer's choosing, such as `replay.`, in an
+investigation. The everyday topic, and the rule section 11 gives consumers for it, are unchanged by either. A consumer that does not
+read the recovery topic is not disturbed, and simply does not receive the missing events. The topic holds only the day being
+published, so OAR never finds an event of a later trading day on it, and its check of section 12.1 needs no exception. Recovery and
+investigation are the same mechanism with different prefixes.
 
-- **How a consumer accepts a past day's events.** A consumer remembers, for each producer identity, the trading day and
-  sequence number of the last event it processed, and discards any event that is not later (section 11). A past day's
-  events, published after the next day's have begun, would all be discarded. Either the past day is published to a topic of
-  its own, or a consumer remembers the last sequence number for each trading day. OAR also stops publishing if the topic
-  already holds an event of a later trading day (section 12.1), which a past day published to the everyday topic would meet.
-  One proposal is that in replay mode the topic name is given a prefix, so that consumers that do not ask for it never read
-  it, as is done for end-to-end tests run at weekends, whose messages must not be read on Monday morning.
+The venue does not control what consumers do with a recovery. It publishes the day whole, tells the people who run the consumers
+that it has done so and which day it is, and section 11 tells them what to expect. How each consumer copes is for its owners to
+decide.
 
 ## 14. Open decisions {#oar_external_stream_open}
 
