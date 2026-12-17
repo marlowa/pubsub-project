@@ -2381,13 +2381,17 @@ wait, because librdkafka delivers the confirmations it collects to whichever thr
 unconfirmed events reaches zero, while the helper thread goes on collecting them (section 3.3). While it waits it reports
 any problem and keeps trying, and never treats an unconfirmed event as done.
 
-**How OAR knows it has every execution report of the day is still to be designed** (step 12 of
-[oar_build_plan.md](oar_build_plan.md)). OAR reads the execution reports and the technical events from two separate topics
-of the publisher, which the publisher sends independently of each other. So when the end-of-day end arrives, OAR cannot yet
-tell that it has also been sent every execution report before it. Two ways are possible: a topic of the publisher that
-carries both the execution reports and the technical events, in the order of the WAL, so that the end-of-day end arrives
-after every report; or a page from the publisher, sent even when there is no new record for the topic, that says how far
-the publisher's WAL goes.
+**The end-of-day begin names the day's last execution report, and that is how OAR knows it has them all.** OAR reads
+the execution reports and the technical events from two separate topics of the publisher, which the publisher sends
+independently of each other, so the end-of-day end can arrive while execution reports from earlier in the WAL are still
+on their way. The sequence numbers alone cannot settle it: the `execution_reports` topic carries only execution reports,
+so gaps between their numbers are normal, and a gap does not say whether a report is still to come. The leading sequencer
+writes every execution report into its WAL, and writes the end-of-day begin only once the matching engine holds no report
+the WAL does not already hold, and no report follows the begin (R-0173). So when it writes the begin it knows the
+sequence number of the day's last execution report, and it records that number in the begin, or 0 if the day had none.
+Because the number is in the WAL record, every follower and every replay reads the same one. OAR has every execution
+report of the day once its subscription to `execution_reports` has delivered the report with that number. The number is a
+fact about the trading day, and any other reader of the WAL can use it in the same way.
 
 **A person is told when a day ends with its external record incomplete.** Two components report it at Critical, because
 either may be unable to:

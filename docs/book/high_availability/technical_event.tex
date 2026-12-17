@@ -207,6 +207,19 @@ refused.
   \covers{ha_test:111}
 \end{requirement}
 
+\begin{requirement}{R-0242}{The end of day names the day's last execution report}
+  The \texttt{TechnicalEvent} that enters end of day shall carry the sequence number of the
+  last execution report of the trading day in the WAL, or 0 when the day had none.
+  \rationale{A reader that takes the execution reports and the technical events from different
+  topics receives each at its own pace, and the topic of execution reports carries only
+  execution reports, so gaps between their sequence numbers are normal. Without this number such
+  a reader, given the end of day, cannot tell whether a report is still on its way. The leading
+  sequencer knows the number when it writes the end of day, because every execution report is in
+  its WAL and none follows the end of day (\reqref{R-0173}). Carried in the WAL record, the
+  number is the same for every follower and every replay.}
+  \uncovered{not yet built}
+\end{requirement}
+
 \begin{requirement}{R-0222}{The end of the trading day does not wait for the external record}
   The venue shall end the trading day without waiting for the external messaging
   system. After the end of the day, the recorder shall go on until the external

@@ -227,8 +227,9 @@ and end a day while no OAR is running, and show that the publisher reports it.
 
 *Meets* R-0222.
 
-**One design decision is needed here,** and Andrew makes it before this step is built: how OAR knows, when the end-of-day end
-arrives, that it has every execution report of the day, since the two come on separate topics (section 13.6).
+OAR knows it has every execution report of the day from the end-of-day begin, which carries the sequence number of the day's last
+execution report, written by the leading sequencer (section 13.6, R-0242). This step adds that field to the technical event and
+has the sequencer fill it in.
 
 ### Step 12a: publishing a past day from its archived WALs
 
