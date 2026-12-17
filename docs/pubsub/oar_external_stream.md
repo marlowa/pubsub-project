@@ -2522,9 +2522,16 @@ the step that builds it.
 **A past day is published to a topic of its own, never to the everyday topic.** Its name is the everyday topic's name with a
 prefix: `recovery.` when production's record is being completed, and a prefix of the developer's choosing, such as `replay.`, in an
 investigation. The everyday topic, and the rule section 11 gives consumers for it, are unchanged by either. A consumer that does not
-read the recovery topic is not disturbed, and simply does not receive the missing events. The topic holds only the day being
-published, so OAR never finds an event of a later trading day on it, and its check of section 12.1 needs no exception. Recovery and
+read the recovery topic is not disturbed, and simply does not receive the missing events. Recovery and
 investigation are the same mechanism with different prefixes.
+
+**On a replay topic, a later trading day does not stop OAR.** Kafka keeps a replay topic's events for its retention period, so the
+topic can hold a later day than the one being published: Tuesday recovered on Wednesday, and Monday found incomplete on Thursday. On
+the everyday topic OAR stops when the last event stored is of a later trading day (section 12.1), because there it means the venue
+was started for the wrong day or OAR was given another venue's topic. In a replay the day is given on the command line, so neither
+can be the cause, and OAR instead publishes the day from its first record, as it does when the last event is of an earlier day. If
+the last event is of the same day, from a replay cut short, OAR carries on after it, as on every day. A day partly replayed before
+a later day was replayed is therefore published whole again, and consumers discard what they already hold by the rule of section 11.
 
 **The topic for a past day is made by every deployment, before it is needed.** Deploying makes the `recovery.` topic beside each
 topic OAR publishes to, as it makes the everyday one (section 10.5): with the same settings, with OAR's user allowed to write to it
