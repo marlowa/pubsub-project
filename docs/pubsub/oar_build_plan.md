@@ -256,8 +256,9 @@ which Kafka holds every event once with repeats discarded; and one that publishe
 
 *Meets* R-0241.
 
-**The three points section 13.8 leaves open are put to Andrew before this step is built:** which WAL OAR reads and how, how a
-consumer accepts a past day's events, and who may see production's events in a development environment.
+**The two points section 13.8 leaves open are put to Andrew before this step is built:** which WAL OAR reads and how, and how a
+consumer accepts a past day's events. Who may see production's events in a development environment is settled: no developer, except
+through a special request which, if granted, is carried out by the people who run production, outside trading hours.
 
 ### Step 13: withdrawn
 
@@ -286,7 +287,7 @@ because until then the schema may still change without a new version.
 ## What is needed from Andrew
 
 The decisions for steps 9 and 12 have been made, and are recorded in the design. Step 12a still needs Andrew's decisions on the
-three points section 13.8 leaves open, which are put to him before that step is built.
+two points section 13.8 leaves open, which are put to him before that step is built.
 
 ---
 

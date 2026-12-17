@@ -2476,13 +2476,17 @@ that has ended, from that day's archived WALs (R-0241). This is wanted for two r
   day again and the record is completed. The archive of such a day is kept until then.
 - **Investigation.** A problem seen in production is investigated by publishing the production day's events from its
   archived WALs to a development environment's own Kafka, so that the consumers there are given what production's
-  consumers were given.
+  consumers were given. This is a special case, not routine work. Access to production's machines and data is tightly
+  controlled, and developers are not allowed near either. When developers need something from production to investigate a
+  problem, they make a special request. If it is granted, the people who run production supply the day's archived WALs,
+  outside trading hours. The day is then published to the development environment's own Kafka, never to production's.
 
 **Publishing a day again is safe.** Each event carries the producer identity, the trading day and the sequence number, and
 is identical byte for byte each time it is published (section 11). A consumer that already holds an event discards it as a
 repeat, so publishing the whole day again adds only the events a consumer did not have.
 
-**What is still to be designed,** in the step of [oar_build_plan.md](oar_build_plan.md) that builds this:
+**What is still to be designed,** in the step of [oar_build_plan.md](oar_build_plan.md) that builds this. Who may see
+production's events in a development environment is settled above: no developer, except through a granted special request.
 
 - **Which archived WAL OAR reads, and how.** One way is a matching engine publisher started over the archived WAL, with
   no matching engine, which OAR subscribes to as it does every day. That uses the code OAR already runs. The other is OAR
@@ -2491,9 +2495,6 @@ repeat, so publishing the whole day again adds only the events a consumer did no
   sequence number of the last event it processed, and discards any event that is not later (section 11). A past day's
   events, published after the next day's have begun, would all be discarded. Either the past day is published to a topic of
   its own, or a consumer remembers the last sequence number for each trading day.
-- **Production's events in a development environment.** They must go only to that environment's own Kafka, never to
-  production's. They carry production's members' identities and orders, so who may see them in a development environment has
-  to be settled.
 
 ## 14. Open decisions {#oar_external_stream_open}
 
