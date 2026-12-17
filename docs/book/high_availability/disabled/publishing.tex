@@ -312,8 +312,8 @@ published again (\reqref{R-0241}).
   archived WAL, with no sequencer, named on its command line, so that its
   deployed configuration is unchanged. It reads a copy, and the archive is left
   exactly as the end of day left it, because until the record is complete the
-  archive is the only complete copy of the day. The recorder subscribes to that publisher as it does
-  every day, both started for the day being published; recovery is rare, so it
+  archive is the only complete copy of the day. The recorder, told the prefix on its command line,
+  subscribes to that publisher as it does every day, both started for the day being published; recovery is rare, so it
   uses the route that runs and is tested every day. A problem seen in production can be investigated by giving a
   development environment's consumers exactly what production's consumers were
   given. That is a special case: developers are not allowed near production's

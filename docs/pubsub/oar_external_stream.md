@@ -2500,6 +2500,13 @@ option it reads the WAL there instead of the one its configuration names, follow
 its last-state file, which would say the day is over, and finds the day's last execution report and its end from the records the
 WAL holds, which on a trading day it learns as they arrive from the sequencer. The option is on the command line because the
 archive differs from one replay to the next, as the trading day does, and so that a replay is plain from the command that started it.
+OAR is told it is replaying in the same way: `--replay` followed by the prefix, such as `recovery.`, given with `--trading-day`,
+everything else coming from its deployed configuration unchanged. With that option it publishes to the topic's full name with the
+prefix in front, for example `recovery.dev.venue.order_events`, and publishes at once, without a lease, because no arbiter or other
+instance runs during a replay. It finds the replaying publisher at the addresses in its configuration, because that publisher listens
+where the deployed one does, and it learns the trading day, finds its position in the topic and stops at the end of the day as it
+does every day.
+
 The archived WAL is copied to a working directory first, and the publisher is given the copy, which is deleted when the replay ends.
 The archive itself is never opened: opening a WAL opens it for writing, may add empty segment files kept ready for new records, and
 the publisher writes a snapshot file beside it, so a replay over the archive would leave it no longer as the end of day left it.
