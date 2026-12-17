@@ -28,7 +28,9 @@
 
 #include <LeasePairNumbers.hpp>
 #include <PublishedRecordFromEnvelope.hpp>
+#include <RecorderSubscriberId.hpp>
 #include <lease_messages.hpp>
+#include <matching_engine_publisher_test_events.hpp>
 #include <topics.hpp>
 #include <topics_registry.hpp>
 
@@ -43,6 +45,13 @@ namespace {
 
 // The arbiter pool's identity as a voter in deciding which publisher leads. The publishers are 1 and 2.
 constexpr int64_t arbiter_pool_voter_id = 3;
+
+// How often the leading publisher works out how long the oldest execution report the order activity recorder has not
+// acknowledged has been waiting. The age it reports can be short by up to this much.
+constexpr std::chrono::seconds recorder_backlog_check_interval{1};
+
+// The name the publisher's thread gives in its test events.
+constexpr const char* thread_name = "MepThread";
 
 pubsub_itc_fw::QueueConfiguration make_queue_config() {
     pubsub_itc_fw::QueueConfiguration configuration{};
@@ -66,7 +75,7 @@ pubsub_itc_fw::AllocatorConfiguration make_allocator_config(const MatchingEngine
 
 MatchingEnginePublisherThread::MatchingEnginePublisherThread(pubsub_itc_fw::ApplicationThread::ConstructorToken token, pubsub_itc_fw::QuillLogger& logger,
                                                              pubsub_itc_fw::Reactor& reactor, const MatchingEnginePublisherConfiguration& config)
-    : ApplicationThread(token, logger, reactor, "MepThread", pubsub_itc_fw::ThreadID{1}, make_queue_config(), make_allocator_config(config, logger),
+    : ApplicationThread(token, logger, reactor, thread_name, pubsub_itc_fw::ThreadID{1}, make_queue_config(), make_allocator_config(config, logger),
                         pubsub_itc_fw::ApplicationThreadConfiguration{})
     , config_(config)
     , follower_name_("mep_" + std::to_string(config.instance_id))
@@ -85,7 +94,11 @@ MatchingEnginePublisherThread::MatchingEnginePublisherThread(pubsub_itc_fw::Appl
     , technical_events_publisher_(
           *this, std::string(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::Topic::technical_events)),
           [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::technical_events); }, config.wal_directory, 0,
-          pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_bytes)) {}
+          pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_bytes)) {
+    if (config.recorder_backlog_enabled) {
+        recorder_backlog_.emplace(config.recorder_backlog_alarm_after, recorder_backlog_check_interval);
+    }
+}
 
 void MatchingEnginePublisherThread::refuse_a_wal_of_another_day() const {
     const std::optional<std::vector<uint8_t>> first = wal_.first_entry();
@@ -154,6 +167,20 @@ void MatchingEnginePublisherThread::on_initial_event() {
 
     wal_snapshot_timer_id_ = start_recurring_timer(std::chrono::seconds(config_.snapshot_interval_seconds));
 
+    if (config_.test_events.enabled) {
+        test_events_.emplace(test_event_links_, config_.test_events.component, static_cast<int64_t>(config_.instance_id), thread_name);
+    }
+    if (recorder_backlog_.has_value()) {
+        recorder_backlog_timer_id_ = start_recurring_timer(recorder_backlog_check_interval);
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                   "MepThread: while this publisher leads, it reports at Critical when an execution report has waited longer than {} ms for the "
+                   "order activity recorder to acknowledge it",
+                   config_.recorder_backlog_alarm_after.count());
+    } else {
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                       "MepThread: the environment does not run the order activity recorder, so this publisher does not measure how far behind it is");
+    }
+
     // Publish nothing until this instance actually becomes leader (adopt_role flips this).
     set_publisher_role(pubsub_itc_fw_app::Role::unknown);
 
@@ -176,6 +203,9 @@ void MatchingEnginePublisherThread::on_initial_event() {
 }
 
 void MatchingEnginePublisherThread::on_app_ready_event() {
+    if (test_events_.has_value()) {
+        connect_to_service(std::string(pubsub_itc_fw::TestEventChannel::service_name));
+    }
     connect_to_service("sequencer");
     connect_to_service("sequencer_secondary");
     if (config_.ha_enabled) {
@@ -186,6 +216,9 @@ void MatchingEnginePublisherThread::on_app_ready_event() {
 }
 
 void MatchingEnginePublisherThread::on_connection_established(pubsub_itc_fw::ConnectionID id) {
+    if (test_events_.has_value() && test_events_->on_connection_established(id)) {
+        return;
+    }
     const std::string_view service = id.service_name();
 
     if (service == "sequencer" || service == "sequencer_secondary") {
@@ -216,6 +249,11 @@ void MatchingEnginePublisherThread::on_connection_established(pubsub_itc_fw::Con
 }
 
 void MatchingEnginePublisherThread::on_connection_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) {
+    if (test_events_.has_value() && test_events_->on_connection_lost(id, reason)) {
+        PUBSUB_LOG(get_logger(), departure_level(), "MepThread: the connection to the test's event listener is lost ({}) -- no more test events are sent",
+                   reason);
+        return;
+    }
     if (id == sequencer_connection_id_) {
         sequencer_connection_id_ = pubsub_itc_fw::ConnectionID{};
         follower_client_->on_disconnected(id);
@@ -254,6 +292,10 @@ void MatchingEnginePublisherThread::on_connection_writable(pubsub_itc_fw::Connec
 }
 
 void MatchingEnginePublisherThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
+    if (test_events_.has_value() && test_events_->on_framework_pdu_message(message)) {
+        release_pdu_payload(message);
+        return;
+    }
     const pubsub_itc_fw::ConnectionID& connection_id = message.connection_id();
     const std::string_view service = connection_id.service_name();
 
@@ -337,6 +379,11 @@ void MatchingEnginePublisherThread::on_timer_event(pubsub_itc_fw::TimerID id) {
         return;
     }
 
+    if (id == recorder_backlog_timer_id_) {
+        check_recorder_backlog();
+        return;
+    }
+
     if (id == end_of_day_timer_id_) {
         stop_for_end_of_day(fmt::format("the end-of-day end of trading day {} at seq={}, published, and the time to stay up after it passed",
                                         config_.trading_day, end_of_day_seq_no_));
@@ -359,6 +406,16 @@ void MatchingEnginePublisherThread::adopt_role(pubsub_itc_fw_app::Role new_role)
                pubsub_itc_fw_app::to_string(new_role), epoch_);
     role_ = new_role;
     set_publisher_role(new_role);
+    if (recorder_backlog_.has_value()) {
+        if (new_role == pubsub_itc_fw_app::Role::leader) {
+            recorder_backlog_->start_watching(std::chrono::steady_clock::now());
+        } else if (recorder_backlog_->stop_watching()) {
+            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                           "MepThread: this publisher no longer leads, so it no longer reports how far behind the order activity recorder is. The "
+                           "publisher that leads now reports it, and says again that the recorder is behind if it still is");
+            report_recorder_backlog_to_test();
+        }
+    }
     if (new_role == pubsub_itc_fw_app::Role::follower) {
         // Stop publishing and drop all topic subscribers so they rediscover the new leader.
         orders_publisher_.drop_all_subscribers();
@@ -614,6 +671,9 @@ void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsu
     if (view.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::TechnicalEvent::message_pdu_id)) {
         note_technical_event(view.seq_no, view.payload.data, view.payload.size);
     }
+    if (recorder_backlog_.has_value() && pubsub_itc_fw_app::pdu_in_topic(view.pdu_id, pubsub_itc_fw_app::Topic::execution_reports)) {
+        recorder_backlog_->report_written(view.seq_no);
+    }
     orders_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
     execution_report_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
     technical_events_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
@@ -690,6 +750,11 @@ void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_
             orders_publisher_.on_subscribe_request(connection_id, view);
             return;
         case pubsub_itc_fw_app::Topic::execution_reports:
+            // The recorder asks for the execution reports after the last one it has found in the external messaging system, so
+            // everything up to that one has been published.
+            if (recorder_backlog_.has_value() && fix_common::is_recorder_subscriber_id(subscriber_id)) {
+                recorder_backlog_->acknowledged(view.from_seq_no);
+            }
             execution_report_publisher_.on_subscribe_request(connection_id, view);
             return;
         case pubsub_itc_fw_app::Topic::technical_events:
@@ -713,10 +778,64 @@ void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::Connec
     // Fan to every publisher; only the one that owns this connection acts (the ack is the
     // F2 truncation cursor + drives the lag policy). The MEP's WAL truncation itself is a
     // no-op (see topic_truncate_wal).
+    if (recorder_backlog_.has_value()) {
+        const std::optional<std::string> subscriber = execution_report_publisher_.subscriber_using(connection_id);
+        if (subscriber.has_value() && fix_common::is_recorder_subscriber_id(*subscriber)) {
+            recorder_backlog_->acknowledged(view.last_seq_no);
+        }
+    }
     orders_publisher_.on_ack(connection_id, view);
     execution_report_publisher_.on_ack(connection_id, view);
     technical_events_publisher_.on_ack(connection_id, view);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "MepThread: TopicAck conn={} last_seq_no={}", connection_id.get_value(), view.last_seq_no);
+}
+
+void MatchingEnginePublisherThread::check_recorder_backlog() {
+    const auto now = std::chrono::steady_clock::now();
+    const RecorderBacklogAlarm::Change change = recorder_backlog_->check(now);
+    if (change == RecorderBacklogAlarm::Change::None) {
+        return;
+    }
+    if (change == RecorderBacklogAlarm::Change::Raised) {
+        const bool recorder_subscribed = execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id);
+        const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(recorder_backlog_->waiting_age(now));
+        // Critical, because that is what production monitoring watches for in syslog. Trading is not stopped: the execution
+        // reports are kept in this publisher's WAL, and the recorder publishes them when it can.
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+                   "MepThread: the order activity recorder is behind. The oldest execution report it has not acknowledged has waited at least {} ms, "
+                   "longer than the {} ms allowed. The last execution report acknowledged is {}, and the newest written is {}. {}. Trading goes on, "
+                   "and the recorder publishes the waiting execution reports when it can, because they are kept in the WAL",
+                   waited.count(), config_.recorder_backlog_alarm_after.count(), recorder_backlog_->acknowledged_through(), recorder_backlog_->newest_written(),
+                   recorder_subscribed ? "A recorder is subscribed to the execution_reports topic, so it is running, but is not getting events "
+                                         "confirmed by the external messaging system as fast as execution reports arrive"
+                                       : "No recorder is subscribed to the execution_reports topic, so none is running, or none can reach this publisher");
+        report_recorder_backlog_to_test();
+        return;
+    }
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "MepThread: the order activity recorder has caught up. Every execution report written before the last check has been acknowledged, "
+               "up to {}",
+               recorder_backlog_->acknowledged_through());
+    report_recorder_backlog_to_test();
+}
+
+void MatchingEnginePublisherThread::report_recorder_backlog_to_test() {
+    if (!test_events_.has_value()) {
+        return;
+    }
+    pubsub_itc_fw_app::RecorderBacklogChanged event{};
+    event.behind = recorder_backlog_->raised();
+    event.leading = role_ == pubsub_itc_fw_app::Role::leader;
+    event.waited_milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(recorder_backlog_->waiting_age(std::chrono::steady_clock::now())).count();
+    event.acknowledged_through = recorder_backlog_->acknowledged_through();
+    event.newest_written = recorder_backlog_->newest_written();
+    event.recorder_subscribed = execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id);
+    test_events_->send_event(pubsub_itc_fw_app::RecorderBacklogChanged::message_pdu_id, event);
+}
+
+void MatchingEnginePublisherThread::PublisherTestEventLinks::send_test_event(const pubsub_itc_fw::ConnectionID& connection, int16_t pdu_id,
+                                                                             const uint8_t* bytes, size_t size) {
+    owner_.send_pdu_payload(connection, pdu_id, 0, bytes, size);
 }
 
 void MatchingEnginePublisherThread::set_publisher_role(pubsub_itc_fw_app::Role role) {

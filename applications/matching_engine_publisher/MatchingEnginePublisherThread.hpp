@@ -14,6 +14,7 @@
 #include <pubsub_itc_fw/LastStateFile.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/TopicPublisher.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
 #include <pubsub_itc_fw/WalFollowerClient.hpp>
@@ -26,6 +27,7 @@
 #include <topics_registry.hpp>
 
 #include "MatchingEnginePublisherConfiguration.hpp"
+#include "RecorderBacklogAlarm.hpp"
 
 namespace matching_engine_publisher {
 
@@ -189,6 +191,34 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // end-of-day end only once the copy is complete; answered on the same connection with the last record held.
     void handle_held_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
     void handle_wal_record_from_sequencer(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
+
+    // How far behind the order activity recorder is (docs/pubsub/oar_external_stream.md, section 13.2). The recorder
+    // acknowledges each execution report once the external messaging system holds the event made from it. Once a second the
+    // leading publisher works out how long the oldest execution report not yet acknowledged has been waiting. When that is
+    // longer than [recorder_backlog] alarm_after it logs at Critical, once, and when the recorder has caught up it logs at
+    // Info. Trading is not affected. Present only when [recorder_backlog] enabled is true, which it is in an environment that
+    // runs the recorder.
+    std::optional<RecorderBacklogAlarm> recorder_backlog_;
+    pubsub_itc_fw::TimerID recorder_backlog_timer_id_{};
+    // Asks recorder_backlog_ whether there is anything to tell a person, and tells them.
+    void check_recorder_backlog();
+    // Sends the test event that says what a person has just been told about the recorder's backlog, when a test started this
+    // publisher: that the recorder is behind, if the alarm is now raised, or otherwise that it has caught up or that this
+    // publisher no longer reports on it.
+    void report_recorder_backlog_to_test();
+
+    // How test events are sent, when a test started this publisher with a [test_events] section
+    // (docs/availability/test_events.md).
+    class PublisherTestEventLinks : public pubsub_itc_fw::TestEventLinksInterface {
+      public:
+        explicit PublisherTestEventLinks(MatchingEnginePublisherThread& owner) : owner_(owner) {}
+        void send_test_event(const pubsub_itc_fw::ConnectionID& connection, int16_t pdu_id, const uint8_t* bytes, size_t size) override;
+
+      private:
+        MatchingEnginePublisherThread& owner_;
+    };
+    PublisherTestEventLinks test_event_links_{*this};
+    std::optional<pubsub_itc_fw::TestEventChannel> test_events_;
 
     // Topic publisher helpers -- decode + route to the owning publisher
     void handle_topic_subscribe_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);

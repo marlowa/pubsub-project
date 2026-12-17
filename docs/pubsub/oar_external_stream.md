@@ -2164,6 +2164,31 @@ not acknowledged is older than `backlog_alarm_after`, set for each environment, 
 saying how old that record is and whether OAR is connected. It logs again, at Info, when OAR has caught up. Critical
 records go to syslog, which production monitoring watches.
 
+**How the publisher measures it.** OAR acknowledges an execution report once Kafka has confirmed that it holds the event
+made from that report, and it subscribes to the publisher from the last report Kafka already holds. The publisher counts
+both as acknowledgements, from either instance of OAR, which it recognises by the subscriber id each gives
+(`order_activity_recorder_` followed by its instance id). Once a second, the leading publisher writes down the sequence
+number of the newest execution report written to its WAL so far, and the time. The oldest report still waiting was
+written no later than the oldest of these notes that has not yet been acknowledged, so the time since that note is how
+long the report has waited, short by at most a second. The notes are kept in a fixed amount of memory, enough for one a
+second over the whole of `backlog_alarm_after`, so a long outage costs no more memory than a short one. OAR has caught up
+when every execution report written before the previous check has been acknowledged; a report written in the last
+second may still be waiting, which is normal when the venue is busy. The code is
+`applications/matching_engine_publisher/RecorderBacklogAlarm.hpp`.
+
+Only the leading publisher measures, because only it has subscribers. A publisher that starts to lead counts every
+execution report not yet acknowledged as written at that moment, because it cannot tell how long they have already
+waited. For the same reason, a publisher that has just been restarted counts only the execution reports written after
+it started: those it recovers from its own WAL are not counted until OAR acknowledges a later one. A publisher that stops
+leading says so at Info if it had raised the alarm, and the publisher that now leads raises it again if OAR is still
+behind.
+
+**The setting.** `backlog_alarm_after` is in the environment's `[oar]` section, as a string such as `"120s"`.
+`deploy.py` copies it into each publisher's `[recorder_backlog] alarm_after`, and sets `[recorder_backlog] enabled` from
+`[oar] enabled`. An environment that runs OAR must give the setting, and its deployment stops with an error if it does
+not. An environment that does not run OAR needs no setting, and its publishers do not measure anything. The development
+environment uses 120 seconds; the HA tests use 30.
+
 **The alarm is set from measurements.** It should not sound for an interruption the venue is meant to ride through, so it
 is set above the longest of these, with a margin:
 

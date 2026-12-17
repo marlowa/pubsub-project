@@ -394,6 +394,13 @@ library's range, whose own events use 140 to 153; the sequencer has 180 to 189, 
 gateway 190 to 208. The order activity recorder has 209, `StoringChanged`, defined in
 `applications/order_activity_recorder/order_activity_recorder_test_events.dsl`: whether it can store events in the external messaging
 system, whether it leads, and the reason. It is sent when the recorder logs the same change at Critical or Info.
+The matching engine publisher has 246, `RecorderBacklogChanged`, defined in
+`applications/matching_engine_publisher/matching_engine_publisher_test_events.dsl`: whether the publisher has said that the order
+activity recorder is behind, whether the publisher leads, how long the oldest execution report not acknowledged had waited, the last
+one acknowledged, the newest one written, and whether a recorder was subscribed. It is sent when the publisher logs that the recorder is behind at Critical,
+that it has caught up at Info, or that the publisher no longer leads and so no longer reports on it
+([docs/pubsub/oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.2). The sequencer and the matching engine also
+use the ids 240 to 245, beyond the range set aside.
 
 The engine sends `OrderOutcome` only for the comp ids its `[test_events]` section lists in `report_orders_of`. The
 test always lists `INJECT-TEST`, the comp id of `inject_order`, whose orders reach no member. It adds the member's

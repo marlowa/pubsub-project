@@ -1468,6 +1468,11 @@ external_messaging_system = "kafka"
 # Every event carries this, and consumers use it to recognise a repeated event. It must never change while a
 # consumer may still read events that carry the old one.
 producer_identity = "dev-venue-oar"
+# How long an execution report may wait for the recorder to acknowledge it before the leading matching engine publisher
+# logs at Critical that the recorder is behind (docs/pubsub/oar_external_stream.md, section 13.2). Trading goes on either
+# way. It must be longer than a restart of the leading recorder, the time the recorder then takes to publish what built up
+# meanwhile, and the other instance taking the lead, each measured on this environment's machines.
+backlog_alarm_after = "120s"
 
 [oar.kafka]
 bootstrap_servers = ["localhost:11310"]

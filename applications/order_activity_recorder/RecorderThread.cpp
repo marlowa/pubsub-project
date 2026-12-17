@@ -26,6 +26,7 @@
 #include <pubsub_itc_fw/WalFollowing.hpp>
 
 #include <LeasePairNumbers.hpp>
+#include <RecorderSubscriberId.hpp>
 #include <leader_follower.hpp>
 #include <lease_messages.hpp>
 #include <order_activity_recorder_test_events.hpp>
@@ -39,10 +40,9 @@ using external_messaging::ProducerReport;
 using external_messaging::PublishOutcome;
 using pubsub_itc_fw::FwLogLevel;
 
-// What this instance's publishers know it by. The two instances' names must differ: a publisher takes a second connection with the
-// same name for the same subscriber connecting again, and closes the first.
+// What this instance's publishers know it by.
 std::string subscriber_id(const OrderActivityRecorderConfiguration& config) {
-    return fmt::format("order_activity_recorder_{}", config.instance_id);
+    return fix_common::recorder_subscriber_id(config.instance_id);
 }
 
 // The number by which the arbiters, which have one vote between them, name themselves in lease messages.

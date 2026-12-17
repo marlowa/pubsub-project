@@ -6780,14 +6780,15 @@ _SCENARIOS: list[Scenario] = [
     # both recorders are killed. The member's orders must go on being accepted with no recorder running (R-0052). They are started
     # again, killed again before they have caught up, and started once more. Then the order event checker reads the events from Kafka, as a
     # consumer outside the venue would: there must be an event for every execution report the member was sent, in order, and any repeat
-    # must be the same as the first copy.
+    # must be the same as the first copy. Each time the recorders are down for less than the publishers' alarm age, so neither publisher
+    # may report that the recorder is behind (section 13.2).
     Scenario(
         number=150,
         short_name="recorder_killed_under_load",
         description="Both order activity recorders killed twice under load: trading goes on, and no event is missing or out of order",
         expected_outcome=(
             "every order is accepted while no recorder runs, and once one has caught up Kafka holds an event for every execution report the "
-            "member was sent, in order, any repeat being the same as the first copy"
+            "member was sent, in order, any repeat being the same as the first copy; no publisher reports that the recorder is behind"
         ),
         with_publishers=True,
         recorder_check=RecorderCheck.BOTH_RECORDERS_KILLED,
@@ -6821,14 +6822,17 @@ _SCENARIOS: list[Scenario] = [
     # 152 -- Kafka is killed while the recorder publishes to it, and started again.
     #
     # docs/pubsub/oar_external_stream.md, section 13. Orders must go on being accepted while Kafka is down, and once it is back the
-    # recorders, which are never restarted, must publish everything they could not.
+    # recorders, which are never restarted, must publish everything they could not. Kafka stays down until the leading publisher has
+    # reported, at Critical, that the recorder is behind, which it must do once and only once, and no sooner than its alarm age; and it
+    # must report that the recorder has caught up once Kafka holds every event (section 13.2, R-0240).
     Scenario(
         number=152,
         short_name="recorder_kafka_killed_under_load",
         description="Kafka killed under load and started again: trading goes on, and the order activity recorder loses no event",
         expected_outcome=(
-            "every order is accepted while Kafka is down, both recorders keep running, and once Kafka is back it comes to hold an event for "
-            "every execution report the member was sent, in order, any repeat being the same as the first copy"
+            "every order is accepted while Kafka is down, both recorders keep running, the leading publisher reports once that the recorder "
+            "is behind, and once Kafka is back it comes to hold an event for every execution report the member was sent, in order, any "
+            "repeat being the same as the first copy, and the publisher reports that the recorder has caught up"
         ),
         with_publishers=True,
         recorder_check=RecorderCheck.KAFKA_KILLED,
@@ -6864,14 +6868,16 @@ _SCENARIOS: list[Scenario] = [
     #
     # docs/pubsub/oar_external_stream.md, sections 12 and 12.1. The other recorder must take the lead, find the last event stored and
     # go on from there, publishing again whatever it cannot tell was stored (R-0078). The member's orders must be accepted throughout
-    # (R-0079). The recorder that was killed is started again and must follow. Then the same is done to the one that took over.
+    # (R-0079). The recorder that was killed is started again and must follow. Then the same is done to the one that took over. Taking
+    # over is quicker than the publishers' alarm age, so neither publisher may report that the recorder is behind (section 13.2).
     Scenario(
         number=154,
         short_name="recorder_leader_killed_under_load",
         description="The leading order activity recorder killed under load, each instance in turn: the other goes on from the last event stored",
         expected_outcome=(
             "each time the other recorder leads, every order is accepted, and Kafka comes to hold an event for every execution report the "
-            "member was sent, in order, any repeat being the same as the first copy; the recorder started again follows"
+            "member was sent, in order, any repeat being the same as the first copy; the recorder started again follows; no publisher "
+            "reports that the recorder is behind"
         ),
         with_publishers=True,
         recorder_check=RecorderCheck.LEADER_KILLED,
@@ -8867,12 +8873,22 @@ _FIX_UNANSWERED_LIMIT_NOW = 0
 _LEASE_TICK_NOT_CHECKED_NOW = False
 # Whether the sequencers send an engine they catch up every report, for the scenario being run.
 _SEND_EVERY_REPORT_NOW = False
+# How long, in seconds, an execution report may wait for the order activity recorder before the leading matching engine publisher
+# reports that the recorder is behind (docs/pubsub/oar_external_stream.md, section 13.2), in the scenarios that run the recorder. It is
+# shorter than the deployed age, so that scenario 152 can keep Kafka down for longer than it. It is longer than the interruptions the
+# other recorder scenarios make and must ride through without the alarm: in scenario 150 each period with no recorder running, and the
+# catch-up after it, lasted between 6 and 10 seconds on this machine.
+RECORDER_BACKLOG_ALARM_AFTER = 30
+# The same age for the scenario being run, or 0 when it runs no recorder. With 0 the publishers do not measure the backlog at all, as
+# in an environment that does not run the recorder; otherwise every scenario with publishers and no recorder would see the alarm.
+_RECORDER_BACKLOG_ALARM_AFTER_NOW = 0
 # How long the sequencer in the engines-on-the-WAL check spends on each report, in microseconds: slower than an engine
 # applying a catch-up sends them, so that every run of the check depends on the engine's pacing.
 _ENGINES_ON_THE_WAL_READ_REPORTS_SLOWLY_US = 20
 
 # The components that send test events so far. Others are added as their checks move onto test events.
-_TEST_EVENT_COMPONENTS = ("sequencer", "matching_engine", "arbiter", "fix_order_gateway", "binary_order_gateway", "order_activity_recorder")
+_TEST_EVENT_COMPONENTS = ("sequencer", "matching_engine", "arbiter", "fix_order_gateway", "binary_order_gateway", "order_activity_recorder",
+                          "matching_engine_publisher")
 
 
 def config_with_test_events(config: Path, listener: TestEventListener, name: str, report_orders_of: tuple = (),
@@ -8882,7 +8898,7 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
                             delay_statement_writes_ms: int = 0, stop_applying_after: str | None = None,
                             stop_sending_reports_after: str | None = None, members_most_connected: int = 0,
                             lease_tick_not_checked_between_messages: bool = False, send_every_report: bool = False,
-                            unanswered_limit: int = 0) -> Path:
+                            unanswered_limit: int = 0, recorder_backlog_alarm_after: int = 0) -> Path:
     """A copy of a component's configuration with a [test_events] section naming the listener, and the name this test
     knows the component by, which its threads give when they introduce themselves. report_orders_of lists the comp ids
     whose orders a matching engine reports the outcome of. comp_ids_without_session lists the comp ids whose reports a
@@ -8898,6 +8914,9 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
     behind the messages queued ahead of it. send_every_report, for a sequencer, sets [catch_up] send_every_report, so that
     it does not tell an engine it catches up the last command the WAL holds every report of. unanswered_limit, for a
     gateway, replaces its limit on unanswered commands ([unanswered_commands] limit), so that one member can reach it.
+    recorder_backlog_alarm_after, for a matching engine publisher, which is the one component with a [recorder_backlog] section, is how
+    many seconds an execution report may wait for the order activity recorder before the publisher reports it; 0 switches the
+    measurement off.
     hold_sequencer_connections, for a matching engine, makes it hold each sequencer's order connection until it knows
     whether it leads or follows. read_reports_slowly_us, for a sequencer, is how long it spends on each report from an
     engine, with its connections for reports limited; pace_reports false, for a matching engine, stops it pausing the
@@ -8945,9 +8964,27 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
         text, replaced = re.subn(r"^limit\s*=\s*\d+$", f"limit = {unanswered_limit}", text, flags=re.M)
         if replaced != 1:
             die(f"config_with_test_events: {config} has {replaced} limit settings, not one")
+    if "[recorder_backlog]" in text:
+        text = with_recorder_backlog(text, config, recorder_backlog_alarm_after)
     copy = config.with_name(f"{name}_test_events.toml")
     copy.write_text(text)
     return copy
+
+
+def with_recorder_backlog(text: str, config: Path, alarm_after: int) -> str:
+    """A matching engine publisher's configuration text, with its [recorder_backlog] section changed to measure the order activity
+    recorder's backlog with an age of alarm_after seconds, or not to measure it when alarm_after is 0. Only that section is changed,
+    because other sections have settings with the same names."""
+    start = text.index("[recorder_backlog]")
+    end = text.find("\n[", start)
+    end = len(text) if end < 0 else end
+    section = text[start:end]
+    wanted = (("enabled", "true" if alarm_after > 0 else "false"),) + ((("alarm_after", f'"{alarm_after}s"'),) if alarm_after > 0 else ())
+    for setting, value in wanted:
+        section, replaced = re.subn(rf"^{setting}\s*=.*$", f"{setting} = {value}", section, flags=re.M)
+        if replaced != 1:
+            die(f"config_with_test_events: the [recorder_backlog] section of {config} has {replaced} settings {setting}, not one")
+    return text[:start] + section + text[end:]
 
 
 def launch_app(name: str, bin_name: str, config: Path,
@@ -8986,7 +9023,8 @@ def launch_app(name: str, bin_name: str, config: Path,
                                          members_most_connected=_MEMBERS_MOST_CONNECTED_NOW if bin_name in ("fix_order_gateway", "binary_order_gateway") else 0,
                                          lease_tick_not_checked_between_messages=_LEASE_TICK_NOT_CHECKED_NOW if bin_name == "sequencer" else False,
                                          send_every_report=_SEND_EVERY_REPORT_NOW if bin_name == "sequencer" else False,
-                                         unanswered_limit=_FIX_UNANSWERED_LIMIT_NOW if bin_name == "fix_order_gateway" else 0)
+                                         unanswered_limit=_FIX_UNANSWERED_LIMIT_NOW if bin_name == "fix_order_gateway" else 0,
+                                         recorder_backlog_alarm_after=_RECORDER_BACKLOG_ALARM_AFTER_NOW)
     # Run each process from its config directory (etc/<component>), matching
     # devenv's per-component workdir.  Config-relative paths — notably the
     # gateway's fix_gateway.crt — resolve against this dir.  Log and config are
@@ -9585,8 +9623,15 @@ def clear_write_ahead_logs(prefix: Path) -> None:
     under the same comp id and the same ClOrdIDs as the scenario's own, and what the scenario counts is not what it
     sent (BUG-0201). The paths are the ones the deployment configures, read by devenv.clear_durable_state, which also
     clears the lease promise records and the arbiters' statements that belong to the day the WAL held.
+
+    devenv.clear_durable_state also empties the order activity recorder's topic in the development environment's Kafka when the
+    environment runs the recorder. The suite never uses that Kafka: each scenario that runs the recorder starts a Kafka of its own,
+    empty, in var/ha_test_kafka, on the same port. So that step is left out here. Done, it would start a second Kafka on a port the
+    scenario's own is already using, and that Kafka would stop at once.
     """
-    devenv.clear_durable_state(devenv.load_env(devenv.DEFAULT_ENV_FILE), prefix, fresh_book=False, fresh_wal=True)
+    environment = devenv.load_env(devenv.DEFAULT_ENV_FILE)
+    environment.setdefault("oar", {})["enabled"] = False
+    devenv.clear_durable_state(environment, prefix, fresh_book=False, fresh_wal=True)
 
 
 def venue_state_dir(prefix: Path) -> Path:
@@ -10097,6 +10142,11 @@ def keep_logs_of_failed_scenario(scenario: Scenario, args) -> Path | None:
 # The orders sent in one go to the scenarios that run the order activity recorder: enough that the recorder is still publishing their events
 # when something is killed.
 _RECORDER_LOAD = 20000
+# More records in the publisher's WAL than the 100 orders scenario 152 sends while Kafka is down can make, counted in sequence numbers,
+# which number every record and not only execution reports.
+_RECORDS_MORE_THAN_THE_ORDERS_SENT_DURING_THE_OUTAGE = 1000
+# The two matching engine publishers, from which the recorder reads.
+_PUBLISHERS = ("matching_engine_publisher_primary", "matching_engine_publisher_secondary")
 # How long Kafka may take to hold every event, once everything is running again.
 _RECORDER_CATCH_UP_TIMEOUT = 120.0
 
@@ -10235,6 +10285,40 @@ class RecorderScenario:
         log(f"  the checker read one event for each of the {len(wanted):,} execution reports, in order, and {counted.group(2)} identical repeats -- OK")
         self.events_of_earlier_days = held
 
+    def backlog_reports(self, since: int) -> list:
+        """What the matching engine publishers have said, at or after since, about how far behind the order activity recorder is: each
+        RecorderBacklogChanged event, oldest first. Each publisher is first asked for a checkpoint, so that an event still on its way
+        is not missed."""
+        for name in _PUBLISHERS:
+            if self.processes[name].poll() is None and not _TEST_EVENTS.settle(name):
+                die(f"{self.what}: {name} did not answer a checkpoint ({_TEST_EVENTS.failures[-1]}), so what it reported is not known")
+        _TEST_EVENTS.check()
+        message = _TEST_EVENTS.modules["matching_engine_publisher_test_events"].RecorderBacklogChanged
+        return [event for event in _TEST_EVENTS.events[since:] if isinstance(event.message, message)]
+
+    def require_no_backlog_alarm(self, since: int, while_what: str) -> None:
+        """Requires that no publisher has reported, at or after since, that the recorder is behind."""
+        raised = [event for event in self.backlog_reports(since) if event.message.behind]
+        if raised:
+            die(f"{self.what}: {while_what}, {raised[0].component} reported that the recorder was behind, the oldest execution report "
+                f"having waited {raised[0].message.waited_milliseconds} ms; the alarm is set at {RECORDER_BACKLOG_ALARM_AFTER} s")
+        log(f"  {while_what}, no publisher reported that the recorder was behind -- OK")
+
+    def await_backlog_report(self, *, behind: bool, timeout: float, since: int):
+        """Waits up to timeout seconds for the leading publisher to report, at or after since, that the recorder is behind, or, with
+        behind false, that it has caught up. Returns the event."""
+        message = _TEST_EVENTS.modules["matching_engine_publisher_test_events"].RecorderBacklogChanged
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            _TEST_EVENTS.pump(0.2)
+            _TEST_EVENTS.check()
+            for event in _TEST_EVENTS.events[since:]:
+                if isinstance(event.message, message) and event.message.behind == behind and event.message.leading:
+                    return event
+        what = "the recorder was behind" if behind else "the recorder had caught up"
+        die(f"{self.what}: no publisher reported within {timeout:.0f}s that {what}")
+        return None  # unreachable; die() exits
+
     # How many events the topic held when the checker last read it, and when the last long run of orders was sent.
     events_of_earlier_days = 0
     held_before_load = 0
@@ -10249,6 +10333,7 @@ def _kill_both_recorders(scenario: RecorderScenario) -> None:
 
 def check_both_recorders_killed(scenario: RecorderScenario) -> None:
     """Scenario 150."""
+    start = _TEST_EVENTS.mark()
     scenario.log_member_on()
     scenario.send_load()
     _kill_both_recorders(scenario)
@@ -10268,10 +10353,12 @@ def check_both_recorders_killed(scenario: RecorderScenario) -> None:
     for name in RECORDERS:
         scenario.start(name)
     scenario.check_events()
+    scenario.require_no_backlog_alarm(start, "with each recorder restarted within the time allowed")
 
 
 def check_leading_recorder_killed(scenario: RecorderScenario) -> None:
     """Scenario 154."""
+    start = _TEST_EVENTS.mark()
     scenario.log_member_on()
     for _instance in RECORDERS:
         leader, other = scenario.leading_recorder()
@@ -10285,6 +10372,7 @@ def check_leading_recorder_killed(scenario: RecorderScenario) -> None:
         scenario.start(leader)
         scenario.require(expect_follows(leader), scenario.args.recovery_timeout, since)
     scenario.check_events()
+    scenario.require_no_backlog_alarm(start, "with the other recorder taking the lead each time")
 
 
 def check_leading_recorder_frozen(scenario: RecorderScenario) -> None:
@@ -10391,12 +10479,36 @@ def check_recorder_kafka_killed(scenario: RecorderScenario) -> None:
     """Scenario 152."""
     scenario.log_member_on()
     scenario.send_load()
+    since = _TEST_EVENTS.mark()
     log(f"  killed Kafka (PID {scenario.kafka.kill_kafka()})")
     scenario.require_every_order_accepted("with Kafka down")
+    raised = scenario.await_backlog_report(behind=True, timeout=RECORDER_BACKLOG_ALARM_AFTER + 30.0, since=since)
+    log(f"  {raised.component} reported that the recorder is behind, the oldest execution report having waited "
+        f"{raised.message.waited_milliseconds} ms, with a recorder subscribed: {raised.message.recorder_subscribed} -- OK")
+    if raised.message.waited_milliseconds < RECORDER_BACKLOG_ALARM_AFTER * 1000:
+        die(f"{scenario.what}: the publisher reported the recorder behind after {raised.message.waited_milliseconds} ms, sooner than the "
+            f"{RECORDER_BACKLOG_ALARM_AFTER} s allowed")
+    if not raised.message.recorder_subscribed:
+        die(f"{scenario.what}: the publisher reported that no recorder was subscribed, and both were running and connected to it")
+    # That Kafka was killed while the load was being published is shown by the publisher, not by Kafka. Counting Kafka's events takes
+    # a few seconds, long enough for the recorder to finish publishing the load before the count comes back, and once Kafka is started
+    # again the recorder has every waiting event ready, and sends them all within a few seconds. The 100 orders sent while Kafka was
+    # down make far fewer records than this, so only the load can account for so many not yet acknowledged.
+    unacknowledged = raised.message.newest_written - raised.message.acknowledged_through
+    if unacknowledged <= _RECORDS_MORE_THAN_THE_ORDERS_SENT_DURING_THE_OUTAGE:
+        die(f"{scenario.what}: when the recorder was reported behind, only {unacknowledged:,} records had not been acknowledged, so Kafka "
+            f"was not killed while the load was being published, and the scenario would prove nothing")
+    log(f"  when the recorder was reported behind, {unacknowledged:,} records written to the publisher's WAL had not been acknowledged, "
+        f"so Kafka was killed while the load was being published -- OK")
+    scenario.require_every_order_accepted("with Kafka down and the recorder reported behind")
     scenario.kafka.start_kafka()
     log("  Kafka is started again")
-    scenario.require_events_still_to_come()
     scenario.check_events()
+    scenario.await_backlog_report(behind=False, timeout=60.0, since=since)
+    raised_reports = [event for event in scenario.backlog_reports(since) if event.message.behind]
+    if len(raised_reports) != 1:
+        die(f"{scenario.what}: the publishers reported the recorder behind {len(raised_reports)} times, and not once")
+    log("  the publisher reported that the recorder had caught up, and had reported it behind only once -- OK")
 
 
 def check_recorder_two_trading_days(scenario: RecorderScenario) -> None:
@@ -10841,7 +10953,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         global _LEASE_LOST_AND_REGAINED_NOW, _STATEMENT_WRITE_DELAY_MS_NOW, _STOP_APPLYING_NOW, _STOP_SENDING_NOW
         global _MEMBERS_MOST_CONNECTED_NOW, _LEASE_TICK_NOT_CHECKED_NOW, _SEND_EVERY_REPORT_NOW
         global _FIX_UNANSWERED_LIMIT_NOW
-        global _READ_REPORTS_SLOWLY_US_NOW
+        global _READ_REPORTS_SLOWLY_US_NOW, _RECORDER_BACKLOG_ALARM_AFTER_NOW
         _INSTALL_PREFIX = prefix
         _ANNOUNCEMENT_DELAY_MS_NOW = scenario.delay_session_announcements_ms
         _STATEMENT_WRITE_DELAY_MS_NOW = scenario.delay_statement_writes_ms
@@ -10849,6 +10961,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         _FIX_UNANSWERED_LIMIT_NOW = scenario.fix_gateway_unanswered_limit
         _LEASE_TICK_NOT_CHECKED_NOW = scenario.sequencer_lease_tick_not_checked_between_messages
         _SEND_EVERY_REPORT_NOW = scenario.sequencer_sends_every_report
+        _RECORDER_BACKLOG_ALARM_AFTER_NOW = RECORDER_BACKLOG_ALARM_AFTER if scenario.recorder_check is not None else 0
         # The engine that leads at the start is the one started first, which must lead before the other starts, and
         # otherwise the primary.
         dies_first = engine_first or "matching_engine_primary"

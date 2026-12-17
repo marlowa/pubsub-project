@@ -21,6 +21,7 @@
 #include <pubsub_itc_fw/ProtocolType.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 
 #include <leader_follower.hpp>
@@ -90,6 +91,13 @@ MatchingEnginePublisher::MatchingEnginePublisher(MatchingEnginePublisherConfigur
         service_registry_.add("arbiter_primary", pubsub_itc_fw::NetworkEndpointConfiguration{config_.arbiter_primary_host, config_.arbiter_primary_port},
                               pubsub_itc_fw::NetworkEndpointConfiguration{});
         service_registry_.add("arbiter_secondary", pubsub_itc_fw::NetworkEndpointConfiguration{config_.arbiter_secondary_host, config_.arbiter_secondary_port},
+                              pubsub_itc_fw::NetworkEndpointConfiguration{});
+    }
+
+    // Outbound: the test's event listener, only when a test started this publisher with a [test_events] section.
+    if (config_.test_events.enabled) {
+        service_registry_.add(std::string(pubsub_itc_fw::TestEventChannel::service_name),
+                              pubsub_itc_fw::NetworkEndpointConfiguration{config_.test_events.host, config_.test_events.port},
                               pubsub_itc_fw::NetworkEndpointConfiguration{});
     }
 

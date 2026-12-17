@@ -238,6 +238,26 @@ def recorder_namespace(env: dict, install_dir: Path) -> dict[str, str]:
             for prefix, section in (("oar_kafka", kafka), ("oar_kafka_registry", kafka.get("registry", {}))) if "trusted_certificates_file" in section}
 
 
+def recorder_backlog_namespace(env: dict) -> dict[str, str]:
+    """The placeholders of the matching engine publisher's [recorder_backlog] section (docs/pubsub/oar_external_stream.md, section 13.2).
+
+    The publisher measures how far behind the order activity recorder is only in an environment that runs the recorder, which is one whose
+    [oar] section says enabled = true. Such an environment must also say how long an execution report may wait for the recorder before the
+    publisher reports it at Critical, as [oar] backlog_alarm_after, because the right time depends on the machines and is measured on them.
+    An environment that does not run the recorder needs no such setting, and its publishers are given an age they never read.
+    Exits with an error if the recorder runs and the setting is missing or is not a string such as "120s".
+    """
+    oar = env.get("oar", {})
+    if not oar.get("enabled", False):
+        return {"recorder_backlog_enabled": "false", "recorder_backlog_alarm_after": "120s"}
+    alarm_after = oar.get("backlog_alarm_after")
+    if not isinstance(alarm_after, str) or not alarm_after:
+        sys.exit("error: [oar] enabled is true, so [oar] backlog_alarm_after must say how long an execution report may wait for the order "
+                 "activity recorder before the matching engine publisher reports it at Critical, as a string such as \"120s\" "
+                 "(docs/pubsub/oar_external_stream.md, section 13.2)")
+    return {"recorder_backlog_enabled": "true", "recorder_backlog_alarm_after": alarm_after}
+
+
 def set_up_kafka(env: dict, install_dir: Path, renew_certificates: bool) -> None:
     """Sets up the topics that the environment's programs publish to (docs/pubsub/oar_external_stream.md, section 10.5), and registers the
     schemas of what they publish (section 8.2). In an environment that runs a Kafka and a schema registry of its own, they are first made
@@ -1153,10 +1173,11 @@ def main() -> None:
     # reads at start (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
     # Where the administration service asks the sequencers, as an operator, to change a firm's share for today (section 5.1).
     # And the drop copy service's file of sessions, written here, and the directory of its files of numbers (docs/venue/drop_copy.md). And
-    # the order activity recorder's files of trusted certificates, made absolute.
+    # the order activity recorder's files of trusted certificates, made absolute. And whether the matching engine publishers measure how far
+    # behind the recorder is, and the age at which they report it.
     namespace.update({"sequencer_firm_shares_file": str(install_dir / "etc" / "sequencer" / "firm_shares.toml"),
                       **sequencer_operator_listeners(env, install_dir), **drop_copy_namespace(env, install_dir),
-                      **recorder_namespace(env, install_dir)})
+                      **recorder_namespace(env, install_dir), **recorder_backlog_namespace(env)})
     # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
     # made absolute as the install directory is, or the installation's own when one is given on the command line
     # (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).

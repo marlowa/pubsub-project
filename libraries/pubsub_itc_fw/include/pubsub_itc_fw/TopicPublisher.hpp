@@ -208,6 +208,32 @@ class TopicPublisher {
         answer_subscription(connection_id, std::string(view.topic_name), std::string(view.subscriber_id), view.role, view.from_seq_no);
     }
 
+    /**
+     * @brief Which subscriber uses a connection.
+     *
+     * A host that serves several topics can use this to find out who sent an acknowledgement, for example to measure how far
+     * behind one particular subscriber is.
+     *
+     * @param[in] connection_id A connection, either the data connection or the control connection of a subscriber.
+     * @return The subscriber id that subscriber gave when it subscribed, or nothing if no subscriber of this topic uses the
+     *         connection.
+     */
+    [[nodiscard]] std::optional<std::string> subscriber_using(ConnectionID connection_id) const {
+        const auto found = connection_to_subscriber_id_.find(connection_id);
+        if (found == connection_to_subscriber_id_.end()) {
+            return std::nullopt;
+        }
+        return found->second;
+    }
+
+    /**
+     * @param[in] wanted Says whether a subscriber id is one of those being looked for.
+     * @return Whether any subscriber that is subscribed to this topic now has an id that @p wanted accepts.
+     */
+    [[nodiscard]] bool has_subscriber(const std::function<bool(std::string_view)>& wanted) const {
+        return std::any_of(subscribers_.begin(), subscribers_.end(), [&wanted](const auto& entry) { return wanted(entry.first); });
+    }
+
     /// Advance a subscriber's ack cursor (for WAL truncation + lag) on TopicAck (data channel).
     /// A no-op for a connection this publisher does not own, so a host serving several
     /// publishers (e.g. the MEP, one publisher per topic over a shared WAL) may fan an ack

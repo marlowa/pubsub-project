@@ -198,6 +198,13 @@ does not change hands.
 
 *Meets* R-0239 and R-0240.
 
+**The backlog alarm is built.** The publisher's measurement is `RecorderBacklogAlarm`, with unit tests in
+`applications/matching_engine_publisher/tests/RecorderBacklogAlarmTest.cpp`, and the setting is `[oar] backlog_alarm_after`
+(section 13.2). Scenario 152 keeps Kafka down until the leading publisher reports that the recorder is behind, and requires it to do
+so once, no sooner than the alarm age, and to report that the recorder has caught up once Kafka holds every event. Scenarios 150 and
+154 restart the recorders, and have the other instance take the lead, within the alarm age, and require that no publisher reports
+the recorder behind. Giving up the lead is still to be built.
+
 ### Step 12: the end of the trading day, and switching OAR on
 
 The end of the day does not wait for OAR. On the end-of-day end, OAR goes on until every event of the day is confirmed, for

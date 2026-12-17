@@ -51,7 +51,8 @@ system = "${oar_external_messaging_system}"
 producer_identity = "${oar_producer_identity}"
 producer_topics = ["order_events"]
 # How long an event may wait to be confirmed before the recorder starts again after the last event stored. It must be
-# comfortably shorter than the backlog bound after which trading halts.
+# comfortably shorter than the environment's [oar] backlog_alarm_after, so that an event that is never confirmed is sent
+# again before the matching engine publisher reports that the recorder is behind.
 confirmation_timeout = "30s"
 # How long the recorder waits after a failure before it tries again.
 retry_delay = "500ms"

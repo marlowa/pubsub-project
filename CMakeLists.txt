@@ -786,6 +786,39 @@ add_custom_target(order_activity_recorder_test_events_generated ALL
 )
 install(FILES "${OAR_TEST_EVENTS_DSL_GENERATED_PY}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/python")
 
+# Matching engine publisher test events (ID 246), for the high availability tests only (docs/availability/test_events.md). The
+# Python module is installed into lib/python beside the library's, for the tests' listener.
+set(MEP_TEST_EVENTS_DSL_SOURCE "${CMAKE_SOURCE_DIR}/applications/matching_engine_publisher/matching_engine_publisher_test_events.dsl")
+set(MEP_TEST_EVENTS_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/matching_engine_publisher_test_events.hpp")
+set(MEP_TEST_EVENTS_PYTHON_DIR "${CMAKE_BINARY_DIR}/applications/matching_engine_publisher/python")
+set(MEP_TEST_EVENTS_DSL_GENERATED_PY "${MEP_TEST_EVENTS_PYTHON_DIR}/matching_engine_publisher_test_events.py")
+
+add_custom_command(
+    OUTPUT "${MEP_TEST_EVENTS_DSL_GENERATED_HPP}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
+            --namespace pubsub_itc_fw_app
+            "${MEP_TEST_EVENTS_DSL_SOURCE}"
+            --cpp "${MEP_TEST_EVENTS_DSL_GENERATED_HPP}"
+    DEPENDS "${MEP_TEST_EVENTS_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
+    COMMENT "Generating matching_engine_publisher_test_events.hpp from matching_engine_publisher_test_events.dsl"
+    VERBATIM
+)
+add_custom_command(
+    OUTPUT "${MEP_TEST_EVENTS_DSL_GENERATED_PY}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${MEP_TEST_EVENTS_PYTHON_DIR}"
+    COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
+            "${MEP_TEST_EVENTS_DSL_SOURCE}"
+            --python "${MEP_TEST_EVENTS_DSL_GENERATED_PY}"
+    DEPENDS "${MEP_TEST_EVENTS_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
+    COMMENT "Generating matching_engine_publisher_test_events.py from matching_engine_publisher_test_events.dsl"
+    VERBATIM
+)
+add_custom_target(matching_engine_publisher_test_events_generated ALL
+    DEPENDS "${MEP_TEST_EVENTS_DSL_GENERATED_HPP}" "${MEP_TEST_EVENTS_DSL_GENERATED_PY}"
+)
+install(FILES "${MEP_TEST_EVENTS_DSL_GENERATED_PY}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/python")
+
 # The events the order activity recorder publishes outside the venue: the header that encodes them in Avro's binary
 # encoding, and their Avro schema, which consumers decode them with. The namespace given to the schema is part of what
 # consumers depend on, and must not change once a version of the schema has been released.

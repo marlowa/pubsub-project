@@ -38,6 +38,18 @@ last_state_file = "${last_state_dir}/matching_engine_publisher_secondary.last_st
 # technical_events topic. A publisher cannot know whether a subscriber has received a message.
 stay_up_after_the_end_seconds = 10
 
+# How far behind the order activity recorder is (docs/pubsub/oar_external_stream.md, section 13.2). The recorder acknowledges each
+# execution report once the external messaging system holds the event made from it. While this publisher leads, it works out once a
+# second how long the oldest execution report not yet acknowledged has been waiting, and when that is longer than alarm_after it logs
+# at Critical, once. It logs at Info when the recorder has caught up. Trading goes on either way.
+[recorder_backlog]
+# Whether the environment runs the recorder. deploy.py sets it from the environment's [oar] enabled.
+enabled = ${recorder_backlog_enabled}
+# Set in the environment's [oar] backlog_alarm_after. It must be longer than the interruptions the venue is meant to ride through
+# without anyone being told: a restart of the leading recorder, the time it then takes to publish what built up meanwhile, and the
+# other instance taking the lead. Read only when enabled is true.
+alarm_after = "${recorder_backlog_alarm_after}"
+
 [ha]
 ha_enabled                      = ${ha_enabled}
 instance_id                     = 2

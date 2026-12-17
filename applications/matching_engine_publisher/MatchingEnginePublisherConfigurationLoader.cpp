@@ -3,11 +3,13 @@
 
 #include "MatchingEnginePublisherConfigurationLoader.hpp"
 
+#include <chrono>
 #include <string>
 
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
+#include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
 namespace matching_engine_publisher {
@@ -85,6 +87,17 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
                 std::to_string(config.stay_up_after_the_end_seconds));
         }
 
+        toml.get_required_except("recorder_backlog.enabled", config.recorder_backlog_enabled);
+        if (config.recorder_backlog_enabled) {
+            toml.get_required_except("recorder_backlog.alarm_after", config.recorder_backlog_alarm_after);
+            if (config.recorder_backlog_alarm_after < std::chrono::seconds(1)) {
+                throw pubsub_itc_fw::ConfigurationException(
+                    "MatchingEnginePublisherConfigurationLoader: recorder_backlog.alarm_after must be at least one second, because the backlog is "
+                    "measured once a second; got " +
+                    std::to_string(config.recorder_backlog_alarm_after.count()) + " ms");
+            }
+        }
+
         toml.get_required_except("ha.ha_enabled", config.ha_enabled);
         toml.get_required_except("ha.instance_id", config.instance_id);
         toml.get_required_except("ha.role", config.ha_role);
@@ -158,6 +171,8 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
         toml.get_required_except("event_queue_pool.initial_slabs", config.event_queue_pool_initial_slabs);
         toml.get_required_except("command_queue_pool.objects_per_slab", config.command_queue_pool_objects_per_slab);
         toml.get_required_except("command_queue_pool.initial_slabs", config.command_queue_pool_initial_slabs);
+
+        config.test_events = pubsub_itc_fw::TestEventsConfigurationLoader::load(toml);
 
     } catch (const pubsub_itc_fw::ConfigurationException&) {
         throw;

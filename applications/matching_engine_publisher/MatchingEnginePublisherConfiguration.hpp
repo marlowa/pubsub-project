@@ -10,6 +10,7 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/MetricsConfiguration.hpp>
+#include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 
 namespace matching_engine_publisher {
 
@@ -77,6 +78,15 @@ struct MatchingEnginePublisherConfiguration {
     /// How long the publisher stays up after the end-of-day end reaches its copy of the WAL, so that a subscriber that
     /// reconnects in that time still receives the end on the technical_events topic.
     int32_t stay_up_after_the_end_seconds{10};
+
+    // The order activity recorder's backlog (docs/pubsub/oar_external_stream.md, section 13.2)
+
+    /// Whether the environment runs the order activity recorder, from `[recorder_backlog] enabled`. When false, the publisher does
+    /// not measure how far behind the recorder is.
+    bool recorder_backlog_enabled{false};
+    /// How old the oldest execution report that no recorder has acknowledged may become before the publisher reports it at
+    /// Critical, from `[recorder_backlog] alarm_after`. Read only when recorder_backlog_enabled is true.
+    std::chrono::milliseconds recorder_backlog_alarm_after{std::chrono::minutes(2)};
 
     // HA -- leader-follower via arbiter pool
 
@@ -147,6 +157,9 @@ struct MatchingEnginePublisherConfiguration {
      * Copied into ReactorConfiguration, which is where the Reactor reads it from.
      */
     pubsub_itc_fw::MetricsConfiguration metrics_configuration;
+
+    /// Where to send test events, from the optional [test_events] section; see docs/availability/test_events.md.
+    pubsub_itc_fw::TestEventsConfiguration test_events;
 };
 
 } // namespaces
