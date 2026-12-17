@@ -207,22 +207,24 @@ refused.
   \covers{ha_test:111}
 \end{requirement}
 
-\begin{requirement}{R-0222}{The end of the trading day waits a limited time for the external record}
-  At the end of the trading day the venue shall wait, for no longer than a configured
-  time, until the external messaging system has confirmed every event up to the one that
-  enters end of day. Where that time passes first, the leading sequencer shall report at
-  Critical that the day is ending with its external record incomplete, naming the
-  trading day and saying that its archived WALs must be kept until the record has been
-  completed from them, and the day shall then end.
-  \rationale{Members' trading must not depend on systems outside the venue, today or on
-  the next trading day. Waiting without limit would let a failure of the external
-  messaging system keep the next day from starting. On a normal day the recorder is a
-  fraction of a second behind at the close, so a short wait completes the record before
-  the day's files are archived. What is not published by then is still in the archived
+\begin{requirement}{R-0222}{The end of the trading day does not wait for the external record}
+  The venue shall end the trading day without waiting for the external messaging
+  system. After the end of the day, the recorder shall go on until the external
+  messaging system has confirmed every event of the day, for no longer than a
+  configured time. Where that time passes first, the recorder, and the publisher
+  whose records it reads, shall each report at Critical that the day's external
+  record is incomplete, naming the trading day and the last event confirmed, and
+  saying that the day's archived WALs must be kept until the record has been
+  completed from them.
+  \rationale{Members' trading must not depend on systems outside the venue, on the day
+  or on the next one, so the sequencer's end of day depends on nothing outside the
+  venue. On a normal day the recorder is a fraction of a second behind, so it completes
+  the record before it stops. What is not published by then is still in the archived
   WALs, and is published from them (\reqref{R-0241}), so a person has to be told which
-  day is incomplete, and has to keep its archive until it is complete. Production
-  monitoring raises its alarms from Critical records (\cref{sec:syslog-for-alarms}). The
-  sequencer reports it because the recorder itself may be what has failed.}
+  day is incomplete, and has to keep its archive until it is complete. The publisher
+  reports it as well as the recorder, because the recorder itself may be what has
+  failed. Production monitoring raises its alarms from Critical records
+  (\cref{sec:syslog-for-alarms}).}
   \uncovered{no scenario checks it}
 \end{requirement}
 
@@ -266,5 +268,5 @@ A phase or a halt for one instrument is a different message from the venue's, as
 \texttt{SecurityStatus} (35=f) from \texttt{TradingSessionStatus} (35=h). This section specifies
 the venue's phase only, and a status for one instrument can be added without changing it.
 
-How the order activity recorder's report that the day is completely recorded reaches the end-of-day
-procedure is specified with the recorder.
+The end of the trading day does not wait for the order activity recorder
+(\reqref{R-0222}).

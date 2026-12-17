@@ -164,12 +164,11 @@ keeps one number as its position in everything it reads, which works only if eve
 numbered from one sequence ([oar_external_stream.md](../pubsub/oar_external_stream.md) sections 12.1
 and 13.6).
 
-**End of day waits a limited time for the recorder to report that every event of the day is confirmed**
-by the external messaging system. The start of `eod` is declared by the venue's schedule; the end of
-it waits for the recorder so that, on a normal day, the external record is complete before the day's
-files are archived. If the time passes first, the day ends anyway, and the record is completed from
-the archived WALs, so that a failure outside the venue never keeps the next day from starting. How the recorder's report reaches the end-of-day procedure is designed with the recorder.
-For the recorder's report to mean the day is fully recorded, no order record may follow the `eod` event,
+**End of day does not wait for the recorder.** The start of `eod` is declared by the venue's
+schedule, and its end depends on nothing outside the venue, so that a failure there never keeps the
+next day from starting. The recorder goes on after the end until every event of the day is confirmed
+by the external messaging system, for a limited time, and a day it cannot finish is completed from
+the archived WALs. For the day's events to end at `eod`, no order record may follow the `eod` event,
 which is why the table below refuses cancels after the close.
 
 ### The control-plane path already exists in the right shape

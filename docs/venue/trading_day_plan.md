@@ -175,10 +175,10 @@ check is what makes the recorder's rule hold:
 **no order record follows the `eod` event**, because nothing that can produce one is accepted after the close
 and everything the close produced is in the WAL before `eod` is written.
 
-During `eod` nothing further is sequenced. End of day is complete when the order activity recorder reports
-that it has every event up to the `eod` event confirmed by the external messaging system, or when a limit of time
-has passed, after which the day's external record is completed from its archived WALs
-([oar_external_stream.md](../pubsub/oar_external_stream.md), sections 13.6 and 13.8). The leading sequencer then
+During `eod` nothing further is sequenced. End of day does not wait for the order activity recorder, which goes on
+after it until every event of the day is confirmed by the external messaging system, for a limited time; a day it cannot
+finish is completed from its archived WALs ([oar_external_stream.md](../pubsub/oar_external_stream.md), sections 13.6 and
+13.8). The leading sequencer then
 writes a second event, the end of the end of day, and every component, on receiving it, shuts itself down
 and archives every file it wrote during the day
 ([start_and_end_of_day.md](start_and_end_of_day.md), section 4; [BUG-0137](../bug_list.md#bug_0137)). That
@@ -493,9 +493,9 @@ Steps 6 to 8 do not depend on one another and can be done in any order after ste
    because the close has already cancelled everything and the recorder needs no order record after `eod`; and
    the matching engine treats `pre_open` like `open`, because it does no matching.
 3. **Members may log on during `eod`**, as in every other phase (section 2.1).
-4. **How the recorder's report that the day is confirmed reaches the end-of-day procedure is designed with the
-   recorder.** Until the recorder exists, the procedure goes from `eod` straight to stopping the components
-   (section 2.5).
+4. **The end-of-day procedure does not wait for the recorder.** It goes from `eod` straight to stopping the
+   components (section 2.5), and the recorder finishes the day by itself
+   ([oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.6).
 5. **The phase moves on while trading is halted, except while halted because a matching engine cannot account
    for the orders the venue holds** (section 2.6).
 6. **The schedule is held in the sequencer**: it is a record in the WAL, sent with the start-of-day request, and

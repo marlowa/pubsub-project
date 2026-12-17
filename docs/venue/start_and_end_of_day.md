@@ -296,8 +296,8 @@ and apply each record as it arrives.
      such report is before the begin, and a repeat written after the begin is before the end, which the follower
      sequencer confirms it holds before the leading sequencer shuts down.
    - **Every copy is complete.** The follower sequencer and both publishers hold every record up to the end-of-day
-     begin, and the order activity recorder has reported that every event up to it is confirmed by the external
-     messaging system ([trading_day_plan.md](trading_day_plan.md), decision 4; no environment runs the recorder yet).
+     begin. The end of the day does not wait for the order activity recorder, which finishes publishing the day after it
+     ([oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.6).
 
    **Agreed: the end of day is two events.**
    - **The end-of-day begin** (`EndOfDayBegin`) is the phase called `EndOfDay` today, entered at the time in the
@@ -305,11 +305,10 @@ and apply each record as it arrives.
      copies of the WAL are completed. No component shuts down on it.
    - **The end-of-day end** (`EndOfDayEnd`) is a new phase, the last of the day. The leading sequencer writes it
      once the follower sequencer and both publishers have confirmed they hold every record up to the end-of-day
-     begin, or the limit of time in decision 4 has passed, and the order activity recorder has reported that every
-     event up to the begin is confirmed, or a limit of time of its own has passed. The day is then complete in the
-     external record, or a person is told that it is not and it is completed later from the archived WALs
-     ([oar_external_stream.md](../pubsub/oar_external_stream.md), sections 13.6 and 13.8). The development environment runs the
-     recorder; the sequencer does not wait for it yet. It means "shut down and archive now". It is a record in the WAL like the first, so every
+     begin, or the limit of time in decision 4 has passed. It does not wait for the order activity recorder, which goes on
+     after the end until every event of the day is confirmed, for a limited time, and otherwise reports the day as
+     incomplete so that it is completed from the archived WALs ([oar_external_stream.md](../pubsub/oar_external_stream.md),
+     sections 13.6 and 13.8). It means "shut down and archive now". It is a record in the WAL like the first, so every
      component receives it by the same routes, and both sequencers' WALs end with it.
 
    **How the leading sequencer learns that each copy is complete.** The follower sequencer acknowledges every record

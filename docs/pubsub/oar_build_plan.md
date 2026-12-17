@@ -200,18 +200,20 @@ does not change hands.
 
 ### Step 12: the end of the trading day, and switching OAR on
 
-OAR reports that every event of the day is confirmed, and the leading sequencer waits for that, for no longer than
-`end_of_day_recorder_wait`, before it ends the day. If the time passes first, it says at Critical that the day is ending with its
-external record incomplete, and ends the day (section 13.6). OAR then runs in the normal test runs of `ha_test.py`, as it already runs in the development
-environment.
+The end of the day does not wait for OAR. On the end-of-day end, OAR goes on until every event of the day is confirmed, for
+no longer than `end_of_day_wait`, and then stops. The matching engine publisher stays up until OAR has acknowledged every
+execution report of the day, for no longer than the same time. If the time passes first, each reports at Critical that the
+day's external record is incomplete (section 13.6). OAR then runs in the normal test runs of `ha_test.py`, as it already runs in
+the development environment.
 
-*Tested by* scenarios that end a normal day; end a day while Kafka is stopped, and show that the day ends after the wait with the
-Critical report, and that the next day starts and trades; and change the leading sequencer during the wait.
+*Tested by* scenarios that end a normal day and show that Kafka holds every event of it; end a day while Kafka is stopped, and
+show that the day ends on time, that OAR and the publisher each report it at Critical, and that the next day starts and trades;
+and end a day while no OAR is running, and show that the publisher reports it.
 
 *Meets* R-0222.
 
-**One design decision is needed here,** and Andrew makes it before this step is built: how OAR's report reaches the leading
-sequencer.
+**One design decision is needed here,** and Andrew makes it before this step is built: how OAR knows, when the end-of-day end
+arrives, that it has every execution report of the day, since the two come on separate topics (section 13.6).
 
 ### Step 12a: publishing a past day from its archived WALs
 
