@@ -200,17 +200,18 @@ does not change hands.
 
 ### Step 12: the end of the trading day, and switching OAR on
 
-OAR reports that every event of the day is confirmed, and the leading sequencer waits for that before it ends the day. It says at
-Critical when the wait is long (section 13.6). OAR then runs in the normal test runs of `ha_test.py`, as it already runs in the development
+OAR reports that every event of the day is confirmed, and the leading sequencer waits for that, for no longer than
+`end_of_day_recorder_wait`, before it ends the day. If the time passes first, it says at Critical that the day is ending with its
+external record incomplete, and ends the day (section 13.6). OAR then runs in the normal test runs of `ha_test.py`, as it already runs in the development
 environment.
 
-*Tested by* scenarios that end a normal day, end a day while Kafka is stopped and then start Kafka again, and change the leading
-sequencer during the wait.
+*Tested by* scenarios that end a normal day; end a day while Kafka is stopped, and show that the day ends after the wait with the
+Critical report, and that the next day starts and trades; and change the leading sequencer during the wait.
 
 *Meets* R-0222.
 
-**Two design decisions are needed here,** and Andrew makes both before this step is built: how OAR's report reaches the leading
-sequencer; and whether the end of the day still waits for OAR with no limit of time once step 12a is built (section 14, question 2).
+**One design decision is needed here,** and Andrew makes it before this step is built: how OAR's report reaches the leading
+sequencer.
 
 ### Step 12a: publishing a past day from its archived WALs
 

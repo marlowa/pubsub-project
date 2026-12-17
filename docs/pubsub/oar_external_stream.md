@@ -57,8 +57,9 @@ Related documents:
 - **Every event can be decoded.** Its writer's schema can always be found from the event itself
   (section 8). Every version of the schema is compatible with every earlier one in both directions
   (section 6).
-- **The trading day is fully recorded before it ends.** The leading sequencer ends the day only once OAR
-  reports that every event up to the end-of-day begin is confirmed, however long that takes (section 13.6).
+- **Every trading day is fully recorded, even if not by the time it ends.** The leading sequencer waits a limited time at the
+  end of the day for OAR to report that every event is confirmed. If the time passes first, the day ends anyway, a person
+  is told, and OAR publishes the rest from the day's archived WALs (sections 13.6 and 13.8).
 
 **OAR does not guarantee:**
 
@@ -2321,45 +2322,44 @@ things are true:
 
 - the follower sequencer and both publishers hold every record up to the begin, or a limit of time set for
   each environment has passed;
-- OAR has reported that it has finished the day. **No limit of time applies to this.**
+- OAR has reported that it has finished the day, or `end_of_day_recorder_wait`, a limit of time set for each environment,
+  has passed.
 
 Every component, OAR included, shuts down when it receives the end-of-day end, and its launcher archives its files.
 
-**The end of day waits for OAR because the events could not be published later.** The next trading day starts with
-none of this day's files, so the matching engine publisher would no longer hold the records. Consumers would
-also discard events of this day that arrived after the first event of the next (section 11). Waiting costs little, because
-the venue is not trading. Whether the wait is still needed once a past day can be published from its archived WALs (section 13.8) is open
-(section 14, question 2).
+**The end of day waits for OAR, but only for a limited time.** On a normal day OAR is a fraction of a second behind at
+the close, so a short wait means the day's external record is complete when the day's files are archived, and nothing has
+to be published from the archive. Waiting without limit would let a failure outside the venue keep the next trading day
+from starting, and members' trading must never depend on systems outside the venue. What is not published by the end of
+the wait is not lost: it is in the day's archived WALs, and OAR publishes it from them (section 13.8).
 
 In an environment that runs no OAR, the sequencer's configuration says so and the sequencer does not wait for
 it. `deploy.py` works this out from the environment file, as it already does for the number of publishers.
 
-**A person is told that the day is waiting.** If OAR has not reported when the limit of time for the other copies
-passes, the leading sequencer logs it at Critical, once, saying that the day cannot end until OAR has finished.
-Critical records go to syslog, which production monitoring watches. The sequencer reports it, and not only
-OAR, because OAR may not be running at all. A sequencer that takes the lead during the wait
-counts the limit again and reports it too.
+**A person is told when the day ends with its external record incomplete.** If `end_of_day_recorder_wait` passes before
+OAR has reported, the leading sequencer logs at Critical, once, that the day is ending with its external record incomplete,
+names the trading day, and says that its archived WALs must be kept until the record has been completed from them (section
+13.8). It then writes the end-of-day end. Critical records go to syslog, which production monitoring watches. The
+sequencer reports it, and not only OAR, because OAR may not be running at all. A sequencer that takes the lead during the
+wait counts the limit again.
 
-While it waits, OAR reports the problem and keeps trying, and never treats an unconfirmed event as done. Once the external
-messaging system works again, OAR publishes what is left, and the day ends without anybody asking for it. The waiting is part of
-OAR's normal work, done before the process is told to stop, so the framework's limit on how long a
-thread may take to stop does not come into it. OAR does not call `rd_kafka_flush()` to wait, because
-librdkafka delivers the confirmations it collects to whichever thread calls it; OAR waits until its
-count of unconfirmed events reaches zero, while the helper thread goes on collecting them (section
-3.3).
+While it waits, OAR reports any problem and keeps trying, and never treats an unconfirmed event as done. The waiting is part
+of OAR's normal work, done before the process is told to stop, so the framework's limit on how long a thread may take to
+stop does not come into it. OAR does not call `rd_kafka_flush()` to wait, because librdkafka delivers the confirmations it
+collects to whichever thread calls it; OAR waits until its count of unconfirmed events reaches zero, while the helper thread
+goes on collecting them (section 3.3). If it receives the end-of-day end first, it stops, and logs at Critical the trading
+day and the last event the external messaging system confirmed, so that a person knows where the record has to be
+completed from.
 
-**If the second external messaging system is lost as well, the day does not end, so the next cannot start, until one of
-them is working again.** OAR moves to the second system if the first is lost for good (section 12.3). If neither can be
-used, trading goes on until the close, and then the day does not end. There is deliberately no command that ends the day without
-OAR. Systems outside the venue depend on receiving every order event, so trading on without
-them would do more harm than not trading. The loss of both sites' systems would also need an extraordinary cause, and
-it would be dealt with by the people responsible for the venue and not by a command prepared beforehand. Nothing is lost in
-the meantime: the sequencers' and publishers' WALs hold every record, and OAR publishes the rest once it can reach either
-system.
+**If both external messaging systems are lost, the venue still trades, and the next day still starts.** OAR moves to the
+second system if the first is lost for good (section 12.3). If neither can be used, trading goes on, the day ends after
+`end_of_day_recorder_wait`, and the next day starts as usual. Every record is in the sequencers', matching engines' and
+publishers' archived WALs, and OAR publishes each day that is not complete once it can reach either system again (section
+13.8).
 
 If OAR is told to stop at any other time during the day, it stops reading, closes its producer and
 finishes. Nothing is lost: whatever was unconfirmed is published again when it next starts during the
-same day (section 12.1), and the day does not end until it has been.
+same day (section 12.1), or from the archived WALs if the day has ended by then (section 13.8).
 
 ### 13.7 How OAR notices that it cannot reach Kafka, and why this is not monitoring Kafka
 
@@ -2397,7 +2397,7 @@ The answers can differ. If a firewall rule changes, a password is withdrawn or a
 truthfully reports a healthy cluster while OAR can store nothing. A component that reports that it cannot do its own job is
 not monitoring Kafka, any more than a gateway that reports that it has lost its sequencer is monitoring the sequencer.
 The venue's operators also need to be told by the venue, because systems outside it receive nothing while OAR cannot
-publish (section 13), and the trading day cannot end (section 13.6).
+publish (section 13), and a day that ends before OAR has published everything has to be completed from its archive (section 13.6).
 
 **Why OAR does not wait until an event fails.** On a quiet day there could be hours between one event and the next. The fault
 would come to light only when somebody traded, or at the end of the day. librdkafka already knows sooner, so
@@ -2427,9 +2427,9 @@ cases OAR reports the fault once it has an event to publish.
 At the end of each trading day the venue's files are archived, and the next day starts without them. OAR can publish a day
 that has ended, from that day's archived WALs (R-0241). This is wanted for two reasons:
 
-- **Recovery.** If the external record of a day is not complete when its files are archived, because neither external
-  messaging system could be reached or because events are found to be missing afterwards, OAR publishes the day again and
-  the record is completed.
+- **Recovery.** If the external record of a day is not complete when its files are archived, because the end of the day
+  did not wait any longer for OAR (section 13.6), or because events are found to be missing afterwards, OAR publishes the
+  day again and the record is completed. The archive of such a day is kept until then.
 - **Investigation.** A problem seen in production is investigated by publishing the production day's events from its
   archived WALs to a development environment's own Kafka, so that the consumers there are given what production's
   consumers were given.
@@ -2463,9 +2463,3 @@ Nothing remains open for Kafka. One question remains for Pulsar:
    program that it has lost its connection (section 13.7). The size of a Pulsar
    deployment is also still to be settled, and how split-brain is prevented in each of its layers: the brokers, the
    separate storage layer and the metadata store.
-
-2. **Whether the end of the trading day still waits for OAR with no limit of time (R-0222), once a past day can be
-   published from its archived WALs (section 13.8).** The wait exists because the day's events could not otherwise be
-   published once its files were archived (section 13.6). If they can, the day could end after a limit of time, and OAR
-   publish the rest from the archive, so that a lasting outage of both external messaging systems would not keep the next
-   day from starting.

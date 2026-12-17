@@ -176,8 +176,9 @@ check is what makes the recorder's rule hold:
 and everything the close produced is in the WAL before `eod` is written.
 
 During `eod` nothing further is sequenced. End of day is complete when the order activity recorder reports
-that it has every event up to the `eod` event confirmed by the external messaging system
-([oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.6), however long that takes. The leading sequencer then
+that it has every event up to the `eod` event confirmed by the external messaging system, or when a limit of time
+has passed, after which the day's external record is completed from its archived WALs
+([oar_external_stream.md](../pubsub/oar_external_stream.md), sections 13.6 and 13.8). The leading sequencer then
 writes a second event, the end of the end of day, and every component, on receiving it, shuts itself down
 and archives every file it wrote during the day
 ([start_and_end_of_day.md](start_and_end_of_day.md), section 4; [BUG-0137](../bug_list.md#bug_0137)). That
