@@ -34,8 +34,8 @@ Add the build's checks: a released schema never changes, every version is compat
 adds, at the end (section 6.3). The check on compatibility uses Avro's Java library, from a small Maven module.
 
 *Tested by* giving the checks schemas that break each rule in turn: a field removed, renamed, inserted in the middle or moved, an
-enumeration value removed, and a released file edited. Each must fail the build. Version 1 is not marked as released until step
-15, so it can still be corrected while OAR is being built.
+enumeration value removed, and a released file edited. Each must fail the build. Version 1 of the schema is not marked as released
+until the project itself releases version 1.0.0, which is not part of this plan, so it can still be corrected until then.
 
 *Meets* R-0212 and R-0213.
 
@@ -265,8 +265,10 @@ OAR's own work is fast enough. The figures for production have to be measured on
 
 ### Step 15: finishing
 
-Mark version 1 of the schema as released. Check the book's and the design's claims against
-the code. Write the component's own document and its operations guide.
+Check the book's and the design's claims against the code. Write the component's own document and its operations guide.
+
+Version 1 of the schema is not marked as released here. That is done when the project releases version 1.0.0, and not before,
+because until then the schema may still change without a new version.
 
 ## What is needed from Andrew
 

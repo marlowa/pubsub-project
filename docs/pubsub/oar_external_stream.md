@@ -740,7 +740,8 @@ build finds a file that was edited, removed, or put there by hand.
 
 The checks are made by `python/tools/schema_checks/check_released_schemas.py`. Every build runs it before compiling anything, and
 again, for Avro's own rules, once the Java programs are built. Until version 1 is released there is nothing to compare with, and the
-checks pass.
+checks pass. Version 1 is marked as released when the project releases version 1.0.0, and not before: until then the schema may
+still change without a new version.
 
 The build enforces three rules:
 
