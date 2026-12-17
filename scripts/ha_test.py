@@ -230,7 +230,7 @@ from toml_parser import read_toml
 from wal_reading import (numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, wal_end_position, wal_entries, wal_problems,
                          wal_record_ids, wal_records_after)
 from kafka_administration import KafkaError
-from recorder_kafka import CANNOT_STORE_ALARM_AFTER, RECORDERS, RecorderKafka, missing_variables
+from recorder_kafka import CANNOT_STORE_ALARM_AFTER, RECORDER_END_OF_DAY_WAIT, RECORDERS, RecorderKafka, missing_variables
 from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
 from scram_credentials import write_scram_credential
 from test_event_listener import (ReceivedEvent, TestEventListener, catch_up, connection_made, follows, granted_to, introduced, lease_changed,
@@ -1311,6 +1311,8 @@ class RecorderCheck(Enum):
     CUT_OFF_FROM_KAFKA = 7
     ARBITERS_RESTARTED = 8
     BOTH_CUT_OFF_FROM_KAFKA = 9
+    DAY_ENDS_WITH_KAFKA_STOPPED = 10
+    DAY_ENDS_WITH_NO_RECORDER = 11
 
 
 class Scenario(NamedTuple):
@@ -6848,14 +6850,17 @@ _SCENARIOS: list[Scenario] = [
     # docs/pubsub/oar_external_stream.md, sections 9 and 11. The venue's sequence numbers start again at 1 each day, while the topic keeps
     # both days' events. The venue trades, ends its day, cancelling every order still open, and is started for the next one with new
     # WALs. The recorder must not take yesterday's last event for its position in today's records, and the checker, which remembers where
-    # it stopped, must not take today's events for repeats of yesterday's.
+    # it stopped, must not take today's events for repeats of yesterday's. At the end of the first day the recorders must stop of their
+    # own accord, the leader once Kafka has confirmed every event of the day, and neither the recorder nor the publisher may report the
+    # day's record incomplete (section 13.6, R-0222).
     Scenario(
         number=153,
         short_name="recorder_two_trading_days",
         description="Two trading days against one Kafka: the second day's events follow the first's, and none is missing",
         expected_outcome=(
-            "for each of the two days, Kafka holds an event for every execution report the member was sent that day, in order, and the "
-            "checker takes none of the second day's events for a repeat of the first day's"
+            "at the end of the first day both recorders stop of their own accord, and neither the leading recorder nor the leading "
+            "publisher reports the day's record incomplete; for each of the two days, Kafka holds an event for every execution report the "
+            "member was sent that day, in order, and the checker takes none of the second day's events for a repeat of the first day's"
         ),
         with_publishers=True,
         recorder_check=RecorderCheck.TWO_TRADING_DAYS,
@@ -6974,6 +6979,52 @@ _SCENARIOS: list[Scenario] = [
         ),
         with_publishers=True,
         recorder_check=RecorderCheck.BOTH_CUT_OFF_FROM_KAFKA,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 159 -- a trading day ends while Kafka is stopped.
+    #
+    # docs/pubsub/oar_external_stream.md, section 13.6, R-0222. The end of the day must not wait for Kafka or for the recorder: the
+    # sequencers, matching engines and gateways stop as on any other day. The leading recorder goes on for its end_of_day_wait, cannot
+    # get the day's last events confirmed, reports at Critical that the day's record in Kafka is incomplete, and stops; the leading
+    # publisher stays up for the same time and five seconds more, reports the same, and stops. Kafka is then started, and the next day
+    # starts and trades, and its events reach Kafka.
+    Scenario(
+        number=159,
+        short_name="recorder_day_ends_with_kafka_stopped",
+        description="A trading day ends while Kafka is stopped: the day ends on time, the recorder and the publisher report it incomplete, "
+                    "and the next day trades",
+        expected_outcome=(
+            "every component but the recorders and the publishers stops for the end of day at once; the leading recorder and the leading "
+            "publisher each report the day's record incomplete and stop, the publisher no sooner than its wait allows; the next day "
+            "starts, every order is accepted, and Kafka holds an event for every execution report of the next day, in order"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.DAY_ENDS_WITH_KAFKA_STOPPED,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 160 -- a trading day ends with no recorder running.
+    #
+    # docs/pubsub/oar_external_stream.md, section 13.6, R-0222. Both recorders are killed and more orders are sent, so execution reports
+    # are left that no recorder acknowledged. The end of the day must not wait for the recorder, and the leading publisher, the one
+    # component left that knows, must report the day's record incomplete, saying that no recorder was subscribed.
+    Scenario(
+        number=160,
+        short_name="recorder_day_ends_with_no_recorder",
+        description="A trading day ends with no order activity recorder running: the day ends on time, and the publisher reports it incomplete",
+        expected_outcome=(
+            "every component but the publishers stops for the end of day at once; the leading publisher reports the day's record "
+            "incomplete, with no recorder subscribed, and stops no sooner than its wait allows"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.DAY_ENDS_WITH_NO_RECORDER,
         skip_baseline_orders=True,
         orders_during_override=0,
         orders_after_override=0,
@@ -8905,6 +8956,9 @@ _SEND_EVERY_REPORT_NOW = False
 # other recorder scenarios make and must ride through without the alarm: in scenario 150 each period with no recorder running, and the
 # catch-up after it, lasted between 6 and 10 seconds on this machine.
 RECORDER_BACKLOG_ALARM_AFTER = 30
+# How much longer than the recorder's end_of_day_wait the leading publisher waits for it at the end of the day
+# (applications/matching_engine_publisher/EndOfDayStop.hpp, margin_beyond_the_recorder).
+_PUBLISHER_MARGIN_BEYOND_THE_RECORDER = 5
 # The same age for the scenario being run, or 0 when it runs no recorder. With 0 the publishers do not measure the backlog at all, as
 # in an environment that does not run the recorder; otherwise every scenario with publishers and no recorder would see the alarm.
 _RECORDER_BACKLOG_ALARM_AFTER_NOW = 0
@@ -8999,13 +9053,15 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
 
 def with_recorder_backlog(text: str, config: Path, alarm_after: int) -> str:
     """A matching engine publisher's configuration text, with its [recorder_backlog] section changed to measure the order activity
-    recorder's backlog with an age of alarm_after seconds, or not to measure it when alarm_after is 0. Only that section is changed,
-    because other sections have settings with the same names."""
+    recorder's backlog with an age of alarm_after seconds, or not to measure it when alarm_after is 0. When it measures, the publisher is
+    also given the recorder's end_of_day_wait as the scenarios set it, RECORDER_END_OF_DAY_WAIT. Only that section is changed, because other
+    sections have settings with the same names."""
     start = text.index("[recorder_backlog]")
     end = text.find("\n[", start)
     end = len(text) if end < 0 else end
     section = text[start:end]
-    wanted = (("enabled", "true" if alarm_after > 0 else "false"),) + ((("alarm_after", f'"{alarm_after}s"'),) if alarm_after > 0 else ())
+    wanted = (("enabled", "true" if alarm_after > 0 else "false"),) + ((("alarm_after", f'"{alarm_after}s"'),
+                                                                        ("end_of_day_wait", f'"{RECORDER_END_OF_DAY_WAIT}s"')) if alarm_after > 0 else ())
     for setting, value in wanted:
         section, replaced = re.subn(rf"^{setting}\s*=.*$", f"{setting} = {value}", section, flags=re.M)
         if replaced != 1:
@@ -10293,8 +10349,9 @@ class RecorderScenario:
         log(f"  Kafka holds {held:,} events")
         return held
 
-    def check_events(self) -> None:
-        """Waits until Kafka holds an event for every execution report the member was sent, and has the checker read them."""
+    def check_events(self, *, day_ended: bool = False) -> None:
+        """Waits until Kafka holds an event for every execution report the member was sent, and has the checker read them. Each recorder
+        must still be running, or, with day_ended, must have stopped for the end of the day."""
         wanted = self.exec_ids()
         held = self.wait_for_every_event()
         result = self.kafka.check_events(TRADING_DAY, wanted)
@@ -10306,8 +10363,9 @@ class RecorderScenario:
         if int(counted.group(1)) != len(wanted):
             die(f"{self.what}: the checker read {int(counted.group(1)):,} different events for the member's {len(wanted):,} execution reports")
         for name in RECORDERS:
-            if self.processes[name].poll() is not None:
-                die(f"{self.what}: {name} has exited, with status {self.processes[name].returncode}")
+            status = self.processes[name].poll()
+            if status != (_STOPPED_FOR_THE_END_OF_DAY if day_ended else None):
+                die(f"{self.what}: {name} has exited, with status {status}" if status is not None else f"{self.what}: {name} is still running")
         log(f"  the checker read one event for each of the {len(wanted):,} execution reports, in order, and {counted.group(2)} identical repeats -- OK")
         self.events_of_earlier_days = held
 
@@ -10598,36 +10656,121 @@ def check_recorder_kafka_killed(scenario: RecorderScenario) -> None:
     log("  the publisher reported that the recorder had caught up, and had reported it behind only once -- OK")
 
 
-def check_recorder_two_trading_days(scenario: RecorderScenario) -> None:
-    """Scenario 153."""
-    global TRADING_DAY
-    scenario.log_member_on()
-    scenario.send_load()
-    scenario.require_every_order_accepted("on the first day")
+# The status a component exits with when it stops for the end of the trading day (Reactor::stopped_for_the_end_of_day_status).
+_STOPPED_FOR_THE_END_OF_DAY = 3
+# How long the components that do not wait for anything at the end of the day may take to stop.
+_END_OF_DAY_STOP_TIMEOUT = 60.0
+
+
+def end_the_trading_day(scenario: RecorderScenario) -> int:
+    """Has the operator close the market and enter end of day, after which the leading sequencer writes the end-of-day end by itself.
+    Returns the mark of the test events from just before it was asked."""
+    since = _TEST_EVENTS.mark()
     asked = operator_requests.enter_phases(scenario.prefix, TRADING_DAY, ("Closed", "EndOfDayBegin"), "ha_test", timeout=60.0, say=log)
     if not operator_requests.entered(scenario.prefix, asked):
-        die(f"{scenario.what}: the first day could not be ended: {asked.lines}")
-    others = {name: process for name, process in scenario.app_procs if name not in RECORDERS}
-    deadline = time.monotonic() + 60.0
-    while time.monotonic() < deadline and any(process.poll() is None for process in others.values()):
+        die(f"{scenario.what}: the day could not be ended: {asked.lines}")
+    return since
+
+
+def require_stopped_for_the_end_of_day(scenario: RecorderScenario, names: list[str], timeout: float, which: str) -> None:
+    """Requires each named component to exit with the status that says it stopped for the end of the day, within timeout seconds."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and any(scenario.processes[name].poll() is None for name in names):
         time.sleep(0.2)
-    statuses = {name: process.poll() for name, process in others.items()}
-    if any(status != 3 for status in statuses.values()):
-        die(f"{scenario.what}: every component but the recorders was to stop for the end of day, with status 3; their statuses are {statuses}")
-    # The member stayed logged on, so it was also told of each of its orders that the venue cancelled as the day ended.
+    statuses = {name: scenario.processes[name].poll() for name in names}
+    if any(status != _STOPPED_FOR_THE_END_OF_DAY for status in statuses.values()):
+        die(f"{scenario.what}: {which} were to stop for the end of day within {timeout:.0f}s, with status {_STOPPED_FOR_THE_END_OF_DAY}; "
+            f"their statuses are {statuses}")
+    log(f"  {which} stopped for the end of day within {timeout:.0f}s -- OK")
+
+
+def require_the_members_orders_cancelled(scenario: RecorderScenario) -> None:
+    """The member stayed logged on, so it was told of each of its orders that the venue cancelled as the day ended, which was every one."""
     if scenario.member.poll() is None:
         stop_member_client(scenario.member)
     cancelled = client_reports(scenario.member).count("4")
     if cancelled != client_reports(scenario.member).orders_sent:
         die(f"{scenario.what}: the member was told of {cancelled:,} cancels at the end of the day, and sent "
             f"{client_reports(scenario.member).orders_sent:,} orders, all of which were open")
-    log(f"  the first day has ended, with {cancelled:,} orders cancelled")
-    scenario.check_events()
-    for name in RECORDERS:
-        scenario.kill(name)
+    log(f"  the day has ended, with {cancelled:,} orders cancelled")
 
+
+def stopped_for_the_end_of_day_reports(since: int, module: str, message_name: str) -> dict:
+    """What each component said, at or after since, as it stopped for the end of the day: the last such event of each, by component.
+    The components have stopped, so they cannot be asked for a checkpoint; the events are read for a moment to collect any still on
+    their way."""
+    _TEST_EVENTS.pump(1.0)
+    _TEST_EVENTS.check()
+    message = getattr(_TEST_EVENTS.modules[module], message_name)
+    return {event.component: event.message for event in _TEST_EVENTS.events[since:] if isinstance(event.message, message)}
+
+
+def require_the_publishers_end_of_day_report(scenario: RecorderScenario, since: int, *, incomplete: bool, recorder_subscribed: bool) -> None:
+    """Requires the leading publisher to have waited for the recorder at the end of the day, and to have reported the day's record
+    incomplete or not as given; and, when it did, to have waited for the whole of the time allowed, with a recorder subscribed or not as
+    given."""
+    reports = stopped_for_the_end_of_day_reports(since, "matching_engine_publisher_test_events", "PublisherStoppedForTheEndOfDay")
+    leaders = {name: report for name, report in reports.items() if report.leading}
+    if len(leaders) != 1:
+        die(f"{scenario.what}: {len(leaders)} publishers said, as they stopped for the end of day, that they led, not one; reports: {reports}")
+    name, report = next(iter(leaders.items()))
+    if not report.waited_for_the_recorder:
+        die(f"{scenario.what}: {name} led and did not wait for the recorder at the end of the day")
+    if report.reported_incomplete != incomplete:
+        die(f"{scenario.what}: {name} {'did not report' if incomplete else 'reported'} the day's record incomplete; it stopped "
+            f"{report.milliseconds_after_the_end} ms after the end, with execution reports acknowledged up to {report.acknowledged_through} "
+            f"and the day's last at {report.last_execution_report}")
+    if not incomplete:
+        if report.acknowledged_through < report.last_execution_report:
+            die(f"{scenario.what}: {name} stopped with execution reports acknowledged only up to {report.acknowledged_through}, while the day's "
+                f"last is {report.last_execution_report}, and did not report the day's record incomplete")
+        log(f"  {name} stopped {report.milliseconds_after_the_end} ms after the end of the day, the recorder having acknowledged the day's "
+            f"last execution report, {report.last_execution_report} -- OK")
+        return
+    allowed = (RECORDER_END_OF_DAY_WAIT + _PUBLISHER_MARGIN_BEYOND_THE_RECORDER) * 1000
+    if report.milliseconds_after_the_end < allowed:
+        die(f"{scenario.what}: {name} reported the day's record incomplete {report.milliseconds_after_the_end} ms after the end, sooner than "
+            f"the {allowed} ms it is to wait")
+    if report.acknowledged_through >= report.last_execution_report:
+        die(f"{scenario.what}: {name} reported the day's record incomplete with every execution report acknowledged, up to "
+            f"{report.acknowledged_through}")
+    if report.recorder_subscribed != recorder_subscribed:
+        die(f"{scenario.what}: {name} said that a recorder was {'' if report.recorder_subscribed else 'not '}subscribed when the day ended, "
+            f"and one {'was' if recorder_subscribed else 'was not'}")
+    log(f"  {name} reported the day's record incomplete {report.milliseconds_after_the_end} ms after the end, with execution reports "
+        f"acknowledged up to {report.acknowledged_through} of {report.last_execution_report}, and a recorder "
+        f"{'subscribed' if recorder_subscribed else 'not subscribed'} when the day ended -- OK")
+
+
+def require_the_recorders_end_of_day_reports(scenario: RecorderScenario, since: int, *, incomplete: bool) -> None:
+    """Requires the leading recorder to have reported the day's record incomplete or not as given as it stopped for the end of the day,
+    and the other to have stopped as one that does not lead."""
+    reports = stopped_for_the_end_of_day_reports(since, "order_activity_recorder_test_events", "RecorderStoppedForTheEndOfDay")
+    if set(reports) != set(RECORDERS):
+        die(f"{scenario.what}: as they stopped for the end of day, only {sorted(reports)} of the two recorders said so")
+    leaders = [name for name, report in reports.items() if report.leading]
+    if len(leaders) != 1:
+        die(f"{scenario.what}: {len(leaders)} recorders said, as they stopped for the end of day, that they led, not one")
+    leader = leaders[0]
+    report = reports[leader]
+    if report.reported_incomplete != incomplete:
+        die(f"{scenario.what}: {leader} {'did not report' if incomplete else 'reported'} the day's record incomplete; Kafka had confirmed its "
+            f"events up to {report.confirmed_through}, and the day's last execution report is {report.last_execution_report}")
+    if report.last_execution_report <= 0:
+        die(f"{scenario.what}: {leader} did not know the day's last execution report when it stopped: {report.last_execution_report}")
+    other = next(name for name in RECORDERS if name != leader)
+    if reports[other].reported_incomplete:
+        die(f"{scenario.what}: {other} did not lead, and reported the day's record incomplete")
+    log(f"  {leader} led, and stopped {'reporting' if incomplete else 'without reporting'} the day's record incomplete, Kafka having "
+        f"confirmed its events up to {report.confirmed_through}, the day's last execution report being {report.last_execution_report}; "
+        f"{other} stopped as the one not leading -- OK")
+
+
+def start_the_next_trading_day(scenario: RecorderScenario) -> None:
+    """Starts every component again for the next trading day, with new WALs, opens the day, and has the member trade on it."""
+    global TRADING_DAY
     TRADING_DAY = int((datetime.strptime(str(TRADING_DAY), "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d"))
-    log(f"  === the second trading day, {TRADING_DAY} ===")
+    log(f"  === the next trading day, {TRADING_DAY} ===")
     clear_open_order_regions(scenario.prefix)
     clear_write_ahead_logs(scenario.prefix)
     clear_lease_promise_records(scenario.prefix)
@@ -10637,13 +10780,73 @@ def check_recorder_two_trading_days(scenario: RecorderScenario) -> None:
         time.sleep(STARTUP_DELAY)
     for name in ("sequencer_primary", "matching_engine"):
         if not await_expectation(expect_leads(name), _ME_LEADER_TIMEOUT, since)[0]:
-            die(f"{scenario.what}: {name} did not lead on the second day within {_ME_LEADER_TIMEOUT:.0f}s")
+            die(f"{scenario.what}: {name} did not lead on the next day within {_ME_LEADER_TIMEOUT:.0f}s")
     if not operator_requests.start_trading_day(scenario.prefix, TRADING_DAY, "ha_test", timeout=_START_DAY_TIMEOUT, say=log):
-        die(f"{scenario.what}: the second trading day did not open within {_START_DAY_TIMEOUT:.0f}s")
+        die(f"{scenario.what}: the next trading day did not open within {_START_DAY_TIMEOUT:.0f}s")
     scenario.log_member_on()
     scenario.send_load()
-    scenario.require_every_order_accepted("on the second day")
+    scenario.require_every_order_accepted("on the next day")
     scenario.check_events()
+
+
+def check_recorder_two_trading_days(scenario: RecorderScenario) -> None:
+    """Scenario 153."""
+    scenario.log_member_on()
+    scenario.send_load()
+    scenario.require_every_order_accepted("on the first day")
+    since = end_the_trading_day(scenario)
+    require_stopped_for_the_end_of_day(scenario, [name for name, _process in scenario.app_procs if name not in RECORDERS],
+                                       _END_OF_DAY_STOP_TIMEOUT, "every component but the recorders")
+    require_stopped_for_the_end_of_day(scenario, list(RECORDERS), RECORDER_END_OF_DAY_WAIT + 30.0, "both recorders")
+    require_the_members_orders_cancelled(scenario)
+    require_the_recorders_end_of_day_reports(scenario, since, incomplete=False)
+    require_the_publishers_end_of_day_report(scenario, since, incomplete=False, recorder_subscribed=True)
+    scenario.check_events(day_ended=True)
+    start_the_next_trading_day(scenario)
+
+
+def check_recorder_day_ends_with_kafka_stopped(scenario: RecorderScenario) -> None:
+    """Scenario 159."""
+    scenario.log_member_on()
+    scenario.send_load()
+    log(f"  killed Kafka (PID {scenario.kafka.kill_kafka()})")
+    # The orders sent now make execution reports that Kafka cannot confirm, whatever became of the load.
+    scenario.require_every_order_accepted("with Kafka down")
+    since = end_the_trading_day(scenario)
+    require_stopped_for_the_end_of_day(scenario, [name for name, _process in scenario.app_procs if name not in RECORDERS + _PUBLISHERS],
+                                       _END_OF_DAY_STOP_TIMEOUT, "every component but the recorders and the publishers")
+    require_stopped_for_the_end_of_day(scenario, list(RECORDERS + _PUBLISHERS),
+                                       RECORDER_END_OF_DAY_WAIT + _PUBLISHER_MARGIN_BEYOND_THE_RECORDER + 30.0, "the recorders and the publishers")
+    require_the_members_orders_cancelled(scenario)
+    require_the_recorders_end_of_day_reports(scenario, since, incomplete=True)
+    require_the_publishers_end_of_day_report(scenario, since, incomplete=True, recorder_subscribed=True)
+    scenario.kafka.start_kafka()
+    log("  Kafka is started again")
+    # The day that ended is incomplete in Kafka, and is completed from its archived WALs, not by the recorder. The checker reads what
+    # there is of it, so that its check of the next day starts after it, and the next day's events are counted from what Kafka holds now.
+    read = scenario.kafka.read_events_without_checking()
+    counted = re.search(r": (\d+) events, (\d+) repeats", read.stdout)
+    if counted is None:
+        die(f"{scenario.what}: the order event checker could not read the incomplete day: {read.stdout[-500:]}")
+    log(f"  the checker read the {int(counted.group(1)):,} events of the incomplete day, so the next day's check starts after them")
+    scenario.events_of_earlier_days = scenario.kafka.events_held()
+    start_the_next_trading_day(scenario)
+
+
+def check_recorder_day_ends_with_no_recorder(scenario: RecorderScenario) -> None:
+    """Scenario 160."""
+    scenario.log_member_on()
+    for name in RECORDERS:
+        scenario.kill(name)
+    # The orders sent now make execution reports that no recorder acknowledges.
+    scenario.require_every_order_accepted("with no recorder running")
+    since = end_the_trading_day(scenario)
+    others = [name for name, _process in scenario.app_procs if name not in RECORDERS + _PUBLISHERS]
+    require_stopped_for_the_end_of_day(scenario, others, _END_OF_DAY_STOP_TIMEOUT, "every component but the recorders and the publishers")
+    require_stopped_for_the_end_of_day(scenario, list(_PUBLISHERS), RECORDER_END_OF_DAY_WAIT + _PUBLISHER_MARGIN_BEYOND_THE_RECORDER + 30.0,
+                                       "the publishers")
+    require_the_members_orders_cancelled(scenario)
+    require_the_publishers_end_of_day_report(scenario, since, incomplete=True, recorder_subscribed=False)
 
 
 _RECORDER_CHECKS: dict[RecorderCheck, Callable[[RecorderScenario], None]] = {
@@ -10656,6 +10859,8 @@ _RECORDER_CHECKS: dict[RecorderCheck, Callable[[RecorderScenario], None]] = {
     RecorderCheck.CUT_OFF_FROM_KAFKA: check_recorders_cut_off_from_kafka,
     RecorderCheck.ARBITERS_RESTARTED: check_recorders_with_arbiters_restarted,
     RecorderCheck.BOTH_CUT_OFF_FROM_KAFKA: check_recorders_both_cut_off_from_kafka,
+    RecorderCheck.DAY_ENDS_WITH_KAFKA_STOPPED: check_recorder_day_ends_with_kafka_stopped,
+    RecorderCheck.DAY_ENDS_WITH_NO_RECORDER: check_recorder_day_ends_with_no_recorder,
 }
 
 

@@ -399,8 +399,11 @@ The matching engine publisher has 246, `RecorderBacklogChanged`, defined in
 activity recorder is behind, whether the publisher leads, how long the oldest execution report not acknowledged had waited, the last
 one acknowledged, the newest one written, and whether a recorder was subscribed. It is sent when the publisher logs that the recorder is behind at Critical,
 that it has caught up at Info, or that the publisher no longer leads and so no longer reports on it
-([docs/pubsub/oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.2). The sequencer and the matching engine also
-use the ids 240 to 245, beyond the range set aside.
+([docs/pubsub/oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.2). At the end of the trading day, just before
+each stops, the recorder sends 247, `RecorderStoppedForTheEndOfDay`, and the publisher 248, `PublisherStoppedForTheEndOfDay`: whether
+it led, whether it told a person at Critical that the day's record in the external messaging system is incomplete, and how far the
+record had got (section 13.6 of the same document). The sequencer and the matching engine also use the ids 240 to 245, beyond the
+range set aside.
 
 The engine sends `OrderOutcome` only for the comp ids its `[test_events]` section lists in `report_orders_of`. The
 test always lists `INJECT-TEST`, the comp id of `inject_order`, whose orders reach no member. It adds the member's

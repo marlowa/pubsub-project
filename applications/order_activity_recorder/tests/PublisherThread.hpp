@@ -47,6 +47,10 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
     // The last execution report the recorder has said it has finished with, or that it asked to start after.
     std::atomic<int64_t> recorder_finished_with{-1};
 
+    // The last technical event a test appended to the WAL after the publisher started. The publisher looks every few milliseconds,
+    // and serves those it has not yet served.
+    std::atomic<int64_t> technical_events_appended_through{0};
+
     void topic_send_subscribe_ack(pubsub_itc_fw::ConnectionID connection_id, const pubsub_itc_fw::TopicSubscribeAck& ack) override {
         send_pdu(connection_id, pubsub_itc_fw::TopicSubscribeAck::message_pdu_id, 0, ack);
     }
@@ -105,6 +109,23 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
 
     void on_itc_message([[maybe_unused]] const pubsub_itc_fw::EventMessage& message) override {}
 
+    void on_app_ready_event() override {
+        appended_timer_ = start_recurring_timer(std::chrono::milliseconds(5));
+    }
+
+    void on_timer_event(pubsub_itc_fw::TimerID id) override {
+        if (id != appended_timer_) {
+            return;
+        }
+        // Told of the newest record, each topic reads on from where each subscriber is, so it is enough to tell it once.
+        const int64_t appended_through = technical_events_appended_through.load(std::memory_order_acquire);
+        if (appended_through > told_through_) {
+            reports_.notify_record_appended(appended_through, pubsub_itc_fw_app::TechnicalEvent::message_pdu_id);
+            technical_events_.notify_record_appended(appended_through, pubsub_itc_fw_app::TechnicalEvent::message_pdu_id);
+            told_through_ = appended_through;
+        }
+    }
+
   private:
     pubsub_itc_fw::TopicPublisher& publisher_of(const pubsub_itc_fw::ConnectionID& id) {
         return topic_of_[id.get_value()] == "technical_events" ? technical_events_ : reports_;
@@ -116,6 +137,9 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
         }
     }
 
+    pubsub_itc_fw::TimerID appended_timer_{};
+    // The newest appended record the topics have been told of.
+    int64_t told_through_{0};
     std::map<int64_t, std::string> topic_of_;
     pubsub_itc_fw::TopicPublisher reports_;
     pubsub_itc_fw::TopicPublisher technical_events_;

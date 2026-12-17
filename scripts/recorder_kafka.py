@@ -31,6 +31,10 @@ RECORDERS = ("order_activity_recorder_primary", "order_activity_recorder_seconda
 # How long the recorder may be unable to store events before it says so, in place of the deployed 60 seconds, so that a scenario can wait
 # for it to.
 CANNOT_STORE_ALARM_AFTER = 5
+# How long the leading recorder goes on after the end-of-day end, for Kafka to confirm every event of the day, in place of the deployed 60
+# seconds, so that a scenario that ends a day with Kafka stopped need not wait a minute for it. The leading matching engine publisher is
+# given the same time, by ha_test.py.
+RECORDER_END_OF_DAY_WAIT = 10
 _NEEDED = (kafka_administration.KAFKA_DIRECTORY_VARIABLE, development_schema_registry.APICURIO_DIRECTORY_VARIABLE)
 
 
@@ -83,7 +87,8 @@ class RecorderKafka:
         text = copy.read_text(encoding="utf-8")
         # The machine's layout of processor cores has no entry for the recorder unless the environment runs it.
         for setting, deployed, wanted in (("cpu_pinning_enabled", "true", "false"),
-                                          ("cannot_store_alarm_after", '"60s"', f'"{CANNOT_STORE_ALARM_AFTER}s"')):
+                                          ("cannot_store_alarm_after", '"60s"', f'"{CANNOT_STORE_ALARM_AFTER}s"'),
+                                          ("wait", '"60s"', f'"{RECORDER_END_OF_DAY_WAIT}s"')):
             text, replaced = re.subn(rf"^{setting}\s*=\s*{deployed}$", f"{setting} = {wanted}", text, flags=re.M)
             if replaced != 1:
                 raise KafkaError(f"{copy} has {replaced} settings {setting} = {deployed}, not one")
@@ -127,6 +132,11 @@ class RecorderKafka:
         expected = self.directory / f"expected_{trading_day}.txt"
         expected.write_text("".join(f"{exec_id}\n" for exec_id in sorted(exec_ids)), encoding="utf-8")
         return check_order_events.run_checker(self._env, self.directory, 5, (trading_day, expected))
+
+    def read_events_without_checking(self) -> subprocess.CompletedProcess:
+        """Runs the order event checker, from where it last stopped, telling it of no event that must be there, so that it reads every
+        event Kafka holds and the next check starts after them. For a day whose record is known to be incomplete."""
+        return check_order_events.run_checker(self._env, self.directory, 5)
 
     def stop(self) -> None:
         """Stops both servers. The registry is first, because it keeps its data in Kafka."""

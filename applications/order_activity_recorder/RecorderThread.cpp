@@ -319,6 +319,16 @@ void RecorderThread::on_message_from_voter(const pubsub_itc_fw::EventMessage& me
 }
 
 void RecorderThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
+    if (keeps_the_lead_until_it_stops_ &&
+        (change == pubsub_itc_fw::PairLeaseAgent::Change::StoppedLeading || change == pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads)) {
+        if (!said_the_lease_ran_out_after_the_end_) {
+            said_the_lease_ran_out_after_the_end_ = true;
+            PUBSUB_LOG_STR(get_logger(), FwLogLevel::Info,
+                           "RecorderThread: this instance's lease has run out, as it must once the day has ended and the arbiters have stopped. It goes "
+                           "on leading until it has finished the day");
+        }
+        return;
+    }
     switch (change) {
         case pubsub_itc_fw::PairLeaseAgent::Change::BecameLeader:
             start_leading();
@@ -332,7 +342,8 @@ void RecorderThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
         case pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads:
             if (leading()) {
                 stop_leading();
-            } else {
+            } else if (role_ != pubsub_itc_fw::LeadershipRole::Follower) {
+                PUBSUB_LOG_STR(get_logger(), FwLogLevel::Info, "RecorderThread: the other recorder leads, so this instance publishes nothing");
                 change_role(pubsub_itc_fw::LeadershipRole::Follower);
             }
             break;
@@ -379,7 +390,7 @@ bool RecorderThread::leading() const {
 
 // A lease can run out up to one tick before the lease rules are next applied, and until then a grant that arrives late can extend it.
 bool RecorderThread::may_publish(Clock::time_point now) const {
-    return !lease_agent_.has_value() || lease_agent_->acting(now);
+    return !lease_agent_.has_value() || keeps_the_lead_until_it_stops_ || lease_agent_->acting(now);
 }
 
 void RecorderThread::report_role_to_test(pubsub_itc_fw::LeadershipRole from) {
@@ -424,15 +435,24 @@ void RecorderThread::on_technical_event(const pubsub_itc_fw::TopicRecordView& re
 }
 
 void RecorderThread::on_end_of_day_end(int64_t seq_no) {
-    if (day_ended_at_.has_value()) {
+    if (stopping_for_the_end_of_day_ || day_ended_at_.has_value()) {
         return;
     }
-    // An instance whose role is not yet decided waits as the leader does, and stops once it is known to follow
-    // (finish_the_day_if_done).
+    if (!leading()) {
+        // The arbiters stop on the end-of-day end too, so an instance whose role is not yet decided could never have it decided.
+        stopping_for_the_end_of_day_ = true;
+        report_stopping_for_the_end_of_day_to_test(IncompleteDay::NotReported);
+        stop_for_end_of_day(fmt::format("the end-of-day end, at record {}; this instance does not lead, so it has nothing to publish", seq_no));
+        return;
+    }
+    // The arbiters stop on the end-of-day end, so this instance's lease cannot be renewed, and will run out while it finishes the day.
+    // It goes on leading regardless (docs/pubsub/oar_external_stream.md, section 13.6): with no arbiter running no other instance can
+    // be given the lead, and the other instance stops as soon as the end arrives.
+    keeps_the_lead_until_it_stops_ = true;
     day_ended_at_ = Clock::now();
     PUBSUB_LOG(get_logger(), FwLogLevel::Info,
-               "RecorderThread: the end-of-day end, at record {}: the leading instance goes on until every execution report of the day, up to record {}, "
-               "is finished with, for no longer than {} ms, and the other stops",
+               "RecorderThread: the end-of-day end, at record {}: this instance leads, and goes on leading, although its lease can no longer be "
+               "renewed, until every execution report of the day, up to record {}, is finished with, for no longer than {} ms",
                seq_no, last_report_of_the_day_.has_value() ? fmt::format("{}", *last_report_of_the_day_) : std::string("an unknown one"),
                end_of_day_wait_.count());
     finish_the_day_if_done(*day_ended_at_);
@@ -446,18 +466,26 @@ void RecorderThread::record_finished_through(int64_t seq_no) {
     }
 }
 
+void RecorderThread::report_stopping_for_the_end_of_day_to_test(IncompleteDay incomplete_day) {
+    if (!test_events_.has_value()) {
+        return;
+    }
+    pubsub_itc_fw_app::RecorderStoppedForTheEndOfDay event{};
+    event.leading = leading();
+    event.reported_incomplete = incomplete_day == IncompleteDay::Reported;
+    event.confirmed_through = known_stored_seq_no_;
+    event.last_execution_report = last_report_of_the_day_.value_or(-1);
+    test_events_->send_event(pubsub_itc_fw_app::RecorderStoppedForTheEndOfDay::message_pdu_id, event);
+}
+
 void RecorderThread::finish_the_day_if_done(Clock::time_point now) {
     if (!day_ended_at_.has_value()) {
         return;
     }
     const int32_t day = trading_day_.value_or(0);
-    if (role_ == pubsub_itc_fw::LeadershipRole::Follower) {
-        day_ended_at_.reset();
-        stop_for_end_of_day(fmt::format("the end-of-day end of trading day {}; this instance does not lead, so it has nothing to publish", day));
-        return;
-    }
     if (last_report_of_the_day_.has_value() && finished_through_ >= *last_report_of_the_day_) {
         day_ended_at_.reset();
+        report_stopping_for_the_end_of_day_to_test(IncompleteDay::NotReported);
         stop_for_end_of_day(
             fmt::format("every event of trading day {} is stored, up to the day's last execution report, record {}", day, *last_report_of_the_day_));
         return;
@@ -472,6 +500,7 @@ void RecorderThread::finish_the_day_if_done(Clock::time_point now) {
                "until the record has been completed from them",
                day, end_of_day_wait_.count(), known_stored_seq_no_,
                last_report_of_the_day_.has_value() ? fmt::format("{}", *last_report_of_the_day_) : std::string("not known"));
+    report_stopping_for_the_end_of_day_to_test(IncompleteDay::Reported);
     stop_for_end_of_day(fmt::format("the end-of-day end of trading day {}, with the day's external record incomplete", day));
 }
 
@@ -837,7 +866,8 @@ void RecorderThread::on_connection_report_from_peer(const pubsub_itc_fw::EventMe
 }
 
 void RecorderThread::give_way_if_the_peer_can_store(Clock::time_point now) {
-    if (!lease_agent_.has_value() || !leading() || lease_agent_->giving_up_lead()) {
+    // Once the day has ended the other instance has stopped, so there is nobody to give the lead to.
+    if (!lease_agent_.has_value() || !leading() || lease_agent_->giving_up_lead() || keeps_the_lead_until_it_stops_) {
         return;
     }
     const std::optional<Clock::time_point> disconnected_since = alarm_.disconnected_since();

@@ -426,6 +426,16 @@ void MatchingEnginePublisherThread::adopt_role(pubsub_itc_fw_app::Role new_role)
 
 void MatchingEnginePublisherThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
     epoch_ = lease_agent_->highest_epoch();
+    if (keeps_the_lead_until_it_stops_ &&
+        (change == pubsub_itc_fw::PairLeaseAgent::Change::StoppedLeading || change == pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads)) {
+        if (!said_the_lease_ran_out_after_the_end_) {
+            said_the_lease_ran_out_after_the_end_ = true;
+            PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                           "MepThread: this publisher's lease has run out, as it must once the day has ended and the arbiters have stopped. It goes "
+                           "on leading until it stops for the end of day");
+        }
+        return;
+    }
     switch (change) {
         case pubsub_itc_fw::PairLeaseAgent::Change::BecameLeader:
             adopt_role(pubsub_itc_fw_app::Role::leader);
@@ -709,6 +719,12 @@ void MatchingEnginePublisherThread::note_technical_event(int64_t seq_no, const u
     }
     end_of_day_seq_no_ = seq_no;
     end_of_day_stop_.day_ended(std::chrono::steady_clock::now());
+    // The arbiters stop on the end-of-day end, so a leader's lease cannot be renewed from now on, and runs out while this publisher
+    // stays up. The publisher that leads now goes on leading until it stops (docs/pubsub/oar_external_stream.md, section 13.6): with no
+    // arbiter running, no other publisher can be given the lead.
+    keeps_the_lead_until_it_stops_ = role_ == pubsub_itc_fw_app::Role::leader;
+    // Noted now, because a recorder that gives up the day stops before this publisher does.
+    recorder_subscribed_at_the_end_ = execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id);
     if (end_of_day_stop_.waits_for_the_recorder()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "MepThread: the end-of-day end of trading day {} at seq={} is in this publisher's copy of the WAL -- staying up {} s, so that a "
@@ -739,13 +755,14 @@ void MatchingEnginePublisherThread::stop_if_the_day_is_done() {
     }
     const std::string the_end = fmt::format("the end-of-day end of trading day {} at seq={}, published, and the time to stay up after it passed",
                                             config_.trading_day, end_of_day_seq_no_);
+    const int64_t last_report = end_of_day_stop_.last_execution_report(newest_written);
     if (decision == EndOfDayStop::Decision::Stop) {
+        report_stopping_for_the_end_of_day_to_test(IncompleteDay::NotReported, acknowledged_through, last_report);
         stop_for_end_of_day(end_of_day_stop_.waits_for_the_recorder() && leads
                                 ? fmt::format("{}, and the order activity recorder acknowledged every execution report of the day", the_end)
                                 : the_end);
         return;
     }
-    const int64_t last_report = end_of_day_stop_.last_execution_report(newest_written);
     // Critical, because that is what production monitoring watches for in syslog. The day has ended as usual; only the record
     // in the external messaging system is incomplete, and the rest of it is in the day's archived WALs.
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
@@ -754,10 +771,12 @@ void MatchingEnginePublisherThread::stop_if_the_day_is_done() {
                "must be kept until the record has been completed from them",
                config_.trading_day, std::chrono::duration_cast<std::chrono::milliseconds>(end_of_day_stop_.longest_wait_for_the_recorder()).count(),
                acknowledged_through, last_report,
-               execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id)
-                   ? "A recorder is subscribed to the execution_reports topic, so it is running, but did not get every event confirmed by the "
-                     "external messaging system in time"
-                   : "No recorder is subscribed to the execution_reports topic, so none is running, or none can reach this publisher");
+               recorder_subscribed_at_the_end_
+                   ? "A recorder was subscribed to the execution_reports topic when the day ended, so one was running, but it did not get every "
+                     "event confirmed by the external messaging system in time"
+                   : "No recorder was subscribed to the execution_reports topic when the day ended, so none was running, or none could reach this "
+                     "publisher");
+    report_stopping_for_the_end_of_day_to_test(IncompleteDay::Reported, acknowledged_through, last_report);
     stop_for_end_of_day(fmt::format("{}, with the day's external record incomplete", the_end));
 }
 
@@ -865,6 +884,24 @@ void MatchingEnginePublisherThread::check_recorder_backlog() {
                "up to {}",
                recorder_backlog_->acknowledged_through());
     report_recorder_backlog_to_test();
+}
+
+void MatchingEnginePublisherThread::report_stopping_for_the_end_of_day_to_test(IncompleteDay incomplete_day, int64_t acknowledged_through,
+                                                                               int64_t last_report) {
+    const bool leads = role_ == pubsub_itc_fw_app::Role::leader;
+    if (!test_events_.has_value()) {
+        return;
+    }
+    pubsub_itc_fw_app::PublisherStoppedForTheEndOfDay event{};
+    event.leading = leads;
+    event.waited_for_the_recorder = leads && end_of_day_stop_.waits_for_the_recorder();
+    event.reported_incomplete = incomplete_day == IncompleteDay::Reported;
+    event.acknowledged_through = acknowledged_through;
+    event.last_execution_report = last_report;
+    event.recorder_subscribed = recorder_subscribed_at_the_end_;
+    event.milliseconds_after_the_end =
+        std::chrono::duration_cast<std::chrono::milliseconds>(end_of_day_stop_.since_the_end(std::chrono::steady_clock::now())).count();
+    test_events_->send_event(pubsub_itc_fw_app::PublisherStoppedForTheEndOfDay::message_pdu_id, event);
 }
 
 void MatchingEnginePublisherThread::report_recorder_backlog_to_test() {

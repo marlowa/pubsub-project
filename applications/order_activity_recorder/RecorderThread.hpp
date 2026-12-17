@@ -165,13 +165,17 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     void report_storing_to_test();
 
     void on_technical_event(const pubsub_itc_fw::TopicRecordView& record);
-    // The end-of-day end has arrived: an instance that follows stops at once, and the leader goes on until the day is done.
+    // The end-of-day end has arrived: an instance that does not lead stops at once, and the leader goes on until the day is done.
     void on_end_of_day_end(int64_t seq_no);
     // Tells the publisher how far this instance has finished, and remembers it, for knowing when the day is done.
     void record_finished_through(int64_t seq_no);
     // After the end-of-day end: stops once every execution report of the day is finished with, or once end_of_day_wait has passed,
     // reporting the day's external record incomplete at Critical in the second case (docs/pubsub/oar_external_stream.md, 13.6).
     void finish_the_day_if_done(Clock::time_point now);
+    // Whether a person was told at Critical that the day's external record is incomplete.
+    enum class IncompleteDay { NotReported, Reported };
+    // Sends the test event RecorderStoppedForTheEndOfDay, when a test asked for test events.
+    void report_stopping_for_the_end_of_day_to_test(IncompleteDay incomplete_day);
 
     void find_position();
     void on_last_stored_event(const StoredEvent& stored);
@@ -225,8 +229,15 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     int64_t finished_through_{0};
     // The day's last execution report, as the end-of-day begin names it (R-0242); nothing until the begin has arrived.
     std::optional<int64_t> last_report_of_the_day_;
-    // When the end-of-day end arrived; nothing before then, and nothing once this instance has decided to stop for it.
+    // When the end-of-day end arrived at the leading instance; nothing before then, and nothing once it has decided to stop for it.
     std::optional<Clock::time_point> day_ended_at_;
+    // Set when the end-of-day end arrives while this instance leads. From then on it goes on leading until it stops, whatever becomes
+    // of its lease, which cannot be renewed once the arbiters have stopped for the end of the day.
+    bool keeps_the_lead_until_it_stops_{false};
+    // Whether it has logged that its lease ran out after the end of the day; said once.
+    bool said_the_lease_ran_out_after_the_end_{false};
+    // Set when an instance that does not lead stops at the end-of-day end, so that a second copy of the end does nothing.
+    bool stopping_for_the_end_of_day_{false};
 
     std::unique_ptr<external_messaging::ExternalMessagingProducerInterface> producer_;
     int64_t producer_number_{0};

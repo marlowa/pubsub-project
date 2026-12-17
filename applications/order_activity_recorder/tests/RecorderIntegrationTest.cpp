@@ -589,17 +589,58 @@ TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayWithEventsNotStoredItReportsTheD
     EXPECT_EQ(records_containing("shutdown entered. Reason: the end-of-day end of trading day 20261215, with the day's external record incomplete"), 1U);
 }
 
-// Of two recorders, both stop, and every event is stored once. The secondary is started after the primary leads, and the day's
-// end is in the WAL from the start, so the secondary receives it before its role is decided: it waits, and once the primary has
-// finished the day and stopped, it leads, finds every event stored, and stops too. A follower whose role is decided when the day
-// ends, which stops at once, is shown by the high availability scenarios of the end of the day.
-TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayBothRecordersStopAndEveryEventIsStoredOnce) {
-    start_publisher_of_a_day_that_ends(3000);
+// Of two recorders, the one that does not lead stops as soon as the day ends, and the leader once every event is stored.
+TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayTheOtherStopsAtOnceAndTheLeaderFinishesTheDay) {
+    start_publisher(3000);
     start_pair_led_by_primary();
+    ASSERT_TRUE(wait_for([this]() { return records_containing("the other recorder leads, so this instance publishes nothing") == 1; }));
+    end_the_day_now();
     ASSERT_TRUE(wait_for([this]() { return recorder_stopped(primary) && recorder_stopped(secondary); }));
     EXPECT_EQ(system_.stored().size(), expected_.size());
     expect_every_event_once_repeats_are_discarded();
+    EXPECT_EQ(records_containing("shutdown entered. Reason: the end-of-day end, at record 3002; this instance does not lead"), 1U);
+    EXPECT_EQ(records_containing("shutdown entered. Reason: every event of trading day 20261215 is stored, up to the day's last execution "
+                                 "report, record 3000"),
+              1U);
     EXPECT_EQ(records_containing("is incomplete"), 0U);
+}
+
+// The end of the day arrives before the arbiter has given either instance the lead. With no arbiter running after the end of the day
+// its role could never be decided, so it stops at once, and publishes nothing.
+TEST_F(RecorderIntegrationTest, AnInstanceThatDoesNotYetLeadWhenTheDayEndsStopsAtOnce) {
+    start_publisher_of_a_day_that_ends(1000);
+    start_arbiter();
+    start_recorder(primary);
+    ASSERT_TRUE(wait_for([this]() { return recorder_stopped(primary); }));
+    EXPECT_EQ(records_containing("shutdown entered. Reason: the end-of-day end, at record 1002; this instance does not lead"), 1U);
+    EXPECT_EQ(records_containing("this instance leads"), 0U);
+    EXPECT_TRUE(system_.given().empty());
+}
+
+// The arbiters stop when the day ends, so the leader's lease runs out while it waits for the last events to be stored. It must go on
+// leading, and finish the day, rather than stop as an instance that does not lead.
+TEST_F(RecorderIntegrationTest, TheLeaderFinishesTheDayAfterItsLeaseHasRunOut) {
+    // Nothing can be stored, so the leader is still waiting for the day's events to be stored when its lease runs out.
+    system_.disconnect();
+    start_publisher(2000);
+    start_pair_led_by_primary();
+    ASSERT_TRUE(wait_for([this]() { return records_containing("the other recorder leads, so this instance publishes nothing") == 1; }));
+    end_the_day_now();
+    ASSERT_TRUE(wait_for([this]() { return recorder_stopped(secondary); }));
+    arbiter_->answering.store(false, std::memory_order_release);
+    // Longer than a lease lasts.
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    EXPECT_FALSE(recorder_stopped(primary)) << "the leader stopped once its lease ran out";
+    EXPECT_EQ(records_containing("lease has run out, as it must once the day has ended"), 1U);
+    system_.connect();
+    ASSERT_TRUE(wait_for([this]() { return recorder_stopped(primary); }));
+    EXPECT_EQ(system_.stored().size(), expected_.size());
+    expect_every_event_once_repeats_are_discarded();
+    EXPECT_EQ(records_containing("shutdown entered. Reason: every event of trading day 20261215 is stored, up to the day's last execution "
+                                 "report, record 2000"),
+              1U);
+    EXPECT_EQ(records_containing("is incomplete"), 0U);
+    EXPECT_EQ(records_containing("no longer leads"), 0U);
 }
 
 } // namespaces

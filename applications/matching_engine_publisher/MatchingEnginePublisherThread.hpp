@@ -149,6 +149,17 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // Asks end_of_day_stop_ whether to stop now, and stops, reporting at Critical first if the day's external record is
     // incomplete. Called when the time to stay up passes, at each check of the recorder's backlog, and on each acknowledgement.
     void stop_if_the_day_is_done();
+    // Set when the end-of-day end is written while this publisher leads. From then on it goes on leading until it stops, whatever
+    // becomes of its lease, which cannot be renewed once the arbiters have stopped for the end of the day.
+    bool keeps_the_lead_until_it_stops_{false};
+    // Whether it has logged that its lease ran out after the end of the day; said once.
+    bool said_the_lease_ran_out_after_the_end_{false};
+    // Whether a recorder was subscribed to the execution_reports topic when the end-of-day end was written.
+    bool recorder_subscribed_at_the_end_{false};
+    // Whether a person was told at Critical that the day's external record is incomplete.
+    enum class IncompleteDay { NotReported, Reported };
+    // Sends the test event PublisherStoppedForTheEndOfDay, when a test asked for test events.
+    void report_stopping_for_the_end_of_day_to_test(IncompleteDay incomplete_day, int64_t acknowledged_through, int64_t last_report);
     // Records the phase of the TechnicalEvent at @p seq_no, just written to the copy of the WAL, and on the end-of-day end
     // starts the wait before stopping.
     void note_technical_event(int64_t seq_no, const uint8_t* bytes, size_t size);

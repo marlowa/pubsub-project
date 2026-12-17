@@ -76,6 +76,11 @@ class EndOfDayStop {
         }
     }
 
+    /// How long ago, at @p now, the end-of-day end was written; nothing if it has not been.
+    Clock::duration since_the_end(Clock::time_point now) const {
+        return ended_at_.has_value() ? now - *ended_at_ : Clock::duration::zero();
+    }
+
     /// Whether the end-of-day end has been written.
     bool day_has_ended() const {
         return ended_at_.has_value();

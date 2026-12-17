@@ -236,7 +236,12 @@ instance stops once every execution report up to the one the begin names is fini
 Critical once `end_of_day_wait` has passed and stops; the instance that is not leading stops at once; and `deploy.py` takes
 `end_of_day_wait` from `[oar] end_of_day_wait` in the environment file. The publisher's wait is done: the leading publisher stays
 up until OAR has acknowledged the day's last execution report, for no longer than the same time and five seconds more, and
-reports the day incomplete at Critical otherwise. Still to do: the scenarios.
+reports the day incomplete at Critical otherwise. The scenarios are written: 153 now requires both recorders to stop of their own
+accord at the end of its first day with the day's record complete, 159 ends a day with Kafka stopped, and 160 ends a day with no
+recorder running; all three pass. Because the arbiters stop at the end of the day, the recorder and the publisher that lead when
+the end arrives go on leading until they stop although their leases run out, and a recorder not leading then stops at once
+(section 13.6). OAR is to run in every normal test run of `ha_test.py`, as Andrew decided on 17 Dec 2026. Still to do: making
+it run there.
 
 ### Step 12a: publishing a past day from its archived WALs
 

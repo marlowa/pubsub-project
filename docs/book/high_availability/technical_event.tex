@@ -220,17 +220,20 @@ refused.
   sequencer knows the number when it writes the end of day, because every execution report is in
   its WAL and none follows the end of day (\reqref{R-0173}). Carried in the WAL record, the
   number is the same for every follower and every replay.}
-  \uncovered{only unit tests check it, until the scenarios of the end of day that read it are built}
+  \covers{ha_test:153, ha_test:159}
 \end{requirement}
 
 \begin{requirement}{R-0222}{The end of the trading day does not wait for the external record}
   The venue shall end the trading day without waiting for the external messaging
   system. After the end of the day, the recorder shall go on until the external
   messaging system has confirmed every event of the day, for no longer than a
-  time configured for each environment, and shall then stop. Only the leading
-  recorder shall wait; the other shall stop when the end of the day arrives.
-  The leading publisher shall stay up until the recorder has acknowledged the
-  day's last execution report, for no longer than the same time and a margin.
+  time configured for each environment, and shall then stop. Only the recorder
+  leading when the end of the day arrives shall wait, and it shall go on leading
+  until it stops although no arbiter then runs to renew its lease; every other
+  recorder shall stop when the end of the day arrives.
+  The publisher leading when the end of the day arrives shall stay up, and go on
+  leading, until the recorder has acknowledged the day's last execution report,
+  for no longer than the same time and a margin.
   Where that time passes first, the recorder, and the publisher
   whose records it reads, shall each report at Critical that the day's external
   record is incomplete, naming the trading day and the last event confirmed, and
@@ -245,8 +248,11 @@ refused.
   reports it as well as the recorder, because the recorder itself may be what has
   failed. Production monitoring raises its alarms from Critical records
   (\cref{sec:syslog-for-alarms}). The recorder that is not leading has nothing to
-  publish, so it does not wait.}
-  \uncovered{only the recorder's own tests check it, until the scenarios of the end of day are built}
+  publish, so it does not wait. The arbiters stop at the end of the day like every
+  other component, so no lease can be renewed or granted after it: the instance
+  leading then can be the only one, and one whose role is not yet settled never
+  could be settled.}
+  \covers{ha_test:153, ha_test:159, ha_test:160}
 \end{requirement}
 
 \subsection{Who is told}

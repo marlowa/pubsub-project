@@ -2385,12 +2385,17 @@ While it waits it reports any problem and keeps trying, and never treats an unco
 stops as every other component does at the end of the day: its process exits with the status that tells its launcher to
 archive its files.
 
-**Only the leading OAR instance waits.** The instance that is not leading has nothing to publish, so it stops as soon as the
-end-of-day end arrives. An instance whose role is not yet settled when the end-of-day end arrives waits as the leader does,
-and stops as soon as it learns it is not leading. One consequence is accepted: if the leading instance is lost while it
-waits, the other has already stopped, so nobody takes over the last events of the day. They are not lost, because they are
-in the day's archived WALs, and the matching engine publisher reports the day incomplete (below), so a person knows to have
-them published from there (section 13.8).
+**Only the leading OAR instance waits, and it goes on leading although its lease runs out.** The arbiters stop when the
+end-of-day end arrives, as every component does, so from then on no lease can be renewed or granted. The OAR instance that
+leads when the end arrives therefore goes on leading until it stops, whatever becomes of its lease: with no arbiter running,
+no other instance can be given the lead. Every other instance stops as soon as the end arrives, including one whose role is
+not yet settled, because with no arbiter running its role could never be settled. Two consequences are accepted. If both
+instances believed they led at the moment the end arrived, both go on, and some events are published twice; consumers
+already discard a repeated event. And if the leading instance is lost while it waits, the other has already stopped, so
+nobody takes over the last events of the day. They are not lost, because they are in the day's archived WALs, and the
+matching engine publisher reports the day incomplete (below), so a person knows to have them published from there
+(section 13.8). The leading matching engine publisher, which stays up after the end in the same way, goes on leading in the
+same way.
 
 **How long OAR waits is set for each environment.** `end_of_day_wait` is in the `[end_of_day]` section of OAR's
 configuration. `deploy.py` takes it from `[oar] end_of_day_wait` in the environment file, and refuses to deploy an
@@ -2422,7 +2427,7 @@ either may be unable to:
   its own `end_of_day_wait` from when it receives the end-of-day end, which is a little after the publisher writes it; without
   them, an OAR that finishes at the very end of its own wait would be reported as having failed. If OAR has not acknowledged
   the day's last execution report by then, the publisher names the trading day, the last execution report OAR acknowledged,
-  the day's last one, and whether any OAR was subscribed, and stops. It reports even when OAR is not running at all. The
+  the day's last one, and whether any OAR was subscribed when the day ended, and stops. It reports even when OAR is not running at all. The
   publisher that is not leading serves no OAR, so it does not wait. The publisher takes the time from
   `[recorder_backlog] end_of_day_wait` in its configuration, which `deploy.py` fills in from the same `[oar] end_of_day_wait`
   as OAR's own.
