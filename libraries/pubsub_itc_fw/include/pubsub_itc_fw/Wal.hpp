@@ -133,7 +133,7 @@ class Wal {
      * @param[in] replay_callback    Optional callback invoked per replayed record.
      * @param[in] open_mode    WalOpenMode::UseSnapshot (default) uses the snapshot
      *                         anchor for crash-recovery. WalOpenMode::IgnoreSnapshot
-     *                         replays every record from segment 0; used by --replay mode.
+     *                         replays every record from segment 0; ReplicatedWal uses it, to see every record of the day.
      * @return Highest seq_no found during replay, or 0 if the WAL was empty.
      *         Raises PubSubItcException on I/O failure.
      */
