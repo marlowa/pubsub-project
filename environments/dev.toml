@@ -1496,6 +1496,10 @@ username = "oar"
 [external_messaging]
 # The full name of each topic on Kafka is this followed by the name the topic is declared with.
 kafka_topic_prefix = "dev.venue."
+# Deploying makes, beside each topic, one named with "recovery." in front, to which a trading day that ended with its record in
+# Kafka incomplete is published again (docs/pubsub/oar_external_stream.md, section 13.8). An environment used to investigate a
+# problem with a day of production's events lists here any other prefixes it publishes such a day under, each ending with a '.'.
+kafka_investigation_topic_prefixes = []
 
 [order_activity_recorder_primary]
 # The ports must match the topics_execution_reports_listen_port of matching_engine_publisher_primary and _secondary.

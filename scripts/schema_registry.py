@@ -236,6 +236,10 @@ def register_schemas(env: dict, install_dir: Path) -> None:
     publishers = kafka_administration.publishers(env, install_dir)
     schemas = {name: schema_versions(install_dir, name.removeprefix(publisher.topic_prefix), administrator.get("register_unreleased_schemas", False))
                for publisher in publishers for name in publisher.topics}
+    # A topic to which a day is published again carries the events of its everyday topic, so the same schemas are registered under its
+    # name too, for tools that find a topic's schema by the topic's name. The events carry the everyday topic's numbers, which is all a
+    # consumer needs to decode them (docs/pubsub/oar_external_stream.md, section 13.8).
+    schemas.update({name: schemas[everyday] for publisher in publishers for name, everyday in publisher.replay_topics.items()})
     # Looked at for every topic before anything is registered, because registering changes what the registry would have to be restored from.
     for topic in schemas:
         subject = f"{topic}-value"

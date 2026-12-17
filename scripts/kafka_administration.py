@@ -47,14 +47,15 @@ class Topic:
 @dataclasses.dataclass(frozen=True)
 class Publisher:
     """A program that publishes to Kafka: the component it is deployed as, the user it connects as, the environment variable it takes that
-    user's password from, its deployed configuration, what comes before each topic's declared name in its full name, and the full names of its
-    topics."""
+    user's password from, its deployed configuration, what comes before each topic's declared name in its full name, the full names of its
+    topics, and the full name of each topic it publishes a day that has ended to again, with the topic whose events that one copies."""
     component: str
     username: str
     password_environment_variable: str
     config_file: Path
     topic_prefix: str
     topics: list[str]
+    replay_topics: dict[str, str] = dataclasses.field(default_factory=dict)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -299,9 +300,27 @@ def publishers(env: dict, install_dir: Path) -> list[Publisher]:
         if connection["authentication"] != "scram_sha_512":
             raise KafkaError(f"{config_file}: the deployment can give permissions only to a program that connects with a user name and password, and "
                              f"authentication is {connection['authentication']}")
-        found.append(Publisher(name, connection["username"], connection["password_environment_variable"], config_file,
-                               connection["topic_prefix"], [connection["topic_prefix"] + topic for topic in messaging["producer_topics"]]))
+        topics = [connection["topic_prefix"] + topic for topic in messaging["producer_topics"]]
+        found.append(Publisher(name, connection["username"], connection["password_environment_variable"], config_file, connection["topic_prefix"],
+                               topics, {prefix + topic: topic for prefix in replay_topic_prefixes(env) for topic in topics}))
     return found
+
+
+# The prefix of the topic to which a trading day that has ended is published again, to complete its record when the day ended with it
+# incomplete (docs/pubsub/oar_external_stream.md, section 13.8).
+RECOVERY_TOPIC_PREFIX = "recovery."
+
+
+def replay_topic_prefixes(env: dict) -> list[str]:
+    """The prefixes of the topics to which a day that has ended may be published again: recovery., and any that the environment file lists
+    in [external_messaging] kafka_investigation_topic_prefixes, for investigating a problem in a development environment. Raises
+    KafkaError for a prefix Kafka would not accept in a topic's name."""
+    listed = env.get("external_messaging", {}).get("kafka_investigation_topic_prefixes", [])
+    for prefix in listed:
+        if not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*\.", prefix):
+            raise KafkaError(f"[external_messaging] kafka_investigation_topic_prefixes: {prefix!r} cannot begin a topic's name. A prefix is "
+                             "letters, digits, '.', '_' and '-', and ends with a '.'")
+    return list(dict.fromkeys([RECOVERY_TOPIC_PREFIX, *listed]))
 
 
 def consumers(env: dict, install_dir: Path) -> list[Consumer]:
@@ -345,6 +364,12 @@ def set_up_topics(env: dict, install_dir: Path) -> None:
             _prepare_topic(administration, env, name)
             administration.allow_publishing(publisher.username, name)
             print(f"  topic {name}: its settings are right, and {publisher.component} may write to it and read it, as user {publisher.username}")
+        # Made now, so that publishing a day again when it is found incomplete needs nothing from Kafka's administrator on that day.
+        for name, everyday in publisher.replay_topics.items():
+            _prepare_topic(administration, env, name)
+            administration.allow_publishing(publisher.username, name)
+            print(f"  topic {name}, for publishing a day of {everyday} again: its settings are right, and {publisher.component} may write to "
+                  "it and read it")
     for consumer in consumers(env, install_dir):
         for name in consumer.dead_letter_topics():
             _prepare_topic(administration, env, name)
@@ -359,7 +384,7 @@ def empty_topics(env: dict, install_dir: Path) -> None:
     administration = KafkaAdministration(env, install_dir)
     readers = consumers(env, install_dir)
     # Two instances of one program publish to the same topic, which is emptied once.
-    for name in dict.fromkeys([topic for publisher in publishers(env, install_dir) for topic in publisher.topics] +
+    for name in dict.fromkeys([topic for publisher in publishers(env, install_dir) for topic in [*publisher.topics, *publisher.replay_topics]] +
                               [topic for consumer in readers for topic in consumer.dead_letter_topics()]):
         if administration.topic_exists(name):
             administration.empty_topic(name)

@@ -134,8 +134,30 @@ def test_the_programs_that_publish_to_kafka_are_found_in_their_deployed_configur
                              'password_environment_variable = "PUBSUB_OAR_KAFKA_PASSWORD"\n', encoding="utf-8")
     found = kafka_administration.publishers(environment, tmp_path)
     assert found == [kafka_administration.Publisher(RECORDER, "oar", "PUBSUB_OAR_KAFKA_PASSWORD", configuration, "dev.venue.",
-                                                    ["dev.venue.order_events"])]
+                                                    ["dev.venue.order_events"], {"recovery.dev.venue.order_events": "dev.venue.order_events"})]
     assert not kafka_administration.publishers(environment_with_recorder(False), tmp_path)
+
+
+def test_each_topic_has_a_recovery_topic_and_one_for_each_investigation_prefix_listed(tmp_path):
+    """recovery. is always there, once, whatever else the environment file lists."""
+    environment = environment_with_recorder(True)
+    environment["external_messaging"] = {"kafka_investigation_topic_prefixes": ["replay.", "recovery.", "andrew-1."]}
+    configuration = tmp_path / environment["components"][RECORDER]["config"]
+    configuration.parent.mkdir(parents=True)
+    configuration.write_text('[external_messaging]\nsystem = "kafka"\nproducer_topics = ["order_events"]\n[external_messaging.kafka]\n'
+                             'topic_prefix = "dev.venue."\nauthentication = "scram_sha_512"\nusername = "oar"\n'
+                             'password_environment_variable = "PUBSUB_OAR_KAFKA_PASSWORD"\n', encoding="utf-8")
+    found = kafka_administration.publishers(environment, tmp_path)
+    assert len(found) == 1
+    assert found[0].replay_topics == {"recovery.dev.venue.order_events": "dev.venue.order_events", "replay.dev.venue.order_events": "dev.venue.order_events",
+                                   "andrew-1.dev.venue.order_events": "dev.venue.order_events"}
+
+
+@pytest.mark.parametrize("prefix", ["", "replay", "re play.", ".replay.", "replay/x.", 7])
+def test_an_investigation_prefix_kafka_would_not_accept_is_refused(prefix):
+    """A prefix is letters, digits, '.', '_' and '-', does not begin with '.', and ends with one."""
+    with pytest.raises(kafka_administration.KafkaError, match="cannot begin a topic's name"):
+        kafka_administration.replay_topic_prefixes({"external_messaging": {"kafka_investigation_topic_prefixes": [prefix]}})
 
 
 def test_the_order_event_checker_and_the_order_viewer_are_the_consumers_and_only_with_the_recorder(tmp_path):
