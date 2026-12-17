@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 343 |
-| Open | 54 (25 defects, 29 tasks) |
+| Bugs recorded | 344 |
+| Open | 55 (26 defects, 29 tasks) |
 | Closed | 289 |
-| Next id | BUG-0344 |
+| Next id | BUG-0345 |
 
 ## Open bugs by severity
 
-1 high, 34 medium, 19 low.
+1 high, 34 medium, 20 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -67,6 +67,7 @@
 | [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
 | [BUG-0334](#bug_0334) | low | defect | The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it |
 | [BUG-0342](#bug_0342) | low | defect | An outgoing TLS connection made by the library does not check that the certificate names the server |
+| [BUG-0344](#bug_0344) | low | defect | The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support |
 
 ---
 
@@ -186,6 +187,23 @@ both.
 **What is wanted.** The drop copy gateway learns of the end of the day, stops and keeps its last trading state as the order gateways do
 ([start_and_end_of_day.md](venue/start_and_end_of_day.md), section 4.4). `scripts/trading_day_test.py` then passes.
 No build or regular test run includes that test, which is why nothing reported this.
+
+### BUG-0344: The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support {#bug_0344}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-17 |
+| Recorded | 2026-12-17 |
+| How | Sending `examples/place_amend_cancel.fix` with `python/tools/fix_file_client` to a venue started by `devenv.py`, to check the order activity recorder |
+| Impact | A member who sends an amend waits for an answer that never comes, and cannot tell whether the venue lost the request or refused it |
+| Description | The venue cannot amend an order yet ([gateway_throttles.md](venue/gateway_throttles.md)). When a member sends an `OrderCancelReplaceRequest` (35=G), the FIX gateway writes "ignoring MsgType='G'" to its application log and sends the member nothing. It does the same with every other application message type it does not handle |
+
+**What is wanted.** The gateway answers every application message it does not support with a `BusinessMessageReject` (35=j) whose
+`BusinessRejectReason` (380) is 3, "unsupported message type", and whose `RefMsgType` (372) and `RefSeqNum` (45) name the member's message, as
+the FIX specification says. `FixOrderGatewayThread::send_business_reject` already builds this message, with reason 0, and the branch that
+ignores the message is in `FixOrderGatewayThread.cpp`, where the gateway chooses what to do from the message type. The binary gateway has no amend message, so a
+binary member cannot send one. A unit test and the FIX file client's example check the answer.
 
 ### BUG-0343: The administration service and the authentication service do not check who they are talking to when a member's password is set {#bug_0343}
 

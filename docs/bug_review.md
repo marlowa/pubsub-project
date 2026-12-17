@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 54 open entries, and each is judged below. The figures:
+There are 55 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 54 open entries, and each is judged below. The figures:
 | New requirement | 10 |
 | Investigation | 17 |
 | Test or tool | 9 |
-| Defect that breaks no principle | 6: BUG-0309, BUG-0328, BUG-0334, BUG-0341, BUG-0342, BUG-0343 |
+| Defect that breaks no principle | 7: BUG-0309, BUG-0328, BUG-0334, BUG-0341, BUG-0342, BUG-0343, BUG-0344 |
 
 **The decisions that would unblock the most.**
 
@@ -97,6 +97,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
 | [BUG-0089](bug_list.md#bug_0089), [BUG-0046](bug_list.md#bug_0046), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060), [BUG-0047](bug_list.md#bug_0047) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
 | [BUG-0309](bug_list.md#bug_0309) | A member's SequenceReset that moves its numbering back is ignored instead of answered with a Reject; the session is not damaged |
+| [BUG-0344](bug_list.md#bug_0344) | The venue cannot amend an order yet, so an amend has no effect; the member is left without an answer, but its orders are not affected |
 | [BUG-0329](bug_list.md#bug_0329) | The gateways check every field a member sends against its own limit, so nothing too long gets past them |
 | [BUG-0328](bug_list.md#bug_0328) | Only the operator tools decode in Java, and only replies the venue itself sends |
 | [BUG-0330](bug_list.md#bug_0330) | A test tool; the venue refuses the duplicates correctly, and a run that gives each session its own `--first-cl-ord-id` is not affected |
@@ -200,7 +201,7 @@ One entry.
 
 ## 5. The gateways and what a member sees
 
-Nine entries.
+Ten entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -211,6 +212,7 @@ Nine entries.
 | [BUG-0045](bug_list.md#bug_0045): a member has no defined way to discover that its gateway instance is down | **New requirement**, an open design question | Nothing in the member documentation says what a member should do | A statement of what a member should do, in the member documentation |
 | [BUG-0059](bug_list.md#bug_0059): no defence against a member reconnecting in a loop | **New requirement** | The entry sets out the graduated answer; nothing of it is built | Place in the order of work |
 | [BUG-0309](bug_list.md#bug_0309): the FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject | **Defect that breaks no principle** | The gateway logs a warning and sends nothing; FIXT.1.1 asks for a session-level Reject | A general session-level Reject, and a ninth rule in scenario 41 |
+| [BUG-0344](bug_list.md#bug_0344): the FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support | **Defect that breaks no principle** | Seen on 17 December 2026: the gateway logs "ignoring MsgType='G'" and sends nothing; FIX asks for a `BusinessMessageReject` with reason 3, unsupported message type | Send that reject from the branch that ignores the message, and a unit test |
 | [BUG-0242](bug_list.md#bug_0242): the venue has no list of the instruments it trades | **New requirement**, needing its own design | Any Symbol up to `fix_order_limits::max_symbol_length`, 35 characters, is accepted; nothing reads SecurityID (48) or SecurityIDSource (22) | A design, discussed with Andrew first: where the list comes from, what identifies an instrument on an order, how the list changes during a day, what options on futures need, and whether one instrument can be halted |
 | [BUG-0325](bug_list.md#bug_0325): a drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked | **Investigation** | By reasoning: the boundary is the leading publisher's newest record when it accepts the subscription; whether a publisher can lead holding fewer records than its peer is not known | Find out whether a publisher can lead while behind; close the entry if not, and if so make the boundary cover what the other publisher held |
 
