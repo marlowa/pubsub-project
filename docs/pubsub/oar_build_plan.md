@@ -256,13 +256,11 @@ which Kafka holds every event once with repeats discarded; and one that publishe
 **The three points section 13.8 leaves open are put to Andrew before this step is built:** which WAL OAR reads and how, how a
 consumer accepts a past day's events, and who may see production's events in a development environment.
 
-### Step 13: moving to a second Kafka
+### Step 13: withdrawn
 
-Write the operator's procedure for moving to a second Kafka, and rehearse it (section 12.3).
-
-*Tested by* a scenario with two Kafkas and MirrorMaker copying between them, in which the first is lost while the copy is behind.
-
-*Meets* R-0224.
+A site has one Kafka cluster, made larger if it is not thought large enough, so there is no second Kafka to move to. What the venue
+does when the whole cluster is lost is to be decided later, and is not part of building OAR; the book and section 12.3 of the
+design mark it as to be decided. The later steps keep their numbers.
 
 ### Step 14: metrics, speed, and the backlog alarm
 
