@@ -289,6 +289,15 @@ sequencer has it. The listener reads its sockets only while the test waits, with
 test on a message it cannot decode, a message id the DSL does not define, a framing error, or a component's connection
 closing while its process goes on running.
 
+**A test written in C++.** `TestEventListenerThread`, in the library's test helpers
+(`libraries/pubsub_itc_fw/tests_common`), is the test's end of the connection for a test written in C++. The test runs it in a
+reactor of its own with an inbound listener, and registers that listener's port under the service's name in each component's
+service registry. It keeps every event that arrives, in order, with the component and instance that sent it, and decodes them for
+the test with the generated decoders. It takes no lock: the reactor's thread fills a slot reserved in advance and then counts it,
+and the test reads only the slots counted. The order activity recorder's integration tests decide from it, and read the Quill log
+only for what the log tells a person: the wording of a Critical message, that a password is not logged, and that the reason Kafka
+gives reaches the log.
+
 **The first two checks moved.** In every scenario, the wait for the expected sequencer to lead is a wait for its
 `RoleChanged` to leader. In scenarios 63 and 64, the check that the follower did not take the lead waits the same
 time, asks the follower for a checkpoint, and then finds no `RoleChanged` to leader from it.
@@ -402,8 +411,26 @@ that it has caught up at Info, or that the publisher no longer leads and so no l
 ([docs/pubsub/oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.2). At the end of the trading day, just before
 each stops, the recorder sends 247, `RecorderStoppedForTheEndOfDay`, and the publisher 248, `PublisherStoppedForTheEndOfDay`: whether
 it led, whether it told a person at Critical that the day's record in the external messaging system is incomplete, and how far the
-record had got (section 13.6 of the same document). The sequencer and the matching engine also use the ids 240 to 245, beyond the
-range set aside.
+record had got (section 13.6 of the same document). The recorder's event also says whether its lease ran out after the end of the
+day while it went on leading to finish the day.
+
+The recorder sends six more, each when it says the same thing in its Quill log, so that a test decides what the recorder did without
+reading the log's wording. Each reason is a number from a fixed list, not text:
+
+- 249, `ProducerReplaced`: it replaced its producer, because the producer was broken, an event it had accepted was not stored, or the
+  oldest event handed over waited too long to be confirmed; with the event concerned and how many were unconfirmed.
+- 250, `ReadingChanged`: it stopped reading from the publisher, at its limit of unconfirmed events, or started again.
+- 251, `PublishingStopped`: it publishes nothing after an event, because the event is too large for the topic, the record is not an
+  execution report that decodes, or the last event stored is of a later trading day than the venue's.
+- 252, `LastStoredEventFound`: what the external messaging system said when asked for the last event stored: no event, an event,
+  or that it cannot say. "Cannot say" is sent when the reason differs from the last one, as the log says it.
+- 253, `EventRefused`: the producer refused an event that is tried again, because the topic does not exist or the producer holds its
+  limit of unconfirmed events; sent when the reason differs from the last refusal's.
+- 254, `ExternalConnectionChanged`: the producer connected to the external messaging system, or lost its connection.
+
+When a test asks the recorder for test events, the recorder starts its work only once its connection to the test's listener is
+made, because an event sent before then would be lost. The sequencer and the matching engine also use the ids 240 to 245, and the
+matching engine publisher and the recorder 246 to 254, beyond the range set aside.
 
 The engine sends `OrderOutcome` only for the comp ids its `[test_events]` section lists in `report_orders_of`. The
 test always lists `INJECT-TEST`, the comp id of `inject_order`, whose orders reach no member. It adds the member's

@@ -124,7 +124,7 @@ class RecorderIntegrationTest : public RecorderWithPublisherTest {
     void start_pair_led_by_primary() {
         start_arbiter();
         start_recorder(primary);
-        ASSERT_TRUE(wait_for([this]() { return records_containing("this instance leads") == 1; }));
+        ASSERT_TRUE(wait_for([this]() { return times_began_to_lead(primary) == 1; }));
         start_recorder(secondary);
     }
 
@@ -170,7 +170,7 @@ class RecorderIntegrationTest : public RecorderWithPublisherTest {
     }
 
     // Has the first event refused, and checks that it and those that arrived behind it are then published once each, in order.
-    void expect_first_event_is_offered_again_after(PublishOutcome outcome, const std::string& why) {
+    void expect_first_event_is_offered_again_after(PublishOutcome outcome, pubsub_itc_fw_app::EventRefusedBecause because) {
         start_publisher(3000);
         system_.refuse_next_publish(outcome);
         start_recorder();
@@ -178,7 +178,28 @@ class RecorderIntegrationTest : public RecorderWithPublisherTest {
         EXPECT_EQ(system_.given().size(), expected_.size());
         expect_every_event_once_repeats_are_discarded();
         EXPECT_TRUE(wait_until_finished_with(3000));
-        EXPECT_EQ(records_containing("event 2 was refused because " + why), 1U);
+        const auto refused = recorder_events<pubsub_itc_fw_app::EventRefused, pubsub_itc_fw_app::EventRefusedView>();
+        ASSERT_EQ(refused.size(), 1U) << "a refusal that stays the same is reported once";
+        EXPECT_EQ(refused.front().because, because);
+        EXPECT_EQ(refused.front().seq_no, 2);
+    }
+
+    enum class Leading { No, Yes };
+    enum class DayReportedIncomplete { No, Yes };
+
+    // Waits for the recorder's RecorderStoppedForTheEndOfDay, which arrives a moment after the recorder has stopped, and checks it. Every
+    // day in these tests ends with the begin naming the execution report last_report as the day's last.
+    void expect_stopped_for_the_end_of_day(int instance, Leading leading, DayReportedIncomplete incomplete, int64_t last_report) const {
+        ASSERT_TRUE(wait_for([this, instance]() { return stopped_for_the_end_of_day(instance).has_value(); }))
+            << "recorder " << instance << " did not say that it stopped for the end of the day";
+        const pubsub_itc_fw_app::RecorderStoppedForTheEndOfDayView stopped = *stopped_for_the_end_of_day(instance);
+        EXPECT_EQ(stopped.leading, leading == Leading::Yes) << "recorder " << instance;
+        EXPECT_EQ(stopped.reported_incomplete, incomplete == DayReportedIncomplete::Yes) << "recorder " << instance;
+        EXPECT_EQ(stopped.last_execution_report, DayOfRecords::last_execution_report_up_to(last_report)) << "recorder " << instance;
+        if (leading == Leading::Yes && incomplete == DayReportedIncomplete::No) {
+            // The day's last execution report need not carry an event, so the last event stored is the last the test expects.
+            EXPECT_EQ(stopped.confirmed_through, expected_.back()) << "recorder " << instance << " stopped before the day's last event was stored";
+        }
     }
 
     static StoredTestMessage event_stored_before(int32_t trading_day, int64_t seq_no) {
@@ -253,7 +274,7 @@ TEST_F(RecorderIntegrationTest, AnEventThatFailsInTheMiddleIsPublishedAgainWithE
     expect_every_event_once_repeats_are_discarded();
     EXPECT_TRUE(wait_until_finished_with(20'000));
     // The recorder learns of the failure from the report of it, or from its next publish being refused, whichever comes first.
-    EXPECT_EQ(records_containing("The producer is replaced"), 1U);
+    EXPECT_EQ((recorder_events<pubsub_itc_fw_app::ProducerReplaced, pubsub_itc_fw_app::ProducerReplacedView>().size()), 1U);
 }
 
 // Nothing is confirmed until the recorder has stopped reading, with most of the day still in the publisher's WAL.
@@ -267,7 +288,9 @@ TEST_F(RecorderIntegrationTest, ReadingStopsAtTheLimitOfUnconfirmedEventsAndStar
     const size_t given = given_when_steady();
     EXPECT_LE(given, 500U + 256U + static_cast<size_t>(RecorderThread::most_pages_waiting) * 256U);
     EXPECT_LT(given, expected_.size()) << "the recorder read everything";
-    EXPECT_GE(records_containing("reading stops after record"), 1U);
+    EXPECT_GE((count_recorder_events<pubsub_itc_fw_app::ReadingChanged, pubsub_itc_fw_app::ReadingChangedView>(
+                  [](const pubsub_itc_fw_app::ReadingChangedView& change) { return !change.reading; })),
+              1U);
 
     system_.set_handling(Handling::StoreAndConfirm);
     ASSERT_TRUE(wait_until_all_stored());
@@ -336,9 +359,14 @@ TEST_F(RecorderIntegrationTest, AnEventOfALaterDayStopsAnythingBeingPublished) {
     producer_.cannot_store_alarm_after = std::chrono::milliseconds(300);
     system_.add_stored(event_stored_before(today + 1, 5));
     start_recorder();
-    EXPECT_TRUE(wait_for([this]() { return records_containing("the last event stored is of trading day 20261216, which is later") >= 2; }))
-        << "the error, and the alarm after it";
-    EXPECT_GE(records_containing("later than the venue's trading day, 20261215"), 1U);
+    EXPECT_TRUE(wait_for([this]() {
+        return recorder_events<pubsub_itc_fw_app::PublishingStopped, pubsub_itc_fw_app::PublishingStoppedView>().size() == 1 && storing_changes(false) == 1;
+    })) << "the error, and the alarm after it";
+    const auto stopped = recorder_events<pubsub_itc_fw_app::PublishingStopped, pubsub_itc_fw_app::PublishingStoppedView>();
+    ASSERT_EQ(stopped.size(), 1U);
+    EXPECT_EQ(stopped.front().because, pubsub_itc_fw_app::PublishingStoppedBecause::LaterTradingDay);
+    EXPECT_EQ(stopped.front().trading_day, today + 1);
+    EXPECT_EQ(stopped.front().seq_no, 5);
     EXPECT_TRUE(system_.given().empty());
 }
 
@@ -349,7 +377,11 @@ TEST_F(RecorderIntegrationTest, EventsNotConfirmedInTimeArePublishedAgain) {
     system_.set_handling(Handling::StoreNothing);
     start_recorder();
     ASSERT_TRUE(wait_for([this]() { return system_.given().size() > expected_.size(); }));
-    EXPECT_GE(records_containing("the oldest unconfirmed event has waited longer than 500 ms"), 1U);
+    EXPECT_GE((count_recorder_events<pubsub_itc_fw_app::ProducerReplaced, pubsub_itc_fw_app::ProducerReplacedView>(
+                  [](const pubsub_itc_fw_app::ProducerReplacedView& replaced) {
+                      return replaced.because == pubsub_itc_fw_app::ProducerReplacedBecause::ConfirmationTooSlow;
+                  })),
+              1U);
     system_.set_handling(Handling::StoreAndConfirm);
     ASSERT_TRUE(wait_until_all_stored());
     expect_every_event_once_repeats_are_discarded();
@@ -357,11 +389,11 @@ TEST_F(RecorderIntegrationTest, EventsNotConfirmedInTimeArePublishedAgain) {
 }
 
 TEST_F(RecorderIntegrationTest, AnEventRefusedBecauseTheProducerIsFullIsHandedOverAgainBeforeTheLaterOnes) {
-    expect_first_event_is_offered_again_after(PublishOutcome::QueueFull, "the producer holds its limit of unconfirmed events");
+    expect_first_event_is_offered_again_after(PublishOutcome::QueueFull, pubsub_itc_fw_app::EventRefusedBecause::ProducerFull);
 }
 
 TEST_F(RecorderIntegrationTest, AnEventRefusedBecauseTheTopicIsMissingIsHandedOverAgainBeforeTheLaterOnes) {
-    expect_first_event_is_offered_again_after(PublishOutcome::UnknownTopic, "the topic does not exist");
+    expect_first_event_is_offered_again_after(PublishOutcome::UnknownTopic, pubsub_itc_fw_app::EventRefusedBecause::UnknownTopic);
 }
 
 TEST_F(RecorderIntegrationTest, ABrokenProducerIsReplaced) {
@@ -370,7 +402,10 @@ TEST_F(RecorderIntegrationTest, ABrokenProducerIsReplaced) {
     start_recorder();
     ASSERT_TRUE(wait_until_all_stored());
     expect_every_event_once_repeats_are_discarded();
-    EXPECT_EQ(records_containing("refused because the producer is broken"), 1U);
+    const auto replaced = recorder_events<pubsub_itc_fw_app::ProducerReplaced, pubsub_itc_fw_app::ProducerReplacedView>();
+    ASSERT_EQ(replaced.size(), 1U);
+    EXPECT_EQ(replaced.front().because, pubsub_itc_fw_app::ProducerReplacedBecause::ProducerBroken);
+    EXPECT_EQ(replaced.front().seq_no, 2);
     EXPECT_TRUE(wait_until_finished_with(3000));
 }
 
@@ -405,8 +440,11 @@ TEST_F(RecorderIntegrationTest, AnEventThatIsTooLargeStopsPublishingThere) {
     producer_.cannot_store_alarm_after = std::chrono::milliseconds(300);
     system_.refuse_next_publish(PublishOutcome::TooLarge);
     start_recorder();
-    EXPECT_TRUE(wait_for([this]() { return records_containing("events have not been stored in the external messaging system") == 1; }));
-    EXPECT_EQ(records_containing("event 2, of"), 1U);
+    EXPECT_TRUE(wait_for([this]() { return storing_changes(false) == 1; }));
+    const auto stopped = recorder_events<pubsub_itc_fw_app::PublishingStopped, pubsub_itc_fw_app::PublishingStoppedView>();
+    ASSERT_EQ(stopped.size(), 1U);
+    EXPECT_EQ(stopped.front().because, pubsub_itc_fw_app::PublishingStoppedBecause::TooLarge);
+    EXPECT_EQ(stopped.front().seq_no, 2);
     EXPECT_TRUE(system_.given().empty());
     EXPECT_EQ(publisher_->recorder_finished_with.load(std::memory_order_acquire), 0);
 }
@@ -418,7 +456,10 @@ TEST_F(RecorderIntegrationTest, ARecordThatDoesNotDecodeStopsPublishingThere) {
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     EXPECT_EQ(system_.given().back().seq_no, 1999) << "something after the record that does not decode was published";
     EXPECT_LE(publisher_->recorder_finished_with.load(std::memory_order_acquire), 2000) << "the record that does not decode was finished with";
-    EXPECT_EQ(records_containing("record 2001 of the execution_reports topic is not an execution report"), 1U);
+    const auto stopped = recorder_events<pubsub_itc_fw_app::PublishingStopped, pubsub_itc_fw_app::PublishingStoppedView>();
+    ASSERT_EQ(stopped.size(), 1U);
+    EXPECT_EQ(stopped.front().because, pubsub_itc_fw_app::PublishingStoppedBecause::NotAnExecutionReport);
+    EXPECT_EQ(stopped.front().seq_no, 2001);
 }
 
 // The external messaging system cannot be reached when the recorder starts. It keeps asking, tells a person once, and publishes
@@ -428,17 +469,19 @@ TEST_F(RecorderIntegrationTest, WithTheSystemOutOfReachItWaitsAndTellsAPersonOnc
     producer_.cannot_store_alarm_after = std::chrono::milliseconds(300);
     system_.disconnect();
     start_recorder();
-    EXPECT_TRUE(wait_for([this]() { return records_containing("events have not been stored in the external messaging system") == 1; }));
+    EXPECT_TRUE(wait_for([this]() { return storing_changes(false) == 1; }));
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     EXPECT_TRUE(system_.given().empty());
-    EXPECT_EQ(records_containing("events have not been stored in the external messaging system"), 1U);
-    EXPECT_EQ(records_containing("cannot say what the last event stored is: the test disconnected the producer -- nothing"), 1U)
-        << "a problem that stays the same is logged once";
+    EXPECT_EQ(storing_changes(false), 1U);
+    EXPECT_EQ((count_recorder_events<pubsub_itc_fw_app::LastStoredEventFound, pubsub_itc_fw_app::LastStoredEventFoundView>(
+                  [](const pubsub_itc_fw_app::LastStoredEventFoundView& found) { return found.found == pubsub_itc_fw_app::LastStoredEvent::CannotSay; })),
+              1U)
+        << "a problem that stays the same is reported once";
 
     system_.connect();
     ASSERT_TRUE(wait_until_all_stored());
     expect_every_event_once_repeats_are_discarded();
-    EXPECT_TRUE(wait_for([this]() { return records_containing("events can be stored in the external messaging system again") == 1; }));
+    EXPECT_TRUE(wait_for([this]() { return storing_changes(true) == 1; }));
 }
 
 TEST_F(RecorderIntegrationTest, OfTwoRecordersOnlyTheLeaderPublishes) {
@@ -450,8 +493,8 @@ TEST_F(RecorderIntegrationTest, OfTwoRecordersOnlyTheLeaderPublishes) {
     // Longer than a lease lasts, so the leader has had to renew it.
     std::this_thread::sleep_for(std::chrono::seconds(2));
     EXPECT_EQ(system_.most_producers_at_once(), 1);
-    EXPECT_EQ(records_containing("this instance leads"), 1U);
-    EXPECT_EQ(records_containing("no longer leads"), 0U);
+    EXPECT_EQ(times_began_to_lead(), 1U);
+    EXPECT_EQ(times_stopped_leading(), 0U);
 }
 
 // Half of what the leader handed over is stored when it stops, and none of that was confirmed to it.
@@ -463,7 +506,7 @@ TEST_F(RecorderIntegrationTest, WhenTheLeaderStopsTheOtherPublishesWhatWasNotSto
     // The primary does not try again before it is stopped.
     const std::chrono::milliseconds usual_delay = std::exchange(producer_.retry_delay, std::chrono::seconds(60));
     start_recorder(primary);
-    ASSERT_TRUE(wait_for([this]() { return records_containing("The producer is replaced") == 1; }));
+    ASSERT_TRUE(wait_for([this]() { return recorder_events<pubsub_itc_fw_app::ProducerReplaced, pubsub_itc_fw_app::ProducerReplacedView>().size() == 1; }));
     producer_.retry_delay = usual_delay;
     start_recorder(secondary);
     const size_t stored_by_primary = system_.stored().size();
@@ -472,10 +515,11 @@ TEST_F(RecorderIntegrationTest, WhenTheLeaderStopsTheOtherPublishesWhatWasNotSto
 
     system_.set_handling(Handling::StoreAndConfirm);
     ASSERT_TRUE(wait_until_all_stored());
-    EXPECT_EQ(records_containing("this instance leads"), 2U);
+    EXPECT_EQ(times_began_to_lead(primary), 1U);
+    EXPECT_EQ(times_began_to_lead(secondary), 1U);
     // The publisher keeps one subscription for each name, so under one name each recorder would end the other's.
-    EXPECT_GT(records_containing("'order_activity_recorder_1' asks for the topic execution_reports"), 0U);
-    EXPECT_GT(records_containing("'order_activity_recorder_2' asks for the topic execution_reports"), 0U);
+    EXPECT_GT(publisher_->execution_reports_asked_for_by_recorder_1.load(std::memory_order_acquire), 0);
+    EXPECT_GT(publisher_->execution_reports_asked_for_by_recorder_2.load(std::memory_order_acquire), 0);
     EXPECT_EQ(system_.stored().size(), expected_.size()) << stored_by_primary << " events were stored by the first leader";
     expect_every_event_once_repeats_are_discarded();
     EXPECT_TRUE(wait_until_finished_with(4000));
@@ -491,7 +535,7 @@ TEST_F(RecorderIntegrationTest, ARecorderThatStopsLeadingPublishesNothingUntilIt
     start_recorder();
     ASSERT_TRUE(wait_for([this]() { return system_.given().size() == expected_.size(); }));
     arbiter_->answering.store(false, std::memory_order_release);
-    ASSERT_TRUE(wait_for([this]() { return records_containing("no longer leads") == 1; }));
+    ASSERT_TRUE(wait_for([this]() { return times_stopped_leading() == 1; }));
     system_.set_handling(Handling::StoreAndConfirm);
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     EXPECT_EQ(system_.producers(), 0);
@@ -502,7 +546,7 @@ TEST_F(RecorderIntegrationTest, ARecorderThatStopsLeadingPublishesNothingUntilIt
     EXPECT_EQ(system_.given().size(), 2 * expected_.size());
     expect_every_event_once_repeats_are_discarded();
     EXPECT_TRUE(wait_until_finished_with(2000));
-    EXPECT_EQ(records_containing("this instance leads"), 2U);
+    EXPECT_EQ(times_began_to_lead(), 2U);
 }
 
 // The first event takes longer to hand over than the lease lasts, and the rest of its page is still to be handed over then. The other
@@ -517,7 +561,7 @@ TEST_F(RecorderIntegrationTest, NothingIsPublishedOnceTheLeaseHasRunOutAlthoughT
     script.send(ProducerReport::Kind::NoEventStored, 2);
     ASSERT_TRUE(wait_for([&script]() { return script.published.load(std::memory_order_acquire) == 1; }));
     arbiter_->answering.store(false, std::memory_order_release);
-    ASSERT_TRUE(wait_for([this]() { return records_containing("no longer leads") == 1; }));
+    ASSERT_TRUE(wait_for([this]() { return times_stopped_leading() == 1; }));
     EXPECT_EQ(script.published.load(std::memory_order_acquire), 1);
     stop_recorder();
 }
@@ -525,40 +569,36 @@ TEST_F(RecorderIntegrationTest, NothingIsPublishedOnceTheLeaseHasRunOutAlthoughT
 // It reports the fault once while it waits to be made the leader, once as the leader, and once more when it has stopped. It is not told
 // its position while it leads, and does not look for one after that, so a position it does not know must not then count against it.
 TEST_F(RecorderIntegrationTest, ARecorderThatCannotStoreEventsSaysSoAgainWheneverItsRoleChanges) {
-    const std::string as_leader = "events have not been stored in the external messaging system";
-    const std::string as_other = "It is not the leader, so events are still published by the recorder that is";
     start_publisher(1000);
     producer_.cannot_store_alarm_after = std::chrono::milliseconds(300);
     system_.disconnect();
     start_arbiter();
     start_recorder();
-    ASSERT_TRUE(wait_for([&]() { return records_containing(as_leader) == 1; }));
-    EXPECT_EQ(records_containing(as_other), 1U);
+    ASSERT_TRUE(wait_for([this]() { return cannot_store_said(Role::Leading) == 1; }));
+    EXPECT_EQ(cannot_store_said(Role::NotLeading), 1U);
     arbiter_->answering.store(false, std::memory_order_release);
-    ASSERT_TRUE(wait_for([&]() { return records_containing(as_other) == 2; }));
+    ASSERT_TRUE(wait_for([this]() { return cannot_store_said(Role::NotLeading) == 2; }));
     system_.connect();
-    EXPECT_TRUE(wait_for([this]() { return records_containing("is connected to the external messaging system again, and could take over") == 1; }));
-    EXPECT_EQ(records_containing(as_leader), 1U);
+    EXPECT_TRUE(wait_for([this]() { return can_store_again_said(Role::NotLeading) == 1; }));
+    EXPECT_EQ(cannot_store_said(Role::Leading), 1U);
 }
 
 TEST_F(RecorderIntegrationTest, EachRecorderReportsALostConnectionInTheWordsForItsRole) {
-    const std::string as_leader = "events have not been stored in the external messaging system";
-    const std::string as_other = "It is not the leader, so events are still published by the recorder that is";
     start_publisher(1000);
     producer_.cannot_store_alarm_after = std::chrono::milliseconds(300);
     start_pair_led_by_primary();
     ASSERT_TRUE(wait_until_all_stored());
-    EXPECT_EQ(records_containing(as_leader) + records_containing(as_other), 0U);
+    EXPECT_EQ(cannot_store_said(Role::Leading, primary) + cannot_store_said(Role::NotLeading, secondary), 0U);
     system_.disconnect();
-    EXPECT_TRUE(wait_for([&]() { return records_containing(as_leader) == 1 && records_containing(as_other) == 1; }));
+    EXPECT_TRUE(wait_for([this]() { return cannot_store_said(Role::Leading, primary) == 1 && cannot_store_said(Role::NotLeading, secondary) == 1; }));
     std::this_thread::sleep_for(std::chrono::milliseconds(600));
-    EXPECT_EQ(records_containing(as_leader), 1U);
-    EXPECT_EQ(records_containing(as_other), 1U);
+    EXPECT_EQ(cannot_store_said(Role::Leading, primary), 1U);
+    EXPECT_EQ(cannot_store_said(Role::NotLeading, secondary), 1U);
 
     system_.connect();
-    EXPECT_TRUE(wait_for([this]() { return records_containing("events can be stored in the external messaging system again") == 1; }));
-    EXPECT_TRUE(wait_for([this]() { return records_containing("is connected to the external messaging system again, and could take over") == 1; }));
-    EXPECT_EQ(records_containing("this instance leads"), 1U) << "losing the external messaging system changed which recorder leads";
+    EXPECT_TRUE(wait_for([this]() { return can_store_again_said(Role::Leading, primary) == 1; }));
+    EXPECT_TRUE(wait_for([this]() { return can_store_again_said(Role::NotLeading, secondary) == 1; }));
+    EXPECT_EQ(times_began_to_lead(), 1U) << "losing the external messaging system changed which recorder leads";
 }
 
 // At the end of the day the leader goes on until every event of the day is stored, and then stops of its own accord (R-0222).
@@ -569,10 +609,7 @@ TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayTheRecorderStopsOnceEveryEventIs
     EXPECT_EQ(system_.stored().size(), expected_.size()) << "it stopped before every event was stored";
     expect_every_event_once_repeats_are_discarded();
     EXPECT_TRUE(wait_until_finished_with(3000)) << "the publisher was not told, before the recorder stopped, that the day's last report is finished with";
-    EXPECT_EQ(records_containing("shutdown entered. Reason: every event of trading day 20261215 is stored, up to the day's last execution report, "
-                                 "record 3000"),
-              1U);
-    EXPECT_EQ(records_containing("is incomplete"), 0U);
+    expect_stopped_for_the_end_of_day(primary, Leading::Yes, DayReportedIncomplete::No, 3000);
 }
 
 // With nothing being stored, the leader waits only for end_of_day_wait, reports the day incomplete at Critical once, and stops.
@@ -584,25 +621,23 @@ TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayWithEventsNotStoredItReportsTheD
     start_recorder();
     ASSERT_TRUE(wait_for([this]() { return recorder_stopped(); }));
     EXPECT_GE(std::chrono::steady_clock::now() - started, end_of_day_wait_) << "it stopped before end_of_day_wait had passed";
+    expect_stopped_for_the_end_of_day(primary, Leading::Yes, DayReportedIncomplete::Yes, 1000);
+    // What the log tells a person, which is the log's own business: that the record is incomplete, once, and what must be kept.
     EXPECT_EQ(records_containing("the external record of trading day 20261215 is incomplete"), 1U) << "said once, at Critical";
     EXPECT_EQ(records_containing("the day's last execution report is record 1000. The day's archived WALs must be kept"), 1U);
-    EXPECT_EQ(records_containing("shutdown entered. Reason: the end-of-day end of trading day 20261215, with the day's external record incomplete"), 1U);
 }
 
 // Of two recorders, the one that does not lead stops as soon as the day ends, and the leader once every event is stored.
 TEST_F(RecorderIntegrationTest, AtTheEndOfTheDayTheOtherStopsAtOnceAndTheLeaderFinishesTheDay) {
     start_publisher(3000);
     start_pair_led_by_primary();
-    ASSERT_TRUE(wait_for([this]() { return records_containing("the other recorder leads, so this instance publishes nothing") == 1; }));
+    ASSERT_TRUE(wait_for([this]() { return times_learnt_the_other_leads(secondary) == 1; }));
     end_the_day_now();
     ASSERT_TRUE(wait_for([this]() { return recorder_stopped(primary) && recorder_stopped(secondary); }));
     EXPECT_EQ(system_.stored().size(), expected_.size());
     expect_every_event_once_repeats_are_discarded();
-    EXPECT_EQ(records_containing("shutdown entered. Reason: the end-of-day end, at record 3002; this instance does not lead"), 1U);
-    EXPECT_EQ(records_containing("shutdown entered. Reason: every event of trading day 20261215 is stored, up to the day's last execution "
-                                 "report, record 3000"),
-              1U);
-    EXPECT_EQ(records_containing("is incomplete"), 0U);
+    expect_stopped_for_the_end_of_day(secondary, Leading::No, DayReportedIncomplete::No, 3000);
+    expect_stopped_for_the_end_of_day(primary, Leading::Yes, DayReportedIncomplete::No, 3000);
 }
 
 // The end of the day arrives before the arbiter has given either instance the lead. With no arbiter running after the end of the day
@@ -612,8 +647,8 @@ TEST_F(RecorderIntegrationTest, AnInstanceThatDoesNotYetLeadWhenTheDayEndsStopsA
     start_arbiter();
     start_recorder(primary);
     ASSERT_TRUE(wait_for([this]() { return recorder_stopped(primary); }));
-    EXPECT_EQ(records_containing("shutdown entered. Reason: the end-of-day end, at record 1002; this instance does not lead"), 1U);
-    EXPECT_EQ(records_containing("this instance leads"), 0U);
+    expect_stopped_for_the_end_of_day(primary, Leading::No, DayReportedIncomplete::No, 1000);
+    EXPECT_EQ(times_began_to_lead(), 0U);
     EXPECT_TRUE(system_.given().empty());
 }
 
@@ -624,23 +659,22 @@ TEST_F(RecorderIntegrationTest, TheLeaderFinishesTheDayAfterItsLeaseHasRunOut) {
     system_.disconnect();
     start_publisher(2000);
     start_pair_led_by_primary();
-    ASSERT_TRUE(wait_for([this]() { return records_containing("the other recorder leads, so this instance publishes nothing") == 1; }));
+    ASSERT_TRUE(wait_for([this]() { return times_learnt_the_other_leads(secondary) == 1; }));
     end_the_day_now();
     ASSERT_TRUE(wait_for([this]() { return recorder_stopped(secondary); }));
     arbiter_->answering.store(false, std::memory_order_release);
     // Longer than a lease lasts.
     std::this_thread::sleep_for(std::chrono::seconds(2));
     EXPECT_FALSE(recorder_stopped(primary)) << "the leader stopped once its lease ran out";
-    EXPECT_EQ(records_containing("lease has run out, as it must once the day has ended"), 1U);
     system_.connect();
     ASSERT_TRUE(wait_for([this]() { return recorder_stopped(primary); }));
     EXPECT_EQ(system_.stored().size(), expected_.size());
     expect_every_event_once_repeats_are_discarded();
-    EXPECT_EQ(records_containing("shutdown entered. Reason: every event of trading day 20261215 is stored, up to the day's last execution "
-                                 "report, record 2000"),
-              1U);
-    EXPECT_EQ(records_containing("is incomplete"), 0U);
-    EXPECT_EQ(records_containing("no longer leads"), 0U);
+    expect_stopped_for_the_end_of_day(primary, Leading::Yes, DayReportedIncomplete::No, 2000);
+    const std::optional<pubsub_itc_fw_app::RecorderStoppedForTheEndOfDayView> stopped = stopped_for_the_end_of_day(primary);
+    ASSERT_TRUE(stopped.has_value());
+    EXPECT_TRUE(stopped->lease_ran_out) << "the lease did not run out, so the test did not test what it is for";
+    EXPECT_EQ(times_stopped_leading(), 0U);
 }
 
 } // namespaces

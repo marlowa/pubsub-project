@@ -184,11 +184,18 @@ void RecorderThread::on_initial_event() {
 }
 
 void RecorderThread::on_app_ready_event() {
+    if (test_events_.has_value()) {
+        // A test that asked for test events decides from them, and an event sent before the connection to it is made is lost; so the
+        // recorder starts its work once the connection is made.
+        connect_to_service(std::string(pubsub_itc_fw::TestEventChannel::service_name));
+        return;
+    }
+    start_work();
+}
+
+void RecorderThread::start_work() {
     alarm_.disconnected(Clock::now(), "no connection to the external messaging system has been made yet");
     producer_ = make_producer_(external_messaging::ProducerReportSender(get_reactor(), get_thread_id()));
-    if (test_events_.has_value()) {
-        connect_to_service(std::string(pubsub_itc_fw::TestEventChannel::service_name));
-    }
     if (!ha_enabled_) {
         start_leading();
         return;
@@ -207,8 +214,10 @@ void RecorderThread::on_termination_event([[maybe_unused]] const std::string& re
 
 void RecorderThread::on_connection_established(pubsub_itc_fw::ConnectionID id) {
     if (test_events_.has_value() && test_events_->on_connection_established(id)) {
-        // A role taken before the connection was made.
-        if (role_ != pubsub_itc_fw::LeadershipRole::Unknown) {
+        if (producer_ == nullptr) {
+            start_work();
+        } else if (role_ != pubsub_itc_fw::LeadershipRole::Unknown) {
+            // A role taken before the connection was made again, after the test's listener went and came back.
             report_role_to_test(pubsub_itc_fw::LeadershipRole::Unknown);
         }
         return;
@@ -475,6 +484,7 @@ void RecorderThread::report_stopping_for_the_end_of_day_to_test(IncompleteDay in
     event.reported_incomplete = incomplete_day == IncompleteDay::Reported;
     event.confirmed_through = known_stored_seq_no_;
     event.last_execution_report = last_report_of_the_day_.value_or(-1);
+    event.lease_ran_out = said_the_lease_ran_out_after_the_end_;
     test_events_->send_event(pubsub_itc_fw_app::RecorderStoppedForTheEndOfDay::message_pdu_id, event);
 }
 
@@ -517,8 +527,10 @@ void RecorderThread::on_last_stored_event(const StoredEvent& stored) {
     alarm_.position_known();
     if (stored.trading_day == 0) {
         PUBSUB_LOG_STR(get_logger(), FwLogLevel::Info, "RecorderThread: the external messaging system holds no event");
+        report_to_test(pubsub_itc_fw_app::LastStoredEventFound{pubsub_itc_fw_app::LastStoredEvent::NoEventStored, 0, 0});
     } else {
         PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: the last event stored is {} of trading day {}", stored.seq_no, stored.trading_day);
+        report_to_test(pubsub_itc_fw_app::LastStoredEventFound{pubsub_itc_fw_app::LastStoredEvent::EventStored, stored.trading_day, stored.seq_no});
     }
     start_publishing_when_ready();
 }
@@ -531,6 +543,7 @@ void RecorderThread::on_last_stored_event_unknown(const std::string& reason) {
                    "RecorderThread: the external messaging system cannot say what the last event stored is: {} -- nothing is published until it can, and it "
                    "is asked again every {} ms",
                    reason, producer_config_.retry_delay.count());
+        report_to_test(pubsub_itc_fw_app::LastStoredEventFound{pubsub_itc_fw_app::LastStoredEvent::CannotSay, 0, 0});
     }
     try_again_later();
 }
@@ -548,6 +561,8 @@ void RecorderThread::start_publishing_when_ready() {
                    "RecorderThread: {} -- nothing is published, because consumers would discard it. Either the venue was started for the wrong day, or this "
                    "recorder is configured with another venue's topic",
                    problem);
+        report_to_test(pubsub_itc_fw_app::PublishingStopped{pubsub_itc_fw_app::PublishingStoppedBecause::LaterTradingDay, last_stored_->seq_no,
+                                                            last_stored_->trading_day});
         return;
     }
     // Sequence numbers start again each day, so the number of an earlier day's event says nothing about this one.
@@ -612,6 +627,7 @@ RecorderThread::HandOver RecorderThread::hand_over(const EncodedRecord& record) 
                    "RecorderThread: record {} of the execution_reports topic is not an execution report that decodes -- publishing stops there, because no "
                    "event may be left out",
                    record.seq_no);
+        report_to_test(pubsub_itc_fw_app::PublishingStopped{pubsub_itc_fw_app::PublishingStoppedBecause::NotAnExecutionReport, record.seq_no, *trading_day_});
         return HandOver::KeepIt;
     }
     const external_messaging::ExternalMessage message{order_events_topic(),
@@ -640,7 +656,8 @@ RecorderThread::HandOver RecorderThread::hand_over(const EncodedRecord& record) 
 
 RecorderThread::HandOver RecorderThread::keep_after(PublishOutcome outcome, const EncodedRecord& record, const std::string& reason) {
     if (outcome == PublishOutcome::ProducerBroken) {
-        start_again(fmt::format("event {} was refused because the producer is broken: {}", record.seq_no, reason));
+        start_again(pubsub_itc_fw_app::ProducerReplacedBecause::ProducerBroken, record.seq_no,
+                    fmt::format("event {} was refused because the producer is broken: {}", record.seq_no, reason));
         return HandOver::StartedAgain;
     }
     const bool already_logged = refusal_logged_ == outcome;
@@ -653,12 +670,16 @@ RecorderThread::HandOver RecorderThread::keep_after(PublishOutcome outcome, cons
                    "RecorderThread: event {}, of {} bytes, is larger than the topic {} accepts: {} -- publishing stops there, because no event may be left "
                    "out",
                    record.seq_no, record.payload.size(), order_events_topic().name(), reason);
+        report_to_test(pubsub_itc_fw_app::PublishingStopped{pubsub_itc_fw_app::PublishingStoppedBecause::TooLarge, record.seq_no, *trading_day_});
         return HandOver::KeepIt;
     }
     if (!already_logged) {
         PUBSUB_LOG(get_logger(), FwLogLevel::Error, "RecorderThread: event {} was refused because {}: {} -- it is tried again every {} ms", record.seq_no,
                    outcome == PublishOutcome::UnknownTopic ? "the topic does not exist" : "the producer holds its limit of unconfirmed events", reason,
                    producer_config_.retry_delay.count());
+        report_to_test(pubsub_itc_fw_app::EventRefused{outcome == PublishOutcome::UnknownTopic ? pubsub_itc_fw_app::EventRefusedBecause::UnknownTopic
+                                                                                               : pubsub_itc_fw_app::EventRefusedBecause::ProducerFull,
+                                                       record.seq_no});
     }
     try_again_later();
     return HandOver::KeepIt;
@@ -681,11 +702,13 @@ void RecorderThread::stop_or_resume_reading() {
     if (topic_is_paused()) {
         if (waiting_.empty() && unconfirmed_.count() < producer_config_.unconfirmed_low_watermark) {
             PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: reading again, with {} events unconfirmed", unconfirmed_.count());
+            report_to_test(pubsub_itc_fw_app::ReadingChanged{true, last_applied_seq_no(), unconfirmed_.count()});
             resume_topic();
         }
     } else if (!waiting_.empty() || unconfirmed_.count() > producer_config_.unconfirmed_high_watermark) {
         PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: reading stops after record {}, with {} events unconfirmed", last_applied_seq_no(),
                    unconfirmed_.count());
+        report_to_test(pubsub_itc_fw_app::ReadingChanged{false, last_applied_seq_no(), unconfirmed_.count()});
         pause_topic();
     }
 }
@@ -701,7 +724,8 @@ void RecorderThread::on_itc_message(const pubsub_itc_fw::EventMessage& message) 
             on_confirmed(*report);
             break;
         case ProducerReport::Kind::Failed:
-            start_again(fmt::format("event {} was not stored: {}", report->seq_no, report->reason));
+            start_again(pubsub_itc_fw_app::ProducerReplacedBecause::EventNotStored, report->seq_no,
+                        fmt::format("event {} was not stored: {}", report->seq_no, report->reason));
             break;
         case ProducerReport::Kind::LastStoredEvent:
             on_last_stored_event({report->trading_day, report->seq_no});
@@ -715,10 +739,12 @@ void RecorderThread::on_itc_message(const pubsub_itc_fw::EventMessage& message) 
         case ProducerReport::Kind::Connected:
             alarm_.connected();
             PUBSUB_LOG_STR(get_logger(), FwLogLevel::Info, "RecorderThread: connected to the external messaging system");
+            report_to_test(pubsub_itc_fw_app::ExternalConnectionChanged{true});
             break;
         case ProducerReport::Kind::Disconnected:
             alarm_.disconnected(Clock::now(), report->reason);
             PUBSUB_LOG(get_logger(), FwLogLevel::Warning, "RecorderThread: lost the connection to the external messaging system: {}", report->reason);
+            report_to_test(pubsub_itc_fw_app::ExternalConnectionChanged{false});
             break;
     }
 }
@@ -739,10 +765,11 @@ void RecorderThread::on_confirmed(const ProducerReport& report) {
     stop_or_resume_reading();
 }
 
-void RecorderThread::start_again(const std::string& reason) {
+void RecorderThread::start_again(pubsub_itc_fw_app::ProducerReplacedBecause because, int64_t seq_no, const std::string& reason) {
     PUBSUB_LOG(get_logger(), FwLogLevel::Warning,
                "RecorderThread: {} -- {} events had not been confirmed. The producer is replaced, and publishing starts again after the last event stored",
                reason, unconfirmed_.count());
+    report_to_test(pubsub_itc_fw_app::ProducerReplaced{because, seq_no, unconfirmed_.count()});
     producer_number_ = producer_->start_producer();
     // The new producer makes a connection of its own, and says so.
     alarm_.disconnected(Clock::now(), "the new producer has not connected: the last one was replaced because " + reason);
@@ -789,7 +816,8 @@ void RecorderThread::on_check_timer() {
     const Clock::time_point now = Clock::now();
     const std::optional<Clock::time_point> oldest = unconfirmed_.oldest_handed_over();
     if (oldest.has_value() && now - *oldest > producer_config_.confirmation_timeout) {
-        start_again(fmt::format("the oldest unconfirmed event has waited longer than {} ms", producer_config_.confirmation_timeout.count()));
+        start_again(pubsub_itc_fw_app::ProducerReplacedBecause::ConfirmationTooSlow, -1,
+                    fmt::format("the oldest unconfirmed event has waited longer than {} ms", producer_config_.confirmation_timeout.count()));
     }
     switch (alarm_.check(now)) {
         case CannotStoreAlarm::Change::None:

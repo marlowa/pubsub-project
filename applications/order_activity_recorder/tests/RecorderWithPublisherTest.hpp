@@ -10,7 +10,9 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -29,6 +31,10 @@
 #include <pubsub_itc_fw/WalWriter.hpp>
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
+#include <pubsub_itc_fw/tests_common/TestEventListenerThread.hpp>
+
+#include <order_activity_recorder_test_events.hpp>
+#include <test_events.hpp>
 
 #include "ArbiterStandInThread.hpp"
 #include "DayOfRecords.hpp"
@@ -52,11 +58,14 @@ class RecorderWithPublisherTest : public ::testing::Test {
         producer_.cannot_store_alarm_after = std::chrono::seconds(60);
         producer_.unconfirmed_high_watermark = 1'000'000;
         producer_.unconfirmed_low_watermark = 500'000;
+        start_test_event_listener();
     }
 
     void TearDown() override {
         stop_recorder(primary);
         stop_recorder(secondary);
+        stop(listener_reactor_, listener_runner_);
+        listener_.reset();
         stop(arbiter_reactor_, arbiter_runner_);
         arbiter_.reset();
         stop(publisher_reactor_, publisher_runner_);
@@ -188,8 +197,13 @@ class RecorderWithPublisherTest : public ::testing::Test {
         config.external_messaging.producer = producer_;
         config.end_of_day_wait = end_of_day_wait_;
         config.instance_id = instance;
+        config.test_events.enabled = true;
+        config.test_events.host = "127.0.0.1";
+        config.test_events.port = listener_reactor_->get_inbound_listener_port(0);
+        config.test_events.component = std::string(recorder_component);
         recorder.services = std::make_unique<pubsub_itc_fw::ServiceRegistry>();
         add_service(recorder, RecorderThread::publisher_primary_service, port);
+        add_service(recorder, std::string(pubsub_itc_fw::TestEventChannel::service_name).c_str(), config.test_events.port);
         ASSERT_EQ(config.technical_events.register_publishers(*recorder.services).size(), 1U);
         if (arbiter_ != nullptr) {
             config.ha_enabled = true;
@@ -224,6 +238,104 @@ class RecorderWithPublisherTest : public ::testing::Test {
         return wait_for([this, seq_no]() { return publisher_->recorder_finished_with.load(std::memory_order_acquire) == seq_no; });
     }
 
+    // The name every recorder gives itself in its test events. The two recorders are told apart by their instance ids, primary and secondary.
+    static constexpr std::string_view recorder_component{"order_activity_recorder"};
+
+    // Every test event of type Message that a recorder has sent, decoded, in the order they arrived; from either recorder when instance is 0.
+    template <typename Message, typename View> std::vector<View> recorder_events(int instance = 0) const {
+        return listener_->events<Message, View>(recorder_component, instance);
+    }
+
+    // How many test events of type Message a recorder has sent, or either when instance is 0, for which `counted` is true.
+    template <typename Message, typename View> size_t count_recorder_events(const std::function<bool(const View&)>& counted, int instance = 0) const {
+        size_t count = 0;
+        for (const View& event : recorder_events<Message, View>(instance)) {
+            count += counted(event) ? 1U : 0U;
+        }
+        return count;
+    }
+
+    // How many times a recorder, or either when instance is 0, told a person that it cannot store events (able false), or that it can
+    // again (able true).
+    size_t storing_changes(bool able, int instance = 0) const {
+        return count_recorder_events<pubsub_itc_fw_app::StoringChanged, pubsub_itc_fw_app::StoringChangedView>(
+            [able](const pubsub_itc_fw_app::StoringChangedView& change) { return change.able == able; }, instance);
+    }
+
+    enum class Role { Leading, NotLeading };
+
+    // How many times a recorder, or either when instance is 0, told a person, while it had the role given, that it cannot store events.
+    size_t cannot_store_said(Role role, int instance = 0) const {
+        return storing_said(false, role, instance);
+    }
+
+    // How many times a recorder, or either when instance is 0, told a person, while it had the role given, that it can store events again.
+    size_t can_store_again_said(Role role, int instance = 0) const {
+        return storing_said(true, role, instance);
+    }
+
+    size_t storing_said(bool able, Role role, int instance) const {
+        return count_recorder_events<pubsub_itc_fw_app::StoringChanged, pubsub_itc_fw_app::StoringChangedView>(
+            [able, role](const pubsub_itc_fw_app::StoringChangedView& change) { return change.able == able && change.leading == (role == Role::Leading); },
+            instance);
+    }
+
+    // How many times the producer of a recorder, or of either when instance is 0, connected to the external messaging system (connected
+    // true) or lost its connection (connected false).
+    size_t external_connection_changes(bool connected, int instance = 0) const {
+        return count_recorder_events<pubsub_itc_fw_app::ExternalConnectionChanged, pubsub_itc_fw_app::ExternalConnectionChangedView>(
+            [connected](const pubsub_itc_fw_app::ExternalConnectionChangedView& change) { return change.connected == connected; }, instance);
+    }
+
+    // How many times a recorder, or either when instance is 0, was told this of the last event stored.
+    size_t last_stored_event_found(pubsub_itc_fw_app::LastStoredEvent found, int instance = 0) const {
+        return count_recorder_events<pubsub_itc_fw_app::LastStoredEventFound, pubsub_itc_fw_app::LastStoredEventFoundView>(
+            [found](const pubsub_itc_fw_app::LastStoredEventFoundView& event) { return event.found == found; }, instance);
+    }
+
+    // How many times a recorder, or either when instance is 0, replaced its producer for the reason given, or for any reason when `because`
+    // is empty.
+    size_t producers_replaced(std::optional<pubsub_itc_fw_app::ProducerReplacedBecause> because = std::nullopt, int instance = 0) const {
+        return count_recorder_events<pubsub_itc_fw_app::ProducerReplaced, pubsub_itc_fw_app::ProducerReplacedView>(
+            [because](const pubsub_itc_fw_app::ProducerReplacedView& replaced) { return !because.has_value() || replaced.because == *because; }, instance);
+    }
+
+    // How many times a recorder, or either when instance is 0, stopped reading from the publisher.
+    size_t times_reading_stopped(int instance = 0) const {
+        return count_recorder_events<pubsub_itc_fw_app::ReadingChanged, pubsub_itc_fw_app::ReadingChangedView>(
+            [](const pubsub_itc_fw_app::ReadingChangedView& change) { return !change.reading; }, instance);
+    }
+
+    // How many times a recorder, or either when instance is 0, has begun to lead.
+    size_t times_began_to_lead(int instance = 0) const {
+        return role_changes(instance, [](const pubsub_itc_fw::RoleChangedView& change) {
+            return change.to_role == pubsub_itc_fw::LeadershipRole::Leader && change.from_role != pubsub_itc_fw::LeadershipRole::Leader;
+        });
+    }
+
+    // How many times a recorder, or either when instance is 0, has stopped leading.
+    size_t times_stopped_leading(int instance = 0) const {
+        return role_changes(instance, [](const pubsub_itc_fw::RoleChangedView& change) {
+            return change.from_role == pubsub_itc_fw::LeadershipRole::Leader && change.to_role != pubsub_itc_fw::LeadershipRole::Leader;
+        });
+    }
+
+    // How many times a recorder that was not leading, or either when instance is 0, has learnt that the other one leads.
+    size_t times_learnt_the_other_leads(int instance = 0) const {
+        return role_changes(instance, [](const pubsub_itc_fw::RoleChangedView& change) {
+            return change.to_role == pubsub_itc_fw::LeadershipRole::Follower && change.from_role != pubsub_itc_fw::LeadershipRole::Leader;
+        });
+    }
+
+    // The one RecorderStoppedForTheEndOfDay a recorder sent, once it has sent it.
+    std::optional<pubsub_itc_fw_app::RecorderStoppedForTheEndOfDayView> stopped_for_the_end_of_day(int instance) const {
+        const auto stopped = recorder_events<pubsub_itc_fw_app::RecorderStoppedForTheEndOfDay, pubsub_itc_fw_app::RecorderStoppedForTheEndOfDayView>(instance);
+        EXPECT_LE(stopped.size(), 1U) << "recorder " << instance << " said more than once that it stopped for the end of the day";
+        return stopped.empty() ? std::nullopt : std::optional(stopped.front());
+    }
+
+    // Counts the Quill log records that contain `text`. Used only for what the log tells a person, which is the log's own business: a
+    // test of what the recorder did decides from its test events.
     size_t records_containing(const std::string& text) const {
         size_t count = 0;
         for (const std::string& record : logger_->records()) {
@@ -241,6 +353,7 @@ class RecorderWithPublisherTest : public ::testing::Test {
     std::vector<int64_t> expected_;
     std::shared_ptr<PublisherThread> publisher_;
     std::shared_ptr<ArbiterStandInThread> arbiter_;
+    std::shared_ptr<pubsub_itc_fw::tests_common::TestEventListenerThread> listener_;
 
   private:
     // Only a program with special permission can listen on a port this low.
@@ -255,6 +368,23 @@ class RecorderWithPublisherTest : public ::testing::Test {
 
     static void add_service(const RunningRecorder& recorder, const char* name, uint16_t port) {
         recorder.services->add(name, pubsub_itc_fw::NetworkEndpointConfiguration{"127.0.0.1", port}, pubsub_itc_fw::NetworkEndpointConfiguration{});
+    }
+
+    void start_test_event_listener() {
+        listener_reactor_ = std::make_unique<pubsub_itc_fw::Reactor>(reactor_configuration(), publisher_services_, logger_->logger);
+        listener_reactor_->register_inbound_listener(pubsub_itc_fw::NetworkEndpointConfiguration{"127.0.0.1", 0}, pubsub_itc_fw::ThreadID{2});
+        listener_ = pubsub_itc_fw::ApplicationThread::create<pubsub_itc_fw::tests_common::TestEventListenerThread>(logger_->logger, *listener_reactor_);
+        listener_reactor_->register_thread(listener_);
+        listener_runner_ = run(*listener_reactor_);
+        ASSERT_TRUE(wait_for([this]() { return listener_reactor_->is_initialized(); }));
+    }
+
+    size_t role_changes(int instance, const std::function<bool(const pubsub_itc_fw::RoleChangedView&)>& counted) const {
+        size_t count = 0;
+        for (const pubsub_itc_fw::RoleChangedView& change : recorder_events<pubsub_itc_fw::RoleChanged, pubsub_itc_fw::RoleChangedView>(instance)) {
+            count += counted(change) ? 1U : 0U;
+        }
+        return count;
     }
 
     static std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> run(pubsub_itc_fw::Reactor& reactor) {
@@ -277,6 +407,8 @@ class RecorderWithPublisherTest : public ::testing::Test {
     pubsub_itc_fw::LeaseTiming lease_;
     std::unique_ptr<pubsub_itc_fw::Reactor> arbiter_reactor_;
     std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> arbiter_runner_;
+    std::unique_ptr<pubsub_itc_fw::Reactor> listener_reactor_;
+    std::unique_ptr<pubsub_itc_fw::ThreadWithJoinTimeout> listener_runner_;
     // The primary, then the secondary.
     std::array<RunningRecorder, 2> recorders_;
 };

@@ -33,6 +33,7 @@
 #include <pubsub_itc_fw/TopicSubscriberChannel.hpp>
 #include <pubsub_itc_fw/TopicSubscriberThread.hpp>
 
+#include <order_activity_recorder_test_events.hpp>
 #include <test_events.hpp>
 #include <topics.hpp>
 
@@ -91,6 +92,9 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
   protected:
     void on_initial_event() override;
     void on_app_ready_event() override;
+    // Makes the producer and begins to lead, or to seek the lead: at once, or, when a test asked for test events, once the connection to
+    // the test's listener is made.
+    void start_work();
     void on_termination_event(const std::string& reason) override;
     void on_timer_event(pubsub_itc_fw::TimerID id) override;
     void on_itc_message(const pubsub_itc_fw::EventMessage& message) override;
@@ -163,6 +167,12 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     void change_role(pubsub_itc_fw::LeadershipRole role);
     void report_role_to_test(pubsub_itc_fw::LeadershipRole from);
     void report_storing_to_test();
+    // Sends one of the recorder's own test events, when a test asked for test events.
+    template <typename Message> void report_to_test(const Message& message) {
+        if (test_events_.has_value()) {
+            test_events_->send_event(Message::message_pdu_id, message);
+        }
+    }
 
     void on_technical_event(const pubsub_itc_fw::TopicRecordView& record);
     // The end-of-day end has arrived: an instance that does not lead stops at once, and the leader goes on until the day is done.
@@ -189,7 +199,8 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     void stop_or_resume_reading();
 
     void on_confirmed(const external_messaging::ProducerReport& report);
-    void start_again(const std::string& reason);
+    // Replaces the producer, saying why in the Quill log and in the test event ProducerReplaced. seq_no is the event concerned, or -1.
+    void start_again(pubsub_itc_fw_app::ProducerReplacedBecause because, int64_t seq_no, const std::string& reason);
     void forget_what_is_not_confirmed();
 
     void try_again_later();

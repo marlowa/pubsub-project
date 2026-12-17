@@ -124,9 +124,10 @@ class TestEventChannel {
      * @brief Sends an event an application defines in a DSL file of its own, for the venue's ideas the library does
      *        not name.
      *
-     * The application's message ids must lie in the range set aside for test events (140 to 229) and must not be one
-     * the library's `test_events.dsl` uses, so that the test can decode every message on the connection. Nothing is
-     * sent while there is no connection to the test.
+     * The application's message ids must not be one the library's `test_events.dsl` uses (140 to 153), nor one another
+     * application's test events use, so that the test can decode every message on the connection; the test's listener
+     * refuses two event modules that define one id. docs/availability/test_events.md lists which ids each application has.
+     * Nothing is sent while there is no connection to the test.
      *
      * @param[in] pdu_id  The message's id, as its DSL file gives it.
      * @param[in] message The message, which the generated `encode` for its type writes into the channel's buffer.

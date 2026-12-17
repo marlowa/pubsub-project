@@ -51,6 +51,10 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
     // and serves those it has not yet served.
     std::atomic<int64_t> technical_events_appended_through{0};
 
+    // How many times each recorder has asked for the execution_reports topic, under the name the recorder of that instance id gives.
+    std::atomic<int> execution_reports_asked_for_by_recorder_1{0};
+    std::atomic<int> execution_reports_asked_for_by_recorder_2{0};
+
     void topic_send_subscribe_ack(pubsub_itc_fw::ConnectionID connection_id, const pubsub_itc_fw::TopicSubscribeAck& ack) override {
         send_pdu(connection_id, pubsub_itc_fw::TopicSubscribeAck::message_pdu_id, 0, ack);
     }
@@ -73,6 +77,18 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
     }
     void topic_truncate_wal([[maybe_unused]] int64_t safe_seq_no) override {}
 
+  private:
+    void note_subscription(const pubsub_itc_fw::TopicSubscribeRequestView& view) {
+        if (view.topic_name != "execution_reports") {
+            return;
+        }
+        if (view.subscriber_id == "order_activity_recorder_1") {
+            execution_reports_asked_for_by_recorder_1.fetch_add(1, std::memory_order_acq_rel);
+        } else if (view.subscriber_id == "order_activity_recorder_2") {
+            execution_reports_asked_for_by_recorder_2.fetch_add(1, std::memory_order_acq_rel);
+        }
+    }
+
   protected:
     void on_connection_writable(pubsub_itc_fw::ConnectionID id) override {
         publisher_of(id).on_connection_writable(id);
@@ -94,6 +110,7 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
             if (pubsub_itc_fw::decode(view, message.payload(), size, consumed, arena, arena_needed)) {
                 topic_of_[id.get_value()] = std::string(view.topic_name);
                 PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "PublisherThread: '{}' asks for the topic {}", view.subscriber_id, view.topic_name);
+                note_subscription(view);
                 publisher_of(id).on_subscribe_request(id, view);
                 note_finished(id, view.from_seq_no);
             }
