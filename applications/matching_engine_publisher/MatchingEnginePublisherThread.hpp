@@ -11,6 +11,7 @@
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/LastStateFile.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
@@ -228,9 +229,16 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // Info. Trading is not affected. Present only when [recorder_backlog] enabled is true, which it is in an environment that
     // runs the recorder.
     std::optional<RecorderBacklogAlarm> recorder_backlog_;
+    // The publisher's view of how far the order activity recorder is behind, set at each check of the backlog
+    // (docs/pubsub/oar_external_stream.md, section 13.3). Each records nothing when metrics are off.
+    pubsub_itc_fw::GaugeHandle recorder_records_behind_gauge_;
+    pubsub_itc_fw::GaugeHandle recorder_oldest_waiting_age_gauge_;
+    pubsub_itc_fw::GaugeHandle recorder_backlog_alarm_after_gauge_;
+    pubsub_itc_fw::GaugeHandle recorder_backlog_alarm_raised_gauge_;
     pubsub_itc_fw::TimerID recorder_backlog_timer_id_{};
     // Asks recorder_backlog_ whether there is anything to tell a person, and tells them.
     void check_recorder_backlog();
+    void register_recorder_backlog_metrics();
     // Sends the test event that says what a person has just been told about the recorder's backlog, when a test started this
     // publisher: that the recorder is behind, if the alarm is now raised, or otherwise that it has caught up or that this
     // publisher no longer reports on it.

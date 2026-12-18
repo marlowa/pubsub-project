@@ -101,6 +101,13 @@ application = "${shared_metrics_application}"
 component   = "${component_name}"
 listen_host = "${order_activity_recorder_primary_metrics_listen_host}"
 listen_port = ${order_activity_recorder_primary_metrics_listen_port}
+# The upper bounds, in nanoseconds, of the buckets of recorder_event_confirmation_nanoseconds: how long each event waited, from
+# being handed to the external messaging system until it was confirmed. With three Kafka machines half are confirmed within about
+# 1 ms and 99% within 1.5 ms (docs/pubsub/oar_external_stream.md, section 10.10); with the development environment's one machine,
+# half within about 2 ms and 99% within 5 ms. So the bounds are close together from 1 ms to 5 ms, and reach up to the confirmation
+# timeout of 30 s. Both instances must use the same bounds, so that their histograms can be compared.
+event_confirmation_buckets = [250000, 500000, 750000, 1000000, 1250000, 1500000, 2000000, 2500000, 3000000, 4000000, 5000000, 7500000,
+                              10000000, 20000000, 50000000, 100000000, 250000000, 500000000, 1000000000, 5000000000, 30000000000]
 
 [reactor]
 cpu_pinning_enabled    = true

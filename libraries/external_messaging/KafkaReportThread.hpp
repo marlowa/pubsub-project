@@ -10,6 +10,7 @@
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -108,6 +109,8 @@ class KafkaReportThread : public pubsub_itc_fw::ApplicationThread {
     int64_t messages_confirmed_{0};
     ConnectionReported connection_reported_{ConnectionReported::Nothing};
     std::string last_error_;
+    // How many of the Kafka cluster's machines the client is connected to, as its latest statistics said.
+    pubsub_itc_fw::GaugeHandle machines_connected_gauge_;
 
     // Present while the last event stored is being looked for.
     std::unique_ptr<KafkaClient> reader_;

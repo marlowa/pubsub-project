@@ -187,6 +187,11 @@ class RecorderBacklogAlarm {
         return raised_;
     }
 
+    /// Whether this publisher measures the backlog: only while it leads, because the recorder acknowledges only the leader.
+    [[nodiscard]] bool watching() const {
+        return watching_;
+    }
+
   private:
     // How many more places the ring has than one a second for the whole of the limit. One is for the sample that has just
     // become older than the limit, which is the one that raises the alarm. The others allow for timer events that arrive a

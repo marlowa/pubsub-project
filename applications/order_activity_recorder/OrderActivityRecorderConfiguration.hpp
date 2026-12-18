@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <external_messaging/ExternalMessagingConfiguration.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
@@ -70,6 +71,9 @@ struct OrderActivityRecorderConfiguration {
 
     // [metrics]
     pubsub_itc_fw::MetricsConfiguration metrics_configuration;
+    // The upper bounds, in nanoseconds, of the buckets of the histogram of how long each event waited to be confirmed. Read only
+    // when metrics are on.
+    std::vector<double> event_confirmation_buckets;
 
     // [reactor]
     bool cpu_pinning_enabled{false};

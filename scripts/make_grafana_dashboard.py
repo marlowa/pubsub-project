@@ -408,6 +408,63 @@ panels.append(ts(
          "allocation path, under a mutex. Allocation failures mean chaining did not save it. "
          "Both should be flat at zero in a venue whose pools are configured for its load."))
 
+# --- the order activity recorder, which publishes every execution report to Kafka (docs/pubsub/oar_external_stream.md, section 13.3) ---
+# Both instances, and both publishers, are drawn on each panel. Only the instance that leads publishes, so its lines move and the
+# other's stay at zero; seeing both shows which one leads.
+panels.append(ts(
+    "Order activity recorder — events waiting to be confirmed",
+    [tgt(f'recorder_events_unconfirmed{{{APP}}}', "{{component}}", "A")],
+    unit="short",
+    desc="Events handed to Kafka that Kafka has not yet confirmed it has stored. A few hundred while orders flow is normal; "
+         "a number that only climbs means Kafka is not confirming, and the panel beside this one shows for how long."))
+
+panels.append(ts(
+    "Order activity recorder — how long the oldest unconfirmed event has waited",
+    [tgt(f'recorder_oldest_unconfirmed_event_age_seconds{{{APP}}}', "{{component}}", "A")],
+    unit="s",
+    desc="Zero when nothing is waiting. The recorder replaces its producer when this passes confirmation_timeout, and raises "
+         "its Critical alarm when it has stored nothing for cannot_store_alarm_after."))
+
+panels.append(ts(
+    "Order activity recorder — time from publishing an event to Kafka confirming it",
+    [tgt(f'histogram_quantile(0.50, sum by (le, component) (rate(recorder_event_confirmation_nanoseconds_bucket{{{APP}}}[{RATE}])))',
+         "{{component}} p50", "A"),
+     tgt(f'histogram_quantile(0.99, sum by (le, component) (rate(recorder_event_confirmation_nanoseconds_bucket{{{APP}}}[{RATE}])))',
+         "{{component}} p99", "B"),
+     tgt(f'histogram_quantile(0.999, sum by (le, component) (rate(recorder_event_confirmation_nanoseconds_bucket{{{APP}}}[{RATE}])))',
+         "{{component}} p99.9", "C")],
+    w=24, many_series=True,
+    desc="The target is 99% confirmed within 50 ms (R-0228). Each event is timed from when the recorder handed it to the Kafka "
+         "client until Kafka confirmed it, so the time includes the client's wait to fill a batch, linger.ms."))
+
+panels.append(ts(
+    "Order activity recorder — Kafka machines connected, and producers replaced",
+    [tgt(f'external_messaging_machines_connected{{{APP}}}', "{{component}} machines connected", "A"),
+     tgt(f'increase(recorder_publishes_failed_total{{{APP}}}[{RATE}])', "{{component}} replaced: event not stored", "B"),
+     tgt(f'increase(recorder_publishes_timed_out_total{{{APP}}}[{RATE}])', "{{component}} replaced: confirmation too slow", "C")],
+    w=24, unit="short", many_series=True,
+    desc="The Kafka client connects only to the machines it has work for, which with one partition is the one that leads it, so "
+         "1 is normal however many machines the cluster has; 0 means the recorder cannot reach Kafka. Each replacement of the "
+         "producer is a failure Kafka reported, or a confirmation that took longer than confirmation_timeout; after either, the "
+         "recorder publishes again from the last event Kafka holds."))
+
+panels.append(ts(
+    "Matching engine publisher — records the order activity recorder has not acknowledged",
+    [tgt(f'recorder_records_behind{{{APP}}}', "{{component}} records behind", "A"),
+     tgt(f'recorder_backlog_alarm_raised{{{APP}}}', "{{component}} alarm raised", "B")],
+    unit="short",
+    desc="The publisher's own view of the recorder: how many records of its WAL lie between the last execution report the "
+         "recorder acknowledged and the newest written. Only the leading publisher is acknowledged, so only its line moves. The alarm "
+         "line is 1 while the backlog alarm is raised."))
+
+panels.append(ts(
+    "Matching engine publisher — how long the oldest unacknowledged report has waited, against the alarm",
+    [tgt(f'recorder_oldest_waiting_age_seconds{{{APP}}}', "{{component}} waited", "A"),
+     tgt(f'recorder_backlog_alarm_after_seconds{{{APP}}}', "{{component}} alarm after", "B")],
+    unit="s",
+    desc="The alarm is raised, at Critical, when the waiting line crosses the alarm line. Trading goes on: the reports are kept "
+         "in the publisher's WAL, and the recorder publishes them when it can."))
+
 def spacer(height=4):
     """An empty, transparent panel closing the dashboard.
 

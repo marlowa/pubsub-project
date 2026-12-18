@@ -21,7 +21,10 @@
 #include <external_messaging/ProducerReportSender.hpp>
 #include <external_messaging/PublishOutcome.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/CounterHandle.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/GaugeHandle.hpp>
+#include <pubsub_itc_fw/HistogramHandle.hpp>
 #include <pubsub_itc_fw/LeaseLinksInterface.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/PairLeaseAgent.hpp>
@@ -267,6 +270,14 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     EncodedRecord encoded_;
 
     CannotStoreAlarm alarm_;
+
+    // What operators see of the recorder's work (docs/pubsub/oar_external_stream.md, section 13.3). The backlog is set at each check;
+    // the rest as it happens. Each records nothing when metrics are off.
+    pubsub_itc_fw::GaugeHandle events_unconfirmed_gauge_;
+    pubsub_itc_fw::GaugeHandle oldest_unconfirmed_age_gauge_;
+    pubsub_itc_fw::HistogramHandle event_confirmation_histogram_;
+    pubsub_itc_fw::CounterHandle publishes_failed_counter_;
+    pubsub_itc_fw::CounterHandle publishes_timed_out_counter_;
     // Whether the alarm was last raised, and not cleared.
     bool cannot_store_{false};
     std::optional<pubsub_itc_fw::TimerID> retry_timer_;

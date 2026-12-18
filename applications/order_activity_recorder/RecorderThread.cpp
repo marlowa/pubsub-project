@@ -19,6 +19,7 @@
 #include <pubsub_itc_fw/LeaderStatement.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PeerStatementsFlag.hpp>
+#include <pubsub_itc_fw/PrometheusEndpoint.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -95,9 +96,12 @@ pubsub_itc_fw::AllocatorConfiguration make_allocator_config(const OrderActivityR
     return configuration;
 }
 
+// The scope of the recording thread's metrics: those of its queue, which the framework registers, and its own.
+constexpr const char* metrics_scope = "recorder_thread";
+
 pubsub_itc_fw::ApplicationThreadConfiguration make_thread_config() {
     pubsub_itc_fw::ApplicationThreadConfiguration configuration;
-    configuration.metrics_scope = "recorder_thread";
+    configuration.metrics_scope = metrics_scope;
     return configuration;
 }
 
@@ -133,7 +137,24 @@ RecorderThread::RecorderThread(ConstructorToken token, pubsub_itc_fw::QuillLogge
     , encoder_(logger, producer_config_.producer_identity)
     , alarm_(producer_config_.cannot_store_alarm_after)
     , technical_events_(*this, subscriber_id(config), std::string(pubsub_itc_fw::TechnicalEventsSubscription::topic_name), 0,
-                        [this](const pubsub_itc_fw::TopicRecordView& record) { on_technical_event(record); }) {}
+                        [this](const pubsub_itc_fw::TopicRecordView& record) { on_technical_event(record); }) {
+    pubsub_itc_fw::PrometheusEndpoint& metrics = get_reactor().metrics();
+    events_unconfirmed_gauge_ =
+        metrics.register_gauge(metrics_scope, "recorder_events_unconfirmed", "Events handed to the external messaging system and not yet confirmed as stored");
+    oldest_unconfirmed_age_gauge_ = metrics.register_gauge(metrics_scope, "recorder_oldest_unconfirmed_event_age_seconds",
+                                                           "Seconds the oldest unconfirmed event has waited since it was handed over, 0 when none is waiting");
+    if (!config.event_confirmation_buckets.empty()) {
+        event_confirmation_histogram_ = metrics.register_histogram(
+            metrics_scope, "recorder_event_confirmation_nanoseconds",
+            "Nanoseconds from an event being handed to the external messaging system to its being confirmed as stored", config.event_confirmation_buckets);
+    }
+    publishes_failed_counter_ = metrics.register_counter(
+        metrics_scope, "recorder_publishes_failed_total",
+        "Times the producer refused an event because it was broken, or said an event it had accepted was not stored; each time it is replaced");
+    publishes_timed_out_counter_ =
+        metrics.register_counter(metrics_scope, "recorder_publishes_timed_out_total",
+                                 "Times the oldest unconfirmed event waited longer than confirmation_timeout, and the producer was replaced");
+}
 
 void RecorderThread::LeaseLinks::send_request_to_peer(const pubsub_itc_fw::LeaseRequest& request) {
     const pubsub_itc_fw::ConnectionID& peer = owner_.peer_connection_.is_valid() ? owner_.peer_connection_ : owner_.peer_inbound_connection_;
@@ -753,7 +774,10 @@ void RecorderThread::on_itc_message(const pubsub_itc_fw::EventMessage& message) 
 }
 
 void RecorderThread::on_confirmed(const ProducerReport& report) {
-    const std::optional<int64_t> finished = unconfirmed_.confirm_through(report.seq_no);
+    const Clock::time_point now = Clock::now();
+    const std::optional<int64_t> finished = unconfirmed_.confirm_through(report.seq_no, [this, now](Clock::time_point handed_over) {
+        event_confirmation_histogram_.observe(static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(now - handed_over).count()));
+    });
     if (!finished.has_value()) {
         return;
     }
@@ -773,6 +797,11 @@ void RecorderThread::start_again(pubsub_itc_fw_app::ProducerReplacedBecause beca
                "RecorderThread: {} -- {} events had not been confirmed. The producer is replaced, and publishing starts again after the last event stored",
                reason, unconfirmed_.count());
     report_to_test(pubsub_itc_fw_app::ProducerReplaced{because, seq_no, unconfirmed_.count()});
+    if (because == pubsub_itc_fw_app::ProducerReplacedBecause::ConfirmationTooSlow) {
+        publishes_timed_out_counter_.increment();
+    } else {
+        publishes_failed_counter_.increment();
+    }
     producer_number_ = producer_->start_producer();
     // The new producer makes a connection of its own, and says so.
     alarm_.disconnected(Clock::now(), "the new producer has not connected: the last one was replaced because " + reason);
@@ -818,6 +847,8 @@ void RecorderThread::on_retry_timer() {
 void RecorderThread::on_check_timer() {
     const Clock::time_point now = Clock::now();
     const std::optional<Clock::time_point> oldest = unconfirmed_.oldest_handed_over();
+    events_unconfirmed_gauge_.set(static_cast<double>(unconfirmed_.count()));
+    oldest_unconfirmed_age_gauge_.set(oldest.has_value() ? std::chrono::duration<double>(now - *oldest).count() : 0.0);
     if (oldest.has_value() && now - *oldest > producer_config_.confirmation_timeout) {
         start_again(pubsub_itc_fw_app::ProducerReplacedBecause::ConfirmationTooSlow, -1,
                     fmt::format("the oldest unconfirmed event has waited longer than {} ms", producer_config_.confirmation_timeout.count()));

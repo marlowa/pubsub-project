@@ -20,6 +20,7 @@
 #include <pubsub_itc_fw/LeaderStatement.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PeerStatementsFlag.hpp>
+#include <pubsub_itc_fw/PrometheusEndpoint.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/ReactorControlCommand.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -97,7 +98,25 @@ MatchingEnginePublisherThread::MatchingEnginePublisherThread(pubsub_itc_fw::Appl
           pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_bytes)) {
     if (config.recorder_backlog_enabled) {
         recorder_backlog_.emplace(config.recorder_backlog_alarm_after, recorder_backlog_check_interval);
+        register_recorder_backlog_metrics();
     }
+}
+
+void MatchingEnginePublisherThread::register_recorder_backlog_metrics() {
+    constexpr const char* scope = "publisher_thread";
+    pubsub_itc_fw::PrometheusEndpoint& metrics = get_reactor().metrics();
+    recorder_records_behind_gauge_ =
+        metrics.register_gauge(scope, "recorder_records_behind",
+                               "Records of the publisher's WAL from the last execution report the order activity recorder acknowledged to the newest written");
+    recorder_oldest_waiting_age_gauge_ = metrics.register_gauge(
+        scope, "recorder_oldest_waiting_age_seconds",
+        "Seconds the oldest execution report the order activity recorder has not acknowledged has waited, up to one second less than the true "
+        "time; 0 when none is waiting");
+    recorder_backlog_alarm_after_gauge_ = metrics.register_gauge(
+        scope, "recorder_backlog_alarm_after_seconds", "backlog_alarm_after: how long an execution report may wait before the backlog alarm is raised");
+    recorder_backlog_alarm_raised_gauge_ =
+        metrics.register_gauge(scope, "recorder_backlog_alarm_raised", "1 while the alarm that the order activity recorder is behind is raised, 0 otherwise");
+    recorder_backlog_alarm_after_gauge_.set(std::chrono::duration<double>(config_.recorder_backlog_alarm_after).count());
 }
 
 void MatchingEnginePublisherThread::refuse_a_wal_of_another_day() const {
@@ -930,6 +949,13 @@ void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::Connec
 void MatchingEnginePublisherThread::check_recorder_backlog() {
     const auto now = std::chrono::steady_clock::now();
     const RecorderBacklogAlarm::Change change = recorder_backlog_->check(now);
+    // Only the leading publisher is acknowledged, so a publisher that follows would show every record it has written as behind; it
+    // shows none. The recorder may also acknowledge past the newest report written here, when it found later ones already stored.
+    recorder_records_behind_gauge_.set(recorder_backlog_->watching() ? static_cast<double>(std::max<int64_t>(0, recorder_backlog_->newest_written() -
+                                                                                                                    recorder_backlog_->acknowledged_through()))
+                                                                     : 0.0);
+    recorder_oldest_waiting_age_gauge_.set(std::chrono::duration<double>(recorder_backlog_->waiting_age(now)).count());
+    recorder_backlog_alarm_raised_gauge_.set(recorder_backlog_->raised() ? 1.0 : 0.0);
     if (change == RecorderBacklogAlarm::Change::None) {
         return;
     }

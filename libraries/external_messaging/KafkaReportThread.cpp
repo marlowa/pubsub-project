@@ -11,6 +11,7 @@
 #include <external_messaging/KafkaReportThread.hpp>
 
 #include <external_messaging/KafkaMessagePosition.hpp>
+#include <external_messaging/KafkaStatistics.hpp>
 #include <external_messaging/KafkaWakeUpHandler.hpp>
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
@@ -80,7 +81,13 @@ KafkaReportThread::KafkaReportThread(ConstructorToken token, pubsub_itc_fw::Quil
                                      pubsub_itc_fw::ThreadID thread_id, KafkaProperties reader_properties, std::shared_ptr<WakeUpDescriptor> wake_up)
     : ApplicationThread(token, logger, reactor, "KafkaReportThread", thread_id, make_queue_config(), make_allocator_config(logger), make_thread_config())
     , reader_properties_(std::move(reader_properties))
-    , wake_up_(std::move(wake_up)) {}
+    , wake_up_(std::move(wake_up)) {
+    // One report thread serves every producer a process makes, so the gauge is registered once.
+    machines_connected_gauge_ = get_reactor().metrics().register_gauge(
+        "kafka_report_thread", "external_messaging_machines_connected",
+        "How many of the Kafka cluster's machines the client is connected to. librdkafka connects only to the machines it has work for, "
+        "so with one partition the normal figure is 1");
+}
 
 void KafkaReportThread::ask(std::unique_ptr<KafkaRequest> request) {
     requests_.add(std::move(request));
@@ -243,6 +250,7 @@ void KafkaReportThread::on_not_stored(const rd_kafka_message_t& message) {
 }
 
 void KafkaReportThread::on_statistics(const std::string& statistics) {
+    machines_connected_gauge_.set(static_cast<double>(count_machines_connected(statistics)));
     // The statistics are JSON, written by librdkafka with no spaces. Only a broker has a state of "UP".
     const bool connected = statistics.find("\"state\":\"UP\"") != std::string::npos;
     if (connected && connection_reported_ != ConnectionReported::Connected) {

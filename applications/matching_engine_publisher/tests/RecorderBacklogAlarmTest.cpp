@@ -49,6 +49,14 @@ TEST_F(RecorderBacklogAlarmTest, NothingIsReportedBeforeThePublisherLeads) {
     EXPECT_EQ(alarm_.check(at(1000)), Change::None);
 }
 
+TEST_F(RecorderBacklogAlarmTest, ThePublisherWatchesOnlyWhileItLeads) {
+    EXPECT_FALSE(alarm_.watching());
+    alarm_.start_watching(at(0));
+    EXPECT_TRUE(alarm_.watching());
+    static_cast<void>(alarm_.stop_watching());
+    EXPECT_FALSE(alarm_.watching());
+}
+
 TEST_F(RecorderBacklogAlarmTest, ARecorderThatAcknowledgesNothingIsReportedOnceAfterTheLimit) {
     alarm_.start_watching(at(0));
     alarm_.report_written(1);

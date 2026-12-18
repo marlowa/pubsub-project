@@ -20,6 +20,8 @@
 
 #include <order_events.hpp>
 
+#include "GatewayMetrics.hpp"
+
 namespace order_activity_recorder {
 
 namespace {
@@ -110,6 +112,11 @@ OrderActivityRecorderConfiguration OrderActivityRecorderConfigurationLoader::loa
     config.syslog_level = log_level_from(toml, "logging.syslog_level");
 
     config.metrics_configuration = pubsub_itc_fw::MetricsConfigurationLoader::load(toml);
+    // Only when metrics are on, as for the gateways: a disabled endpoint registers nothing, and requiring the bounds then would mean
+    // filling in a value that is never read.
+    if (config.metrics_configuration.enabled) {
+        config.event_confirmation_buckets = gateway_metrics::detail::load_bucket_bounds(toml, "metrics.event_confirmation_buckets");
+    }
 
     toml.get_required_except("reactor.cpu_pinning_enabled", config.cpu_pinning_enabled);
     toml.get_required_except("reactor.cpu_pinning_reserve_cpu0", config.cpu_pinning_reserve_cpu0);

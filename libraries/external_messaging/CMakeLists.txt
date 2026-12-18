@@ -54,6 +54,7 @@ add_custom_command(
 add_executable(external_messaging_tests
         tests/AvroBinaryWriterTest.cpp
         tests/ExternalMessagingConfigurationLoaderTest.cpp
+        tests/KafkaStatisticsTest.cpp
         tests/RegisteredSchemaCheckTest.cpp
         tests/TestProducerTest.cpp
         "${EVERY_AVRO_TYPE_DIR}/every_avro_type.hpp"

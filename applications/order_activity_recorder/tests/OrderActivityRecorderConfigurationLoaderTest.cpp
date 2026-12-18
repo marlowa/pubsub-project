@@ -4,6 +4,7 @@
 #include <chrono>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -161,6 +162,20 @@ TEST_F(OrderActivityRecorderConfigurationLoaderTest, WithHighAvailabilityOffNoOt
     replace("arbiter_primary_host = \"127.0.0.3\"\narbiter_primary_port = 11308\n", "");
     replace("peer_port = 11311\n", "");
     EXPECT_FALSE(load().ha_enabled);
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, WithMetricsOnTheBoundsOfTheConfirmationHistogramAreRead) {
+    replace("[metrics]\nenabled = false\n", "[metrics]\nenabled = true\nevent_confirmation_buckets = [500000, 1000000, 30000000000]\n");
+    EXPECT_EQ(load().event_confirmation_buckets, (std::vector<double>{500'000, 1'000'000, 30'000'000'000}));
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, WithMetricsOnTheBoundsOfTheConfirmationHistogramMustBeGiven) {
+    replace("[metrics]\nenabled = false\n", "[metrics]\nenabled = true\n");
+    expect_refusal_naming("metrics.event_confirmation_buckets");
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, WithMetricsOffTheBoundsOfTheConfirmationHistogramAreNotNeeded) {
+    EXPECT_TRUE(load().event_confirmation_buckets.empty());
 }
 
 TEST_F(OrderActivityRecorderConfigurationLoaderTest, AnInstanceThatIsNotOneOfAPairIsRefused) {
