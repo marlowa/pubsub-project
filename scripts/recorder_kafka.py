@@ -162,9 +162,10 @@ class RecorderKafka:
             raise KafkaError(f"Kafka (PID {pid}) is still running after SIGKILL")
         return pid
 
-    def events_held(self) -> int:
-        """How many events the recorder's topic holds, repeats included."""
-        return self._administration.events_held(kafka_administration.publishers(self._env, self.directory)[0].topics[0])
+    def events_held(self, prefix: str = "") -> int:
+        """How many events the recorder's topic holds, repeats included; or, given a prefix, the topic a day is published again to that is
+        named with it in front."""
+        return self._administration.events_held(prefix + kafka_administration.publishers(self._env, self.directory)[0].topics[0])
 
     def wait_for_events(self, count: int, timeout: float) -> int:
         """Waits until the topic holds at least count events, and returns how many it holds then, or when timeout seconds have passed."""
@@ -178,6 +179,36 @@ class RecorderKafka:
         expected = self.directory / f"expected_{trading_day}.txt"
         expected.write_text("".join(f"{exec_id}\n" for exec_id in sorted(exec_ids)), encoding="utf-8")
         return check_order_events.run_checker(self._env, self.directory, 5, (trading_day, expected))
+
+    def check_replayed_events(self, prefix: str, trading_day: int, exec_ids: set[str]) -> subprocess.CompletedProcess:
+        """As check_events, for the topic a day was published again to, named with prefix in front: the checker reads it with a configuration
+        of its own, under a consumer name of its own, so that where it stopped there is kept apart from the everyday topic's. That consumer is
+        not one of the environment's, so emptying the topics does not delete its position; it is deleted here, and the checker reads the
+        whole topic each time."""
+        expected = self.directory / f"expected_{prefix}{trading_day}.txt"
+        expected.write_text("".join(f"{exec_id}\n" for exec_id in sorted(exec_ids)), encoding="utf-8")
+        environment, reader = self._replay_checker_environment(prefix)
+        self._administration.forget_position(reader)
+        return check_order_events.run_checker(environment, self.directory, 5, (trading_day, expected))
+
+    def _replay_checker_environment(self, prefix: str) -> tuple[dict, kafka_administration.Consumer]:
+        """The environment with the checker's configuration replaced by a copy that reads the topics named with prefix in front, under a consumer
+        name of its own, which the checker's user is given permission to read them as, and that consumer. Made the first time it is asked
+        for."""
+        settings = self._env[check_order_events.SECTION]
+        name = str(Path(settings["config"]).with_name(f"order_event_checker_{prefix.rstrip('.')}.toml"))
+        copy = self.directory / name
+        if not copy.exists():
+            text = (self.directory / settings["config"]).read_text(encoding="utf-8")
+            text, prefixed = re.subn(r'^topic_prefix = "([^"]*)"$', lambda match: f'topic_prefix = "{prefix}{match.group(1)}"', text, flags=re.M)
+            text, renamed = re.subn(r'^consumer_name = "([^"]*)"$', lambda match: f'consumer_name = "{match.group(1)}_{prefix.rstrip(".")}"', text,
+                                    flags=re.M)
+            if prefixed != 1 or renamed != 1:
+                raise KafkaError(f"{self.directory / settings['config']} has {prefixed} topic_prefix and {renamed} consumer_name settings, not one each")
+            copy.write_text(text, encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self._administration.allow_consuming(kafka_administration.consumer_from_configuration(copy))
+        return dict(self._env, **{check_order_events.SECTION: dict(settings, config=name)}), kafka_administration.consumer_from_configuration(copy)
 
     def read_events_without_checking(self) -> subprocess.CompletedProcess:
         """Runs the order event checker, from where it last stopped, telling it of no event that must be there, so that it reads every

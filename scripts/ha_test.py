@@ -1314,6 +1314,8 @@ class RecorderCheck(Enum):
     BOTH_CUT_OFF_FROM_KAFKA = 9
     DAY_ENDS_WITH_KAFKA_STOPPED = 10
     DAY_ENDS_WITH_NO_RECORDER = 11
+    DAY_PUBLISHED_AGAIN_AFTER_KAFKA_STOPPED = 12
+    WHOLE_DAY_PUBLISHED_AGAIN_TWICE = 13
 
 
 class Scenario(NamedTuple):
@@ -7031,6 +7033,54 @@ _SCENARIOS: list[Scenario] = [
         orders_after_override=0,
         steps=[],
     ),
+
+    # 161 -- a day that ended with Kafka stopped is published again, from a copy of the publisher's WAL, to the recovery topic.
+    #
+    # docs/pubsub/oar_external_stream.md, section 13.8, R-0241. The day ends as in scenario 159, with its record in Kafka incomplete. Kafka
+    # is started again, and the day is published again as trading_day.py replay does it: the leading publisher's WAL is copied, and that
+    # publisher is started with --replay and the copy, and the primary recorder with --replay recovery.. The recorder must stop for the end
+    # of the day, then the publisher, saying the recorder had every execution report confirmed; the recovery topic must hold one event for
+    # every execution report of the day, and the everyday topic no more than before.
+    Scenario(
+        number=161,
+        short_name="recorder_day_published_again_after_kafka_stopped",
+        description="A day that ended with Kafka stopped is published again from a copy of the publisher's WAL: the recovery topic holds "
+                    "every event of the day",
+        expected_outcome=(
+            "the day ends with its record reported incomplete; with Kafka started again, the replaying recorder stops for the end of day, "
+            "then the replaying publisher, saying every execution report was confirmed; the recovery topic holds one event for each "
+            "execution report of the day, in order, and the everyday topic holds no more than before"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.DAY_PUBLISHED_AGAIN_AFTER_KAFKA_STOPPED,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 162 -- a whole day is published again twice to the recovery topic.
+    #
+    # docs/pubsub/oar_external_stream.md, section 13.8, R-0241. The day ends as in scenario 153, with every event in Kafka. It is published
+    # again to the recovery topic, which must then hold one event for every execution report. It is published again a second time, to a
+    # topic that already holds the whole day: the recorder finds the day's last event there and goes on after it, so the topic must hold
+    # no more events than before, and the replay must still say the day was published whole.
+    Scenario(
+        number=162,
+        short_name="recorder_whole_day_published_again_twice",
+        description="A whole day is published again twice to the recovery topic: the first time holds every event, the second adds none",
+        expected_outcome=(
+            "the day ends with every event in Kafka; published again, the recovery topic holds one event for each execution report of the "
+            "day, in order; published again a second time, both replaying programs stop saying the day was published whole, and the recovery "
+            "topic holds no more events than before"
+        ),
+        with_publishers=True,
+        recorder_check=RecorderCheck.WHOLE_DAY_PUBLISHED_AGAIN_TWICE,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
 ]
 
 _SCENARIO_MAP: dict[int, Scenario] = {s.number: s for s in _SCENARIOS}
@@ -9072,7 +9122,7 @@ def with_recorder_backlog(text: str, config: Path, alarm_after: int) -> str:
 
 def launch_app(name: str, bin_name: str, config: Path,
                bin_dir: Path, log_dir: Path, *, run_dir: Path | None = None,
-               extra_environment: dict[str, str] | None = None) -> subprocess.Popen:
+               extra_environment: dict[str, str] | None = None, extra_arguments: list[str] | None = None) -> subprocess.Popen:
     """Start one component, optionally under scripts/launch.py.
 
     With run_dir given the component is supervised: launch.py restarts it if it dies, and the
@@ -9085,7 +9135,8 @@ def launch_app(name: str, bin_name: str, config: Path,
     peer's promotion timeout.
 
     extra_environment is added to this process's environment only, for the test libraries that
-    are loaded into one process with LD_PRELOAD.
+    are loaded into one process with LD_PRELOAD. extra_arguments follow the trading day on its command line, such as
+    --replay for a component started to publish a day that has ended again.
     """
     if not config.is_file():
         die(f"config not found: {config}")
@@ -9112,7 +9163,7 @@ def launch_app(name: str, bin_name: str, config: Path,
     # devenv's per-component workdir.  Config-relative paths — notably the
     # gateway's fix_gateway.crt — resolve against this dir.  Log and config are
     # passed as absolute paths, so they are unaffected by the cwd.
-    command = [str(bin_dir / bin_name), str(log_dir / f"{name}.log"), str(config), "--trading-day", str(TRADING_DAY)]
+    command = [str(bin_dir / bin_name), str(log_dir / f"{name}.log"), str(config), "--trading-day", str(TRADING_DAY), *(extra_arguments or [])]
     if run_dir is not None:
         run_dir.mkdir(parents=True, exist_ok=True)
         command = [sys.executable, str(Path(__file__).resolve().parent / "launch.py"),
@@ -10343,6 +10394,16 @@ class RecorderScenario:
         self.processes[name] = process
         self.app_procs[:] = [entry for entry in self.app_procs if entry[0] != name] + [(name, process)]
 
+    def start_for_replay(self, name: str, replay: str) -> None:
+        """Starts a component as it was started at first, with --replay replay, to publish the day that has ended again. Its log is written
+        beside the scenario's other logs, under a name of its own."""
+        bin_name, config = next((bin_name, config) for entry, bin_name, config in self.launch_table if entry == name)
+        process = launch_app(f"{name}.replay", bin_name, config, self.prefix / "bin", self._log_dir,
+                             extra_environment=recorder_environment(self.prefix, self.kafka, name) if name in RECORDERS else None,
+                             extra_arguments=["--replay", replay])
+        self.processes[name] = process
+        self.app_procs[:] = [entry for entry in self.app_procs if entry[0] != name] + [(name, process)]
+
     def leading_recorder(self) -> tuple[str, str]:
         """The recorder that leads, and the other, by the last role each has reported."""
         deadline = time.monotonic() + self.args.recovery_timeout
@@ -10893,6 +10954,99 @@ def check_recorder_day_ends_with_no_recorder(scenario: RecorderScenario) -> None
     require_the_publishers_end_of_day_report(scenario, since, incomplete=True, recorder_subscribed=False)
 
 
+# The prefix of the topic a day is published again to, to complete its record, and the two programs a replay runs, each from the primary's
+# configuration, as trading_day.py replay starts them (docs/pubsub/oar_external_stream.md, section 13.8).
+_RECOVERY_PREFIX = "recovery."
+_REPLAYED_PUBLISHER = "matching_engine_publisher_primary"
+_REPLAYING_RECORDER = "order_activity_recorder_primary"
+# How long the replaying recorder may take to publish the day and stop, beyond its own wait after the day's end.
+_REPLAY_TIMEOUT = 120.0
+
+
+def publish_the_day_again(scenario: RecorderScenario) -> None:
+    """Publishes the day that has ended again to the recovery topic, as trading_day.py replay does: copies the WAL of the primary
+    publisher, starts that publisher with --replay and the copy, and the primary recorder with --replay and the recovery prefix, and
+    requires the recorder to stop for the end of the day, and then the publisher, whose status says the recorder had every execution report
+    confirmed. The everyday topic must hold no more events than before. The copy is deleted afterwards."""
+    wal = publisher_wal_directory(scenario.prefix, "primary")
+    copy = scenario.prefix / "var" / "ha_test_replay" / "wal"
+    shutil.rmtree(copy.parent, ignore_errors=True)
+    shutil.copytree(wal, copy)
+    log(f"  copied {_REPLAYED_PUBLISHER}'s WAL, {wal}, to {copy}")
+    everyday_before = scenario.kafka.events_held()
+    scenario.start_for_replay(_REPLAYED_PUBLISHER, str(copy))
+    time.sleep(STARTUP_DELAY)
+    scenario.start_for_replay(_REPLAYING_RECORDER, _RECOVERY_PREFIX)
+    require_stopped_for_the_end_of_day(scenario, [_REPLAYING_RECORDER], RECORDER_END_OF_DAY_WAIT + _REPLAY_TIMEOUT, "the replaying recorder")
+    require_stopped_for_the_end_of_day(scenario, [_REPLAYED_PUBLISHER], 30.0, "the replaying publisher, the recorder having had every report confirmed,")
+    shutil.rmtree(copy.parent)
+    everyday_after = scenario.kafka.events_held()
+    if everyday_after != everyday_before:
+        die(f"{scenario.what}: the everyday topic held {everyday_before:,} events before the replay and {everyday_after:,} after it")
+    log(f"  the everyday topic holds {everyday_after:,} events, as before the replay -- OK")
+
+
+def require_the_day_on_the_recovery_topic(scenario: RecorderScenario) -> int:
+    """Requires the recovery topic to hold one event for each execution report of the day that has one, in order, read by the checker.
+    Returns how many events the topic holds."""
+    wanted = scenario.exec_ids()
+    result = scenario.kafka.check_replayed_events(_RECOVERY_PREFIX, TRADING_DAY, wanted)
+    for line in result.stdout.splitlines()[-20:]:
+        log(f"    checker: {line}")
+    counted = re.search(r": (\d+) events, (\d+) repeats", result.stdout)
+    held = scenario.kafka.events_held(_RECOVERY_PREFIX)
+    if result.returncode != 0 or counted is None:
+        die(f"{scenario.what}: the order event checker exited {result.returncode} reading the recovery topic, which holds {held:,} events")
+    if int(counted.group(1)) != len(wanted):
+        die(f"{scenario.what}: the checker read {int(counted.group(1)):,} different events on the recovery topic for the member's "
+            f"{len(wanted):,} execution reports")
+    log(f"  the recovery topic holds {held:,} events: the checker read one for each of the {len(wanted):,} execution reports, in order, and "
+        f"{counted.group(2)} identical repeats -- OK")
+    return held
+
+
+def check_recorder_day_published_again_after_kafka_stopped(scenario: RecorderScenario) -> None:
+    """Scenario 161."""
+    scenario.log_member_on()
+    scenario.send_load()
+    log(f"  killed Kafka (PID {scenario.kafka.kill_kafka()})")
+    scenario.require_every_order_accepted("with Kafka down")
+    since = end_the_trading_day(scenario)
+    require_stopped_for_the_end_of_day(scenario, [name for name, _process in scenario.app_procs if name not in RECORDERS + _PUBLISHERS],
+                                       _END_OF_DAY_STOP_TIMEOUT, "every component but the recorders and the publishers")
+    require_stopped_for_the_end_of_day(scenario, list(RECORDERS + _PUBLISHERS),
+                                       RECORDER_END_OF_DAY_WAIT + _PUBLISHER_MARGIN_BEYOND_THE_RECORDER + 30.0, "the recorders and the publishers")
+    require_the_members_orders_cancelled(scenario)
+    require_the_publishers_end_of_day_report(scenario, since, incomplete=True, recorder_subscribed=True)
+    scenario.kafka.start_kafka()
+    log("  Kafka is started again")
+    publish_the_day_again(scenario)
+    require_the_day_on_the_recovery_topic(scenario)
+
+
+def check_recorder_whole_day_published_again_twice(scenario: RecorderScenario) -> None:
+    """Scenario 162."""
+    scenario.log_member_on()
+    scenario.send_load()
+    scenario.require_every_order_accepted("before the end of the day")
+    since = end_the_trading_day(scenario)
+    require_stopped_for_the_end_of_day(scenario, [name for name, _process in scenario.app_procs if name not in RECORDERS],
+                                       _END_OF_DAY_STOP_TIMEOUT, "every component but the recorders")
+    require_stopped_for_the_end_of_day(scenario, list(RECORDERS), RECORDER_END_OF_DAY_WAIT + 30.0, "both recorders")
+    require_the_members_orders_cancelled(scenario)
+    require_the_recorders_end_of_day_reports(scenario, since, incomplete=False)
+    scenario.check_events(day_ended=True)
+    publish_the_day_again(scenario)
+    held = require_the_day_on_the_recovery_topic(scenario)
+    log("  publishing the day again a second time, to a topic that holds it already")
+    publish_the_day_again(scenario)
+    again = scenario.kafka.events_held(_RECOVERY_PREFIX)
+    if again != held:
+        die(f"{scenario.what}: the recovery topic held {held:,} events after the first replay and {again:,} after the second, which was to "
+            "go on after the day's last event and publish nothing")
+    log(f"  the recovery topic still holds {again:,} events: the second replay went on after the day's last event -- OK")
+
+
 _RECORDER_CHECKS: dict[RecorderCheck, Callable[[RecorderScenario], None]] = {
     RecorderCheck.BOTH_RECORDERS_KILLED: check_both_recorders_killed,
     RecorderCheck.PUBLISHERS_KILLED: check_recorder_publishers_killed,
@@ -10905,6 +11059,8 @@ _RECORDER_CHECKS: dict[RecorderCheck, Callable[[RecorderScenario], None]] = {
     RecorderCheck.BOTH_CUT_OFF_FROM_KAFKA: check_recorders_both_cut_off_from_kafka,
     RecorderCheck.DAY_ENDS_WITH_KAFKA_STOPPED: check_recorder_day_ends_with_kafka_stopped,
     RecorderCheck.DAY_ENDS_WITH_NO_RECORDER: check_recorder_day_ends_with_no_recorder,
+    RecorderCheck.DAY_PUBLISHED_AGAIN_AFTER_KAFKA_STOPPED: check_recorder_day_published_again_after_kafka_stopped,
+    RecorderCheck.WHOLE_DAY_PUBLISHED_AGAIN_TWICE: check_recorder_whole_day_published_again_twice,
 }
 
 

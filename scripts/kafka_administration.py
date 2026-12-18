@@ -329,10 +329,10 @@ def consumers(env: dict, install_dir: Path) -> list[Consumer]:
     if not env.get("oar", {}).get("enabled", False):
         return []
     programs = (env.get("order_event_checker"), env["components"].get("order_viewer"))
-    return [_consumer(install_dir / settings["config"]) for settings in programs if settings is not None]
+    return [consumer_from_configuration(install_dir / settings["config"]) for settings in programs if settings is not None]
 
 
-def _consumer(config_file: Path) -> Consumer:
+def consumer_from_configuration(config_file: Path) -> Consumer:
     """The consumer that a deployed configuration describes."""
     messaging = read_toml(config_file)["external_messaging"]
     connection = messaging["kafka"]
