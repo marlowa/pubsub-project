@@ -267,6 +267,15 @@ such topic beside the everyday one, with its settings, OAR's permissions and its
 events in a development environment is settled: no developer, except through a special request which, if granted, is carried out by
 the people who run production, outside trading hours.
 
+**Step 12a is built.** `trading_day.py replay` is the procedure, described for operators in section 4.5 of
+[the start and end of the trading day](../venue/start_and_end_of_day.md#start_and_end_of_day). The publisher's decision
+of when a replay is done is `ReplayStop`, with unit tests in `ReplayStopTest.cpp`; the recorder's tests include an event
+of a later day on a replay topic, which does not stop it. Scenario 161 of `ha_test.py` ends a day with Kafka stopped,
+then publishes it again to the recovery topic, which must hold one event for each execution report of the day, in order,
+while the everyday topic gains nothing. Scenario 162 publishes a whole day again twice, the second time adding nothing.
+Check 8 of `trading_day_test.py` publishes a day archived by `trading_day.py end` again, and checks that the archive is
+left as it was.
+
 ### Step 13: withdrawn
 
 A site has one Kafka cluster, whose size is a balance between robustness and cost, so there is no second Kafka to move to. What the venue

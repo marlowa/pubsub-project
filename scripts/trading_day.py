@@ -506,7 +506,8 @@ def cmd_end(env: dict, args: argparse.Namespace) -> int:
               "This procedure never moves the venue on itself. Nothing was stopped or moved.")
         return 1
     print(f"the venue is in the end-of-day end of trading day {day}: every copy of the WAL is complete, or the time allowed for them has passed")
-    print("the order activity recorder is not built, so there is no confirmation of the day's events to wait for")
+    print("the order activity recorder waits by itself for Kafka to confirm the day's events, and this procedure does not wait for it "
+          "(docs/pubsub/oar_external_stream.md, section 13.6)")
     return _stop_and_archive(env, install_dir, run_dir, day, "once the leading sequencer said the venue was in the end-of-day end")
 
 

@@ -478,8 +478,11 @@ of day. It does not move the venue on by itself.
    it refuses too, saying that the end-of-day end follows once the copies of the WAL are complete, because stopping
    the venue before then could leave a copy incomplete. With `--operator-says-the-day-ended` it asks nothing, and
    takes the operator's word instead (section 4.2, decision 6).
-2. **It would wait for the order activity recorder** to report that every event up to the end of day is confirmed.
-   No environment runs the recorder yet, so this step is skipped.
+2. **It does not wait for the order activity recorder.** The recorder waits by itself, after the end-of-day end, for
+   the external messaging system to confirm every event of the day, or until its own time limit has passed, and
+   then stops, saying whether the day's record is complete
+   ([the order activity recorder's design](../pubsub/oar_external_stream.md#oar_external_stream_when_publishing_stops),
+   section 13.6). A day whose record is not complete is completed afterwards by publishing it again (section 4.5).
 3. **It stops every component on the machine**, in the reverse of the order they were started in, and checks that
    each process has exited by its process identifier. If any has not, it archives nothing, because a running
    component may have the files open or mapped.
@@ -593,6 +596,49 @@ a binary member is told nothing at the end of day beyond the session's status. W
 the FIX gateway does under decision 12.
 
 #### Decision 14. Is the work built in the order above? Agreed: yes.
+
+### 4.5 Publishing a day that has ended again
+
+When the order activity recorder stopped at the end of a day without the external messaging system having confirmed
+every event of the day, the day's external record is not complete. Kafka being unavailable at the end of the day is
+the usual reason. The day is then published again from its archive, to a topic of its own, by
+`scripts/trading_day.py replay`, run by an operator on the machine whose archive holds the day:
+
+```
+python3 scripts/trading_day.py --operator <name> replay --trading-day <D>
+```
+
+The events go to the topic named as the everyday topic with `recovery.` in front, for example
+`recovery.dev.venue.order_events`, and never to the everyday topic. A consumer that wants the missing events reads that
+topic; what it does with them is for the consumer to decide. A developer investigating a problem can publish a day to a
+prefix of their own with `--prefix`, provided the prefix is listed in `[external_messaging]
+kafka_investigation_topic_prefixes` in the environment file, because deploying makes the topics for `recovery.` and
+for each listed prefix, beside each everyday topic, with their settings, the recorder's permissions and their schemas.
+
+The procedure:
+
+1. **It refuses** when the environment does not run the order activity recorder, when deploying made no topics for the
+   prefix, while any component of the venue is running, and when the day's archive on this machine holds no WAL of a
+   matching engine publisher. A replay runs only while the venue is stopped, between the end of one day and the start
+   of the next, because its two programs use the ports of the venue's own.
+2. **It copies the archived WAL** of the primary matching engine publisher, or of the secondary if the primary's is
+   not there, to `var/replay/<D>.<time>/wal` under the installation. The archive itself is never opened: until the
+   day's record is complete it is the only complete copy of the day, and opening a WAL opens it for writing.
+3. **It runs the day again.** It starts the development Kafka and schema registry if the environment has them, then
+   the matching engine publisher with `--replay` and the copy, and the order activity recorder with `--replay` and
+   the prefix, each from the primary's configuration and with `--trading-day D`. The publisher follows no sequencer
+   and has no partner; it serves the day from the copy. The recorder subscribes to it as on any day, finds the last
+   event of the day already on the topic, if any, and publishes the rest. It stops once every event of the day is
+   confirmed, or once its time limit after the day's end has passed, and then the publisher stops, its exit status
+   saying whether the recorder had every execution report of the day confirmed.
+4. **It reports** whether the day was published whole, deletes the copy, and leaves the two programs' logs in
+   `var/replay/<D>.<time>/`. When the day was not published whole it exits with status 1, and the procedure is run
+   again once the problem is put right; publishing a day again to a topic that already holds it adds nothing.
+
+`scripts/trading_day_test.py` checks the refusals, and that a day archived by `trading_day.py end` is published again
+whole with the everyday topics and the archive left as they were. Scenarios 161 and 162 of `ha_test.py` publish a day of
+40,400 execution reports again after its record was left incomplete by Kafka being stopped, and publish a whole day
+again twice, the second time adding nothing.
 
 ## 5. What has to be built
 
