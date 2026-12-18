@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 347 |
-| Open | 57 (28 defects, 29 tasks) |
+| Bugs recorded | 349 |
+| Open | 59 (30 defects, 29 tasks) |
 | Closed | 290 |
-| Next id | BUG-0348 |
+| Next id | BUG-0350 |
 
 ## Open bugs by severity
 
-1 high, 34 medium, 22 low.
+1 high, 36 medium, 22 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -48,6 +48,8 @@
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0341](#bug_0341) | medium | defect | The drop copy gateways do not stop at the end of the trading day |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
+| [BUG-0348](#bug_0348) | medium | defect | A subscription to a topic with few records reads the whole of the publisher's WAL in one go, holding up the publisher's thread for seconds, so that it loses its lease |
+| [BUG-0349](#bug_0349) | medium | defect | A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -170,6 +172,57 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0348: A subscription to a topic with few records reads the whole of the publisher's WAL in one go, holding up the publisher's thread for seconds, so that it loses its lease {#bug_0348}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-18 |
+| Recorded | 2026-12-18 |
+| How | Filling a matching engine publisher's WAL for the measurements of step 14 of [the order activity recorder's build plan](pubsub/oar_build_plan.md): a day of 3 million orders, 8 million records and 3.3 GB, then starting the venue on it |
+| Impact | On a large day the two matching engine publishers keep losing and retaking the lead, and the order activity recorder is disconnected at every change and never catches up: in four minutes it had 430 of 3 million execution reports confirmed. The same would happen to any subscriber to the technical events topic, and the drop copy gateways' subscriptions are held up behind it |
+| Description | When a subscriber subscribes to a topic, the publisher reads its WAL from the very first record until it finds a record of that topic after the one asked for, and does not stop part-way. The technical events topic has a handful of records in a day of millions, so one subscription to it reads the whole WAL, which takes seconds, and the publisher does nothing else meanwhile |
+
+`TopicPublisher::handle_data_subscribe` (`libraries/pubsub_itc_fw/include/pubsub_itc_fw/TopicPublisher.hpp`) opens the subscriber's
+`WalCursor` at `WalPosition{0, 0}`, and `pump_data` then calls `read_next`, which checks each record's CRC, until it has a page of the
+topic's records to send or reaches the end of the WAL. A record that is before the one asked for, or not of the topic, is skipped
+without counting towards anything that would stop the loop. For the execution reports topic a page fills quickly; for the technical
+events topic it never does, so the loop reads all 3.3 GB.
+
+What was measured: `perf record -t` on the primary publisher's thread for four seconds put 96% of its time in `Crc32::feed`, called
+from `pump_data` from `handle_data_subscribe` from `adopt_role`. The publishers' logs say the thread "did not tick for" 1,928 ms,
+2,623 ms and 6,066 ms on the primary and 48,355 ms on the secondary, where it ticks every 100 ms, each time followed by the lease
+running out and a change of role: seven changes on the primary and four on the secondary in the first three minutes. Each change
+disconnects the recorder, which subscribes again, which starts the next whole read.
+
+**What is wanted.** A subscription costs the publisher's thread a bounded time whatever the WAL holds: `pump_data` stops after
+reading a bounded number of records, whether or not it has a page to send, and carries on at its next turn; and the cursor starts
+near the record asked for rather than at the start of the WAL. A test with a WAL of many records of which few are of the topic
+checks both.
+
+### BUG-0349: A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day {#bug_0349}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-18 |
+| Recorded | 2026-12-18 |
+| How | The same run as BUG-0348: 3 million orders through the binary gateway with no limit on the rate, then the venue started again on that WAL, and the day ended |
+| Impact | The secondary matching engine was still running four minutes after the end of the day, and had to be stopped by hand. Until it is stopped the day's files cannot be archived |
+| Description | Under heavy load the leading matching engine's reports fell far behind its commands, so the standby engine reached its limit of reports kept, and declared itself unfit to lead, as it is meant to. It is then meant to go on following, but it went no further through the day's records, so it never received the event that ends the day, and never stopped |
+
+The secondary matching engine logged at 07:32:11 that it "kept as many reports as it has room for", 100,000 reports and 14,988,895
+bytes, that it no longer asks for a lease, "and goes on following". Its last record acted on is seq=6000013, at 07:32:16, a command
+cancelling 485,716 orders of a session that did not return; the day went on to seq=8000017, the end-of-day end, at 07:36:00. Nothing
+in its log after 07:32:16 says why it went no further, except the loss of its connections as the other components stopped.
+
+Not yet known: whether the engine stopped reading the WAL, or is still cancelling the 485,716 orders 2,000 at a time and never
+returned to reading. The run's logs are in `installed/log/matching_engine_secondary.20261218.log` until the next run replaces them.
+
+**What is wanted.** A standby engine that no longer keeps the leader's reports still follows the WAL to its end, and stops at the end
+of the day as the leading engine does. A scenario in `scripts/ha_test.py` with the leader's reports held back long enough to fill the
+standby's room checks that it reaches the end of the day.
 
 ### BUG-0341: The drop copy gateways do not stop at the end of the trading day {#bug_0341}
 

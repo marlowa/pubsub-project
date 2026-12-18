@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 57 open entries, and each is judged below. The figures:
+There are 59 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 57 open entries, and each is judged below. The figures:
 | New requirement | 10 |
 | Investigation | 17 |
 | Test or tool | 11 |
-| Defect that breaks no principle | 7: BUG-0309, BUG-0328, BUG-0334, BUG-0341, BUG-0342, BUG-0343, BUG-0344 |
+| Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0341, BUG-0342, BUG-0343, BUG-0344, BUG-0348, BUG-0349 |
 
 **The decisions that would unblock the most.**
 
@@ -279,6 +279,8 @@ Nine entries.
 | [BUG-0343](bug_list.md#bug_0343): the administration service and the authentication service do not check who they are talking to when a member's password is set | **Defect** | `PduChannel.connectTls` accepts every certificate, and the authentication service's configuration asks for none | Certificates checked by both sides, as on the operator's connection to the sequencers |
 | [BUG-0342](bug_list.md#bug_0342): an outgoing TLS connection made by the library does not check that the certificate names the server | **Defect** | `TlsContext::create_client` turns on the check of the signature, and nothing gives OpenSSL the host name | Give OpenSSL the configured host, and test it with a certificate that names another |
 | [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
+| [BUG-0348](bug_list.md#bug_0348): a subscription to a topic with few records reads the whole of the publisher's WAL in one go, holding up the publisher's thread for seconds, so that it loses its lease | **Defect** | `handle_data_subscribe` opens the cursor at the start of the WAL and `pump_data` reads until it has a page; profiled at 96% of the thread's time in the CRC check, with holds of up to 48 s on a day of 8 million records | A bounded read per turn, and a cursor that starts near the record asked for; needed before the measurements of step 14 of the recorder's build plan |
+| [BUG-0349](bug_list.md#bug_0349): a standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day | **Defect** | Its last record acted on was seq=6000013 of 8000017; its log says nothing of why | Find whether it stopped reading or is still cancelling a session's 485,716 orders |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
 exists. BUG-0245 needs one run.
