@@ -1,6 +1,7 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8, 8a, 9, 10 and 11 are done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8, 8a, 9, 10, 11, 12 and 12a are done. Step 13 is withdrawn. Steps 14 and 15 are
+still to be done.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -231,17 +232,17 @@ OAR knows it has every execution report of the day from the end-of-day begin, wh
 execution report, written by the leading sequencer (section 13.6, R-0242). This step adds that field to the technical event and
 has the sequencer fill it in.
 
-Progress: the field in the end-of-day begin, filled in by the sequencer, is done. OAR's own end of day is done: the leading
-instance stops once every execution report up to the one the begin names is finished with, or reports the day incomplete at
-Critical once `end_of_day_wait` has passed and stops; the instance that is not leading stops at once; and `deploy.py` takes
-`end_of_day_wait` from `[oar] end_of_day_wait` in the environment file. The publisher's wait is done: the leading publisher stays
-up until OAR has acknowledged the day's last execution report, for no longer than the same time and five seconds more, and
-reports the day incomplete at Critical otherwise. The scenarios are written: 153 now requires both recorders to stop of their own
-accord at the end of its first day with the day's record complete, 159 ends a day with Kafka stopped, and 160 ends a day with no
-recorder running; all three pass. Because the arbiters stop at the end of the day, the recorder and the publisher that lead when
+**Step 12 is built.** The leading sequencer fills in the sequence number of the day's last execution report in the
+end-of-day begin. The leading OAR instance stops once every execution report up to the one the begin names is finished with,
+or reports the day incomplete at Critical once `end_of_day_wait` has passed and stops; the instance that is not leading stops
+at once; and `deploy.py` takes `end_of_day_wait` from `[oar] end_of_day_wait` in the environment file. The leading publisher
+stays up until OAR has acknowledged the day's last execution report, for no longer than the same time and five seconds more,
+and reports the day incomplete at Critical otherwise. Scenario 153 requires both recorders to stop of their own accord at the
+end of its first day with the day's record complete, 159 ends a day with Kafka stopped, and 160 ends a day with no recorder
+running; all three pass. Because the arbiters stop at the end of the day, the recorder and the publisher that lead when
 the end arrives go on leading until they stop although their leases run out, and a recorder not leading then stops at once
 (section 13.6). OAR runs in every scenario of `ha_test.py` that runs the matching engine publishers, when the Kafka and Apicurio
-releases are named, as Andrew decided on 17 Dec 2026. In the 13 such scenarios that are not about OAR, both recorders
+releases are named. In the 13 such scenarios that are not about OAR, both recorders
 must still be running at the end, or have stopped for the end of the day. One Kafka and schema registry serve the whole
 run of the suite and are emptied at the start of each scenario, because starting them takes about a minute. All 24
 scenarios that run OAR pass in one run of the suite, in 30 minutes.
