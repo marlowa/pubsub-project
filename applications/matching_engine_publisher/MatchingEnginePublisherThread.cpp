@@ -231,8 +231,11 @@ int64_t MatchingEnginePublisherThread::open_the_day_to_replay() {
 void MatchingEnginePublisherThread::stop_when_the_replay_is_done() {
     const int64_t acknowledged_through = recorder_backlog_->acknowledged_through();
     const int64_t last_report = recorder_backlog_->newest_written();
-    const ReplayStop::Decision decision =
-        replay_stop_.decide(execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id), acknowledged_through, last_report);
+    // The recorder always subscribes to the technical events, which tell it the day has ended, and to the execution reports only when
+    // the day has any, so either subscription says it is running.
+    const bool recorder_subscribed = execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id) ||
+                                     technical_events_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id);
+    const ReplayStop::Decision decision = replay_stop_.decide(recorder_subscribed, acknowledged_through, last_report);
     if (decision == ReplayStop::Decision::NothingYet) {
         return;
     }
@@ -873,6 +876,9 @@ void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_
                    subscriber_id);
         topic_disconnect(connection_id);
         return;
+    }
+    if (config_.replay && fix_common::is_recorder_subscriber_id(subscriber_id)) {
+        replay_stop_.recorder_subscribed();
     }
     switch (topic) {
         case pubsub_itc_fw_app::Topic::orders:

@@ -41,6 +41,18 @@ TEST(ReplayStopTest, ARecorderThatStopsShortOfTheLastReportLeavesTheDayIncomplet
     EXPECT_EQ(stop.decide(not_subscribed, last_report - 1, last_report), Decision::StopWithTheRecordIncomplete);
 }
 
+TEST(ReplayStopTest, ADayWithNoExecutionReportsIsCompleteOnceTheRecorderStops) {
+    ReplayStop stop;
+    EXPECT_EQ(stop.decide(subscribed, 0, 0), Decision::NothingYet);
+    EXPECT_EQ(stop.decide(not_subscribed, 0, 0), Decision::Stop);
+}
+
+TEST(ReplayStopTest, ASubscriptionThatEndedBeforeThePublisherLookedStillCounts) {
+    ReplayStop stop;
+    stop.recorder_subscribed();
+    EXPECT_EQ(stop.decide(not_subscribed, 0, 0), Decision::Stop);
+}
+
 TEST(ReplayStopTest, TheDecisionIsGivenOnlyOnce) {
     ReplayStop stop;
     EXPECT_EQ(stop.decide(subscribed, 0, last_report), Decision::NothingYet);
