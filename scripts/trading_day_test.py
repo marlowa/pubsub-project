@@ -30,6 +30,11 @@ The checks, in order:
      hold. The venue reaches the end of day by itself and every component stops; with no launcher to archive their
      files, end archives them on the operator's word, without asking the leading sequencer, and the listing records the
      operator's word, as for a component that missed the end of day (decision 6).
+  8. replay refuses a prefix for which deploying made no topics, and a day with no archive; it refuses while the venue
+     runs, which check 3 also tries. It publishes the second day again to the recovery topics, saying the day was
+     published whole, with the order activity recorder's topic holding as many events afterwards as before, and leaves
+     the day's archive exactly as it was, every archived copy still matching its checksum in the listing, and nothing of
+     the replay running (docs/pubsub/oar_external_stream.md, section 13.8).
 
 Exit status: 0 when every check passes, 1 otherwise.
 """
@@ -44,7 +49,9 @@ import sys
 import time
 from pathlib import Path
 
+import development_kafka
 import devenv
+import kafka_administration
 import operator_requests
 import trading_day
 
@@ -171,6 +178,48 @@ def check_launcher_archives(env: dict, install_dir: Path, day: int) -> None:
           "the run manifest and the credentials are left for the next start")
 
 
+def events_held(env: dict, install_dir: Path) -> dict[str, int]:
+    """How many events each topic the order activity recorder publishes to holds, its replay topics among them, with the development
+    environment's Kafka running for as long as it takes to ask."""
+    with development_kafka.running(env, install_dir, install_dir / "run"):
+        administration = kafka_administration.KafkaAdministration(env, install_dir)
+        return {topic: administration.events_held(topic) for publisher in kafka_administration.publishers(env, install_dir)
+                for topic in [*publisher.topics, *publisher.replay_topics]}
+
+
+def check_a_record_of_another_day_stops_the_start(env: dict, install_dir: Path, schedule: Path) -> None:
+    """Check 1: start refuses while a lease promise record of another day is present, and leaves it as it was."""
+    log("1. a lease promise record of another day stops the start")
+    stale = devenv.lease_records(env, install_dir)[0]
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text("trading_day=20991229 7 1 2\n", encoding="utf-8")
+    before = stale.read_bytes()
+    status, output = run_procedure("start", "--trading-day", str(_FIRST_DAY), "--schedule", str(schedule))
+    check(status == 1 and str(stale) in output and "trading day 20991229" in output, "start refuses, naming the file and its day")
+    check(stale.is_file() and stale.read_bytes() == before, "the file is left exactly as it was")
+    check(not trading_day.running_processes(env, install_dir), "nothing was started")
+    stale.unlink()
+
+
+def check_the_replay(env: dict, install_dir: Path) -> None:
+    """Check 8: replay's refusals, and the second day published again to the recovery topics with its archive left as it was."""
+    log(f"8. trading day {_SECOND_DAY} is published again from its archive, which is left as it was")
+    status, output = run_procedure("replay", "--trading-day", str(_SECOND_DAY), "--prefix", "nobody.")
+    check(status == 1 and "deploying makes the topics for" in output, "replay refuses a prefix deploying made no topics for", output)
+    status, output = run_procedure("replay", "--trading-day", str(_EARLIER_DAY))
+    check(status == 1 and "there is no archived WAL" in output, "replay refuses a day with no archive", output)
+    before = events_held(env, install_dir)
+    status, output = run_procedure("replay", "--trading-day", str(_SECOND_DAY))
+    check(status == 0 and f"trading day {_SECOND_DAY} has been published again" in output, "replay publishes the day whole", output)
+    check("deleted the copy" in output and not any((install_dir / "var" / "replay").glob(f"{_SECOND_DAY}.*/wal")), "the copy of the WAL is deleted")
+    after = events_held(env, install_dir)
+    everyday = [topic for topic in before if not topic.startswith(kafka_administration.RECOVERY_TOPIC_PREFIX)]
+    check(all(after[topic] == before[topic] for topic in everyday), "the recorder's everyday topics hold as many events as before",
+          f"{before} before, {after} after")
+    log(f"  the recovery topics hold {', '.join(f'{after[topic] - before[topic]} more events in {topic}' for topic in after if topic not in everyday)}")
+    check_archive(env, install_dir, _SECOND_DAY)
+
+
 def check_archive(env: dict, install_dir: Path, day: int) -> None:
     """Checks the archive of day: the listing, each archived copy against it, the Quill logs among them, and that the
     installation holds no file of the day."""
@@ -213,17 +262,8 @@ def main() -> int:
     for day in (_EARLIER_DAY, _FIRST_DAY, _SECOND_DAY):
         shutil.rmtree(devenv.archive_dir(env) / str(day), ignore_errors=True)
 
-    log("1. a lease promise record of another day stops the start")
-    stale = devenv.lease_records(env, install_dir)[0]
-    stale.parent.mkdir(parents=True, exist_ok=True)
-    stale.write_text("trading_day=20991229 7 1 2\n", encoding="utf-8")
-    before = stale.read_bytes()
     opened_by_hand = write_schedule(work / "open_when_ready.toml", {"pre_open": "when ready", "open": "when ready"})
-    status, output = run_procedure("start", "--trading-day", str(_FIRST_DAY), "--schedule", str(opened_by_hand))
-    check(status == 1 and str(stale) in output and "trading day 20991229" in output, "start refuses, naming the file and its day")
-    check(stale.is_file() and stale.read_bytes() == before, "the file is left exactly as it was")
-    check(not trading_day.running_processes(env, install_dir), "nothing was started")
-    stale.unlink()
+    check_a_record_of_another_day_stops_the_start(env, install_dir, opened_by_hand)
 
     log(f"2. trading day {_FIRST_DAY} starts, each component under its launcher, and the schedule opens it")
     status, output = run_procedure("start", "--trading-day", str(_FIRST_DAY), "--schedule", str(opened_by_hand), "--supervised")
@@ -234,6 +274,8 @@ def main() -> int:
     log("3. start refuses while the venue is running")
     status, output = run_procedure("start", "--trading-day", str(_FIRST_DAY))
     check(status == 1 and "processes of the installation are running" in output, "start refuses")
+    status, output = run_procedure("replay", "--trading-day", str(_FIRST_DAY))
+    check(status == 1 and "refused: the venue is running" in output, "replay refuses too", output)
 
     log("4. end refuses while the venue is open")
     status, output = run_procedure("end")
@@ -289,6 +331,8 @@ def main() -> int:
     second_listing = trading_day.day_archive(env, _SECOND_DAY) / "listing.txt"
     check(second_listing.is_file() and f"on the word of operator {_OPERATOR}" in second_listing.read_text(encoding="utf-8"),
           "the listing records the operator's word")
+
+    check_the_replay(env, install_dir)
 
     check(not trading_day.running_processes(env, install_dir), "nothing of the installation is left running")
 

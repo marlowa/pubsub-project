@@ -49,8 +49,21 @@ and moves every file the venue wrote during the day into the day's archive, so t
       4. Reports where the archive is, how many files and bytes it holds, and that the installation holds no file of
          the day.
 
-The order activity recorder is not built, so the end procedure does not wait for it to confirm the day's events
-(docs/venue/trading_day_plan.md, decision 4).
+  replay --trading-day D [--prefix PREFIX] --operator NAME
+      Publishes trading day D again, from its archived publisher WAL, to the topics named with PREFIX in front, recovery. unless
+      another is given, so that a day whose record in Kafka was left incomplete can be completed, or a development environment
+      given a day of events to investigate (docs/pubsub/oar_external_stream.md, section 13.8).
+      1. Refuses unless the environment runs the order activity recorder, deploying made the topics for PREFIX, the venue is
+         stopped, and the day's archive on this machine holds a matching engine publisher's WAL.
+      2. Copies that WAL to var/replay/<D>.<time>/wal under the installation. The archive itself is never opened.
+      3. With Kafka and the schema registry running, starting them if this environment runs its own, starts the matching
+         engine publisher with --replay and the copy, and the order activity recorder with --replay and PREFIX, each from the
+         primary's deployed configuration, each logging into var/replay/<D>.<time>/.
+      4. Waits for the recorder to stop at the day's end, and then the publisher, whose exit status says whether the recorder
+         had every execution report of the day confirmed; deletes the copy, and says whether the day was published whole.
+
+The end procedure does not wait for the order activity recorder to have the day's events confirmed by Kafka
+(docs/pubsub/oar_external_stream.md, section 13.6).
 
 devenv.py start --fresh-wal --fresh-book remains the way to start a development run without these procedures.
 
@@ -60,6 +73,7 @@ Usage:
     ./trading_day.py start --trading-day 20261116 --schedule environments/schedules/trading_schedule.toml --operator alice
     ./trading_day.py end --operator alice
     ./trading_day.py end --operator alice --operator-says-the-day-ended
+    ./trading_day.py replay --trading-day 20261116 --operator alice
 """
 
 from __future__ import annotations
@@ -79,7 +93,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import development_kafka
+import development_schema_registry
 import devenv
+import kafka_administration
 import operator_requests
 from toml_parser import toml_module
 
@@ -90,6 +107,8 @@ _LISTING_AT_THE_NEXT_START = "listing.next_start.txt"
 _OUTSIDE = "outside_the_installation"
 _START_DAY_TIMEOUT = 120.0  # seconds to keep asking for the start of day: until a sequencer leads
 _STOP_CHECK_TIMEOUT = 5.0   # seconds to wait, after the stop, for every process to have exited
+# The status a component exits with when it stops for the end of the trading day (Reactor::stopped_for_the_end_of_day_status).
+_STOPPED_FOR_THE_END_OF_DAY_STATUS = 3
 _TRADING_DAY_FIELD = re.compile(rb"^trading_day=(\d{8})[ \n]")
 
 
@@ -683,6 +702,176 @@ def _remove_empty_directories(directory: Path) -> None:
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
+# ── replay ────────────────────────────────────────────────────────────────────
+
+# The two programs a replay runs, by the names of their binaries: the matching engine publisher, over a copy of an archived WAL, and the
+# order activity recorder, publishing to the replay topic. Each is started from the primary's deployed configuration.
+_PUBLISHER_PROGRAM = "matching_engine_publisher"
+_RECORDER_PROGRAM = "order_activity_recorder"
+_REPLAY_PUBLISHER_STOP_TIMEOUT = 30.0  # seconds the publisher is given to stop after the recorder has stopped
+
+
+def _without_development_servers(env: dict) -> dict:
+    """The environment without the Kafka server and schema registry a development environment runs for itself, which a replay needs
+    running, and which are not programs of the venue."""
+    return dict(env, components={name: comp for name, comp in env["components"].items() if "development_server" not in comp})
+
+
+def replay_component(env: dict, program: str, instance: str) -> Optional[str]:
+    """The name in the environment file of the component that runs the binary program from its instance's configuration, the primary's or
+    the secondary's; nothing if the environment has none."""
+    for name, comp in env["components"].items():
+        if Path(comp.get("binary", "")).name == program and Path(comp.get("config", "")).stem.endswith(f"_{instance}"):
+            return name
+    return None
+
+
+def archived_publisher_wal(env: dict, install_dir: Path, day: int) -> Optional[Path]:
+    """The archived WAL of a matching engine publisher of trading day day, as the end of that day left it: the primary's, or the secondary's
+    if the primary has none. Nothing when neither is in the day's archive on this machine."""
+    archive = day_archive(env, day)
+    for name in (replay_component(env, _PUBLISHER_PROGRAM, "primary"), replay_component(env, _PUBLISHER_PROGRAM, "secondary")):
+        if name is None:
+            continue
+        one = dict(env, components={name: env["components"][name]})
+        for wal_directory in devenv.durable_paths(one, install_dir, "wal", "directory"):
+            archived = archived_path(wal_directory, install_dir, archive)
+            if archived.is_dir() and any(archived.iterdir()):
+                return archived
+    return None
+
+
+@dataclass(frozen=True)
+class _Replay:
+    """One replay: the environment, the installation, the day, the prefix of the topics, the replay's own directory, which holds the copy
+    of the WAL and the two programs' logs, and the names of the publisher and the recorder in the environment file."""
+    env: dict
+    install_dir: Path
+    day: int
+    prefix: str
+    work: Path
+    publisher: str
+    recorder: str
+
+    @property
+    def copy(self) -> Path:
+        """The copy of the archived WAL that the publisher reads."""
+        return self.work / "wal"
+
+
+def _replay_command(replay: _Replay, name: str, replay_argument: str) -> list[str]:
+    """The command that starts component name for the replay, with --replay replay_argument. Its Quill log is in the replay's own
+    directory, so that nothing is written in the installation as a file of that day."""
+    comp = replay.env["components"][name]
+    return [str((replay.install_dir / comp["binary"]).resolve()), str(replay.work / f"{name}.{replay.day}.log"),
+            str((replay.install_dir / comp["config"]).resolve()), "--trading-day", str(replay.day), "--replay", replay_argument]
+
+
+def _replay_settings(replay: _Replay, name: str, output) -> dict:
+    """How component name is started for the replay: in its working directory, with the environment variables its entry names, writing
+    what it writes to its console to output."""
+    comp = replay.env["components"][name]
+    return {"cwd": (replay.install_dir / comp["workdir"]).resolve(), "stdout": output, "stderr": subprocess.STDOUT,
+            "env": devenv.component_process_environment(replay.env, name, comp, replay.install_dir)}
+
+
+def _problem_with_the_prefix(env: dict, prefix: str) -> Optional[str]:
+    """Why deploying made no topics named with prefix in front, or nothing if it did."""
+    try:
+        prefixes = kafka_administration.replay_topic_prefixes(env)
+    except kafka_administration.KafkaError as error:
+        return str(error)
+    if prefix not in prefixes:
+        return (f"deploying makes the topics for {', '.join(repr(made) for made in prefixes)} only, and not for {prefix!r}. List it in "
+                "[external_messaging] kafka_investigation_topic_prefixes in the environment file, and deploy again")
+    return None
+
+
+def _why_no_replay(env: dict, install_dir: Path, day: int, prefix: str) -> Optional[str]:
+    """Why trading day day cannot be published again to the topics named with prefix in front now, or nothing if it can."""
+    if not env.get("oar", {}).get("enabled", False):
+        return "[oar] enabled is not true in the environment file, so this environment runs no order activity recorder to publish the day"
+    prefix_problem = _problem_with_the_prefix(env, prefix)
+    if prefix_problem is not None:
+        return prefix_problem
+    running = running_processes(_without_development_servers(env), install_dir)
+    if running:
+        return (f"the venue is running: {', '.join(running)}. A day is published again only while the venue is stopped, between the end of one "
+                "trading day and the start of the next, because the programs of a replay use the ports of the venue's own")
+    for program, what in ((_PUBLISHER_PROGRAM, "matching engine publisher"), (_RECORDER_PROGRAM, "order activity recorder")):
+        if replay_component(env, program, "primary") is None:
+            return f"the environment file has no {what} started from the primary's configuration"
+    if archived_publisher_wal(env, install_dir, day) is None:
+        return f"there is no archived WAL of a matching engine publisher of trading day {day} in {day_archive(env, day)}"
+    return None
+
+
+def cmd_replay(env: dict, args: argparse.Namespace) -> int:
+    """Publishes trading day args.trading_day again, from its archived publisher WAL, to the topics named with args.prefix in front
+    (docs/pubsub/oar_external_stream.md, section 13.8). Returns 0 when the order activity recorder had every execution report of the day
+    confirmed, and 1 otherwise."""
+    install_dir, _, _ = devenv.resolve_paths(env)
+    day = args.trading_day
+    print(f"=== publishing trading day {day} again, to the topics named with {args.prefix!r} in front, for {args.operator} ===")
+    refusal = _why_no_replay(env, install_dir, day, args.prefix)
+    if refusal is not None:
+        print(f"refused: {refusal}")
+        return 1
+    archived = archived_publisher_wal(env, install_dir, day)
+    # The archive is never opened: until the day's record is complete it is the only complete copy of the day, and opening a WAL opens it
+    # for writing. The replay's own files, the copy and the two programs' logs, are kept apart from the installation's.
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    replay = _Replay(env, install_dir, day, args.prefix, install_dir / "var" / "replay" / f"{day}.{stamp}",
+                     replay_component(env, _PUBLISHER_PROGRAM, "primary"), replay_component(env, _RECORDER_PROGRAM, "primary"))
+    shutil.copytree(archived, replay.copy)
+    print(f"  copied the archived WAL {archived} to {replay.copy}")
+    try:
+        return _run_the_replay(replay)
+    finally:
+        shutil.rmtree(replay.copy, ignore_errors=True)
+        print(f"  deleted the copy {replay.copy}; the two programs' logs are in {replay.work}; the archive is as it was")
+
+
+def _run_the_replay(replay: _Replay) -> int:
+    """Starts the publisher over the copy and the recorder for the prefix, with the development Kafka and schema registry running if the
+    environment has them, waits for both to stop, and says whether the day was published whole."""
+    publisher_output = replay.work / f"{replay.publisher}.{replay.day}.stdout"
+    recorder_output = replay.work / f"{replay.recorder}.{replay.day}.stdout"
+    _, _, run_dir = devenv.resolve_paths(replay.env)
+    with development_kafka.running(replay.env, replay.install_dir, run_dir), \
+            development_schema_registry.running(replay.env, replay.install_dir, run_dir), \
+            publisher_output.open("w", encoding="utf-8") as publisher_console, \
+            subprocess.Popen(_replay_command(replay, replay.publisher, str(replay.copy)),
+                             **_replay_settings(replay, replay.publisher, publisher_console)) as publisher:
+        print(f"  started {replay.publisher}, pid {publisher.pid}: {' '.join(_replay_command(replay, replay.publisher, str(replay.copy)))}")
+        try:
+            time.sleep(1.0)
+            if publisher.poll() is not None:
+                print(f"failed: the matching engine publisher stopped at once, with status {publisher.returncode}; see {publisher_output} and "
+                      f"its log in {replay.work}")
+                return 1
+            with recorder_output.open("w", encoding="utf-8") as recorder_console, \
+                    subprocess.Popen(_replay_command(replay, replay.recorder, replay.prefix),
+                                     **_replay_settings(replay, replay.recorder, recorder_console)) as recorder:
+                print(f"  started {replay.recorder}, pid {recorder.pid}: {' '.join(_replay_command(replay, replay.recorder, replay.prefix))}")
+                print(f"  the order activity recorder stopped, with status {recorder.wait()}")
+            try:
+                publisher_status = publisher.wait(timeout=_REPLAY_PUBLISHER_STOP_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                print(f"failed: the matching engine publisher had not stopped {_REPLAY_PUBLISHER_STOP_TIMEOUT:.0f} s after the recorder did, which "
+                      f"it does once the recorder has subscribed, so the recorder never subscribed. See {recorder_output} and the logs in "
+                      f"{replay.work}")
+                return 1
+        finally:
+            if publisher.poll() is None:
+                publisher.terminate()
+    if publisher_status == _STOPPED_FOR_THE_END_OF_DAY_STATUS:
+        print(f"trading day {replay.day} has been published again: the order activity recorder had every execution report of the day confirmed")
+        return 0
+    print(f"failed: trading day {replay.day} is still incomplete in Kafka: the matching engine publisher stopped with status {publisher_status}, "
+          f"and says why at Critical in its log in {replay.work}. Keep the day's archive, and run the replay again")
+    return 1
+
 def main() -> int:
     """Parse the command line and run the procedure asked for."""
     sys.stdout.reconfigure(line_buffering=True)
@@ -704,6 +893,10 @@ def main() -> int:
                             help="do not ask the leading sequencer; take the operator's word that the day ended, and record it in the "
                                  "listing. For archiving the files of a component that missed the end of day, when nothing may be "
                                  "running to ask")
+    replay = subparsers.add_parser("replay", help="publish a trading day that has ended again, from its archived WAL, while the venue is stopped")
+    replay.add_argument("--trading-day", required=True, type=trading_day_argument, metavar="YYYYMMDD", help="the trading day to publish again")
+    replay.add_argument("--prefix", default=kafka_administration.RECOVERY_TOPIC_PREFIX, metavar="PREFIX",
+                        help=f"what comes before the name of each topic it is published to (default: {kafka_administration.RECOVERY_TOPIC_PREFIX})")
     args = parser.parse_args()
 
     env_path = args.env if args.env.is_absolute() else (devenv.PROJECT_ROOT / args.env)
@@ -713,6 +906,8 @@ def main() -> int:
     env = devenv.load_env(env_path)
     if args.procedure == "start":
         return cmd_start(env, args)
+    if args.procedure == "replay":
+        return cmd_replay(env, args)
     return cmd_end(env, args)
 
 

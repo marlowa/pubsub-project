@@ -257,6 +257,19 @@ def build_command(
     return command, workdir
 
 
+def component_process_environment(env: dict, name: str, comp: dict, install_dir: Path) -> dict[str, str]:
+    """The whole environment a component's process is started with: this script's, the variables component_environment gives it, and
+    the installation's library directories in front of LD_LIBRARY_PATH, so that its shared libraries are found."""
+    # GNUInstallDirs uses lib64 on RHEL8; include both so the .so is found
+    # regardless of platform without needing to probe which one CMake chose.
+    lib_dirs = [str(d) for d in (install_dir / "lib64", install_dir / "lib") if d.is_dir()]
+    child_env = {**os.environ, **component_environment(env, name, comp, install_dir)}
+    existing_ldpath = child_env.get("LD_LIBRARY_PATH", "")
+    ldpath = ":".join(lib_dirs)
+    child_env["LD_LIBRARY_PATH"] = f"{ldpath}:{existing_ldpath}" if existing_ldpath else ldpath
+    return child_env
+
+
 def component_environment(env: dict, name: str, comp: dict, install_dir: Path) -> dict[str, str]:
     """The environment variables a component is given besides those of this script: the passwords its entry names that are not set
     already, and what the development environment's own servers need."""
@@ -394,13 +407,7 @@ def start_one(
 
     workdir.mkdir(parents=True, exist_ok=True)
 
-    # GNUInstallDirs uses lib64 on RHEL8; include both so the .so is found
-    # regardless of platform without needing to probe which one CMake chose.
-    lib_dirs = [str(d) for d in (install_dir / "lib64", install_dir / "lib") if d.is_dir()]
-    child_env = {**os.environ, **component_environment(env, name, comp, install_dir)}
-    existing_ldpath = child_env.get("LD_LIBRARY_PATH", "")
-    ldpath = ":".join(lib_dirs)
-    child_env["LD_LIBRARY_PATH"] = f"{ldpath}:{existing_ldpath}" if existing_ldpath else ldpath
+    child_env = component_process_environment(env, name, comp, install_dir)
 
     if supervised:
         # launch.py restarts the component if it dies. It is put in front of the command
