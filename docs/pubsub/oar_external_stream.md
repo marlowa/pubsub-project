@@ -2190,6 +2190,12 @@ the external messaging system changes, as the restart period of the venue's othe
 (R-0081). The confirmation timeout in section 10.2 is well inside the alarm's age, so that a publish that is never
 confirmed is retried before the alarm sounds.
 
+On the development machine, with one Kafka machine, these are measured for step 14 of the
+[build plan](oar_build_plan.md#oar_build_plan): with both instances killed and started again, the oldest execution report
+waits up to 6 seconds; with the leader killed or frozen and the other taking the lead, up to 3 seconds; and OAR catches up at
+about 300,000 events a second, three to four times the rate of 100,000 execution reports a second it is measured at. The
+development environment's 120 seconds is far above all three.
+
 **What it means for the size of the external messaging system.** With three Kafka machines,
 publishing continues when one dies and stops when two die (section 10.8). Trading goes on either way. What is done if the
 two do not come back is to be decided (section 12.3).

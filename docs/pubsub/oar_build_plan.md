@@ -301,7 +301,36 @@ is connected to. The matching engine publisher reports how far the recorder is b
 has waited, `backlog_alarm_after`, and whether the alarm is raised. Each is listed in
 [the metrics document](../operations/metrics.md#metrics), and the dashboard has a panel for each. In the development environment,
 with one Kafka machine, 10,000 orders gave 20,000 events, of which 41% were confirmed within 2 ms and all but one within 5 ms.
-The measurements are still to be done.
+
+**The measurements on the development machine.** Each reads a day of 3 million orders that the publisher's WAL holds already:
+8,000,017 records, of which 5,000,001 are execution reports, giving 4,000,000 events. `trading_day.py replay` publishes the day
+again to the recovery topic, which is emptied first, with `[recorder_backlog] replay_execution_reports_per_second` set in the
+publisher's configuration (section 4.5 of [the start and end of the trading day](../venue/start_and_end_of_day.md#start_and_end_of_day)).
+The development environment has one Kafka machine, whose files are on a disk of spinning platters, so these figures include that
+disk. Each figure is from three runs of each kind, taken in turn.
+
+- **At 100,000 execution reports a second** the recorder keeps up. The publisher writes the day in 50.000 seconds. The most records
+  the recorder is behind at any of the once-a-second samples is 3,666 to 5,756, about 35 ms of the day; the most events waiting
+  for Kafka's confirmation is 255 to 595, the oldest of them waiting at most 2.2 ms. Events are confirmed in 1.1 ms on average,
+  98% within 2 ms and 99.9% within 5 ms.
+- **With no limit**, the whole day in the WAL from the start, the recorder has all 4,000,000 events confirmed 12.97 to 13.18
+  seconds after it subscribes: about 300,000 events a second, three to four times the target. At most 10,606 to 12,506 events
+  wait for confirmation, below the 50,000 at which the recorder stops taking more, and they are confirmed in 8.6 to 9.0 ms on
+  average. This is also how fast the recorder catches up after an interruption.
+- **A restart and a change of leader**, from `ha_test.py` scenarios 150, 154 and 155, three runs of each, with the publishers'
+  `recorder_oldest_waiting_age_seconds` sampled once a second. With both recorders killed and started again two seconds later,
+  the oldest execution report waits 5.0 seconds for the recorder in every run; with the leading recorder killed, or frozen, and
+  the other taking the lead, 2.0 seconds. The publisher's figure can be up to a second short, so the waits are up to 6 and 3
+  seconds.
+
+**`backlog_alarm_after` is 120 seconds**, as deployed. That is twenty times the longest wait a restart or a change of leader
+causes, so neither raises the alarm, and a recorder that is down long enough to raise it has a backlog it clears at three to four
+times the rate the venue writes it. The figures for production have to be measured on the production machines, with three Kafka
+machines.
+
+At the end of the day the end-of-day records reach the recorder 5.0 seconds after they are written, in each of the runs at
+100,000 a second, although every execution report is acknowledged within a second: the publisher reads the whole day's records
+again for the technical events subscription before it reaches them. That is [BUG-0351](../bug_list.md#bug_0351).
 
 ### Step 15: finishing
 
