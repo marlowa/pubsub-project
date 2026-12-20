@@ -83,6 +83,7 @@ add_executable(pubsub_itc_fw_tests
     WalFollowerClientTest.cpp
     WalFollowerServiceTest.cpp
     TestEventChannelTest.cpp
+    TopicPublisherTest.cpp
     WalHandedOverFollowersTest.cpp
     LeaderEpochTest.cpp
     LeasePromiseStoreTest.cpp

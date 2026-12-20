@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
@@ -93,6 +94,13 @@ struct PublishedRecordContents {
  * path, so a live record must be in the WAL before notify_record_appended(). The
  * backlog for a slow subscriber lives in the WAL (a cursor position), not in memory.
  *
+ * The WAL holds the records of every topic, and one topic may have a handful of records among
+ * millions of others. So that looking for them does not hold up the owning thread, the publisher
+ * reads at most max_records_read_per_turn WAL records for a subscriber at a time. If it has found
+ * none of the topic's records by then, it asks to be told when the connection can be written to,
+ * which is at once when nothing is waiting to be sent, and carries on from there; the thread
+ * handles its other events in between.
+ *
  * What each WAL entry holds is described in WalEntryContents.hpp, which reads it. What the
  * entry's own bytes are is the application's business: by default they are the message
  * itself, and the record names no member's session. An application whose entries hold more,
@@ -117,6 +125,12 @@ class TopicPublisher {
     // ...and at most this many payload bytes, kept well under the 64 KiB outbound slab /
     // decode arena so a batched page can never overflow either.
     static constexpr size_t max_batch_payload_bytes = 32UL * 1024UL;
+    // How many WAL records, of any topic, are read for one subscriber before the owning thread
+    // gets the chance to handle its other events. Reading this many takes a few milliseconds at most.
+    static constexpr int max_records_read_per_turn = 4096;
+
+    /// Returns a position in the WAL from which reading forwards reaches the record with the given number.
+    using ReadStartFinder = std::function<WalPosition(int64_t seq_no)>;
 
     // max_lag_records is the per-topic retention window (F3/R3 policy): the publisher
     // serves at most this many records behind the WAL head, and a subscriber whose ack
@@ -160,6 +174,18 @@ class TopicPublisher {
         for (const WaitingSubscription& subscription : waiting) {
             answer_subscription(subscription.connection_id, subscription.topic_name, subscription.subscriber_id, subscription.role, subscription.from_seq_no);
         }
+    }
+
+    /**
+     * @brief Gives the publisher a way to start reading near the record a subscriber asks for.
+     *
+     * Without one, each subscription reads the WAL from its start, passing over every record the subscriber already has.
+     *
+     * @param[in] read_start_finder Called with the number of the first record the subscriber wants. Wal::scan_start_for does
+     *                              what is needed.
+     */
+    void set_read_start_finder(ReadStartFinder read_start_finder) {
+        read_start_finder_ = std::move(read_start_finder);
     }
 
     /// Number of logical subscribers (correlated data+control pairs, keyed by id).
@@ -408,7 +434,7 @@ class TopicPublisher {
 
         subscriber.stream = std::make_unique<SubscriberStream>();
         subscriber.stream->from_seq_no = effective_from;
-        subscriber.stream->cursor.open(wal_directory_, WalPosition{0, 0});
+        subscriber.stream->cursor.open(wal_directory_, read_start_finder_ ? read_start_finder_(effective_from + 1) : WalPosition{0, 0});
 
         // NB: the "-1 == from head" convention is deferred; the tests use a concrete cursor.
         pubsub_itc_fw::TopicSubscribeAck ack{};
@@ -465,6 +491,8 @@ class TopicPublisher {
     // One page per writable keeps delivery socket-paced while amortising the epoll
     // round-trip over the whole batch. Payloads are copied into a reused scratch buffer
     // so they stay valid regardless of the cursor's WAL segment mapping.
+    // After max_records_read_per_turn WAL records it stops, sending whatever it has found; with
+    // nothing found it sends nothing, and carries on when the connection can next be written to.
     void pump_data(const std::string& subscriber_id) {
         auto it = subscribers_.find(subscriber_id);
         if (it == subscribers_.end() || !it->second.stream || !it->second.data_connection_id.is_valid()) {
@@ -484,7 +512,9 @@ class TopicPublisher {
         const uint8_t* data = nullptr;
         size_t size = 0;
         int64_t last_batched_seq_no = 0;
-        for (;;) {
+        int records_read = 0;
+        bool caught_up = false;
+        while (records_read < max_records_read_per_turn) {
             if (!stream.cursor.read_next(record_id, data, size)) {
                 if (!reopened) {
                     // A record may have been appended since the cursor's snapshot;
@@ -493,9 +523,11 @@ class TopicPublisher {
                     reopened = true;
                     continue;
                 }
-                break; // genuinely caught up to the WAL head
+                caught_up = true;
+                break;
             }
             reopened = false;
+            ++records_read;
 
             const std::optional<WalEntryContents> contents = read_wal_entry_contents(data, size);
             if (!contents.has_value()) {
@@ -543,7 +575,10 @@ class TopicPublisher {
         }
 
         if (batch_records_.empty()) {
-            stream.idle = true;
+            stream.idle = caught_up;
+            if (!caught_up) {
+                host_.topic_request_writable_notification(data_connection_id);
+            }
             return;
         }
 
@@ -575,6 +610,7 @@ class TopicPublisher {
     std::string topic_name_;
     MembershipPredicate is_member_;
     RecordReader read_record_;
+    ReadStartFinder read_start_finder_; // empty when the host gave none
     std::string wal_directory_;
     int64_t max_lag_records_ = 0;                                // retention window; 0 disables the lag policy
     size_t max_records_per_page_ = default_max_records_per_page; // batch cap per TopicPage

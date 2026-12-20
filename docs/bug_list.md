@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 350 |
-| Open | 60 (31 defects, 29 tasks) |
-| Closed | 290 |
+| Open | 59 (30 defects, 29 tasks) |
+| Closed | 291 |
 | Next id | BUG-0351 |
 
 ## Open bugs by severity
 
-1 high, 37 medium, 22 low.
+1 high, 36 medium, 22 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -48,7 +48,6 @@
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0341](#bug_0341) | medium | defect | The drop copy gateways do not stop at the end of the trading day |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
-| [BUG-0348](#bug_0348) | medium | defect | A subscription to a topic with few records reads the whole of the publisher's WAL in one go, holding up the publisher's thread for seconds, so that it loses its lease |
 | [BUG-0349](#bug_0349) | medium | defect | A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day |
 | [BUG-0350](#bug_0350) | medium | defect | A subscriber that has caught up costs the publisher milliseconds for each new record, because the rest of the WAL segment is checked byte by byte for being empty |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
@@ -173,34 +172,6 @@ went looking.
 ---
 
 ## Open
-
-### BUG-0348: A subscription to a topic with few records reads the whole of the publisher's WAL in one go, holding up the publisher's thread for seconds, so that it loses its lease {#bug_0348}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-18 |
-| Recorded | 2026-12-18 |
-| How | Filling a matching engine publisher's WAL for the measurements of step 14 of [the order activity recorder's build plan](pubsub/oar_build_plan.md): a day of 3 million orders, 8 million records and 3.3 GB, then starting the venue on it |
-| Impact | On a large day the two matching engine publishers keep losing and retaking the lead, and the order activity recorder is disconnected at every change and never catches up: in four minutes it had 430 of 3 million execution reports confirmed. The same would happen to any subscriber to the technical events topic, and the drop copy gateways' subscriptions are held up behind it |
-| Description | When a subscriber subscribes to a topic, the publisher reads its WAL from the very first record until it finds a record of that topic after the one asked for, and does not stop part-way. The technical events topic has a handful of records in a day of millions, so one subscription to it reads the whole WAL, which takes seconds, and the publisher does nothing else meanwhile |
-
-`TopicPublisher::handle_data_subscribe` (`libraries/pubsub_itc_fw/include/pubsub_itc_fw/TopicPublisher.hpp`) opens the subscriber's
-`WalCursor` at `WalPosition{0, 0}`, and `pump_data` then calls `read_next`, which checks each record's CRC, until it has a page of the
-topic's records to send or reaches the end of the WAL. A record that is before the one asked for, or not of the topic, is skipped
-without counting towards anything that would stop the loop. For the execution reports topic a page fills quickly; for the technical
-events topic it never does, so the loop reads all 3.3 GB.
-
-What was measured: `perf record -t` on the primary publisher's thread for four seconds put 96% of its time in `Crc32::feed`, called
-from `pump_data` from `handle_data_subscribe` from `adopt_role`. The publishers' logs say the thread "did not tick for" 1,928 ms,
-2,623 ms and 6,066 ms on the primary and 48,355 ms on the secondary, where it ticks every 100 ms, each time followed by the lease
-running out and a change of role: seven changes on the primary and four on the secondary in the first three minutes. Each change
-disconnects the recorder, which subscribes again, which starts the next whole read.
-
-**What is wanted.** A subscription costs the publisher's thread a bounded time whatever the WAL holds: `pump_data` stops after
-reading a bounded number of records, whether or not it has a page to send, and carries on at its next turn; and the cursor starts
-near the record asked for rather than at the start of the WAL. A test with a WAL of many records of which few are of the topic
-checks both.
 
 ### BUG-0350: A subscriber that has caught up costs the publisher milliseconds for each new record, because the rest of the WAL segment is checked byte by byte for being empty {#bug_0350}
 
@@ -2413,6 +2384,18 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0348: A subscription to a topic with few records reads the whole of the publisher's WAL in one go, holding up the publisher's thread for seconds, so that it loses its lease {#bug_0348}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-18 |
+| Recorded | 2026-12-18 |
+| How | Filling a matching engine publisher's WAL for the measurements of step 14 of [the order activity recorder's build plan](pubsub/oar_build_plan.md): a day of 3 million orders, 8 million records and 3.3 GB, then starting the venue on it |
+| Impact | On a large day the two matching engine publishers keep losing and retaking the lead, and the order activity recorder is disconnected at every change and never catches up: in four minutes it had 430 of 3 million execution reports confirmed. The same would happen to any subscriber to the technical events topic, and the drop copy gateways' subscriptions are held up behind it |
+| Fixed | 2026-12-20 -- `TopicPublisher::pump_data` reads at most 4,096 WAL records for a subscriber at a time (`max_records_read_per_turn`), whatever topic they are of. If it has found none to send by then, it asks to be told when the connection can be written to, which is at once when nothing is waiting to be sent, so the thread handles its other events, its lease among them, before it reads on. A subscription starts reading at the segment that holds the record asked for, which the matching engine publisher finds with `Wal::scan_start_for`. Unit tests in `TopicPublisherTest.cpp` check both, and fail without them. The venue started on a WAL of 3 million orders, 8,000,014 records, for four minutes: the publishers' logs say neither that a thread was held up nor that a lease ran out, where the run without the fix says each 18 times, and the recorder had every execution report confirmed within about a minute of the venue opening. `topic_pubsub_bench`, eight runs with and eight without, shows no difference for a subscriber that is catching up on a topic of many records or is keeping up |
+| Description | When a subscriber subscribes to a topic, the publisher reads its WAL from the very first record until it finds a record of that topic after the one asked for, and does not stop part-way. The technical events topic has a handful of records in a day of millions, so one subscription to it reads the whole WAL, which takes seconds, and the publisher does nothing else meanwhile |
 
 ### BUG-0346: Scenario 150 can fail saying events were published with no recorder leading, while one was about to lead {#bug_0346}
 
