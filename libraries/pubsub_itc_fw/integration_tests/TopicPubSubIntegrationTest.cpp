@@ -143,6 +143,7 @@ inline bool operator==(const LagOnControlSubscribeFlag& lhs, const LagOnControlS
 }
 
 static constexpr size_t wal_segment_size = 4096;
+static constexpr size_t large_records_segment_size = 16UL * 1024UL * 1024UL;
 
 // Publisher-side ApplicationThread: owns a TopicPublisher for
 // the "orders" topic and forwards the topic protocol to it.
@@ -164,13 +165,13 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
         , startup_records_(startup_records)
         , records_after_both_channels_(records_after_both_channels)
         , segment_size_(segment_size)
-        , wal_directory_(wal_dir)
+        , wal_directory_(std::move(wal_dir))
         , publisher_(
               *this, "orders",
               [](int16_t pdu_id) {
                   return pdu_id == pubsub_itc_fw_app::NewOrderSingle::message_pdu_id || pdu_id == pubsub_itc_fw_app::OrderCancelRequest::message_pdu_id;
               },
-              std::move(wal_dir), max_lag_records, max_records_per_page, std::move(read_record)) {}
+              wal_, max_lag_records, max_records_per_page, std::move(read_record)) {}
 
     /// The startup records are written to the WAL as a publisher finds them when it starts, already there, and the
     /// publisher is told only of the newest, through note_recovered_head(). Call before the reactor runs.
@@ -187,6 +188,12 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
     // The record the last subscription asked to start after, and how many subscriptions there have been.
     std::atomic<int64_t> last_requested_after{-1};
     std::atomic<int> subscriptions_received{0};
+    // The last record a test wants in the WAL while the publisher runs, set by the test, and the last one this publisher has
+    // written for it. The publisher looks every few milliseconds, writes the records after the first value it was given, and
+    // serves them.
+    std::atomic<int> append_after{0};
+    std::atomic<int> append_through{0};
+    std::atomic<int> appended_through{0};
 
     // Makes this publisher a follower, which answers every subscription with TopicNotLeader. Called before its reactor
     // runs, so no other thread is using the publisher yet.
@@ -224,7 +231,8 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
         request_writable_notification(connection_id);
     }
     void topic_truncate_wal(int64_t safe_seq_no) override {
-        if (wal_.is_open()) {
+        // A WAL the test wrote beforehand is kept whole, because a test may ask for its records again.
+        if (publish_after_subscribers_ > 0 || startup_records_ > 0 || records_after_both_channels_ > 0) {
             wal_.truncate_below(safe_seq_no);
         }
     }
@@ -234,10 +242,8 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
         if (become_leader_after_.count() > 0) {
             become_leader_timer_ = start_one_off_timer(become_leader_after_);
         }
-        // Any test that writes records needs an open WAL to append to.
-        if (publish_after_subscribers_ > 0 || startup_records_ > 0 || records_after_both_channels_ > 0) {
-            wal_.open(wal_directory_, segment_size_);
-        }
+        wal_.open(wal_directory_, segment_size_);
+        append_timer_ = start_recurring_timer(std::chrono::milliseconds(5));
         // Records appended before any subscriber connects (drives gap-on-resubscribe).
         for (int i = 1; i <= startup_records_; ++i) {
             if (startup_records_are_recovered_) {
@@ -259,6 +265,13 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
         if (id == become_leader_timer_) {
             const bool is_leader = true;
             publisher_.set_leader(is_leader);
+        }
+        const int wanted = append_through.load(std::memory_order_acquire);
+        if (id == append_timer_ && wanted > appended_through.load(std::memory_order_relaxed)) {
+            for (int i = append_after.load(std::memory_order_relaxed) + 1; i <= wanted; ++i) {
+                append_and_notify(i);
+            }
+            appended_through.store(wanted, std::memory_order_release);
         }
     }
 
@@ -350,6 +363,7 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
     int publish_after_subscribers_;
     std::chrono::milliseconds become_leader_after_{0};
     TimerID become_leader_timer_{};
+    TimerID append_timer_{};
     int live_record_count_;
     LagOnControlSubscribeFlag lag_on_control_subscribe_;
     int startup_records_;
@@ -890,17 +904,6 @@ class TopicPubSubTest : public ::testing::Test {
         }
     }
 
-    // Append records seq_no first..last to the existing WAL, continuing from its end.
-    void append_topic_wal_records(int first, int last) {
-        const WalPosition end = WalReader::replay(wal_dir_, {0, 0}, [](int64_t, const void*, size_t) {});
-        WalWriter writer;
-        writer.open(wal_dir_, wal_segment_size, end);
-        for (int i = first; i <= last; ++i) {
-            const std::vector<uint8_t> buffer = encode_wal_record(i);
-            writer.append(static_cast<int64_t>(i), buffer.data(), buffer.size());
-        }
-    }
-
     // A test publisher on its own reactor and thread, listening on a port the system chooses.
     struct RunningPublisher {
         std::unique_ptr<Reactor> reactor;
@@ -927,11 +930,14 @@ class TopicPubSubTest : public ::testing::Test {
 
     // Starts a publisher of the WAL in @p wal_directory. A follower answers subscriptions with TopicNotLeader, and, given
     // @p leads_after, becomes the leader that long after it starts.
-    RunningPublisher start_publisher(const std::string& wal_directory, bool follower = false, std::chrono::milliseconds leads_after = {}) {
+    RunningPublisher start_publisher(const std::string& wal_directory, bool follower = false, std::chrono::milliseconds leads_after = {},
+                                     size_t segment_size = wal_segment_size) {
         RunningPublisher publisher;
         publisher.reactor = std::make_unique<Reactor>(make_reactor_config(), publisher_registry_, logger_->logger);
         publisher.reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2});
-        publisher.thread = ApplicationThread::create<TopicPublisherThread>(logger_->logger, *publisher.reactor, wal_directory);
+        publisher.thread = ApplicationThread::create<TopicPublisherThread>(logger_->logger, *publisher.reactor, wal_directory, 0, 0,
+                                                                           LagOnControlSubscribeFlag{LagOnControlSubscribeFlag::DoNotLagOnControlSubscribe}, 0,
+                                                                           0, 0, segment_size);
         if (follower) {
             publisher.thread->start_as_follower();
         }
@@ -960,7 +966,7 @@ class TopicPubSubTest : public ::testing::Test {
     static void write_large_records_into(const std::string& directory, int count) {
         std::vector<uint8_t> buffer(wal_entry_header_size + 1000);
         WalWriter writer;
-        writer.open(directory, 16UL * 1024UL * 1024UL, {0, 0});
+        writer.open(directory, large_records_segment_size, {0, 0});
         for (int i = 1; i <= count; ++i) {
             write_wal_entry_header(buffer.data(), static_cast<int64_t>(i) * 1000, 0, pubsub_itc_fw_app::NewOrderSingle::message_pdu_id);
             writer.append(static_cast<int64_t>(i), buffer.data(), buffer.size());
@@ -1327,7 +1333,9 @@ TEST_F(TopicPubSubTest, SubscriberReconnectResumesFromCursorWithoutGap) {
     const int64_t resume_cursor = session_1->received_records.back().seq_no; // the cursor a real client would persist (== 2)
 
     // --- New records arrive while the subscriber is away ---
-    append_topic_wal_records(3, 5); // WAL now has seq_no 1..5
+    publisher_thread->append_after.store(2, std::memory_order_relaxed);
+    publisher_thread->append_through.store(5, std::memory_order_release);
+    ASSERT_TRUE(wait_for([&]() { return publisher_thread->appended_through.load(std::memory_order_acquire) == 5; })) << "the new records were not written";
 
     // --- Session 2: same subscriber id, resume from the cursor, take the rest ---
     auto reactor_2 = std::make_unique<Reactor>(make_reactor_config(), subscriber_registry, logger_->logger);
@@ -2053,7 +2061,7 @@ TEST_F(TopicPubSubTest, ThePublisherIsToldOnlyWhatTheSubscriberHasFinishedWith) 
 TEST_F(TopicPubSubTest, APausedSubscriberHoldsUpThePublisherAndMissesNothing) {
     const int record_count = 60'000;
     write_large_records_into(wal_dir_, record_count);
-    RunningPublisher publisher = start_publisher(wal_dir_);
+    RunningPublisher publisher = start_publisher(wal_dir_, false, std::chrono::milliseconds(0), large_records_segment_size);
     RunningRecorder recorder = make_recorder({publisher.port()});
     recorder.start();
 
@@ -2103,11 +2111,11 @@ TEST_F(TopicPubSubTest, AConnectionMadeWhileTheTopicIsPausedIsPausedToo) {
 TEST_F(TopicPubSubTest, ASubscriberThatLosesItsPublisherWhilePausedIsServedByTheOther) {
     const int record_count = 60'000;
     write_large_records_into(wal_dir_, record_count);
-    RunningPublisher leader = start_publisher(wal_dir_);
+    RunningPublisher leader = start_publisher(wal_dir_, false, std::chrono::milliseconds(0), large_records_segment_size);
     const std::string other_directory = pubsub_itc_fw::tests_common::make_scratch_directory("topic_pubsub_test_paused_other");
     write_large_records_into(other_directory, record_count);
     // Leads only after the pause and the loss below, which take about two seconds.
-    RunningPublisher other = start_publisher(other_directory, true, std::chrono::milliseconds(4000));
+    RunningPublisher other = start_publisher(other_directory, true, std::chrono::milliseconds(4000), large_records_segment_size);
 
     RunningRecorder recorder = make_recorder({leader.port(), other.port()});
     recorder.start();
@@ -2140,7 +2148,7 @@ TEST_F(TopicPubSubTest, ASubscriberThatLosesItsPublisherWhilePausedIsServedByThe
 TEST_F(TopicPubSubTest, AskingAgainIgnoresThePagesAlreadyWaiting) {
     const int record_count = 60'000;
     write_large_records_into(wal_dir_, record_count);
-    RunningPublisher publisher = start_publisher(wal_dir_);
+    RunningPublisher publisher = start_publisher(wal_dir_, false, std::chrono::milliseconds(0), large_records_segment_size);
     RunningRecorder recorder = make_recorder({publisher.port()});
     recorder.thread->ask_again_at(500, 100);
     recorder.start();

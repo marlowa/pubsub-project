@@ -19,4 +19,9 @@ struct WalPosition {
     uint64_t offset{0};  ///< Byte offset within that segment.
 };
 
+/// Whether position @p first comes before position @p second in the WAL.
+[[nodiscard]] inline bool is_before(const WalPosition& first, const WalPosition& second) {
+    return first.segment < second.segment || (first.segment == second.segment && first.offset < second.offset);
+}
+
 } // namespaces

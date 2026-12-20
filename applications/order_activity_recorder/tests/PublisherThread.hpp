@@ -3,11 +3,15 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include "DayOfRecords.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
@@ -15,10 +19,13 @@
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorControlCommand.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/TopicPublisher.hpp>
+#include <pubsub_itc_fw/Wal.hpp>
+#include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
 
 #include <PublishedRecordFromEnvelope.hpp>
@@ -33,23 +40,25 @@ namespace order_activity_recorder {
 class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_itc_fw::TopicPublisherHost {
   public:
     static constexpr size_t envelope_arena_size = 64 * 1024;
+    static constexpr size_t wal_segment_size = 16UL * 1024UL * 1024UL;
 
     PublisherThread(ConstructorToken token, pubsub_itc_fw::QuillLogger& logger, pubsub_itc_fw::Reactor& reactor, const std::string& wal_directory)
         : ApplicationThread(token, logger, reactor, "PublisherThread", pubsub_itc_fw::ThreadID{2}, pubsub_itc_fw::tests_common::make_queue_config(),
                             pubsub_itc_fw::tests_common::make_allocator_config("PublisherPool"), pubsub_itc_fw::ApplicationThreadConfiguration{})
+        , wal_directory_(wal_directory)
         , reports_(
-              *this, "execution_reports", [](int16_t pdu_id) { return pdu_id == pubsub_itc_fw_app::ExecutionReport::message_pdu_id; }, wal_directory, 0,
+              *this, "execution_reports", [](int16_t pdu_id) { return pdu_id == pubsub_itc_fw_app::ExecutionReport::message_pdu_id; }, wal_, 0,
               pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_size))
         , technical_events_(
-              *this, "technical_events", [](int16_t pdu_id) { return pdu_id == pubsub_itc_fw_app::TechnicalEvent::message_pdu_id; }, wal_directory, 0,
+              *this, "technical_events", [](int16_t pdu_id) { return pdu_id == pubsub_itc_fw_app::TechnicalEvent::message_pdu_id; }, wal_, 0,
               pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_size)) {}
 
     // The last execution report the recorder has said it has finished with, or that it asked to start after.
     std::atomic<int64_t> recorder_finished_with{-1};
 
-    // The last technical event a test appended to the WAL after the publisher started. The publisher looks every few milliseconds,
-    // and serves those it has not yet served.
-    std::atomic<int64_t> technical_events_appended_through{0};
+    // Set by a test to the number of the WAL's last record, to have this publisher end the day: it looks every few milliseconds,
+    // writes the end-of-day begin and end after that record, and serves them.
+    std::atomic<int64_t> end_the_day_after{0};
 
     // How many times each recorder has asked for the execution_reports topic, under the name the recorder of that instance id gives.
     std::atomic<int> execution_reports_asked_for_by_recorder_1{0};
@@ -126,24 +135,40 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
 
     void on_itc_message([[maybe_unused]] const pubsub_itc_fw::EventMessage& message) override {}
 
+    void on_initial_event() override {
+        wal_.open(wal_directory_, wal_segment_size);
+    }
+
     void on_app_ready_event() override {
-        appended_timer_ = start_recurring_timer(std::chrono::milliseconds(5));
+        end_of_day_timer_ = start_recurring_timer(std::chrono::milliseconds(5));
     }
 
     void on_timer_event(pubsub_itc_fw::TimerID id) override {
-        if (id != appended_timer_) {
+        if (id != end_of_day_timer_) {
             return;
         }
-        // Told of the newest record, each topic reads on from where each subscriber is, so it is enough to tell it once.
-        const int64_t appended_through = technical_events_appended_through.load(std::memory_order_acquire);
-        if (appended_through > told_through_) {
-            reports_.notify_record_appended(appended_through, pubsub_itc_fw_app::TechnicalEvent::message_pdu_id);
-            technical_events_.notify_record_appended(appended_through, pubsub_itc_fw_app::TechnicalEvent::message_pdu_id);
-            told_through_ = appended_through;
+        const int64_t last = end_the_day_after.load(std::memory_order_acquire);
+        if (last > 0 && !day_ended_) {
+            day_ended_ = true;
+            append_and_serve(
+                last + 1, DayOfRecords::phase_entry(last + 1, pubsub_itc_fw_app::TradingPhase::EndOfDayBegin, DayOfRecords::last_execution_report_up_to(last)));
+            append_and_serve(last + 2, DayOfRecords::phase_entry(last + 2, pubsub_itc_fw_app::TradingPhase::EndOfDayEnd, 0));
         }
     }
 
   private:
+    // Writes a technical event to the WAL and has both topics serve it. @p entry is as the WAL holds it, so the WAL is given its
+    // parts to put together again.
+    void append_and_serve(int64_t seq_no, const std::vector<uint8_t>& entry) {
+        const std::optional<pubsub_itc_fw::WalEntryContents> contents = pubsub_itc_fw::read_wal_entry_contents(entry.data(), entry.size());
+        if (!contents.has_value()) {
+            throw pubsub_itc_fw::PreconditionAssertion("PublisherThread: the entry is too short to be a WAL entry", __FILE__, __LINE__);
+        }
+        wal_.append(seq_no, contents->pdu_id, contents->bytes, static_cast<int>(contents->size), contents->wall_time_ns, contents->leader_epoch);
+        reports_.notify_record_appended(seq_no, contents->pdu_id);
+        technical_events_.notify_record_appended(seq_no, contents->pdu_id);
+    }
+
     pubsub_itc_fw::TopicPublisher& publisher_of(const pubsub_itc_fw::ConnectionID& id) {
         return topic_of_[id.get_value()] == "technical_events" ? technical_events_ : reports_;
     }
@@ -154,9 +179,10 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
         }
     }
 
-    pubsub_itc_fw::TimerID appended_timer_{};
-    // The newest appended record the topics have been told of.
-    int64_t told_through_{0};
+    pubsub_itc_fw::TimerID end_of_day_timer_{};
+    bool day_ended_{false};
+    std::string wal_directory_;
+    pubsub_itc_fw::Wal wal_;
     std::map<int64_t, std::string> topic_of_;
     pubsub_itc_fw::TopicPublisher reports_;
     pubsub_itc_fw::TopicPublisher technical_events_;

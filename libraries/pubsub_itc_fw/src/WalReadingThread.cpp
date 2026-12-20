@@ -16,17 +16,9 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 
 namespace pubsub_itc_fw {
-
-namespace {
-
-// Whether position a comes before position b in the WAL.
-bool before(const WalPosition& a, const WalPosition& b) {
-    return a.segment < b.segment || (a.segment == b.segment && a.offset < b.offset);
-}
-
-} // un-named namespace
 
 ApplicationThreadConfiguration WalReadingThread::thread_configuration() {
     ApplicationThreadConfiguration configuration;
@@ -172,7 +164,7 @@ void WalReadingThread::serve(const WalReadingCommand& command) {
 
 bool WalReadingThread::read_next_record(Follower& follower, WalPosition written) {
     // Only before the published write position: everything there is completely written.
-    while (before(follower.cursor.position(), written)) {
+    while (is_before(follower.cursor.position(), written)) {
         int64_t record_id = 0;
         const uint8_t* bytes = nullptr;
         size_t size = 0;
@@ -342,7 +334,7 @@ void WalReadingThread::gather_segment(Answer& answer) {
     bool segment_found = false;
     WalCursor cursor;
     cursor.open(wal_directory_, WalPosition{segment, 0});
-    while (before(cursor.position(), answer.written)) {
+    while (is_before(cursor.position(), answer.written)) {
         int64_t record_id = 0;
         const uint8_t* bytes = nullptr;
         size_t size = 0;
@@ -451,7 +443,7 @@ int64_t WalReadingThread::read_application_value() {
         WalCursor cursor;
         cursor.open(wal_directory_, WalPosition{segment, 0});
         std::optional<int64_t> highest;
-        while (before(cursor.position(), written)) {
+        while (is_before(cursor.position(), written)) {
             int64_t record_id = 0;
             const uint8_t* bytes = nullptr;
             size_t size = 0;

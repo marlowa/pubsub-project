@@ -1,7 +1,10 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstddef>
 #include <cstdint>
+#include <fstream>
+#include <ios>
 #include <optional>
 #include <string>
 #include <vector>
@@ -9,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/TopicPublisher.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
@@ -57,7 +61,7 @@ class TopicPublisherTest : public ::testing::Test {
         directory_ = tests_common::make_scratch_directory("topic_publisher");
         wal_.emplace();
         wal_->open(directory_, segment_size);
-        publisher_.emplace(host_, topic_name, [](int16_t pdu_id) { return pdu_id == topic_record_type; }, directory_);
+        publisher_.emplace(host_, topic_name, [](int16_t pdu_id) { return pdu_id == topic_record_type; }, *wal_);
     }
 
     void TearDown() override {
@@ -85,17 +89,45 @@ class TopicPublisherTest : public ::testing::Test {
         publisher_->on_subscribe_request(connection_, request);
     }
 
-    // Tells the publisher its connection can be written to, once for each time it has asked to be told, until it stops
-    // asking. Returns how many times that was. Gives up, failing the test, if the publisher never stops asking.
+    // Every record these tests append has the same size, so the first entry ends a third of the way through three.
+    void copy_first_entry_to_the_write_position() {
+        const WalPosition end = wal_->write_position();
+        ASSERT_EQ(end.segment, 0U);
+        ASSERT_EQ(last_seq_no_, 3);
+        std::vector<char> entry(end.offset / 3);
+        std::fstream file(directory_ + "/wal_000000.log", std::ios::in | std::ios::out | std::ios::binary);
+        file.read(entry.data(), static_cast<std::streamsize>(entry.size()));
+        file.seekp(static_cast<std::streamoff>(end.offset));
+        file.write(entry.data(), static_cast<std::streamsize>(entry.size()));
+        ASSERT_TRUE(file.good());
+    }
+
+    void change_a_byte_of_the_first_segment(uint64_t offset) {
+        std::fstream file(directory_ + "/wal_000000.log", std::ios::in | std::ios::out | std::ios::binary);
+        file.seekg(static_cast<std::streamoff>(offset));
+        const int byte = file.get();
+        file.seekp(static_cast<std::streamoff>(offset));
+        file.put(static_cast<char>(byte ^ 0xff));
+        ASSERT_TRUE(file.good());
+    }
+
+    // Tells the publisher its connection can be written to, as the reactor does once each time it is asked.
+    void tell_writable() {
+        ++writable_notifications_given_;
+        publisher_->on_connection_writable(connection_);
+    }
+
+    // Tells the publisher its connection can be written to, once for each time it has asked to be told and not yet been, until it
+    // stops asking. Returns how many times that was. Gives up, failing the test, if the publisher never stops asking.
     int write_until_caught_up() {
         int turns = 0;
-        while (host_.writable_notifications_requested > turns) {
+        while (host_.writable_notifications_requested > writable_notifications_given_) {
             if (turns == 1000) {
                 ADD_FAILURE() << "the publisher is still asking to be told after " << turns << " turns";
                 break;
             }
             ++turns;
-            publisher_->on_connection_writable(connection_);
+            tell_writable();
         }
         return turns;
     }
@@ -105,6 +137,8 @@ class TopicPublisherTest : public ::testing::Test {
     int64_t last_seq_no_{0};
     RecordingHost host_;
     std::optional<TopicPublisher> publisher_;
+    // How many times the tests have told the publisher its connection can be written to.
+    int writable_notifications_given_{0};
     const ConnectionID connection_{1};
 };
 
@@ -118,12 +152,12 @@ TEST_F(TopicPublisherTest, ReadsABoundedNumberOfRecordsInEachTurnWhenTheTopicHas
     EXPECT_TRUE(host_.seq_nos_sent.empty()) << "the topic's only record is far beyond what one turn may read";
     EXPECT_EQ(host_.writable_notifications_requested, 1);
 
-    publisher_->on_connection_writable(connection_);
-    publisher_->on_connection_writable(connection_);
+    tell_writable();
+    tell_writable();
     EXPECT_TRUE(host_.seq_nos_sent.empty());
     EXPECT_EQ(host_.writable_notifications_requested, 3);
 
-    publisher_->on_connection_writable(connection_);
+    tell_writable();
     EXPECT_EQ(host_.seq_nos_sent, std::vector<int64_t>{last_seq_no_});
 }
 
@@ -153,8 +187,8 @@ TEST_F(TopicPublisherTest, ASubscriberThatHasCaughtUpIsReadForInBoundedTurnsAfte
     EXPECT_EQ(host_.seq_nos_sent, std::vector<int64_t>{1});
     EXPECT_EQ(host_.writable_notifications_requested, requested_before + 1);
 
-    publisher_->on_connection_writable(connection_);
-    publisher_->on_connection_writable(connection_);
+    tell_writable();
+    tell_writable();
     EXPECT_EQ(host_.seq_nos_sent, (std::vector<int64_t>{1, last_seq_no_}));
 }
 
@@ -175,31 +209,45 @@ TEST_F(TopicPublisherTest, StopsAskingToBeToldOnceItHasReadTheWholeWal) {
     EXPECT_TRUE(host_.seq_nos_sent.empty());
 }
 
-TEST_F(TopicPublisherTest, StartsReadingNearTheRecordAskedForWhenGivenAReadStartFinder) {
+TEST_F(TopicPublisherTest, StartsReadingNearTheRecordAskedFor) {
     append(3 * TopicPublisher::max_records_read_per_turn, topic_record_type);
     const int64_t already_held = last_seq_no_;
     append(1, topic_record_type);
-    std::vector<int64_t> looked_for;
-    publisher_->set_read_start_finder([this, &looked_for](int64_t seq_no) {
-        looked_for.push_back(seq_no);
-        return wal_->scan_start_for(seq_no);
-    });
 
     subscribe(already_held);
-    EXPECT_EQ(looked_for, std::vector<int64_t>{already_held + 1});
     EXPECT_EQ(host_.accepted_from_seq_no, already_held);
     EXPECT_EQ(host_.seq_nos_sent, std::vector<int64_t>{last_seq_no_}) << "the record asked for is reached in the first turn";
 }
 
-TEST_F(TopicPublisherTest, ReadsFromTheStartOfTheWalWithoutAReadStartFinder) {
-    append(3 * TopicPublisher::max_records_read_per_turn, topic_record_type);
-    const int64_t already_held = last_seq_no_;
-    append(1, topic_record_type);
+// A complete entry is put where the next record will be written. The WAL does not hold it as a record, so it is sent only by a
+// publisher that reads past the last record written, which is how it would come to read every empty segment as well.
+TEST_F(TopicPublisherTest, DoesNotReadPastTheLastRecordWritten) {
+    append(3, topic_record_type);
+    copy_first_entry_to_the_write_position();
 
-    subscribe(already_held);
-    EXPECT_TRUE(host_.seq_nos_sent.empty());
+    subscribe(0);
     write_until_caught_up();
-    EXPECT_EQ(host_.seq_nos_sent, std::vector<int64_t>{last_seq_no_});
+    EXPECT_EQ(host_.seq_nos_sent, (std::vector<int64_t>{1, 2, 3}));
+}
+
+TEST_F(TopicPublisherTest, CarriesOnInTheNextSegmentAfterCatchingUpAtTheEndOfOne) {
+    append(1, topic_record_type);
+    subscribe(0);
+    std::vector<int64_t> expected{1};
+    while (wal_->write_position().segment < 3) {
+        append(1, topic_record_type);
+        publisher_->notify_record_appended(last_seq_no_, topic_record_type);
+        write_until_caught_up();
+        expected.push_back(last_seq_no_);
+    }
+    EXPECT_EQ(host_.seq_nos_sent, expected);
+}
+
+TEST_F(TopicPublisherTest, RefusesToReadPastADamagedRecord) {
+    append(5, topic_record_type);
+    change_a_byte_of_the_first_segment(2 * (wal_->write_position().offset / 5) + 40);
+
+    EXPECT_THROW(subscribe(0), PubSubItcException);
 }
 
 } // namespaces

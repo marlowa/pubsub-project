@@ -149,9 +149,9 @@ class BenchPublisherThread : public ApplicationThread, public TopicPublisherHost
         , mode_(mode)
         , record_count_(record_count)
         , payload_size_(payload_size)
-        , wal_directory_(wal_dir)
+        , wal_directory_(std::move(wal_dir))
         , publisher_(
-              *this, "orders", [](int16_t pdu_id) { return pdu_id == pubsub_itc_fw_app::NewOrderSingle::message_pdu_id; }, std::move(wal_dir), 0,
+              *this, "orders", [](int16_t pdu_id) { return pdu_id == pubsub_itc_fw_app::NewOrderSingle::message_pdu_id; }, wal_, 0,
               static_cast<size_t>(max_records_per_page)) {}
 
     // TopicPublisherHost

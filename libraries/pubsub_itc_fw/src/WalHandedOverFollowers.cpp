@@ -8,17 +8,9 @@
 #include <utility>
 
 #include <pubsub_itc_fw/WalEntryContents.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 
 namespace pubsub_itc_fw {
-
-namespace {
-
-// Whether position a comes before position b in the WAL.
-bool before(const WalPosition& a, const WalPosition& b) {
-    return a.segment < b.segment || (a.segment == b.segment && a.offset < b.offset);
-}
-
-} // un-named namespace
 
 WalHandedOverFollowers::WalHandedOverFollowers(const Wal& wal, std::string directory, WalRecordConverter converter, WalHandedOverFollowersLinksInterface& links,
                                                WalKeptRecordsCapacity kept)
@@ -150,7 +142,7 @@ bool WalHandedOverFollowers::read_next_record(Reading& reading) {
     reading.resume_in_segment_of_next = false;
     // Only before the write position: everything there is completely written.
     const WalPosition written = wal_.write_position();
-    while (before(reading.cursor.position(), written)) {
+    while (is_before(reading.cursor.position(), written)) {
         int64_t record_id = 0;
         const uint8_t* bytes = nullptr;
         size_t size = 0;

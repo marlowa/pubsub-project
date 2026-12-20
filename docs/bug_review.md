@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 59 open entries, and each is judged below. The figures:
+There are 58 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 59 open entries, and each is judged below. The figures:
 | New requirement | 10 |
 | Investigation | 17 |
 | Test or tool | 11 |
-| Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0341, BUG-0342, BUG-0343, BUG-0344, BUG-0349, BUG-0350 |
+| Defect that breaks no principle | 8: BUG-0309, BUG-0328, BUG-0334, BUG-0341, BUG-0342, BUG-0343, BUG-0344, BUG-0349 |
 
 **The decisions that would unblock the most.**
 
@@ -266,7 +266,7 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Nine entries.
+Eight entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -280,7 +280,6 @@ Nine entries.
 | [BUG-0342](bug_list.md#bug_0342): an outgoing TLS connection made by the library does not check that the certificate names the server | **Defect** | `TlsContext::create_client` turns on the check of the signature, and nothing gives OpenSSL the host name | Give OpenSSL the configured host, and test it with a certificate that names another |
 | [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
 | [BUG-0349](bug_list.md#bug_0349): a standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day | **Defect** | Its last record acted on was seq=6000013 of 8000017; its log says nothing of why | Find whether it stopped reading or is still cancelling a session's 485,716 orders |
-| [BUG-0350](bug_list.md#bug_0350): a subscriber that has caught up costs the publisher milliseconds for each new record, because the rest of the WAL segment is checked byte by byte for being empty | **Defect** | `topic_pubsub_bench`: a median of 8.6 ms for each record with the venue's 4 MB segments and 139 ms with 64 MB ones, with 86% of the process's time in `WalCursor::read_next` | Find the end of the WAL at a fixed cost, keeping the check for damage; best done before the measurements of step 14 of the recorder's build plan |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
 exists. BUG-0245 needs one run.

@@ -285,6 +285,11 @@ class Wal {
         return writer_.is_open();
     }
 
+    /// The directory the WAL was opened in; empty before open().
+    [[nodiscard]] const std::string& directory() const {
+        return directory_;
+    }
+
     /**
      * @brief How many segments the writer created itself rather than adopting a prepared one.
      *

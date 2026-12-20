@@ -70,7 +70,6 @@ class RecorderWithPublisherTest : public ::testing::Test {
         arbiter_.reset();
         stop(publisher_reactor_, publisher_runner_);
         publisher_.reset();
-        writer_.reset();
         logger_.reset();
         pubsub_itc_fw::tests_common::remove_scratch_directory(wal_directory_);
     }
@@ -109,17 +108,10 @@ class RecorderWithPublisherTest : public ::testing::Test {
         start_publisher_of_what_is_written();
     }
 
-    // Appends the end-of-day begin, naming the latest execution report written, and the end-of-day end, to the WAL the publisher is
-    // serving, and has the publisher serve them.
+    // Has the publisher write the end-of-day begin, naming the latest execution report written, and the end-of-day end, and serve them.
     void end_the_day_now() {
-        const int64_t last = last_written_;
-        const std::vector<uint8_t> begin =
-            DayOfRecords::phase_entry(last + 1, pubsub_itc_fw_app::TradingPhase::EndOfDayBegin, DayOfRecords::last_execution_report_up_to(last));
-        writer_->append(last + 1, begin.data(), begin.size());
-        const std::vector<uint8_t> end = DayOfRecords::phase_entry(last + 2, pubsub_itc_fw_app::TradingPhase::EndOfDayEnd, 0);
-        writer_->append(last + 2, end.data(), end.size());
-        last_written_ = last + 2;
-        publisher_->technical_events_appended_through.store(last + 2, std::memory_order_release);
+        publisher_->end_the_day_after.store(last_written_, std::memory_order_release);
+        last_written_ += 2;
     }
 
     // Whether the recorder has stopped of its own accord, or is stopping.
@@ -132,9 +124,9 @@ class RecorderWithPublisherTest : public ::testing::Test {
     enum class DayEnds { No, Yes };
 
     void write_day(int64_t last, int64_t unreadable, DayEnds ends) {
-        writer_ = std::make_unique<pubsub_itc_fw::WalWriter>();
-        pubsub_itc_fw::WalWriter& writer = *writer_;
-        writer.open(wal_directory_, 16UL * 1024UL * 1024UL, {0, 0});
+        // Closed at the end of this function, because the publisher opens the WAL when it starts, and then writes it itself.
+        pubsub_itc_fw::WalWriter writer;
+        writer.open(wal_directory_, PublisherThread::wal_segment_size, {0, 0});
         last_written_ = last;
         for (int64_t seq_no = 1; seq_no <= last; ++seq_no) {
             const std::vector<uint8_t> entry = seq_no == unreadable ? DayOfRecords::unreadable_entry(seq_no) : DayOfRecords::entry_for(seq_no);
@@ -153,8 +145,7 @@ class RecorderWithPublisherTest : public ::testing::Test {
         }
     }
 
-    // The WAL the publisher serves, kept open so that a test can end the day while everything runs, and the last record in it.
-    std::unique_ptr<pubsub_itc_fw::WalWriter> writer_;
+    // The last record in the WAL the publisher serves.
     int64_t last_written_{0};
 
     void start_publisher_of_what_is_written() {
