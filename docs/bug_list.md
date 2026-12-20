@@ -182,23 +182,28 @@ went looking.
 | Recorded | 2026-12-20 |
 | How | Running `topic_pubsub_bench` to compare `TopicPublisher` with and without the fix for BUG-0348; both versions were equally slow in its latency scenario |
 | Impact | Each record sent to a subscriber that keeps up takes up to about 9 ms to arrive, and keeps the matching engine publisher's thread busy for that long, for each subscriber. The order activity recorder and the drop copy gateways get their records this way. A member's own order and its reports do not pass through the publisher, so they are not delayed |
-| Description | A subscriber that has caught up is sent each new record as it is written. The publisher reads the record from its WAL and then looks for another. Where there is none, it reads every byte from there to the end of the 4 MB segment, to check that nothing was ever written there, and it does this several times for each record sent |
+| Description | A subscriber that has caught up is sent each new record as it is written. The publisher reads the record from its WAL and then looks for another. Where there is none, it reads every byte from there to the end of the 4 MB segment, and every byte of the four empty segments kept ready after it, to check that nothing was ever written there, and it does this several times for each record sent |
 
 `WalCursor::read_next` (`libraries/pubsub_itc_fw/src/WalCursor.cpp`), on finding no valid entry at its position, calls
 `wal_entry_checks::all_zero`, which compares each byte up to the end of the segment with zero. The check tells a segment that is
-finished from one whose next entry is damaged or still being written (BUG-0106). `TopicPublisher::pump_data` reaches the end of the
-WAL, opens the cursor again at the same position in case a record has been added, and reaches the end again; and it is called once
-when a record is written and once more when the connection can be written to. So the rest of the segment is read about four times for each record sent
-alone. When records arrive faster than that, several go in one page and share the cost.
+finished from one whose next entry is damaged or still being written (BUG-0106). Where every byte is zero, the cursor moves to the next
+segment and does the same there, so it also reads all of the empty segments that the WAL's helper thread keeps ready, four of them by
+default (`segments_kept_ready`). `TopicPublisher::pump_data` reaches the end of the WAL, opens the cursor again at the same position in
+case a record has been added, and reaches the end again; and it is called once when a record is written and once more when the
+connection can be written to. So all of this is read four times for each record sent alone, twice of them before the record is sent.
+When records arrive faster than that, several go in one page and share the cost.
 
-What was measured: the benchmark's latency scenario, which writes one record, waits for it to arrive, and then writes the next, on
-four cores of their own. With segments of 4 MB, the size the venue uses, the median time from writing to arrival was 8.6 ms in each of 16 runs of
-2,000 records, and with segments of 64 MB it was 139 ms. `perf record` put 86% of the publisher process's time in `read_next`. The
-records of a run fill less than a tenth of a 4 MB segment, so these are the times near a segment's start; the part left to check
-shrinks as the segment fills.
+What was measured:
+
+- Opening a cursor at the end of a WAL and finding no further record takes 4.3 ms when the segment being written is 5% full, and 3.5 ms
+  when it is 95% full, with four segments kept ready. With one kept ready it takes 1.7 ms and 0.9 ms. Each figure is the median of 200, and
+  three runs agree within 0.1 ms. So most of the cost is the empty segments, and a full segment does not remove it.
+- The benchmark's latency scenario writes one record, waits for it to arrive, and then writes the next, on four cores of their own. With
+  segments of 4 MB, the size the venue uses, the median time from writing to arrival was 8.6 ms in each of 16 runs of 2,000 records, and
+  with segments of 64 MB it was 139 ms. `perf record` put 86% of the benchmark's time in `read_next`.
 
 **What is wanted.** Finding that there is no further record costs a small, fixed amount whatever the size of the segment, while a damaged
-entry followed by valid ones is still found and reported (BUG-0106). The latency scenario of the benchmark shows the gain.
+entry followed by valid ones is still found and reported (BUG-0106). The benchmark's latency scenario shows the gain.
 
 ### BUG-0349: A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day {#bug_0349}
 
