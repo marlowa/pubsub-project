@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 349 |
-| Open | 59 (30 defects, 29 tasks) |
+| Bugs recorded | 350 |
+| Open | 60 (31 defects, 29 tasks) |
 | Closed | 290 |
-| Next id | BUG-0350 |
+| Next id | BUG-0351 |
 
 ## Open bugs by severity
 
-1 high, 36 medium, 22 low.
+1 high, 37 medium, 22 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -50,6 +50,7 @@
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
 | [BUG-0348](#bug_0348) | medium | defect | A subscription to a topic with few records reads the whole of the publisher's WAL in one go, holding up the publisher's thread for seconds, so that it loses its lease |
 | [BUG-0349](#bug_0349) | medium | defect | A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day |
+| [BUG-0350](#bug_0350) | medium | defect | A subscriber that has caught up costs the publisher milliseconds for each new record, because the rest of the WAL segment is checked byte by byte for being empty |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -200,6 +201,33 @@ disconnects the recorder, which subscribes again, which starts the next whole re
 reading a bounded number of records, whether or not it has a page to send, and carries on at its next turn; and the cursor starts
 near the record asked for rather than at the start of the WAL. A test with a WAL of many records of which few are of the topic
 checks both.
+
+### BUG-0350: A subscriber that has caught up costs the publisher milliseconds for each new record, because the rest of the WAL segment is checked byte by byte for being empty {#bug_0350}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-20 |
+| Recorded | 2026-12-20 |
+| How | Running `topic_pubsub_bench` to compare `TopicPublisher` with and without the fix for BUG-0348; both versions were equally slow in its latency scenario |
+| Impact | Each record sent to a subscriber that keeps up takes up to about 9 ms to arrive, and keeps the matching engine publisher's thread busy for that long, for each subscriber. The order activity recorder and the drop copy gateways get their records this way. A member's own order and its reports do not pass through the publisher, so they are not delayed |
+| Description | A subscriber that has caught up is sent each new record as it is written. The publisher reads the record from its WAL and then looks for another. Where there is none, it reads every byte from there to the end of the 4 MB segment, to check that nothing was ever written there, and it does this several times for each record sent |
+
+`WalCursor::read_next` (`libraries/pubsub_itc_fw/src/WalCursor.cpp`), on finding no valid entry at its position, calls
+`wal_entry_checks::all_zero`, which compares each byte up to the end of the segment with zero. The check tells a segment that is
+finished from one whose next entry is damaged or still being written (BUG-0106). `TopicPublisher::pump_data` reaches the end of the
+WAL, opens the cursor again at the same position in case a record has been added, and reaches the end again; and it is called once
+when a record is written and once more when the connection can be written to. So the rest of the segment is read about four times for each record sent
+alone. When records arrive faster than that, several go in one page and share the cost.
+
+What was measured: the benchmark's latency scenario, which writes one record, waits for it to arrive, and then writes the next, on
+four cores of their own. With segments of 4 MB, the size the venue uses, the median time from writing to arrival was 8.6 ms in each of 16 runs of
+2,000 records, and with segments of 64 MB it was 139 ms. `perf record` put 86% of the publisher process's time in `read_next`. The
+records of a run fill less than a tenth of a 4 MB segment, so these are the times near a segment's start; the part left to check
+shrinks as the segment fills.
+
+**What is wanted.** Finding that there is no further record costs a small, fixed amount whatever the size of the segment, while a damaged
+entry followed by valid ones is still found and reported (BUG-0106). The latency scenario of the benchmark shows the gain.
 
 ### BUG-0349: A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day {#bug_0349}
 
