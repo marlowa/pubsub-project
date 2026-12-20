@@ -18,6 +18,7 @@
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/TopicPublisher.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
+#include <pubsub_itc_fw/WalCursor.hpp>
 #include <pubsub_itc_fw/WalFollowerClient.hpp>
 
 #include <leader_follower.hpp>
@@ -30,6 +31,7 @@
 #include "EndOfDayStop.hpp"
 #include "MatchingEnginePublisherConfiguration.hpp"
 #include "RecorderBacklogAlarm.hpp"
+#include "ReplayPace.hpp"
 #include "ReplayStop.hpp"
 
 namespace matching_engine_publisher {
@@ -168,6 +170,23 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // In a replay, once the order activity recorder has subscribed and then stopped, stops this publisher, reporting at Critical
     // first if the recorder had not acknowledged the day's last execution report. Called at each check of the recorder's backlog.
     void stop_when_the_replay_is_done();
+    // In a replay at a rate: checks the copy holds a day, opens the new WAL the records are written into, which must be empty, and
+    // opens the copy for reading. The records are written once the recorder subscribes.
+    int64_t open_the_day_to_replay_at_a_rate();
+    // In a replay at a rate, starts writing the copy's records into the WAL, if that has not started yet.
+    void start_writing_the_replay();
+    // Writes the copy's records into the WAL, as many as the rate allows for the time since writing started, counting only
+    // execution reports, and stops when the copy has no more.
+    void write_the_replay_at_its_rate();
+    // After a record is in the WAL: counts an execution report as written for the backlog, and wakes each topic, so that it
+    // streams the record to any subscriber that has caught up.
+    void publish_the_appended_record(int64_t seq_no, int16_t pdu_id);
+    // In a replay at a rate: the copy, read in order, and how far writing it has gone.
+    pubsub_itc_fw::WalCursor replay_source_;
+    std::optional<pubsub_itc_fw::TimerID> replay_writing_timer_id_;
+    std::optional<ReplayPace> replay_pace_;
+    int64_t replay_reports_written_{0};
+    bool replay_writing_finished_{false};
     // In a replay, when to stop: once the recorder has subscribed and then stopped.
     ReplayStop replay_stop_;
     // Records the phase of the TechnicalEvent at @p seq_no, just written to the copy of the WAL, and on the end-of-day end

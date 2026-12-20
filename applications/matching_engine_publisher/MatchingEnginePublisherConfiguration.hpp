@@ -97,6 +97,13 @@ struct MatchingEnginePublisherConfiguration {
     /// up for that long and a margin more, for the recorder to acknowledge the day's last execution report (EndOfDayStop.hpp).
     /// Read only when recorder_backlog_enabled is true.
     std::chrono::milliseconds recorder_end_of_day_wait{std::chrono::minutes(1)};
+    /// From `[recorder_backlog] replay_execution_reports_per_second`: in a replay, how many execution reports a second the
+    /// publisher gives the recorder, for measuring the recorder at a chosen rate; 0 gives the whole day at once, as fast as the
+    /// recorder reads it. Read only when the recorder runs.
+    int64_t replay_execution_reports_per_second{0};
+    /// In a replay at a rate, the copy of the archived WAL the records are read from; wal_directory is then a new WAL beside
+    /// it, which they are written into at that rate, as on a trading day. Empty otherwise. Set from the command line.
+    std::string replay_source_directory;
 
     // HA -- leader-follower via arbiter pool
 

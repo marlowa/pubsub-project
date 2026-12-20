@@ -35,6 +35,11 @@ The checks, in order:
      published whole, with the order activity recorder's topic holding as many events afterwards as before, and leaves
      the day's archive exactly as it was, every archived copy still matching its checksum in the listing, and nothing of
      the replay running (docs/pubsub/oar_external_stream.md, section 13.8).
+  9. replay publishes the second day again at a rate set in the matching engine publisher's deployed configuration,
+     replay_execution_reports_per_second, which is put back afterwards. The day is published whole, the publisher wrote every
+     record into the WAL written at the rate, the recovery topics hold as many events as after check 8, and that WAL is
+     deleted with the copy. The day has no execution reports, so how fast they are written is not timed here: ReplayPaceTest
+     checks the number the publisher may have written by each time.
 
 Exit status: 0 when every check passes, 1 otherwise.
 """
@@ -62,6 +67,9 @@ _SECOND_DAY = 20991231
 # A day before the first, whose lease promise record check 1 puts in place for start to refuse.
 _EARLIER_DAY = 20991229
 _OPERATOR = "trading_day_test"
+# The rate of check 9, in execution reports a second. The second day has no execution reports, so the rate itself is not timed
+# here: ReplayPaceTest checks the number allowed by each time, and a replay of a full day shows the time taken in the publisher's log.
+_REPLAY_RATE = 10
 # The components that take no part in the trading day, and so do not stop at its end: a member's test client, the metrics
 # scraper and the development environment's Kafka and schema registry. Every other component stops by itself on the end-of-day
 # end (docs/venue/start_and_end_of_day.md, section 4.4).
@@ -218,6 +226,33 @@ def check_the_replay(env: dict, install_dir: Path) -> None:
           f"{before} before, {after} after")
     log(f"  the recovery topics hold {', '.join(f'{after[topic] - before[topic]} more events in {topic}' for topic in after if topic not in everyday)}")
     check_archive(env, install_dir, _SECOND_DAY)
+    check_the_replay_at_a_rate(env, install_dir, after)
+
+
+def check_the_replay_at_a_rate(env: dict, install_dir: Path, after_first: dict[str, int]) -> None:
+    """Check 9: the second day published again at a rate set in the publisher's deployed configuration, which is put back afterwards."""
+    log(f"9. trading day {_SECOND_DAY} is published again at {_REPLAY_RATE} execution reports a second")
+    name = trading_day.replay_component(env, "matching_engine_publisher", "primary")
+    configuration = install_dir / env["components"][name]["config"]
+    original = configuration.read_text(encoding="utf-8")
+    setting = "replay_execution_reports_per_second = 0\n"
+    if not check(original.count(setting) == 1, "the publisher's deployed configuration gives the whole day at once", str(configuration)):
+        return
+    configuration.write_text(original.replace(setting, f"replay_execution_reports_per_second = {_REPLAY_RATE}\n"), encoding="utf-8")
+    try:
+        status, output = run_procedure("replay", "--trading-day", str(_SECOND_DAY))
+    finally:
+        configuration.write_text(original, encoding="utf-8")
+    check(status == 0 and f"trading day {_SECOND_DAY} has been published again" in output, "replay at a rate publishes the day whole", output)
+    replays = sorted((install_dir / "var" / "replay").glob(f"{_SECOND_DAY}.*"))
+    check(not any(replays[-1].glob("wal*")), "the copy of the WAL and the WAL written at the rate are both deleted", str(replays[-1]))
+    log_file = replays[-1] / f"{name}.{_SECOND_DAY}.log"
+    check("every record of the replay is in the WAL" in log_file.read_text(encoding="utf-8", errors="replace"),
+          "the publisher says it wrote every record of the day into the WAL written at the rate", str(log_file))
+    after = events_held(env, install_dir)
+    recovery = [topic for topic in after if topic.startswith(kafka_administration.RECOVERY_TOPIC_PREFIX)]
+    check(bool(recovery) and all(after[topic] == after_first[topic] for topic in recovery),
+          "the recovery topics hold as many events as after the replay of check 8", f"{after_first} before, {after} after")
 
 
 def check_archive(env: dict, install_dir: Path, day: int) -> None:

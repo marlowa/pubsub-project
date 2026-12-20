@@ -631,12 +631,20 @@ The procedure:
    event of the day already on the topic, if any, and publishes the rest. It stops once every event of the day is
    confirmed, or once its time limit after the day's end has passed, and then the publisher stops, its exit status
    saying whether the recorder had every execution report of the day confirmed.
-4. **It reports** whether the day was published whole, deletes the copy, and leaves the two programs' logs in
-   `var/replay/<D>.<time>/`. When the day was not published whole it exits with status 1, and the procedure is run
+4. **It reports** whether the day was published whole, deletes the copy, and any WAL written at a rate, and leaves the
+   two programs' logs in `var/replay/<D>.<time>/`. When the day was not published whole it exits with status 1, and the procedure is run
    again once the problem is put right; publishing a day again to a topic that already holds it adds nothing.
 
+**A replay at a rate** is for measuring the recorder, not for completing a day. Setting `[recorder_backlog]
+replay_execution_reports_per_second` in the primary matching engine publisher's deployed configuration to more than 0
+makes the publisher write the copy's records into a new WAL, `var/replay/<D>.<time>/wal.paced`, at that many execution
+reports a second, the other records of the day going in between them, and serve the recorder from that WAL. The
+recorder then receives the day as it would on a trading day at that rate, and the publisher measures and reports how
+far behind it is, as on a trading day. The writing starts when the recorder subscribes. The setting is 0 as deployed,
+which gives the recorder the whole day at once, and must be 0 again before a day is published to complete its record.
+
 `scripts/trading_day_test.py` checks the refusals, and that a day archived by `trading_day.py end` is published again
-whole with the everyday topics and the archive left as they were. Scenarios 161 and 162 of `ha_test.py` publish a day of
+whole with the everyday topics and the archive left as they were, both at once and at a rate. Scenarios 161 and 162 of `ha_test.py` publish a day of
 40,400 execution reports again after its record was left incomplete by Kafka being stopped, and publish a whole day
 again twice, the second time adding nothing.
 

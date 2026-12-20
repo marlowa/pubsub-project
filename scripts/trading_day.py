@@ -58,9 +58,12 @@ and moves every file the venue wrote during the day into the day's archive, so t
       2. Copies that WAL to var/replay/<D>.<time>/wal under the installation. The archive itself is never opened.
       3. With Kafka and the schema registry running, starting them if this environment runs its own, starts the matching
          engine publisher with --replay and the copy, and the order activity recorder with --replay and PREFIX, each from the
-         primary's deployed configuration, each logging into var/replay/<D>.<time>/.
+         primary's deployed configuration, each logging into var/replay/<D>.<time>/. When that configuration sets
+         [recorder_backlog] replay_execution_reports_per_second, the publisher writes the copy's records into a new WAL,
+         var/replay/<D>.<time>/wal.paced, at that many execution reports a second, for measuring the recorder at that rate.
       4. Waits for the recorder to stop at the day's end, and then the publisher, whose exit status says whether the recorder
-         had every execution report of the day confirmed; deletes the copy, and says whether the day was published whole.
+         had every execution report of the day confirmed; deletes the copy and any WAL written at a rate, and says whether the
+         day was published whole.
 
 The end procedure does not wait for the order activity recorder to have the day's events confirmed by Kafka
 (docs/pubsub/oar_external_stream.md, section 13.6).
@@ -828,9 +831,16 @@ def cmd_replay(env: dict, args: argparse.Namespace) -> int:
     print(f"  copied the archived WAL {archived} to {replay.copy}")
     try:
         return _run_the_replay(replay)
+    except kafka_administration.KafkaError as error:
+        print(f"failed: {error}")
+        return 1
     finally:
         shutil.rmtree(replay.copy, ignore_errors=True)
-        print(f"  deleted the copy {replay.copy}; the two programs' logs are in {replay.work}; the archive is as it was")
+        # A replay at a rate writes the records into a new WAL beside the copy, which is deleted with it.
+        paced = replay.copy.with_name(replay.copy.name + ".paced")
+        shutil.rmtree(paced, ignore_errors=True)
+        print(f"  deleted the copy {replay.copy}, and {paced} if a replay at a rate wrote it; the two programs' logs are in {replay.work}; "
+              "the archive is as it was")
 
 
 def _run_the_replay(replay: _Replay) -> int:

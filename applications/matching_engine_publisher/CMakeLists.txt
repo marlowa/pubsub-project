@@ -45,6 +45,7 @@ add_executable(matching_engine_publisher_tests
         tests/RecorderBacklogAlarmTest.cpp
         tests/EndOfDayStopTest.cpp
         tests/ReplayStopTest.cpp
+        tests/ReplayPaceTest.cpp
 )
 
 target_include_directories(matching_engine_publisher_tests PRIVATE

@@ -50,6 +50,9 @@ constexpr int64_t arbiter_pool_voter_id = 3;
 // How often the leading publisher works out how long the oldest execution report the order activity recorder has not
 // acknowledged has been waiting. The age it reports can be short by up to this much.
 constexpr std::chrono::seconds recorder_backlog_check_interval{1};
+// In a replay at a rate, how often the records the rate allows by then are written into the WAL. Short, so that they arrive
+// steadily and not in bursts.
+constexpr std::chrono::milliseconds replay_writing_interval{1};
 
 // The name the publisher's thread gives in its test events.
 constexpr const char* thread_name = "MepThread";
@@ -169,7 +172,9 @@ void MatchingEnginePublisherThread::on_initial_event() {
                    "MepThread: could not read the CPU layout, so the log's helper thread stays where it lands: {}", helper_layout_error);
     }
 
-    const int64_t recovered_seq = config_.replay ? open_the_day_to_replay() : wal_.open(config_.wal_directory, config_.wal_segment_size, nullptr);
+    const int64_t recovered_seq = !config_.replay                           ? wal_.open(config_.wal_directory, config_.wal_segment_size, nullptr)
+                                  : config_.replay_source_directory.empty() ? open_the_day_to_replay()
+                                                                            : open_the_day_to_replay_at_a_rate();
     refuse_a_wal_of_another_day();
     // A publisher wants every record of the day, so one whose WAL is empty asks from the first record.
     follower_client_.emplace(follower_name_, true, recovered_seq > 0 ? recovered_seq : 0, follow_links_);
@@ -245,6 +250,88 @@ int64_t MatchingEnginePublisherThread::open_the_day_to_replay() {
                "follows no sequencer and leads at once; it stops once the order activity recorder has subscribed and then stopped",
                config_.trading_day, config_.wal_directory, last_seq_no, execution_reports, recorder_backlog_->newest_written());
     return last_seq_no;
+}
+
+int64_t MatchingEnginePublisherThread::open_the_day_to_replay_at_a_rate() {
+    int64_t records = 0;
+    int64_t execution_reports = 0;
+    pubsub_itc_fw::WalCursor counting;
+    counting.open(config_.replay_source_directory, pubsub_itc_fw::WalPosition{});
+    int64_t seq_no = 0;
+    const uint8_t* entry = nullptr;
+    size_t size = 0;
+    while (counting.read_next(seq_no, entry, size)) {
+        const std::optional<pubsub_itc_fw::WalEntryContents> contents = pubsub_itc_fw::read_wal_entry_contents(entry, size);
+        ++records;
+        if (contents.has_value() && pubsub_itc_fw_app::pdu_in_topic(contents->pdu_id, pubsub_itc_fw_app::Topic::execution_reports)) {
+            ++execution_reports;
+        }
+    }
+    if (records == 0) {
+        const std::string problem = fmt::format("the WAL in {} holds no records, so there is no day to publish again", config_.replay_source_directory);
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: refusing to replay trading day {} -- {}", config_.trading_day, problem);
+        throw pubsub_itc_fw::ConfigurationException(problem);
+    }
+    if (wal_.open(config_.wal_directory, config_.wal_segment_size, nullptr) != 0) {
+        const std::string problem =
+            fmt::format("the WAL in {}, which the records are written into at the rate, already holds records; it must be new", config_.wal_directory);
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: refusing to replay trading day {} -- {}", config_.trading_day, problem);
+        throw pubsub_itc_fw::ConfigurationException(problem);
+    }
+    replay_source_.open(config_.replay_source_directory, pubsub_itc_fw::WalPosition{});
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "MepThread: replaying trading day {} from the WAL in {}: {} records, of which {} are execution reports. Once the order activity "
+               "recorder subscribes they are written into the WAL in {} at {} execution reports a second, as on a trading day",
+               config_.trading_day, config_.replay_source_directory, records, execution_reports, config_.wal_directory,
+               config_.replay_execution_reports_per_second);
+    return 0;
+}
+
+void MatchingEnginePublisherThread::start_writing_the_replay() {
+    if (config_.replay_source_directory.empty() || replay_writing_timer_id_.has_value() || replay_writing_finished_) {
+        return;
+    }
+    replay_pace_.emplace(config_.replay_execution_reports_per_second, std::chrono::steady_clock::now());
+    replay_writing_timer_id_ = start_recurring_timer(replay_writing_interval);
+    write_the_replay_at_its_rate();
+}
+
+void MatchingEnginePublisherThread::write_the_replay_at_its_rate() {
+    const auto now = std::chrono::steady_clock::now();
+    const int64_t allowed = replay_pace_->allowed_by(now);
+    int64_t seq_no = 0;
+    const uint8_t* entry = nullptr;
+    size_t size = 0;
+    while (replay_reports_written_ < allowed) {
+        if (!replay_source_.read_next(seq_no, entry, size)) {
+            cancel_timer(*replay_writing_timer_id_);
+            replay_writing_timer_id_.reset();
+            replay_writing_finished_ = true;
+            const auto elapsed = std::chrono::duration<double>(now - replay_pace_->started());
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                       "MepThread: every record of the replay is in the WAL: {} execution reports in {:.3f} s, {:.0f} a second", replay_reports_written_,
+                       elapsed.count(), static_cast<double>(replay_reports_written_) / elapsed.count());
+            return;
+        }
+        const std::optional<pubsub_itc_fw::WalEntryContents> contents = pubsub_itc_fw::read_wal_entry_contents(entry, size);
+        if (!contents.has_value()) {
+            continue;
+        }
+        wal_.append(seq_no, contents->pdu_id, contents->bytes, static_cast<int>(contents->size), contents->wall_time_ns, contents->leader_epoch);
+        if (pubsub_itc_fw_app::pdu_in_topic(contents->pdu_id, pubsub_itc_fw_app::Topic::execution_reports)) {
+            ++replay_reports_written_;
+        }
+        publish_the_appended_record(seq_no, contents->pdu_id);
+    }
+}
+
+void MatchingEnginePublisherThread::publish_the_appended_record(int64_t seq_no, int16_t pdu_id) {
+    if (recorder_backlog_.has_value() && pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::execution_reports)) {
+        recorder_backlog_->report_written(seq_no);
+    }
+    orders_publisher_.notify_record_appended(seq_no, pdu_id);
+    execution_report_publisher_.notify_record_appended(seq_no, pdu_id);
+    technical_events_publisher_.notify_record_appended(seq_no, pdu_id);
 }
 
 void MatchingEnginePublisherThread::stop_when_the_replay_is_done() {
@@ -460,9 +547,19 @@ void MatchingEnginePublisherThread::on_timer_event(pubsub_itc_fw::TimerID id) {
         return;
     }
 
+    if (replay_writing_timer_id_.has_value() && id == *replay_writing_timer_id_) {
+        write_the_replay_at_its_rate();
+        return;
+    }
+
     if (id == recorder_backlog_timer_id_) {
         if (config_.replay) {
-            // The whole day waits for the recorder from the start of a replay, so the backlog alarm would say nothing useful.
+            // A replay that gives the recorder the whole day at once has the whole day waiting from the start, so the backlog
+            // would say nothing useful. One at a rate writes the records as a trading day does, so its backlog is measured and
+            // reported in the same way.
+            if (!config_.replay_source_directory.empty()) {
+                check_recorder_backlog();
+            }
             stop_when_the_replay_is_done();
             return;
         }
@@ -767,12 +864,7 @@ void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsu
     if (view.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::TechnicalEvent::message_pdu_id)) {
         note_technical_event(view.seq_no, view.payload.data, view.payload.size);
     }
-    if (recorder_backlog_.has_value() && pubsub_itc_fw_app::pdu_in_topic(view.pdu_id, pubsub_itc_fw_app::Topic::execution_reports)) {
-        recorder_backlog_->report_written(view.seq_no);
-    }
-    orders_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
-    execution_report_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
-    technical_events_publisher_.notify_record_appended(view.seq_no, view.pdu_id);
+    publish_the_appended_record(view.seq_no, view.pdu_id);
 }
 
 void MatchingEnginePublisherThread::note_technical_event(int64_t seq_no, const uint8_t* bytes, size_t size) {
@@ -898,6 +990,7 @@ void MatchingEnginePublisherThread::handle_topic_subscribe_request(const pubsub_
     }
     if (config_.replay && fix_common::is_recorder_subscriber_id(subscriber_id)) {
         replay_stop_.recorder_subscribed();
+        start_writing_the_replay();
     }
     switch (topic) {
         case pubsub_itc_fw_app::Topic::orders:

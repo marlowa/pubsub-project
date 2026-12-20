@@ -54,6 +54,11 @@ alarm_after = "${recorder_backlog_alarm_after}"
 # the recorder has acknowledged the day's last execution report; if it has not by then, the publisher reports at Critical that
 # the day's external record is incomplete, and stops. Read only when enabled is true.
 end_of_day_wait = "${recorder_end_of_day_wait}"
+# Only when the publisher is started with --replay, to give the recorder a day that has ended again: how many execution reports
+# a second it gives it, written into a new WAL at that rate as on a trading day, for measuring the recorder at a chosen rate
+# (docs/pubsub/oar_build_plan.md, step 14). 0 gives the whole day at once, as fast as the recorder reads it, which is how a day
+# is published again to complete its record. Read only when enabled is true.
+replay_execution_reports_per_second = 0
 
 [ha]
 ha_enabled                      = ${ha_enabled}

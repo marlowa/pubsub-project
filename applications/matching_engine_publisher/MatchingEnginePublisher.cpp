@@ -160,6 +160,12 @@ int main(int argc, char* argv[]) {
         // not read the last-state file, which says the day is over.
         config.replay = true;
         config.wal_directory = *arguments->replay;
+        if (config.replay_execution_reports_per_second > 0) {
+            // The copy is read from, and the records are written at the rate into a new WAL beside it, which is what the
+            // recorder is given.
+            config.replay_source_directory = *arguments->replay;
+            config.wal_directory = *arguments->replay + ".paced";
+        }
         config.ha_enabled = false;
         config.ha_role = "primary";
         PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Info, "MatchingEnginePublisher: started to publish trading day {} again, from the WAL in {}",

@@ -103,6 +103,12 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
                     "recorder needs some time to finish the day; got " +
                     std::to_string(config.recorder_end_of_day_wait.count()) + " ms");
             }
+            toml.get_required_except("recorder_backlog.replay_execution_reports_per_second", config.replay_execution_reports_per_second);
+            if (config.replay_execution_reports_per_second < 0) {
+                throw pubsub_itc_fw::ConfigurationException(
+                    "MatchingEnginePublisherConfigurationLoader: recorder_backlog.replay_execution_reports_per_second must not be negative; got " +
+                    std::to_string(config.replay_execution_reports_per_second));
+            }
         }
 
         toml.get_required_except("ha.ha_enabled", config.ha_enabled);
