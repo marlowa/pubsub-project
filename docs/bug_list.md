@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 350 |
-| Open | 58 (29 defects, 29 tasks) |
+| Bugs recorded | 351 |
+| Open | 59 (30 defects, 29 tasks) |
 | Closed | 292 |
-| Next id | BUG-0351 |
+| Next id | BUG-0352 |
 
 ## Open bugs by severity
 
-1 high, 35 medium, 22 low.
+1 high, 36 medium, 22 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -49,6 +49,7 @@
 | [BUG-0341](#bug_0341) | medium | defect | The drop copy gateways do not stop at the end of the trading day |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
 | [BUG-0349](#bug_0349) | medium | defect | A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day |
+| [BUG-0351](#bug_0351) | medium | defect | A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -171,6 +172,37 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0351: A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes {#bug_0351}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-20 |
+| Recorded | 2026-12-20 |
+| How | Measuring the order activity recorder for step 14 of the recorder's build plan, by replaying a day of 3 million orders, 8,000,017 records, at 100,000 execution reports a second |
+| Impact | The day's end-of-day records reached the recorder 5.0 seconds after the matching engine publisher wrote them, in each of three runs, although the recorder had every execution report acknowledged within a second of the last being written. For those 5 seconds the publisher's thread reads its WAL in turns of 4,096 records, about 2.7 ms a turn. The time grows with the records written since the topic's last record: for a day of 50 million orders it would be over a minute, longer than the recorder's `end_of_day_wait` of 60 seconds |
+| Description | When a subscriber has read up to the last record written, the publisher stops reading for it, and its place in the WAL stays there. Records of other topics do not wake it, which is right. When a record of its topic is written, the publisher reads for it from where it stopped, through every record written since, before it reaches the new one |
+
+`TopicPublisher::notify_record_appended` wakes each idle subscriber of the topic, and `pump_data` reads on from the subscriber's
+cursor, at most `max_records_read_per_turn` records a turn. On the technical events topic, whose records are the start of the day, the
+changes of trading phase and the end of the day, the cursor is left where the last phase change was, and the end of the day is reached
+only after reading the whole day's records written since. `TopicPublisherTest.ASubscriberThatHasCaughtUpIsReadForInBoundedTurnsAfterManyRecordsOfOtherTopics`
+checks this reading in bounded turns, which is right for a subscriber that is behind, but a subscriber that has caught up need not
+read those records at all.
+
+The publisher's WAL has the records the recorder confirmed within a second at 23:15:28, and the end-of-day begin and end at
+records 8000016 and 8000017, written at 23:15:27.31; the recorder logged the end-of-day begin at 23:15:32.34. Replaying the same day
+with no limit, so that everything is in the WAL from the start, the recorder logged the end-of-day begin 5.3 seconds after it
+subscribed: the same reading, from the start of the WAL.
+
+**What is wanted.** A subscriber that has caught up is not read for through records of other topics. Every record of its topic
+written while it is caught up wakes it, so when one does, every record written in between is of other topics, and reading can start
+near the new record, as a new subscription does (`Wal::scan_start_for`), instead of where the subscriber stopped. A record of its topic
+written while the publisher could not wake it, because the subscriber had no data connection or the publisher was not leading, must
+still be sent, so in those cases reading goes on from where it stopped. A unit test in `TopicPublisherTest.cpp` with many records of
+other topics shows that a caught-up subscriber reaches the new record of its topic in one turn, and the replay at 100,000 a second
+shows the end of the day reaching the recorder within a second of being written.
 
 ### BUG-0349: A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day {#bug_0349}
 
