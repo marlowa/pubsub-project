@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 58 open entries, and each is judged below. The figures:
+There are 59 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 58 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
-| Investigation | 18 |
+| Investigation | 19 |
 | Test or tool | 11 |
 | Defect that breaks no principle | 7: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0351 |
 
@@ -103,6 +103,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0330](bug_list.md#bug_0330) | A test tool; the venue refuses the duplicates correctly, and a run that gives each session its own `--first-cl-ord-id` is not affected |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0334](bug_list.md#bug_0334) | The setting has no effect, and having none is what the venue needs: no subscriber is dropped for being behind |
+| [BUG-0353](bug_list.md#bug_0353): with the order activity recorder and Kafka running, every order takes about 7 microseconds longer at the median and 26 at the 99th percentile | **Investigation** | Eleven alternating runs on 21 Dec 2026: 86.0 µs at the median with the recorder on, 79.0 off, and 78.8 before the recorder was built; every stage of the path slows by about the same share; the clock speed of the order path's cores does not change | Find what the order path's cores share with Kafka's work on the other cores, then decide whether to remove the cost or accept it where the recorder runs |
 | [BUG-0343](bug_list.md#bug_0343) | It needs someone with access to the venue's own network. It is to be put right before a production deployment, which this release is not |
 | [BUG-0342](bug_list.md#bug_0342) | No program of the venue makes an outgoing TLS connection through the library |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
@@ -267,7 +268,7 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Eight entries.
+Nine entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -281,4 +282,4 @@ Eight entries.
 | [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
-exists. BUG-0245 needs one run.
+exists. BUG-0245 needs one run. BUG-0353 is a measurement to take further before anything is changed.

@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 352 |
-| Open | 58 (29 defects, 29 tasks) |
+| Bugs recorded | 353 |
+| Open | 59 (30 defects, 29 tasks) |
 | Closed | 294 |
-| Next id | BUG-0353 |
+| Next id | BUG-0354 |
 
 ## Open bugs by severity
 
-1 high, 34 medium, 23 low.
+1 high, 35 medium, 23 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -48,6 +48,7 @@
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
 | [BUG-0351](#bug_0351) | medium | defect | A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes |
+| [BUG-0353](#bug_0353) | medium | defect | With the order activity recorder and Kafka running, every order takes about 7 microseconds longer at the median and 26 at the 99th percentile, although the order path does no more work |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -171,6 +172,47 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0353: With the order activity recorder and Kafka running, every order takes about 7 microseconds longer at the median and 26 at the 99th percentile, although the order path does no more work {#bug_0353}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-21 |
+| Recorded | 2026-12-21 |
+| How | Comparing the order round trip of the build of `1f3432ab`, before the recorder was built, with the build of 21 December 2026, the recorder off and on, in alternating runs. Each run sends 10 bursts of 1,000 orders at 1,000 a second to FIX gateway a from a load client on cores 0 and 1, on fresh WALs |
+| Impact | Wherever the recorder runs, every order and its execution report take about 9% longer, and the slowest one in a hundred about 28% longer. With the recorder off the order path is as fast as before the recorder was built |
+| Description | The recorder is started, with Kafka, only where the environment file's `[oar]` section enables it. Its being there slows every stage of the order path by about the same share, including stages that do nothing for it, such as the matching engine's own work on an order |
+
+The order round trip measured at FIX gateway a, the median across runs of each run's figure:
+
+| | Runs | Median | 90th percentile | 99th percentile | Mean |
+|---|---|---|---|---|---|
+| Build of `1f3432ab` | 5 | 78.8 µs | 87.8 µs | 90.0 µs | 79.6 µs |
+| Build of 21 December, recorder off | 8 | 79.0 µs | 88.0 µs | 93.9 µs | 80.0 µs |
+| Build of 21 December, recorder on | 3 | 86.0 µs | 98.0 µs | 119.8 µs | 87.1 µs |
+
+Six further runs, three with the recorder on and three off, repeat the difference, at 85.2 to 86.1 µs at the median against 78.0 to
+80.5 µs. Measured from the order's arrival at the gateway, the time at which each point of the path is reached grows steadily
+along it: 1.7 µs later at the sequencer, 4.9 µs later at the matching engine, 6.3 µs later when the execution report is back at the
+sequencer and 8.1 µs later when it is back at the gateway. The matching engine's own work, from taking the order to sending the
+report, goes from 2.4 to 2.8 µs.
+
+What has been ruled out, and what has been seen:
+
+- The order path's components run on cores 2 to 15, and the recorder, Kafka and the schema registry on cores 16 to 31, through the
+  `background_tier` wrapper that `scripts/devenv.py` starts every program with. They do not share a core.
+- The clock speed of cores 2 to 15, read from `scaling_cur_freq` every half second during the load, is the same with the recorder
+  on and off: 3,590 to 3,626 MHz against 3,529 to 3,600 MHz.
+- Cores 16 to 31 are 13% busy with the recorder on and 4% busy with it off. In one run of 13 seconds of load, Kafka's broker used
+  10 seconds of processor time and a second Java program, not yet identified, another 10; the recorder itself used 1 second.
+
+The 99th percentile with the recorder off, 93.9 µs against 90.0 µs, ranges over 90.0 to 95.6 µs in its eight runs, and that
+difference is not shown to be real.
+
+**What is wanted.** Find what the order path's cores share with the work on cores 16 to 31 that slows them: the processor's shared
+cache, the memory bus, or interrupts and kernel work on the order path's cores. Identify the second Java program. Then decide
+whether the cost is to be removed, or accepted for an environment that runs the recorder on the same machine as the order path.
 
 ### BUG-0352: A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second {#bug_0352}
 

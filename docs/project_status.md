@@ -26,9 +26,8 @@ what is known to be wrong, and where anyone picking it up should start.
   of the matching engine and a change of engine leader, a command that crashes both engines being
   voided, orders held while no engine leads, reports held for a gateway surviving the death of
   the sequencer holding them, a follower sequencer that has lost the first file of its WAL being
-  sent every record again, a trading day run by its schedule through a change of the schedule and of leader, a restarted matching engine replaying the day without sending its reports again, a FIX gateway overloaded beyond its limit on unanswered commands, a returning member sent its undelivered reports in order and without holding up other members' orders, a member sent the reports of its cancelled orders before the acknowledgement of an order it sent after them, a FIX member's resend reaching back to the start of its session holding up no other member's orders, each component refusing the files of another trading day, and a trading day whose external record was left incomplete published again from its archived WAL. Every scenario passed in the release check of version 0.7.0,
-  apart from scenarios 140 to 146, the drop copy gateway's, and 150 to 162, the order activity recorder's, which are newer and pass when run on their own; the 54 that
-  also run with the secondary matching engine leading first pass that way too. After each scenario both matching engines are run on its WAL and must give the reports the
+  sent every record again, a trading day run by its schedule through a change of the schedule and of leader, a restarted matching engine replaying the day without sending its reports again, a FIX gateway overloaded beyond its limit on unanswered commands, a returning member sent its undelivered reports in order and without holding up other members' orders, a member sent the reports of its cancelled orders before the acknowledgement of an order it sent after them, a FIX member's resend reaching back to the start of its session holding up no other member's orders, each component refusing the files of another trading day, and a trading day whose external record was left incomplete published again from its archived WAL. All 161 scenarios passed in one run of the whole suite on 21 December 2026, which took three and a half hours. The 54 that
+  also run with the secondary matching engine leading first passed that way in the release check of version 0.7.0. After each scenario both matching engines are run on its WAL and must give the reports the
   WAL holds, with a sequencer that reads their reports more slowly than they send them, so that each
   run depends on the engine pacing its reports ([BUG-0234](bug_list.md#bug_0234)).
 - **The FIX session layer.** Resend requests are answered with the real execution reports, a
@@ -44,7 +43,7 @@ what is known to be wrong, and where anyone picking it up should start.
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 58 open entries, 1 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 59 open entries, 1 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 
