@@ -239,6 +239,21 @@ TEST_F(EngineCatchUpTest, WhileFollowingEachRecordMustBeTheNext) {
     EXPECT_TRUE(catch_up_->next_followed_record(8));
 }
 
+TEST_F(EngineCatchUpTest, OnlyTheLossOfTheConnectionTheFollowedRecordsComeOnLosesThem) {
+    connections_ = {first_, second_};
+    ASSERT_TRUE(catch_up_->begin(context()));
+    ASSERT_TRUE(catch_up_->send_request(context()));
+    ASSERT_TRUE(catch_up_->started(second_, started(2, 0), true));
+    EXPECT_FALSE(catch_up_->followed_records_lost_with(second_)) << "still catching up: the catch-up itself deals with a lost answer";
+
+    catch_up_->follow_from(5);
+    EXPECT_TRUE(catch_up_->followed_records_lost_with(second_));
+    EXPECT_FALSE(catch_up_->followed_records_lost_with(first_)) << "the records do not come on the other sequencer's connection";
+
+    catch_up_->stop_following();
+    EXPECT_FALSE(catch_up_->followed_records_lost_with(second_)) << "a catch-up to follow again has begun";
+}
+
 TEST_F(EngineCatchUpTest, ANewRequestStopsExpectingAParticularRecord) {
     connections_ = {first_};
     catch_up_->follow_from(5);

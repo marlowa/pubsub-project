@@ -414,8 +414,9 @@ void MatchingEngineThread::sequencer_order_connection_established(const pubsub_i
     // So that pausing the commands for the reports' sake takes effect within this many commands, rather than after every
     // command the reactor has already read into this thread's queue (docs/framework/bounding_messages_waiting.md).
     limit_messages_waiting(id, EngineReportPacing::commands_waiting_at_most);
-    if (report_pacing_.paused()) {
-        // Commands are not read while the leading sequencer catches up with the reports, from any sequencer.
+    if (report_pacing_.paused() || state_machine_.cancel_under_way()) {
+        // Commands are not read while the leading sequencer catches up with the reports, or while a cancel has pieces left, from
+        // any sequencer; the end of either resumes every connection in sequencer_order_connection_ids_.
         pause_reading(id);
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: inbound sequencer order connection {} established", id.get_value());
@@ -489,6 +490,9 @@ void MatchingEngineThread::on_connection_lost(const pubsub_itc_fw::ConnectionID&
         sequencer_order_connection_ids_.erase(id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: inbound sequencer order connection {} lost: {}", id.get_value(),
                    reason);
+        if (following_the_wal() && catch_up_.followed_records_lost_with(id)) {
+            follow_the_wal_again("the connection the leading sequencer sent the WAL's records on was lost, and what it was sending with it");
+        }
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: inbound connection {} lost: {}", id.get_value(), reason);
     }

@@ -226,6 +226,17 @@ class EngineCatchUp {
      */
     [[nodiscard]] bool next_followed_record(int64_t seq_no);
 
+    /**
+     * @brief Whether @p connection, which has just been lost, is the one the records being followed arrive on.
+     *
+     * After a catch-up to follow, the leading sequencer goes on sending each record the WAL takes on the connection the answer
+     * started on, and on no other. When that connection is lost, what it was sending is lost with it, and a new connection
+     * from the sequencer carries nothing until the engine asks again (BUG-0349). Always false before the catch-up has ended.
+     */
+    [[nodiscard]] bool followed_records_lost_with(const pubsub_itc_fw::ConnectionID& connection) const {
+        return next_followed_seq_no_ != 0 && connection == answer_connection_;
+    }
+
     // ---- An unusable region ----------------------------------------------------------------------------------------
 
     /**

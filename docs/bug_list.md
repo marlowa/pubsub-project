@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 351 |
-| Open | 59 (30 defects, 29 tasks) |
-| Closed | 292 |
+| Open | 58 (29 defects, 29 tasks) |
+| Closed | 293 |
 | Next id | BUG-0352 |
 
 ## Open bugs by severity
 
-1 high, 36 medium, 22 low.
+1 high, 35 medium, 22 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -48,7 +48,6 @@
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0341](#bug_0341) | medium | defect | The drop copy gateways do not stop at the end of the trading day |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
-| [BUG-0349](#bug_0349) | medium | defect | A standby matching engine whose connection from the leading sequencer is closed while it cancels many orders stops following the WAL, and so never reaches the end of the day |
 | [BUG-0351](#bug_0351) | medium | defect | A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -203,41 +202,6 @@ written while the publisher could not wake it, because the subscriber had no dat
 still be sent, so in those cases reading goes on from where it stopped. A unit test in `TopicPublisherTest.cpp` with many records of
 other topics shows that a caught-up subscriber reaches the new record of its topic in one turn, and the replay at 100,000 a second
 shows the end of the day reaching the recorder within a second of being written.
-
-### BUG-0349: A standby matching engine whose connection from the leading sequencer is closed while it cancels many orders stops following the WAL, and so never reaches the end of the day {#bug_0349}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-18 |
-| Recorded | 2026-12-18 |
-| How | The same run as BUG-0348: 3 million orders through the binary gateway with no limit on the rate, then the venue started again on that WAL, and the day ended |
-| Impact | The secondary matching engine was still running four minutes after the end of the day, and had to be stopped by hand. Until it is stopped the day's files cannot be archived |
-| Description | Under heavy load the leading matching engine's reports fell far behind its commands, so the standby engine reached its limit of reports kept, and declared itself unfit to lead, as it is meant to. It is then meant to go on following, but it went no further through the day's records, so it never received the event that ends the day, and never stopped |
-
-The secondary matching engine logged at 07:32:11 that it "kept as many reports as it has room for", 100,000 reports and 14,988,895
-bytes, that it no longer asks for a lease, "and goes on following". Its last record acted on is seq=6000013, at 07:32:16, a command
-cancelling 485,716 orders of a session that did not return; the day went on to seq=8000017, the end-of-day end, at 07:36:00. Nothing
-in its log after 07:32:16 says why it went no further, except the loss of its connections as the other components stopped.
-
-**The cause.** While the standby cancels a session's orders in pieces, it reads no commands from the sequencers, for about a second
-for each 500,000 orders. Meanwhile the leading engine writes its own 2 million cancel reports into the WAL, and the leading sequencer
-sends every record to the standby as it follows the WAL. The sends wait unread until there are 65,536 of them, the most the framework
-allows, and the sequencer closes the connection as one whose peer has stopped reading: "connection 6 to service
-'matching_engine_secondary' closed: it is not reading what is sent to it -- 65536 sends of 18944876 bytes in all are waiting to be
-written", at 19:31:42.9 in the same run on 20 December, 0.4 seconds into the first of the four cancels. The sequencer connects again two
-seconds later, but sends nothing on the new connection until asked. A following engine asks to be caught up again when a record arrives
-out of turn, when another sequencer leads, or when it stops leading; it does not ask when the connection the records came on is lost, so
-it waits for ever. The same happens in the run of 20 December: the four cancels finish at 19:31:47, and the standby applies nothing
-after record 6000013 of 8,000,014.
-
-A connection a sequencer makes while a cancel is under way is not paused as the others are, because only report pacing pauses a new
-connection; what it sends is held in memory, without limit, until the cancel is finished.
-
-**What is wanted.** A standby engine that loses the connection the WAL's records come on asks to be caught up again from the last
-command it applied, as it does when a record arrives out of turn, and so follows the WAL to its end and stops at the end of the day as
-the leading engine does. A connection made while a cancel is under way is paused until the cancel is finished, as the others are. A scenario in `scripts/ha_test.py` with the leader's reports held back long enough to fill the
-standby's room checks that it reaches the end of the day.
 
 ### BUG-0341: The drop copy gateways do not stop at the end of the trading day {#bug_0341}
 
@@ -2400,6 +2364,37 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0349: A standby matching engine whose connection from the leading sequencer is closed while it cancels many orders stops following the WAL, and so never reaches the end of the day {#bug_0349}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-18 |
+| Recorded | 2026-12-18 |
+| How | The same run as BUG-0348: 3 million orders through the binary gateway with no limit on the rate, then the venue started again on that WAL, and the day ended |
+| Impact | The secondary matching engine was still running four minutes after the end of the day, and had to be stopped by hand. Until it is stopped the day's files cannot be archived |
+| Fixed | 2026-12-21 -- A following matching engine that loses the connection the leading sequencer sends the WAL's records on asks to be caught up again from the last command it applied, as it does when a record arrives out of turn (`EngineCatchUp::followed_records_lost_with`, called when a sequencer's order connection is lost). A sequencer's connection made while a cancel is under way is paused until the cancel is finished, as the others are, so what it sends is not held in memory without limit. `EngineCatchUpTest.OnlyTheLossOfTheConnectionTheFollowedRecordsComeOnLosesThem` fails when the check is taken out or made true of any connection. The run that showed the defect was made again on 21 December: 3 million orders, then the venue started again on that WAL. The leading sequencer closed the standby's connection at 05:29:12.8, as before; the standby asked to be caught up again at 05:29:18.2, once its four cancels were done, caught up to record 8000014 at 05:32:10, and stopped at the end-of-day end, seq=8000017, two seconds after the operator asked for the end of day. No scenario of `scripts/ha_test.py` places that many orders |
+| Description | Under heavy load the leading matching engine's reports fell far behind its commands, so the standby engine reached its limit of reports kept, and declared itself unfit to lead, as it is meant to. It is then meant to go on following, but it went no further through the day's records, so it never received the event that ends the day, and never stopped |
+
+The secondary matching engine logged at 07:32:11 that it "kept as many reports as it has room for", 100,000 reports and 14,988,895
+bytes, that it no longer asks for a lease, "and goes on following". Its last record acted on is seq=6000013, at 07:32:16, a command
+cancelling 485,716 orders of a session that did not return; the day went on to seq=8000017, the end-of-day end, at 07:36:00. Nothing
+in its log after 07:32:16 says why it went no further, except the loss of its connections as the other components stopped.
+
+**The cause.** While the standby cancels a session's orders in pieces, it reads no commands from the sequencers, for about a second
+for each 500,000 orders. Meanwhile the leading engine writes its own 2 million cancel reports into the WAL, and the leading sequencer
+sends every record to the standby as it follows the WAL. The sends wait unread until there are 65,536 of them, the most the framework
+allows, and the sequencer closes the connection as one whose peer has stopped reading: "connection 6 to service
+'matching_engine_secondary' closed: it is not reading what is sent to it -- 65536 sends of 18944876 bytes in all are waiting to be
+written", at 19:31:42.9 in the same run on 20 December, 0.4 seconds into the first of the four cancels. The sequencer connects again two
+seconds later, but sends nothing on the new connection until asked. A following engine asks to be caught up again when a record arrives
+out of turn, when another sequencer leads, or when it stops leading; it does not ask when the connection the records came on is lost, so
+it waits for ever. The same happens in the run of 20 December: the four cancels finish at 19:31:47, and the standby applies nothing
+after record 6000013 of 8,000,014.
+
+A connection a sequencer makes while a cancel is under way is not paused as the others are, because only report pacing pauses a new
+connection; what it sends is held in memory, without limit, until the cancel is finished.
 
 ### BUG-0350: A subscriber that has caught up costs the publisher milliseconds for each new record, because the rest of the WAL segment is checked byte by byte for being empty {#bug_0350}
 
