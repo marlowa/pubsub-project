@@ -43,7 +43,7 @@ what is known to be wrong, and where anyone picking it up should start.
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 61 open entries, 1 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 61 open entries, 2 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 
@@ -53,7 +53,7 @@ they are being fixed. The ones most likely to matter first, by design area:
   as unverified.
 - **Locks and heap allocation on the order path.** The design is meant to have neither. The reactor takes a
   lock for its timers ([BUG-0128](bug_list.md#bug_0128)), though not for each order, and the WAL copies each record
-  larger than 512 bytes, such as an order with party or underlying groups, through a buffer allocated from the heap
+  larger than 512 bytes, which most execution reports are, through a buffer allocated from the heap
   ([BUG-0323](bug_list.md#bug_0323)); principles F2 and F5 in [design_principles.md](design_principles.md) record them.
 - **Messages that cannot be decoded.** The gateways refuse any order too large for the venue to carry, with limits
   on each field's length and each group's entries ([BUG-0324](bug_list.md#bug_0324), closed). A matching engine that

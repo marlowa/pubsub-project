@@ -231,15 +231,12 @@ library that counts every call to the heap allocator into each venue program, dr
 venue, counts for a window opened once the load has settled, and names the call stack of each call. It compares each
 order-path thread with `scripts/heap_allocation_expectations.toml`, which allows each of them none.
 
-**Today: holds, as measured.** On 22 November 2026, under about 1,000 orders a second with half of them cancelled,
-`heap_allocation_count.py` found no heap call in 60 seconds on any order-path thread: the sequencers', the matching
-engines' and both gateways'. The count covers the load it applies; a path that load does not reach, such as a resend
-from far back ([BUG-0113](bug_list.md#bug_0113)), is not measured by it.
-
-**Broken by one path that load does not reach.** `Wal::append` copies each record into one buffer before writing it,
-on the stack for a record of up to 512 bytes and from the heap for a larger one. The load's orders carry no party or
-underlying groups and stay under that size; an order that carries them, and any other record over 512 bytes, costs the
-sequencer a heap allocation ([BUG-0323](bug_list.md#bug_0323)).
+**Today: broken on the sequencer's thread.** `Wal::append` copies each record into one buffer before writing it, on
+the stack for a record of up to 512 bytes and from the heap for a larger one, and most execution reports are larger. On
+21 December 2026 `heap_allocation_count.py`, at its default load, found about 63,000 heap calls in 60 seconds on each
+sequencer's thread, every one from writing an execution report to the WAL ([BUG-0323](bug_list.md#bug_0323)). It found
+none on the matching engines' and both gateways' threads. The count covers the load it applies; a path that load does not
+reach, such as a resend from far back ([BUG-0113](bug_list.md#bug_0113)), is not measured by it.
 
 ### F6. Messages are not copied
 

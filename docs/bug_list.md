@@ -9,11 +9,12 @@
 
 ## Open bugs by severity
 
-1 high, 33 medium, 27 low.
+2 high, 32 medium, 27 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
+| [BUG-0323](#bug_0323) | high | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap, and most execution reports are larger |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
@@ -43,7 +44,6 @@
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
-| [BUG-0323](#bug_0323) | medium | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap |
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
@@ -539,23 +539,30 @@ scenario that makes it happen. If it cannot, the entry is closed with the reason
 cover what the other publisher held, for example by the new leader catching up before it accepts subscriptions, and
 scenario 146 gains a change of publisher leader between the two logons.
 
-### BUG-0323: Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap {#bug_0323}
+### BUG-0323: Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap, and most execution reports are larger {#bug_0323}
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | high |
 | Found | 2026-12-09 |
 | Recorded | 2026-12-09 |
-| How | Reading the code, to check a claim in an outside review of the project that a large WAL record uses `std::vector` |
-| Impact | An order carrying party or underlying groups, or any other record whose header and payload come to more than 512 bytes, costs the sequencer a heap allocation and a release on its order path, against principle F5. `heap_allocation_count.py` does not see it, because its load sends orders without groups |
-| Description | Before writing a record, the WAL copies the record's header and its payload into one buffer. For a record of up to 512 bytes the buffer is on the stack; for a larger one it is a `std::vector` made for that record and freed when the call returns |
+| How | Reading the code, to check a claim in an outside review of the project that a large WAL record uses `std::vector`. Measured on 21 December 2026 with `scripts/heap_allocation_count.py` and by reading the records of a WAL |
+| Impact | The sequencer's thread makes a heap allocation and a release for most execution reports it writes, on the order path, against principle F5, and every matching engine publisher does the same for its own copy of the WAL. With orders of about 900 bytes, as other venues' orders can be, every order would too. With glibc's allocator on this machine each call is cheap, 0.01% of the sequencer thread's time for each of `malloc` and `free` in a profile of 3 million orders, but its cost depends on the allocator and its state, not on the venue |
+| Description | Before writing a record, the WAL copies the record's header and its payload into one buffer. For a record of up to 512 bytes the buffer is on the stack; for a larger one it is a `std::vector` made for that record and freed when the call returns. Execution reports are larger even without party or underlying groups |
 
 **Where.** `Wal::append` in `libraries/pubsub_itc_fw/src/Wal.cpp`: `stack_buffer_size` is 512, and above it
 `heap_buffer.resize(total)`. Every record the sequencer writes passes through it, by `ReplicatedWal::append`.
 
+**What was measured.** `heap_allocation_count.py --expectations scripts/heap_allocation_expectations.toml`, at its
+default load, fails: in its 60-second window the two sequencers' threads made 62,976 and 62,988 heap allocations, every
+one from `SequencerThread::forward_report_from_engine` through `ReplicatedWal::append`, 527 bytes each on average. In the
+WAL of a day of 3 million orders placed with `perf_run.py`, the first 400,000 records hold new orders of 403 to 423 bytes,
+none over 512, and execution reports of 493 to 513 bytes, of which 156,176 of 196,172 are over 512. The count is run only
+when asked for, which is why the failure was not seen.
+
 **What is wanted.** No copy at all: the writer takes the header and the payload as two pieces and writes them one after
-the other, so that no buffer of the record's size is needed. Then `heap_allocation_count.py` run with orders that carry
-groups, to show that nothing is allocated.
+the other, so that no buffer of the record's size is needed. Then `heap_allocation_count.py` run again, to show that
+nothing is allocated, and the order latency measured before and after.
 
 ### BUG-0322: What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided {#bug_0322}
 
