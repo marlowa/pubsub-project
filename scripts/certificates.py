@@ -11,23 +11,46 @@ import subprocess
 from pathlib import Path
 
 
+# The configuration openssl req is given to make a certificate authority. It names every extension the authority has, once each.
+# Without a configuration of its own, openssl req -x509 takes the system's, whose default section of extensions for a certificate
+# authority already holds basicConstraints. OpenSSL 1.1, the version Red Hat 8 and Rocky 8 have, then adds a second basicConstraints
+# for an -addext that names it, and Java, and so Kafka, refuses a certificate with an extension given twice.
+_AUTHORITY_CONFIGURATION = """[req]
+distinguished_name = authority_name
+x509_extensions = authority_extensions
+prompt = no
+
+[authority_name]
+
+[authority_extensions]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
+"""
+
+
 def generate_certificate_authority(certificate_path: Path, key_path: Path, common_name: str) -> None:
     """Make a self-signed certificate authority named common_name, whose key signs other certificates."""
-    subprocess.run(
-        [
-            "openssl", "req", "-x509",
-            "-newkey", "rsa:2048", "-nodes",
-            "-keyout", str(key_path),
-            "-out",    str(certificate_path),
-            "-days",   "3650",
-            "-subj",   f"/CN={common_name}",
-            "-addext", "basicConstraints=critical,CA:TRUE",
-            "-addext", "keyUsage=critical,keyCertSign,cRLSign",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    os.chmod(key_path, 0o600)
+    configuration_path = certificate_path.with_suffix(".cnf")
+    try:
+        configuration_path.write_text(_AUTHORITY_CONFIGURATION, encoding="utf-8")
+        subprocess.run(
+            [
+                "openssl", "req", "-x509",
+                "-config", str(configuration_path),
+                "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(key_path),
+                "-out",    str(certificate_path),
+                "-days",   "3650",
+                "-subj",   f"/CN={common_name}",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        os.chmod(key_path, 0o600)
+    finally:
+        configuration_path.unlink(missing_ok=True)
 
 
 def generate_signed_certificate(certificate_path: Path, key_path: Path, common_name: str, extensions: list[str],

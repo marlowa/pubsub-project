@@ -222,6 +222,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable, NamedTuple
 
+import certificates
 import deployment_freshness
 import gateway_ports
 import devenv
@@ -14484,9 +14485,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             other_ext = other_dir / "other.ext"
             other_ext.write_text("basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=clientAuth\n",
                                  encoding="utf-8")
+            certificates.generate_certificate_authority(other_ca, other_ca_key, "ha_test other authority")
             for command in (
-                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(other_ca_key), "-out", str(other_ca), "-days", "1",
-                 "-subj", "/CN=ha_test other authority", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"],
                 ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", str(other_key), "-out", str(other_csr), "-subj", "/CN=operator"],
                 ["openssl", "x509", "-req", "-in", str(other_csr), "-CA", str(other_ca), "-CAkey", str(other_ca_key), "-set_serial", "1",
                  "-days", "1", "-extfile", str(other_ext), "-out", str(other_crt)],
