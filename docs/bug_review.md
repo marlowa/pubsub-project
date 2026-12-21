@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 60 open entries, and each is judged below. The figures:
+There are 61 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 60 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
-| Investigation | 19 |
+| Investigation | 20 |
 | Test or tool | 11 |
 | Defect that breaks no principle | 8: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0354, BUG-0355 |
 
@@ -89,6 +89,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0136](bug_list.md#bug_0136) | It asks a question about recovery after the case of BUG-0135; it is not a fault in what runs |
 | [BUG-0222](bug_list.md#bug_0222) | It is the operator's procedure for the same double fault as BUG-0135 |
 | [BUG-0264](bug_list.md#bug_0264) | Under overload the leader runs alone for part of the time, which is a loss of resilience, not of service |
+| [BUG-0356](bug_list.md#bug_0356): a component still catching up on the day's records when the trading day ends can miss the end of the day | **Investigation** | In one run on 21 December 2026 the end of the day arrived 24 seconds after it was written, and a publisher may stop after 10; none has been seen to miss it | A run in which the recorder does not hold the leading publisher up |
 | [BUG-0314](bug_list.md#bug_0314) | It is a property no model checks yet; no run has shown the leading engine stop acting on commands |
 | [BUG-0113](bug_list.md#bug_0113), [BUG-0048](bug_list.md#bug_0048) | The WAL grows through the day and is archived at the end of it, so its size is bounded by one day's trading. The recovery service that reclaims it during the day is decided, and is the largest piece of work after the plan |
 | [BUG-0209](bug_list.md#bug_0209) | A missing scenario, possible once BUG-0048 is done |
@@ -161,7 +162,7 @@ requirements to be placed in the order with the rest.
 
 ## 2. The write-ahead log, its retention, the disk, and the trading day
 
-Six entries.
+Seven entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -173,7 +174,7 @@ Six entries.
 | [BUG-0264](bug_list.md#bug_0264): under overload the follower sequencer still falls behind its leader | **Investigation** | In an overload of 68,626 orders a second the leader judged its follower too far behind nine times, because its storage for orders waiting on the follower was full, and ran without it for 3,963 ms of a 26.2-second run. The leader's reactor is idle about half the time, so what holds the follower back is not known | Profile the follower in the same overload to find the stage that limits it; then keep it in step at the rate the leader sustains, or state that rate as the venue's ceiling |
 
 **Recommended order in this area.** BUG-0113 and BUG-0048 are the recovery service, decided and to be built.
-BUG-0323 is a small change in the WAL's writer. BUG-0332 and BUG-0264 are investigations to schedule, and BUG-0331 an experiment.
+BUG-0323 is a small change in the WAL's writer. BUG-0332 and BUG-0264 are investigations to schedule, and BUG-0331 an experiment. BUG-0356 needs one run.
 
 ## 3. The matching engine
 

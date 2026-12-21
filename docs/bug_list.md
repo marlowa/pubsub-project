@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 355 |
-| Open | 60 (31 defects, 29 tasks) |
+| Bugs recorded | 356 |
+| Open | 61 (32 defects, 29 tasks) |
 | Closed | 295 |
-| Next id | BUG-0356 |
+| Next id | BUG-0357 |
 
 ## Open bugs by severity
 
-1 high, 33 medium, 26 low.
+1 high, 33 medium, 27 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -73,6 +73,7 @@
 | [BUG-0353](#bug_0353) | low | defect | Memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path |
 | [BUG-0354](#bug_0354) | low | defect | Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread |
 | [BUG-0355](#bug_0355) | low | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
+| [BUG-0356](#bug_0356) | low | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
 
 ---
 
@@ -173,6 +174,30 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0356: A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it {#bug_0356}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-21 |
+| Recorded | 2026-12-21 |
+| How | Placing 3 million orders, starting the venue again with both publishers' WALs removed, and ending the day 10 seconds after the venue was up. No component has been seen to miss the end of the day this way: this is concluded from the times in that run and from reading `EndOfDayStop::decide` |
+| Impact | A component that misses the end of the day goes on running until an operator stops it. It needs a restart shortly before the end of a day with millions of records, so it is unlikely |
+| Description | After the end of the day a matching engine publisher stays up for `stay_up_after_the_end_seconds`, 10 seconds, and then stops. The leading publisher stays longer only while the order activity recorder has not acknowledged the day's last execution report. Neither publisher considers whether its subscribers to the technical events topic have been sent the end of the day |
+
+In that run the end of the day was written at 18:32:12, as record 8,000,017, and the witness, the arbiters, the authentication
+services and the drop copy gateways received it at 18:32:36, 24 seconds later. The standby publisher had closed its connections at
+18:32:22. The leading publisher was still up. When the day was ended 3 minutes after the restart instead, all ten components that
+subscribe had it within 8 milliseconds.
+
+The cause of the 24 seconds has not been measured. The likely one is that a component that subscribes after a restart is sent the
+topic from the start of the day, for which the publisher reads every record of every topic in its WAL. A subscriber that has caught
+up does not have this cost ([BUG-0351](#bug_0351)).
+
+**What is wanted.** A run in which the recorder is not running, or has acknowledged everything, to show whether the end of the day is
+missed. If it is, the leading publisher should stay up until every connected subscriber to the technical events topic has been sent
+the end of the day, for no longer than a configured limit.
 
 ### BUG-0355: The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event {#bug_0355}
 
