@@ -180,7 +180,7 @@ went looking.
 | Found | 2026-12-20 |
 | Recorded | 2026-12-20 |
 | How | Measuring the order activity recorder for step 14 of the recorder's build plan, by replaying a day of 3 million orders, 8,000,017 records, at 100,000 execution reports a second |
-| Impact | The day's end-of-day records reached the recorder 5.0 seconds after the matching engine publisher wrote them, in each of three runs, although the recorder had every execution report acknowledged within a second of the last being written. For those 5 seconds the publisher's thread reads its WAL in turns of 4,096 records, about 2.7 ms a turn. The time grows with the records written since the topic's last record: for a day of 50 million orders it would be over a minute, longer than the recorder's `end_of_day_wait` of 60 seconds |
+| Impact | The day's end-of-day records reached the recorder 5.0 seconds after the matching engine publisher wrote them, in each of three runs, although the recorder had every execution report acknowledged within a second of the last being written. For those 5 seconds the publisher's thread reads its WAL in turns of 4,096 records, about 2.7 ms a turn. The time grows with the records written since the topic's last record: for a day of 50 million orders it would be over a minute, longer than the recorder's `end_of_day_wait` of 60 seconds. On a day of 3 million orders, several components that learn of the end of the day from the technical events topic never receive it, because the publisher stops 10 seconds after writing it, before it has read that far for each of them, and they go on running until an operator stops them |
 | Description | When a subscriber has read up to the last record written, the publisher stops reading for it, and its place in the WAL stays there. Records of other topics do not wake it, which is right. When a record of its topic is written, the publisher reads for it from where it stopped, through every record written since, before it reaches the new one |
 
 `TopicPublisher::notify_record_appended` wakes each idle subscriber of the topic, and `pump_data` reads on from the subscriber's
@@ -194,6 +194,16 @@ The publisher's WAL has the records the recorder confirmed within a second at 23
 records 8000016 and 8000017, written at 23:15:27.31; the recorder logged the end-of-day begin at 23:15:32.34. Replaying the same day
 with no limit, so that everything is in the WAL from the start, the recorder logged the end-of-day begin 5.3 seconds after it
 subscribed: the same reading, from the start of the WAL.
+
+On 21 December a day of 3 million orders was placed with `scripts/perf_run.py` and the venue started again on that WAL, so that the
+publishers built their WALs again from the sequencer's. Nine subscribers asked the leading publisher for the technical events topic from
+the start. The publisher wrote the end-of-day end, record 8000017, at 05:32:37.41 and stopped at 05:32:47.42, as it does 10 seconds
+after it. The two order activity recorders and the administration service, which subscribed last, between 05:29:12 and 05:29:16,
+logged the end of the day at 05:32:37.41. The witness, both authentication services and both arbiters, which subscribed first, between
+05:29:03 and 05:29:05, while the publisher's WAL was still being built, logged nothing of it, and were still running when the venue was
+stopped at 05:33:13. Each had caught up when the WAL held fewer records, so each had to be read for through most of the 8 million
+records written since, and the five together needed longer than the 10 seconds. The time each needed is not measured: the publisher
+logs its reading for a subscriber only at Debug.
 
 **What is wanted.** A subscriber that has caught up is not read for through records of other topics. Every record of its topic
 written while it is caught up wakes it, so when one does, every record written in between is of other topics, and reading can start
