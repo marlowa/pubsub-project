@@ -48,7 +48,7 @@
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0341](#bug_0341) | medium | defect | The drop copy gateways do not stop at the end of the trading day |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
-| [BUG-0349](#bug_0349) | medium | defect | A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day |
+| [BUG-0349](#bug_0349) | medium | defect | A standby matching engine whose connection from the leading sequencer is closed while it cancels many orders stops following the WAL, and so never reaches the end of the day |
 | [BUG-0351](#bug_0351) | medium | defect | A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -204,7 +204,7 @@ still be sent, so in those cases reading goes on from where it stopped. A unit t
 other topics shows that a caught-up subscriber reaches the new record of its topic in one turn, and the replay at 100,000 a second
 shows the end of the day reaching the recorder within a second of being written.
 
-### BUG-0349: A standby matching engine that has stopped keeping the leader's reports stops making progress through the WAL, and so never reaches the end of the day {#bug_0349}
+### BUG-0349: A standby matching engine whose connection from the leading sequencer is closed while it cancels many orders stops following the WAL, and so never reaches the end of the day {#bug_0349}
 
 | | |
 |---|---|
@@ -220,11 +220,23 @@ bytes, that it no longer asks for a lease, "and goes on following". Its last rec
 cancelling 485,716 orders of a session that did not return; the day went on to seq=8000017, the end-of-day end, at 07:36:00. Nothing
 in its log after 07:32:16 says why it went no further, except the loss of its connections as the other components stopped.
 
-Not yet known: whether the engine stopped reading the WAL, or is still cancelling the 485,716 orders 2,000 at a time and never
-returned to reading. The run's logs are in `installed/log/matching_engine_secondary.20261218.log` until the next run replaces them.
+**The cause.** While the standby cancels a session's orders in pieces, it reads no commands from the sequencers, for about a second
+for each 500,000 orders. Meanwhile the leading engine writes its own 2 million cancel reports into the WAL, and the leading sequencer
+sends every record to the standby as it follows the WAL. The sends wait unread until there are 65,536 of them, the most the framework
+allows, and the sequencer closes the connection as one whose peer has stopped reading: "connection 6 to service
+'matching_engine_secondary' closed: it is not reading what is sent to it -- 65536 sends of 18944876 bytes in all are waiting to be
+written", at 19:31:42.9 in the same run on 20 December, 0.4 seconds into the first of the four cancels. The sequencer connects again two
+seconds later, but sends nothing on the new connection until asked. A following engine asks to be caught up again when a record arrives
+out of turn, when another sequencer leads, or when it stops leading; it does not ask when the connection the records came on is lost, so
+it waits for ever. The same happens in the run of 20 December: the four cancels finish at 19:31:47, and the standby applies nothing
+after record 6000013 of 8,000,014.
 
-**What is wanted.** A standby engine that no longer keeps the leader's reports still follows the WAL to its end, and stops at the end
-of the day as the leading engine does. A scenario in `scripts/ha_test.py` with the leader's reports held back long enough to fill the
+A connection a sequencer makes while a cancel is under way is not paused as the others are, because only report pacing pauses a new
+connection; what it sends is held in memory, without limit, until the cancel is finished.
+
+**What is wanted.** A standby engine that loses the connection the WAL's records come on asks to be caught up again from the last
+command it applied, as it does when a record arrives out of turn, and so follows the WAL to its end and stops at the end of the day as
+the leading engine does. A connection made while a cancel is under way is paused until the cancel is finished, as the others are. A scenario in `scripts/ha_test.py` with the leader's reports held back long enough to fill the
 standby's room checks that it reaches the end of the day.
 
 ### BUG-0341: The drop copy gateways do not stop at the end of the trading day {#bug_0341}
