@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 353 |
-| Open | 59 (30 defects, 29 tasks) |
+| Bugs recorded | 354 |
+| Open | 60 (31 defects, 29 tasks) |
 | Closed | 294 |
-| Next id | BUG-0354 |
+| Next id | BUG-0355 |
 
 ## Open bugs by severity
 
-1 high, 35 medium, 23 low.
+1 high, 35 medium, 24 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -72,6 +72,7 @@
 | [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
 | [BUG-0347](#bug_0347) | low | defect | A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted |
 | [BUG-0352](#bug_0352) | low | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
+| [BUG-0354](#bug_0354) | low | defect | Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread |
 
 ---
 
@@ -172,6 +173,25 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0354: Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread {#bug_0354}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-21 |
+| Recorded | 2026-12-21 |
+| How | Reading `SequencerThread::first_report_answering` in `applications/sequencer/SequencerThread.cpp`; not seen in a run |
+| Impact | Each command that meets the case below holds the sequencer's thread for about 4 ms, the cost of one look at the end of a segment that BUG-0350 measured, delaying every order behind it. Soon after a change of leader many members may send commands again, so the delays could add up |
+| Description | When a command is sent again and the table of recent answers cannot say where its answer is, the sequencer reads the WAL forward from the command, through at most `read_through`: the last committed record, or the command's number plus 4,096, whichever is less. The loop stops only when it reads a record numbered beyond `read_through`. When `read_through` is the last record written, there is none, so `WalCursor::read_next` is called once more at the end of what is written and checks the rest of the 4 MB segment for zeros before it returns false |
+
+The table of recent answers (`RecentAnswers`, 2^20 places) can say for every command among the last 4,096 records, except a
+command written before it started noting: before a restart of the sequencer, before it began to lead, or before the WAL was
+cut back. It also cannot say for any command when no `command_identity` is configured. So the case is a command sent again
+soon after one of those, whose report has not been written.
+
+**What is wanted.** Stop the loop once the record numbered `read_through` has been read, so that the cursor is never asked
+for a record beyond it; and a test that counts the reads, failing with the loop as it is.
 
 ### BUG-0353: With the order activity recorder and Kafka running, every order takes about 7 microseconds longer at the median and 26 at the 99th percentile, although the order path does no more work {#bug_0353}
 
