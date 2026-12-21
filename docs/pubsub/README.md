@@ -1,8 +1,8 @@
 # Pub/sub
 
 The project's namesake: topic-based publish and subscribe over the WAL. The matching engine publisher is built;
-**the order activity recorder (OAR) is being built**: it runs as a pair of instances and publishes to Kafka, and no environment runs it
-yet.
+the order activity recorder (OAR) is built: it runs as a pair of instances and publishes to Kafka, and the development environment
+runs it ([order_activity_recorder.md](../venue/order_activity_recorder.md)).
 
 - [pubsub.md](pubsub.md) — The current pub/sub design, with publishing and subscribing worked examples
 - [flow_control.md](flow_control.md) — The design for socket-paced delivery, lag handling and the control channel; implementation details are in [pubsub.md](pubsub.md)

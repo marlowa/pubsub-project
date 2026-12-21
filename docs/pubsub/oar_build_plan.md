@@ -1,7 +1,6 @@
 # The plan for building the order activity recorder {#oar_build_plan}
 
-**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8, 8a, 9, 10, 11, 12 and 12a are done. Step 13 is withdrawn. Steps 14 and 15 are
-still to be done.**
+**Status: approved. Steps 1, 2, 2a, 3, 4, 5, 6, 7, 8, 8a, 9, 10, 11, 12, 12a, 14 and 15 are done. Step 13 is withdrawn.**
 
 The design is in [oar_external_stream.md](oar_external_stream.md), and what is required is in the book, in the section on the
 order activity recorder (OAR) and the two high availability sections on publishing. This document says only in what order the
@@ -335,6 +334,11 @@ again for the technical events subscription before it reaches them. That is [BUG
 ### Step 15: finishing
 
 Check the book's and the design's claims against the code. Write the component's own document and its operations guide.
+
+**Done.** The component's own document is [order_activity_recorder.md](../venue/order_activity_recorder.md), and its operations guide
+is [order_activity_recorder.md](../operations/order_activity_recorder.md) in the operations documents. Each statement in them was
+checked against the code. The design's names of files, settings and metrics were searched for in the code; its status paragraph and
+its command for publishing a past day were corrected, and the book and the other documents that called the recorder unbuilt.
 
 Version 1 of the schema is not marked as released here. That is done when the project releases version 1.0.0, and not before,
 because until then the schema may still change without a new version.

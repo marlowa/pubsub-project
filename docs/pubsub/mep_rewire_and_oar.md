@@ -5,7 +5,7 @@
 > name, because they are records of what was said at the time.
 
 
-**Status (2026-07-12):** Part 1 (MEP rewire) **DONE**. Part 2 (OAR) is being built to a later design, [oar_external_stream.md](oar_external_stream.md). The reusable
+**Status (2026-07-12):** Part 1 (MEP rewire) **DONE**. Part 2 (OAR) is built to a later design, [oar_external_stream.md](oar_external_stream.md). The reusable
 pub/sub components (`TopicPublisher`, `TopicSubscriberChannel`, `TopicControlChannel`) and the
 flow-control design (F1–F4, `docs/pubsub/flow_control.md`) are done and tested.
 

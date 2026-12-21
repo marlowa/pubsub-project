@@ -983,7 +983,7 @@ operator letting the follower lead and accepting the loss
 
 **What is wanted.** Establish what each follower of the log keeps, for how long and where: the
 publishers, and the order activity recorder's external stream
-(`docs/pubsub/oar_external_stream.md`, not yet built). Then decide whether recovering from such a copy
+(`docs/pubsub/oar_external_stream.md`). Then decide whether recovering from such a copy
 is worth designing, and if so, what it must check before the record it rebuilds can be trusted. An
 investigation, not a change.
 

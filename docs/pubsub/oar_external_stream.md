@@ -1,9 +1,11 @@
 # The order activity recorder's external stream {#oar_external_stream}
 
-**Status: being built.** The event and its schema, the library OAR publishes through, and OAR itself, as a pair of instances, are built.
-It can publish to Kafka, or to an implementation for tests. Pulsar is not built. No environment runs OAR yet. The order of the work is in
-[oar_build_plan.md](oar_build_plan.md). Several decisions are still open. They are listed together in
-[section 14](#oar_external_stream_open), and the sections that depend on them say so.
+**Status: built for Kafka.** The event and its schema, the library OAR publishes through, and OAR itself, as a pair of instances, are built.
+It can publish to Kafka, or to an implementation for tests. Pulsar is not built. The development environment, `environments/dev.toml`,
+runs OAR, with a Kafka and a schema registry of its own; no other environment file sets `[oar] enabled`. The order of the work is in
+[oar_build_plan.md](oar_build_plan.md). What OAR does is summarised in [its own document](../venue/order_activity_recorder.md), and how
+to run it in [its operations guide](../operations/order_activity_recorder.md). One question is still open, and only for Pulsar; it is
+in [section 14](#oar_external_stream_open).
 
 ---
 
@@ -2531,7 +2533,7 @@ is refused. Everything from the subscription onwards is the code that runs every
 choice: recovery is rare, so it uses the route that runs and is tested every day rather than a second route of its own, such
 as OAR reading the WAL file itself. Both ways would make the same events, because OAR makes each event from the execution
 report with its own encoder either way. The procedure is the third of `trading_day.py`, beside `start` and `end`:
-`trading_day.py replay --trading-day D --prefix recovery. --operator NAME`. It refuses while any program of the installation runs,
+`trading_day.py replay --trading-day D --prefix recovery.`. It refuses while any program of the installation runs,
 copies the publisher's archived WAL of day D to a working directory, starts the publisher and OAR for the replay, waits for both to
 stop at the day's end, reports whether OAR had every execution report of the day confirmed, and deletes the copy.
 

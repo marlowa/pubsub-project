@@ -6,6 +6,7 @@ Running the venue, watching it, and securing it.
 - **[locked_memory_requirement.md](locked_memory_requirement.md) — the user the venue runs as must be allowed to lock as much memory as each matching engine needs for its order book and the reports it keeps while following, about 65 GB in production, or the engine refuses to start. Read this before deploying to a new machine.**
 - **[time_synchronisation.md](time_synchronisation.md) — in production every venue machine's wall clock must be synchronised with PTP (IEEE 1588), provided by the site. Timestamps and measurements taken on different machines, and the trading day's schedule, are only correct if it is; leases do not depend on it. Read this before deploying to a new machine.**
 - [metrics.md](metrics.md) — The Prometheus endpoint, what is exported, and why metrics stay out of the control plane
+- [order_activity_recorder.md](order_activity_recorder.md) — Running the order activity recorder: what it needs, switching it on, checking it, its alarms and what to do about each, restarting it, and completing a day's record from the archive
 - [schema_registry.md](schema_registry.md) — Installing and running Apicurio, the schema registry the order activity recorder needs: its settings, users and certificates, checking it, restoring it from an export, and upgrading it
 - [secure_comms.md](secure_comms.md) — TLS and SCRAM
 - [trading_day_load.md](trading_day_load.md) — The compressed trading-day profile, and what a passing run does and does not prove

@@ -18,8 +18,7 @@ venue refuses, and limits on how quickly a member may send. It then specifies th
 drop copy gateway, which sends firms copies of the reports on their orders. It states
 the required behaviour for instrument reference data and the Instrument Reference-data
 Editor (IRE), which is not yet implemented, describes the matching engine
-publisher, and states the required behaviour of the order activity recorder, which is
-also not yet implemented. The life of an order from the
+publisher, and states the required behaviour of the order activity recorder. The life of an order from the
 gateway to the matching engine and back is not yet specified here, and requirements
 for the other applications have not yet been added.
 
@@ -728,7 +727,7 @@ stores the records in its own log, and serves three topics: \texttt{orders},
 The drop copy gateway (\cref{sec:drop_copy_gateway}) subscribes to the
 execution-report topic, and \texttt{topic\_probe} is a diagnostic subscriber.
 The order activity recorder is another subscriber to the execution-report topic.
-It is being built. The development environment runs it, and production is to run it. What is required of it is stated in
+The development environment runs it, and production is to run it. What is required of it is stated in
 \cref{sec:order_activity_recorder}.
 
 \subsection{What it publishes}
@@ -756,10 +755,10 @@ the events.
 \section{The order activity recorder}
 \label{sec:order_activity_recorder}
 
-\textbf{The order activity recorder is being built.} The development environment runs it, and
+The development environment runs the order activity recorder, and
 production is to run it. It runs as two instances, of which one leads and publishes to Kafka, and the deploy step sets up Kafka, the
 schema registry and the permissions for it where the environment says it is to run. This section states what is required
-of it, and grows as its design is settled. What is
+of it. What is
 required when the recorder fails, or falls behind, is stated in
 \cref{sec:ha:disabled:oar} and \cref{sec:ha:enabled:publishing}.
 

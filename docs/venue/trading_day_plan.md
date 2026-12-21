@@ -181,9 +181,8 @@ finish is completed from its archived WALs ([oar_external_stream.md](../pubsub/o
 13.8). The leading sequencer then
 writes a second event, the end of the end of day, and every component, on receiving it, shuts itself down
 and archives every file it wrote during the day
-([start_and_end_of_day.md](start_and_end_of_day.md), section 4; [BUG-0137](../bug_list.md#bug_0137)). That
-design is not built; `scripts/trading_day.py end` stops the components and archives the files instead, on one
-machine only, and goes straight from `eod` to stopping the components, since the recorder is not built.
+([start_and_end_of_day.md](start_and_end_of_day.md), section 4; [BUG-0137](../bug_list.md#bug_0137)).
+`scripts/trading_day.py end` archives the files of a component that missed the end of day.
 
 Work belonging to the end of the day, such as receiving the next day's instrument prices, is left with the
 reference data until something uses it.

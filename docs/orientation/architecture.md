@@ -237,7 +237,7 @@ The development environment's values, from `environments/dev.toml` as deployed i
 | `matching_engine` | C++ | The order book, the open-order region, execution reports |
 | `matching_engine_publisher` | C++ | Reads the sequencer's log and publishes topics |
 | `drop_copy_gateway` | C++ | Sends drop copy clients, over FIX, copies of the execution reports it reads from the publishers' `execution_reports` topic |
-| `order_activity_recorder` | C++ | Publishes an event outside the venue for each execution report that changes an order. Being built: no environment runs it yet |
+| `order_activity_recorder` | C++ | Publishes an event to Kafka for each execution report that changes an order; the development environment runs it ([order_activity_recorder.md](../venue/order_activity_recorder.md)) |
 | `order_viewer` | Java | Shows the orders that the order activity recorder has published to Kafka on a web page. It runs only where the recorder does |
 | `arbiter`, `witness` | C++ | The third voters in the majority leases |
 | `authentication_service` | C++ | Holds the SCRAM-SHA-256 credentials and each comp id's settings; answers the gateways |
