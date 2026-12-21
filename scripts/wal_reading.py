@@ -24,19 +24,26 @@ import operator_requests
 
 def session_cancels_pending(prefix: Path, wal_dir: Path) -> int:
     """How many sessions the write-ahead log in @p wal_dir records as ended whose orders it has not yet recorded as
-    cancelled: its SessionEnded records, less its CancelSessionOrders and SessionEndWithdrawn records.
+    cancelled: its SessionEnded records, less its CancelSessionOrders and SessionEndWithdrawn records. None, once the log
+    holds the close.
 
     A sequencer started on the log carries out each such cancel once the session's grace period has run out, as the
-    sequencer that wrote the log would have, had it not been stopped first.
+    sequencer that wrote the log would have, had it not been stopped first. From the close on it carries out none, because
+    the close cancels every order still open (docs/venue/trading_day_plan.md, section 2.4), so a session that ended before
+    the close and was not cancelled by then never will be.
     """
     leader_follower, _ = operator_requests.load_messages(prefix)
+    from_the_close_on = (leader_follower.TradingPhase.Closed, leader_follower.TradingPhase.EndOfDayBegin, leader_follower.TradingPhase.EndOfDayEnd)
     ended = settled = 0
     for _, _, contents in wal_entries(wal_dir):
-        pdu_id = leader_follower.WalRecord.decode(contents)[0].pdu_id
-        if pdu_id == leader_follower.SessionEnded.MESSAGE_ID:
+        record = leader_follower.WalRecord.decode(contents)[0]
+        if record.pdu_id == leader_follower.SessionEnded.MESSAGE_ID:
             ended += 1
-        elif pdu_id in (leader_follower.CancelSessionOrders.MESSAGE_ID, leader_follower.SessionEndWithdrawn.MESSAGE_ID):
+        elif record.pdu_id in (leader_follower.CancelSessionOrders.MESSAGE_ID, leader_follower.SessionEndWithdrawn.MESSAGE_ID):
             settled += 1
+        elif (record.pdu_id == leader_follower.TechnicalEvent.MESSAGE_ID
+              and leader_follower.TechnicalEvent.decode(record.payload)[0].phase in from_the_close_on):
+            return 0
     return max(0, ended - settled)
 
 

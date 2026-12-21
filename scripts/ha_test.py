@@ -1297,6 +1297,9 @@ class DropCopyCheck(Enum):
     # A FIX gateway member and a drop copy client that go quiet are each sent a Heartbeat, then a TestRequest, then a
     # Logout; neither is sent a Heartbeat in answer to its own.
     HEARTBEATS_AND_TEST_REQUESTS = "heartbeats and test requests"
+    # The drop copy client is logged on when the trading day ends: it is sent a Logout saying the day has ended, its connection is
+    # closed, and both instances of the drop copy gateway stop for the end of the day.
+    END_OF_DAY = "end of day"
     # A drop copy client moves from instance a to instance b: b sends every report published before the logon, each
     # marked PossResend, and the reports after it unmarked.
     MOVED_TO_THE_OTHER_INSTANCE = "moved to the other instance"
@@ -6585,6 +6588,28 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 163 -- a drop copy client logged on when the trading day ends is logged out, and both instances of the drop copy gateway
+    # stop (docs/venue/start_and_end_of_day.md, section 4.4). The client is sent the copy of one acknowledgement, to show its
+    # session works; the operator then closes the market and enters the end of day. The client must be sent a Logout whose
+    # Text says the trading day has ended, its connection must be closed, and both instances must exit with the status that
+    # says they stopped for the end of the day.
+    Scenario(
+        number=163,
+        short_name="drop_copy_end_of_day",
+        description="A drop copy client logged on at the end of the trading day is sent a Logout, and both drop copy gateways stop",
+        expected_outcome=(
+            "the client is sent a Logout with Text \"The trading day <day> has ended\" and its connection is closed; both instances of "
+            "the drop copy gateway exit with the status that says they stopped for the end of the day"
+        ),
+        with_publishers=True,
+        with_drop_copy=True,
+        drop_copy_check=DropCopyCheck.END_OF_DAY,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -7970,6 +7995,60 @@ def check_gateway_types(prefix: Path) -> None:
 # counts in whole seconds and asks with a TestRequest after the interval and a fifth: with an interval below five the
 # TestRequest falls due in the same second as the Heartbeat, and takes its place.
 _QUIET_SESSION_HEARTBEAT_INTERVAL = 5
+
+
+def check_drop_copy_end_of_day(prefix: Path, args, app_procs: list) -> None:
+    """Scenario 163: the drop copy client logs on to instance a and is sent the copy of an order's acknowledgement, so that
+    its session is known to be working. The operator then closes the market and enters the end of day, after which the
+    leading sequencer writes the end-of-day end by itself. The client must be sent a Logout whose Text says the trading day
+    has ended, the connection must then be closed by the gateway, and both instances must stop with the status that says
+    they stopped for the end of the day (docs/venue/start_and_end_of_day.md, section 4.4)."""
+    what = "drop copy at the end of the day"
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    copier = logged_on_drop_copy_client(prefix, 1, what)
+    cl_ord_id = f"copy-eod-{datetime.now().strftime('%H%M%S')}"
+    place_new_orders(member, [cl_ord_id], args.recovery_timeout, what)
+    receive_copies(copier, [cl_ord_id], args.recovery_timeout, what)
+    member.close()
+    log("  the drop copy client is logged on and was sent the copy of an acknowledgement -- OK")
+
+    asked = operator_requests.enter_phases(prefix, TRADING_DAY, ("Closed", "EndOfDayBegin"), "ha_test", timeout=60.0, say=log)
+    if not operator_requests.entered(prefix, asked):
+        copier.close()
+        die(f"{what}: the day could not be ended: {asked.lines}")
+    logout = copier.receive_until("5", timeout=30.0)
+    wanted_text = f"The trading day {TRADING_DAY} has ended"
+    if logout is None or logout.get(58) != wanted_text:
+        copier.close()
+        die(f"{what}: within 30s of the end-of-day begin the drop copy client was to be sent a Logout (35=5) with Text \"{wanted_text}\"; "
+            f"it was sent {logout}")
+    log("  once the end-of-day end is written, the drop copy client is sent a Logout saying the trading day has ended -- OK")
+
+    # The gateway closes the connection once the Logout is written: the client then reads the end of the stream.
+    closed = False
+    deadline = time.monotonic() + 10.0
+    while not closed and time.monotonic() < deadline and copier.sock is not None:
+        copier.sock.settimeout(max(0.1, deadline - time.monotonic()))
+        try:
+            closed = copier.sock.recv(65536) == b""
+        except (socket.timeout, TimeoutError):
+            break
+        except OSError:
+            closed = True
+    copier.close()
+    if not closed:
+        die(f"{what}: the drop copy gateway did not close the client's connection within 10s of sending it the Logout")
+    log("  the drop copy gateway then closes the client's connection -- OK")
+
+    gateways = {name: process for name, process in app_procs if name in ("drop_copy_gateway_a", "drop_copy_gateway_b")}
+    deadline = time.monotonic() + _END_OF_DAY_STOP_TIMEOUT
+    while time.monotonic() < deadline and any(process.poll() is None for process in gateways.values()):
+        time.sleep(0.2)
+    statuses = {name: process.poll() for name, process in gateways.items()}
+    if len(statuses) != 2 or any(status != _STOPPED_FOR_THE_END_OF_DAY for status in statuses.values()):
+        die(f"{what}: both drop copy gateways were to stop for the end of day, with status {_STOPPED_FOR_THE_END_OF_DAY}, within "
+            f"{_END_OF_DAY_STOP_TIMEOUT:.0f}s; their statuses are {statuses} (None is still running)")
+    log(f"  both drop copy gateways stop for the end of day, with status {_STOPPED_FOR_THE_END_OF_DAY} -- OK")
 
 
 def check_heartbeats_and_test_requests(prefix: Path) -> None:
@@ -14835,6 +14914,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_drop_copy_moved_to_the_other_instance(prefix, args)
             elif scenario.drop_copy_check == DropCopyCheck.HEARTBEATS_AND_TEST_REQUESTS:
                 check_heartbeats_and_test_requests(prefix)
+            elif scenario.drop_copy_check == DropCopyCheck.END_OF_DAY:
+                check_drop_copy_end_of_day(prefix, args, app_procs)
             else:
                 die(f"scenario {scenario.number} starts the drop copy service but names no drop_copy_check")
 
