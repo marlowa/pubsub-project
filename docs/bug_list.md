@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 351 |
-| Open | 58 (29 defects, 29 tasks) |
-| Closed | 293 |
+| Open | 57 (28 defects, 29 tasks) |
+| Closed | 294 |
 | Next id | BUG-0352 |
 
 ## Open bugs by severity
 
-1 high, 35 medium, 22 low.
+1 high, 34 medium, 22 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -46,7 +46,6 @@
 | [BUG-0323](#bug_0323) | medium | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap |
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
-| [BUG-0341](#bug_0341) | medium | defect | The drop copy gateways do not stop at the end of the trading day |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
 | [BUG-0351](#bug_0351) | medium | defect | A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
@@ -212,25 +211,6 @@ written while the publisher could not wake it, because the subscriber had no dat
 still be sent, so in those cases reading goes on from where it stopped. A unit test in `TopicPublisherTest.cpp` with many records of
 other topics shows that a caught-up subscriber reaches the new record of its topic in one turn, and the replay at 100,000 a second
 shows the end of the day reaching the recorder within a second of being written.
-
-### BUG-0341: The drop copy gateways do not stop at the end of the trading day {#bug_0341}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-16 |
-| Recorded | 2026-12-16 |
-| How | Running `scripts/trading_day_test.py`, four of whose checks fail because of it |
-| Impact | After the end of the day both drop copy gateways are still running, with their clients connected. Their launchers do not archive their files of numbers or their Quill logs, and an operator has to run `trading_day.py end --operator-says-the-day-ended` to stop the gateways and archive the files |
-| Description | Every component of the trading day stops by itself when it receives the event that ends the day. The drop copy gateway does not take any notice of that event |
-
-`applications/drop_copy_gateway` does not subscribe to the `technical_events` topic, and its configuration has neither the
-`[technical_events]` section nor the `[end_of_day]` section, which names the file of its last trading state. The order gateways have
-both.
-
-**What is wanted.** The drop copy gateway learns of the end of the day, stops and keeps its last trading state as the order gateways do
-([start_and_end_of_day.md](venue/start_and_end_of_day.md), section 4.4). `scripts/trading_day_test.py` then passes.
-No build or regular test run includes that test, which is why nothing reported this.
 
 ### BUG-0347: A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted {#bug_0347}
 
@@ -2374,6 +2354,22 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0341: The drop copy gateways do not stop at the end of the trading day {#bug_0341}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-16 |
+| Recorded | 2026-12-16 |
+| How | Running `scripts/trading_day_test.py`, four of whose checks fail because of it |
+| Impact | After the end of the day both drop copy gateways are still running, with their clients connected. Their launchers do not archive their files of numbers or their Quill logs, and an operator has to run `trading_day.py end --operator-says-the-day-ended` to stop the gateways and archive the files |
+| Fixed | 2026-12-21 -- The drop copy gateway subscribes to the `technical_events` topic on both publishers, with a `TopicSubscriberChannel` of its own beside its clients' subscriptions, and its configuration has the `[technical_events]` and `[end_of_day]` sections. On the end-of-day end of its own trading day it records it in its last-state file, sends each logged-on client a Logout saying the trading day has ended, and stops for the end of day; started again after that, it exits at once. `TechnicalEventsSubscription::is_end_of_day_end` takes a record as a channel delivers it, and `TechnicalEventsSubscriptionTest.ARecordGivenAsItsBytesIsJudgedTheSameWay` fails when the check ignores the trading day. `scripts/trading_day_test.py` passes every check, where four failed before: both gateways stopped at the end of both days. No client was logged on in that test, so the Logout at the end of the day has not been seen sent |
+| Description | Every component of the trading day stops by itself when it receives the event that ends the day. The drop copy gateway does not take any notice of that event |
+
+`applications/drop_copy_gateway` does not subscribe to the `technical_events` topic, and its configuration has neither the
+`[technical_events]` section nor the `[end_of_day]` section, which names the file of its last trading state. The order gateways have
+both.
 
 ### BUG-0349: A standby matching engine whose connection from the leading sequencer is closed while it cancels many orders stops following the WAL, and so never reaches the end of the day {#bug_0349}
 

@@ -161,6 +161,9 @@ DropCopyConfiguration DropCopyConfigurationLoader::load(const std::string& file_
     toml.get_required_except("command_queue_pool.objects_per_slab", config.command_queue_pool_objects_per_slab);
     toml.get_required_except("command_queue_pool.initial_slabs", config.command_queue_pool_initial_slabs);
 
+    config.technical_events = pubsub_itc_fw::TechnicalEventsSubscription::load(toml, "DropCopyConfigurationLoader");
+    toml.get_required_except("end_of_day.last_state_file", config.last_state_file);
+
     return config;
 }
 

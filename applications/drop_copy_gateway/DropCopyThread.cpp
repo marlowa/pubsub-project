@@ -84,7 +84,9 @@ DropCopyThread::DropCopyThread(ConstructorToken token, pubsub_itc_fw::QuillLogge
     , scope_(std::move(scope))
     , serialiser_(config.sender_comp_id, "CLIENT", *config.wall_clock)
     , authentication_primary_(config.authentication_heartbeat_interval)
-    , authentication_secondary_(config.authentication_heartbeat_interval) {
+    , authentication_secondary_(config.authentication_heartbeat_interval)
+    , technical_events_(*this, fmt::format("drop_copy_gateway_{}", config.listen_port), std::string(pubsub_itc_fw::TechnicalEventsSubscription::topic_name), 0,
+                        [this](const pubsub_itc_fw::TopicRecordView& record) { on_technical_event(record); }) {
     sessions_.resize(config.sessions.size());
     for (size_t index = 0; index < config.sessions.size(); ++index) {
         sessions_[index].config = config.sessions[index];
@@ -106,6 +108,9 @@ void DropCopyThread::on_app_ready_event() {
     connect_to_service(authentication_service_primary);
     if (config_.ha_enabled) {
         connect_to_service(authentication_service_secondary);
+    }
+    for (const std::string& service : config_.technical_events.publisher_services()) {
+        connect_to_service(service);
     }
     session_timer_id_ = start_recurring_timer(session_timer_interval);
     authentication_heartbeat_timer_id_ = start_recurring_timer(config_.authentication_heartbeat_interval);
@@ -137,6 +142,11 @@ void DropCopyThread::on_connection_established(pubsub_itc_fw::ConnectionID id) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "DropCopyThread: {} authentication service connection {} established -- logons are sent to it once it answers",
                    primary ? "primary" : "secondary", id.get_value());
+        return;
+    }
+    if (service == pubsub_itc_fw::TechnicalEventsSubscription::primary_service || service == pubsub_itc_fw::TechnicalEventsSubscription::secondary_service) {
+        technical_events_connections_.push_back(id);
+        technical_events_.on_connected(id);
         return;
     }
 
@@ -191,6 +201,11 @@ void DropCopyThread::on_connection_lost(const pubsub_itc_fw::ConnectionID& id, c
                        id.get_value(), reason);
             return;
         }
+    }
+    if (is_technical_events_connection(id)) {
+        technical_events_connections_.erase(std::remove(technical_events_connections_.begin(), technical_events_connections_.end(), id),
+                                            technical_events_connections_.end());
+        return;
     }
 
     Session* session = nullptr;
@@ -284,6 +299,11 @@ void DropCopyThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage&
             handle_authentication_result(message);
             return;
         }
+        release_pdu_payload(message);
+        return;
+    }
+    if (is_technical_events_connection(id)) {
+        on_technical_events_message(message);
         release_pdu_payload(message);
         return;
     }
@@ -791,6 +811,53 @@ bool DropCopyThread::feed_service(std::string_view service_name, Session*& sessi
         }
     }
     return false;
+}
+
+// --- the end of the trading day -------------------------------------------------------------------------------------
+
+bool DropCopyThread::is_technical_events_connection(const pubsub_itc_fw::ConnectionID& id) const {
+    return std::find(technical_events_connections_.begin(), technical_events_connections_.end(), id) != technical_events_connections_.end();
+}
+
+void DropCopyThread::on_technical_events_message(const pubsub_itc_fw::EventMessage& message) {
+    std::vector<uint8_t>& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.capacity());
+    if (message.pdu_id() == pubsub_itc_fw::TopicSubscribeAck::message_pdu_id) {
+        pubsub_itc_fw::TopicSubscribeAckView view{};
+        size_t consumed = 0;
+        size_t arena_needed = 0;
+        if (pubsub_itc_fw::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
+            technical_events_.on_subscribe_ack_from(message.connection_id(), view);
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: subscribed to the technical_events topic on '{}', which leads",
+                       message.connection_id().service_name());
+        }
+    } else if (message.pdu_id() == pubsub_itc_fw::TopicPage::message_pdu_id) {
+        technical_events_.on_page_from(message.connection_id(), message.payload(), static_cast<size_t>(message.payload_size()), arena);
+    }
+}
+
+void DropCopyThread::on_technical_event(const pubsub_itc_fw::TopicRecordView& record) {
+    if (end_of_day_seen_ ||
+        !pubsub_itc_fw::TechnicalEventsSubscription::is_end_of_day_end(record.pdu_id, record.payload.data, record.payload.size, config_.trading_day)) {
+        return;
+    }
+    end_of_day_seen_ = true;
+    pubsub_itc_fw::TechnicalEventsSubscription::record_the_end(config_.last_state_file, config_.trading_day);
+    // Each client is told why its connection is about to end. The connections close when the service stops, once the
+    // Logouts are written.
+    const std::string text = fmt::format("The trading day {} has ended", config_.trading_day);
+    int32_t clients_logged_out = 0;
+    for (auto& [connection_id, client] : clients_) {
+        if (client.layer != nullptr && client.layer->is_open()) {
+            client.layer->end(text, "the end of the trading day");
+            ++clients_logged_out;
+        }
+    }
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "DropCopyThread: the end-of-day end of trading day {} at seq={} arrived on the technical_events topic -- {} client(s) sent Logout (35=5) "
+               "saying the trading day has ended; stopping for the end of day",
+               config_.trading_day, record.seq_no, clients_logged_out);
+    stop_for_end_of_day(fmt::format("the end-of-day end of trading day {} at seq={}, from the technical_events topic", config_.trading_day, record.seq_no));
 }
 
 // --- authentication -----------------------------------------------------------------------------------------------

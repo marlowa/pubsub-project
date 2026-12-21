@@ -68,6 +68,9 @@ DropCopy::DropCopy(DropCopyConfiguration config, std::unique_ptr<pubsub_itc_fw::
             pubsub_itc_fw::NetworkEndpointConfiguration{});
     }
 
+    // The publishers' technical_events listeners, from which the end of the trading day is learnt.
+    static_cast<void>(config_.technical_events.register_publishers(service_registry_));
+
     // Each session connects to the publishers on services of its own, because the reactor keeps one connection for each
     // service name (DropCopyThread.hpp).
     const pubsub_itc_fw::NetworkEndpointConfiguration primary_publisher{config_.publisher_primary_host, config_.publisher_primary_port};
@@ -170,6 +173,13 @@ int main(int argc, char* argv[]) {
     }
     config.trading_day = arguments->trading_day;
     PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Info, "DropCopy: started for trading day {}", arguments->trading_day);
+    // A service started again after the end of its day has nothing to do (docs/venue/start_and_end_of_day.md, section 4.4).
+    if (pubsub_itc_fw::TechnicalEventsSubscription::already_ended(config.last_state_file, config.trading_day)) {
+        PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Info,
+                   "DropCopy: {} says the end of trading day {} has been reached -- nothing to do, exiting for the end of day", config.last_state_file,
+                   config.trading_day);
+        return pubsub_itc_fw::Reactor::stopped_for_the_end_of_day_status;
+    }
     logger->set_log_level(config.applog_level);
     logger->set_syslog_level(config.syslog_level);
 

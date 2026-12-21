@@ -11,6 +11,7 @@
 
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/MetricsConfiguration.hpp>
+#include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/WallClock.hpp>
 
 namespace drop_copy_gateway {
@@ -112,6 +113,14 @@ struct DropCopyConfiguration {
 
     /// The trading day the service was started for, from its command line, as the number yyyymmdd.
     int32_t trading_day{0};
+
+    /// Where the matching engine publishers serve the technical_events topic, from which the service learns of the end of
+    /// the trading day (docs/venue/start_and_end_of_day.md, section 4.4). From `[technical_events]`.
+    pubsub_itc_fw::TechnicalEventsSubscription technical_events;
+    /// The file of this instance's last trading state, which outlives the day. It records the end of the day once seen, and
+    /// is read first at start-up, so that a service started again after the end exits at once. From `[end_of_day]
+    /// last_state_file`.
+    std::string last_state_file;
 
     /// The clock the SendingTime of each message is taken from.
     std::shared_ptr<pubsub_itc_fw::WallClock> wall_clock{std::make_shared<pubsub_itc_fw::SystemWallClock>()};

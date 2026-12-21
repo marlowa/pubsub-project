@@ -108,4 +108,14 @@ TEST(TechnicalEventsSubscriptionTest, AnotherPhaseOrAnotherMessageIsNotTheEnd) {
     EXPECT_FALSE(TechnicalEventsSubscription::is_end_of_day_end(delivered(end, 1000), 20'261'119));
 }
 
+// A record as a TopicSubscriberChannel delivers it, as its PDU id and encoded bytes, is judged the same way.
+TEST(TechnicalEventsSubscriptionTest, ARecordGivenAsItsBytesIsJudgedTheSameWay) {
+    const std::vector<uint8_t> end = technical_event(TradingPhase::EndOfDayEnd, 20'261'119);
+    const std::vector<uint8_t> begin = technical_event(TradingPhase::EndOfDayBegin, 20'261'119);
+    EXPECT_TRUE(TechnicalEventsSubscription::is_end_of_day_end(TechnicalEvent::message_pdu_id, end.data(), end.size(), 20'261'119));
+    EXPECT_FALSE(TechnicalEventsSubscription::is_end_of_day_end(TechnicalEvent::message_pdu_id, end.data(), end.size(), 20'261'118));
+    EXPECT_FALSE(TechnicalEventsSubscription::is_end_of_day_end(TechnicalEvent::message_pdu_id, begin.data(), begin.size(), 20'261'119));
+    EXPECT_FALSE(TechnicalEventsSubscription::is_end_of_day_end(1000, end.data(), end.size(), 20'261'119));
+}
+
 } // namespaces

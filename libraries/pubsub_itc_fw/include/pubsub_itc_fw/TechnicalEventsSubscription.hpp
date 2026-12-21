@@ -65,6 +65,12 @@ struct TechnicalEventsSubscription {
      */
     [[nodiscard]] static bool is_end_of_day_end(const EventMessage& message, int32_t trading_day);
 
+    /**
+     * @brief As is_end_of_day_end() above, for a record given as its PDU id and encoded bytes, as a TopicSubscriberChannel
+     *        delivers it.
+     */
+    [[nodiscard]] static bool is_end_of_day_end(int16_t pdu_id, const uint8_t* payload, size_t size, int32_t trading_day);
+
     /// Records in the last-state file at @p last_state_file that the end-of-day end of @p trading_day has been seen
     /// (LastStateFile). An empty path records nothing.
     static void record_the_end(const std::string& last_state_file, int32_t trading_day);

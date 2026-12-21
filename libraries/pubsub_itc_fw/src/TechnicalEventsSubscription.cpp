@@ -67,15 +67,19 @@ std::vector<std::string> TechnicalEventsSubscription::register_publishers(Servic
 }
 
 bool TechnicalEventsSubscription::is_end_of_day_end(const EventMessage& message, int32_t trading_day) {
-    if (message.pdu_id() != TechnicalEvent::message_pdu_id) {
+    return is_end_of_day_end(message.pdu_id(), message.payload(), static_cast<size_t>(message.payload_size()), trading_day);
+}
+
+bool TechnicalEventsSubscription::is_end_of_day_end(int16_t pdu_id, const uint8_t* payload, size_t size, int32_t trading_day) {
+    if (pdu_id != TechnicalEvent::message_pdu_id) {
         return false;
     }
-    std::vector<uint8_t> arena(static_cast<size_t>(message.payload_size()) + 256);
+    std::vector<uint8_t> arena(size + 256);
     BumpAllocator allocator(arena.data(), arena.size());
     size_t bytes_consumed = 0;
     size_t arena_bytes_needed = 0;
     TechnicalEventView event{};
-    if (!decode(event, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, allocator, arena_bytes_needed)) {
+    if (!decode(event, payload, size, bytes_consumed, allocator, arena_bytes_needed)) {
         return false;
     }
     return event.phase == TradingPhase::EndOfDayEnd && event.trading_day == trading_day;

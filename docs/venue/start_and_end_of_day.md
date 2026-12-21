@@ -230,8 +230,8 @@ and apply each record as it arrives.
 
 1. **Every component subscribes to the end of day.** The end of day is two events (decision 3), and every component
    receives both. The matching engines, the publishers, the follower sequencer and the gateways receive every phase
-   today, by the routes in section 4.1. The arbiters, the witness, the authentication services and the administration
-   service receive no phase change at all, and have to subscribe to the `technical_events` topic, which exists to
+   today, by the routes in section 4.1. The arbiters, the witness, the authentication services, the drop copy gateways
+   and the administration service receive no phase change at all, and have to subscribe to the `technical_events` topic, which exists to
    carry the phase to whatever subscribes. The end-of-day end is what tells a component that from then on the
    departure of another component is expected (decision 2).
 
@@ -256,7 +256,8 @@ and apply each record as it arrives.
    - **the leading sequencer** tells the follower sequencer, both matching engines, both publishers and the
      gateways. It does not shut down until the follower sequencer has confirmed that it holds the end-of-day end
      (decision 4, case 2);
-   - **each publisher** tells the arbiters, the witness, the authentication services and the administration service,
+   - **each publisher** tells the arbiters, the witness, the authentication services, the drop copy gateways and the
+     administration service,
      by publishing the end on the `technical_events` topic. A publisher cannot know whether a subscriber has received
      a message, so after publishing the end it stays up for a fixed time, so that a subscriber reconnecting at that
      moment still receives it. The time is a setting of the publisher's configuration, 10 seconds. A
@@ -522,6 +523,7 @@ status 3:
 | Publishers | the record in their copy of the WAL | publish it on `technical_events`, then stay up for the time set in their configuration, 10 seconds |
 | Gateways | `OrderAcceptance` from the leading sequencer | log each member out, saying the trading day has ended (decisions 12 and 13) |
 | Arbiters, witness, authentication services | the `technical_events` topic, which their thread subscribes to (decisions 10a to 10c) | nothing more |
+| Drop copy gateways | the `technical_events` topic, a subscription of their own beside their clients' subscriptions to `execution_reports` | log each client out, saying the trading day has ended |
 | Administration service | the `technical_events` topic, from Java (decision 11) | nothing more |
 
 A component that meets the end-of-day end in records it receives while being caught up acts on it once it has caught

@@ -243,6 +243,16 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
     bool find_feed(const pubsub_itc_fw::ConnectionID& id, Session*& session, Feed*& feed);
     bool feed_service(std::string_view service_name, Session*& session, Feed*& feed);
 
+    // --- the end of the trading day ------------------------------------------------------------------------------
+
+    // Whether @p id is one of the connections to the publishers' technical_events listeners.
+    [[nodiscard]] bool is_technical_events_connection(const pubsub_itc_fw::ConnectionID& id) const;
+    // A message on one of those connections.
+    void on_technical_events_message(const pubsub_itc_fw::EventMessage& message);
+    // A record of the technical_events topic: on the end-of-day end of this service's trading day, every client is logged
+    // out and the service stops for the end of day (docs/venue/start_and_end_of_day.md, section 4.4).
+    void on_technical_event(const pubsub_itc_fw::TopicRecordView& record);
+
     // --- authentication ------------------------------------------------------------------------------------------
 
     pubsub_itc_fw::ConnectionID authentication_connection() const;
@@ -298,6 +308,10 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
     std::vector<char> report_buffer_;
     // Scratch space for decoding the report in a record.
     std::vector<uint8_t> report_arena_;
+    // The subscription to the technical_events topic, and its connections, one to each publisher that is run.
+    pubsub_itc_fw::TopicSubscriberChannel technical_events_;
+    std::vector<pubsub_itc_fw::ConnectionID> technical_events_connections_;
+    bool end_of_day_seen_{false};
     // How many subscriptions have been made, so that each is named differently to the publisher.
     int64_t subscriptions_made_{0};
     // Records on the topic that carry no comp id, and so belong to no firm and are copied to no session.

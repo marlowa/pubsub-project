@@ -146,7 +146,10 @@ last lines, and then the client has seen numbers the file does not hold; the cli
 sent next, and an operator resets the session's numbers with the client.
 
 The files belong to the trading day and are archived with its other files at the end of the day
-([the start and end of the day](start_and_end_of_day.md), section 2.1). A development run started on a fresh WAL
+([the start and end of the day](start_and_end_of_day.md), section 2.1). The service learns of the end of the day from the
+`technical_events` topic, which it subscribes to on both publishers. When the end of its own trading day arrives, it records it in its
+last-state file (`[end_of_day] last_state_file`), sends each logged-on client a Logout saying the trading day has ended, and stops. A
+service started again after that finds the end in the file and exits at once. A development run started on a fresh WAL
 clears them (`devenv.py --fresh-wal`), because the new WAL numbers the topic's records from 1 again.
 
 A resend can reach back to the start of the trading day, because the venue keeps the whole day's WAL

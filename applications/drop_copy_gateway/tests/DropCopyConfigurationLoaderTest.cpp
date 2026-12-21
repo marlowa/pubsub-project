@@ -64,6 +64,15 @@ cpu_pinning_enabled = false
 cpu_pinning_reserve_cpu0 = true
 connect_retry_warning_interval = "15m"
 
+[technical_events]
+primary_host   = "127.0.0.1"
+primary_port   = 11046
+secondary_host = ""
+secondary_port = 0
+
+[end_of_day]
+last_state_file = "run/drop_copy_gateway_a.last_state"
+
 [event_queue_pool]
 objects_per_slab = 64
 initial_slabs    = 1
