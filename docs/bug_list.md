@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 351 |
-| Open | 57 (28 defects, 29 tasks) |
+| Bugs recorded | 352 |
+| Open | 58 (29 defects, 29 tasks) |
 | Closed | 294 |
-| Next id | BUG-0352 |
+| Next id | BUG-0353 |
 
 ## Open bugs by severity
 
-1 high, 34 medium, 22 low.
+1 high, 34 medium, 23 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -70,6 +70,7 @@
 | [BUG-0344](#bug_0344) | low | defect | The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support |
 | [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
 | [BUG-0347](#bug_0347) | low | defect | A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted |
+| [BUG-0352](#bug_0352) | low | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
 
 ---
 
@@ -170,6 +171,25 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0352: A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second {#bug_0352}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-21 |
+| Recorded | 2026-12-21 |
+| How | Making again the run that showed BUG-0349: 3 million orders placed with `scripts/perf_run.py`, then the venue started again on that WAL, so that the four sessions' orders were cancelled |
+| Impact | For nearly three minutes the standby matching engine could not have taken over. A catch-up after a restart in the middle of a busy day would leave the venue without a standby for as long |
+| Description | The standby engine lost the connection its records came on while it cancelled the four sessions' orders, and asked to be caught up again from record 6000013 at 05:29:18. The leading sequencer answered with the 2,000,001 records after it. The engine logs its progress every 15 seconds: 68,610 records at 05:29:33, 91,175 at 05:29:48, 117,341 at 05:30:03, 162,582 at 05:30:18, 254,088 at 05:30:48, 299,851 at 05:31:03 and 347,132 at 05:31:18, so between about 1,500 and 3,000 records a second; it then had the other 1,650,000 by 05:32:10, about 32,000 a second |
+
+At 05:31:20 both matching engines, both sequencers and both order gateways' reactor threads were each using a whole core or more,
+with no orders arriving. Which of them was holding the catch-up back is not known. The Quill log of that run was written over by the
+next run, so only the figures above remain.
+
+**What is wanted.** Make the run again and find what the catch-up waits on in its slow part: the leading sequencer's reading of its
+WAL, its sending, or the engine's applying. Then decide whether it needs to be faster, against how long the venue may go without a
+standby.
 
 ### BUG-0351: A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes {#bug_0351}
 
