@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 354 |
-| Open | 60 (31 defects, 29 tasks) |
+| Bugs recorded | 355 |
+| Open | 61 (32 defects, 29 tasks) |
 | Closed | 294 |
-| Next id | BUG-0355 |
+| Next id | BUG-0356 |
 
 ## Open bugs by severity
 
-2 high, 34 medium, 24 low.
+2 high, 33 medium, 26 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -48,7 +48,6 @@
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
-| [BUG-0353](#bug_0353) | medium | defect | With the order activity recorder and Kafka running, every order takes about 7 microseconds longer at the median and 26 at the 99th percentile, although the order path does no more work |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -72,7 +71,9 @@
 | [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
 | [BUG-0347](#bug_0347) | low | defect | A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted |
 | [BUG-0352](#bug_0352) | low | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
+| [BUG-0353](#bug_0353) | low | defect | Memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path |
 | [BUG-0354](#bug_0354) | low | defect | Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread |
+| [BUG-0355](#bug_0355) | low | defect | The order viewer spends about 100 microseconds of processor time on each event, and copies the whole of an order's fields and steps for every event of it |
 
 ---
 
@@ -174,6 +175,29 @@ went looking.
 
 ## Open
 
+### BUG-0355: The order viewer spends about 100 microseconds of processor time on each event, and copies the whole of an order's fields and steps for every event of it {#bug_0355}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-21 |
+| Recorded | 2026-12-21 |
+| How | Counting the processor time of each thread of the order viewer, `com.pubsub.orderevents.OrderViewer`, over two batches of 10,000 orders sent one after the other at 1,000 a second, while investigating [BUG-0353](#bug_0353) |
+| Impact | The viewer uses about a quarter of a core once it has finished starting, for a page that shows at most 10,000 orders, and more of the machine's cache and memory than it needs, which on the development machine slows the order path ([BUG-0353](#bug_0353)) |
+| Description | In the second batch the viewer's main thread used 1.0 seconds, about 100 microseconds an event, and its garbage collector 0.7 seconds. In the first batch the runtime's compiler threads used 3.4 seconds of a total of 5.9, so most of the cost at first is the runtime starting |
+
+Two things in the code make each event cost more than it needs to:
+
+- `OrderBook.changed` makes a new copy of the order's whole map of fields and whole list of steps for every event of it, so the
+  tenth event of an order copies the nine before it.
+- `EventDecoder.decode` makes a new `GenericDatumReader` from the writer's and the reader's schemas for every event. Avro keeps
+  the work of matching the two schemas in a cache keyed on the schema objects themselves, so it is done again unless the same
+  objects are given each time; whether they are has not been checked.
+
+**What is wanted.** A profile of the main thread in steady running, to find which of these, or what else, takes the time. Then
+change the order book to add to an order in place and to copy only for the page, every half second, and make one reader for each
+writer schema.
+
 ### BUG-0354: Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread {#bug_0354}
 
 | | |
@@ -193,46 +217,42 @@ soon after one of those, whose report has not been written.
 **What is wanted.** Stop the loop once the record numbered `read_through` has been read, so that the cursor is never asked
 for a record beyond it; and a test that counts the reads, failing with the loop as it is.
 
-### BUG-0353: With the order activity recorder and Kafka running, every order takes about 7 microseconds longer at the median and 26 at the 99th percentile, although the order path does no more work {#bug_0353}
+### BUG-0353: Memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path {#bug_0353}
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | low |
 | Found | 2026-12-21 |
 | Recorded | 2026-12-21 |
-| How | Comparing the order round trip of the build of `1f3432ab`, before the recorder was built, with the build of 21 December 2026, the recorder off and on, in alternating runs. Each run sends 10 bursts of 1,000 orders at 1,000 a second to FIX gateway a from a load client on cores 0 and 1, on fresh WALs |
-| Impact | Wherever the recorder runs, every order and its execution report take about 9% longer, and the slowest one in a hundred about 28% longer. With the recorder off the order path is as fast as before the recorder was built |
-| Description | The recorder is started, with Kafka, only where the environment file's `[oar]` section enables it. Its being there slows every stage of the order path by about the same share, including stages that do nothing for it, such as the matching engine's own work on an order |
+| How | Comparing the order round trip with the order activity recorder off and on, in alternating runs. Each run sends 10 bursts of 1,000 orders at 1,000 a second to FIX gateway a from a load client on cores 0 and 1, on fresh WALs, the venue started a few seconds before |
+| Impact | Where the recorder, Kafka and the order viewer run on the same machine as the order path, as in the development environment, every order takes about 5 to 8 microseconds longer at the median and over 30 longer at the 99th percentile. The recorder and Kafka alone add about 2 to 4 at the median. In production Kafka runs on machines of its own, and how much of the effect would remain is not measured |
+| Description | The order path's components run on cores 2 to 15 of this machine, an Intel Core i9-14900F, and every other program, the recorder, Kafka, the schema registry and the order viewer among them, on cores 16 to 31, through the `background_tier` wrapper that `scripts/devenv.py` starts every program with. Cores 2 to 15 are the processor's performance cores and 16 to 31 its efficiency cores. They share no core, but they share the processor's 36 MB cache and its path to memory. Work on cores 16 to 31 that reads and writes much memory slows every stage of the order path by about the same share |
 
-The order round trip measured at FIX gateway a, the median across runs of each run's figure:
+Measured on 21 December 2026 with the machine in measurement mode (`scripts/measurement_machine.py --on`), three runs of each
+condition, alternated. The order round trip at FIX gateway a, the median and the 99th percentile of each run:
 
-| | Runs | Median | 90th percentile | 99th percentile | Mean |
-|---|---|---|---|---|---|
-| Build of `1f3432ab` | 5 | 78.8 µs | 87.8 µs | 90.0 µs | 79.6 µs |
-| Build of 21 December, recorder off | 8 | 79.0 µs | 88.0 µs | 93.9 µs | 80.0 µs |
-| Build of 21 December, recorder on | 3 | 86.0 µs | 98.0 µs | 119.8 µs | 87.1 µs |
+| Condition | Median | 99th percentile |
+|---|---|---|
+| Recorder off | 79.4 to 82.6 µs | 90.0 to 107.9 µs |
+| Recorder on, the order viewer not started | 83.6 to 83.7 µs | 97.5 to 98.9 µs |
+| Recorder on, with the order viewer | 86.5 to 87.6 µs | 128.1 to 131.6 µs |
+| Recorder off, two loops that only compute, on cores 16 and 17 | 84.2 to 84.5 µs | 94.9 to 97.2 µs |
+| Recorder off, two loops that copy 64 MB over and over, on cores 16 and 17 | 95.3 to 95.4 µs | 114.1 to 114.2 µs |
 
-Six further runs, three with the recorder on and three off, repeat the difference, at 85.2 to 86.1 µs at the median against 78.0 to
-80.5 µs. Measured from the order's arrival at the gateway, the time at which each point of the path is reached grows steadily
-along it: 1.7 µs later at the sequencer, 4.9 µs later at the matching engine, 6.3 µs later when the execution report is back at the
-sequencer and 8.1 µs later when it is back at the gateway. The matching engine's own work, from taking the order to sending the
-report, goes from 2.4 to 2.8 µs.
+The two kinds of loop keep cores 16 to 31 equally busy, 13.5 to 14.2% of their time, the same as the recorder with the viewer.
+The loops that copy memory slow the order path about three times as much as those that only compute, and more than the recorder
+does. In every condition the extra time grows steadily along the path: with the recorder on and the viewer running, 1.9 µs at
+the sequencer, 5.8 µs at the matching engine and 9.3 µs when the execution report is back at the gateway, and the matching engine's
+own work on an order takes longer too, although it does nothing for the recorder. The clock speed of cores 2 to 15, read from
+`scaling_cur_freq`, varies from run to run between about 3,450 and 3,900 MHz in every condition and does not follow the load.
 
-What has been ruled out, and what has been seen:
+In the order viewer's first seconds most of its processor time is the Java runtime compiling it, and each run measures those
+seconds, which is why the viewer weighs so heavily here; [BUG-0355](#bug_0355) records its cost when it has finished starting.
 
-- The order path's components run on cores 2 to 15, and the recorder, Kafka and the schema registry on cores 16 to 31, through the
-  `background_tier` wrapper that `scripts/devenv.py` starts every program with. They do not share a core.
-- The clock speed of cores 2 to 15, read from `scaling_cur_freq` every half second during the load, is the same with the recorder
-  on and off: 3,590 to 3,626 MHz against 3,529 to 3,600 MHz.
-- Cores 16 to 31 are 13% busy with the recorder on and 4% busy with it off. In one run of 13 seconds of load, Kafka's broker used
-  10 seconds of processor time and a second Java program, not yet identified, another 10; the recorder itself used 1 second.
-
-The 99th percentile with the recorder off, 93.9 µs against 90.0 µs, ranges over 90.0 to 95.6 µs in its eight runs, and that
-difference is not shown to be real.
-
-**What is wanted.** Find what the order path's cores share with the work on cores 16 to 31 that slows them: the processor's shared
-cache, the memory bus, or interrupts and kernel work on the order path's cores. Identify the second Java program. Then decide
-whether the cost is to be removed, or accepted for an environment that runs the recorder on the same machine as the order path.
+**What is wanted.** Nothing in the venue: the recorder adds little, and the rest is where programs are placed on this machine.
+What would settle the production case is the same comparison on a machine like the production ones, with Kafka on machines of its
+own. On this machine, a latency figure is to be measured with nothing heavy on the other cores, which
+[the latency findings](operations/latency_findings.md) state.
 
 ### BUG-0352: A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second {#bug_0352}
 

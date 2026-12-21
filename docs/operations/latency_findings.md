@@ -554,6 +554,17 @@ higher rate that the venue fails to keep up with.
 **The wait for the follower sequencer grows from 42 to 110 microseconds,** because the follower is as busy as the
 leader and each confirmation waits its turn behind the messages before it.
 
+### On this machine, memory-heavy work on the other cores slows the whole order path
+
+The order path's components run on cores 2 to 15, the performance cores of this Intel Core i9-14900F, and everything else on
+cores 16 to 31, its efficiency cores. The two groups share no core, but they share the processor's 36 MB cache and its path to
+memory. Two loops copying 64 MB over and over on cores 16 and 17 make the median round trip 95.4 µs against 79.4 to 82.6 with
+nothing there; two loops that only compute, keeping those cores as busy, make it 84.4. Every stage of the path slows by about the
+same share. The order activity recorder, Kafka and the order viewer, which the development environment runs on those cores, add
+5 to 8 µs at the median for the same reason ([BUG-0353](../bug_list.md#bug_0353)). A latency figure on this machine is therefore
+measured with nothing heavy running on the other cores, and figures are compared only between runs made under the same
+conditions.
+
 ## Ruled out by measurement
 
 ### Looking for work more often
