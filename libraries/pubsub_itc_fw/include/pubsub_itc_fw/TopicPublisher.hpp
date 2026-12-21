@@ -107,6 +107,17 @@ struct PublishedRecordContents {
  * which is at once when nothing is waiting to be sent, and carries on from there; the thread
  * handles its other events in between.
  *
+ * A subscriber that has caught up is not read for again through the records of other topics written
+ * since. Every record of its topic wakes it, through notify_record_appended(), so when one does, every
+ * record written since it caught up is of other topics, and reading starts at the new record itself.
+ * The publisher knows where that record starts when it has been told of every record written to the
+ * WAL, in order: the record then starts where the last one it was told of ended, and the WAL's count
+ * of records has risen by exactly one. A subscriber reads on from where it stopped, through every record
+ * since, when a record of its topic may have gone by without waking it: while the publisher did not
+ * lead, while the subscriber had no data connection, or when records were written that the publisher
+ * was not told of. The owning thread therefore tells the publisher of every record it writes, as soon as
+ * it has written it.
+ *
  * What each WAL entry holds is described in WalEntryContents.hpp, which reads it. What the
  * entry's own bytes are is the application's business: by default they are the message
  * itself, and the record names no member's session. An application whose entries hold more,
@@ -344,16 +355,40 @@ class TopicPublisher {
         if (seq_no > head_seq_no_) {
             head_seq_no_ = seq_no;
         }
-        if (!is_leader_ || !is_member_(pdu_id)) {
+
+        // Where this record starts is known only when it is the one record written since the last the publisher was told of.
+        const bool start_known = told_of_a_record_ && wal_.record_count() == record_count_when_last_told_ + 1;
+        const WalPosition record_start = end_of_last_record_told_of_;
+        told_of_a_record_ = true;
+        record_count_when_last_told_ = wal_.record_count();
+        end_of_last_record_told_of_ = wal_.write_position();
+        if (!start_known) {
+            note_that_every_subscriber_may_have_missed_a_record();
+        }
+
+        if (!is_member_(pdu_id)) {
+            return;
+        }
+        if (!is_leader_) {
+            note_that_every_subscriber_may_have_missed_a_record();
             return;
         }
 
-        // Wake idle subscribers so their cursor streams the new record.
+        // Wake idle subscribers so their cursor streams the new record. One that cannot have missed a record of its topic
+        // starts reading at this one.
         for (auto& entry : subscribers_) {
-            const SubscriberStream* stream = entry.second.stream.get();
-            if (stream != nullptr && stream->idle && entry.second.data_connection_id.is_valid()) {
-                pump_data(entry.first);
+            SubscriberStream* stream = entry.second.stream.get();
+            if (stream == nullptr || !stream->idle) {
+                continue;
             }
+            if (!entry.second.data_connection_id.is_valid()) {
+                stream->may_have_missed_a_record = true;
+                continue;
+            }
+            if (start_known && !stream->may_have_missed_a_record && is_before(stream->cursor.position(), record_start)) {
+                stream->cursor.open(wal_.directory(), record_start);
+            }
+            pump_data(entry.first);
         }
 
         // Drop subscribers whose ack cursor has fallen out of the retention window.
@@ -395,6 +430,9 @@ class TopicPublisher {
         WalCursor cursor;
         int64_t from_seq_no = 0; // records with record_id <= this are skipped
         bool idle = true;        // true == caught up to the WAL head, waiting for a wakeup
+        // Whether a record of the topic may have been written since the subscriber last caught up without waking it, so that
+        // reading must go on from where it stopped. Cleared each time it catches up.
+        bool may_have_missed_a_record = true;
     };
 
     struct LogicalSubscriber {
@@ -403,6 +441,14 @@ class TopicPublisher {
         std::unique_ptr<SubscriberStream> stream; // present once the data channel has subscribed
         int64_t acked_cursor = 0;                 // last seq_no the subscriber acked; drives the lag policy
     };
+
+    void note_that_every_subscriber_may_have_missed_a_record() {
+        for (auto& entry : subscribers_) {
+            if (entry.second.stream) {
+                entry.second.stream->may_have_missed_a_record = true;
+            }
+        }
+    }
 
     void handle_data_subscribe(ConnectionID connection_id, const std::string& subscriber_id, int64_t from_seq_no) {
         LogicalSubscriber& subscriber = subscribers_[subscriber_id];
@@ -566,6 +612,9 @@ class TopicPublisher {
             }
         }
 
+        if (caught_up) {
+            stream.may_have_missed_a_record = false;
+        }
         if (batch_records_.empty()) {
             stream.idle = caught_up;
             if (!caught_up) {
@@ -638,6 +687,10 @@ class TopicPublisher {
     }
 
     bool is_leader_ = true;
+    // What the WAL held when the publisher was last told of a record, by which it knows where the next record starts.
+    bool told_of_a_record_ = false;
+    size_t record_count_when_last_told_ = 0;
+    WalPosition end_of_last_record_told_of_{};
     std::vector<uint8_t> batch_scratch_;                    // reused per-page payload copy buffer
     std::vector<pubsub_itc_fw::TopicRecord> batch_records_; // reused per-page record list
     std::vector<size_t> batch_offsets_;                     // payload offsets into batch_scratch_

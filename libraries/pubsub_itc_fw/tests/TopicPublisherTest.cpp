@@ -80,6 +80,14 @@ class TopicPublisherTest : public ::testing::Test {
         }
     }
 
+    // Appends records and tells the publisher of each as it is written, as the thread that owns the publisher does.
+    void append_and_tell(int count, int16_t record_type) {
+        for (int i = 0; i < count; ++i) {
+            append(1, record_type);
+            publisher_->notify_record_appended(last_seq_no_, record_type);
+        }
+    }
+
     void subscribe(int64_t from_seq_no) {
         TopicSubscribeRequestView request{};
         request.topic_name = topic_name;
@@ -174,7 +182,8 @@ TEST_F(TopicPublisherTest, ARecordAppendedWhileTheWalIsStillBeingReadIsSentOnceA
     EXPECT_EQ(host_.seq_nos_sent, std::vector<int64_t>{last_seq_no_});
 }
 
-TEST_F(TopicPublisherTest, ASubscriberThatHasCaughtUpIsReadForInBoundedTurnsAfterManyRecordsOfOtherTopics) {
+// The records of other topics are written without the publisher being told of them, so it does not know where the new record starts.
+TEST_F(TopicPublisherTest, ASubscriberIsReadForInBoundedTurnsThroughRecordsThePublisherWasNotToldOf) {
     append(1, topic_record_type);
     subscribe(0);
     write_until_caught_up();
@@ -190,6 +199,47 @@ TEST_F(TopicPublisherTest, ASubscriberThatHasCaughtUpIsReadForInBoundedTurnsAfte
     tell_writable();
     tell_writable();
     EXPECT_EQ(host_.seq_nos_sent, (std::vector<int64_t>{1, last_seq_no_}));
+}
+
+TEST_F(TopicPublisherTest, ASubscriberThatHasCaughtUpIsSentTheNextRecordOfItsTopicAtOnceAfterManyRecordsOfOtherTopics) {
+    append_and_tell(1, topic_record_type);
+    subscribe(0);
+    write_until_caught_up();
+    EXPECT_EQ(host_.seq_nos_sent, std::vector<int64_t>{1});
+
+    append_and_tell(2 * TopicPublisher::max_records_read_per_turn, other_record_type);
+    append_and_tell(1, topic_record_type);
+    EXPECT_EQ(host_.seq_nos_sent, (std::vector<int64_t>{1, last_seq_no_})) << "the new record is sent in the turn it wakes the subscriber";
+    EXPECT_EQ(write_until_caught_up(), 1);
+}
+
+TEST_F(TopicPublisherTest, ARecordOfTheTopicWrittenWhileThePublisherDidNotLeadIsStillSent) {
+    append_and_tell(1, topic_record_type);
+    subscribe(0);
+    write_until_caught_up();
+
+    publisher_->set_leader(false);
+    append_and_tell(10, other_record_type);
+    append_and_tell(1, topic_record_type);
+    const int64_t written_while_not_leading = last_seq_no_;
+    publisher_->set_leader(true);
+    append_and_tell(10, other_record_type);
+    append_and_tell(1, topic_record_type);
+    write_until_caught_up();
+    EXPECT_EQ(host_.seq_nos_sent, (std::vector<int64_t>{1, written_while_not_leading, last_seq_no_}));
+}
+
+TEST_F(TopicPublisherTest, ARecordOfTheTopicWrittenWithoutThePublisherBeingToldIsStillSent) {
+    append_and_tell(1, topic_record_type);
+    subscribe(0);
+    write_until_caught_up();
+
+    append(1, topic_record_type);
+    const int64_t not_told_of = last_seq_no_;
+    append_and_tell(10, other_record_type);
+    append_and_tell(1, topic_record_type);
+    write_until_caught_up();
+    EXPECT_EQ(host_.seq_nos_sent, (std::vector<int64_t>{1, not_told_of, last_seq_no_}));
 }
 
 TEST_F(TopicPublisherTest, ATurnThatFindsSomeRecordsSendsThemWithoutWaitingForAFullPage) {

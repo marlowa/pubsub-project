@@ -327,9 +327,9 @@ causes, so neither raises the alarm, and a recorder that is down long enough to 
 times the rate the venue writes it. The figures for production have to be measured on the production machines, with three Kafka
 machines.
 
-At the end of the day the end-of-day records reach the recorder 5.0 seconds after they are written, in each of the runs at
-100,000 a second, although every execution report is acknowledged within a second: the publisher reads the whole day's records
-again for the technical events subscription before it reaches them. That is [BUG-0351](../bug_list.md#bug_0351).
+At the end of the day the end-of-day records reach the recorder 35 to 50 microseconds after they are written, in each of three
+runs at 100,000 a second: a subscriber that has caught up starts reading at the record of its topic that wakes it, and does not
+read again through the records of other topics written since ([BUG-0351](../bug_list.md#bug_0351)).
 
 ### Step 15: finishing
 

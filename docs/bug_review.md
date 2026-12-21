@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 61 open entries, and each is judged below. The figures:
+There are 60 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 61 open entries, and each is judged below. The figures:
 | New requirement | 10 |
 | Investigation | 19 |
 | Test or tool | 11 |
-| Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0351, BUG-0354, BUG-0355 |
+| Defect that breaks no principle | 8: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0354, BUG-0355 |
 
 **The decisions that would unblock the most.**
 
@@ -222,7 +222,7 @@ with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
 
-Eleven entries.
+Ten entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -235,7 +235,6 @@ Eleven entries.
 | [BUG-0184](bug_list.md#bug_0184): a paused connection sometimes went on delivering | **Investigation**, a **Breach** if the fault is in the reactor | The test fails about one run in four of the coverage build, as the entry records | Find whether pausing fails or the test's timing does, under load |
 | [BUG-0104](bug_list.md#bug_0104): a connection whose reads were paused can stay stalled after they resume | **Investigation** | The kernel's rule for this case is not established | As the entry describes; best done with BUG-0184 |
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
-| [BUG-0351](bug_list.md#bug_0351): a subscriber to a topic with few records that has caught up is read for again through every record of other topics written since, when the next record of its topic comes | **Defect that breaks no principle** | In three replays of a day of 8,000,017 records the end of the day reached the order activity recorder 5.0 seconds after it was written | Start reading near the new record when it wakes a caught-up subscriber, except when a record of its topic may have gone by without waking it; design agreed by Andrew on 21 December 2026, to be built |
 | [BUG-0313](bug_list.md#bug_0313): the free list's 16-byte read of its head assumes an order of memory writes that no checker has checked | **Investigation** | `docs/framework/tla/findings.md` says the models assume one order of writes and names GenMC as the checker for C++ atomics | Run GenMC on the free list's code and record the result |
 
 **Recommended order in this area.** BUG-0128 first, the remaining lock on a path an order can take,
