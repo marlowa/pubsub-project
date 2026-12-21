@@ -9,11 +9,12 @@
 
 ## Open bugs by severity
 
-1 high, 35 medium, 24 low.
+2 high, 34 medium, 24 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
+| [BUG-0351](#bug_0351) | high | defect | A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
@@ -47,7 +48,6 @@
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
-| [BUG-0351](#bug_0351) | medium | defect | A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes |
 | [BUG-0353](#bug_0353) | medium | defect | With the order activity recorder and Kafka running, every order takes about 7 microseconds longer at the median and 26 at the 99th percentile, although the order path does no more work |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -257,7 +257,7 @@ standby.
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | high |
 | Found | 2026-12-20 |
 | Recorded | 2026-12-20 |
 | How | Measuring the order activity recorder for step 14 of the recorder's build plan, by replaying a day of 3 million orders, 8,000,017 records, at 100,000 execution reports a second |
@@ -286,7 +286,7 @@ stopped at 05:33:13. Each had caught up when the WAL held fewer records, so each
 records written since, and the five together needed longer than the 10 seconds. The time each needed is not measured: the publisher
 logs its reading for a subscriber only at Debug.
 
-**What is wanted.** A subscriber that has caught up is not read for through records of other topics. Every record of its topic
+**What is wanted.** The severity is high, raised from medium by Andrew on 21 December 2026, because five components missed the end of a day of 3 million orders. The design below was agreed by Andrew on the same day. A subscriber that has caught up is not read for through records of other topics. Every record of its topic
 written while it is caught up wakes it, so when one does, every record written in between is of other topics, and reading can start
 near the new record, as a new subscription does (`Wal::scan_start_for`), instead of where the subscriber stopped. A record of its topic
 written while the publisher could not wake it, because the subscriber had no data connection or the publisher was not leading, must
