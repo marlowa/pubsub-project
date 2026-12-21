@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -70,6 +71,34 @@ class EventDecoderTest {
             Arrays.copyOf(good, good.length + 1), event(OLD, 7)}) {
             assertThrows(UndecodableEventException.class, () -> decoder(OLD, OLD).decode(bad), Arrays.toString(bad));
         }
+    }
+
+    @Test
+    void aSchemaIsFetchedOnceForEveryEventWrittenWithIt() throws Exception {
+        final AtomicInteger fetches = new AtomicInteger();
+        final EventDecoder decoder = new EventDecoder(NEW.toString(), number -> {
+            fetches.incrementAndGet();
+            return OLD;
+        });
+        for (int event = 0; event < 3; ++event) {
+            assertEquals(42L, decoder.decode(event(OLD, NUMBER)).get("seq_no"));
+        }
+        assertEquals(1, fetches.get());
+    }
+
+    @Test
+    void aSchemaWhoseFetchFailedIsFetchedAgainForTheNextEvent() throws Exception {
+        final AtomicInteger fetches = new AtomicInteger();
+        final EventDecoder decoder = new EventDecoder(OLD.toString(), number -> {
+            if (fetches.incrementAndGet() == 1) {
+                throw new IOException("no answer");
+            }
+            return OLD;
+        });
+        final byte[] good = event(OLD, NUMBER);
+        assertThrows(IOException.class, () -> decoder.decode(good));
+        assertEquals(42L, decoder.decode(good).get("seq_no"));
+        assertEquals(2, fetches.get());
     }
 
     @Test

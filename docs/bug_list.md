@@ -73,7 +73,7 @@
 | [BUG-0352](#bug_0352) | low | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
 | [BUG-0353](#bug_0353) | low | defect | Memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path |
 | [BUG-0354](#bug_0354) | low | defect | Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread |
-| [BUG-0355](#bug_0355) | low | defect | The order viewer spends about 100 microseconds of processor time on each event, and copies the whole of an order's fields and steps for every event of it |
+| [BUG-0355](#bug_0355) | low | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
 
 ---
 
@@ -175,7 +175,7 @@ went looking.
 
 ## Open
 
-### BUG-0355: The order viewer spends about 100 microseconds of processor time on each event, and copies the whole of an order's fields and steps for every event of it {#bug_0355}
+### BUG-0355: The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event {#bug_0355}
 
 | | |
 |---|---|
@@ -186,17 +186,17 @@ went looking.
 | Impact | The viewer uses about a quarter of a core once it has finished starting, for a page that shows at most 10,000 orders, and more of the machine's cache and memory than it needs, which on the development machine slows the order path ([BUG-0353](#bug_0353)) |
 | Description | In the second batch the viewer's main thread used 1.0 seconds, about 100 microseconds an event, and its garbage collector 0.7 seconds. In the first batch the runtime's compiler threads used 3.4 seconds of a total of 5.9, so most of the cost at first is the runtime starting |
 
-Two things in the code make each event cost more than it needs to:
+In the code, each event costs more than it needs to because:
 
 - `OrderBook.changed` makes a new copy of the order's whole map of fields and whole list of steps for every event of it, so the
   tenth event of an order copies the nine before it.
-- `EventDecoder.decode` makes a new `GenericDatumReader` from the writer's and the reader's schemas for every event. Avro keeps
-  the work of matching the two schemas in a cache keyed on the schema objects themselves, so it is done again unless the same
-  objects are given each time; whether they are has not been checked.
 
-**What is wanted.** A profile of the main thread in steady running, to find which of these, or what else, takes the time. Then
-change the order book to add to an order in place and to copy only for the page, every half second, and make one reader for each
-writer schema.
+`EventDecoder` keeps one reader for each writer schema, made the first time an event with that schema's number is decoded. That
+took the main thread from 1.00 to 1.08 seconds for the second batch to 0.76 to 0.79, in three runs of each, about 77 microseconds an
+event; the whole viewer from 2.35 to 2.71 seconds to 1.95 to 2.30.
+
+**What is wanted.** A profile of the main thread in steady running, to confirm that the copying takes most of what is left. Then
+change the order book to add to an order in place and to copy only for the page, every half second.
 
 ### BUG-0354: Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread {#bug_0354}
 
