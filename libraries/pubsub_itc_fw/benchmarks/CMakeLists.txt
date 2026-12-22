@@ -113,3 +113,28 @@ message(STATUS "  Added benchmark: epoch_store_cost")
 install(TARGETS epoch_store_cost
     RUNTIME DESTINATION bin_benchmarks
 )
+
+# -----------------------------------------------------------------------------
+# wal_append_cost: how long Wal::append takes to write one record, for the record sizes the venue writes
+# (BUG-0323).
+add_executable(wal_append_cost
+    src/WalAppendCost.cpp
+)
+
+target_link_libraries(wal_append_cost PRIVATE
+    pubsub_itc_fw
+    benchmark::benchmark
+    pthread
+)
+
+# No -O optimisation level here, for the reason given for prometheus_observe_overhead above.
+target_compile_options(wal_append_cost PRIVATE
+    -g
+    -fno-omit-frame-pointer
+)
+
+message(STATUS "  Added benchmark: wal_append_cost")
+
+install(TARGETS wal_append_cost
+    RUNTIME DESTINATION bin_benchmarks
+)

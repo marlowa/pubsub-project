@@ -56,6 +56,7 @@ add_executable(pubsub_itc_fw_tests
     TomlConfigurationTest.cpp
     WalCursorTest.cpp
     WalTest.cpp
+    WalAppendHeapUseTest.cpp
     CatchUpTallyTest.cpp
     FileSystemUtilsTest.cpp
     FixedCapacityRingBufferTest.cpp
@@ -101,6 +102,13 @@ target_link_libraries(pubsub_itc_fw_tests PRIVATE
     pubsub_itc_fw_test_helpers
     GTest::gtest_main
 )
+
+# WalAppendHeapUseTest.cpp replaces the global operator new and delete to count heap use, as
+# applications/fix_common/tests/ThrottleHeapUseTest.cpp does, and for the reason given there Clang must be told that
+# their declarations without noexcept are intended.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    set_source_files_properties(WalAppendHeapUseTest.cpp PROPERTIES COMPILE_OPTIONS "-Wno-implicit-exception-spec-mismatch")
+endif()
 
 target_include_directories(pubsub_itc_fw_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../include

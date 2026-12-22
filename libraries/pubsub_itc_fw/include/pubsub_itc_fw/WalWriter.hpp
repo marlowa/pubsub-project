@@ -111,6 +111,26 @@ class WalWriter {
     void append(int64_t record_id, const void* payload, size_t size);
 
     /**
+     * @brief Appends one record to the WAL (no fsync) whose payload is given in two pieces, which are
+     *        written one after the other, so that the record on disk is the same as if the two had been
+     *        joined into one and given to the form of append() above.
+     *
+     * Wal::append() uses this to put its own small header in front of the caller's bytes without first
+     * copying both into a buffer: each piece is copied once, straight into the mapped segment, and the
+     * checksum is computed over the two in turn. Nothing is allocated, whatever the size of the record.
+     *
+     * Rolls to a new segment automatically when the current one is full.
+     *
+     * @param[in] record_id    Application-supplied monotonic record identifier.
+     * @param[in] first_piece  Pointer to the bytes that start the payload.
+     * @param[in] first_size   Number of bytes in the first piece.
+     * @param[in] second_piece Pointer to the bytes that follow them. Not read when second_size is 0.
+     * @param[in] second_size  Number of bytes in the second piece.
+     * @pre first_size + second_size must not exceed segment_size. Violating this throws PreconditionAssertion.
+     */
+    void append(int64_t record_id, const void* first_piece, size_t first_size, const void* second_piece, size_t second_size);
+
+    /**
      * @brief Closes the current segment and stops the segment-preparing helper, so that the log can
      *        be changed on disk and the writer opened again with open().
      *

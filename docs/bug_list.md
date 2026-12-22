@@ -2,19 +2,18 @@
 
 | | |
 |---|---|
-| Bugs recorded | 356 |
-| Open | 61 (32 defects, 29 tasks) |
-| Closed | 295 |
-| Next id | BUG-0357 |
+| Bugs recorded | 357 |
+| Open | 61 (31 defects, 30 tasks) |
+| Closed | 296 |
+| Next id | BUG-0358 |
 
 ## Open bugs by severity
 
-2 high, 32 medium, 27 low.
+1 high, 33 medium, 27 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
-| [BUG-0323](#bug_0323) | high | defect | Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap, and most execution reports are larger |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
@@ -47,6 +46,7 @@
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
+| [BUG-0357](#bug_0357) | medium | task | Every WAL record's checksum is computed a byte at a time, which is nearly all the time writing a record takes, and every reader computes it again |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -174,6 +174,35 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0357: Every WAL record's checksum is computed a byte at a time, which is nearly all the time writing a record takes, and every reader computes it again {#bug_0357}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-22 |
+| Recorded | 2026-12-22 |
+| How | Measuring `Wal::append` with `bin_benchmarks/wal_append_cost` before and after the change for [BUG-0323](#bug_0323), and profiling it with `perf` |
+| Impact | Writing a record takes about 1.5 nanoseconds a byte, nearly all of it the checksum. The leading sequencer writes each new order and each execution report on the thread that handles orders, so an order of about 420 bytes and its report of about 513 cost about 650 and 790 nanoseconds, about 1.4 microseconds of an order round trip of about 82. Every component that reads the WAL through `WalCursor` or `WalReader` computes each record's checksum again: the follower sequencer, the matching engines, the matching engine publishers and the readers that catch up. With orders of about 900 bytes each record would cost about 1.4 microseconds to write |
+| Description | Each WAL record ends with a CRC-32 checksum of its header and payload, so that a damaged or half-written record is recognised. It is computed with a table of 256 entries, one byte at a time, which is the slowest of the usual ways. Ways that handle eight bytes at a time, or use the processor's own CRC instruction, are many times faster |
+
+**What was measured.** `bin_benchmarks/wal_append_cost`, pinned to core 4 on this machine with measurement mode on, on the
+`/nvme` disk: payloads of 72, 423, 498, 513 and 900 bytes take 142, 657, 766, 788 and 1,355 nanoseconds a record, about 1.47
+nanoseconds for each byte more. In a `perf` profile of the 513-byte case, `Crc32::feed` has 40.2% of the samples and the copying of
+the record (`__memmove_avx_unaligned_erms`) 0.3%; the rest of the profile is making the segment before timing starts.
+
+**Where.** `Crc32::feed` in `libraries/pubsub_itc_fw/src/Crc32.cpp`, called by `WalWriter::append` and by
+`valid_entry_size_at` in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalEntryChecks.hpp`, which `WalCursor` and `WalReader`
+use for every record they read.
+
+**What is to be decided.** Which of two ways to take, measured with `wal_append_cost` and the order round trip before and after:
+
+1. Keep CRC-32 and compute it eight bytes at a time with eight tables (the method usually called slicing-by-8). The checksum
+   written does not change, so neither does anything on disk.
+2. Change to CRC-32C, whose polynomial the processor's `crc32` instruction computes (SSE 4.2, which every build already
+   requires with `-march=x86-64-v2`). This is the fastest, but changes the checksum of every record, and the snapshot's, so a
+   WAL written by one build cannot be read by the other.
 
 ### BUG-0356: A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it {#bug_0356}
 
@@ -538,31 +567,6 @@ while it holds fewer records than its peer held, by reading how publisher leader
 scenario that makes it happen. If it cannot, the entry is closed with the reason. If it can, the boundary has to
 cover what the other publisher held, for example by the new leader catching up before it accepts subscriptions, and
 scenario 146 gains a change of publisher leader between the two logons.
-
-### BUG-0323: Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap, and most execution reports are larger {#bug_0323}
-
-| | |
-|---|---|
-| Severity | high |
-| Found | 2026-12-09 |
-| Recorded | 2026-12-09 |
-| How | Reading the code, to check a claim in an outside review of the project that a large WAL record uses `std::vector`. Measured on 21 December 2026 with `scripts/heap_allocation_count.py` and by reading the records of a WAL |
-| Impact | The sequencer's thread makes a heap allocation and a release for most execution reports it writes, on the order path, against principle F5, and every matching engine publisher does the same for its own copy of the WAL. With orders of about 900 bytes, as other venues' orders can be, every order would too. With glibc's allocator on this machine each call is cheap, 0.01% of the sequencer thread's time for each of `malloc` and `free` in a profile of 3 million orders, but its cost depends on the allocator and its state, not on the venue |
-| Description | Before writing a record, the WAL copies the record's header and its payload into one buffer. For a record of up to 512 bytes the buffer is on the stack; for a larger one it is a `std::vector` made for that record and freed when the call returns. Execution reports are larger even without party or underlying groups |
-
-**Where.** `Wal::append` in `libraries/pubsub_itc_fw/src/Wal.cpp`: `stack_buffer_size` is 512, and above it
-`heap_buffer.resize(total)`. Every record the sequencer writes passes through it, by `ReplicatedWal::append`.
-
-**What was measured.** `heap_allocation_count.py --expectations scripts/heap_allocation_expectations.toml`, at its
-default load, fails: in its 60-second window the two sequencers' threads made 62,976 and 62,988 heap allocations, every
-one from `SequencerThread::forward_report_from_engine` through `ReplicatedWal::append`, 527 bytes each on average. In the
-WAL of a day of 3 million orders placed with `perf_run.py`, the first 400,000 records hold new orders of 403 to 423 bytes,
-none over 512, and execution reports of 493 to 513 bytes, of which 156,176 of 196,172 are over 512. The count is run only
-when asked for, which is why the failure was not seen.
-
-**What is wanted.** No copy at all: the writer takes the header and the payload as two pieces and writes them one after
-the other, so that no buffer of the record's size is needed. Then `heap_allocation_count.py` run again, to show that
-nothing is allocated, and the order latency measured before and after.
 
 ### BUG-0322: What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided {#bug_0322}
 
@@ -2446,6 +2450,32 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0323: Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap, and most execution reports are larger {#bug_0323}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| How | Reading the code, to check a claim in an outside review of the project that a large WAL record uses `std::vector`. Measured on 21 December 2026 with `scripts/heap_allocation_count.py` and by reading the records of a WAL |
+| Impact | The sequencer's thread makes a heap allocation and a release for most execution reports it writes, on the order path, against principle F5, and every matching engine publisher does the same for its own copy of the WAL. With orders of about 900 bytes, as other venues' orders can be, every order would too. With glibc's allocator on this machine each call is cheap, 0.01% of the sequencer thread's time for each of `malloc` and `free` in a profile of 3 million orders, but its cost depends on the allocator and its state, not on the venue |
+| Fixed | 2026-12-22 -- `WalWriter::append` has a second form that takes a record's payload as two pieces and copies each straight into the mapped segment, computing the checksum over the two in turn. `Wal::append` writes its 14-byte header on its own stack and gives that and the caller's bytes as the two pieces, so a record is copied once and nothing is allocated, whatever its size. What reaches the disk is the same, byte for byte, so no reader changes. `WalAppendHeapUseTest.cpp` counts the heap allocations `Wal::append` makes for payloads of 72 to 4,000 bytes and requires none; with the old `Wal::append` it fails for 499 bytes and above and passes for 498. `WalWriterReaderTest.ARecordGivenInTwoPiecesIsWrittenAsTheSameBytesAsWhenGivenInOne` compares the segment files written both ways, and fails, with `WalClassTest.RecordsLongerThanFiveHundredAndTwelveBytesAreReadBackExactly`, when the second piece is left out of the checksum. `heap_allocation_count.py --expectations scripts/heap_allocation_expectations.toml` passes: neither sequencer's thread makes a heap call in its window. `bin_benchmarks/wal_append_cost`, three alternating runs of each build: a 513-byte payload takes 788 to 789 ns against 823, a 900-byte one 1,354 to 1,355 ns against 1,398, and payloads of 512 bytes or less change by less than 10 ns. The order's round trip at the FIX gateway, five alternating runs of each library: 82.0 to 83.8 microseconds at the median against 82.0 to 83.1, and 90.0 at the 99th percentile in both, so the change is too small for the round trip to show |
+| Description | Before writing a record, the WAL copies the record's header and its payload into one buffer. For a record of up to 512 bytes the buffer is on the stack; for a larger one it is a `std::vector` made for that record and freed when the call returns. Execution reports are larger even without party or underlying groups |
+
+**Where.** `Wal::append` in `libraries/pubsub_itc_fw/src/Wal.cpp`: `stack_buffer_size` is 512, and above it
+`heap_buffer.resize(total)`. Every record the sequencer writes passes through it, by `ReplicatedWal::append`.
+
+**What was measured.** `heap_allocation_count.py --expectations scripts/heap_allocation_expectations.toml`, at its
+default load, fails: in its 60-second window the two sequencers' threads made 62,976 and 62,988 heap allocations, every
+one from `SequencerThread::forward_report_from_engine` through `ReplicatedWal::append`, 527 bytes each on average. In the
+WAL of a day of 3 million orders placed with `perf_run.py`, the first 400,000 records hold new orders of 403 to 423 bytes,
+none over 512, and execution reports of 493 to 513 bytes, of which 156,176 of 196,172 are over 512. The count is run only
+when asked for, which is why the failure was not seen.
+
+**What is wanted.** No copy at all: the writer takes the header and the payload as two pieces and writes them one after
+the other, so that no buffer of the record's size is needed. Then `heap_allocation_count.py` run again, to show that
+nothing is allocated, and the order latency measured before and after.
 
 ### BUG-0351: A subscriber to a topic with few records, such as the technical events, that has caught up is read for again through every record of other topics written since, when the next record of its topic comes {#bug_0351}
 

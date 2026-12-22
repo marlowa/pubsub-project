@@ -558,29 +558,39 @@ void WalWriter::ensure_capacity(size_t bytes_needed) {
 // append() -- the commit act
 
 void WalWriter::append(int64_t record_id, const void* payload, size_t size) {
+    append(record_id, payload, size, nullptr, 0);
+}
+
+void WalWriter::append(int64_t record_id, const void* first_piece, size_t first_size, const void* second_piece, size_t second_size) {
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
     writer_thread_.check();
 #endif
-    const size_t total = sizeof(WalEntryHeader) + size + sizeof(uint32_t);
+    const size_t payload_size = first_size + second_size;
+    const size_t total = sizeof(WalEntryHeader) + payload_size + sizeof(uint32_t);
     ensure_capacity(total);
 
     WalEntryHeader header{};
     header.magic = entry_magic;
-    header.payload_size = static_cast<uint32_t>(size);
+    header.payload_size = static_cast<uint32_t>(payload_size);
     header.record_id = record_id;
     header.filler = 0;
 
     uint8_t* dest = mmap_ptr_ + write_offset_;
 
     std::memcpy(dest, &header, sizeof(WalEntryHeader));
-    std::memcpy(dest + sizeof(WalEntryHeader), payload, size);
+    std::memcpy(dest + sizeof(WalEntryHeader), first_piece, first_size);
 
     Crc32 crc;
     crc.feed(&header, sizeof(WalEntryHeader));
-    crc.feed(payload, size);
+    crc.feed(first_piece, first_size);
+    // memcpy must not be given a null pointer even for no bytes, and the one-piece form passes one.
+    if (second_size > 0) {
+        std::memcpy(dest + sizeof(WalEntryHeader) + first_size, second_piece, second_size);
+        crc.feed(second_piece, second_size);
+    }
     const uint32_t checksum = crc.finalize();
 
-    std::memcpy(dest + sizeof(WalEntryHeader) + size, &checksum, sizeof(uint32_t));
+    std::memcpy(dest + sizeof(WalEntryHeader) + payload_size, &checksum, sizeof(uint32_t));
 
     write_offset_ += total;
 }

@@ -167,6 +167,11 @@ record needs nothing but the WAL frame's `length`; a reader that wants to *route
 this header. For the sequencer, the PDU is the `WalRecord` envelope around an order, a cancel
 or an execution report.
 
+`Wal::append` writes the header on its own stack and gives it and the caller's bytes to
+`WalWriter::append` as two pieces, which are copied one after the other straight into the mapped
+segment, with the checksum computed over both. A record is therefore copied once, and nothing is
+allocated from the heap, whatever its size (principle F5).
+
 ### `wall_time_ns` is data, never an ordering key
 
 The timestamp in that payload header records *when* the writer stamped the record. It says

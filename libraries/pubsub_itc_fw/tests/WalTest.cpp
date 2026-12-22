@@ -457,6 +457,41 @@ TEST_F(WalClassTest, OversizedPayloadThrows) {
     EXPECT_THROW(wal.append(1, 1000, big.data(), static_cast<int>(big.size()), 0, 0), pubsub_itc_fw::PreconditionAssertion);
 }
 
+// Records of every size the venue writes, either side of 512 bytes, are read back exactly as they were given.
+TEST_F(WalClassTest, RecordsLongerThanFiveHundredAndTwelveBytesAreReadBackExactly) {
+    const std::vector<int> payload_sizes = {72, 498, 499, 513, 900, 3000};
+    std::vector<std::vector<uint8_t>> payloads;
+    for (const int payload_size : payload_sizes) {
+        std::vector<uint8_t> payload(static_cast<size_t>(payload_size));
+        for (size_t index = 0; index < payload.size(); ++index) {
+            payload[index] = static_cast<uint8_t>(index * 13U + static_cast<size_t>(payload_size));
+        }
+        payloads.push_back(payload);
+    }
+    {
+        Wal wal;
+        wal.open(dir_, segment_size);
+        for (size_t index = 0; index < payloads.size(); ++index) {
+            const auto seq_no = static_cast<int64_t>(index) + 1;
+            wal.append(seq_no, static_cast<int16_t>(1000 + index), payloads[index].data(), static_cast<int>(payloads[index].size()), seq_no * 1'000'000,
+                       static_cast<int32_t>(index) + 5);
+        }
+    }
+
+    std::vector<CapturedRecord> records;
+    Wal wal;
+    wal.open(dir_, segment_size, capture(records));
+    ASSERT_EQ(records.size(), payloads.size());
+    for (size_t index = 0; index < payloads.size(); ++index) {
+        const auto seq_no = static_cast<int64_t>(index) + 1;
+        EXPECT_EQ(records[index].seq_no, seq_no);
+        EXPECT_EQ(records[index].pdu_id, static_cast<int16_t>(1000 + index));
+        EXPECT_EQ(records[index].wall_time_ns, seq_no * 1'000'000);
+        EXPECT_EQ(records[index].leader_epoch, static_cast<int32_t>(index) + 5);
+        EXPECT_EQ(records[index].payload, payloads[index]) << "the payload of " << payloads[index].size() << " bytes was not read back as written";
+    }
+}
+
 // What a snapshot does to the segments, which is nothing
 
 TEST_F(WalClassTest, SnapshotRetainsOldSegments) {

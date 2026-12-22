@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -147,6 +149,64 @@ TEST_F(WalTest, OversizedPayloadThrows) {
     w.open(dir_, segment_size, {0, 0});
     std::vector<uint8_t> big(segment_size + 1, 0xFFU);
     EXPECT_THROW(w.append(1, big.data(), big.size()), pubsub_itc_fw::PreconditionAssertion);
+}
+
+TEST_F(WalTest, AnOversizedRecordGivenInTwoPiecesThrows) {
+    WalWriter w;
+    w.open(dir_, segment_size, {0, 0});
+    const std::vector<uint8_t> first(segment_size / 2, 0x11U);
+    const std::vector<uint8_t> second(segment_size / 2 + 1, 0x22U);
+    EXPECT_THROW(w.append(1, first.data(), first.size(), second.data(), second.size()), pubsub_itc_fw::PreconditionAssertion);
+}
+
+// Wal::append gives the writer its own small header and the caller's bytes as two pieces. What reaches the disk must be
+// exactly what the one-piece form writes for the same bytes joined, because every reader of the WAL expects that.
+TEST_F(WalTest, ARecordGivenInTwoPiecesIsWrittenAsTheSameBytesAsWhenGivenInOne) {
+    const std::string one_piece_directory = dir_ + "/one_piece";
+    const std::string two_piece_directory = dir_ + "/two_piece";
+    std::filesystem::create_directories(one_piece_directory);
+    std::filesystem::create_directories(two_piece_directory);
+
+    std::vector<uint8_t> first(14);
+    std::vector<uint8_t> second(900);
+    for (size_t index = 0; index < first.size(); ++index) {
+        first[index] = static_cast<uint8_t>(0xA0U + index);
+    }
+    for (size_t index = 0; index < second.size(); ++index) {
+        second[index] = static_cast<uint8_t>(index * 7U);
+    }
+    std::vector<uint8_t> joined = first;
+    joined.insert(joined.end(), second.begin(), second.end());
+    const uint32_t following = 0xCAFEBABEU;
+    {
+        WalWriter one_piece_writer;
+        one_piece_writer.open(one_piece_directory, segment_size, {0, 0});
+        one_piece_writer.append(7, joined.data(), joined.size());
+        one_piece_writer.append(8, &following, sizeof(following));
+
+        WalWriter two_piece_writer;
+        two_piece_writer.open(two_piece_directory, segment_size, {0, 0});
+        two_piece_writer.append(7, first.data(), first.size(), second.data(), second.size());
+        two_piece_writer.append(8, &following, sizeof(following));
+        EXPECT_EQ(two_piece_writer.current_position().offset, one_piece_writer.current_position().offset);
+    }
+
+    const auto read_file = [](const std::string& path) {
+        std::ifstream file(path, std::ios::binary);
+        return std::vector<char>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    };
+    const std::vector<char> one_piece_bytes = read_file(one_piece_directory + "/wal_000000.log");
+    const std::vector<char> two_piece_bytes = read_file(two_piece_directory + "/wal_000000.log");
+    ASSERT_EQ(one_piece_bytes.size(), segment_size);
+    EXPECT_TRUE(two_piece_bytes == one_piece_bytes) << "the segment written from two pieces differs from the one written from the same bytes joined";
+
+    // And the reader, which checks each record's checksum, accepts both records written from two pieces.
+    std::vector<Captured> entries;
+    static_cast<void>(WalReader::replay(two_piece_directory, {0, 0}, capture(entries)));
+    ASSERT_EQ(entries.size(), 2U);
+    EXPECT_EQ(entries[0].id, 7);
+    EXPECT_EQ(entries[0].data, joined);
+    EXPECT_EQ(entries[1].id, 8);
 }
 
 // WalReader: empty / missing directory

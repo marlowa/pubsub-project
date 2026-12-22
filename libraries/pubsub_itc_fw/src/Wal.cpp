@@ -143,23 +143,12 @@ void Wal::take_snapshot() {
 }
 
 void Wal::append(int64_t seq_no, int16_t pdu_id, const uint8_t* payload, int size, int64_t wall_time_ns, int32_t leader_epoch) {
-    constexpr int stack_buffer_size = 512;
-    uint8_t stack_buffer[stack_buffer_size];
-    std::vector<uint8_t> heap_buffer;
+    // The entry header and the caller's bytes go to the writer as two pieces, and it copies each straight into the
+    // mapped segment, so a record is copied once and nothing is allocated whatever its size (principle F5).
+    uint8_t entry_header[wal_entry_header_size];
+    write_wal_entry_header(entry_header, wall_time_ns, leader_epoch, pdu_id);
 
-    const size_t total = wal_entry_header_size + static_cast<size_t>(size);
-    uint8_t* payload_buffer = nullptr;
-    if (total <= stack_buffer_size) {
-        payload_buffer = stack_buffer;
-    } else {
-        heap_buffer.resize(total);
-        payload_buffer = heap_buffer.data();
-    }
-
-    write_wal_entry_header(payload_buffer, wall_time_ns, leader_epoch, pdu_id);
-    std::memcpy(payload_buffer + wal_entry_header_size, payload, static_cast<size_t>(size));
-
-    writer_.append(seq_no, payload_buffer, total);
+    writer_.append(seq_no, entry_header, wal_entry_header_size, payload, static_cast<size_t>(size));
 
     last_seq_no_ = seq_no;
     ++record_count_;
