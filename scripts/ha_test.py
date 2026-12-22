@@ -389,6 +389,12 @@ _BINARY_COMP_ID = "BINARY-TEST"
 _LOAD_COMP_ID_PREFIX = "LOADCLIENT"
 _LOAD_PASSWORD = "loadclientpassword"
 _LOAD_SESSIONS = 4
+# Scenario 164: how many members log on to each order gateway at the same moment, in how many rounds, and the prefixes of
+# their comp ids, one for the FIX members and one for the binary members, each followed by "-" and the session's number.
+_SIMULTANEOUS_LOGON_SESSIONS = 16
+_SIMULTANEOUS_LOGON_ROUNDS = 10
+_SIMULTANEOUS_FIX_PREFIX = "LOGONS-FIX"
+_SIMULTANEOUS_BINARY_PREFIX = "LOGONS-BIN"
 _LOAD_BURSTS = 450
 _LOAD_ORDERS_PER_BURST = 1000
 _LOAD_RATE_PER_SESSION = 5000
@@ -1700,6 +1706,9 @@ class Scenario(NamedTuple):
     # When True, send the binary gateway orders and cancels it must refuse, and some it must
     # accept, and check each reply. See run_scenario's "binary checks" block and BUG-0100.
     assert_binary_checks: bool = False
+    # When True, log many members on to both order gateways at the same moment, in many rounds, while another member sends
+    # orders, and check that every logon is admitted. See check_simultaneous_logons and BUG-0203.
+    assert_simultaneous_logons_admitted: bool = False
     # When True, hand the sequencer an order and a cancel with identifiers longer than the matching
     # engine's book key, bypassing both gateways, and check the engine refuses them -- and refuses
     # them again when it replays them after a restart, without stopping its catch-up. BUG-0101.
@@ -6610,6 +6619,26 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 164 -- many members logging on together are all admitted, while another member sends orders (docs/bug_list.md,
+    # BUG-0203). Each of ten rounds logs sixteen members on to FIX gateway a and sixteen to the binary gateway at the same
+    # moment. A gateway that read the authentication service's answer from the message's buffer after giving the buffer
+    # back to the reactor could find it overwritten by the next message to arrive, and refuse a genuine member as an
+    # impostor; that needs a message to arrive in the moment between the two, so the logons are made together and repeated.
+    Scenario(
+        number=164,
+        short_name="simultaneous_logons",
+        description="Many members logging on to both order gateways at the same moment are all admitted, while another sends orders",
+        expected_outcome=(
+            "in each of ten rounds, sixteen FIX members and sixteen binary members log on together and every one is admitted; the "
+            "FIX gateway reports no refused logon, and the member sending orders throughout has every order answered"
+        ),
+        binary_gateway=True,
+        assert_simultaneous_logons_admitted=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -7383,6 +7412,10 @@ def export_credentials(project_root: Path, creds_file: Path) -> None:
     # The binary load client's sessions, for scenario 115.
     for session in range(1, _LOAD_SESSIONS + 1):
         ensure_credential(creds_file, f"{_LOAD_COMP_ID_PREFIX}-{session}", _LOAD_PASSWORD)
+    # The members that log on together in scenario 164, to the FIX gateway and to the binary gateway.
+    for session in range(1, _SIMULTANEOUS_LOGON_SESSIONS + 1):
+        ensure_credential(creds_file, f"{_SIMULTANEOUS_FIX_PREFIX}-{session}", MEMBER_PASSWORD)
+        ensure_credential(creds_file, f"{_SIMULTANEOUS_BINARY_PREFIX}-{session}", MEMBER_PASSWORD)
 
 
 def _client_logon_seq_num(client_output: Path) -> int | None:
@@ -8049,6 +8082,116 @@ def check_drop_copy_end_of_day(prefix: Path, args, app_procs: list) -> None:
         die(f"{what}: both drop copy gateways were to stop for the end of day, with status {_STOPPED_FOR_THE_END_OF_DAY}, within "
             f"{_END_OF_DAY_STOP_TIMEOUT:.0f}s; their statuses are {statuses} (None is still running)")
     log(f"  both drop copy gateways stop for the end of day, with status {_STOPPED_FOR_THE_END_OF_DAY} -- OK")
+
+
+def check_simultaneous_logons(prefix: Path, bin_dir: Path, args) -> None:
+    """Scenario 164: many members log on to both order gateways at the same moment while another member sends orders, and
+    every logon must be admitted, round after round.
+
+    Each round, _SIMULTANEOUS_LOGON_SESSIONS FIX members, each on its own thread, connect to FIX gateway a, wait until all
+    are connected, and then send their Logons together; at the same moment the binary load client logs on as many binary
+    members to the binary gateway, each of which then sends one order. Throughout, MEMBER_COMP_ID places orders without
+    pause. Every FIX member must be sent a Logon, every binary member's order must be acknowledged, and FIX gateway a must
+    report no refused logon. All of them then log out, and the next round begins.
+
+    A gateway that read the authentication service's answer from the message's buffer after giving the buffer back to the
+    reactor could find it overwritten by the next message to arrive, and refuse a genuine member as an impostor
+    (docs/bug_list.md, BUG-0203). That happens only when a message arrives in the moment between the two, which is why the
+    logons are made together, in many rounds, with orders arriving all the while."""
+    what = "simultaneous logons"
+    fix_port = gateway_listen_port(prefix, "a")
+    binary_port = binary_gateway_listen_port(prefix)
+    if not has_happened(expect_connection_made("binary_order_gateway_a", "sequencer_primary"), _BINARY_READY_TIMEOUT):
+        die(f"{what}: the binary gateway never connected to the primary sequencer, so the binary members' orders could not be "
+            "acknowledged and the scenario would be measuring that instead.")
+
+    # The member that sends orders while the others log on. It places one order at a time, waiting for each to be answered,
+    # so that the gateway has a message from the sequencer to read at every moment of the round.
+    trader = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    trading_stops = threading.Event()
+    trading_failure: list[str] = []
+    orders_placed = [0]
+
+    def trade() -> None:
+        tag = datetime.now().strftime("%H%M%S")
+        try:
+            while not trading_stops.is_set():
+                place_new_orders(trader, [f"logons-{tag}-{orders_placed[0]}"], args.recovery_timeout, what)
+                orders_placed[0] += 1
+        except TestFailure as failure:
+            trading_failure.append(str(failure))
+
+    trading = threading.Thread(target=trade, name="simultaneous-logons-trader", daemon=True)
+    trading.start()
+
+    try:
+        for round_number in range(1, _SIMULTANEOUS_LOGON_ROUNDS + 1):
+            refused_from = _TEST_EVENTS.mark()
+            all_connected = threading.Barrier(_SIMULTANEOUS_LOGON_SESSIONS)
+            outcomes: dict[str, str] = {}
+            members: list[FixRawClient] = []
+
+            def log_on(session: int) -> None:
+                comp_id = f"{_SIMULTANEOUS_FIX_PREFIX}-{session}"
+                member = FixRawClient("127.0.0.1", fix_port, comp_id, "GATEWAY", password=MEMBER_PASSWORD)
+                members.append(member)
+                try:
+                    member.connect()
+                    all_connected.wait(timeout=30.0)
+                    member.logon(reset_seq_num=True)
+                    answer = member.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
+                except (OSError, threading.BrokenBarrierError) as error:
+                    outcomes[comp_id] = f"could not log on: {error}"
+                    return
+                if answer is None:
+                    outcomes[comp_id] = f"was sent neither a Logon nor a Logout within {_RAW_LOGON_TIMEOUT:.0f}s"
+                elif answer.get(35) == "A":
+                    outcomes[comp_id] = "admitted"
+                else:
+                    outcomes[comp_id] = f"was refused with a Logout whose Text is {answer.get(58)!r}"
+
+            threads = [threading.Thread(target=log_on, args=(session,), name=f"logon-{session}") for session in
+                       range(1, _SIMULTANEOUS_LOGON_SESSIONS + 1)]
+            binary = subprocess.Popen(
+                [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id-prefix",
+                 _SIMULTANEOUS_BINARY_PREFIX, "--password", MEMBER_PASSWORD, "--sessions", str(_SIMULTANEOUS_LOGON_SESSIONS),
+                 "--orders-per-burst", "1", "--bursts", "1", "--first-cl-ord-id", str(3000000 + 1000 * round_number)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=_RAW_LOGON_TIMEOUT + 35.0)
+            try:
+                binary_output, binary_errors = binary.communicate(timeout=120)
+            except subprocess.TimeoutExpired:
+                binary.kill()
+                binary_output, binary_errors = binary.communicate()
+            for member in members:
+                member.close()
+
+            not_admitted = {comp_id: outcome for comp_id, outcome in outcomes.items() if outcome != "admitted"}
+            if len(outcomes) != _SIMULTANEOUS_LOGON_SESSIONS or not_admitted:
+                die(f"{what}: in round {round_number}, {len(not_admitted)} of {_SIMULTANEOUS_LOGON_SESSIONS} FIX members logging on together "
+                    f"were not admitted ({_SIMULTANEOUS_LOGON_SESSIONS - len(outcomes)} gave no outcome): {not_admitted}")
+            refusal = gateway_event("fix_order_gateway_a", "LogonRefused", refused_from, 1.0, settle=True)
+            if refusal is not None:
+                die(f"{what}: in round {round_number}, FIX gateway a reported refusing a logon: {refusal.message}")
+            if binary.returncode != 0 or "RESULT         PASS" not in binary_output:
+                die(f"{what}: in round {round_number}, the {_SIMULTANEOUS_LOGON_SESSIONS} binary members logging on together did not "
+                    f"all log on and have their order acknowledged (exit {binary.returncode}):\n{binary_output[-3000:]}\n{binary_errors[-2000:]}")
+            if trading_failure:
+                die(f"{what}: in round {round_number}, the member sending orders throughout failed: {trading_failure[0]}")
+            log(f"  round {round_number}: {_SIMULTANEOUS_LOGON_SESSIONS} FIX and {_SIMULTANEOUS_LOGON_SESSIONS} binary members logged on "
+                f"together, every one admitted, while {MEMBER_COMP_ID} placed orders ({orders_placed[0]} so far) -- OK")
+    finally:
+        trading_stops.set()
+        trading.join(timeout=args.recovery_timeout + 5.0)
+        trader.close()
+    if orders_placed[0] < _SIMULTANEOUS_LOGON_ROUNDS:
+        die(f"{what}: {MEMBER_COMP_ID} placed only {orders_placed[0]} orders across {_SIMULTANEOUS_LOGON_ROUNDS} rounds, so the logons "
+            "were not made while orders arrived")
+    log(f"  {_SIMULTANEOUS_LOGON_ROUNDS} rounds of {2 * _SIMULTANEOUS_LOGON_SESSIONS} simultaneous logons, all admitted, while "
+        f"{orders_placed[0]} orders were placed -- OK")
 
 
 def check_heartbeats_and_test_requests(prefix: Path) -> None:
@@ -17941,6 +18084,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     die(f"gateway reports: {len(twice)} orders were reported to the member more than once without the mark of a possible repeat, "
                         f"for example {twice[:3]}.")
                 log(f"  all {len(sent)} orders reported to the member exactly once, and {len(repeats)} also as a possible repeat -- OK")
+
+        # ── Simultaneous logons ───────────────────────────────────────────────
+        if scenario.assert_simultaneous_logons_admitted:
+            log("=== Simultaneous logons ===")
+            check_simultaneous_logons(prefix, bin_dir, args)
 
         # ── Binary checks ─────────────────────────────────────────────────────
         if scenario.assert_binary_checks:

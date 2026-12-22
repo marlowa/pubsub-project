@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -89,7 +90,10 @@ class ScramExchanges {
     /**
      * @brief Decides the answer to an AuthenticationRequest, and for a known comp id starts an exchange.
      *
-     * A second request under a request id already in progress replaces the first exchange.
+     * Each gateway chooses its own request ids, and two gateways may choose the same one, so an exchange is kept under the
+     * connection the request arrived on together with its request id. A second request on the same connection under a
+     * request id already in progress replaces the first exchange; a request on another connection under the same request
+     * id starts an exchange of its own.
      *
      * @param[in] connection_id       The gateway connection the request arrived on.
      * @param[in] request_id          The gateway's identifier for this exchange.
@@ -104,12 +108,14 @@ class ScramExchanges {
     /**
      * @brief Checks an AuthenticationProof and ends its exchange.
      *
+     * @param[in] connection_id     The gateway connection the proof arrived on. Only an exchange begun on it is found.
      * @param[in] request_id        The gateway's identifier for the exchange.
      * @param[in] client_proof      The proof's bytes. May be nullptr when client_proof_size is zero.
      * @param[in] client_proof_size The number of bytes. Anything but sha256_size is a bad proof.
-     * @return The outcome, or that no exchange is in progress under @p request_id.
+     * @return The outcome, or that no exchange begun on @p connection_id is in progress under @p request_id.
      */
-    [[nodiscard]] ProofAnswer on_proof(int64_t request_id, const uint8_t* client_proof, size_t client_proof_size);
+    [[nodiscard]] ProofAnswer on_proof(const pubsub_itc_fw::ConnectionID& connection_id, int64_t request_id, const uint8_t* client_proof,
+                                       size_t client_proof_size);
 
     /**
      * @brief Ends every exchange begun on a connection, because the connection has gone.
@@ -153,11 +159,22 @@ class ScramExchanges {
         scram_crypto::ScramCredential credential;
     };
 
+    /// Where an exchange is kept: the connection it was begun on, by the number the reactor gave the connection, and the
+    /// gateway's request id. Two gateways number their requests independently, so the request id alone is not enough.
+    struct ExchangeKey {
+        int connection{0};
+        int64_t request_id{0};
+
+        [[nodiscard]] bool operator<(const ExchangeKey& other) const {
+            return connection != other.connection ? connection < other.connection : request_id < other.request_id;
+        }
+    };
+
     [[nodiscard]] ProofAnswer check_proof(const Exchange& exchange, const uint8_t* client_proof, size_t client_proof_size) const;
 
     const Credentials& credentials_;
     const SessionPolicies& session_policies_;
-    std::unordered_map<int64_t, Exchange> exchanges_;
+    std::map<ExchangeKey, Exchange> exchanges_;
 };
 
 } // namespaces

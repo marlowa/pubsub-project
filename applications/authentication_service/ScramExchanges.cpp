@@ -18,9 +18,10 @@ ScramExchanges::ScramExchanges(const Credentials& credentials, const SessionPoli
 ScramExchanges::RequestAnswer ScramExchanges::on_request(const pubsub_itc_fw::ConnectionID& connection_id, int64_t request_id, const std::string& comp_id,
                                                          const std::vector<uint8_t>& client_nonce, const std::vector<uint8_t>& server_nonce_suffix) {
     RequestAnswer answer;
+    const ExchangeKey key{connection_id.get_value(), request_id};
     const auto credential = credentials_.find(comp_id);
     if (credential == credentials_.end()) {
-        exchanges_.erase(request_id);
+        exchanges_.erase(key);
         return answer;
     }
 
@@ -37,12 +38,13 @@ ScramExchanges::RequestAnswer ScramExchanges::on_request(const pubsub_itc_fw::Co
     answer.salt = exchange.credential.salt;
     answer.iterations = exchange.credential.iterations;
 
-    exchanges_[request_id] = std::move(exchange);
+    exchanges_[key] = std::move(exchange);
     return answer;
 }
 
-ScramExchanges::ProofAnswer ScramExchanges::on_proof(int64_t request_id, const uint8_t* client_proof, size_t client_proof_size) {
-    const auto exchange = exchanges_.find(request_id);
+ScramExchanges::ProofAnswer ScramExchanges::on_proof(const pubsub_itc_fw::ConnectionID& connection_id, int64_t request_id, const uint8_t* client_proof,
+                                                     size_t client_proof_size) {
+    const auto exchange = exchanges_.find(ExchangeKey{connection_id.get_value(), request_id});
     if (exchange == exchanges_.end()) {
         return ProofAnswer{};
     }

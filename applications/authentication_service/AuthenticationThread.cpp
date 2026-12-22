@@ -192,7 +192,7 @@ void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::Conn
         return;
     }
 
-    ScramExchanges::ProofAnswer answer = scram_exchanges_.on_proof(view.request_id, view.client_proof.data, view.client_proof.size);
+    ScramExchanges::ProofAnswer answer = scram_exchanges_.on_proof(connection_id, view.request_id, view.client_proof.data, view.client_proof.size);
     if (!answer.exchange_found) {
         // A gateway sent a proof this service never challenged for: the venue's own software is at fault.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
