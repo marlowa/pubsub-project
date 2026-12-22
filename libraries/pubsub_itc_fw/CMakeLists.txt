@@ -211,6 +211,25 @@ target_include_directories(pubsub_itc_fw_bench PRIVATE
 )
 
 # ------------------------------------------------------------
+# libwal_checksum.so: the WAL's checksum for tools in other languages
+# ------------------------------------------------------------
+# scripts/wal_reading.py loads it with ctypes to check each WAL record's CRC-32C as the venue does, because
+# Python's standard library computes only CRC-32 (BUG-0358). It is built from the two files below alone, so it
+# depends on nothing but the C++ runtime. See the comment at the top of src/WalChecksumForTools.cpp.
+add_library(wal_checksum SHARED
+        src/Crc32c.cpp
+        src/WalChecksumForTools.cpp
+)
+
+target_include_directories(wal_checksum PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+install(TARGETS wal_checksum
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+)
+
+# ------------------------------------------------------------
 # Install rules
 # ------------------------------------------------------------
 

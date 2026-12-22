@@ -12,6 +12,7 @@ BUG-0306), so a check of a whole log reads it once the sequencer has stopped.
 
 from __future__ import annotations
 
+import ctypes
 import re
 import shutil
 import struct
@@ -161,12 +162,42 @@ def _crc32c_table() -> list[int]:
 _CRC32C_TABLE = _crc32c_table()
 
 
-def crc32c(data: bytes) -> int:
-    """The CRC-32C of data, the checksum WalWriter ends every entry with (Crc32c.hpp).
+# The function of libwal_checksum.so that computes CRC-32C, under "function", once use_checksum_library has loaded it.
+_CHECKSUM_LIBRARY: dict = {}
 
-    Python's standard library computes only CRC-32, a different checksum, so this computes it a byte at a time, about
-    20 MB a second: a fraction of a second for the WAL of an ha_test scenario.
+
+def use_checksum_library(install_prefix: Path) -> None:
+    """From now on compute CRC-32C with libwal_checksum.so from the installation at install_prefix, as the venue's own
+    code computes it, instead of a byte at a time in Python, which is about 400 times slower (BUG-0358).
+
+    Raises OSError if the installation has no such library or it cannot be loaded.
     """
+    library = ctypes.CDLL(str(install_prefix / "lib" / "libwal_checksum.so"))
+    function = library.pubsub_itc_fw_wal_checksum
+    function.argtypes = (ctypes.c_char_p, ctypes.c_size_t)
+    function.restype = ctypes.c_uint32
+    _CHECKSUM_LIBRARY["function"] = function
+
+
+
+def stop_using_checksum_library() -> None:
+    """From now on compute CRC-32C in Python again, as before use_checksum_library was called. For tests."""
+    _CHECKSUM_LIBRARY.clear()
+
+
+def crc32c(data: bytes) -> int:
+    """The CRC-32C of data, the checksum WalWriter ends every entry with (Crc32c.hpp): from libwal_checksum.so once
+    use_checksum_library has loaded it, and otherwise from crc32c_in_python."""
+    function = _CHECKSUM_LIBRARY.get("function")
+    if function is not None:
+        return function(data, len(data))
+    return crc32c_in_python(data)
+
+
+def crc32c_in_python(data: bytes) -> int:
+    """The CRC-32C of data, computed a byte at a time in Python, since the standard library computes only CRC-32, a
+    different checksum. About 20 MB a second: enough for a small WAL and for checking the library against it, and too
+    slow for a WAL of millions of records."""
     state = 0xFFFFFFFF
     table = _CRC32C_TABLE
     for byte in data:

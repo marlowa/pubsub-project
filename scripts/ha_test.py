@@ -229,8 +229,8 @@ import devenv
 import operator_requests
 from fix_raw_client import FixRawClient, utc_timestamp
 from toml_parser import read_toml
-from wal_reading import (numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, wal_end_position, wal_entries, wal_problems,
-                         wal_record_ids, wal_records_after)
+from wal_reading import (numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, use_checksum_library, wal_end_position, wal_entries,
+                         wal_problems, wal_record_ids, wal_records_after)
 from kafka_administration import KafkaError
 from recorder_kafka import CANNOT_STORE_ALARM_AFTER, RECORDER_END_OF_DAY_WAIT, RECORDERS, RecorderKafka, missing_variables
 from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
@@ -19323,6 +19323,13 @@ def main() -> None:
     try:
         preflight(prefix)
     except TestFailure:
+        sys.exit(1)
+    # Every WAL record's checksum is checked when a scenario reads the venue's WALs, with the library the venue's own
+    # code computes it with (BUG-0358).
+    try:
+        use_checksum_library(prefix)
+    except OSError as error:
+        log(f"FAIL: cannot load the WAL checksum library from {prefix / 'lib'}: {error}. Build and deploy with scripts/devsetup.sh.")
         sys.exit(1)
 
     # A scenario run against a venue built before the current edits produces a result about the

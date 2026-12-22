@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 61 open entries, and each is judged below. The figures:
+There are 60 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 61 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
 | Investigation | 20 |
-| Test or tool | 12 |
+| Test or tool | 11 |
 | Defect that breaks no principle | 8: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0354, BUG-0355 |
 
 **The decisions that would unblock the most.**
@@ -243,7 +243,7 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Thirteen entries.
+Twelve entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -259,9 +259,8 @@ Thirteen entries.
 | [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | A scheduled run at the committed configuration, recording the fingerprint function |
 | [BUG-0345](bug_list.md#bug_0345): five unit test files write their files to /tmp, through GoogleTest's temporary directory | **Test or tool** | `testing::TempDir()` returns `/tmp/` when `TEST_TMPDIR` is not set, and nothing sets it; `FixCaptureTest` logs `/tmp/fix_capture_test.bin` on every build | A directory of each test's own under the directory it is run from, made with `mkdtemp` |
 | [BUG-0347](bug_list.md#bug_0347): a unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted | **Test or tool** | Failed once in the developer loop on 17 Dec 2026, and not since; the test now closes the WAL before it checks which segments are gone | No recurrence in the coming weeks, then closed |
-| [BUG-0358](bug_list.md#bug_0358): `ha_test.py` checks each WAL record's checksum in plain Python, about 20 MB a second, so a scenario with a WAL of millions of records takes minutes longer | **Test or tool** | Whole suite on 22 Dec 2026: four and a quarter hours against three hours twenty; reading a WAL of 5.36 million records took 126 s against 3 | The checksum computed by the framework library through `ctypes`, once Andrew agrees the design; then the scenario timed again |
 
-**Recommended order in this area.** BUG-0358 is small and gives back an hour of every whole run of the suite. BUG-0267 is a large change with no effect on what is tested, best done
+**Recommended order in this area.** BUG-0267 is a large change with no effect on what is tested, best done
 when the suite is not otherwise being changed. BUG-0301 changes only developer tools, and can be done a function at
 a time.
 
