@@ -88,7 +88,9 @@ they are being fixed. The ones most likely to matter first, by design area:
 
 Every open entry of the bug list is judged against the design principles in [bug_review.md](bug_review.md),
 which recommends an order of work for each area of the design. The risks the venue is released with are
-recorded there, in the section "The end of phase 12": every open entry. New features, including further pub/sub work, are
+recorded there, in the section "The end of phase 12": every open entry. The work now, agreed on 22 December 2026, is
+four entries in order: BUG-0203 widened to every place a message's buffer is given back, BUG-0287, BUG-0135, and
+BUG-0343 with BUG-0342. New features, including further pub/sub work, are
 taken up alongside the bug list. The order activity recorder is built for Kafka ([order_activity_recorder.md](venue/order_activity_recorder.md)). How the design reached its present
 shape is recorded in [the history of restoring the design](history/recovery_plan.md).
 

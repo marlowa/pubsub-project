@@ -2199,9 +2199,17 @@ handlers of both order gateways.
 **The change.** Each of the four reads its text and byte fields before the buffer is released. The binary gateway's
 logon checks are in `act_on_logon`, and `handle_logon` releases the buffer after it returns.
 
-**What is wanted.** A test that logs on many sessions together while another sends orders, repeated, which would have
-failed some of the time before the change. Until there is one, the evidence that the change works is that load runs with
-four simultaneous logons no longer refuse one.
+**What is wanted.** Agreed with Andrew on 22 December 2026, as the first of four entries to be worked on:
+
+1. Every place in the venue's code that gives a message's buffer back to the reactor (`release_pdu_payload`, about 145
+   of them outside the tests) checked for fields read from the buffer after it is given back. The decoders do not copy
+   text or byte fields, so such a read in the sequencer or a matching engine would have it act on a corrupted command
+   without any sign, and AddressSanitizer cannot see it, because the reactor's allocator reuses the buffer at once.
+2. Test builds overwrite each buffer with a fixed pattern when it is given back, so that any such read gives nonsense and
+   fails the tests and scenarios loudly. The design is to be shown to Andrew before it is built.
+3. A test that logs on many sessions together while another sends orders, repeated, which would have failed some of the
+   time before the change. Until there is one, the evidence that the change works is that load runs with four
+   simultaneous logons no longer refuse one.
 
 **Principles.** None of the venue's guarantees about orders; members' access.
 

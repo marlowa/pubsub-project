@@ -53,6 +53,21 @@ There are 60 open entries, and each is judged below. The figures:
 5. BUG-0121 (start-up time), then the recovery service with BUG-0048 and BUG-0113, the largest piece of work.
 6. Then the new requirements, the investigations and the tests and tools, in the order Andrew chooses.
 
+**The work now**, agreed with Andrew on 22 December 2026: four entries, in this order, ahead of every other, BUG-0068
+included.
+
+1. [BUG-0203](bug_list.md#bug_0203), widened from the logons where it was seen: every place in the venue's code that
+   gives a message's buffer back to the reactor is checked for fields read from the buffer afterwards, since the same
+   mistake in the sequencer or a matching engine would have it act on a corrupted command without any sign. Test
+   builds overwrite each buffer given back with a fixed pattern, so that such a read fails the tests loudly. Then the
+   test of many logons at once.
+2. [BUG-0287](bug_list.md#bug_0287): a standby matching engine seen never to finish catching up, with nothing saying
+   so.
+3. [BUG-0135](bug_list.md#bug_0135): a power failure on the leading sequencer's machine while it trades alone can
+   lose acknowledged orders; it needs Andrew's decision on how often the WAL is synced to disk then.
+4. [BUG-0343](bug_list.md#bug_0343) with [BUG-0342](bug_list.md#bug_0342): setting a member's password is not
+   authenticated at either end, and the library's TLS client does not check the server's name.
+
 ## The end of phase 12: the guarantees, the evidence, and the risks accepted
 
 Phase 12 of restoring the design was to finish when there was an agreed set of the guarantees the venue gives,
@@ -205,7 +220,7 @@ Ten entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0203](bug_list.md#bug_0203): the order gateways sometimes refuse a logon as an impostor when two are under way together | **Investigation**, cause found | Seen again on 11 December 2026; the FIX and binary gateways read fields of a logon's messages from a buffer they had already released, which the reactor may be reusing; changed to read them first | A test of many simultaneous logons while another session sends orders |
+| [BUG-0203](bug_list.md#bug_0203): the order gateways sometimes refuse a logon as an impostor when two are under way together | **Investigation**, cause found | Seen again on 11 December 2026; the FIX and binary gateways read fields of a logon's messages from a buffer they had already released, which the reactor may be reusing; changed to read them first | First of the work agreed on 22 December 2026: every place a buffer is given back, in every component, checked for later reads; test builds to overwrite each buffer given back; then a test of many simultaneous logons while another session sends orders |
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
 | [BUG-0046](bug_list.md#bug_0046): the binary gateway has no recovery of reports in flight | **New requirement** | The binary protocol has no resend | A recovery for the binary protocol, designed with the recovery service of BUG-0113 |
