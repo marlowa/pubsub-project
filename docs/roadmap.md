@@ -349,7 +349,7 @@ Each entry is a decision. Where what it describes is not built, the entry says s
 - **Arbiter is itself HA — PSA+witness topology.** Two full arbiter instances plus one witness in a failure-independent location. Three votes; majority is two. Three machines is the structural minimum and stays at three. The arbiters decide which of them is active by the same majority lease as every other pair, with the witness as the third voter, implemented by hand rather than with a consensus library.
 
 - **Write-ahead log format.** Segmented, memory-mapped, one writer. Each entry is a 24-byte header
-  (`magic`, `payload_size`, `record_id`, and eight reserved bytes), the payload, and a CRC32 of
+  (`magic`, `payload_size`, `record_id`, and eight reserved bytes), the payload, and a CRC-32C of
   header and payload. Replay reads each segment from the start and stops at the first entry that
   fails its checks. If nothing valid follows it, that is the unfinished last entry a crash leaves.
   If a valid entry follows it, the log is damaged in the middle, and the reader refuses to go on,

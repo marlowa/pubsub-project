@@ -25,7 +25,7 @@
 
 #include <pubsub_itc_fw/CpuPinning.hpp>
 
-#include <pubsub_itc_fw/Crc32.hpp>
+#include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/FileSystemUtils.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
@@ -580,7 +580,7 @@ void WalWriter::append(int64_t record_id, const void* first_piece, size_t first_
     std::memcpy(dest, &header, sizeof(WalEntryHeader));
     std::memcpy(dest + sizeof(WalEntryHeader), first_piece, first_size);
 
-    Crc32 crc;
+    Crc32c crc;
     crc.feed(&header, sizeof(WalEntryHeader));
     crc.feed(first_piece, first_size);
     // memcpy must not be given a null pointer even for no bytes, and the one-piece form passes one.

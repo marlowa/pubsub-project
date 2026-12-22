@@ -16,7 +16,7 @@ namespace pubsub_itc_fw {
  * @brief Sequential read-only scanner for a segmented WAL produced by WalWriter.
  *
  * Replays every valid entry from a starting position, invoking a callback for
- * each. An entry is valid if its magic matches and its CRC32 is correct.
+ * each. An entry is valid if its magic matches and its CRC-32C is correct.
  * The scan stops at the first zero-magic byte (end of committed data) or any
  * corrupted entry, treating everything beyond as "did not happen".
  *

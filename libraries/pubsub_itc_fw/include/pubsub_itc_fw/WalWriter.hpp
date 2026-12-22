@@ -26,9 +26,9 @@ namespace pubsub_itc_fw {
  *
  * Stores opaque application payloads in a series of fixed-size, memory-mapped
  * segment files (`wal_NNNNNN.log`, zero-padded to 6 digits). Each entry is
- * framed with a standard header and a trailing CRC32:
+ * framed with a standard header and a trailing CRC-32C:
  *
- *   [ WalEntryHeader (24 bytes) | payload (payload_size bytes) | CRC32 (4 bytes) ]
+ *   [ WalEntryHeader (24 bytes) | payload (payload_size bytes) | CRC-32C (4 bytes) ]
  *
  * Wire layout of WalEntryHeader (host byte order; endian conversion):
  *   magic(4) | payload_size(4) | record_id(8) | filler(8)
@@ -246,7 +246,7 @@ class WalWriter {
     }
 
   private:
-    // Minimum space for any entry (header + 1 byte payload + CRC32).
+    // Minimum space for any entry (header + 1 byte payload + CRC-32C).
     static constexpr size_t min_entry_bytes = 24 + 1 + sizeof(uint32_t);
 
     /// A segment's temporary name while it is filled is `filling_wal_NNNNNN.` followed by one of these:

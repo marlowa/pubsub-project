@@ -52,7 +52,7 @@ Each WAL entry is a 24-byte header, the payload, and a checksum (`WalWriter.cpp`
 - **reserved** — eight bytes, always zero.
 - **payload** — opaque bytes. The WAL does not interpret them; what goes in the payload is
   the writer's convention (see *Payload conventions* below).
-- **checksum** — a CRC32 covering the entry. A reader that fails the checksum treats this
+- **checksum** — a CRC-32C covering the entry, computed with the processor's `crc32` instruction. A reader that fails the checksum treats this
   entry, and everything after it, as *never having happened*.
 
 ### Replay is scan-from-zero, stop-on-damage

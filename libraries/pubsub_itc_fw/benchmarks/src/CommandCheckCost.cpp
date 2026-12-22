@@ -82,7 +82,7 @@
 #include <benchmark/benchmark.h>
 #include <fmt/format.h>
 
-#include <pubsub_itc_fw/Crc32.hpp>
+#include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/LoggedCommandIdentifiers.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
 #include <pubsub_itc_fw/WalCursor.hpp>
@@ -233,7 +233,7 @@ struct WrittenWal {
 };
 
 // Writes a segment file holding the one record @p record_id, framed as WalWriter frames an entry: magic, payload size,
-// record id and eight reserved bytes, the payload, and a CRC32 of the header and the payload.
+// record id and eight reserved bytes, the payload, and a CRC-32C of the header and the payload.
 void write_one_record_segment(const std::string& path, int64_t record_id) {
     std::array<uint8_t, 24 + record_size + 4> entry{};
     const uint32_t magic = pubsub_itc_fw::WalWriter::entry_magic;
@@ -241,7 +241,7 @@ void write_one_record_segment(const std::string& path, int64_t record_id) {
     std::memcpy(entry.data(), &magic, sizeof(magic));
     std::memcpy(entry.data() + 4, &payload_size, sizeof(payload_size));
     std::memcpy(entry.data() + 8, &record_id, sizeof(record_id));
-    const uint32_t checksum = pubsub_itc_fw::Crc32::compute(entry.data(), 24 + record_size);
+    const uint32_t checksum = pubsub_itc_fw::Crc32c::compute(entry.data(), 24 + record_size);
     std::memcpy(entry.data() + 24 + record_size, &checksum, sizeof(checksum));
     const int fd = ::open(path.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
     if (fd < 0) {

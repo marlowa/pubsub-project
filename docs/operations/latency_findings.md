@@ -565,6 +565,27 @@ same share. The order activity recorder, Kafka and the order viewer, which the d
 measured with nothing heavy running on the other cores, and figures are compared only between runs made under the same
 conditions.
 
+### Writing a record to the WAL, and checking one, is mostly its checksum
+
+Every WAL record ends with a checksum of its header and payload, written by the component that writes the record and
+computed again by every component that reads it. `bin_benchmarks/wal_append_cost` times `Wal::append` alone, pinned to
+one core, for the payload sizes the venue writes. Computed a byte at a time from a table, as CRC-32, the checksum takes
+about 1.47 nanoseconds a byte and, in a `perf` profile of a 513-byte record, 40.2% of the samples against 0.3% for
+copying the record: nearly all of an append. Computed as CRC-32C with the processor's `crc32` instruction, eight bytes
+at a time, which is how it is computed now ([BUG-0357](../bug_list.md#bug_0357)), a 513-byte execution report takes 54
+to 55 nanoseconds to write against 788 to 789, and a 900-byte record 85 to 86 against 1,355.
+
+The order's round trip at FIX gateway a, five alternating runs of each library in one installation, with the order
+activity recorder not running and the load client pinned to cores 0 and 1: 77.9 to 79.0 microseconds at the median
+against 82.2 to 83.1, and 89.8 against 90.0 at the 99th percentile. The leading sequencer's own writes of the order and
+its report account for about 1.3 microseconds of the 4.2 saved at the median. The rest comes from the other places the
+same records are written and checked on an order's path, the follower sequencer and the matching engine among them;
+how it divides between them is not measured.
+
+Copying each record of more than 512 bytes through a buffer allocated from the heap before writing it
+([BUG-0323](../bug_list.md#bug_0323)) cost 35 to 45 nanoseconds a record in the same benchmark, and made no difference
+the round trip could show.
+
 ## Ruled out by measurement
 
 ### Looking for work more often

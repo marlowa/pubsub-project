@@ -8,13 +8,13 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 61 open entries, and each is judged below. The figures:
+There are 60 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
 | Breach of a named principle | 2: BUG-0128, BUG-0119; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
-| Decision needed from Andrew | 4: BUG-0229, BUG-0322, BUG-0329, BUG-0357 |
+| Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
 | Investigation | 20 |
@@ -77,7 +77,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0229](bug_list.md#bug_0229) | The specification is being extended area by area; what it does not yet say is listed in `docs/book/functional_coverage_map.md` |
 | [BUG-0128](bug_list.md#bug_0128) | It costs time on the reactor thread when a timer is started or cancelled; nothing is lost or wrong because of it |
 | [BUG-0119](bug_list.md#bug_0119) | It can crash a component only while the component is shutting down |
-| [BUG-0357](bug_list.md#bug_0357) | It costs about 1.4 microseconds of an order's round trip of about 82, on the sequencer's thread; nothing is lost or wrong because of it |
 | [BUG-0332](bug_list.md#bug_0332) | A few hundred orders at most in a run take over 10 ms, and none is lost |
 | [BUG-0331](bug_list.md#bug_0331) | It is an experiment towards a more thorough design, not a fault in what runs |
 | [BUG-0287](bug_list.md#bug_0287) | It affects a standby matching engine that asks to lead while still catching up; the leading engine goes on trading, so it is a loss of resilience, not of service |
@@ -162,19 +161,18 @@ requirements to be placed in the order with the rest.
 
 ## 2. The write-ahead log, its retention, the disk, and the trading day
 
-Seven entries.
+Six entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0113](bug_list.md#bug_0113): without a recovery service the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it; lowered to medium on 28 November 2026, since the reads no longer hold up orders | **Decided**, its first step built | Since 23 November 2026 both reads are made by the sequencer's reading thread (`ha_test.py` scenarios 131 and 132), and `scripts/check_standards.py` permits neither on the sequencer's thread | The recovery service, with BUG-0048 |
 | [BUG-0048](bug_list.md#bug_0048): nothing removes records from the WAL during the day, so it grows through the whole trading day | **Decided**, and waiting to be built | `Wal::truncate_below` is called by nothing, and nothing reclaims the WAL during the day. Of the positions retention depends on, the matching engine's position is not reported to the sequencer, and members' resends are to be served by the recovery service's own store | The recovery service built; the engine's position reported; and retention anchored to the lower of the follower's acknowledgement and the engine's checkpoint |
-| [BUG-0357](bug_list.md#bug_0357): every WAL record's checksum is computed a byte at a time, which is nearly all the time writing a record takes, and every reader computes it again | **Decision needed** from Andrew | `bin_benchmarks/wal_append_cost`: writing a record takes about 1.47 ns a byte, 788 ns for a 513-byte execution report; in a `perf` profile `Crc32::feed` has 40.2% of the samples and the copying 0.3% (22 Dec 2026) | Andrew to choose between CRC-32 eight bytes at a time, which changes nothing on disk, and CRC-32C with the processor's instruction, which is faster and changes every record's checksum; then the cost measured before and after |
 | [BUG-0332](bug_list.md#bug_0332): with four sessions, orders still occasionally take over 10 milliseconds, from a stall of the follower sequencer and from the leading sequencer's thread being slow to take its messages | **Investigation** | Two of eight load runs on 11 December 2026, after BUG-0175 was fixed: 216 and 13 orders over 10 ms, from different causes | Runs with both sequencers sampled and the scheduler's events recorded, to find each cause |
 | [BUG-0331](bug_list.md#bug_0331): try taking writes to the WAL file off the sequencer's thread altogether | **Investigation**, an experiment Andrew asked for | The sequencer's thread writes every record into a mapped file, so the kernel's handling of that file happens on it | The experiment as the entry describes, measured against the change of BUG-0175 |
 | [BUG-0264](bug_list.md#bug_0264): under overload the follower sequencer still falls behind its leader | **Investigation** | In an overload of 68,626 orders a second the leader judged its follower too far behind nine times, because its storage for orders waiting on the follower was full, and ran without it for 3,963 ms of a 26.2-second run. The leader's reactor is idle about half the time, so what holds the follower back is not known | Profile the follower in the same overload to find the stage that limits it; then keep it in step at the rate the leader sustains, or state that rate as the venue's ceiling |
 
 **Recommended order in this area.** BUG-0113 and BUG-0048 are the recovery service, decided and to be built.
-BUG-0357 needs Andrew's choice of how the checksum is to be computed faster. BUG-0332 and BUG-0264 are investigations to schedule, and BUG-0331 an experiment. BUG-0356 needs one run.
+BUG-0332 and BUG-0264 are investigations to schedule, and BUG-0331 an experiment. BUG-0356 needs one run.
 
 ## 3. The matching engine
 

@@ -16,7 +16,6 @@ import re
 import shutil
 import struct
 import subprocess
-import zlib
 from pathlib import Path
 
 import operator_requests
@@ -48,7 +47,7 @@ def session_cancels_pending(prefix: Path, wal_dir: Path) -> int:
 
 
 # The write-ahead log's entry layout, as WalWriter writes it: a 24-byte header of magic (u32),
-# payload_size (u32), record_id (i64) and eight reserved bytes, then the payload and a CRC32.
+# payload_size (u32), record_id (i64) and eight reserved bytes, then the payload and a CRC-32C.
 WAL_ENTRY_MAGIC = 0xFEEDFACE
 WAL_ENTRY_HEADER = struct.Struct("<IIqQ")
 # What a write-ahead log entry's contents begin with: the wall-clock time in nanoseconds, the leader's
@@ -148,9 +147,36 @@ def wal_entries(wal_dir: Path):
             offset = payload_at + size + 4
 
 
+def _crc32c_table() -> list[int]:
+    """The 256 entries of the table for computing CRC-32C a byte at a time (the Castagnoli polynomial, reflected)."""
+    table = []
+    for byte in range(256):
+        value = byte
+        for _ in range(8):
+            value = (value >> 1) ^ 0x82F63B78 if value & 1 else value >> 1
+        table.append(value)
+    return table
+
+
+_CRC32C_TABLE = _crc32c_table()
+
+
+def crc32c(data: bytes) -> int:
+    """The CRC-32C of data, the checksum WalWriter ends every entry with (Crc32c.hpp).
+
+    Python's standard library computes only CRC-32, a different checksum, so this computes it a byte at a time, about
+    20 MB a second: a fraction of a second for the WAL of an ha_test scenario.
+    """
+    state = 0xFFFFFFFF
+    table = _CRC32C_TABLE
+    for byte in data:
+        state = table[(state ^ byte) & 0xFF] ^ (state >> 8)
+    return state ^ 0xFFFFFFFF
+
+
 def wal_entry_size_if_valid(data: bytes, offset: int) -> int:
     """The size in bytes of the entry at offset, header, payload and checksum together, if it is a whole entry whose
-    checksum is right; otherwise 0. The checksum is the CRC-32 of the header and the payload, as WalWriter computes it."""
+    checksum is right; otherwise 0. The checksum is the CRC-32C of the header and the payload, as WalWriter computes it."""
     if offset + WAL_ENTRY_HEADER.size > len(data):
         return 0
     magic, size, _, _ = WAL_ENTRY_HEADER.unpack_from(data, offset)
@@ -158,7 +184,7 @@ def wal_entry_size_if_valid(data: bytes, offset: int) -> int:
     if magic != WAL_ENTRY_MAGIC or end > len(data):
         return 0
     stored = struct.unpack_from("<I", data, end - 4)[0]
-    return end - offset if zlib.crc32(data[offset:end - 4]) == stored else 0
+    return end - offset if crc32c(data[offset:end - 4]) == stored else 0
 
 
 def wal_problems(wal_dir: Path) -> tuple[list[tuple[int, int]], str, int]:

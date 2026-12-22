@@ -62,7 +62,7 @@ inline bool operator==(const WalOpenMode::WalOpenModeTag& lhs, const WalOpenMode
  *   magic(4) | version(4) | last_seq_no(8) | record_count(8) |
  *   wal_segment(8) | wal_offset(8) | checksum(4) | filler(4)
  *
- * checksum = CRC32 over the first 40 bytes (everything before checksum).
+ * checksum = CRC-32C over the first 40 bytes (everything before checksum).
  */
 struct WalSnapshotHeader {
     uint32_t magic;        ///< Must equal Wal::snapshot_magic.
@@ -71,7 +71,7 @@ struct WalSnapshotHeader {
     uint64_t record_count; ///< Total records committed when snapshot was taken.
     uint64_t wal_segment;  ///< WalWriter::current_position().segment at snapshot time.
     uint64_t wal_offset;   ///< WalWriter::current_position().offset at snapshot time.
-    uint32_t checksum;     ///< CRC32 over the 40 bytes above.
+    uint32_t checksum;     ///< CRC-32C over the 40 bytes above.
     uint32_t filler;       ///< Reserved; always zero.
 };
 static_assert(sizeof(WalSnapshotHeader) == 48, "WalSnapshotHeader must be 48 bytes");

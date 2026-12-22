@@ -22,7 +22,7 @@ namespace pubsub_itc_fw {
  * the WAL (a position) rather than in memory.
  *
  * It mirrors WalReader's scan semantics exactly: entries are validated by magic
- * and CRC32; a zero-magic tail, a truncated entry, or a CRC mismatch ends the
+ * and CRC-32C; a zero-magic tail, a truncated entry, or a CRC mismatch ends the
  * current segment, and the cursor rolls on to the next segment (segments may have
  * unused zero-filled tails when an entry did not fit). read_next() returns false
  * only once every segment at/after the open position is exhausted.

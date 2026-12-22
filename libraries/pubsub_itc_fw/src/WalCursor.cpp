@@ -18,7 +18,7 @@
 
 #include <fmt/format.h>
 
-#include <pubsub_itc_fw/Crc32.hpp>
+#include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/WalWriter.hpp>
 
@@ -29,7 +29,7 @@ namespace pubsub_itc_fw {
 namespace {
 
 // On-disk entry framing, identical to WalReader/WalWriter: a 24-byte header, the
-// payload, then a trailing CRC32 over header+payload.
+// payload, then a trailing CRC-32C over header+payload.
 using WalEntryHeader = wal_entry_checks::EntryHeader;
 
 std::string segment_path(const std::string& directory, uint64_t seg_num) {

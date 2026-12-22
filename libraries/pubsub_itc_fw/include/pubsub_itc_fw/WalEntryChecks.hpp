@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <cstring>
 
-#include <pubsub_itc_fw/Crc32.hpp>
+#include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/WalWriter.hpp>
 
 // The checks both readers of a write-ahead log segment make, WalReader and WalCursor, to tell an entry
@@ -39,7 +39,7 @@ inline size_t valid_entry_size_at(const uint8_t* base, size_t segment_size, size
     if (header.payload_size > segment_size || offset + entry_size > segment_size) {
         return 0;
     }
-    Crc32 crc;
+    Crc32c crc;
     crc.feed(base + offset, sizeof(EntryHeader) + header.payload_size);
     uint32_t stored{};
     std::memcpy(&stored, base + offset + sizeof(EntryHeader) + header.payload_size, sizeof(uint32_t));

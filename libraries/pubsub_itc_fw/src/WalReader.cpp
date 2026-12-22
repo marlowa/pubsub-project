@@ -18,7 +18,7 @@
 
 #include <fmt/format.h>
 
-#include <pubsub_itc_fw/Crc32.hpp>
+#include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/WalWriter.hpp>
 

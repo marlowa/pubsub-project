@@ -95,7 +95,7 @@ set(PUBSUB_ITC_FW_SRC
         src/InboundConnectionManager.cpp
         src/OutboundConnectionManager.cpp
         src/RawBytesProtocolHandler.cpp
-        src/Crc32.cpp
+        src/Crc32c.cpp
         src/Wal.cpp
         src/ReplicatedWal.cpp
         src/WalWriter.cpp

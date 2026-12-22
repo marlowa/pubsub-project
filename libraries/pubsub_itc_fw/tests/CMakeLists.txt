@@ -8,7 +8,7 @@ add_executable(pubsub_itc_fw_tests
     CpuPinningTest.cpp
     CpuRegistryTest.cpp
     ExternalWalSubscriberRegistryTest.cpp
-    Crc32Test.cpp
+    Crc32cTest.cpp
     SendsToGoneConnectionsTest.cpp
     MetricKeyTest.cpp
     PrometheusEndpointTest.cpp

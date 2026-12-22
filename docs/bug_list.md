@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 357 |
-| Open | 61 (31 defects, 30 tasks) |
-| Closed | 296 |
+| Open | 60 (31 defects, 29 tasks) |
+| Closed | 297 |
 | Next id | BUG-0358 |
 
 ## Open bugs by severity
 
-1 high, 33 medium, 27 low.
+1 high, 32 medium, 27 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -46,7 +46,6 @@
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
-| [BUG-0357](#bug_0357) | medium | task | Every WAL record's checksum is computed a byte at a time, which is nearly all the time writing a record takes, and every reader computes it again |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -174,35 +173,6 @@ went looking.
 ---
 
 ## Open
-
-### BUG-0357: Every WAL record's checksum is computed a byte at a time, which is nearly all the time writing a record takes, and every reader computes it again {#bug_0357}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-12-22 |
-| Recorded | 2026-12-22 |
-| How | Measuring `Wal::append` with `bin_benchmarks/wal_append_cost` before and after the change for [BUG-0323](#bug_0323), and profiling it with `perf` |
-| Impact | Writing a record takes about 1.5 nanoseconds a byte, nearly all of it the checksum. The leading sequencer writes each new order and each execution report on the thread that handles orders, so an order of about 420 bytes and its report of about 513 cost about 650 and 790 nanoseconds, about 1.4 microseconds of an order round trip of about 82. Every component that reads the WAL through `WalCursor` or `WalReader` computes each record's checksum again: the follower sequencer, the matching engines, the matching engine publishers and the readers that catch up. With orders of about 900 bytes each record would cost about 1.4 microseconds to write |
-| Description | Each WAL record ends with a CRC-32 checksum of its header and payload, so that a damaged or half-written record is recognised. It is computed with a table of 256 entries, one byte at a time, which is the slowest of the usual ways. Ways that handle eight bytes at a time, or use the processor's own CRC instruction, are many times faster |
-
-**What was measured.** `bin_benchmarks/wal_append_cost`, pinned to core 4 on this machine with measurement mode on, on the
-`/nvme` disk: payloads of 72, 423, 498, 513 and 900 bytes take 142, 657, 766, 788 and 1,355 nanoseconds a record, about 1.47
-nanoseconds for each byte more. In a `perf` profile of the 513-byte case, `Crc32::feed` has 40.2% of the samples and the copying of
-the record (`__memmove_avx_unaligned_erms`) 0.3%; the rest of the profile is making the segment before timing starts.
-
-**Where.** `Crc32::feed` in `libraries/pubsub_itc_fw/src/Crc32.cpp`, called by `WalWriter::append` and by
-`valid_entry_size_at` in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalEntryChecks.hpp`, which `WalCursor` and `WalReader`
-use for every record they read.
-
-**What is to be decided.** Which of two ways to take, measured with `wal_append_cost` and the order round trip before and after:
-
-1. Keep CRC-32 and compute it eight bytes at a time with eight tables (the method usually called slicing-by-8). The checksum
-   written does not change, so neither does anything on disk.
-2. Change to CRC-32C, whose polynomial the processor's `crc32` instruction computes (SSE 4.2, which every build already
-   requires with `-march=x86-64-v2`). This is the fastest, but changes the checksum of every record, and the snapshot's, so a
-   WAL written by one build cannot be read by the other.
 
 ### BUG-0356: A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it {#bug_0356}
 
@@ -2450,6 +2420,36 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0357: Every WAL record's checksum is computed a byte at a time, which is nearly all the time writing a record takes, and every reader computes it again {#bug_0357}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-22 |
+| Recorded | 2026-12-22 |
+| How | Measuring `Wal::append` with `bin_benchmarks/wal_append_cost` before and after the change for [BUG-0323](#bug_0323), and profiling it with `perf` |
+| Impact | Writing a record takes about 1.5 nanoseconds a byte, nearly all of it the checksum. The leading sequencer writes each new order and each execution report on the thread that handles orders, so an order of about 420 bytes and its report of about 513 cost about 650 and 790 nanoseconds, about 1.4 microseconds of an order round trip of about 82. Every component that reads the WAL through `WalCursor` or `WalReader` computes each record's checksum again: the follower sequencer, the matching engines, the matching engine publishers and the readers that catch up. With orders of about 900 bytes each record would cost about 1.4 microseconds to write |
+| Fixed | 2026-12-22 -- The checksum is CRC-32C, computed by `Crc32c` in `libraries/pubsub_itc_fw/src/Crc32c.cpp` with the processor's `crc32` instruction, eight bytes at a time and then a byte at a time for the rest; Andrew chose this way on 22 December 2026. Every WAL record and the WAL's snapshot end with it, so a WAL written before the change cannot be read after it. `scripts/wal_reading.py`, which `ha_test.py` reads the WAL with, computes the same checksum a byte at a time, about 20 MB a second. `Crc32cTest.cpp` checks the usual check value and the two of RFC 3720, appendix B.4, and that a buffer fed in two pieces, split at every point and starting at every alignment, gives the same checksum; with the last bytes left out of the checksum, six of its tests fail. `scripts/tests/test_ha_test_wal_reading.py` checks the same values in Python, and that the reader refuses an entry ending with a CRC-32. `bin_benchmarks/wal_append_cost`, three alternating runs of each build: payloads of 72, 423, 513 and 900 bytes take 21 to 22, 50 to 52, 54 to 55 and 85 to 86 nanoseconds, against 142 to 144, 656 to 657, 788 to 789 and 1,355. The order's round trip at the FIX gateway, five alternating runs of each library: 77.9 to 79.0 microseconds at the median against 82.2 to 83.1, 87.6 against 88.6 at the 90th percentile, and 89.8 against 90.0 at the 99th |
+| Description | Each WAL record ends with a CRC-32 checksum of its header and payload, so that a damaged or half-written record is recognised. It is computed with a table of 256 entries, one byte at a time, which is the slowest of the usual ways. Ways that handle eight bytes at a time, or use the processor's own CRC instruction, are many times faster |
+
+**What was measured.** `bin_benchmarks/wal_append_cost`, pinned to core 4 on this machine with measurement mode on, on the
+`/nvme` disk: payloads of 72, 423, 498, 513 and 900 bytes take 142, 657, 766, 788 and 1,355 nanoseconds a record, about 1.47
+nanoseconds for each byte more. In a `perf` profile of the 513-byte case, `Crc32::feed` has 40.2% of the samples and the copying of
+the record (`__memmove_avx_unaligned_erms`) 0.3%; the rest of the profile is making the segment before timing starts.
+
+**Where.** `Crc32::feed` in `libraries/pubsub_itc_fw/src/Crc32.cpp`, called by `WalWriter::append` and by
+`valid_entry_size_at` in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/WalEntryChecks.hpp`, which `WalCursor` and `WalReader`
+use for every record they read.
+
+**What was to be decided.** Which of two ways to take, measured with `wal_append_cost` and the order round trip before and after:
+
+1. Keep CRC-32 and compute it eight bytes at a time with eight tables (the method usually called slicing-by-8). The checksum
+   written does not change, so neither does anything on disk.
+2. Change to CRC-32C, whose polynomial the processor's `crc32` instruction computes (SSE 4.2, which every build already
+   requires with `-march=x86-64-v2`). This is the fastest, but changes the checksum of every record, and the snapshot's, so a
+   WAL written by one build cannot be read by the other.
 
 ### BUG-0323: Every WAL record larger than 512 bytes is copied through a buffer allocated from the heap, and most execution reports are larger {#bug_0323}
 

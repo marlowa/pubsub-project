@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <pubsub_itc_fw/Crc32.hpp>
+#include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/StringUtils.hpp>
@@ -94,7 +94,7 @@ bool Wal::load_snapshot(WalPosition& out_position) {
         return false;
     }
 
-    Crc32 crc;
+    Crc32c crc;
     crc.feed(&header, snapshot_checksum_offset);
     if (crc.finalize() != header.checksum) {
         return false;
@@ -118,7 +118,7 @@ void Wal::take_snapshot() {
     header.wal_offset = position.offset;
     header.filler = 0;
 
-    Crc32 crc;
+    Crc32c crc;
     crc.feed(&header, snapshot_checksum_offset);
     header.checksum = crc.finalize();
 
