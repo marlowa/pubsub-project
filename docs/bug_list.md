@@ -2334,9 +2334,26 @@ gave up asking for a lease period. It then logged nothing more about its catch-u
 scenario stopped it 11 seconds later. In two earlier runs with the same restart it finished catching up in about 2.5
 seconds, before its lease period ended, and followed.
 
-**What is wanted.** Reproduced with a longer wait, to learn whether the engine ever finishes; then the cause found from
-its catch-up and its lease state together, since what differs between the runs is whether it asked to lead while still
-catching up. A scenario that makes it ask during its catch-up every time, and fails before the fix.
+**Reproduced on 22 December 2026, and the cause.** Scenario 129 was run four times with the load of 23 November, 60,000
+orders and so 120,000 reports, and with the wait for the restarted engine to follow lengthened to two minutes. Each time
+the engine finished catching up and followed, about 15 seconds after it restarted, against the 15 seconds the scenario
+waited on 23 November. It did not ask to lead in any of the four runs, so asking to lead is not what stops it.
+
+The time goes on the reports of one command. The 120,007 records up to the command that cancels the load session's 60,000
+orders are applied in about a third of a second. The 60,000 reports of that command then take about 15 seconds: with the
+engine logging at Debug, it handled about 6,700 of them in the first second after the command, 2,000 a second by the end,
+and fewer each second than the one before. Each report the leader wrote is checked against this instance's own report of
+it in `FollowerReportComparison::leader_report`, which searches this instance's kept reports of the command from the first
+on, passing over every one already checked. The 60,000th report passes over 59,999, so the reports of one command cost
+time that grows with the square of their number, about 1.8 billion steps for 60,000.
+
+The same search is made by an engine that follows the WAL while trading goes on, not only by one catching up
+(`EngineRole::keeps_its_reports`), so a following engine stalls for about 15 seconds whenever a session with 60,000 open
+orders has them cancelled, and for longer with more.
+
+**What is wanted.** The leader's reports of one command arrive in the order this instance produced them, so each can be
+checked against the next of its own not yet checked, without a search; a scenario or unit test that fails before the
+change.
 
 **Principles.** V11 of [design_principles.md](design_principles.md): a fault in the standby is a loss of resilience,
 and must be reported, not silent.
