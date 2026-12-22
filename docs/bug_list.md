@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 359 |
-| Open | 60 (31 defects, 29 tasks) |
-| Closed | 299 |
+| Open | 59 (30 defects, 29 tasks) |
+| Closed | 300 |
 | Next id | BUG-0360 |
 
 ## Open bugs by severity
 
-1 high, 32 medium, 27 low.
+1 high, 31 medium, 27 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -31,7 +31,6 @@
 | [BUG-0136](#bug_0136) | medium | task | Whether any copy of the log outside the leader's machine could recover the commands lost with it is not known |
 | [BUG-0173](#bug_0173) | medium | task | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
 | [BUG-0184](#bug_0184) | medium | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
-| [BUG-0203](#bug_0203) | medium | defect | The order gateways sometimes refuse a member's logon as an impostor, when the authentication service has granted it, and two logons are under way together |
 | [BUG-0209](#bug_0209) | medium | task | No scenario reaches the halt when a matching engine cannot account for the orders the venue holds |
 | [BUG-0222](#bug_0222) | medium | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0229](#bug_0229) | medium | task | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -2153,66 +2152,6 @@ from it by then, would tell the two apart.
 
 **Principles.** None directly; the reactor's pausing of a connection is what the gateways rely on to hold back a member.
 
-### BUG-0203: The order gateways sometimes refuse a member's logon as an impostor, when the authentication service has granted it, and two logons are under way together {#bug_0203}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-10-25 |
-| Recorded | 2026-10-25 |
-| How | `perf_run.py --clients 2` at 11:02:39: one of the two FIX sessions was refused. The same run passed three times. The Quill logs and the credentials of the failed run are in `tmp/bug0191/logs-signature-mismatch` |
-| Impact | A member's logon is refused with "Authentication service identity could not be verified", although its credentials are correct. The member can log on again. When many members log on at once, as at the start of the day, some may be refused |
-| Description | When two members log on to the same FIX gateway at almost the same moment, the gateway sometimes refuses one of them as an impostor, although the authentication service has accepted its password. The member can log on again, but at the start of the day, when many log on at once, some may be refused |
-
-**What happens.** Two clients logged on to `fix_order_gateway_a` within the same millisecond, as `CLIENT-1` and
-`CLIENT-2`. For `CLIENT-2` (connection 9, request 9) the gateway sent the authentication request and its proof, and the
-authentication service logged "AuthenticationResult Granted request_id=9 comp_id=CLIENT-2". The gateway then logged
-"connection 9 ServerSignature mismatch -- possible impostor -- sending Logout" and disconnected the member
-(`FixOrderGatewayThread::handle_authentication_result`). `CLIENT-1`'s logon succeeded.
-
-**Why.** The gateway reads the server's signature from a message buffer it has already given back. The generated
-decoder does not copy a `bytes` or `string` field: `AuthenticationResultView::server_signature` points into the
-message's own buffer. `handle_authentication_result` calls `release_pdu_payload(message)`, which returns that buffer to
-the reactor's inbound slab allocator, and only afterwards copies `view.server_signature` to compare it with
-`session.scram_expected_server_signature`. The reactor thread allocates the next message to arrive, on any connection,
-from the same allocator, and can be writing into that buffer while the gateway's thread is still reading it. When it
-does, the gateway compares the wrong bytes and refuses a genuine logon. Two logons under way together make it more
-likely because each brings a message to the gateway at that moment; so does a session already sending orders.
-
-It was seen again on 11 December 2026: four `fix_load_client.py` sessions logged on to `fix_order_gateway_b` within
-one millisecond, while the first already sending orders, and `LOADCLIENT-1` was refused although the authentication
-service logged "AuthenticationResult Granted request_id=12 comp_id=LOADCLIENT-1".
-
-The same order, release and then read, was in four handlers:
-
-| Where | Fields read after the release that point into the buffer |
-|---|---|
-| `FixOrderGatewayThread::handle_authentication_challenge` | `server_nonce`, `salt` |
-| `FixOrderGatewayThread::handle_authentication_result` | `server_signature`, `gateway_types` |
-| `BinaryOrderGatewayThread::handle_authentication_result` | `gateway_types` |
-| `BinaryOrderGatewayThread::handle_logon` | `comp_id`, `password`, `target_comp_id` |
-
-A corrupted `gateway_types` could in principle refuse a member, or let a comp id use a kind of gateway it is not
-permitted to. The drop copy gateway's handlers copy every such field before releasing the buffer, and so do the other
-handlers of both order gateways.
-
-**The change.** Each of the four reads its text and byte fields before the buffer is released. The binary gateway's
-logon checks are in `act_on_logon`, and `handle_logon` releases the buffer after it returns.
-
-**What is wanted.** Agreed with Andrew on 22 December 2026, as the first of four entries to be worked on:
-
-1. Every place in the venue's code that gives a message's buffer back to the reactor (`release_pdu_payload`, about 145
-   of them outside the tests) checked for fields read from the buffer after it is given back. The decoders do not copy
-   text or byte fields, so such a read in the sequencer or a matching engine would have it act on a corrupted command
-   without any sign, and AddressSanitizer cannot see it, because the reactor's allocator reuses the buffer at once.
-2. Test builds overwrite each buffer with a fixed pattern when it is given back, so that any such read gives nonsense and
-   fails the tests and scenarios loudly. The design is to be shown to Andrew before it is built.
-3. A test that logs on many sessions together while another sends orders, repeated, which would have failed some of the
-   time before the change. Until there is one, the evidence that the change works is that load runs with four
-   simultaneous logons no longer refuse one.
-
-**Principles.** None of the venue's guarantees about orders; members' access.
-
 ### BUG-0280: Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine {#bug_0280}
 
 | | |
@@ -2428,6 +2367,74 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0203: The order gateways sometimes refuse a member's logon as an impostor, when the authentication service has granted it, and two logons are under way together {#bug_0203}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-10-25 |
+| Recorded | 2026-10-25 |
+| How | `perf_run.py --clients 2` at 11:02:39: one of the two FIX sessions was refused. The same run passed three times. The Quill logs and the credentials of the failed run are in `tmp/bug0191/logs-signature-mismatch` |
+| Impact | A member's logon is refused with "Authentication service identity could not be verified", although its credentials are correct. The member can log on again. When many members log on at once, as at the start of the day, some may be refused |
+| Fixed | 2026-12-22 -- closed on the evidence below, agreed with Andrew. The change of 11 December 2026 makes each of the four handlers read its text and byte fields before giving the buffer back. Every other place in the venue's code that gives a message's buffer back was read, and none reads from the buffer afterwards. With a library built for the purpose, never committed, that fills each buffer with a fixed byte as it is given back, every unit and integration test and twelve logon and gateway scenarios pass, and the same library makes scenario 1 fail at its first logon when the old order is put back in the FIX gateway. The original failure has not been reproduced without that library: scenario 164 passed three times with the old order put back |
+| Description | When two members log on to the same FIX gateway at almost the same moment, the gateway sometimes refuses one of them as an impostor, although the authentication service has accepted its password. The member can log on again, but at the start of the day, when many log on at once, some may be refused |
+
+**What happens.** Two clients logged on to `fix_order_gateway_a` within the same millisecond, as `CLIENT-1` and
+`CLIENT-2`. For `CLIENT-2` (connection 9, request 9) the gateway sent the authentication request and its proof, and the
+authentication service logged "AuthenticationResult Granted request_id=9 comp_id=CLIENT-2". The gateway then logged
+"connection 9 ServerSignature mismatch -- possible impostor -- sending Logout" and disconnected the member
+(`FixOrderGatewayThread::handle_authentication_result`). `CLIENT-1`'s logon succeeded.
+
+**Why.** The gateway reads the server's signature from a message buffer it has already given back. The generated
+decoder does not copy a `bytes` or `string` field: `AuthenticationResultView::server_signature` points into the
+message's own buffer. `handle_authentication_result` calls `release_pdu_payload(message)`, which returns that buffer to
+the reactor's inbound slab allocator, and only afterwards copies `view.server_signature` to compare it with
+`session.scram_expected_server_signature`. The reactor thread allocates the next message to arrive, on any connection,
+from the same allocator, and can be writing into that buffer while the gateway's thread is still reading it. When it
+does, the gateway compares the wrong bytes and refuses a genuine logon. Two logons under way together make it more
+likely because each brings a message to the gateway at that moment; so does a session already sending orders.
+
+It was seen again on 11 December 2026: four `fix_load_client.py` sessions logged on to `fix_order_gateway_b` within
+one millisecond, while the first already sending orders, and `LOADCLIENT-1` was refused although the authentication
+service logged "AuthenticationResult Granted request_id=12 comp_id=LOADCLIENT-1".
+
+The same order, release and then read, was in four handlers:
+
+| Where | Fields read after the release that point into the buffer |
+|---|---|
+| `FixOrderGatewayThread::handle_authentication_challenge` | `server_nonce`, `salt` |
+| `FixOrderGatewayThread::handle_authentication_result` | `server_signature`, `gateway_types` |
+| `BinaryOrderGatewayThread::handle_authentication_result` | `gateway_types` |
+| `BinaryOrderGatewayThread::handle_logon` | `comp_id`, `password`, `target_comp_id` |
+
+A corrupted `gateway_types` could in principle refuse a member, or let a comp id use a kind of gateway it is not
+permitted to. The drop copy gateway's handlers copy every such field before releasing the buffer, and so do the other
+handlers of both order gateways.
+
+**The change.** Each of the four reads its text and byte fields before the buffer is released. The binary gateway's
+logon checks are in `act_on_logon`, and `handle_logon` releases the buffer after it returns.
+
+**The evidence it is closed on.**
+
+1. Every call of `release_pdu_payload` in the venue's code outside the tests, 140 of them, was found by a script that lists,
+   for each, the decoded fields used later in the same function. 130 are followed at once by a `return`, `break` or
+   `continue`. The other ten were read: seven are the gateways' logon handlers, which now read their fields first, and three
+   are comments in framework headers. The three places that keep a buffer beyond their handler finish with it before giving
+   it back: the sequencer's orders waiting for the follower, the sequencer's execution reports waiting for their record to be
+   committed, and the matching engine's commands held while a cancel is made in pieces.
+2. A library built for the purpose, and not committed, fills each buffer with the byte `0xDD` as it is given back, so that a
+   late read finds that byte every time rather than now and then. With it, all 2,777 unit and integration tests pass, and so
+   do scenarios 1, 5, 17, 18, 21, 56, 57, 110, 140, 141, 144 and 163. With the same library and the old order put back in
+   `FixOrderGatewayThread::handle_authentication_result`, scenario 1 fails at its first logon with "ServerSignature mismatch",
+   which shows the library finds such a read.
+3. Scenario 164 logs sixteen members on to FIX gateway a and sixteen to the binary gateway at the same moment, in ten
+   rounds, while another member sends orders. It passes. With the old order put back and the ordinary library it also passed,
+   three times out of three: the reactor reuses a buffer's memory only once every buffer in its block has been given back,
+   and the late read follows the release by nanoseconds, so the original failure is very rare. The scenario is kept, because
+   it found [BUG-0359](#bug_0359).
+
+**Principles.** None of the venue's guarantees about orders; members' access.
 
 ### BUG-0359: When two gateways log members on at the same moment, the authentication service can confuse their exchanges and refuse genuine members {#bug_0359}
 

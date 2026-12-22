@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 60 open entries, and each is judged below. The figures:
+There are 59 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 60 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
-| Investigation | 20 |
+| Investigation | 19 |
 | Test or tool | 11 |
 | Defect that breaks no principle | 8: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0354, BUG-0355 |
 
@@ -56,11 +56,10 @@ There are 60 open entries, and each is judged below. The figures:
 **The work now**, agreed with Andrew on 22 December 2026: four entries, in this order, ahead of every other, BUG-0068
 included.
 
-1. [BUG-0203](bug_list.md#bug_0203), widened from the logons where it was seen: every place in the venue's code that
-   gives a message's buffer back to the reactor is checked for fields read from the buffer afterwards, since the same
-   mistake in the sequencer or a matching engine would have it act on a corrupted command without any sign. Test
-   builds overwrite each buffer given back with a fixed pattern, so that such a read fails the tests loudly. Then the
-   test of many logons at once.
+1. [BUG-0203](bug_list.md#bug_0203), closed on 22 December 2026: no place in the venue's code reads a message's
+   buffer after giving it back, shown by reading each one and by running the tests with a library, never committed,
+   that overwrites each buffer as it is given back. Scenario 164, written for it, found
+   [BUG-0359](bug_list.md#bug_0359), also closed.
 2. [BUG-0287](bug_list.md#bug_0287): a standby matching engine seen never to finish catching up, with nothing saying
    so.
 3. [BUG-0135](bug_list.md#bug_0135): a power failure on the leading sequencer's machine while it trades alone can
@@ -96,7 +95,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0331](bug_list.md#bug_0331) | It is an experiment towards a more thorough design, not a fault in what runs |
 | [BUG-0287](bug_list.md#bug_0287) | It affects a standby matching engine that asks to lead while still catching up; the leading engine goes on trading, so it is a loss of resilience, not of service |
 | [BUG-0184](bug_list.md#bug_0184) | It is a test that fails about one run in five; whether the fault is in the test or the reactor is not known, and no run of the venue has shown the fault |
-| [BUG-0203](bug_list.md#bug_0203) | A member refused this way can log on again at once |
 | [BUG-0121](bug_list.md#bug_0121) | A quick restart of a sequencer changes which one leads; trading goes on under the other |
 | [BUG-0134](bug_list.md#bug_0134) | Running without a standby is reported, though not as often as wanted; trading is not affected |
 | [BUG-0135](bug_list.md#bug_0135) | It needs a power failure on the leader's machine while the leader is already running alone, two faults at once |
@@ -216,11 +214,10 @@ Two entries.
 
 ## 5. The gateways and what a member sees
 
-Ten entries.
+Nine entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0203](bug_list.md#bug_0203): the order gateways sometimes refuse a logon as an impostor when two are under way together | **Investigation**, cause found | Seen again on 11 December 2026; the FIX and binary gateways read fields of a logon's messages from a buffer they had already released, which the reactor may be reusing; changed to read them first | First of the work agreed on 22 December 2026: every place a buffer is given back, in every component, checked for later reads; test builds to overwrite each buffer given back; then a test of many simultaneous logons while another session sends orders |
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
 | [BUG-0046](bug_list.md#bug_0046): the binary gateway has no recovery of reports in flight | **New requirement** | The binary protocol has no resend | A recovery for the binary protocol, designed with the recovery service of BUG-0113 |
@@ -231,7 +228,7 @@ Ten entries.
 | [BUG-0242](bug_list.md#bug_0242): the venue has no list of the instruments it trades | **New requirement**, needing its own design | Any Symbol up to `fix_order_limits::max_symbol_length`, 35 characters, is accepted; nothing reads SecurityID (48) or SecurityIDSource (22) | A design, discussed with Andrew first: where the list comes from, what identifies an instrument on an order, how the list changes during a day, what options on futures need, and whether one instrument can be halted |
 | [BUG-0325](bug_list.md#bug_0325): a drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked | **Investigation** | By reasoning: the boundary is the leading publisher's newest record when it accepts the subscription; whether a publisher can lead holding fewer records than its peer is not known | Find out whether a publisher can lead while behind; close the entry if not, and if so make the boundary cover what the other publisher held |
 
-**Recommended order in this area.** BUG-0281 waits on Andrew's decision. BUG-0203 has its cause found and changed, and needs a test of many simultaneous logons. The new requirements are placed
+**Recommended order in this area.** BUG-0281 waits on Andrew's decision. The new requirements are placed
 with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
