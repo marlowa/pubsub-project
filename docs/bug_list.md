@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 357 |
-| Open | 60 (31 defects, 29 tasks) |
+| Bugs recorded | 358 |
+| Open | 61 (32 defects, 29 tasks) |
 | Closed | 297 |
-| Next id | BUG-0358 |
+| Next id | BUG-0359 |
 
 ## Open bugs by severity
 
-1 high, 32 medium, 27 low.
+1 high, 32 medium, 28 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -73,6 +73,7 @@
 | [BUG-0354](#bug_0354) | low | defect | Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread |
 | [BUG-0355](#bug_0355) | low | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
 | [BUG-0356](#bug_0356) | low | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
+| [BUG-0358](#bug_0358) | low | defect | `ha_test.py` checks each WAL record's checksum in plain Python, about 20 MB a second, so a scenario with a WAL of millions of records takes minutes longer |
 
 ---
 
@@ -173,6 +174,25 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0358: `ha_test.py` checks each WAL record's checksum in plain Python, about 20 MB a second, so a scenario with a WAL of millions of records takes minutes longer {#bug_0358}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-22 |
+| Recorded | 2026-12-22 |
+| How | Watching the whole `ha_test.py` suite run on 22 December 2026, the first run after the WAL's checksum became CRC-32C ([BUG-0357](#bug_0357)) |
+| Impact | The whole suite takes about four and a quarter hours, against three hours and twenty minutes before. Scenario 115 took 23 minutes against 7 minutes 23 seconds, and in scenario 116 reading the follower sequencer's WAL of 5.36 million records took 126 seconds against 3. Every record is still checked, so what the suite verifies is unchanged |
+| Description | `ha_test.py` reads the venue's WALs itself, through `scripts/wal_reading.py`, and checks every record's checksum as the venue's readers do. Python's standard library computes only CRC-32, so `wal_reading.crc32c` computes CRC-32C a byte at a time in Python, which is about 400 times slower than `zlib.crc32` was |
+
+**Where.** `crc32c` in `scripts/wal_reading.py`, called by `wal_entry_size_if_valid` for every record that `wal_problems`
+and `wal_entries` read.
+
+**What is wanted.** The checksum computed by compiled code. The proposal, to be agreed with Andrew before it is built: the
+framework library exports one function with C linkage that computes `Crc32c::compute`, and `wal_reading.py` calls it through
+`ctypes` from the library in the installation it is testing, which every `ha_test.py` run has already. No package is added. Then
+scenario 116 timed again, before and after.
 
 ### BUG-0356: A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it {#bug_0356}
 
