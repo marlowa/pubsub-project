@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 358 |
-| Open | 60 (31 defects, 29 tasks) |
+| Bugs recorded | 359 |
+| Open | 61 (32 defects, 29 tasks) |
 | Closed | 298 |
-| Next id | BUG-0359 |
+| Next id | BUG-0360 |
 
 ## Open bugs by severity
 
-1 high, 32 medium, 27 low.
+1 high, 33 medium, 27 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -46,6 +46,7 @@
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
+| [BUG-0359](#bug_0359) | medium | defect | When two gateways log members on at the same moment, the authentication service can confuse their exchanges and refuse genuine members |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -173,6 +174,31 @@ went looking.
 ---
 
 ## Open
+
+### BUG-0359: When two gateways log members on at the same moment, the authentication service can confuse their exchanges and refuse genuine members {#bug_0359}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-22 |
+| Recorded | 2026-12-22 |
+| How | Scenario 164, written for [BUG-0203](#bug_0203): in its second round, sixteen members logging on to FIX gateway a and sixteen to the binary gateway at the same moment, three FIX members were refused, two with "Authentication service timeout" and one with "Authentication failed". The authentication service's log shows the FIX gateway and the binary gateway both sending request 31, and both request 37, within a millisecond |
+| Impact | A genuine member's logon is refused although its password is correct, and the member of the other gateway whose request carried the same number can be refused as well. The member can log on again. At the start of the day, when members log on to several gateways at once, some may be refused |
+| Description | Each gateway numbers its requests to the authentication service with its own connection numbers, which every gateway gives out from the same small numbers upwards. The authentication service keeps each exchange under the request number alone. When two gateways send requests with the same number close together, the second replaces the first: the first gateway's proof is then checked against the other member's exchange and refused as a wrong password, or finds no exchange and is never answered |
+
+The exchanges are kept in `ScramExchanges::exchanges_`, a map from the request number to the exchange
+(`applications/authentication_service/ScramExchanges.hpp`). `ScramExchanges::on_request` stores an exchange under the request
+number, replacing any exchange already stored under it, whichever connection it came from, and `ScramExchanges::on_proof` finds an
+exchange by the request number alone, without the connection the proof arrived on. The FIX gateway, the binary gateway and the drop
+copy gateway each set the request number to the member's connection number.
+
+A refusal this way is never a wrong grant: a proof checked against another member's exchange cannot match it without that member's
+password.
+
+**What is wanted.** The authentication service keeps each exchange under the connection it arrived on together with its request
+number, and finds the exchange for a proof the same way. Scenario 164 then passes.
+
+**Principles.** None of the venue's guarantees about orders; members' access.
 
 ### BUG-0356: A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it {#bug_0356}
 

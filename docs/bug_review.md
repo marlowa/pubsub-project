@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 60 open entries, and each is judged below. The figures:
+There are 61 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 60 open entries, and each is judged below. The figures:
 | New requirement | 10 |
 | Investigation | 20 |
 | Test or tool | 11 |
-| Defect that breaks no principle | 8: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0354, BUG-0355 |
+| Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0354, BUG-0355, BUG-0359 |
 
 **The decisions that would unblock the most.**
 
@@ -216,11 +216,12 @@ Two entries.
 
 ## 5. The gateways and what a member sees
 
-Ten entries.
+Eleven entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0203](bug_list.md#bug_0203): the order gateways sometimes refuse a logon as an impostor when two are under way together | **Investigation**, cause found | Seen again on 11 December 2026; the FIX and binary gateways read fields of a logon's messages from a buffer they had already released, which the reactor may be reusing; changed to read them first | First of the work agreed on 22 December 2026: every place a buffer is given back, in every component, checked for later reads; test builds to overwrite each buffer given back; then a test of many simultaneous logons while another session sends orders |
+| [BUG-0359](bug_list.md#bug_0359): when two gateways log members on at the same moment, the authentication service can confuse their exchanges and refuse genuine members | **Defect that breaks no principle** | Found on 22 December 2026 by scenario 164, written for BUG-0203: the authentication service keeps each exchange under the request number alone, and each gateway numbers its requests with its own connection numbers, so two gateways' requests can share a number | The exchanges kept under the connection and the request number together; scenario 164 then passing |
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
 | [BUG-0046](bug_list.md#bug_0046): the binary gateway has no recovery of reports in flight | **New requirement** | The binary protocol has no resend | A recovery for the binary protocol, designed with the recovery service of BUG-0113 |
