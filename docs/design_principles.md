@@ -177,7 +177,9 @@ else meanwhile.
 **Where it is meant to hold.** The sequencer's log is written into memory-mapped segments with no
 sync per record; a record is safe because it is held on two machines, not because it is on disk
 ([wal_and_ha.md](availability/wal_and_ha.md), "Two levels of commit"). New segments are created ahead
-of time by the log's helper thread, which keeps several segments ready (see below). Lease promises are written and synced by
+of time by the log's helper thread, which keeps several segments ready (see below). While a leader trades
+without its follower, the same helper syncs the log to disk once a second, so that a power failure loses at
+most about a second of records; the thread that handles orders never waits for it (BUG-0135). Lease promises are written and synced by
 `BackgroundPromiseRecorder` on a thread of its own. The thread that handles orders only starts a write and reads its
 outcome at a later lease tick, without a lock and without waiting; a promise to the peer that the record on disk does not
 yet cover is refused until the write has finished.

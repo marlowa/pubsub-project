@@ -253,6 +253,15 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
             }
             config.wal_segments_kept_ready = static_cast<size_t>(segments_kept_ready);
         }
+        if (toml.has_key("wal.sync_interval_while_without_follower_milliseconds")) {
+            int64_t sync_interval = 0;
+            toml.get_required_except("wal.sync_interval_while_without_follower_milliseconds", sync_interval);
+            if (sync_interval < 1) {
+                throw pubsub_itc_fw::ConfigurationException(
+                    "SequencerConfigurationLoader: wal.sync_interval_while_without_follower_milliseconds must be at least 1");
+            }
+            config.wal_sync_interval_without_follower = std::chrono::milliseconds{sync_interval};
+        }
 
         // Zero is allowed for either: nothing is kept, and every record is read back from the WAL.
         int64_t records_kept_for_publishers = 0;

@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <csignal>
@@ -910,6 +911,91 @@ TEST_F(WalTest, UnwrittenSpaceAtTheEndOfASegmentIsNotDamage) {
     static_cast<void>(WalReader::replay(dir_, {0, 0}, capture(entries)));
     ASSERT_EQ(entries.size(), 7U);
     EXPECT_EQ(entries.back().id, 7);
+}
+
+// Syncing the WAL to disk at an interval, which an owner turns on while the WAL holds the only copy of its records
+// (docs/bug_list.md, BUG-0135).
+
+namespace {
+
+// Waits up to @p timeout for @p writer's helper to have finished at least @p syncs syncs, and returns what it reports.
+WalWriter::SyncReport wait_for_syncs(WalWriter& writer, uint64_t syncs, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    WalWriter::SyncReport report = writer.sync_report();
+    while (report.syncs < syncs && report.failure.empty() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+        WalWriter::SyncReport later = writer.sync_report();
+        later.slowest = std::max(later.slowest, report.slowest);
+        report = later;
+    }
+    return report;
+}
+
+} // namespaces
+
+TEST_F(WalTest, TheHelperSyncsTheWalAtTheIntervalUntilSyncingIsStopped) {
+    WalWriter writer;
+    writer.open(dir_, segment_size, {0, 0});
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    EXPECT_EQ(writer.sync_report().syncs, 0U) << "nothing is synced until syncing is turned on";
+
+    ASSERT_TRUE(writer.sync_to_disk_every(std::chrono::milliseconds{20}));
+    const std::array<uint8_t, 100> payload{};
+    writer.append(1, payload.data(), payload.size());
+    const WalWriter::SyncReport synced = wait_for_syncs(writer, 5, std::chrono::seconds{5});
+    EXPECT_TRUE(synced.failure.empty()) << synced.failure;
+    EXPECT_GE(synced.syncs, 5U) << "the helper syncs once every 20 ms while syncing is on";
+
+    writer.stop_syncing_to_disk();
+    // A sync already under way when syncing is stopped may still finish.
+    std::this_thread::sleep_for(std::chrono::milliseconds{50});
+    const uint64_t when_off = writer.sync_report().syncs;
+    std::this_thread::sleep_for(std::chrono::milliseconds{200});
+    EXPECT_EQ(writer.sync_report().syncs, when_off) << "the helper goes on syncing after syncing is stopped";
+}
+
+TEST_F(WalTest, ASyncCoversEverySegmentWrittenSinceTheOneBefore) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "run as root, a file's permissions do not stop it being opened";
+    }
+    WalWriter writer;
+    writer.open(dir_, segment_size, {0, 0});
+    ASSERT_TRUE(writer.sync_to_disk_every(std::chrono::milliseconds{300}));
+    // Two syncs of segment 0, the one being written.
+    const WalWriter::SyncReport first = wait_for_syncs(writer, 2, std::chrono::seconds{5});
+    ASSERT_TRUE(first.failure.empty()) << first.failure;
+    ASSERT_GE(first.syncs, 2U);
+    // Straight after a sync, so that the next is 300 ms away while what follows takes about a millisecond.
+    const WalWriter::SyncReport just_synced = wait_for_syncs(writer, first.syncs + 1, std::chrono::seconds{5});
+    ASSERT_TRUE(just_synced.failure.empty()) << just_synced.failure;
+
+    // Segment 0 can no longer be opened. The writer moves on to segment 2 before the next sync, which must still sync
+    // segment 0, the first segment written since the sync before, and so fails on it.
+    const std::string segment_zero = dir_ + "/wal_000000.log";
+    ASSERT_EQ(::chmod(segment_zero.c_str(), 0), 0);
+    const std::array<uint8_t, 1000> payload{};
+    for (int64_t id = 1; writer.current_position().segment < 2; ++id) {
+        writer.append(id, payload.data(), payload.size());
+    }
+    const WalWriter::SyncReport later = wait_for_syncs(writer, just_synced.syncs + 1, std::chrono::seconds{5});
+    ::chmod(segment_zero.c_str(), S_IRUSR | S_IWUSR);
+    EXPECT_NE(later.failure.find("wal_000000.log"), std::string::npos)
+        << "the sync after the writer moved on did not sync the segment written since the sync before; it reported: " << later.failure;
+    writer.stop_syncing_to_disk();
+}
+
+TEST_F(WalTest, AWalWithoutAHelperCannotBeSynced) {
+    WalWriter writer;
+    writer.disable_preparation();
+    writer.open(dir_, segment_size, {0, 0});
+    EXPECT_FALSE(writer.sync_to_disk_every(std::chrono::milliseconds{20})) << "nothing would sync it";
+}
+
+TEST_F(WalTest, AnIntervalForSyncingThatIsNotAboveZeroIsRefused) {
+    WalWriter writer;
+    writer.open(dir_, segment_size, {0, 0});
+    EXPECT_THROW(writer.sync_to_disk_every(std::chrono::milliseconds{0}), PreconditionAssertion);
+    EXPECT_THROW(writer.sync_to_disk_every(std::chrono::milliseconds{-5}), PreconditionAssertion);
 }
 
 } // namespaces

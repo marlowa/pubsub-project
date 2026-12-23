@@ -9,12 +9,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
@@ -110,6 +112,7 @@ void WalWriter::open(const std::string& directory, size_t segment_size, WalPosit
 
     slots_ = std::make_unique<Slot[]>(segments_kept_ready_);
     writing_.store(current_segment_, std::memory_order_release);
+    oldest_segment_not_synced_ = std::min(oldest_segment_not_synced_, current_segment_);
     prepared_through_.store(current_segment_, std::memory_order_release);
     helper_failed_.store(false, std::memory_order_release);
     if (preparation_enabled_) {
@@ -343,6 +346,11 @@ void WalWriter::start_helper() {
         return;
     }
     stopping_.store(false, std::memory_order_release);
+    // A helper started again by open() after close() while syncing is on syncs at once, from the oldest segment not yet
+    // known to be on disk.
+    if (sync_interval_milliseconds_.load(std::memory_order_acquire) > 0) {
+        sync_from_oldest_not_synced_next_.store(true, std::memory_order_release);
+    }
     helper_.start([this]() { helper_loop(); });
     helper_running_ = true;
 }
@@ -403,16 +411,27 @@ void WalWriter::helper_loop() {
     }
 
     const uint64_t kept = segments_kept_ready_;
+    // While syncing is on, when the next sync is due; nothing while it is off.
+    std::optional<std::chrono::steady_clock::time_point> next_sync_at;
     while (!stopping_.load(std::memory_order_acquire)) {
+        const int64_t sync_interval = sync_interval_milliseconds_.load(std::memory_order_acquire);
+        if (sync_interval <= 0) {
+            next_sync_at.reset();
+        } else {
+            const auto now = std::chrono::steady_clock::now();
+            if (sync_from_oldest_not_synced_next_.exchange(false, std::memory_order_acq_rel) || !next_sync_at.has_value() || now >= *next_sync_at) {
+                oldest_segment_not_synced_ = sync_segments_from(oldest_segment_not_synced_);
+                next_sync_at = now + std::chrono::milliseconds{sync_interval};
+            }
+        }
         const uint64_t writing = writing_.load(std::memory_order_acquire);
         const uint64_t next = std::max(prepared_through_.load(std::memory_order_relaxed), writing) + 1;
         Slot& slot = slots_[next % kept];
         // Nothing to do while enough are ready, or while the slot still holds a segment the writer
-        // has not yet freed; the writer wakes this thread at its next roll.
+        // has not yet freed; the writer wakes this thread at its next roll, and while syncing is on it
+        // wakes itself for the next sync.
         if (next > writing + kept || slot.full.load(std::memory_order_acquire)) {
-            uint64_t drained = 0;
-            const ssize_t got = ::read(helper_wake_fd_, &drained, sizeof(drained));
-            if (got != static_cast<ssize_t>(sizeof(drained)) && errno != EINTR) {
+            if (!wait_for_wake(next_sync_at)) {
                 return;
             }
             continue;
@@ -431,11 +450,8 @@ void WalWriter::helper_loop() {
                 helper_failure_ = e.what();
                 helper_failed_.store(true, std::memory_order_release);
             }
-            // Waits for the writer's next roll before trying again; a failed read is the same as a wake.
-            uint64_t drained = 0;
-            if (::read(helper_wake_fd_, &drained, sizeof(drained)) < 0) {
-                continue;
-            }
+            // Waits for the writer's next roll, or the next sync, before trying again; a failed wait is the same as a wake.
+            static_cast<void>(wait_for_wake(next_sync_at));
             continue;
         }
         // Published even if the writer has passed it meanwhile: a slot the writer has passed is freed
@@ -444,6 +460,115 @@ void WalWriter::helper_loop() {
         slot.full.store(true, std::memory_order_release);
         prepared_through_.store(next, std::memory_order_release);
     }
+}
+
+bool WalWriter::wait_for_wake(std::optional<std::chrono::steady_clock::time_point> next_sync_at) {
+    // poll() takes -1 for no limit.
+    int timeout_milliseconds = -1;
+    if (next_sync_at.has_value()) {
+        const auto left = std::chrono::ceil<std::chrono::milliseconds>(*next_sync_at - std::chrono::steady_clock::now()).count();
+        timeout_milliseconds = static_cast<int>(std::clamp<int64_t>(left, 0, 60'000));
+    }
+    pollfd wake{helper_wake_fd_, POLLIN, 0};
+    const int ready = ::poll(&wake, 1, timeout_milliseconds);
+    if (ready < 0) {
+        return errno == EINTR;
+    }
+    if (ready == 0) {
+        return true; // the next sync is due
+    }
+    uint64_t drained = 0;
+    const ssize_t got = ::read(helper_wake_fd_, &drained, sizeof(drained));
+    return got == static_cast<ssize_t>(sizeof(drained)) || errno == EINTR || errno == EAGAIN;
+}
+
+void WalWriter::note_sync(std::chrono::steady_clock::duration took, const std::string& failure) {
+    if (!failure.empty()) {
+        if (!sync_failed_.load(std::memory_order_acquire)) {
+            sync_failure_ = failure;
+            sync_failed_.store(true, std::memory_order_release);
+        }
+        return;
+    }
+    const int64_t microseconds = std::chrono::duration_cast<std::chrono::microseconds>(took).count();
+    int64_t slowest = slowest_sync_microseconds_.load(std::memory_order_relaxed);
+    while (microseconds > slowest && !slowest_sync_microseconds_.compare_exchange_weak(slowest, microseconds, std::memory_order_relaxed)) {}
+    syncs_finished_.fetch_add(1, std::memory_order_release);
+}
+
+uint64_t WalWriter::sync_segments_from(uint64_t from) {
+    const auto began = std::chrono::steady_clock::now();
+    const uint64_t writing = writing_.load(std::memory_order_acquire);
+    std::string failure;
+    for (uint64_t segment = std::min(from, writing); segment <= writing && failure.empty(); ++segment) {
+        // Opened by its name rather than through the writer's descriptor, which the writer closes when it moves on to the
+        // next segment: the two threads share nothing for this. Syncing any descriptor of a file writes out its pages
+        // written through a shared mapping.
+        const std::string path = segment_path(segment);
+        const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            // A segment deleted since, such as by cutting the WAL back, needs no sync.
+            if (errno != ENOENT) {
+                failure = "opening " + path + " to sync it: " + std::strerror(errno);
+            }
+            continue;
+        }
+        if (::fdatasync(fd) != 0) {
+            failure = "syncing " + path + ": " + std::strerror(errno);
+        }
+        ::close(fd);
+    }
+    if (failure.empty() && writing > from) {
+        // A segment begun since the last sync has a name in the directory that only a sync of the directory keeps.
+        const int directory = ::open(directory_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (directory < 0 || ::fsync(directory) != 0) {
+            failure = "syncing the directory " + directory_ + ": " + std::strerror(errno);
+        }
+        if (directory >= 0) {
+            ::close(directory);
+        }
+    }
+    note_sync(std::chrono::steady_clock::now() - began, failure);
+    return failure.empty() ? writing : from;
+}
+
+bool WalWriter::sync_to_disk_every(std::chrono::milliseconds interval) {
+    if (interval.count() <= 0) {
+        throw PreconditionAssertion("WalWriter: the interval for syncing the WAL to disk must be above zero", __FILE__, __LINE__);
+    }
+    if (!helper_running_) {
+        return false;
+    }
+    const int64_t was = sync_interval_milliseconds_.load(std::memory_order_acquire);
+    // Set before the interval, so that a helper that sees the interval set sees this too, and syncs at once.
+    if (was == 0) {
+        sync_from_oldest_not_synced_next_.store(true, std::memory_order_release);
+    }
+    sync_interval_milliseconds_.store(interval.count(), std::memory_order_release);
+    // Woken so that syncing turned on begins now, and a changed interval takes effect now.
+    if (interval.count() != was) {
+        wake_helper();
+    }
+    return true;
+}
+
+void WalWriter::stop_syncing_to_disk() {
+    const int64_t was = sync_interval_milliseconds_.exchange(0, std::memory_order_acq_rel);
+    // Woken so that it stops waiting for a sync that is no longer wanted.
+    if (was != 0 && helper_running_) {
+        wake_helper();
+    }
+}
+
+WalWriter::SyncReport WalWriter::sync_report() {
+    SyncReport report;
+    report.syncs = syncs_finished_.load(std::memory_order_acquire);
+    report.slowest = std::chrono::microseconds{slowest_sync_microseconds_.exchange(0, std::memory_order_relaxed)};
+    if (sync_failed_.load(std::memory_order_acquire)) {
+        report.failure = sync_failure_;
+        sync_failed_.store(false, std::memory_order_release);
+    }
+    return report;
 }
 
 void WalWriter::release_passed_slots(uint64_t through) {

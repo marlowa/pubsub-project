@@ -278,6 +278,8 @@ class Pair {
         configuration.epoch_record_milliseconds = HistogramHandle{epoch_record_histograms_[i].get()};
         configuration.lease_left_when_leading_milliseconds = HistogramHandle{lease_left_histograms_[i].get()};
         configuration.lease_metrics.leases_run_out = CounterHandle{&leases_run_out_[i]};
+        configuration.sync_interval_without_follower = sync_interval_;
+        configuration.wal_syncs_without_follower = CounterHandle{&wal_syncs_[i]};
         if (command_identity_ != nullptr) {
             configuration.command_identity = command_identity_;
             configuration.identifiers_reserved = 1000;
@@ -599,6 +601,10 @@ class Pair {
     std::unique_ptr<SingleWriterHistogram> epoch_record_histograms_[2];
     std::unique_ptr<SingleWriterHistogram> lease_left_histograms_[2];
     prometheus::Counter leases_run_out_[2];
+    // How often each instance's WAL is synced to disk while it leads without its follower, and how many such syncs it
+    // has counted.
+    std::chrono::milliseconds sync_interval_{1000};
+    prometheus::Counter wal_syncs_[2];
 };
 
 TEST(ReplicatedWalTest, ALeaderWithNoFollowerKeepsSayingSoOnceAMinute) {
@@ -984,6 +990,39 @@ TEST(ReplicatedWalTest, TheRunningAloneGaugeReadsOneWhileTheLeaderHasNoFollowerC
     ASSERT_TRUE(pair.step_until_follower_holds_everything(0));
     EXPECT_EQ(pair.running_alone_gauge(0), 0.0);
     EXPECT_TRUE(pair.logged("waiting for the follower's acknowledgements again"));
+}
+
+// docs/bug_list.md, BUG-0135. While the leader commits records without waiting for its follower, they are on its machine
+// only, so its WAL is synced to disk at an interval; while the follower holds every record, it is not.
+TEST(ReplicatedWalTest, TheWalIsSyncedToDiskOnlyWhileTheLeaderCommitsWithoutItsFollower) {
+    Pair pair("replicated_wal_synced_without_follower");
+    pair.sync_interval_ = std::chrono::milliseconds{20};
+    pair.start_both();
+    ASSERT_TRUE(pair.step_until(0, ReplicaRole::leader));
+    ASSERT_TRUE(pair.step_until_follower_holds_everything(0));
+    EXPECT_FALSE(pair.wals_[0]->syncing_to_disk()) << "the follower holds every record, so the leader's WAL needs no sync";
+    EXPECT_FALSE(pair.wals_[1]->syncing_to_disk()) << "an instance that follows is never synced at an interval";
+
+    pair.forget_log();
+    pair.crash(1);
+    EXPECT_TRUE(pair.wals_[0]->syncing_to_disk()) << "the leader carries on without its follower, and its WAL is not synced";
+    EXPECT_TRUE(pair.logged("syncing the WAL to disk every 20 ms while records exist on this machine only"));
+    // The helper syncs on the real clock; the leader counts the syncs as it is called.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+    while (pair.wal_syncs_[0].Value() < 3 && std::chrono::steady_clock::now() < deadline) {
+        static_cast<void>(pair.append(0, 61));
+        pair.step();
+        std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    EXPECT_GE(pair.wal_syncs_[0].Value(), 3.0) << "the leader's WAL was not synced every 20 ms while it was without its follower";
+    EXPECT_FALSE(pair.logged("a sync of the WAL to disk failed"));
+
+    // The follower restarts, is sent what it missed, and acknowledges everything.
+    pair.start(1);
+    pair.connect();
+    ASSERT_TRUE(pair.step_until_follower_holds_everything(0));
+    EXPECT_FALSE(pair.wals_[0]->syncing_to_disk()) << "the follower holds every record again, and the leader's WAL is still synced";
+    EXPECT_TRUE(pair.logged("no longer syncing the WAL to disk at an interval"));
 }
 
 TEST(ReplicatedWalTest, TheRunningAloneGaugeStaysAtOneWhenAFollowerThatFellBehindDisconnects) {

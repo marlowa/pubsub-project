@@ -166,6 +166,11 @@ segment_size              = 4194304
 # the writing thread makes one itself only if the disk stalls for as long as filling this many takes
 # (docs/durability/keeping_segments_ready.md).
 segments_kept_ready       = 4
+# While this sequencer leads and commits orders without waiting for its follower, its machine holds the only copy of the
+# records the follower lacks, so the WAL's helper thread syncs the WAL to disk this often, in milliseconds, and a power
+# failure loses at most about this much. At other times the WAL is not synced, because the follower holds every record
+# committed. 1000 when absent (docs/bug_list.md, BUG-0135).
+sync_interval_while_without_follower_milliseconds = 1000
 # How often the sequencer publishes the WAL's gauge and warns if the WAL has grown large, in seconds.
 check_interval_seconds    = 30
 

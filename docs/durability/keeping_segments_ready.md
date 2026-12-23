@@ -118,7 +118,17 @@ When the writer opens a WAL:
 by default, at least 1. Each ready segment costs one segment of disk, 16 MiB in all at the default, and a
 mapping of the same size, which is address space rather than memory.
 
-### 3.6 What else reads the segment files
+### 3.6 The helper's other task: syncing while the leader trades alone
+
+While a leading sequencer commits records without waiting for its follower, the helper also syncs the log to
+disk once a second (`WalWriter::sync_to_disk_every`; [wal_and_ha.md](../availability/wal_and_ha.md), "Two
+levels of commit"). It does so between preparing segments: it waits for the writer's wake or for the next
+sync, whichever comes first. So a sync can wait while a segment is being prepared, and preparing a segment
+can wait while a sync runs. Each sync covers only the log's own segments and directory, and a segment already
+on disk costs little to sync, so a sync does not hold the helper long enough to leave the writer without a
+ready segment.
+
+### 3.7 What else reads the segment files
 
 More than one empty segment can now lie beyond the last record. Every reader was checked for an
 assumption that the newest file holds records. Each already copes with one empty segment beyond the last

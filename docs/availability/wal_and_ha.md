@@ -98,6 +98,18 @@ background, and when segments are created and filled. Losing both machines at th
 the case this does not cover, and it is the case disaster recovery to a second site is for (not
 designed; see the open questions below).
 
+**While the leader trades without its follower, the WAL is synced once a second.** Then the records the
+follower lacks are on the leader's machine only, and the page cache may hold up to about 30 seconds of them
+that are not yet on disk. So for as long as the leader commits records without waiting for its follower, the
+times the gauge `sequencer_running_alone` reads 1, the WAL's helper thread syncs the WAL to disk once a second
+(`[wal] sync_interval_while_without_follower_milliseconds`, 1000 by default), and a power failure loses at most
+about the last second of records. Each sync covers every segment from the oldest not yet known to be on disk
+to the one being written, and the WAL's directory when a segment has been begun, and nothing else on the file
+system. The thread that handles orders never waits for it. The syncing stops when the follower is waited for
+again. The counter `sequencer_wal_syncs_without_follower_total` counts the syncs, and the once-a-minute report
+of trading without a standby gives the slowest. A machine lost for good, rather than one that loses power, is
+not covered ([BUG-0136](../bug_list.md#bug_0136)).
+
 ### Replication
 
 The leader streams every record to the follower over a connection used for nothing else, separate

@@ -311,6 +311,7 @@ void ReplicatedWal::note_whether_the_follower_is_waited_for(Clock::time_point no
         committing_without_follower_ = false;
         without_follower_reason_ = std::string_view{};
         configuration_.running_alone_gauge.set(0.0);
+        stop_syncing_to_disk();
         // A leader that stops leading says so where its role changes; only a leader still leading has gone back to waiting.
         if (role_ == ReplicaRole::leader) {
             const auto without_for = std::chrono::duration_cast<std::chrono::milliseconds>(now - committing_without_follower_since_);
@@ -346,7 +347,11 @@ void ReplicatedWal::note_whether_the_follower_is_waited_for(Clock::time_point no
                    "{}: committing records without waiting for the follower -- {}. A record the follower does not hold is on this machine only, so "
                    "resilience is reduced until the follower holds every record again",
                    configuration_.owner_name, reason.words);
+        start_syncing_to_disk();
         return;
+    }
+    if (now - syncs_looked_at_ >= sync_report_interval) {
+        look_at_syncs(now);
     }
     if (reason.words != without_follower_reason_) {
         without_follower_reason_ = reason.words;
@@ -358,8 +363,66 @@ void ReplicatedWal::note_whether_the_follower_is_waited_for(Clock::time_point no
     if (reason.level == FwLogLevel::Error && now - last_report_without_standby_at_ >= report_without_standby_interval) {
         last_report_without_standby_at_ = now;
         const auto lasted = std::chrono::duration_cast<std::chrono::seconds>(now - committing_without_follower_since_);
-        PUBSUB_LOG(logger_, FwLogLevel::Error, "{}: still trading without a standby, for {} s -- {}. {} record(s) exist only on this machine",
-                   configuration_.owner_name, lasted.count(), reason.words, log_epochs_.last_seq_no() - peer_acked_through_);
+        look_at_syncs(now);
+        const std::string syncing = syncing_to_disk_ ? fmt::format("The WAL is synced to disk every {} ms; the slowest sync since the last report took {} us",
+                                                                   configuration_.sync_interval_without_follower.count(), slowest_sync_since_report_.count())
+                                                     : std::string{"The WAL is not being synced to disk"};
+        PUBSUB_LOG(logger_, FwLogLevel::Error, "{}: still trading without a standby, for {} s -- {}. {} record(s) exist only on this machine. {}",
+                   configuration_.owner_name, lasted.count(), reason.words, log_epochs_.last_seq_no() - peer_acked_through_, syncing);
+        slowest_sync_since_report_ = std::chrono::microseconds{0};
+    }
+}
+
+void ReplicatedWal::start_syncing_to_disk() {
+    if (syncing_to_disk_ || configuration_.sync_interval_without_follower.count() <= 0) {
+        return;
+    }
+    sync_failure_logged_ = false;
+    slowest_sync_since_report_ = std::chrono::microseconds{0};
+    syncs_counted_ = wal_.sync_report().syncs;
+    syncs_at_start_of_stretch_ = syncs_counted_;
+    if (!wal_.sync_to_disk_every(configuration_.sync_interval_without_follower)) {
+        PUBSUB_LOG(logger_, FwLogLevel::Error,
+                   "{}: the WAL cannot be synced to disk while records exist on this machine only, because its helper thread is not running -- a power "
+                   "failure would lose the records the kernel has not yet written out, typically up to the last 30 seconds",
+                   configuration_.owner_name);
+        return;
+    }
+    syncing_to_disk_ = true;
+    PUBSUB_LOG(logger_, FwLogLevel::Info,
+               "{}: syncing the WAL to disk every {} ms while records exist on this machine only, so that a power failure loses at most about that much",
+               configuration_.owner_name, configuration_.sync_interval_without_follower.count());
+}
+
+void ReplicatedWal::stop_syncing_to_disk() {
+    if (!syncing_to_disk_) {
+        return;
+    }
+    wal_.stop_syncing_to_disk();
+    look_at_syncs(Clock::time_point{});
+    syncing_to_disk_ = false;
+    PUBSUB_LOG(logger_, FwLogLevel::Info,
+               "{}: no longer syncing the WAL to disk at an interval, after {} sync(s) while records were on this machine only -- the follower is "
+               "waited for again, or this instance no longer leads",
+               configuration_.owner_name, syncs_counted_ - syncs_at_start_of_stretch_);
+}
+
+void ReplicatedWal::look_at_syncs(Clock::time_point now) {
+    if (!syncing_to_disk_) {
+        return;
+    }
+    syncs_looked_at_ = now;
+    const WalWriter::SyncReport report = wal_.sync_report();
+    for (; syncs_counted_ < report.syncs; ++syncs_counted_) {
+        configuration_.wal_syncs_without_follower.increment();
+    }
+    slowest_sync_since_report_ = std::max(slowest_sync_since_report_, report.slowest);
+    if (!report.failure.empty() && !sync_failure_logged_) {
+        sync_failure_logged_ = true;
+        PUBSUB_LOG(logger_, FwLogLevel::Error,
+                   "{}: a sync of the WAL to disk failed while records exist on this machine only -- {}. Until a sync succeeds, a power failure loses the "
+                   "records the kernel has not yet written out. Said once while the follower is not waited for",
+                   configuration_.owner_name, report.failure);
     }
 }
 

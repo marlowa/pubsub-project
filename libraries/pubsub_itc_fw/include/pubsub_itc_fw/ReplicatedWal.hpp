@@ -17,6 +17,7 @@
 #include <pubsub_itc_fw/BackgroundPromiseRecorderInterface.hpp>
 #include <pubsub_itc_fw/CommandIdentityInterface.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/CounterHandle.hpp>
 #include <pubsub_itc_fw/CpuPinning.hpp>
 #include <pubsub_itc_fw/EpochRecording.hpp>
 #include <pubsub_itc_fw/GaugeHandle.hpp>
@@ -220,6 +221,13 @@ struct ReplicatedWalConfiguration {
     /// sent records it missed, or it is too far behind. Set to 0 otherwise, which includes every instance that follows
     /// and every instance with ha_enabled false. Left as constructed, nothing is set.
     GaugeHandle running_alone_gauge{};
+    /// While this instance leads and commits records without waiting for its follower, the times running_alone_gauge is
+    /// 1, a record the follower lacks is on this machine only, so the WAL's helper thread syncs the WAL to disk this often,
+    /// and a power failure loses at most about this much (docs/bug_list.md, BUG-0135). At other times it is not synced,
+    /// because the follower holds every record committed.
+    std::chrono::milliseconds sync_interval_without_follower{1000};
+    /// Counts each of those syncs. Left as constructed, nothing is counted.
+    CounterHandle wal_syncs_without_follower{};
     /// How a command's identity is read from a record. When set, the WAL keeps a record of the identity and the
     /// position of every command it holds, and holds_command() says whether it holds one
     /// (docs/availability/one_check_against_sequencing_twice.md). Left null, it keeps none. Must outlive the WAL.
@@ -465,6 +473,12 @@ class ReplicatedWal {
     [[nodiscard]] int64_t last_seq_no() const {
         return log_epochs_.last_seq_no();
     }
+    /// Whether the WAL is being synced to disk at an interval, because this instance leads and commits records without
+    /// waiting for its follower (ReplicatedWalConfiguration::sync_interval_without_follower).
+    [[nodiscard]] bool syncing_to_disk() const {
+        return syncing_to_disk_;
+    }
+
     /// The WAL itself, for reading: where a record starts, which segments exist, its directory.
     [[nodiscard]] const Wal& wal() const {
         return wal_;
@@ -719,6 +733,24 @@ class ReplicatedWal {
     Clock::time_point committing_without_follower_since_{};
     Clock::time_point last_report_without_standby_at_{};
     std::string_view without_follower_reason_;
+
+    // While committing records without the follower, the WAL is synced to disk at an interval: whether it is; when what
+    // the WAL's helper has done in syncing was last looked at, at most every sync_report_interval; how many of its syncs
+    // have been counted, in all and when this stretch began; the slowest since the last report of trading without a standby; and whether a failure has been
+    // logged in this stretch, which is logged once.
+    bool syncing_to_disk_{false};
+    Clock::time_point syncs_looked_at_{};
+    uint64_t syncs_counted_{0};
+    uint64_t syncs_at_start_of_stretch_{0};
+    std::chrono::microseconds slowest_sync_since_report_{0};
+    bool sync_failure_logged_{false};
+    static constexpr std::chrono::milliseconds sync_report_interval{100};
+    // Starts or stops the WAL's syncing to disk, and logs it.
+    void start_syncing_to_disk();
+    void stop_syncing_to_disk();
+    // Counts the syncs the WAL's helper has finished, notes the slowest, and logs a failure once in a stretch. Called at
+    // most every sync_report_interval while records are committed without the follower, and when a report is made.
+    void look_at_syncs(Clock::time_point now);
 
     // As the leader: the last record committed. Only ever advances within one leadership.
     int64_t committed_through_{0};

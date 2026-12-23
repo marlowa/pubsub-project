@@ -246,6 +246,10 @@ struct SequencerConfiguration {
     /// How many segments the WAL's helper keeps ready ahead of the one being written, from the optional
     /// `[wal] segments_kept_ready`; four when it is absent (docs/durability/keeping_segments_ready.md).
     size_t wal_segments_kept_ready{4};
+    /// How often the WAL is synced to disk while this instance leads and commits orders without waiting for its follower,
+    /// when the leader's machine holds the only copy of the records the follower lacks, from the optional
+    /// `[wal] sync_interval_while_without_follower_milliseconds`; 1,000 when it is absent (docs/bug_list.md, BUG-0135).
+    std::chrono::milliseconds wal_sync_interval_without_follower{1000};
 
     /**
      * @brief How many records, and how many bytes of records, the leader keeps in memory from when it writes

@@ -223,6 +223,18 @@ dont use switch statements on integers, should be for enums only.
 do not say std::size_t, say size_t instead. Qualifying that particular typedef is just too much aggro.
 when writing code that invokes a function with the attribute nodiscard, do not use trickery to still disregard the return value.
 Never pass a bare true or false as a function argument. The reader at the call site cannot know what it means without consulting the function signature.
+Why this matters: code is read far more often than it is written, and most often at the call site, by someone reading the calling
+function who does not have the called function's declaration in front of them. A call such as look_at_syncs(now, true) tells that
+reader nothing: the true could mean "do it now regardless", "log it", "reset the count" or anything else, so they must stop reading,
+find the declaration, and come back. Two bool arguments can also be swapped without the compiler noticing. A parameter whose type is
+an enumeration, with enumerators that say what each choice means, such as look_at_syncs(now, SyncLook::NowRegardless), tells the
+reader what the call asks for where it stands, and the compiler refuses a value of the wrong type or arguments in the wrong order.
+The rule exists for the reader, not for check_standards.py. The check finds only a literal true or false passed to a bool parameter,
+so making the check quiet is not the aim, and reshaping the code until the check stops complaining is not a fix unless the call then
+reads more clearly to someone who has not seen the declaration. The same fault appears without a bool: a number with a special meaning,
+such as zero for "stop" or -1 for "no limit", is just as opaque at the call site. Cure it the same way, with a named enumerator or a
+separate function whose name says what it does: stop_syncing_to_disk(), not sync_to_disk_every(0). The question to ask of every call is
+what its reader will understand from the call alone.
 Instead, define a small typed flag class following the UseHugePagesFlag pattern in UseHugePagesFlag.hpp: a class whose name describes the concept,
 containing a Tag enum whose values name both states without negatives (e.g. UseIdleTimeout / BypassIdleTimeout, not Exempt / NotExempt).
 The class provides is_equal(), value(), and free operator== overloads so the flag can be compared against the tag enum directly.

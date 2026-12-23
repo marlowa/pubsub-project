@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 359 |
-| Open | 58 (29 defects, 29 tasks) |
-| Closed | 301 |
+| Open | 57 (28 defects, 29 tasks) |
+| Closed | 302 |
 | Next id | BUG-0360 |
 
 ## Open bugs by severity
 
-1 high, 30 medium, 27 low.
+1 high, 29 medium, 27 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -27,7 +27,6 @@
 | [BUG-0121](#bug_0121) | medium | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
 | [BUG-0128](#bug_0128) | medium | defect | Every timer start creates a new timer and every cancel destroys one, taking a lock and making system calls on the reactor thread |
 | [BUG-0134](#bug_0134) | medium | defect | A venue running without a standby says so once, and not at all when no follower is connected |
-| [BUG-0135](#bug_0135) | medium | defect | While the leader trades alone, a power failure on its machine can lose the last several seconds of the day's record |
 | [BUG-0136](#bug_0136) | medium | task | Whether any copy of the log outside the leader's machine could recover the commands lost with it is not known |
 | [BUG-0173](#bug_0173) | medium | task | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
 | [BUG-0184](#bug_0184) | medium | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
@@ -1056,30 +1055,6 @@ publishers, and the order activity recorder's external stream
 (`docs/pubsub/oar_external_stream.md`). Then decide whether recovering from such a copy
 is worth designing, and if so, what it must check before the record it rebuilds can be trusted. An
 investigation, not a change.
-
-### BUG-0135: While the leader trades alone, a power failure on its machine can lose the last several seconds of the day's record {#bug_0135}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-10-11 |
-| Recorded | 2026-10-11 |
-| How | Discussing with Andrew what the venue should do when its follower sequencer has been away for a long time, while reviewing principles V10 and V11 in `docs/design_principles.md` |
-| Impact | A power failure on the leader's machine while it trades alone loses the records not yet written out to disk, typically up to about the last 30 seconds. The matching engine acted on them and members have reports for them |
-| Description | While the leading sequencer trades without its follower, its newest records are held in memory and reach the disk only when Linux writes them out, typically within about 30 seconds. A power failure on that machine in that time loses those records, although the matching engine has acted on them and members have their reports |
-
-**What happens now.** The sequencer's log is written into memory-mapped segment files with no sync to
-disk for each record; a record is safe because it is held on two machines, not because it is on disk
-(`docs/availability/wal_and_ha.md`, "Two levels of commit"). Linux writes dirty pages out in the
-background, by default once they are about 30 seconds old. While both sequencers are running that is
-right. While the leader trades alone (V4), the leader's machine holds the only copy, and nothing
-narrows how much of it is only in memory.
-
-**What is wanted.** While trading alone, the leader has its log synced to disk at a fixed interval, for
-example once a second, by a thread of its own and never on the order path (F4), so that a power failure
-loses at most about that interval. When the follower holds everything again, the syncing stops. The
-interval is configurable. This does not help if the machine is lost for good; only a copy elsewhere
-helps then ([BUG-0136](#bug_0136)).
 
 ### BUG-0134: A venue running without a standby says so once, and not at all when no follower is connected {#bug_0134}
 
@@ -2345,6 +2320,43 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0135: While the leader trades alone, a power failure on its machine can lose the last several seconds of the day's record {#bug_0135}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-10-11 |
+| Recorded | 2026-10-11 |
+| How | Discussing with Andrew what the venue should do when its follower sequencer has been away for a long time, while reviewing principles V10 and V11 in `docs/design_principles.md` |
+| Impact | A power failure on the leader's machine while it trades alone loses the records not yet written out to disk, typically up to about the last 30 seconds. The matching engine acted on them and members have reports for them |
+| Fixed | 2026-12-23 -- while the leading sequencer commits records without waiting for its follower, the times the gauge `sequencer_running_alone` reads 1, `ReplicatedWal` has the WAL's existing helper thread sync the WAL to disk once a second (`WalWriter::sync_to_disk_every`, `[wal] sync_interval_while_without_follower_milliseconds`, 1000 by default), and stops it when the follower is waited for again (`WalWriter::stop_syncing_to_disk`). Each sync syncs the data of every segment from the oldest not yet known to be on disk to the one being written, and the WAL's directory when a segment has been begun since; never the rest of the file system. The thread that handles orders never waits for a sync. The counter `sequencer_wal_syncs_without_follower_total` counts the syncs; starting and stopping are logged at Info, a failed sync at Error once a stretch, and the once-a-minute Error report of trading without a standby gives the slowest sync. Five unit tests, four made to fail with a deliberate fault each, and `ha_test.py` scenario 60, which fails without the change |
+| Description | While the leading sequencer trades without its follower, its newest records are held in memory and reach the disk only when Linux writes them out, typically within about 30 seconds. A power failure on that machine in that time loses those records, although the matching engine has acted on them and members have their reports |
+
+**What happens now.** The sequencer's log is written into memory-mapped segment files with no sync to
+disk for each record; a record is safe because it is held on two machines, not because it is on disk
+(`docs/availability/wal_and_ha.md`, "Two levels of commit"). Linux writes dirty pages out in the
+background, by default once they are about 30 seconds old. While both sequencers are running that is
+right. While the leader trades alone (V4), the leader's machine holds the only copy, and nothing
+narrows how much of it is only in memory.
+
+**Decided with Andrew, 23 December 2026:** sync once a second while the leader trades without its follower, rather than
+syncing each record, which would put a wait for the disk on every order, or relying on a copy elsewhere
+([BUG-0136](#bug_0136)) alone.
+
+**What was measured, 23 December 2026.** An order's round trip at FIX gateway a, ten runs of 10,000 orders, alternating the
+sequencer and framework library built without the change and with it. With the follower sequencer killed after the venue
+started, so that the leader trades alone and the new build syncs: median of the five runs' 50th percentiles 65.7
+microseconds both without and with the change, ranges 65.6 to 65.9 in both; 99th percentile 79.8 in both, ranges 79.5 to
+82.0 and 79.4 to 83.0. The new build made 14 syncs during each run's orders. With the follower running, when nothing is synced: 80.0
+microseconds without and 79.5 with, ranges 79.7 to 80.5 and 79.4 to 79.9; 99th percentile 89.9 in both; no syncs.
+
+A sync of the whole file system (`syncfs`) is not used for the first sync of a stretch: measured on 23 December 2026, one
+takes more than 5 seconds while other processes write to the same disk, and holds the helper from both its syncs and its
+preparing of segments meanwhile. Syncing the WAL's own files does not depend on what else writes to the disk.
+
+**What this does not cover.** A machine lost for good, rather than one that loses power: only a copy elsewhere helps then
+([BUG-0136](#bug_0136)). A sequencer configured with high availability off runs alone by design and is not synced.
 
 ### BUG-0287: A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow {#bug_0287}
 

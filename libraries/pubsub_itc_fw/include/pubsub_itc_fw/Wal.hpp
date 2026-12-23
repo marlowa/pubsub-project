@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -304,6 +305,23 @@ class Wal {
     /// open(). See WalWriter::set_segments_kept_ready() and docs/durability/keeping_segments_ready.md.
     void set_segments_kept_ready(size_t count) {
         writer_.set_segments_kept_ready(count);
+    }
+
+    /// Has the log's helper thread sync it to disk every @p interval, which must be above zero; false when there is no
+    /// helper to do it. On the writing thread. See WalWriter::sync_to_disk_every().
+    bool sync_to_disk_every(std::chrono::milliseconds interval) {
+        return writer_.sync_to_disk_every(interval);
+    }
+
+    /// Stops the helper syncing the log to disk at an interval. On the writing thread. See WalWriter::stop_syncing_to_disk().
+    void stop_syncing_to_disk() {
+        writer_.stop_syncing_to_disk();
+    }
+
+    /// How many syncs the helper has finished, and since the last call the slowest and the first failure. On the
+    /// writing thread. See WalWriter::sync_report().
+    [[nodiscard]] WalWriter::SyncReport sync_report() {
+        return writer_.sync_report();
     }
 
     /// Where the log says it had to make a segment on the writing thread, or found a short segment when

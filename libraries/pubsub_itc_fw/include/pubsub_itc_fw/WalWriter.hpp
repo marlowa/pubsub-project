@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,7 +42,10 @@ namespace pubsub_itc_fw {
  *   No fsync per commit. The OS writes dirty mmap pages to disk in the background,
  *   providing crash-survivability for process crashes (kernel survives) but not
  *   power loss. Replication is the durability guarantee; local disk is
- *   the single-host recovery mechanism.
+ *   the single-host recovery mechanism. While the owner has no other copy of the
+ *   records, it can have the helper thread sync the WAL to disk at a fixed interval
+ *   (sync_to_disk_every), so that a power failure loses at most about that interval
+ *   of records; the writing thread never waits for that.
  *
  * Threading: single-writer -- every public method must be called from the same thread.
  *
@@ -202,6 +206,50 @@ class WalWriter {
      */
     [[nodiscard]] bool wait_until_helper_chooses(uint64_t segment, std::chrono::milliseconds timeout);
 
+    /// What the helper has done in syncing the WAL to disk, from sync_report().
+    struct SyncReport {
+        /// How many syncs the helper has finished since the writer was made.
+        uint64_t syncs{0};
+        /// How long the slowest sync took since sync_report() was last called; zero if none finished.
+        std::chrono::microseconds slowest{0};
+        /// Why a sync failed since sync_report() was last called, the first such reason; empty if none failed.
+        std::string failure;
+    };
+
+    /**
+     * @brief Has the helper thread sync the WAL to disk every @p interval, until stop_syncing_to_disk().
+     *
+     * The owner turns this on while the records exist on this machine only, such as while a leader commits records
+     * without waiting for its follower, so that a power failure loses at most about @p interval of them rather than
+     * however many the kernel has not yet written out, which is typically up to 30 seconds' worth. Each sync syncs the
+     * data of every segment from the oldest not yet known to be on disk to the one being written, and the WAL's directory
+     * when a segment has been begun since, so that its name survives. The first sync after syncing is turned on starts
+     * from the segment the writer was opened at, or from the one being written at the last sync, so that records written
+     * before syncing was turned on are covered too; a segment already on disk costs little to sync. Only the WAL's own
+     * files are synced, never the rest of the file system, whose other writers would make a sync take as long as they
+     * keep the disk busy. A sync waits while the helper is making a segment, so with segments being made the interval can be
+     * longer. The writing thread never waits for a sync.
+     *
+     * Called on the writing thread, at any time after open(); it lasts across close() and open(). Called again while
+     * syncing, it changes the interval.
+     *
+     * @param[in] interval How often to sync.
+     * @return false when there is no helper thread to sync, because preparation is turned off or could not start; the
+     *         WAL is then not synced, and nothing changes.
+     * @pre interval must be above zero. Violating this throws PreconditionAssertion.
+     */
+    bool sync_to_disk_every(std::chrono::milliseconds interval);
+
+    /// Stops the helper syncing the WAL to disk at an interval. A sync already under way finishes. Called on the writing
+    /// thread; does nothing when the WAL is not being synced.
+    void stop_syncing_to_disk();
+
+    /**
+     * @brief How many syncs the helper has finished, and, since this was last called, the slowest and the first
+     *        failure. Called on the writing thread.
+     */
+    [[nodiscard]] SyncReport sync_report();
+
     /**
      * @brief Turns off preparation, so every segment is made by the writer. For tests.
      *
@@ -311,6 +359,15 @@ class WalWriter {
     void stop_helper();
     void helper_loop();
     void wake_helper();
+    /// The helper waits until it is woken, or until @p next_sync_at when a sync is due. Returns false only when the wait
+    /// itself failed in a way that waiting again would not cure.
+    [[nodiscard]] bool wait_for_wake(std::optional<std::chrono::steady_clock::time_point> next_sync_at);
+    /// The helper syncs the data of every segment from @p from to the one being written, and the directory when a
+    /// segment after @p from has been begun. Returns the segment the next sync starts from: the one being written, or
+    /// @p from again when this sync failed, so that what it could not sync is tried again.
+    [[nodiscard]] uint64_t sync_segments_from(uint64_t from);
+    /// The helper notes a sync that took @p took, or failed because of @p failure when that is not empty.
+    void note_sync(std::chrono::steady_clock::duration took, const std::string& failure);
 
     /// Frees every ready segment the writer has passed, numbered @p through or lower. Writer only.
     void release_passed_slots(uint64_t through);
@@ -381,6 +438,24 @@ class WalWriter {
     // before it sets helper_failed_, read by the writer after it sees it.
     std::string helper_failure_;
     std::atomic<bool> helper_failed_{false};
+
+    // How often the helper syncs the WAL to disk, in milliseconds; zero while it does not. Written by the writer.
+    std::atomic<int64_t> sync_interval_milliseconds_{0};
+    // Set by the writer when syncing is turned on, and by start_helper() when it is on already, so that the helper's
+    // next sync begins now and starts from oldest_segment_not_synced_; cleared by the helper as it begins that sync.
+    std::atomic<bool> sync_from_oldest_not_synced_next_{false};
+    // The oldest segment not yet known to be on disk: the one open() started at, until a sync; then the one being written
+    // at the last sync, which is synced again at the next. Set by open() before the helper starts, then by the helper.
+    uint64_t oldest_segment_not_synced_{UINT64_MAX};
+    // Written by the helper only.
+    std::atomic<uint64_t> syncs_finished_{0};
+    // The slowest sync since sync_report() was last called, in microseconds. Raised by the helper, taken and set to zero
+    // by sync_report().
+    std::atomic<int64_t> slowest_sync_microseconds_{0};
+    // Why a sync failed: written by the helper only while sync_failed_ is false, before it sets it; read by sync_report()
+    // after it sees it set, and before it clears it.
+    std::string sync_failure_;
+    std::atomic<bool> sync_failed_{false};
 };
 
 } // namespaces

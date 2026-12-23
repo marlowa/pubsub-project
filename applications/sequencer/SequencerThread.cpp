@@ -280,6 +280,10 @@ void SequencerThread::on_initial_event() {
         "quarter of the lease");
     leases_run_out_counter_ = get_reactor().metrics().register_counter("sequencer_thread", "sequencer_leases_run_out_total",
                                                                        "Times this instance stopped leading because its lease ran out. Expected to be 0");
+    wal_syncs_without_follower_counter_ = get_reactor().metrics().register_counter(
+        "sequencer_thread", "sequencer_wal_syncs_without_follower_total",
+        "Syncs of the WAL to disk made while this instance led and committed orders without waiting for its follower, once every "
+        "wal.sync_interval_while_without_follower_milliseconds. Rises only while sequencer_running_alone is 1");
 
     // The WAL, kept on both instances of the pair, and the deciding of which instance leads. Opening it
     // reads every record, discards any after a gap, and recovers the epoch; with HA off, this instance
@@ -305,6 +309,8 @@ void SequencerThread::on_initial_event() {
     wal_configuration.lease = config_.lease;
     wal_configuration.wal_append_histogram = wal_append_histogram_;
     wal_configuration.running_alone_gauge = running_alone_gauge_;
+    wal_configuration.sync_interval_without_follower = config_.wal_sync_interval_without_follower;
+    wal_configuration.wal_syncs_without_follower = wal_syncs_without_follower_counter_;
     wal_configuration.epoch_record_milliseconds = epoch_record_histogram_;
     wal_configuration.lease_left_when_leading_milliseconds = lease_left_when_leading_histogram_;
     wal_configuration.lease_metrics.promise_record_milliseconds = promise_record_histogram_;

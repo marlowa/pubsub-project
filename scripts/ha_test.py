@@ -4352,16 +4352,19 @@ _SCENARIOS: list[Scenario] = [
     # to the leader is held for the follower's acknowledgement; within the 100 ms wait the leader
     # must treat the follower as too far behind, run as if alone and send the order to the engine,
     # saying so in its log and in its sequencer_running_alone gauge. A second order must go straight
-    # through. When the follower is let run again and catches up, the leader must go back to waiting
-    # for its acknowledgements, and the gauge must return to 0.
+    # through. While it runs alone its machine holds the only copy of the records the follower lacks,
+    # so it must sync its WAL to disk once a second, which its counter
+    # sequencer_wal_syncs_without_follower_total shows (docs/bug_list.md, BUG-0135). When the follower
+    # is let run again and catches up, the leader must go back to waiting for its acknowledgements, the
+    # gauge must return to 0, and the syncs must stop.
     Scenario(
         number=60,
         short_name="stalled_follower_runs_alone",
         description="A stalled follower sequencer does not stop trading; the leader runs as if alone until it catches up",
         expected_outcome=(
             "with the follower stopped, orders are accepted by the matching engine after the leader's 100 ms wait, the "
-            "leader reports running as if alone and its gauge reads 1; when the follower runs again, the leader reports "
-            "that it is keeping up and the gauge reads 0"
+            "leader reports running as if alone, its gauge reads 1 and it syncs its WAL to disk once a second; when the "
+            "follower runs again, the leader reports that it is keeping up, the gauge reads 0 and the syncs stop"
         ),
         orders_during_override=0,
         orders_after_override=0,
@@ -9597,16 +9600,30 @@ def installed_toml_section_value(config: Path, section: str, key: str) -> str:
     return ""  # unreachable; die() exits
 
 
-def sequencer_running_alone_gauge(config: Path) -> str:
-    """The value of the gauge sequencer_running_alone, as the sequencer whose deployed configuration is config serves it on
-    its metrics port, or "absent" if it serves no such gauge. It reads 1 while that sequencer leads and commits orders
-    without waiting for its follower, for any reason, and 0 otherwise."""
+def sequencer_metric(config: Path, name: str) -> str:
+    """The value of the metric called name, as the sequencer whose deployed configuration is config serves it on its
+    metrics port, or "absent" if it serves no such metric."""
     metrics_port = installed_toml_section_value(config, "metrics", "listen_port")
     with urllib.request.urlopen(f"http://127.0.0.1:{metrics_port}/metrics", timeout=5) as response:
         for line in response.read().decode().splitlines():
-            if line.startswith("sequencer_running_alone{") or line.startswith("sequencer_running_alone "):
+            if line.startswith(name + "{") or line.startswith(name + " "):
                 return line.rsplit(" ", 1)[1]
     return "absent"
+
+
+def sequencer_running_alone_gauge(config: Path) -> str:
+    """The value of the gauge sequencer_running_alone, or "absent". It reads 1 while that sequencer leads and commits orders
+    without waiting for its follower, for any reason, and 0 otherwise."""
+    return sequencer_metric(config, "sequencer_running_alone")
+
+
+def sequencer_wal_syncs_without_follower(config: Path) -> float:
+    """How many times the sequencer whose deployed configuration is config has synced its WAL to disk while it led without
+    waiting for its follower (docs/bug_list.md, BUG-0135). Fails the test if the sequencer does not serve the counter."""
+    value = sequencer_metric(config, "sequencer_wal_syncs_without_follower_total")
+    if value == "absent":
+        die(f"the sequencer configured by {config} serves no sequencer_wal_syncs_without_follower_total counter")
+    return float(value)
 
 
 def blocked_peer_environment(prefix: Path, flag: Path) -> dict[str, str]:
@@ -16798,6 +16815,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if running_alone_gauge() not in ("0", "0.0"):
                 die(f"stalled follower: the leader's sequencer_running_alone gauge reads {running_alone_gauge()} before anything is "
                     "stopped; it must read 0 while the follower keeps up.")
+            syncs_before = sequencer_wal_syncs_without_follower(primary_config)
             follower = proc_by_name["sequencer_secondary"]
             run_tag = datetime.now().strftime("%H%M%S")
             alone_from = _TEST_EVENTS.mark()
@@ -16824,6 +16842,16 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 if not await_order_outcome(me_log.stem, second, "Accepted", _RAW_REPLY_TIMEOUT, accepted_from):
                     die("stalled follower: a second order, sent while the leader was running as if alone, was not accepted.")
                 log("  a second order went straight through while the leader ran as if alone -- OK")
+                # While it runs alone its machine holds the only copy of what the follower lacks, so it syncs its WAL to disk
+                # once a second (BUG-0135); two syncs within five seconds show it is doing so.
+                syncs_deadline = time.monotonic() + 5.0
+                while sequencer_wal_syncs_without_follower(primary_config) < syncs_before + 2 and time.monotonic() < syncs_deadline:
+                    time.sleep(0.25)
+                syncs_alone = sequencer_wal_syncs_without_follower(primary_config)
+                if syncs_alone < syncs_before + 2:
+                    die(f"stalled follower: the leader ran alone for five seconds and synced its WAL to disk {syncs_alone - syncs_before:.0f} "
+                        "time(s); it must sync once a second while its machine holds the only copy of the records the follower lacks.")
+                log(f"  the leader synced its WAL to disk {syncs_alone - syncs_before:.0f} time(s) while it ran alone -- OK")
             finally:
                 os.kill(follower.pid, signal.SIGCONT)
             log(f"  SIGCONT -> sequencer_secondary (PID {follower.pid})")
@@ -16838,6 +16866,12 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     "so it would go on running as if alone with a follower that is keeping up.")
             if running_alone_gauge() not in ("0", "0.0"):
                 die(f"stalled follower: the leader went back to waiting for its follower but its gauge reads {running_alone_gauge()}.")
+            syncs_after = sequencer_wal_syncs_without_follower(primary_config)
+            time.sleep(2.5)
+            if sequencer_wal_syncs_without_follower(primary_config) != syncs_after:
+                die("stalled follower: the leader waits for its follower again but still syncs its WAL to disk once a second; the follower "
+                    "holds every record, so the syncs only cost disk time.")
+            log("  the leader stopped syncing its WAL to disk once the follower held every record again -- OK")
             log("  the follower caught up, the leader waits for its acknowledgements again, and the gauge reads 0 -- OK")
 
         # ── Orders that waited in the log ─────────────────────────────────────
