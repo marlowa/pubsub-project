@@ -2341,9 +2341,9 @@ certificate and the host check, and refuses a client with no certificate. The de
 
 `db/export_credentials.py` does not connect to the listener for administration: it reads the database with `psql` and writes the
 credentials file the service loads at start, and names `SetCredentialRequest` only in its description. It needs no change.
-`environments/prod.toml` was not changed: it needs the same
-`[operator_certificates] authentication_services`, the `admin_tls_*` keys in `[auth_service_a]` and `[auth_service_b]`, and no
-`[tls.auth_service_*]` sections, as `dev.toml`, `test-1.toml` and `preprod.toml` now have.
+All four environment files, `dev.toml`, `test-1.toml`, `preprod.toml` and `prod.toml`, list both services in
+`[operator_certificates] authentication_services`, give the `admin_tls_*` keys in `[auth_service_a]` and `[auth_service_b]`, and have
+no `[tls.auth_service_*]` sections.
 
 ### BUG-0135: While the leader trades alone, a power failure on its machine can lose the last several seconds of the day's record {#bug_0135}
 
