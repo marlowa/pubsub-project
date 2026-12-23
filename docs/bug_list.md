@@ -2339,8 +2339,9 @@ the host's name makes the first refusal test fail. Two loader tests refuse a con
 `tls_require_client_certificate`. On the deployed venue, each authentication service completes a handshake with the operator's
 certificate and the host check, and refuses a client with no certificate. The developer loop passes.
 
-`db/export_credentials.py` names the listener for administration and `SetCredentialRequest`; it was not read in this work, and if it
-connects to the listener it now needs the operator's certificate. `environments/prod.toml` was not changed: it needs the same
+`db/export_credentials.py` does not connect to the listener for administration: it reads the database with `psql` and writes the
+credentials file the service loads at start, and names `SetCredentialRequest` only in its description. It needs no change.
+`environments/prod.toml` was not changed: it needs the same
 `[operator_certificates] authentication_services`, the `admin_tls_*` keys in `[auth_service_a]` and `[auth_service_b]`, and no
 `[tls.auth_service_*]` sections, as `dev.toml`, `test-1.toml` and `preprod.toml` now have.
 
