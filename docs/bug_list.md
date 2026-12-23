@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 359 |
-| Open | 59 (30 defects, 29 tasks) |
-| Closed | 300 |
+| Open | 58 (29 defects, 29 tasks) |
+| Closed | 301 |
 | Next id | BUG-0360 |
 
 ## Open bugs by severity
 
-1 high, 31 medium, 27 low.
+1 high, 30 medium, 27 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -38,7 +38,6 @@
 | [BUG-0264](#bug_0264) | medium | task | Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time |
 | [BUG-0281](#bug_0281) | medium | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
-| [BUG-0287](#bug_0287) | medium | defect | A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
@@ -290,6 +289,12 @@ own. On this machine, a latency figure is to be measured with nothing heavy on t
 At 05:31:20 both matching engines, both sequencers and both order gateways' reactor threads were each using a whole core or more,
 with no orders arriving. Which of them was holding the catch-up back is not known. The Quill log of that run was written over by the
 next run, so only the figures above remain.
+
+The slow part follows the cancels of the four sessions' orders, each one command that produces a report for every order it
+cancels, and the rest goes about ten times as fast. That is what [BUG-0287](#bug_0287) produces: a following engine that
+searched its own reports of a command from the first for each of the leader's took time growing with the square of their
+number, and handled about 2,000 a second near the end of 60,000. That may be the whole cause here; the run has not been made
+again with that change.
 
 **What is wanted.** Make the run again and find what the catch-up waits on in its slow part: the leading sequencer's reading of its
 WAL, its sending, or the engine's applying. Then decide whether it needs to be faster, against how long the venue may go without a
@@ -2314,6 +2319,33 @@ as not run are test events only the sequencer and the matching engine send, whic
 3. Each new test made to fail on purpose before it is trusted, and `coverage_baseline.txt` regenerated in the same
    commit.
 
+### BUG-0291: While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds {#bug_0291}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-11-23 |
+| Recorded | 2026-11-23 |
+| How | `ha_test.py` scenario 132, written for [BUG-0113](#bug_0113) |
+| Impact | A member trading while another is sent a large answer sees a few acknowledgements delayed by about 100 milliseconds; the thread that sequences orders is not blocked, so most of its orders are answered as quickly as ever |
+| Description | While the sequencer's reading thread sends one member a large batch of its reports, about one order in a thousand from another member waits about 100 milliseconds for its acknowledgement. The thread that sequences orders is not held up, and the cause of the delay has not been measured |
+
+**What was measured, 23 November 2026.** Scenario 132: a member owed 100,000 undelivered reports logs on again while a
+binary member trades at 2,000 orders a second. The reading thread reads and sends the 100,000 reports in about 408
+milliseconds. The trading member's waits for an acknowledgement, over its 20,000 orders: median 95 microseconds, 99th
+percentile 7.4 milliseconds, 99.9th percentile 96 milliseconds, longest 106 milliseconds.
+
+**Not yet known: why.** The thread that sequences orders no longer reads the WAL for the answer. One candidate is the
+sequencer process's reactor, which carries every send of the process: the reading thread gives it 100,000 report
+messages in about 400 milliseconds, and the order path's own sends wait behind them in its queue. Another is the FIX
+gateway relaying the same 100,000 reports. Neither has been measured.
+
+**What is wanted.** The delay attributed by measurement, stage by stage along the order path, as
+[latency_findings.md](operations/latency_findings.md) does for the order path; then, if it is the reactor's queue, the
+reading thread sending an answer at a pace the order path's sends are not held up by.
+
+## Closed
+
 ### BUG-0287: A matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow {#bug_0287}
 
 | | |
@@ -2323,6 +2355,7 @@ as not run are test events only the sequencer and the matching engine send, whic
 | Recorded | 2026-11-23 |
 | How | Writing `ha_test.py` scenario 129 for [BUG-0250](#bug_0250): the following engine restarted with its open-order region damaged and its record of lease promises deleted, after 120,000 reports |
 | Impact | A standby matching engine that does not finish catching up and does not follow cannot take over, and nothing says so (principle V11); not yet known whether it recovers after longer |
+| Fixed | 2026-12-23 -- `FollowerReportComparison::leader_report` compares each of the leader's reports of a command with the next of this instance's kept reports of it not yet compared, counted in `compared_of_latest_command_`, and makes no search. A report that does not match it is looked for among the reports of the command already compared, as one a sequencer that took the lead has written into the WAL again (`FollowerReportComparison::compared_already`), the one after the last found first. `FollowerReportComparisonTest.TheManyReportsOfOneCommandAreComparedInLittleTime` compares 60,000 reports of one command: 4,345 milliseconds with the search, 7 with the change, against a limit of 1,000. Scenario 129 sends 60,000 orders again and fails when the restarted engine takes more than 5 seconds to catch up |
 | Description | A standby matching engine that restarted and had to rebuild its book from the WAL was seen to start catching up, but never to finish and never to start following the leader. A standby in that state cannot take over, and nothing reports that it is stuck |
 
 **What was seen.** In two runs of scenario 129 on 23 November 2026, with 120,000 reports in the WAL, the following
@@ -2351,39 +2384,22 @@ The same search is made by an engine that follows the WAL while trading goes on,
 (`EngineRole::keeps_its_reports`), so a following engine stalls for about 15 seconds whenever a session with 60,000 open
 orders has them cancelled, and for longer with more.
 
-**What is wanted.** The leader's reports of one command arrive in the order this instance produced them, so each can be
-checked against the next of its own not yet checked, without a search; a scenario or unit test that fails before the
-change.
+**What was measured with the change, 23 December 2026.** Scenario 129 was run six times, alternating the matching engine
+built with the change and the one built without it, nothing else differing. With the change the restarted engine caught up
+within one second each time; the harness times a test event when it reads it, and reads them about once a second, so one
+second is as fine as this measure goes. Without it, the engine took 15.3 and 15.8 seconds, and in the third run had not
+begun to follow when the scenario stopped waiting. An order's round trip at FIX gateway a, ten runs of 10,000 orders
+alternating the two engines with the following engine running: median of the five runs' 50th percentiles 79.5 microseconds
+without the change and 80.0 with it, ranges 78.6 to 80.0 and 78.3 to 80.5; 99th percentile 89.9 in both. The leading
+engine makes no comparison, so its handling of an order is unchanged.
+
+Two kept reports of one command with the same bytes would be compared one after the other, where the search took the second
+of the leader's for the first written again. No two are alike: a command produces more than one report only when it cancels
+orders, and each of those reports carries an execution id made from the command and the report's place among its reports
+(`MatchingEngineStateMachine::send_cancel_by_command`).
 
 **Principles.** V11 of [design_principles.md](design_principles.md): a fault in the standby is a loss of resilience,
 and must be reported, not silent.
-
-### BUG-0291: While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds {#bug_0291}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-11-23 |
-| Recorded | 2026-11-23 |
-| How | `ha_test.py` scenario 132, written for [BUG-0113](#bug_0113) |
-| Impact | A member trading while another is sent a large answer sees a few acknowledgements delayed by about 100 milliseconds; the thread that sequences orders is not blocked, so most of its orders are answered as quickly as ever |
-| Description | While the sequencer's reading thread sends one member a large batch of its reports, about one order in a thousand from another member waits about 100 milliseconds for its acknowledgement. The thread that sequences orders is not held up, and the cause of the delay has not been measured |
-
-**What was measured, 23 November 2026.** Scenario 132: a member owed 100,000 undelivered reports logs on again while a
-binary member trades at 2,000 orders a second. The reading thread reads and sends the 100,000 reports in about 408
-milliseconds. The trading member's waits for an acknowledgement, over its 20,000 orders: median 95 microseconds, 99th
-percentile 7.4 milliseconds, 99.9th percentile 96 milliseconds, longest 106 milliseconds.
-
-**Not yet known: why.** The thread that sequences orders no longer reads the WAL for the answer. One candidate is the
-sequencer process's reactor, which carries every send of the process: the reading thread gives it 100,000 report
-messages in about 400 milliseconds, and the order path's own sends wait behind them in its queue. Another is the FIX
-gateway relaying the same 100,000 reports. Neither has been measured.
-
-**What is wanted.** The delay attributed by measurement, stage by stage along the order path, as
-[latency_findings.md](operations/latency_findings.md) does for the order path; then, if it is the reactor's queue, the
-reading thread sending an answer at a pace the order path's sends are not held up by.
-
-## Closed
 
 ### BUG-0203: The order gateways sometimes refuse a member's logon as an impostor, when the authentication service has granted it, and two logons are under way together {#bug_0203}
 

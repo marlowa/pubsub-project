@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -224,6 +225,66 @@ TEST_F(FollowerReportComparisonTest, AReportWrittenAgainByANewLeaderIsRecognised
     leader(13, 2, "accepted-2");
     leader(14, 1, "a report of an earlier command") /* a sequencer that took the lead writes its kept reports again */;
     EXPECT_EQ(comparison_->differences(), 0);
+}
+
+// A sequencer that takes the lead part way through the reports of a command writes again the ones the WAL holds already,
+// in the order they were first written, before the rest. Each is recognised, and the rest are still compared with this
+// instance's in order.
+TEST_F(FollowerReportComparisonTest, ReportsWrittenAgainPartWayThroughACommandAreRecognisedAndTheRestCompared) {
+    comparison_->start_keeping_after(0);
+    keep(1, "accepted");
+    keep(1, "partly filled");
+    keep(1, "filled");
+    leader(10, 1, "accepted");
+    leader(11, 1, "partly filled");
+    leader(12, 1, "accepted") /* written again */;
+    leader(13, 1, "partly filled") /* written again */;
+    leader(14, 1, "filled");
+    EXPECT_EQ(comparison_->differences(), 0);
+    keep(2, "accepted-2");
+    leader(15, 2, "accepted-2") /* a later command: every kept report of command 1 was compared */;
+    EXPECT_EQ(comparison_->differences(), 0);
+}
+
+// A report that differs part way through the reports of a command is a difference at that report, and the reports after
+// it are still compared each with its own.
+TEST_F(FollowerReportComparisonTest, AReportThatDiffersPartWayThroughACommandIsFoundAndTheRestStillMatch) {
+    comparison_->start_keeping_after(0);
+    keep(1, "cancelled-a");
+    keep(1, "cancelled-b");
+    keep(1, "cancelled-c");
+    leader(10, 1, "cancelled-a");
+    leader(11, 1, "rejected-b");
+    leader(12, 1, "cancelled-c");
+    EXPECT_EQ(comparison_->differences(), 1);
+    ASSERT_EQ(links_.stopped.size(), 1U);
+    EXPECT_EQ(links_.stopped[0].first, 1);
+    EXPECT_EQ(links_.stopped[0].second, Reason::ReportDiffers);
+    keep(2, "accepted-2");
+    leader(13, 2, "accepted-2") /* a later command: no kept report of command 1 was left uncompared */;
+    EXPECT_EQ(comparison_->differences(), 1);
+}
+
+// The fault of BUG-0287. A command that cancels 60,000 orders produces 60,000 reports. Each of the leader's is compared
+// with the next of this instance's, so all of them take a small fraction of a second. Searched for from the first of
+// the command's reports each time, they take several seconds.
+TEST_F(FollowerReportComparisonTest, TheManyReportsOfOneCommandAreComparedInLittleTime) {
+    constexpr int64_t reports = 60'000;
+    use_a_store_of(FollowerReportComparison::max_kept_reports, 8 * 1024 * 1024);
+    comparison_->start_keeping_after(0);
+    std::vector<std::string> texts;
+    texts.reserve(reports);
+    for (int64_t report = 0; report < reports; ++report) {
+        texts.push_back("cancelled order " + std::to_string(1'000'000 + report));
+        keep(1, texts.back());
+    }
+    const auto started = std::chrono::steady_clock::now();
+    for (int64_t report = 0; report < reports; ++report) {
+        leader(10 + report, 1, texts[static_cast<size_t>(report)]);
+    }
+    const auto taken = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+    EXPECT_EQ(comparison_->differences(), 0);
+    EXPECT_LT(taken.count(), 1000) << "comparing " << reports << " reports of one command took " << taken.count() << " ms";
 }
 
 TEST_F(FollowerReportComparisonTest, KeepingStartsAfterTheCatchUpsPositionOnlyWhenNothingIsKept) {

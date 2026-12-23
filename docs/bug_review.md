@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 59 open entries, and each is judged below. The figures:
+There are 58 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 59 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 10 |
-| Investigation | 19 |
+| Investigation | 18 |
 | Test or tool | 11 |
 | Defect that breaks no principle | 8: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0354, BUG-0355 |
 
@@ -60,8 +60,9 @@ included.
    buffer after giving it back, shown by reading each one and by running the tests with a library, never committed,
    that overwrites each buffer as it is given back. Scenario 164, written for it, found
    [BUG-0359](bug_list.md#bug_0359), also closed.
-2. [BUG-0287](bug_list.md#bug_0287): a standby matching engine seen never to finish catching up, with nothing saying
-   so.
+2. [BUG-0287](bug_list.md#bug_0287), closed on 23 December 2026: a following matching engine compares each of the
+   leader's reports of a command with the next of its own, without a search, so the 60,000 reports of one cancel take
+   well under a second instead of 15.
 3. [BUG-0135](bug_list.md#bug_0135): a power failure on the leading sequencer's machine while it trades alone can
    lose acknowledged orders; it needs Andrew's decision on how often the WAL is synced to disk then.
 4. [BUG-0343](bug_list.md#bug_0343) with [BUG-0342](bug_list.md#bug_0342): setting a member's password is not
@@ -93,7 +94,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0119](bug_list.md#bug_0119) | It can crash a component only while the component is shutting down |
 | [BUG-0332](bug_list.md#bug_0332) | A few hundred orders at most in a run take over 10 ms, and none is lost |
 | [BUG-0331](bug_list.md#bug_0331) | It is an experiment towards a more thorough design, not a fault in what runs |
-| [BUG-0287](bug_list.md#bug_0287) | It affects a standby matching engine that asks to lead while still catching up; the leading engine goes on trading, so it is a loss of resilience, not of service |
 | [BUG-0184](bug_list.md#bug_0184) | It is a test that fails about one run in five; whether the fault is in the test or the reactor is not known, and no run of the venue has shown the fault |
 | [BUG-0121](bug_list.md#bug_0121) | A quick restart of a sequencer changes which one leads; trading goes on under the other |
 | [BUG-0134](bug_list.md#bug_0134) | Running without a standby is reported, though not as often as wanted; trading is not affected |
@@ -189,18 +189,16 @@ BUG-0332 and BUG-0264 are investigations to schedule, and BUG-0331 an experiment
 
 ## 3. The matching engine
 
-Four entries.
+Three entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0287](bug_list.md#bug_0287): a matching engine that asks to lead while it is still catching up has been seen never to finish catching up or to follow | **Investigation**, cause found | Reproduced on 22 December 2026 with the load of 23 November and a longer wait: the engine finishes, after about 15 seconds, and never asked to lead. A following engine checks each of the leader's reports by searching its own reports of the command from the first, so the 60,000 reports of one session cancel cost time growing with the square of their number; a following engine stalls the same way while trading goes on | Check each report against the next of this instance's own not yet checked, without a search, with a test that fails before the change |
 | [BUG-0209](bug_list.md#bug_0209): no scenario reaches the halt when an engine cannot account for the venue's orders | **Test or tool** | The case cannot be reached while the WAL keeps the whole day: a follower that loses its first segment file is sent every record again, and an instance running alone refuses a WAL with a gap | A scenario, possible once BUG-0048 is done |
 | [BUG-0216](bug_list.md#bug_0216): sending every record to the follower engine adds about 2 microseconds at the median | **Investigation** | One run of each build was compared; the spread between runs of one build is not measured | Measure that spread first; only then decide whether to reduce it |
-| [BUG-0352](bug_list.md#bug_0352): a standby engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second | **Investigation** | One run, on 21 Dec 2026; the Quill log was written over, so only the progress figures remain | Make the run again, and find what the catch-up waits on in its slow part |
+| [BUG-0352](bug_list.md#bug_0352): a standby engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second | **Investigation** | One run, on 21 Dec 2026; the Quill log was written over, so only the progress figures remain. The slow part follows the cancels of four sessions' orders, which is what BUG-0287, closed, produced | Make the run again, now with BUG-0287's change, and find what the catch-up waits on in any slow part left |
 
-**Recommended order in this area.** BUG-0287 first: a standby that may never become able to take over matters more than
-the rest. BUG-0209
-waits on BUG-0048. BUG-0216 and BUG-0352 are measurements.
+**Recommended order in this area.** BUG-0352 first: the run made again shows whether BUG-0287's change was the whole
+of it. BUG-0209 waits on BUG-0048. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 

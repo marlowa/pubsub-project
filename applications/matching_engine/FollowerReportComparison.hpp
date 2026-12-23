@@ -233,6 +233,8 @@ class FollowerReportComparison {
         oldest_ = 0;
         count_ = 0;
         kept_bytes_ = 0;
+        compared_of_latest_command_ = 0;
+        next_written_again_position_ = 0;
         overflowed_ = false;
         return sent;
     }
@@ -262,6 +264,11 @@ class FollowerReportComparison {
     void release_from_memory();
     // There is no room for a report produced by command @p produced_by, of @p size bytes: said once, and the lead refused.
     void store_full(int64_t produced_by, size_t size);
+    // Whether the encoded report @p kept holds the @p size bytes at @p bytes.
+    [[nodiscard]] bool same_bytes(const KeptReport& kept, const uint8_t* bytes, size_t size) const;
+    // Whether the @p size bytes at @p bytes are those of a kept report of the latest command already compared, which a
+    // sequencer that took the lead has written into the WAL again.
+    [[nodiscard]] bool compared_already(const uint8_t* bytes, size_t size);
     // Says that this instance's report of @p command and the leader's differ, as @p reason says.
     void report_difference(int64_t command, pubsub_itc_fw_app::FollowerCannotLeadReason reason);
 
@@ -288,6 +295,13 @@ class FollowerReportComparison {
     // The highest command a report of has been compared, so that a report of an earlier command, written again into the
     // WAL by a sequencer that took the lead, is recognised as one accounted for already.
     int64_t highest_command_compared_{0};
+    // How many kept reports of highest_command_compared_ have been compared with the leader's. They are the oldest kept,
+    // because the reports of earlier commands have been dropped and the leader's reports of one command arrive in the
+    // order this instance kept its own in.
+    size_t compared_of_latest_command_{0};
+    // Where, among the kept reports of highest_command_compared_ already compared, the next report written again into the
+    // WAL is looked for first: the one after the last found written again.
+    size_t next_written_again_position_{0};
     bool refused_to_lead_{false};
     int64_t differences_{0};
 };

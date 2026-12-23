@@ -6129,20 +6129,21 @@ _SCENARIOS: list[Scenario] = [
 
     # 129 -- a restarted matching engine sends almost none of the day's reports again.
     #
-    # docs/bug_list.md, BUG-0250. The binary load client sends 30,000 orders on one session and leaves; its orders are
-    # cancelled when its grace period runs out, so the WAL holds about 60,000 reports, more than the 50,000 a matching
+    # docs/bug_list.md, BUG-0250. The binary load client sends 60,000 orders on one session and leaves; its orders are
+    # cancelled when its grace period runs out, so the WAL holds about 120,000 reports, more than the 50,000 a matching
     # engine holds while it learns its role. The following engine is then restarted with its open-order region damaged,
     # so that it replays the day, and knowing nothing of its lease promises, so that it does so before it knows its role. The leading sequencer tells it the
     # last command the WAL holds every report of, and it sends no report up to that command, so it must send almost
     # none of its reports again; it says how many in its CatchUp test event. With the sequencers sending every report,
-    # it fails.
+    # it fails. It must also finish catching up within 5 seconds of starting to: the cancel of the 60,000 orders is one
+    # command with 60,000 reports, which the engine compares with the leader's one by one (BUG-0287).
     Scenario(
         number=129,
         short_name="restarted_engine_repeats_few_reports",
-        description="A matching engine restarted after 60,000 reports, replaying the day, sends almost none of them again",
+        description="A matching engine restarted after 120,000 reports, replaying the day, sends almost none of them again",
         expected_outcome=(
-            "after the load and its cancels, the following matching engine is restarted and replays the day, and sends fewer "
-            "than 1,000 of its reports again"
+            "after the load and its cancels, the following matching engine is restarted and replays the day within 5 seconds, "
+            "and sends fewer than 1,000 of its reports again"
         ),
         me_ha=True,
         binary_gateway=True,
@@ -9188,16 +9189,18 @@ _HALT_TOLD_NOT_BEFORE_SECONDS = 1.0
 # main returns for a refusal before its reactor runs).
 _REFUSED_TO_START_STATUS = 1
 # Scenario 129: bursts of _LOAD_ORDERS_PER_BURST orders the load client sends on its one session, so that with their
-# cancels the WAL holds about twice as many reports, more than an engine holds, and few enough that the restarted engine
-# replays them within the one lease period it waits before asking to lead (docs/bug_list.md, BUG-0287); the most reports a matching engine holds while it learns
-# its role
-# (max_held_reports in applications/matching_engine/EngineReportSending.hpp), which the WAL must hold more than; and the
-# most of them the leading sequencer may write again once the engine is restarted. The engine sends again only reports of
-# commands after the last one the WAL holds every report of, which once the load has been answered is none, or the few of
-# a command under way.
-_REPEATS_LOAD_BURSTS = 30
+# cancels the WAL holds about twice as many reports, more than an engine holds; the most reports a matching engine holds
+# while it learns its role (max_held_reports in applications/matching_engine/EngineReportSending.hpp), which the WAL must
+# hold more than; the most of them the leading sequencer may write again once the engine is restarted, since the engine
+# sends again only reports of commands after the last one the WAL holds every report of, which once the load has been
+# answered is none, or the few of a command under way; and the most seconds the restarted engine may take to catch up.
+# The cancel of the load session's 60,000 orders is one command that produces 60,000 reports, and an engine that searched
+# its own reports of a command from the first for each of the leader's takes about 15 seconds over them
+# (docs/bug_list.md, BUG-0287); one that compares each with the next of its own takes well under one.
+_REPEATS_LOAD_BURSTS = 60
 _ENGINE_HELD_REPORTS_AT_MOST = 50_000
 _RESTART_REPEATS_AT_MOST = 1_000
+_RESTART_CATCH_UP_SECONDS_AT_MOST = 5.0
 _STOP_APPLYING_CL_ORD_ID = "stop-applying-1"
 _STOP_APPLYING_NOW: dict[str, str] = {}
 # The same for the engine that is to stop sending its reports ([test_events] stop_sending_reports_after_cl_ord_id).
@@ -16738,8 +16741,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # with a region it can read it would catch up only the records after the region's position, which here are
             # none, and produce no reports. And restarted knowing nothing of its lease promises, as after a reboot, so that
             # for one lease period it agrees nobody leads and does not know its role, and must hold or send the reports its
-            # replay produces. That is the case BUG-0250 describes. Its replay must finish within that lease period: an engine
-            # that asks to lead while still catching up has been seen not to finish (docs/bug_list.md, BUG-0287).
+            # replay produces. That is the case BUG-0250 describes.
             do_restart_step(
                 RestartStep(proc_name=follower, ready_log_name=f"{follower}.log", ready=expect_engine_reachable(follower), ready_timeout=_ME_READY_TIMEOUT,
                             resets_me_counter=False, settle_secs=_ME_SETTLE, forget_lease_promises=True,
@@ -16756,6 +16758,16 @@ def run_scenario(scenario: Scenario, args) -> bool:
                                               timeout=_ME_READY_TIMEOUT, since=restarted_from)
             if completed is None:
                 die(f"repeats after a restart: {follower} never said its catch-up had completed")
+            started = _TEST_EVENTS.wait_for(message_of(engine_events.CatchUp, follower, stage=engine_events.CatchUpStage.Started),
+                                            timeout=1.0, since=restarted_from)
+            if started is None:
+                die(f"repeats after a restart: {follower} said its catch-up had completed but never that it had started")
+            catch_up_seconds = completed.arrived - started.arrived
+            if catch_up_seconds > _RESTART_CATCH_UP_SECONDS_AT_MOST:
+                die(f"repeats after a restart: {follower} took {catch_up_seconds:.1f} s to catch up on the {reports_before:,} reports the WAL held, "
+                    f"more than the {_RESTART_CATCH_UP_SECONDS_AT_MOST:.0f} s allowed; the reports of the one command that cancels the load "
+                    "session's orders are each to be compared with the next of the engine's own, not searched for (BUG-0287)")
+            log(f"  {follower} caught up in {catch_up_seconds:.2f} s, under the {_RESTART_CATCH_UP_SECONDS_AT_MOST:.0f} s allowed -- OK")
             sent_again = completed.message.reports_sent
             left_out = completed.message.reports_left_out
             if sent_again >= _RESTART_REPEATS_AT_MOST:

@@ -115,6 +115,11 @@ void FollowerReportComparison::leader_report(int64_t record_seq_no, int64_t comm
     if (command < highest_command_compared_) {
         return;
     }
+    if (command > highest_command_compared_) {
+        // The first report of a command: none of its kept reports has been compared yet.
+        compared_of_latest_command_ = 0;
+        next_written_again_position_ = 0;
+    }
     highest_command_compared_ = command;
     // A report of a later command means the leader sent no more of the earlier ones: any of those this instance kept and
     // was not matched is one the leader did not send.
@@ -124,22 +129,24 @@ void FollowerReportComparison::leader_report(int64_t record_seq_no, int64_t comm
         }
         drop_oldest();
     }
-    // The leader's reports of one command arrive in the order it produced them, as this instance's were kept.
-    for (size_t position = 0; position < count_; ++position) {
-        KeptReport& kept = entry_at(position);
-        if (kept.produced_by != command) {
-            break;
-        }
-        if (kept.compared) {
-            if (kept.size == size && std::memcmp(bytes_.data() + kept.offset, bytes, size) == 0) {
-                return; // a report compared already, written again
-            }
-            continue;
-        }
-        kept.compared = true;
-        if (kept.size != size || std::memcmp(bytes_.data() + kept.offset, bytes, size) != 0) {
-            report_difference(command, pubsub_itc_fw_app::FollowerCannotLeadReason::ReportDiffers);
-        }
+    // The leader's reports of one command arrive in the order it produced them, which is the order this instance kept
+    // its own in. The kept reports of this command already compared are the oldest kept, so the leader's report is
+    // compared with the one after them, and no search is made: a command that cancels tens of thousands of orders
+    // produces tens of thousands of reports, and a search from the first of them for each would take time growing with
+    // the square of their number.
+    const bool one_left_to_compare = compared_of_latest_command_ < count_ && entry_at(compared_of_latest_command_).produced_by == command;
+    if (one_left_to_compare && same_bytes(entry_at(compared_of_latest_command_), bytes, size)) {
+        entry_at(compared_of_latest_command_).compared = true;
+        ++compared_of_latest_command_;
+        return;
+    }
+    if (compared_already(bytes, size)) {
+        return; // a report compared already, written again
+    }
+    if (one_left_to_compare) {
+        entry_at(compared_of_latest_command_).compared = true;
+        ++compared_of_latest_command_;
+        report_difference(command, pubsub_itc_fw_app::FollowerCannotLeadReason::ReportDiffers);
         return;
     }
     // Nothing kept to compare with. Expected for a command whose reports this instance does not keep: one the WAL held
@@ -147,6 +154,27 @@ void FollowerReportComparison::leader_report(int64_t record_seq_no, int64_t comm
     if (command > reports_in_wal_through && command >= keeping_from_ && !overflowed_) {
         report_difference(command, pubsub_itc_fw_app::FollowerCannotLeadReason::ReportNotProduced);
     }
+}
+
+bool FollowerReportComparison::same_bytes(const KeptReport& kept, const uint8_t* bytes, size_t size) const {
+    return kept.size == size && std::memcmp(bytes_.data() + kept.offset, bytes, size) == 0;
+}
+
+bool FollowerReportComparison::compared_already(const uint8_t* bytes, size_t size) {
+    // A sequencer that takes the lead writes the reports again in the order they were first written, so the kept report
+    // after the last one found written again is looked at first, and the search from the first is made only when it is
+    // not that one.
+    if (next_written_again_position_ < compared_of_latest_command_ && same_bytes(entry_at(next_written_again_position_), bytes, size)) {
+        ++next_written_again_position_;
+        return true;
+    }
+    for (size_t position = 0; position < compared_of_latest_command_; ++position) {
+        if (same_bytes(entry_at(position), bytes, size)) {
+            next_written_again_position_ = position + 1;
+            return true;
+        }
+    }
+    return false;
 }
 
 void FollowerReportComparison::report_difference(int64_t command, pubsub_itc_fw_app::FollowerCannotLeadReason reason) {
