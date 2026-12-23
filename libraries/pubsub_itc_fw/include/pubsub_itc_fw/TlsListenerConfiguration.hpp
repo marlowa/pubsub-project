@@ -5,6 +5,8 @@
 
 #include <string>
 
+#include <pubsub_itc_fw/ClientCertificateFlag.hpp>
+
 namespace pubsub_itc_fw {
 
 /**
@@ -33,17 +35,17 @@ struct TlsListenerConfiguration {
      *        certificates.
      *
      * Pass an empty string to disable client certificate verification. When
-     * non-empty, require_client_certificate controls whether a missing client
-     * certificate is a hard error.
+     * non-empty, client_certificate says whether a client that presents no
+     * certificate is refused.
      */
     std::string ca_path;
 
     /**
-     * @brief If true, clients must present a valid certificate signed by the CA.
+     * @brief Whether a client must present a certificate signed by the CA.
      *
      * Ignored when ca_path is empty.
      */
-    bool require_client_certificate{false};
+    ClientCertificateFlag client_certificate{ClientCertificateFlag::ClientCertificateOptional};
 };
 
 } // namespaces

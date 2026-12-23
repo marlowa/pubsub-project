@@ -54,7 +54,7 @@ TlsContext::~TlsContext() {
 }
 
 std::tuple<std::unique_ptr<TlsContext>, std::string> TlsContext::create_server(const std::string& certificate_path, const std::string& private_key_path,
-                                                                               const std::string& ca_path, bool require_client_certificate) {
+                                                                               const std::string& ca_path, ClientCertificateFlag client_certificate) {
     SSL_CTX* context = SSL_CTX_new(TLS_server_method());
     if (context == nullptr) {
         return {nullptr, "TlsContext::create_server: SSL_CTX_new failed: " + collect_openssl_errors()};
@@ -82,7 +82,8 @@ std::tuple<std::unique_ptr<TlsContext>, std::string> TlsContext::create_server(c
             SSL_CTX_free(context);
             return {nullptr, "TlsContext::create_server: failed to load CA '" + ca_path + "': " + collect_openssl_errors()};
         }
-        const int verify_mode = require_client_certificate ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT) : SSL_VERIFY_PEER;
+        const int verify_mode =
+            client_certificate == ClientCertificateFlag::ClientCertificateRequired ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT) : SSL_VERIFY_PEER;
         SSL_CTX_set_verify(context, verify_mode, nullptr);
         // A server that verifies its clients must name the context its sessions belong to, or OpenSSL fails the handshake
         // of any client that tries to resume a session, with "session id context uninitialized". A Java client resumes on

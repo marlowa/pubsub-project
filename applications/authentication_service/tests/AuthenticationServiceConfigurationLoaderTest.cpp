@@ -34,6 +34,7 @@ const std::string remaining_sections = R"(
 listen_port                    = 11072
 tls_certificate_path           = "admin.crt"
 tls_private_key_path           = "admin.key"
+tls_ca_path                    = "operator_ca.crt"
 
 [logging]
 applog_level     = "info"
@@ -72,6 +73,14 @@ const std::string salt_hex(32, 'c');
 std::string credential(const std::string& comp_id, const std::string& extra_keys = "") {
     return "[[credential]]\ncomp_id = \"" + comp_id + "\"\nstored_key = \"" + stored_key_hex + "\"\nserver_key = \"" + server_key_hex + "\"\nsalt = \"" +
            salt_hex + "\"\niterations = 4096\n" + extra_keys + "\n";
+}
+
+// The administrators' authority line of remaining_sections replaced by replacement, which may be empty to leave it out.
+std::string with_authority_line(const std::string& replacement) {
+    std::string text = "credentials_file = \"credentials.toml\"\n" + network_section + inactivity_limit + remaining_sections;
+    const std::string authority_line = "tls_ca_path                    = \"operator_ca.crt\"\n";
+    text.replace(text.find(authority_line), authority_line.size(), replacement);
+    return text;
 }
 
 class AuthenticationServiceConfigurationLoaderTest : public ::testing::Test {
@@ -125,23 +134,30 @@ TEST_F(AuthenticationServiceConfigurationLoaderTest, TakesTheCredentialsFileRela
     EXPECT_EQ(config.admin_tls_certificate_path, directory_ + "/admin.crt");
 }
 
-TEST_F(AuthenticationServiceConfigurationLoaderTest, LeavesTheOptionalAdministrationKeysAtTheirDefaultsWhenAbsent) {
+TEST_F(AuthenticationServiceConfigurationLoaderTest, TakesTheAdministratorsAuthorityRelativeToTheConfiguration) {
     const AuthenticationServiceConfiguration config = load(credential("MEMBER1"));
-    EXPECT_EQ(config.admin_tls_ca_path, "");
-    EXPECT_FALSE(config.admin_tls_require_client_certificate);
+    EXPECT_EQ(config.admin_tls_ca_path, directory_ + "/operator_ca.crt");
 }
 
-TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsTheOptionalAdministrationKeysWhenGiven) {
+TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesAConfigurationWithoutTheAdministratorsAuthority) {
+    std::ofstream(directory_ + "/credentials.toml") << credential("MEMBER1");
+    for (const std::string& replacement : {std::string{}, std::string{"tls_ca_path = \"\"\n"}}) {
+        pubsub_itc_fw::TomlConfiguration toml;
+        const auto [ok, error] = toml.load_string(with_authority_line(replacement));
+        ASSERT_TRUE(ok) << error;
+        EXPECT_THROW(static_cast<void>(AuthenticationServiceConfigurationLoader::load(toml, directory_ + "/authentication_service_a.toml")),
+                     pubsub_itc_fw::ConfigurationException)
+            << "accepted with the authority line '" << replacement << "'";
+    }
+}
+
+TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesASettingThatWouldMakeTheClientCertificateOptional) {
     std::ofstream(directory_ + "/credentials.toml") << credential("MEMBER1");
     pubsub_itc_fw::TomlConfiguration toml;
-    std::string text = "credentials_file = \"credentials.toml\"\n" + network_section + inactivity_limit + remaining_sections;
-    const std::string admin_port_line = "listen_port                    = 11072\n";
-    text.replace(text.find(admin_port_line), admin_port_line.size(), admin_port_line + "tls_ca_path = \"ca.crt\"\ntls_require_client_certificate = true\n");
-    const auto [ok, error] = toml.load_string(text);
+    const auto [ok, error] = toml.load_string(with_authority_line("tls_ca_path = \"operator_ca.crt\"\ntls_require_client_certificate = false\n"));
     ASSERT_TRUE(ok) << error;
-    const AuthenticationServiceConfiguration with_keys = AuthenticationServiceConfigurationLoader::load(toml, directory_ + "/authentication_service_a.toml");
-    EXPECT_EQ(with_keys.admin_tls_ca_path, directory_ + "/ca.crt");
-    EXPECT_TRUE(with_keys.admin_tls_require_client_certificate);
+    EXPECT_THROW(static_cast<void>(AuthenticationServiceConfigurationLoader::load(toml, directory_ + "/authentication_service_a.toml")),
+                 pubsub_itc_fw::ConfigurationException);
 }
 
 TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsEachCredential) {

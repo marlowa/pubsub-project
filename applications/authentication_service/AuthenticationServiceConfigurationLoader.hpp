@@ -30,8 +30,7 @@ namespace authentication_service {
  * listen_port                    = 11072
  * tls_certificate_path           = "admin.crt"
  * tls_private_key_path           = "admin.key"
- * tls_ca_path                    = ""
- * tls_require_client_certificate = false
+ * tls_ca_path                    = "operator_ca.crt"
  *
  * [logging]
  * applog_level     = "info"
@@ -55,9 +54,9 @@ namespace authentication_service {
  * @endcode
  *
  * With cpu_pinning_enabled true, [reactor] also needs cpu_registry_shm_path, cpu_registry_lock_file, cpu_layout_file
- * and cpu_layout_component, and a [metrics] section is read. The two admin keys tls_ca_path and
- * tls_require_client_certificate are optional; every other key shown is required. Throws ConfigurationException on any
- * error.
+ * and cpu_layout_component, and a [metrics] section is read. Every key shown is required. admin.tls_ca_path must not be
+ * empty: a client that connects for administration can set any member's password, so the service accepts only a client
+ * whose certificate that authority signed. Throws ConfigurationException on any error.
  *
  * network.connection_inactivity_limit is how long a connection may send nothing before the service closes it. It must
  * be longer than the order gateways' timeouts.authentication_heartbeat_interval, or the service closes connections

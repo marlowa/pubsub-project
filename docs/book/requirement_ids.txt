@@ -245,3 +245,4 @@ R-0239     active    2026-12-17  A leading recorder that cannot publish gives wa
 R-0240     active    2026-12-17  Trading goes on while the recorder cannot publish, and a person is told
 R-0241     active    2026-12-17  A past trading day can be published from its archived WALs
 R-0242     active    2026-12-17  The end of day names the day's last execution report
+R-0243     active    2026-12-23  Only a client with the operator's certificate can set a member's password

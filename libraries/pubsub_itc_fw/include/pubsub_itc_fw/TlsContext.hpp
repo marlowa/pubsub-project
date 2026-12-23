@@ -9,6 +9,8 @@
 
 #include <openssl/ssl.h>
 
+#include <pubsub_itc_fw/ClientCertificateFlag.hpp>
+
 namespace pubsub_itc_fw {
 
 /**
@@ -40,19 +42,24 @@ class TlsContext {
      * @param[in] ca_path                   Path to the PEM-encoded CA certificate for
      *                                      verifying client certificates. Pass an empty
      *                                      string to disable client certificate verification.
-     * @param[in] require_client_certificate If true, clients must present a valid certificate.
+     * @param[in] client_certificate        Whether a client that presents no certificate is refused.
+     *                                      Ignored when ca_path is empty.
      *
      * @return {context, ""} on success, {nullptr, error_description} on failure.
      */
-    [[nodiscard]] static std::tuple<std::unique_ptr<TlsContext>, std::string>
-    create_server(const std::string& certificate_path, const std::string& private_key_path, const std::string& ca_path, bool require_client_certificate);
+    [[nodiscard]] static std::tuple<std::unique_ptr<TlsContext>, std::string> create_server(const std::string& certificate_path,
+                                                                                            const std::string& private_key_path, const std::string& ca_path,
+                                                                                            ClientCertificateFlag client_certificate);
 
     /**
      * @brief Creates a client-side TlsContext.
      *
      * @param[in] ca_path           Path to the PEM-encoded CA certificate for verifying
      *                              the server certificate. Pass an empty string to skip
-     *                              server certificate verification (not recommended).
+     *                              server certificate verification (not recommended): then
+     *                              neither the signature nor the server's name is checked.
+     *                              The name is given to each connection, by
+     *                              TlsRawBytesProtocolHandler::for_connection_to.
      * @param[in] certificate_path  Path to the PEM-encoded client certificate for mutual TLS.
      *                              Pass an empty string if mutual TLS is not required.
      * @param[in] private_key_path  Path to the PEM-encoded client private key.

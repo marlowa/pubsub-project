@@ -171,8 +171,13 @@ Two listeners per instance, with the same ports in every environment file:
 | `[network]` — logon authentication (plain TCP) | 11070 | 11071 | Order gateways |
 | `[admin]` — credential management (TLS) | 11072 | 11073 | Admin service |
 
-The admin channel is TLS (the service presents `admin.crt`; client-certificate verification is
-off by default). The network channel carries the SCRAM exchange only, and is not encrypted.
+The admin channel is TLS, and each end checks the other, because whoever connects to it can set any
+member's password. The service presents a certificate signed by the operator's certificate authority
+(`admin_a.crt` or `admin_b.crt`, made by `deploy.py`, naming the host the administration service reaches
+it at) and accepts only a client presenting a certificate that authority signed. The administration
+service presents the operator's certificate, and accepts only a service whose certificate the authority
+signed and names the host it connected to. The network channel carries the SCRAM exchange only, and is
+not encrypted.
 
 ## Configuration
 
@@ -184,7 +189,7 @@ off by default). The network channel carries the SCRAM exchange only, and is not
 | `[network] listen_host / listen_port` | Gateway-facing SCRAM listener |
 | `[network] connection_inactivity_limit` | How long a gateway's connection may send nothing before the service closes it; 600 seconds. Must be well above the gateways' `authentication_heartbeat_interval` |
 | `[admin] listen_port` | Admin-service credential-management listener |
-| `[admin] tls_certificate_path / tls_private_key_path / tls_ca_path` | Admin-channel TLS; `tls_require_client_certificate` gates mTLS |
+| `[admin] tls_certificate_path / tls_private_key_path / tls_ca_path` | Admin-channel TLS. `tls_ca_path` is required and names the operator's certificate authority: a client is accepted only with a certificate it signed. A configuration with no authority, or with `tls_require_client_certificate`, is refused |
 | `[technical_events] primary_host / primary_port / secondary_host / secondary_port` | Where each matching engine publisher serves the `technical_events` topic. The authentication service subscribes to it to learn of the end of the trading day, and stops for the end of day when the end-of-day end of its own day arrives ([start_and_end_of_day.md](start_and_end_of_day.md), section 4.4, decision 10c). `deploy.py` fills these in; a publisher the environment does not start has an empty host and is not connected to |
 | `[end_of_day] last_state_file` | The file of this instance's last trading state, which outlives the day. It records the end of the day once seen, and is read first at start-up: an authentication service that finds the end of its own day there exits at once, with status 3 |
 | `[logging]`, `[metrics]`, `[reactor]`, `[event_queue_pool]`, `[command_queue_pool]` | Standard framework sections |

@@ -91,16 +91,6 @@ password = "stubpassword"
 # ca to the path of the CA certificate if client certificate verification
 # is required.
 
-[tls.auth_service_a]
-cert = "admin.crt"
-key  = "admin.key"
-ca   = ""
-
-[tls.auth_service_b]
-cert = "admin.crt"
-key  = "admin.key"
-ca   = ""
-
 [tls.fix_order_gateway_a]
 cert = "fix_gateway.crt"
 key  = "fix_gateway.key"
@@ -123,6 +113,11 @@ ca   = ""
 directory     = "etc/operator"
 operator_name = "operator"
 listeners     = ["sequencer_primary", "sequencer_secondary"]
+# Each authentication service in authentication_services is given a certificate for its listener for
+# administration, signed by the same authority, naming the host [admin_service] reaches it at, and a copy
+# of operator_ca.crt, under the names its own section gives. The administration service sets members'
+# passwords there, presenting the operator's certificate; the service refuses any other client.
+authentication_services = ["auth_service_a", "auth_service_b"]
 
 # ── Components ────────────────────────────────────────────────────────────────
 # binary and config paths are relative to install_dir.
@@ -826,6 +821,11 @@ metrics_listen_port = 9203
 network_listen_host  = "127.0.0.1"
 network_listen_port  = 11070
 admin_listen_port    = 11072
+# The listener for administration's certificate and key, and the operator's authority, which must have signed each
+# client's certificate; [operator_certificates] says where they come from.
+admin_tls_certificate = "admin_a.crt"
+admin_tls_private_key = "admin_a.key"
+admin_tls_ca          = "operator_ca.crt"
 command_queue_pool_initial_slabs            = 1
 command_queue_pool_objects_per_slab         = 64
 event_queue_pool_initial_slabs              = 1
@@ -837,6 +837,11 @@ metrics_listen_port = 9204
 network_listen_host  = "127.0.0.1"
 network_listen_port  = 11071
 admin_listen_port    = 11073
+# The listener for administration's certificate and key, and the operator's authority, which must have signed each
+# client's certificate; [operator_certificates] says where they come from.
+admin_tls_certificate = "admin_b.crt"
+admin_tls_private_key = "admin_b.key"
+admin_tls_ca          = "operator_ca.crt"
 command_queue_pool_initial_slabs            = 1
 command_queue_pool_objects_per_slab         = 64
 event_queue_pool_initial_slabs              = 1

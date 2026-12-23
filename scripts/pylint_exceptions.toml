@@ -80,13 +80,6 @@ reason = "A 102-line function doing one job in order; split, its parts would hav
 
 [[exception]]
 file = "scripts/auth_service_test.py"
-name = "main"
-check = "too-many-statements"
-count = 52
-reason = "A 102-line function doing one job in order; split, its parts would have to pass most of its variables between them."
-
-[[exception]]
-file = "scripts/auth_service_test.py"
 name = "run_scenario"
 check = "too-many-locals"
 count = 17
@@ -1245,13 +1238,6 @@ name = "ScaSummary.report"
 check = "too-many-statements"
 count = 110
 reason = "To be split under BUG-0301: the 142-line function report into a function for each of its steps."
-
-[[exception]]
-file = "scripts/standalone_component_configuration.py"
-name = "write_authentication_service_toml"
-check = "too-many-arguments"
-count = 6
-reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
 
 [[exception]]
 file = "scripts/test_event_listener.py"

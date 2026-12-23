@@ -28,10 +28,15 @@ Implemented with OpenSSL and in use. The FIX order gateway registers an encrypte
 checked with a QuickFIX client speaking TLS. `prod.toml`, `preprod.toml` and `test-1.toml` do not
 yet define the `fix_tls_*` and `network_tls_listen_port` values the gateway's configuration
 template needs. The authentication service's **admin** listener, which the
-admin service connects to, is TLS-secured (`[admin] tls_certificate_path` /
-`tls_private_key_path`, an optional `tls_ca_path`, and `tls_require_client_certificate` for
-mutual TLS). Its gateway-facing listener is not. `deploy.py` generates a self-signed
-certificate and key for each `[tls.<name>]` section of the environment file.
+admin service connects to, is TLS-secured with a certificate on each side (`[admin]
+tls_certificate_path` / `tls_private_key_path`, and `tls_ca_path`, which is required): the
+service accepts only a client presenting a certificate the operator's certificate authority
+signed, and the administration service presents the operator's certificate and accepts only a
+service whose certificate that authority signed and names the host it connected to.
+`deploy.py` makes the service's certificate, signed by the operator's authority, for each
+service in `[operator_certificates] authentication_services`. Its gateway-facing listener is
+not encrypted. `deploy.py` generates a self-signed certificate and key for each
+`[tls.<name>]` section of the environment file, which the FIX gateways' encrypted listeners use.
 
 The framework also supports outbound TLS connections (`TlsClientConfiguration`, below), but no
 venue component uses one.
@@ -76,8 +81,8 @@ Wraps an `SSL_CTX*`. Non-copyable. Two factory methods:
 
 | Method | Side | Notes |
 |--------|------|-------|
-| `create_server(cert, key, ca, require_client_cert)` | Server | `ca` empty → client certificate not verified |
-| `create_client(ca, cert, key)` | Client | `ca` empty → server certificate not verified |
+| `create_server(cert, key, ca, client_certificate)` | Server | `ca` empty → client certificate not verified; otherwise `ClientCertificateFlag` says whether a client presenting none is refused |
+| `create_client(ca, cert, key)` | Client | `ca` empty → server certificate not verified, neither its signature nor its name |
 
 One `TlsContext` per listener or per outbound service. Certificate and key loading happens
 once at construction; each accepted connection creates one `SSL*` from the shared `SSL_CTX`.
@@ -101,7 +106,7 @@ Implements `ProtocolHandlerInterface`. Selected by `ProtocolType::TlsRawBytes`.
 
 | Operation | Behaviour |
 |-----------|-----------|
-| Construction | `is_server` flag selects `SSL_accept` vs `SSL_connect` path |
+| Construction | `for_accepted_connection` takes the server's side of the handshake (`SSL_accept`); `for_connection_to(host, ...)` takes the client's (`SSL_connect`) and has OpenSSL fail the handshake unless the server's certificate names `host`, as an IP address entry for an address and as a DNS entry for a name, which is also sent as Server Name Indication |
 | `start_outbound_handshake()` | Generates `ClientHello` and flushes the write BIO to the socket. Called once by `OutboundConnectionManager` immediately after TCP connect completes. |
 | Subsequent handshake steps | Driven by `on_data_ready()` arrivals from epoll; `drive_handshake()` called internally until `HandshakePhase::Complete` |
 | `ConnectionEstablished` delivery | **Not delivered until handshake is complete** |
@@ -117,7 +122,7 @@ buffer. The slab is no longer needed after `SSL_write` returns.
 
 **`TlsListenerConfiguration`** (`TlsListenerConfiguration.hpp`)
 
-Fields: `certificate_path`, `private_key_path`, `ca_path`, `require_client_certificate`.
+Fields: `certificate_path`, `private_key_path`, `ca_path`, `client_certificate` (a `ClientCertificateFlag`).
 Carried as `std::optional<TlsListenerConfiguration>` inside `InboundListenerConfiguration`.
 When present, the reactor calls `TlsContext::create_server` during init and stores the
 context in the `InboundListener`. The `InboundConnectionManager` creates a
@@ -128,7 +133,10 @@ context in the `InboundListener`. The `InboundConnectionManager` creates a
 Fields: `ca_path`, `certificate_path`, `private_key_path`, `raw_buffer_capacity`. Carried
 as `std::optional<TlsClientConfiguration>` inside `ServiceEndpoints`. When present,
 `OutboundConnectionManager` creates a `TlsContext` and a `TlsRawBytesProtocolHandler`
-for the connection instead of a `PduProtocolHandler`.
+for the connection instead of a `PduProtocolHandler`. The handler is given the host of the
+endpoint the connection reached, primary or secondary, and the handshake fails unless the
+server's certificate names it: a certificate signed by the trusted authority is not enough
+on its own, or any server holding one could pass itself off as another.
 
 ### ProtocolHandlerInterface Methods for TLS
 
@@ -167,6 +175,9 @@ All certificates are generated programmatically in tests via the OpenSSL C API
 | `OutboundMutualTls` | Outbound: server requires client certificate; `TlsClientConfiguration` carries cert/key paths |
 | `OutboundTlsServerDisconnect` | Outbound: server closes after handshake; `ConnectionEstablished` delivered before `ConnectionLost` |
 | `OutboundTlsHandshakeFailureNoConnectionEstablished` | Outbound: wrong trust anchor; cert verification fails; `ConnectionEstablished` never delivered; reactor stays alive |
+| `AServerWhoseCertificateNamesAnotherHostIsRefusedWhenReachedByAddress` | Outbound: the trusted authority signed the server's certificate, but it names only elsewhere.example; reached at 127.0.0.1, the handshake fails |
+| `AServerWhoseCertificateNamesAnotherHostIsRefusedWhenReachedByName` | Outbound: the same, reached as localhost |
+| `AServerNamedByItsDnsNameIsAcceptedWhenItsCertificateNamesIt` | Outbound: reached as localhost, a certificate naming only DNS:localhost is accepted |
 | `OutboundTlsLargeSendCompletesAcrossWriteReadyEvents` | Outbound: a write larger than the socket send buffer completes across `EPOLLOUT` wakeups, and the bytes arrive intact and in order |
 | `TlsTeardownDuringUnfinishedSendReleasesPendingCiphertext` | Outbound: the connection is reset while a send is unfinished; the pending ciphertext is released |
 | `TlsBackpressureHighAndLowWatermark` | Inbound: reads pause when the plaintext buffer passes 75% full and resume once the application has consumed it below 50% |

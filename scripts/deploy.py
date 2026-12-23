@@ -58,6 +58,7 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import certificates
@@ -516,6 +517,14 @@ def generate_operator_certificates(env: dict, install_dir: Path, force: bool) ->
     its own section gives (operator_tls_certificate, operator_tls_private_key and operator_tls_ca). A sequencer accepts
     only a client whose certificate the authority signed, and the tool accepts only a sequencer whose certificate it
     signed. Nothing that exists is replaced, unless force is given; a new authority replaces every certificate it signs.
+
+    Each authentication service listed in authentication_services is given a certificate for its listener for
+    administration, signed by the same authority, and a copy of the authority's certificate, under the names its own
+    section gives (admin_tls_certificate, admin_tls_private_key and admin_tls_ca). Whoever connects there can set any
+    member's password, so the service accepts only a client whose certificate the authority signed, and the
+    administration service, which presents the operator's certificate, accepts only a service whose certificate the
+    authority signed and names the host it connects to (BUG-0343). That host is the one [admin_service] gives:
+    auth_service_host for auth_service_a, and auth_service_secondary_host for auth_service_b.
     """
     settings = env.get("operator_certificates")
     if not settings:
@@ -541,35 +550,72 @@ def generate_operator_certificates(env: dict, install_dir: Path, force: bool) ->
                                                  authority_certificate, authority_key=authority_key)
         print(f"  generated: {operator_certificate.relative_to(install_dir)} (operator {settings['operator_name']})")
 
+    signer = _OperatorAuthority(authority_certificate, authority_key, renew_every_certificate, install_dir)
     for listener in settings.get("listeners", []):
         component = env.get("components", {}).get(listener)
         listener_settings = env.get(listener)
         if component is None or listener_settings is None:
             print(f"  warning: no component or section '{listener}' for [operator_certificates] — skipping")
             continue
-        workdir = (install_dir / component["workdir"]).resolve()
-        workdir.mkdir(parents=True, exist_ok=True)
-        certificate = workdir / listener_settings["operator_tls_certificate"]
-        key = workdir / listener_settings["operator_tls_private_key"]
-        # The copy is made every time, so that the listener always trusts the authority in the directory.
-        shutil.copy2(authority_certificate, workdir / listener_settings["operator_tls_ca"])
-        if not renew_every_certificate and certificate.exists() and key.exists():
-            print(f"  {certificate.relative_to(install_dir)}: already exists — skipping (use --force-certs to regenerate)")
+        files = ListenerFiles(listener_settings["operator_tls_certificate"], listener_settings["operator_tls_private_key"],
+                              listener_settings["operator_tls_ca"])
+        signer.give_listener_a_certificate((install_dir / component["workdir"]).resolve(), files, listener_settings["operator_listen_host"],
+                                           f"{listener} listener for operators")
+
+    host_keys = {"auth_service_a": "auth_service_host", "auth_service_b": "auth_service_secondary_host"}
+    for service in settings.get("authentication_services", []):
+        component = env.get("components", {}).get(service)
+        service_settings = env.get(service)
+        host = env.get("admin_service", {}).get(host_keys.get(service, ""), "")
+        if component is None or service_settings is None or not host:
+            print(f"  warning: no component, section or [admin_service] host for '{service}' in [operator_certificates] — skipping")
             continue
-        host = listener_settings["operator_listen_host"]
-        # The tool checks that the certificate names the host it connected to.
+        files = ListenerFiles(service_settings["admin_tls_certificate"], service_settings["admin_tls_private_key"], service_settings["admin_tls_ca"])
+        signer.give_listener_a_certificate((install_dir / component["workdir"]).resolve(), files, host, f"{service} listener for administration")
+
+
+@dataclass(frozen=True)
+class ListenerFiles:
+    """The names, in a listener's working directory, of its certificate, its private key and the copy of the authority's
+    certificate it checks its clients' certificates with."""
+    certificate: str
+    private_key: str
+    authority: str
+
+
+class _OperatorAuthority:
+    """The operator's certificate authority, signing the certificates of the listeners that accept the operator."""
+
+    def __init__(self, certificate: Path, key: Path, renew_every_certificate: bool, install_dir: Path) -> None:
+        self.certificate = certificate
+        self.key = key
+        self.renew_every_certificate = renew_every_certificate
+        self.install_dir = install_dir
+
+    def give_listener_a_certificate(self, workdir: Path, files: ListenerFiles, host: str, description: str) -> None:
+        """Puts a copy of the authority's certificate in workdir under the name files gives, and a certificate for a
+        listener reached at host, signed by the authority, with its key, unless they exist and nothing is to be renewed.
+        The certificate names host, localhost and 127.0.0.1, because each client checks that it names the host it
+        connected to; a listener on every interface is reached by this machine's fully qualified name."""
+        workdir.mkdir(parents=True, exist_ok=True)
+        certificate = workdir / files.certificate
+        key = workdir / files.private_key
+        # The copy is made every time, so that the listener always trusts the authority in the directory.
+        shutil.copy2(self.certificate, workdir / files.authority)
+        if not self.renew_every_certificate and certificate.exists() and key.exists():
+            print(f"  {certificate.relative_to(self.install_dir)}: already exists — skipping (use --force-certs to regenerate)")
+            return
         names = ["DNS:localhost", "IP:127.0.0.1"]
         try:
             address = ipaddress.ip_address(host)
-            # A listener on every interface is reached by this machine's name.
             names.append(f"DNS:{socket.getfqdn()}" if address.is_unspecified else f"IP:{host}")
         except ValueError:
             names.append(f"DNS:{host}")
-        certificates.generate_signed_certificate(certificate, key, f"{listener} listener for operators",
+        certificates.generate_signed_certificate(certificate, key, description,
                                                  ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment",
                                                   "extendedKeyUsage=serverAuth", "subjectAltName=" + ",".join(dict.fromkeys(names))],
-                                                 authority_certificate, authority_key=authority_key)
-        print(f"  generated: {certificate.relative_to(install_dir)}")
+                                                 self.certificate, authority_key=self.key)
+        print(f"  generated: {certificate.relative_to(self.install_dir)}")
 
 
 def _generate_fix_client_truststore(env: dict, install_dir: Path, force: bool) -> None:

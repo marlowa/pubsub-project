@@ -57,13 +57,11 @@ struct AuthenticationServiceConfiguration {
     /** @brief Path to the PEM-encoded private key for the admin TLS listener. */
     std::string admin_tls_private_key_path;
 
-    /** @brief Path to the PEM-encoded CA certificate used to verify admin client
-     *  certificates. Empty string disables client certificate verification. */
+    /** @brief Path to the PEM-encoded certificate of the authority that signs the certificates of the clients
+     *  allowed to connect for administration, the operator's certificate authority. A client that presents no
+     *  certificate, or one this authority did not sign, is refused, because a client that connects can set any
+     *  member's password. Never empty: the loader refuses a configuration without it. */
     std::string admin_tls_ca_path;
-
-    /** @brief If true, admin clients must present a valid certificate signed by the CA.
-     *  Ignored when admin_tls_ca_path is empty. */
-    bool admin_tls_require_client_certificate{false};
 
     // Logging
 

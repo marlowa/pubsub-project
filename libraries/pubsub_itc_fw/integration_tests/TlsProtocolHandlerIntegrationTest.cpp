@@ -844,7 +844,7 @@ TEST_F(TlsProtocolHandlerIntegrationTest, MutualTlsHandshake) {
     tls_config.certificate_path = certs_->server_cert_path;
     tls_config.private_key_path = certs_->server_key_path;
     tls_config.ca_path = certs_->ca_cert_path;
-    tls_config.require_client_certificate = true;
+    tls_config.client_certificate = ClientCertificateFlag{ClientCertificateFlag::ClientCertificateRequired};
 
     listener_reactor->register_inbound_tls_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2}, tls_raw_buffer_capacity, tls_config);
 

@@ -167,7 +167,7 @@ public final class SequencerOperatorClient {
     /**
      * A TLS context that presents the operator's certificate and trusts only the operator's certificate authority.
      */
-    static SSLContext operatorTls(Path certificate, Path privateKey, Path authority) throws IOException, GeneralSecurityException {
+    public static SSLContext operatorTls(Path certificate, Path privateKey, Path authority) throws IOException, GeneralSecurityException {
         CertificateFactory certificates = CertificateFactory.getInstance("X.509");
         Certificate[] chain;
         try (InputStream in = Files.newInputStream(certificate)) {

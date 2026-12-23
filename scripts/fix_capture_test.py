@@ -34,7 +34,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from standalone_component_configuration import (STUB_PASSWORD, common_sections, end_of_day_section, generate_self_signed_certificate,
+from standalone_component_configuration import (STUB_PASSWORD, common_sections, end_of_day_section, generate_administration_certificates,
                                                  write_authentication_service_toml)
 
 # ── tunables ──────────────────────────────────────────────────────────────────
@@ -387,8 +387,7 @@ def run_test(prefix: Path) -> bool:
             auth_toml    = tmp / "authentication_service.toml"
             gw_toml      = tmp / "fix_order_gateway.toml"
 
-            cert_path, key_path = generate_self_signed_certificate(tmp, "capture-test")
-            write_authentication_service_toml(auth_toml, auth_port, admin_port, cert_path, key_path)
+            write_authentication_service_toml(auth_toml, auth_port, admin_port, generate_administration_certificates(tmp))
             _write_gateway_toml(gw_toml, fix_port, er_port, auth_port, capture_file)
 
             # ── start processes ────────────────────────────────────────────────

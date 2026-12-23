@@ -55,8 +55,9 @@ void OutboundConnection::on_connected(std::unique_ptr<TcpSocket> socket) {
 
     if (tls_context_) {
         const int64_t buffer_capacity = endpoints_.tls->raw_buffer_capacity;
-        protocol_handler_ =
-            std::make_unique<TlsRawBytesProtocolHandler>(id_, *socket_, target_thread_, buffer_capacity, *tls_context_, /*is_server=*/false, logger_);
+        // The certificate must name the host of the endpoint this connection reached, primary or secondary (BUG-0342).
+        const std::string& server_host = trying_secondary_ ? endpoints_.secondary.host : endpoints_.primary.host;
+        protocol_handler_ = TlsRawBytesProtocolHandler::for_connection_to(server_host, id_, *socket_, target_thread_, buffer_capacity, *tls_context_, logger_);
         // data_exchange_ready_ stays false until the TLS handshake completes.
     } else {
         framer_ = std::make_unique<PduFramer>(*socket_);

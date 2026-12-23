@@ -82,6 +82,7 @@
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/InetAddress.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
@@ -209,7 +210,22 @@ X509* create_outbound_self_signed_cert(EVP_PKEY* key, const char* cn, int64_t se
     return x509;
 }
 
-X509* create_outbound_signed_cert(EVP_PKEY* subject_key, const char* cn, int64_t serial, X509* issuer_cert, EVP_PKEY* issuer_key) {
+// Names the hosts the certificate is for, as a client checks: "IP:127.0.0.1" or "DNS:localhost", several separated by commas.
+bool add_outbound_subject_alternative_name(X509* x509, X509* issuer_cert, const char* names) {
+    X509V3_CTX context;
+    X509V3_set_ctx_nodb(&context);
+    X509V3_set_ctx(&context, issuer_cert, x509, nullptr, nullptr, 0);
+    X509_EXTENSION* extension = X509V3_EXT_conf_nid(nullptr, &context, NID_subject_alt_name, names);
+    if (extension == nullptr) {
+        return false;
+    }
+    const bool added = X509_add_ext(x509, extension, -1) == 1;
+    X509_EXTENSION_free(extension);
+    return added;
+}
+
+X509* create_outbound_signed_cert(EVP_PKEY* subject_key, const char* cn, const char* subject_alternative_names, int64_t serial, X509* issuer_cert,
+                                  EVP_PKEY* issuer_key) {
     X509* x509 = X509_new();
     if (x509 == nullptr) {
         return nullptr;
@@ -223,6 +239,10 @@ X509* create_outbound_signed_cert(EVP_PKEY* subject_key, const char* cn, int64_t
     X509_NAME_add_entry_by_txt(subject_name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(cn), -1, -1, 0);
     X509_set_issuer_name(x509, X509_get_subject_name(issuer_cert));
     add_outbound_basic_constraints(x509, false);
+    if (!add_outbound_subject_alternative_name(x509, issuer_cert, subject_alternative_names)) {
+        X509_free(x509);
+        return nullptr;
+    }
     if (X509_sign(x509, issuer_key, EVP_sha256()) <= 0) {
         X509_free(x509);
         return nullptr;
@@ -272,6 +292,10 @@ class TlsOutboundCertDirectory {
     std::string client_cert_path;
     std::string client_key_path;
     std::string second_ca_cert_path;
+    // Signed by the primary CA, with the server's key, but naming a host other than the one the tests connect to.
+    std::string server_named_elsewhere_cert_path;
+    // Signed by the primary CA, with the server's key, naming the server by the DNS name localhost only.
+    std::string server_named_localhost_cert_path;
     bool valid{false};
 
     ~TlsOutboundCertDirectory() {
@@ -281,6 +305,8 @@ class TlsOutboundCertDirectory {
         ::unlink(client_cert_path.c_str());
         ::unlink(client_key_path.c_str());
         ::unlink(second_ca_cert_path.c_str());
+        ::unlink(server_named_elsewhere_cert_path.c_str());
+        ::unlink(server_named_localhost_cert_path.c_str());
         if (!directory_.empty()) {
             ::rmdir(directory_.c_str());
         }
@@ -293,31 +319,52 @@ class TlsOutboundCertDirectory {
         X509* ca_cert = (ca_key != nullptr) ? create_outbound_self_signed_cert(ca_key, "Outbound Test CA", 1) : nullptr;
 
         EVP_PKEY* server_key = generate_outbound_ec_key();
-        X509* server_cert =
-            ((server_key != nullptr) && (ca_cert != nullptr)) ? create_outbound_signed_cert(server_key, "Outbound Test Server", 2, ca_cert, ca_key) : nullptr;
+        X509* server_cert = ((server_key != nullptr) && (ca_cert != nullptr))
+                                ? create_outbound_signed_cert(server_key, "Outbound Test Server", "IP:127.0.0.1", 2, ca_cert, ca_key)
+                                : nullptr;
 
         EVP_PKEY* client_key = generate_outbound_ec_key();
-        X509* client_cert =
-            ((client_key != nullptr) && (ca_cert != nullptr)) ? create_outbound_signed_cert(client_key, "Outbound Test Client", 3, ca_cert, ca_key) : nullptr;
+        X509* client_cert = ((client_key != nullptr) && (ca_cert != nullptr))
+                                ? create_outbound_signed_cert(client_key, "Outbound Test Client", "DNS:outbound-test-client", 3, ca_cert, ca_key)
+                                : nullptr;
+
+        X509* server_named_elsewhere_cert =
+            ((server_key != nullptr) && (ca_cert != nullptr))
+                ? create_outbound_signed_cert(server_key, "Outbound Test Server Elsewhere", "DNS:elsewhere.example", 4, ca_cert, ca_key)
+                : nullptr;
+        X509* server_named_localhost_cert = ((server_key != nullptr) && (ca_cert != nullptr))
+                                                ? create_outbound_signed_cert(server_key, "Outbound Test Server Localhost", "DNS:localhost", 5, ca_cert, ca_key)
+                                                : nullptr;
 
         EVP_PKEY* second_ca_key = generate_outbound_ec_key();
         X509* second_ca_cert = (second_ca_key != nullptr) ? create_outbound_self_signed_cert(second_ca_key, "Outbound Second CA", 10) : nullptr;
 
-        if ((ca_cert != nullptr) && (server_cert != nullptr) && (client_cert != nullptr) && (second_ca_cert != nullptr)) {
+        if ((ca_cert != nullptr) && (server_cert != nullptr) && (client_cert != nullptr) && (second_ca_cert != nullptr) &&
+            (server_named_elsewhere_cert != nullptr) && (server_named_localhost_cert != nullptr)) {
             ca_cert_path = directory_ + "/ca.crt";
             server_cert_path = directory_ + "/server.crt";
             server_key_path = directory_ + "/server.key";
             client_cert_path = directory_ + "/client.crt";
             client_key_path = directory_ + "/client.key";
             second_ca_cert_path = directory_ + "/second_ca.crt";
+            server_named_elsewhere_cert_path = directory_ + "/server_named_elsewhere.crt";
+            server_named_localhost_cert_path = directory_ + "/server_named_localhost.crt";
 
             valid = write_outbound_cert_pem(ca_cert_path, ca_cert) && write_outbound_cert_pem(server_cert_path, server_cert) &&
                     write_outbound_key_pem(server_key_path, server_key) && write_outbound_cert_pem(client_cert_path, client_cert) &&
-                    write_outbound_key_pem(client_key_path, client_key) && write_outbound_cert_pem(second_ca_cert_path, second_ca_cert);
+                    write_outbound_key_pem(client_key_path, client_key) && write_outbound_cert_pem(second_ca_cert_path, second_ca_cert) &&
+                    write_outbound_cert_pem(server_named_elsewhere_cert_path, server_named_elsewhere_cert) &&
+                    write_outbound_cert_pem(server_named_localhost_cert_path, server_named_localhost_cert);
         }
 
         if (second_ca_cert != nullptr) {
             X509_free(second_ca_cert);
+        }
+        if (server_named_elsewhere_cert != nullptr) {
+            X509_free(server_named_elsewhere_cert);
+        }
+        if (server_named_localhost_cert != nullptr) {
+            X509_free(server_named_localhost_cert);
         }
         if (second_ca_key != nullptr) {
             EVP_PKEY_free(second_ca_key);
@@ -838,6 +885,55 @@ class TlsOutboundIntegrationTest : public ::testing::Test {
         }
     }
 
+    // The test servers listen on 127.0.0.1, so a test that reaches one as localhost needs localhost to resolve there.
+    [[nodiscard]] static bool localhost_is_127_0_0_1() {
+        auto [localhost_address, resolve_error] = InetAddress::create("localhost", 1);
+        return localhost_address && localhost_address->get_ip_address_string() == "127.0.0.1";
+    }
+
+    // Connects to a server presenting server_cert_path, signed by the trusted authority, as host, and expects the client
+    // to refuse it. The server's SSL_accept fails when the client sends its alert, which shows the client refused
+    // rather than simply never got round to the handshake.
+    void expect_refused_when_reached_as(const std::string& host, const std::string& server_cert_path) {
+        BlockingTlsServer server(server_cert_path, certs_->server_key_path);
+        ASSERT_TRUE(server.is_ready()) << "BlockingTlsServer failed to bind";
+
+        ServiceRegistry registry;
+        TlsClientConfiguration tls_config;
+        tls_config.ca_path = certs_->ca_cert_path;
+        tls_config.raw_buffer_capacity = outbound_tls_buffer_capacity;
+        registry.add_tls(outbound_service_name, NetworkEndpointConfiguration{host, server.port()}, NetworkEndpointConfiguration{}, tls_config);
+
+        auto reactor = std::make_unique<Reactor>(make_outbound_reactor_config(), registry, logger_->logger);
+        set_current_reactor(*reactor);
+
+        auto connector = ApplicationThread::create<TlsOutboundPassiveConnectorThread>(logger_->logger, *reactor);
+        reactor->register_thread(connector);
+
+        std::atomic<bool> server_finished_handshake{false};
+        std::atomic<bool> server_completed_handshake{false};
+        std::thread server_thread([&]() {
+            server_completed_handshake.store(server.accept_client(), std::memory_order_release);
+            server_finished_handshake.store(true, std::memory_order_release);
+        });
+
+        std::thread reactor_thread([&]() { reactor->run(); });
+
+        EXPECT_TRUE(wait_for([&]() { return server_finished_handshake.load(std::memory_order_acquire); }))
+            << "the server's side of the handshake never ended: " << last_wait_failure_description();
+        EXPECT_FALSE(server_completed_handshake.load(std::memory_order_acquire))
+            << "the client, reaching " << host << ", completed a handshake with a server whose certificate names another host";
+        // Give the reactor time to have delivered ConnectionEstablished, had it wrongly completed the handshake.
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        EXPECT_FALSE(connector->connection_established.load(std::memory_order_acquire))
+            << "ConnectionEstablished must not be delivered when the server's certificate names another host";
+
+        if (server_thread.joinable()) {
+            server_thread.join();
+        }
+        shutdown_and_join(*reactor, reactor_thread);
+    }
+
     std::unique_ptr<LoggerWithSink> logger_;
     std::unique_ptr<TlsOutboundCertDirectory> certs_;
     Reactor* current_reactor_{nullptr};
@@ -1017,6 +1113,69 @@ TEST_F(TlsOutboundIntegrationTest, OutboundTlsHandshakeFailureNoConnectionEstabl
         << "ConnectionEstablished must NOT be delivered when TLS cert verification fails";
 
     EXPECT_FALSE(reactor->is_finished()) << "Reactor must remain alive after a TLS handshake failure (retries silently)";
+
+    if (server_thread.joinable()) {
+        server_thread.join();
+    }
+    shutdown_and_join(*reactor, reactor_thread);
+}
+
+/*
+Test: a server whose certificate the trusted authority signed, but which names another host, is refused (BUG-0342).
+
+The certificate names only elsewhere.example. The signature is good, so the refusal can only come from the check of the
+server's name. Reached by address the client compares 127.0.0.1 with the certificate's IP address entries; reached as
+localhost it compares the name with its DNS entries. Both must refuse.
+*/
+TEST_F(TlsOutboundIntegrationTest, AServerWhoseCertificateNamesAnotherHostIsRefusedWhenReachedByAddress) {
+    expect_refused_when_reached_as("127.0.0.1", certs_->server_named_elsewhere_cert_path);
+}
+
+TEST_F(TlsOutboundIntegrationTest, AServerWhoseCertificateNamesAnotherHostIsRefusedWhenReachedByName) {
+    if (!localhost_is_127_0_0_1()) {
+        GTEST_SKIP() << "localhost does not resolve to 127.0.0.1 on this machine, where the test server listens";
+    }
+    expect_refused_when_reached_as("localhost", certs_->server_named_elsewhere_cert_path);
+}
+
+/*
+Test: a server configured by a DNS name is accepted when its certificate names it by that name (BUG-0342).
+
+The certificate names only DNS:localhost, not 127.0.0.1, so this passes only if the client gives OpenSSL the name as a
+name, not as an address. It is skipped on a machine where localhost does not resolve to 127.0.0.1, where the server
+listens.
+*/
+TEST_F(TlsOutboundIntegrationTest, AServerNamedByItsDnsNameIsAcceptedWhenItsCertificateNamesIt) {
+    if (!localhost_is_127_0_0_1()) {
+        GTEST_SKIP() << "localhost does not resolve to 127.0.0.1 on this machine, where the test server listens";
+    }
+
+    BlockingTlsServer server(certs_->server_named_localhost_cert_path, certs_->server_key_path);
+    ASSERT_TRUE(server.is_ready()) << "BlockingTlsServer failed to bind";
+
+    ServiceRegistry registry;
+    TlsClientConfiguration tls_config;
+    tls_config.ca_path = certs_->ca_cert_path;
+    tls_config.raw_buffer_capacity = outbound_tls_buffer_capacity;
+    registry.add_tls(outbound_service_name, NetworkEndpointConfiguration{"localhost", server.port()}, NetworkEndpointConfiguration{}, tls_config);
+
+    auto reactor = std::make_unique<Reactor>(make_outbound_reactor_config(), registry, logger_->logger);
+    set_current_reactor(*reactor);
+
+    auto connector = ApplicationThread::create<TlsOutboundPassiveConnectorThread>(logger_->logger, *reactor);
+    reactor->register_thread(connector);
+
+    std::thread server_thread([&]() {
+        if (server.accept_client()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            server.close_client();
+        }
+    });
+
+    std::thread reactor_thread([&]() { reactor->run(); });
+
+    EXPECT_TRUE(wait_for([&]() { return connector->connection_established.load(std::memory_order_acquire); }))
+        << "a server whose certificate names localhost was not accepted when reached as localhost: " << last_wait_failure_description();
 
     if (server_thread.joinable()) {
         server_thread.join();

@@ -182,20 +182,23 @@ class TlsContextTest : public ::testing::Test {
 // create_server: success paths
 
 TEST_F(TlsContextTest, CreateServerSuccessNoCA) {
-    auto [context, error] = TlsContext::create_server(server_cert_path_, server_key_path_, "", false);
+    auto [context, error] =
+        TlsContext::create_server(server_cert_path_, server_key_path_, "", ClientCertificateFlag{ClientCertificateFlag::ClientCertificateOptional});
     EXPECT_NE(context, nullptr);
     EXPECT_TRUE(error.empty()) << "Unexpected error: " << error;
     EXPECT_NE(context->get(), nullptr);
 }
 
 TEST_F(TlsContextTest, CreateServerSuccessWithCANoClientCert) {
-    auto [context, error] = TlsContext::create_server(server_cert_path_, server_key_path_, ca_cert_path_, false);
+    auto [context, error] =
+        TlsContext::create_server(server_cert_path_, server_key_path_, ca_cert_path_, ClientCertificateFlag{ClientCertificateFlag::ClientCertificateOptional});
     EXPECT_NE(context, nullptr);
     EXPECT_TRUE(error.empty()) << "Unexpected error: " << error;
 }
 
 TEST_F(TlsContextTest, CreateServerSuccessWithCARequireClientCert) {
-    auto [context, error] = TlsContext::create_server(server_cert_path_, server_key_path_, ca_cert_path_, true);
+    auto [context, error] =
+        TlsContext::create_server(server_cert_path_, server_key_path_, ca_cert_path_, ClientCertificateFlag{ClientCertificateFlag::ClientCertificateRequired});
     EXPECT_NE(context, nullptr);
     EXPECT_TRUE(error.empty()) << "Unexpected error: " << error;
 }
@@ -203,21 +206,24 @@ TEST_F(TlsContextTest, CreateServerSuccessWithCARequireClientCert) {
 // create_server: error paths
 
 TEST_F(TlsContextTest, CreateServerBadCertPath) {
-    auto [context, error] = TlsContext::create_server("/nonexistent/cert.pem", server_key_path_, "", false);
+    auto [context, error] =
+        TlsContext::create_server("/nonexistent/cert.pem", server_key_path_, "", ClientCertificateFlag{ClientCertificateFlag::ClientCertificateOptional});
     EXPECT_EQ(context, nullptr);
     EXPECT_FALSE(error.empty());
     EXPECT_NE(error.find("failed to load certificate"), std::string::npos);
 }
 
 TEST_F(TlsContextTest, CreateServerBadKeyPath) {
-    auto [context, error] = TlsContext::create_server(server_cert_path_, "/nonexistent/key.pem", "", false);
+    auto [context, error] =
+        TlsContext::create_server(server_cert_path_, "/nonexistent/key.pem", "", ClientCertificateFlag{ClientCertificateFlag::ClientCertificateOptional});
     EXPECT_EQ(context, nullptr);
     EXPECT_FALSE(error.empty());
     EXPECT_NE(error.find("failed to load private key"), std::string::npos);
 }
 
 TEST_F(TlsContextTest, CreateServerMismatchedKey) {
-    auto [context, error] = TlsContext::create_server(server_cert_path_, other_key_path_, "", false);
+    auto [context, error] =
+        TlsContext::create_server(server_cert_path_, other_key_path_, "", ClientCertificateFlag{ClientCertificateFlag::ClientCertificateOptional});
     EXPECT_EQ(context, nullptr);
     EXPECT_FALSE(error.empty());
     // OpenSSL may detect the mismatch either at key-load time or at the
@@ -225,7 +231,8 @@ TEST_F(TlsContextTest, CreateServerMismatchedKey) {
 }
 
 TEST_F(TlsContextTest, CreateServerBadCAPath) {
-    auto [context, error] = TlsContext::create_server(server_cert_path_, server_key_path_, "/nonexistent/ca.pem", false);
+    auto [context, error] = TlsContext::create_server(server_cert_path_, server_key_path_, "/nonexistent/ca.pem",
+                                                      ClientCertificateFlag{ClientCertificateFlag::ClientCertificateOptional});
     EXPECT_EQ(context, nullptr);
     EXPECT_FALSE(error.empty());
     EXPECT_NE(error.find("failed to load CA"), std::string::npos);

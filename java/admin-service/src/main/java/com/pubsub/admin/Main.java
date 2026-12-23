@@ -33,6 +33,7 @@ import org.eclipse.jetty.server.session.SessionHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.net.ssl.SSLContext;
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -78,6 +79,29 @@ public class Main {
         }
     }
 
+    /**
+     * The TLS context the administration service sets members' passwords with: it presents the operator's certificate,
+     * and trusts only an authentication service whose certificate the operator's certificate authority signed (BUG-0343).
+     * Without it no password could be set, so the service does not start.
+     */
+    private static SSLContext operatorTlsForTheAuthenticationService(Config config) {
+        if (config.operatorCertificatesDirectory().isBlank()) {
+            log.error("auth-service.enabled is true but operator.certificates-directory is empty: members' passwords are set over a connection "
+                    + "on which the operator's certificate is presented, so the service cannot start");
+            System.exit(1);
+        }
+        Path directory = Paths.get(config.operatorCertificatesDirectory());
+        try {
+            return SequencerOperatorClient.operatorTls(directory.resolve("operator.crt"), directory.resolve("operator.key"),
+                    directory.resolve("operator_ca.crt"));
+        } catch (IOException | GeneralSecurityException e) {
+            log.error("the operator's certificate in {} could not be read, and members' passwords are set over a connection on which it is "
+                    + "presented, so the service cannot start: {}", directory, e.getMessage());
+            System.exit(1);
+            return null;
+        }
+    }
+
     public static void main(String[] args) {
         // Otherwise Java would write what ended a thread, this one included, to the console.
         Thread.setDefaultUncaughtExceptionHandler((thread, reason) -> log.error("thread {} ended unexpectedly", thread.getName(), reason));
@@ -110,7 +134,7 @@ public class Main {
                 authEndpoints.add(new AuthServiceClient.Endpoint(
                         config.authServiceSecondaryHost(), config.authServiceSecondaryAdminPort()));
             }
-            authServiceClient = new AuthServiceClient(authEndpoints);
+            authServiceClient = new AuthServiceClient(authEndpoints, operatorTlsForTheAuthenticationService(config));
         }
 
         AdminUserStore adminUserStore = new AdminUserStore(Paths.get(config.adminUsersFile()));

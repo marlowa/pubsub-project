@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 359 |
-| Open | 57 (28 defects, 29 tasks) |
-| Closed | 302 |
+| Open | 55 (26 defects, 29 tasks) |
+| Closed | 304 |
 | Next id | BUG-0360 |
 
 ## Open bugs by severity
 
-1 high, 29 medium, 27 low.
+1 high, 28 medium, 26 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -42,7 +42,6 @@
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
-| [BUG-0343](#bug_0343) | medium | defect | The administration service and the authentication service do not check who they are talking to when a member's password is set |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -61,7 +60,6 @@
 | [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
 | [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
 | [BUG-0334](#bug_0334) | low | defect | The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it |
-| [BUG-0342](#bug_0342) | low | defect | An outgoing TLS connection made by the library does not check that the certificate names the server |
 | [BUG-0344](#bug_0344) | low | defect | The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support |
 | [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
 | [BUG-0347](#bug_0347) | low | defect | A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted |
@@ -347,50 +345,6 @@ removes it at the end. Making one fail on purpose, by leaving a file in `/tmp`, 
 the FIX specification says. `FixOrderGatewayThread::send_business_reject` already builds this message, with reason 0, and the branch that
 ignores the message is in `FixOrderGatewayThread.cpp`, where the gateway chooses what to do from the message type. The binary gateway has no amend message, so a
 binary member cannot send one. A unit test and the FIX file client's example check the answer.
-
-### BUG-0343: The administration service and the authentication service do not check who they are talking to when a member's password is set {#bug_0343}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-16 |
-| Recorded | 2026-12-16 |
-| How | Reading the code that makes TLS connections, while recording BUG-0342 |
-| Impact | Anyone who can connect to the authentication service's port for administration can set the password of any member, and then log on as that member. Anyone who can stand between the two services can read each password as it is set |
-| Description | The administration service sends the authentication service each new member's password over an encrypted connection. Encryption alone does not say who is at the other end. The sender accepts any certificate at all, and the receiver does not ask for one |
-
-- **The administration service.** `PduChannel.connectTls` in `java/admin-service` installs a trust manager that accepts every certificate,
-  and does not compare the certificate with the host's name. `AuthServiceClient` then sends `SetCredentialRequest`, which holds
-  the password itself.
-- **The authentication service.** Its configuration files set `tls_ca_path` to nothing and `tls_require_client_certificate` to `false`, so it accepts a
-  connection from any client. `AuthenticationThread` acts on a request without any other check of who sent it. The C++ code can already require
-  a certificate.
-
-**What is wanted.** The connection is made as the operator's connection to the sequencers is. The administration service presents a certificate, and
-checks that the authentication service's certificate was signed by the configured authority and names the host. The authentication service requires
-a certificate signed by that authority, and does not start without one configured. `SequencerOperatorClient`, in the same Java service, already does the
-first half, and `deploy.py` already makes certificates of this kind. Tests show that each side refuses a stranger.
-
-### BUG-0342: An outgoing TLS connection made by the library does not check that the certificate names the server {#bug_0342}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-16 |
-| Recorded | 2026-12-16 |
-| How | Reading `TlsContext::create_client` while choosing how the order activity recorder reaches the schema registry |
-| Impact | None in the venue, because none of its programs makes an outgoing TLS connection through the library. A program that did would accept any server whose certificate the same authority had signed, so another server of the same organisation could pass itself off as the intended one |
-| Description | A TLS client has to check two things: that an authority it trusts signed the server's certificate, and that the certificate names the host the client meant to reach. The library checks only the first |
-
-`TlsContext::create_client` in `libraries/pubsub_itc_fw/src/TlsContext.cpp` turns on OpenSSL's check of the certificate's signature. Nothing
-gives OpenSSL the name of the host, so OpenSSL does not compare it. A service is registered with `ServiceRegistry::add_tls`.
-
-**What is wanted.** `OutboundConnectionManager` gives OpenSSL the configured host of each TLS connection, as a name or as an IP address, and the
-handshake fails if the certificate does not hold it. A test connects to a server whose certificate is signed by the right authority and names
-another host, and is refused.
-
-The order activity recorder does not use this code. Its connections to Kafka and to the schema registry are made by librdkafka and libcurl,
-and check both things.
 
 ### BUG-0332: With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages {#bug_0332}
 
@@ -2320,6 +2274,75 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
 ## Closed
+
+### BUG-0342: An outgoing TLS connection made by the library does not check that the certificate names the server {#bug_0342}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-16 |
+| Recorded | 2026-12-16 |
+| How | Reading `TlsContext::create_client` while choosing how the order activity recorder reaches the schema registry |
+| Impact | None in the venue, because none of its programs makes an outgoing TLS connection through the library. A program that did would accept any server whose certificate the same authority had signed, so another server of the same organisation could pass itself off as the intended one |
+| Fixed | 2026-12-23 -- an outgoing connection's TLS handler is made by `TlsRawBytesProtocolHandler::for_connection_to(host, ...)`, given the host of the endpoint the connection reached, primary or secondary, and OpenSSL fails the handshake unless the certificate names it: as an IP address entry for an address (`X509_VERIFY_PARAM_set1_ip_asc`), and as a DNS entry for a name (`SSL_set1_host`, with the name also sent as Server Name Indication). A connection a listener accepted gets its handler from `for_accepted_connection`, replacing a constructor that took a bare `is_server` flag |
+| Description | A TLS client has to check two things: that an authority it trusts signed the server's certificate, and that the certificate names the host the client meant to reach. The library checks only the first |
+
+`TlsContext::create_client` in `libraries/pubsub_itc_fw/src/TlsContext.cpp` turns on OpenSSL's check of the certificate's signature. Nothing
+gives OpenSSL the name of the host, so OpenSSL does not compare it. A service is registered with `ServiceRegistry::add_tls`.
+
+**What is wanted.** `OutboundConnectionManager` gives OpenSSL the configured host of each TLS connection, as a name or as an IP address, and the
+handshake fails if the certificate does not hold it. A test connects to a server whose certificate is signed by the right authority and names
+another host, and is refused.
+
+The order activity recorder does not use this code. Its connections to Kafka and to the schema registry are made by librdkafka and libcurl,
+and check both things.
+
+**What was checked, 23 December 2026.** `TlsOutboundIntegrationTest`: a server whose certificate the trusted authority signed but which
+names only elsewhere.example is refused when reached at 127.0.0.1 and when reached as localhost; a server reached as localhost whose
+certificate names only DNS:localhost is accepted; the earlier tests, whose server certificate now names 127.0.0.1, still pass. Leaving out
+the name check makes both refusal tests fail; giving a name to OpenSSL but not checking it makes the test by name fail. Making every host
+be treated as a name makes no test fail on this machine, because OpenSSL 3.0 recognises an address given to `SSL_set1_host`; OpenSSL 1.1.1,
+which Rocky 8 has, does not, so the address is given separately. No test reaches the secondary endpoint of a TLS service, so the choice
+of the secondary's host is not shown by a test.
+
+### BUG-0343: The administration service and the authentication service do not check who they are talking to when a member's password is set {#bug_0343}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-16 |
+| Recorded | 2026-12-16 |
+| How | Reading the code that makes TLS connections, while recording BUG-0342 |
+| Impact | Anyone who can connect to the authentication service's port for administration can set the password of any member, and then log on as that member. Anyone who can stand between the two services can read each password as it is set |
+| Fixed | 2026-12-23 -- each end checks the other, with the operator's certificate authority. The authentication service requires `[admin] tls_ca_path`, refuses to start without it or with `tls_require_client_certificate`, and accepts only a client presenting a certificate that authority signed (`ClientCertificateFlag::ClientCertificateRequired`). The administration service presents the operator's certificate (`SequencerOperatorClient.operatorTls`), trusts only that authority, checks that the service's certificate names the host it connected to, and refuses to start if it is to set passwords but cannot read the certificate. `deploy.py` makes each service's certificate, `admin_a.crt` and `admin_b.crt`, signed by the authority and naming the host `[admin_service]` reaches it at, for each service in `[operator_certificates] authentication_services`. Requirement R-0243 in the book's security chapter |
+| Description | The administration service sends the authentication service each new member's password over an encrypted connection. Encryption alone does not say who is at the other end. The sender accepts any certificate at all, and the receiver does not ask for one |
+
+- **The administration service.** `PduChannel.connectTls` in `java/admin-service` installs a trust manager that accepts every certificate,
+  and does not compare the certificate with the host's name. `AuthServiceClient` then sends `SetCredentialRequest`, which holds
+  the password itself.
+- **The authentication service.** Its configuration files set `tls_ca_path` to nothing and `tls_require_client_certificate` to `false`, so it accepts a
+  connection from any client. `AuthenticationThread` acts on a request without any other check of who sent it. The C++ code can already require
+  a certificate.
+
+**What is wanted.** The connection is made as the operator's connection to the sequencers is. The administration service presents a certificate, and
+checks that the authentication service's certificate was signed by the configured authority and names the host. The authentication service requires
+a certificate signed by that authority, and does not start without one configured. `SequencerOperatorClient`, in the same Java service, already does the
+first half, and `deploy.py` already makes certificates of this kind. Tests show that each side refuses a stranger.
+
+**What was checked, 23 December 2026.** `auth_service_test.py` scenarios 9 and 10: a client presenting no certificate, and one
+presenting a certificate another authority signed, cannot set a member's password, which still works afterwards. Each fails when the
+service is changed to make the client certificate optional, and when it is changed to accept any certificate it is shown. Its other
+scenarios now present the operator's certificate and check the service's. `AuthServiceClientTest`, four tests: the password reaches a
+service whose certificate the authority signed and the service sees the operator's certificate; a service whose certificate names
+another host, one another authority signed, and a client certificate another authority signed are each refused. Taking out the check of
+the host's name makes the first refusal test fail. Two loader tests refuse a configuration without the authority or with
+`tls_require_client_certificate`. On the deployed venue, each authentication service completes a handshake with the operator's
+certificate and the host check, and refuses a client with no certificate. The developer loop passes.
+
+`db/export_credentials.py` names the listener for administration and `SetCredentialRequest`; it was not read in this work, and if it
+connects to the listener it now needs the operator's certificate. `environments/prod.toml` was not changed: it needs the same
+`[operator_certificates] authentication_services`, the `admin_tls_*` keys in `[auth_service_a]` and `[auth_service_b]`, and no
+`[tls.auth_service_*]` sections, as `dev.toml`, `test-1.toml` and `preprod.toml` now have.
 
 ### BUG-0135: While the leader trades alone, a power failure on its machine can lose the last several seconds of the day's record {#bug_0135}
 

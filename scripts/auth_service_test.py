@@ -53,6 +53,18 @@ Scenarios
        challenge. The connection stays usable: a known comp_id then
        authenticates on it (Granted).
 
+  9  administrator_without_certificate_refused
+       A client that presents no certificate to the TLS admin channel is refused
+       and cannot set CLIENT_ONE's password, which still works afterwards.
+       Whoever connects there can set any member's password, so the service
+       accepts only a client whose certificate its authority signed.
+
+  10 administrator_with_stranger_certificate_refused
+       The same for a client whose certificate another authority signed.
+
+The TLS admin client presents the operator's certificate and checks the
+service's: it must have been signed by the test's authority and name 127.0.0.1.
+
 Options:
     install_prefix      Path to cmake install prefix (default: installed)
     --tls               Start the service with the TLS admin listener.  Required
@@ -65,6 +77,7 @@ Options:
 
 from __future__ import annotations
 import argparse
+import enum
 import hashlib
 import hmac as hmac_module
 import os
@@ -81,8 +94,8 @@ from pathlib import Path
 from typing import NoReturn
 
 from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
-from standalone_component_configuration import (STUB_ITERATIONS, STUB_SALT, STUB_SERVER_KEY, STUB_STORED_KEY, generate_self_signed_certificate,
-                                                write_authentication_service_toml)
+from standalone_component_configuration import (STUB_ITERATIONS, STUB_SALT, STUB_SERVER_KEY, STUB_STORED_KEY, AdministrationCertificates,
+                                                generate_administration_certificates, write_authentication_service_toml)
 
 # ── tunables ──────────────────────────────────────────────────────────────────
 STARTUP_DELAY     = 0.2    # seconds after launch before polling the log
@@ -331,14 +344,34 @@ def _connect_tcp(host: str, port: int) -> socket.socket:
     return sock
 
 
-def _connect_tls(host: str, port: int) -> ssl.SSLSocket:
-    """Connect to the TLS admin listener, skipping server certificate verification."""
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+class ClientIdentity(enum.Enum):
+    """Which certificate a client presents to the listener for administration."""
+    OPERATOR = "the operator's certificate, which the service's authority signed"
+    STRANGER = "a stranger's certificate, which another authority signed"
+    NO_CERTIFICATE = "no certificate"
+
+
+@dataclass(frozen=True)
+class AdministrationListener:
+    """Where a scenario's authentication service listens for administration, and the certificates of that listener
+    and of the clients that connect to it."""
+    port: int
+    certificates: AdministrationCertificates
+
+
+def _connect_tls(host: str, administration: AdministrationListener, identity: ClientIdentity) -> ssl.SSLSocket:
+    """Connect to the listener for administration as @p identity. The client checks the service as the administration
+    service does: its certificate must have been signed by the authority and must name @p host."""
+    certificates = administration.certificates
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_verify_locations(cafile=str(certificates.authority))
+    if identity is ClientIdentity.OPERATOR:
+        context.load_cert_chain(str(certificates.operator_certificate), str(certificates.operator_key))
+    elif identity is ClientIdentity.STRANGER:
+        context.load_cert_chain(str(certificates.stranger_certificate), str(certificates.stranger_key))
     raw = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    raw.connect((host, port))
-    return ctx.wrap_socket(raw, server_hostname=host)
+    raw.connect((host, administration.port))
+    return context.wrap_socket(raw, server_hostname=host)
 
 
 # ── admin channel encode/decode ───────────────────────────────────────────────
@@ -654,7 +687,7 @@ def _do_scram_exchange(
 
 # ── scenario runners ───────────────────────────────────────────────────────────
 
-def _run_scenario_1(service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
+def _run_scenario_1(service_log: Path, port: int, args, _administration: AdministrationListener) -> bool:
     """Single full SCRAM exchange on one connection."""
     request_id   = 1
     comp_id      = "TEST_GATEWAY"
@@ -703,7 +736,7 @@ def _run_scenario_1(service_log: Path, port: int, args, _admin_port: int = 0) ->
     return True
 
 
-def _run_scenario_2(service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
+def _run_scenario_2(service_log: Path, port: int, args, _administration: AdministrationListener) -> bool:
     """Two sequential exchanges on a single connection."""
     log_pos = service_log.stat().st_size if service_log.is_file() else 0
 
@@ -748,7 +781,7 @@ def _run_scenario_2(service_log: Path, port: int, args, _admin_port: int = 0) ->
     return True
 
 
-def _run_scenario_3(service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
+def _run_scenario_3(service_log: Path, port: int, args, _administration: AdministrationListener) -> bool:
     """Three independent connections each with one full exchange."""
     log_pos = service_log.stat().st_size if service_log.is_file() else 0
 
@@ -787,14 +820,14 @@ def _run_scenario_3(service_log: Path, port: int, args, _admin_port: int = 0) ->
     return True
 
 
-def _run_scenario_4(service_log: Path, port: int, args, admin_port: int = 0) -> bool:
+def _run_scenario_4(service_log: Path, port: int, args, administration: AdministrationListener) -> bool:
     """Update an existing comp_id's password via TLS admin channel, then authenticate."""
     comp_id      = "CLIENT_ONE"
     new_password = "new_secure_password_4"
     request_id   = 40
 
-    log(f"=== Connecting to TLS admin channel (port {admin_port}) ===")
-    admin_conn = _connect_tls("127.0.0.1", admin_port)
+    log(f"=== Connecting to TLS admin channel (port {administration.port}) ===")
+    admin_conn = _connect_tls("127.0.0.1", administration, ClientIdentity.OPERATOR)
 
     log(f"  SetCredentialRequest: comp_id={comp_id} new_password=<redacted>")
     result = _do_set_credential(admin_conn, request_id, comp_id, new_password, 0,
@@ -830,14 +863,14 @@ def _run_scenario_4(service_log: Path, port: int, args, admin_port: int = 0) -> 
     return True
 
 
-def _run_scenario_5(_service_log: Path, port: int, args, admin_port: int = 0) -> bool:
+def _run_scenario_5(_service_log: Path, port: int, args, administration: AdministrationListener) -> bool:
     """Create a brand-new comp_id via TLS admin channel, then authenticate with it."""
     comp_id   = "BRAND_NEW_COMP"
     password  = "brand_new_password_5"
     request_id = 50
 
-    log(f"=== Connecting to TLS admin channel (port {admin_port}) ===")
-    admin_conn = _connect_tls("127.0.0.1", admin_port)
+    log(f"=== Connecting to TLS admin channel (port {administration.port}) ===")
+    admin_conn = _connect_tls("127.0.0.1", administration, ClientIdentity.OPERATOR)
 
     log(f"  SetCredentialRequest: comp_id={comp_id} (new identity)")
     result = _do_set_credential(admin_conn, request_id, comp_id, password, 4096,
@@ -873,7 +906,7 @@ def _run_scenario_5(_service_log: Path, port: int, args, admin_port: int = 0) ->
     return True
 
 
-def _run_scenario_6(service_log: Path, port: int, args, admin_port: int = 0) -> bool:
+def _run_scenario_6(service_log: Path, port: int, args, administration: AdministrationListener) -> bool:
     """Revoke a credential via PDU 512, restore it via PDU 514, verify authentication."""
     comp_id    = "CLIENT_ONE"
     request_id = 60
@@ -894,7 +927,7 @@ def _run_scenario_6(service_log: Path, port: int, args, admin_port: int = 0) -> 
 
     # Step 2: remove the credential via PDU 512.
     log(f"=== Step 2: RemoveCredentialRequest (PDU 512) for comp_id={comp_id} ===")
-    admin_conn = _connect_tls("127.0.0.1", admin_port)
+    admin_conn = _connect_tls("127.0.0.1", administration, ClientIdentity.OPERATOR)
     remove_result = _do_remove_credential(admin_conn, request_id + 1, comp_id,
                                           args.reply_timeout)
     admin_conn.close()
@@ -918,7 +951,7 @@ def _run_scenario_6(service_log: Path, port: int, args, admin_port: int = 0) -> 
 
     # Step 4: restore the credential via PDU 514 using the original SCRAM fields.
     log(f"=== Step 4: RestoreCredentialRequest (PDU 514) for comp_id={comp_id} ===")
-    admin_conn = _connect_tls("127.0.0.1", admin_port)
+    admin_conn = _connect_tls("127.0.0.1", administration, ClientIdentity.OPERATOR)
     restore_result = _do_restore_credential(
         admin_conn, request_id + 3, comp_id,
         stored_key_bytes, server_key_bytes, salt=salt_bytes, iterations=STUB_ITERATIONS,
@@ -956,7 +989,7 @@ def _run_scenario_6(service_log: Path, port: int, args, admin_port: int = 0) -> 
 _HEARTBEAT_SCENARIO_INACTIVITY_LIMIT_SECONDS = 2
 
 
-def _run_scenario_7(_service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
+def _run_scenario_7(_service_log: Path, port: int, args, _administration: AdministrationListener) -> bool:
     """Heartbeats are answered and keep a connection open; without them the service closes it."""
     limit = _HEARTBEAT_SCENARIO_INACTIVITY_LIMIT_SECONDS
     pdu_conn = _connect_tcp("127.0.0.1", port)
@@ -999,7 +1032,7 @@ def _run_scenario_7(_service_log: Path, port: int, args, _admin_port: int = 0) -
     return True
 
 
-def _run_scenario_8(_service_log: Path, port: int, args, _admin_port: int = 0) -> bool:
+def _run_scenario_8(_service_log: Path, port: int, args, _administration: AdministrationListener) -> bool:
     """An unknown comp_id is answered UnknownUser at once, and the connection stays usable."""
     request_id = 80
     pdu_conn = _connect_tcp("127.0.0.1", port)
@@ -1022,6 +1055,48 @@ def _run_scenario_8(_service_log: Path, port: int, args, _admin_port: int = 0) -
 
 
 # ── scenario registry ──────────────────────────────────────────────────────────
+
+def _expect_administrator_refused(port: int, args, administration: AdministrationListener, identity: ClientIdentity, request_id: int) -> bool:
+    """Connects to the listener for administration as @p identity and tries to set CLIENT_ONE's password, which the
+    service must refuse: whoever connects there can set any member's password (BUG-0343). The refusal may come in the
+    handshake or, with TLS 1.3, when the client first reads; either way no SetCredentialResult may arrive. Then
+    CLIENT_ONE must still log on with its original password, which shows nothing was changed."""
+    comp_id = "CLIENT_ONE"
+    log(f"=== Connecting to the TLS admin channel (port {administration.port}) presenting {identity.value} ===")
+    try:
+        admin_conn = _connect_tls("127.0.0.1", administration, identity)
+    except (ssl.SSLError, OSError) as error:
+        log(f"  the handshake was refused: {error} -- OK")
+    else:
+        try:
+            _send_pdu(admin_conn, PDU_ID_SET_CREDENTIAL_REQUEST,
+                      _encode_set_credential_request(request_id, comp_id, "a password the service must not take", 0))
+            pdu_id, _ = _recv_pdu(admin_conn, args.reply_timeout)
+            die(f"the service answered PDU {pdu_id} to a client presenting {identity.value}")
+        except (ssl.SSLError, OSError, EOFError) as error:
+            log(f"  the connection was refused: {error} -- OK")
+        finally:
+            admin_conn.close()
+
+    log("=== Authenticating with the original password via PDU channel ===")
+    pdu_conn = _connect_tcp("127.0.0.1", port)
+    _, auth_result = _do_scram_exchange(pdu_conn, request_id + 1, comp_id, os.urandom(16), args.reply_timeout)
+    pdu_conn.close()
+    if auth_result.outcome != AUTHENTICATION_OUTCOME_GRANTED:
+        die(f"CLIENT_ONE no longer logs on with its original password (outcome={auth_result.outcome}): its password was changed")
+    log("  authentication with the original password: Granted -- OK")
+    return True
+
+
+def _run_scenario_9(_service_log: Path, port: int, args, administration: AdministrationListener) -> bool:
+    """A client presenting no certificate cannot set a password."""
+    return _expect_administrator_refused(port, args, administration, ClientIdentity.NO_CERTIFICATE, 90)
+
+
+def _run_scenario_10(_service_log: Path, port: int, args, administration: AdministrationListener) -> bool:
+    """A client whose certificate another authority signed cannot set a password."""
+    return _expect_administrator_refused(port, args, administration, ClientIdentity.STRANGER, 100)
+
 
 _SCENARIOS = [
     (1, "single_exchange",
@@ -1056,6 +1131,14 @@ _SCENARIOS = [
      "A comp_id never provisioned is refused at once; the connection stays usable",
      "UnknownUser with no challenge; then CLIENT_ONE Granted on the same connection",
      _run_scenario_8),
+    (9, "administrator_without_certificate_refused",
+     "A client presenting no certificate cannot set a password over the TLS admin channel",
+     "the connection is refused with no SetCredentialResult; CLIENT_ONE's password is unchanged",
+     _run_scenario_9),
+    (10, "administrator_with_stranger_certificate_refused",
+     "A client whose certificate another authority signed cannot set a password over the TLS admin channel",
+     "the connection is refused with no SetCredentialResult; CLIENT_ONE's password is unchanged",
+     _run_scenario_10),
 ]
 
 _SCENARIO_MAP = {
@@ -1071,6 +1154,7 @@ def run_scenario(
     binary_path: Path,
     temp_dir: Path,
     args,
+    certificates: AdministrationCertificates,
 ) -> bool:
     """Starts the authentication service in its own configuration, runs scenario @p number against it, stops it, and
     returns whether the scenario passed."""
@@ -1081,11 +1165,10 @@ def run_scenario(
     config_path = temp_dir / f"scenario_{number}.toml"
     log_path    = temp_dir / f"scenario_{number}" / "authentication_service.log"
 
-    # Always generate a cert and admin port — [admin] is required by the loader.
+    # An admin port always, because [admin] is required by the loader.
     admin_port = _find_free_port()
-    cert_path, key_path = generate_self_signed_certificate(temp_dir, "auth-test")
     inactivity_limit = f"{_HEARTBEAT_SCENARIO_INACTIVITY_LIMIT_SECONDS}s" if number == 7 else "600s"
-    write_authentication_service_toml(config_path, listen_port, admin_port, cert_path, key_path,
+    write_authentication_service_toml(config_path, listen_port, admin_port, certificates,
                                       connection_inactivity_limit=inactivity_limit)
     ready_marker = _SERVICE_READY_MARKER_TLS if tls_mode else _SERVICE_READY_MARKER_PDU
 
@@ -1100,7 +1183,7 @@ def run_scenario(
 
     try:
         with _running_service(binary_path, log_path, config_path, args.ready_timeout, ready_marker):
-            result_pass = runner(log_path, listen_port, args, admin_port)
+            result_pass = runner(log_path, listen_port, args, AdministrationListener(admin_port, certificates))
     except TestFailure:
         # die() has already logged why.
         result_pass = False
@@ -1114,7 +1197,21 @@ def run_scenario(
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
-_TLS_ADMIN_SCENARIOS = frozenset({4, 5, 6})
+_TLS_ADMIN_SCENARIOS = frozenset({4, 5, 6, 9, 10})
+
+
+def _run_scenarios(scenarios_to_run: list[int], binary_path: Path, temp_dir: Path, args) -> bool:
+    """Runs each scenario in turn, each with a service of its own sharing one set of certificates made in @p temp_dir,
+    logs the summary, and returns whether every one passed."""
+    certificates = generate_administration_certificates(temp_dir)
+    results: list[tuple[int, str, bool]] = []
+    for scenario_number in scenarios_to_run:
+        short_name = _SCENARIO_MAP[scenario_number][0]
+        passed = run_scenario(scenario_number, binary_path, temp_dir, args, certificates)
+        results.append((scenario_number, short_name, passed))
+        log("")
+    log_summary(results)
+    return all(passed for _, _, passed in results)
 
 
 def main() -> None:
@@ -1202,21 +1299,7 @@ def main() -> None:
         log(f"Temporary directory: {temp_dir}")
         log("")
 
-        overall_pass = True
-        results: list[tuple[int, str, bool]] = []
-
-        for scenario_number in scenarios_to_run:
-            short_name = _SCENARIO_MAP[scenario_number][0]
-            passed = run_scenario(
-                scenario_number, binary_path,
-                temp_dir, args,
-            )
-            results.append((scenario_number, short_name, passed))
-            if not passed:
-                overall_pass = False
-            log("")
-
-        log_summary(results)
+        overall_pass = _run_scenarios(scenarios_to_run, binary_path, temp_dir, args)
 
     sys.exit(0 if overall_pass else 1)
 

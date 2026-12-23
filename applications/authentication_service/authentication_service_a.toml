@@ -10,10 +10,12 @@ connection_inactivity_limit = "600s"
 
 [admin]
 listen_port                    = ${auth_service_a_admin_listen_port}
-tls_certificate_path           = "admin.crt"
-tls_private_key_path           = "admin.key"
-tls_ca_path                    = ""
-tls_require_client_certificate = false
+# Whoever connects here can set any member's password, so only a client presenting a certificate signed by
+# the operator's certificate authority, named by tls_ca_path, is accepted; the administration service presents
+# the operator's certificate. deploy.py makes this listener's certificate, signed by the same authority.
+tls_certificate_path           = "${auth_service_a_admin_tls_certificate}"
+tls_private_key_path           = "${auth_service_a_admin_tls_private_key}"
+tls_ca_path                    = "${auth_service_a_admin_tls_ca}"
 
 [logging]
 applog_level     = "info"

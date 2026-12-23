@@ -1,6 +1,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -13,6 +15,7 @@
 #include <fmt/format.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
+#include <openssl/x509v3.h>
 
 #include <pubsub_itc_fw/TlsRawBytesProtocolHandler.hpp>
 
@@ -52,8 +55,51 @@ std::string collect_openssl_errors() {
 
 } // un-named namespace
 
+std::unique_ptr<TlsRawBytesProtocolHandler> TlsRawBytesProtocolHandler::for_accepted_connection(ConnectionID connection_id, TcpSocket& socket,
+                                                                                                ApplicationThread& target_thread, int64_t buffer_capacity,
+                                                                                                TlsContext& tls_context, QuillLogger& logger) {
+    return std::unique_ptr<TlsRawBytesProtocolHandler>(
+        new TlsRawBytesProtocolHandler(connection_id, socket, target_thread, buffer_capacity, tls_context, HandshakeSide::AcceptingServer, logger));
+}
+
+std::unique_ptr<TlsRawBytesProtocolHandler> TlsRawBytesProtocolHandler::for_connection_to(const std::string& server_host, ConnectionID connection_id,
+                                                                                          TcpSocket& socket, ApplicationThread& target_thread,
+                                                                                          int64_t buffer_capacity, TlsContext& tls_context,
+                                                                                          QuillLogger& logger) {
+    if (server_host.empty()) {
+        throw PreconditionAssertion("TlsRawBytesProtocolHandler::for_connection_to: server_host must not be empty", __FILE__, __LINE__);
+    }
+    std::unique_ptr<TlsRawBytesProtocolHandler> handler(
+        new TlsRawBytesProtocolHandler(connection_id, socket, target_thread, buffer_capacity, tls_context, HandshakeSide::ConnectingClient, logger));
+    handler->expect_server_named(server_host);
+    return handler;
+}
+
+void TlsRawBytesProtocolHandler::expect_server_named(const std::string& server_host) {
+    // inet_pton tells an address from a name; an address is matched against the certificate's IP address entries, and
+    // a name against its DNS entries. OpenSSL 3 would recognise an address given to SSL_set1_host, but OpenSSL 1.1.1,
+    // which Rocky 8 has, would compare it with the DNS entries and refuse every server reached by address. An address
+    // is also never sent as Server Name Indication, which carries only names.
+    in6_addr address_bytes{};
+    const bool is_address = ::inet_pton(AF_INET, server_host.c_str(), &address_bytes) == 1 || ::inet_pton(AF_INET6, server_host.c_str(), &address_bytes) == 1;
+    if (is_address) {
+        if (X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(tls_state_.ssl), server_host.c_str()) != 1) {
+            throw PubSubItcException("TlsRawBytesProtocolHandler: could not give OpenSSL the server's address '" + server_host +
+                                     "': " + collect_openssl_errors());
+        }
+        return;
+    }
+    if (SSL_set1_host(tls_state_.ssl, server_host.c_str()) != 1) {
+        throw PubSubItcException("TlsRawBytesProtocolHandler: could not give OpenSSL the server's name '" + server_host + "': " + collect_openssl_errors());
+    }
+    // Server Name Indication: tells a server holding several certificates which one this client expects.
+    if (SSL_set_tlsext_host_name(tls_state_.ssl, server_host.c_str()) != 1) {
+        throw PubSubItcException("TlsRawBytesProtocolHandler: could not send the server's name '" + server_host + "': " + collect_openssl_errors());
+    }
+}
+
 TlsRawBytesProtocolHandler::TlsRawBytesProtocolHandler(ConnectionID connection_id, TcpSocket& socket, ApplicationThread& target_thread, int64_t buffer_capacity,
-                                                       TlsContext& tls_context, bool is_server, QuillLogger& logger)
+                                                       TlsContext& tls_context, HandshakeSide side, QuillLogger& logger)
     : connection_id_(connection_id)
     , socket_(socket)
     , target_thread_(target_thread)
@@ -84,7 +130,7 @@ TlsRawBytesProtocolHandler::TlsRawBytesProtocolHandler(ConnectionID connection_i
     // SSL_free() will release them; they must not be freed independently after this call.
     SSL_set_bio(tls_state_.ssl, tls_state_.rbio, tls_state_.wbio);
 
-    if (is_server) {
+    if (side == HandshakeSide::AcceptingServer) {
         SSL_set_accept_state(tls_state_.ssl);
     } else {
         SSL_set_connect_state(tls_state_.ssl);

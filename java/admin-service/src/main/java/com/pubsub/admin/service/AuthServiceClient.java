@@ -7,6 +7,7 @@ import com.pubsub.admin.protocol.Authentication;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.net.ssl.SSLContext;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -26,6 +27,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * it (the database is already the durable source of truth, and an endpoint that
  * missed the PDU reconciles from the DB export on its next start). It fails only
  * if every endpoint is unreachable. Partial failures are logged as warnings.
+ *
+ * Whoever connects to an authentication service for administration can set any
+ * member's password, so each side checks the other. This client presents the
+ * operator's certificate, and accepts only a service whose certificate the
+ * operator's certificate authority signed and which names the host connected to.
  */
 public class AuthServiceClient {
     private static final Logger log = LoggerFactory.getLogger(AuthServiceClient.class);
@@ -44,15 +50,17 @@ public class AuthServiceClient {
     }
 
     private final List<Endpoint> endpoints;
+    private final SSLContext tls;
     private final AtomicLong requestIdCounter = new AtomicLong(1);
 
-    public AuthServiceClient(List<Endpoint> endpoints) {
+    /**
+     * @param tls the operator's TLS context, from SequencerOperatorClient.operatorTls: the operator's certificate,
+     *            which this client presents, and the operator's certificate authority, which must have signed each
+     *            service's certificate
+     */
+    public AuthServiceClient(List<Endpoint> endpoints, SSLContext tls) {
         this.endpoints = List.copyOf(endpoints);
-    }
-
-    /** Convenience single-endpoint constructor (used by tests). */
-    public AuthServiceClient(String host, int port) {
-        this(List.of(new Endpoint(host, port)));
+        this.tls = tls;
     }
 
     /**
@@ -108,7 +116,7 @@ public class AuthServiceClient {
         byte[] bytes = buf.array();
 
         fanOut("setCredential", compId, endpoint -> {
-            try (PduChannel channel = new PduChannel(endpoint.host(), endpoint.port(),
+            try (PduChannel channel = new PduChannel(tls, endpoint.host(), endpoint.port(),
                     Authentication.PDU_HEADER_SIZE, Authentication::writeHeader, Authentication::readHeader)) {
                 channel.send(Authentication.SetCredentialRequest.PDU_ID, bytes);
                 byte[] payload = channel.receive(Authentication.SetCredentialResult.PDU_ID);
@@ -139,7 +147,7 @@ public class AuthServiceClient {
         byte[] bytes = buf.array();
 
         fanOut("removeCredential", compId, endpoint -> {
-            try (PduChannel channel = new PduChannel(endpoint.host(), endpoint.port(),
+            try (PduChannel channel = new PduChannel(tls, endpoint.host(), endpoint.port(),
                     Authentication.PDU_HEADER_SIZE, Authentication::writeHeader, Authentication::readHeader)) {
                 channel.send(Authentication.RemoveCredentialRequest.PDU_ID, bytes);
                 byte[] payload = channel.receive(Authentication.RemoveCredentialResult.PDU_ID);
@@ -175,7 +183,7 @@ public class AuthServiceClient {
         byte[] bytes = buf.array();
 
         fanOut("restoreCredential", compId, endpoint -> {
-            try (PduChannel channel = new PduChannel(endpoint.host(), endpoint.port(),
+            try (PduChannel channel = new PduChannel(tls, endpoint.host(), endpoint.port(),
                     Authentication.PDU_HEADER_SIZE, Authentication::writeHeader, Authentication::readHeader)) {
                 channel.send(Authentication.RestoreCredentialRequest.PDU_ID, bytes);
                 byte[] payload = channel.receive(Authentication.RestoreCredentialResult.PDU_ID);

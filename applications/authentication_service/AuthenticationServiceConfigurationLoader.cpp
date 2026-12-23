@@ -261,12 +261,16 @@ AuthenticationServiceConfiguration AuthenticationServiceConfigurationLoader::loa
 
     toml.get_required_except("admin.tls_certificate_path", config.admin_tls_certificate_path);
     toml.get_required_except("admin.tls_private_key_path", config.admin_tls_private_key_path);
-    // These two are optional: an absent one keeps the default in AuthenticationServiceConfiguration.
-    if (toml.has_key("admin.tls_ca_path")) {
-        toml.get_required_except("admin.tls_ca_path", config.admin_tls_ca_path);
+    toml.get_required_except("admin.tls_ca_path", config.admin_tls_ca_path);
+    // Without an authority, any client that can reach the port could set any member's password (BUG-0343).
+    if (config.admin_tls_ca_path.empty()) {
+        throw pubsub_itc_fw::ConfigurationException(
+            "AuthenticationServiceConfigurationLoader: admin.tls_ca_path must name the certificate authority that signs the administrators' certificates");
     }
+    // A client certificate is always required, so a setting that could turn that off is refused rather than ignored.
     if (toml.has_key("admin.tls_require_client_certificate")) {
-        toml.get_required_except("admin.tls_require_client_certificate", config.admin_tls_require_client_certificate);
+        throw pubsub_itc_fw::ConfigurationException(
+            "AuthenticationServiceConfigurationLoader: admin.tls_require_client_certificate is not a setting: a client certificate is always required");
     }
 
     resolve_path_relative_to_config(config.admin_tls_certificate_path);

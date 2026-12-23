@@ -6,14 +6,16 @@ temporary directory of the test's own, rather than through a deployed installati
 
 auth_service_test.py and fix_capture_test.py both start the authentication service this way, and fix_capture_test.py
 starts a FIX order gateway too. This module writes what they need: the authentication service's configuration and
-credentials file, a self-signed certificate for its listener for administrators, and the sections every component's
-configuration has, with the processor registry kept in the test's directory.
+credentials file, the certificates of its listener for administrators and of the clients that connect to it, and the
+sections every component's configuration has, with the processor registry kept in the test's directory.
 """
 
 from __future__ import annotations
 
-import subprocess
+from dataclasses import dataclass
 from pathlib import Path
+
+from certificates import generate_certificate_authority, generate_signed_certificate
 
 # The members every such test's authentication service knows, each with the same stored credential.
 TEST_COMP_IDS = ["TEST_GATEWAY", "GATEWAY_ALPHA", "GATEWAY_BETA", "CLIENT_ONE", "CLIENT_TWO", "CLIENT_THREE"]
@@ -39,15 +41,47 @@ def credential_block(comp_id: str) -> str:
             f'gateway_types = ["order", "drop_copy"]\n')
 
 
-def generate_self_signed_certificate(directory: Path, organisation: str) -> tuple[Path, Path]:
-    """Writes a self-signed certificate for localhost, valid for one day, and its private key into @p directory, with
-    @p organisation as the certificate's organisation, and returns the certificate's path and the key's."""
-    certificate_path = directory / "test_admin.crt"
-    key_path = directory / "test_admin.key"
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-keyout", str(key_path), "-out", str(certificate_path),
-                    "-days", "1", "-nodes", "-subj", f"/CN=localhost/O={organisation}"],
-                   check=True, capture_output=True)
-    return certificate_path, key_path
+@dataclass(frozen=True)
+class AdministrationCertificates:
+    """The certificates of a test's authentication service's listener for administration, and of its clients.
+
+    The service accepts only a client whose certificate the authority signed, as the deployed service accepts only one
+    the operator's certificate authority signed, because a client that connects can set any member's password. The
+    operator's certificate is such a client's; the stranger's was signed by another authority, and must be refused.
+    The service's certificate names localhost and 127.0.0.1, so a client can check that it reached the right host."""
+    authority: Path
+    service_certificate: Path
+    service_key: Path
+    operator_certificate: Path
+    operator_key: Path
+    stranger_certificate: Path
+    stranger_key: Path
+
+
+def generate_administration_certificates(directory: Path) -> AdministrationCertificates:
+    """Makes, in @p directory, an authority standing in for the operator's certificate authority, the service's and an
+    operator's certificates signed by it, and a stranger's certificate signed by another authority."""
+    certificates = AdministrationCertificates(
+        authority=directory / "operator_ca.crt",
+        service_certificate=directory / "admin.crt", service_key=directory / "admin.key",
+        operator_certificate=directory / "operator.crt", operator_key=directory / "operator.key",
+        stranger_certificate=directory / "stranger.crt", stranger_key=directory / "stranger.key")
+    authority_key = directory / "operator_ca.key"
+    generate_certificate_authority(certificates.authority, authority_key, "test operator certificate authority")
+    generate_signed_certificate(certificates.service_certificate, certificates.service_key, "authentication service",
+                                ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment", "extendedKeyUsage=serverAuth",
+                                 "subjectAltName=DNS:localhost,IP:127.0.0.1"],
+                                certificates.authority, authority_key=authority_key)
+    generate_signed_certificate(certificates.operator_certificate, certificates.operator_key, "operator",
+                                ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment", "extendedKeyUsage=clientAuth"],
+                                certificates.authority, authority_key=authority_key)
+    stranger_authority = directory / "stranger_ca.crt"
+    stranger_authority_key = directory / "stranger_ca.key"
+    generate_certificate_authority(stranger_authority, stranger_authority_key, "a certificate authority the service does not trust")
+    generate_signed_certificate(certificates.stranger_certificate, certificates.stranger_key, "stranger",
+                                ["basicConstraints=CA:FALSE", "keyUsage=critical,digitalSignature,keyEncipherment", "extendedKeyUsage=clientAuth"],
+                                stranger_authority, authority_key=stranger_authority_key)
+    return certificates
 
 
 def common_sections(directory: Path) -> str:
@@ -95,14 +129,14 @@ def no_technical_events_section() -> str:
             'secondary_port = 0\n')
 
 
-def write_authentication_service_toml(path: Path, listen_port: int, admin_port: int, certificate_path: Path | None,
-                                      key_path: Path | None, *, connection_inactivity_limit: str = "600s") -> None:
+def write_authentication_service_toml(path: Path, listen_port: int, admin_port: int, certificates: AdministrationCertificates, *,
+                                      connection_inactivity_limit: str = "600s") -> None:
     """Writes the authentication service's configuration to @p path, and its credentials file, for every member in
     TEST_COMP_IDS, beside it.
 
-    The service listens for gateways on @p listen_port and for administrators, over TLS with @p certificate_path and
-    @p key_path, on @p admin_port. Its loader requires the administrators' section even when a test never connects to
-    it, so a test that does not gives no certificate, and the paths are left empty. @p connection_inactivity_limit is
+    The service listens for gateways on @p listen_port and for administrators, over TLS with the service's certificate
+    in @p certificates, on @p admin_port, and accepts only an administrator whose certificate their authority signed.
+    Its loader requires the administrators' section even when a test never connects to it. @p connection_inactivity_limit is
     how long a gateway's connection may stay silent, as the configuration writes a duration; the service requires it,
     and its default is the deployed configuration's "600s"."""
     credentials_path = path.parent / "credentials.toml"
@@ -116,10 +150,9 @@ def write_authentication_service_toml(path: Path, listen_port: int, admin_port: 
                     f'\n'
                     f'[admin]\n'
                     f'listen_port                    = {admin_port}\n'
-                    f'tls_certificate_path           = "{certificate_path or ""}"\n'
-                    f'tls_private_key_path           = "{key_path or ""}"\n'
-                    f'tls_ca_path                    = ""\n'
-                    f'tls_require_client_certificate = false\n'
+                    f'tls_certificate_path           = "{certificates.service_certificate}"\n'
+                    f'tls_private_key_path           = "{certificates.service_key}"\n'
+                    f'tls_ca_path                    = "{certificates.authority}"\n'
                     f'\n'
                     + common_sections(path.parent)
                     + '\n' + no_technical_events_section()

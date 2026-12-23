@@ -60,21 +60,46 @@ class TlsRawBytesProtocolHandler : public ProtocolHandlerInterface {
     TlsRawBytesProtocolHandler& operator=(const TlsRawBytesProtocolHandler&) = delete;
 
     /**
-     * @brief Constructs a TlsRawBytesProtocolHandler for an already-connected socket.
+     * @brief Makes the handler for a connection a listener of this program accepted; it takes the server's side of
+     *        the handshake.
      *
      * @param[in] connection_id   The ConnectionID assigned to this connection.
-     * @param[in] socket          The connected TCP socket. Must outlive this object.
-     * @param[in] target_thread   The ApplicationThread to receive events. Must outlive
-     *                            this object.
+     * @param[in] socket          The connected TCP socket. Must outlive the handler.
+     * @param[in] target_thread   The ApplicationThread to receive events. Must outlive the handler.
      * @param[in] buffer_capacity Minimum plaintext MirroredBuffer capacity in bytes.
-     * @param[in] tls_context     The shared TlsContext from which the SSL object is created.
-     *                            Must outlive this object.
-     * @param[in] is_server       True for server-side (SSL_accept path), false for
-     *                            client-side (SSL_connect path).
-     * @param[in] logger          QuillLogger used for TLS diagnostics. Must outlive this object.
+     * @param[in] tls_context     The listener's TlsContext, made by TlsContext::create_server. Must outlive the handler.
+     * @param[in] logger          QuillLogger used for TLS diagnostics. Must outlive the handler.
+     * @return The handler.
      */
-    TlsRawBytesProtocolHandler(ConnectionID connection_id, TcpSocket& socket, ApplicationThread& target_thread, int64_t buffer_capacity,
-                               TlsContext& tls_context, bool is_server, QuillLogger& logger);
+    [[nodiscard]] static std::unique_ptr<TlsRawBytesProtocolHandler> for_accepted_connection(ConnectionID connection_id, TcpSocket& socket,
+                                                                                             ApplicationThread& target_thread, int64_t buffer_capacity,
+                                                                                             TlsContext& tls_context, QuillLogger& logger);
+
+    /**
+     * @brief Makes the handler for a connection this program made to server_host; it takes the client's side of the
+     *        handshake, and the handshake fails unless the server's certificate names server_host.
+     *
+     * A client has to check two things about the server's certificate: that an authority it trusts signed it, and
+     * that it names the host the client meant to reach. Without the second, any server holding a certificate from the
+     * same authority could pass itself off as this one. server_host is given to OpenSSL as an IP address when it is
+     * one, and otherwise as a DNS name, which is also sent to the server so that it can choose its certificate. The
+     * check is made only when tls_context verifies the server at all, which it does when it was made with a
+     * certificate authority (TlsContext::create_client).
+     *
+     * @param[in] server_host     The host the connection was made to, as configured: an IPv4 or IPv6 address or a
+     *                            DNS name.
+     * @param[in] connection_id   The ConnectionID assigned to this connection.
+     * @param[in] socket          The connected TCP socket. Must outlive the handler.
+     * @param[in] target_thread   The ApplicationThread to receive events. Must outlive the handler.
+     * @param[in] buffer_capacity Minimum plaintext MirroredBuffer capacity in bytes.
+     * @param[in] tls_context     The connection's TlsContext, made by TlsContext::create_client. Must outlive the handler.
+     * @param[in] logger          QuillLogger used for TLS diagnostics. Must outlive the handler.
+     * @return The handler.
+     * @pre server_host is not empty. Violating this throws PreconditionAssertion.
+     */
+    [[nodiscard]] static std::unique_ptr<TlsRawBytesProtocolHandler> for_connection_to(const std::string& server_host, ConnectionID connection_id,
+                                                                                       TcpSocket& socket, ApplicationThread& target_thread,
+                                                                                       int64_t buffer_capacity, TlsContext& tls_context, QuillLogger& logger);
 
     /**
      * @brief Services a readable socket event (EPOLLIN).
@@ -164,6 +189,18 @@ class TlsRawBytesProtocolHandler : public ProtocolHandlerInterface {
     [[nodiscard]] std::tuple<bool, std::string> start_outbound_handshake() override;
 
   private:
+    /** Which side of the TLS handshake this end takes. */
+    enum class HandshakeSide { AcceptingServer, ConnectingClient };
+
+    TlsRawBytesProtocolHandler(ConnectionID connection_id, TcpSocket& socket, ApplicationThread& target_thread, int64_t buffer_capacity,
+                               TlsContext& tls_context, HandshakeSide side, QuillLogger& logger);
+
+    /**
+     * @brief Has OpenSSL fail the handshake unless the server's certificate names server_host.
+     * @param[in] server_host An IPv4 or IPv6 address or a DNS name.
+     */
+    void expect_server_named(const std::string& server_host);
+
     /**
      * @brief Drains the write BIO and attempts a non-blocking send to the socket.
      *

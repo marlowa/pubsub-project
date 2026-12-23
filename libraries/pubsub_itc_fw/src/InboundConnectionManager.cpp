@@ -89,7 +89,7 @@ bool InboundConnectionManager::initialize_listeners() {
             }
             const TlsListenerConfiguration& tls_config = listener.configuration.tls.value();
             auto [tls_context, tls_error] =
-                TlsContext::create_server(tls_config.certificate_path, tls_config.private_key_path, tls_config.ca_path, tls_config.require_client_certificate);
+                TlsContext::create_server(tls_config.certificate_path, tls_config.private_key_path, tls_config.ca_path, tls_config.client_certificate);
             if (tls_context == nullptr) {
                 PUBSUB_LOG(logger_, FwLogLevel::Error, "InboundConnectionManager::initialize_listeners: failed to create TlsContext for {}:{} -- {}",
                            listener.configuration.address.host, listener.configuration.address.port, tls_error);
@@ -161,8 +161,8 @@ void InboundConnectionManager::on_accept(InboundListener& listener, ConnectionID
     if (listener.configuration.protocol_type == ProtocolType::RawBytes) {
         handler = std::make_unique<RawBytesProtocolHandler>(populated_id, *socket, *target_thread, listener.configuration.raw_buffer_capacity);
     } else if (listener.configuration.protocol_type == ProtocolType::TlsRawBytes) {
-        handler = std::make_unique<TlsRawBytesProtocolHandler>(populated_id, *socket, *target_thread, listener.configuration.raw_buffer_capacity,
-                                                               *listener.tls_context, /*is_server=*/true, logger_);
+        handler = TlsRawBytesProtocolHandler::for_accepted_connection(populated_id, *socket, *target_thread, listener.configuration.raw_buffer_capacity,
+                                                                      *listener.tls_context, logger_);
     } else {
         handler = std::make_unique<PduProtocolHandler>(*socket, *target_thread, inbound_allocator_, logger_, populated_id);
     }

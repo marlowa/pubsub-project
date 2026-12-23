@@ -739,8 +739,8 @@ leads. An operator's halt (section 6.2) keeps the book whichever is chosen.
 Section 6.2.
 
 - **A. A command-line tool**, run by the operator, which sends `OperatorHaltRequest` to both sequencers over a new
-  listener on each that accepts only TLS with a client certificate, as the authentication service's admin listener can
-  (`tls_require_client_certificate`). It depends on nothing but the sequencers.
+  listener on each that accepts only TLS with a client certificate, as the authentication service's admin listener
+  does. It depends on nothing but the sequencers.
 - **B. A page in the admin service**, open only to its `ADMIN` role, which sends the request over the same kind of
   listener. The admin service already has logins, roles and a TLS client. The venue could then not lift a halt while the
   admin service was not running.

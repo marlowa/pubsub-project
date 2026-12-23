@@ -4,21 +4,24 @@
 package com.pubsub.admin.service;
 
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
-import java.security.cert.X509Certificate;
 
 /**
  * A single-use TLS connection that sends and receives framed PDUs.
  * Knows nothing about the wire format: header encoding and decoding are
  * delegated to the HeaderWriter and HeaderReader supplied by the caller,
  * which are generated from the DSL framing block.
+ *
+ * The connection checks who is at the other end: the server's certificate must
+ * have been signed by an authority the given TLS context trusts, and must name
+ * the host connected to. The context also holds the certificate this end
+ * presents, for a server that requires one.
  */
 public final class PduChannel implements AutoCloseable {
 
@@ -41,13 +44,17 @@ public final class PduChannel implements AutoCloseable {
     private final DataInputStream in;
     private final OutputStream out;
 
-    public PduChannel(String host, int port, int headerSize,
+    /**
+     * @param tls the TLS context: the authority trusted to sign the server's
+     *            certificate, and the certificate this end presents
+     */
+    public PduChannel(SSLContext tls, String host, int port, int headerSize,
                       HeaderWriter headerWriter, HeaderReader headerReader)
             throws IOException {
         this.headerSize = headerSize;
         this.headerWriter = headerWriter;
         this.headerReader = headerReader;
-        this.socket = connectTls(host, port);
+        this.socket = connectTls(tls, host, port);
         this.in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
         this.out = socket.getOutputStream();
     }
@@ -82,22 +89,18 @@ public final class PduChannel implements AutoCloseable {
         }
     }
 
-    private static SSLSocket connectTls(String host, int port) throws IOException {
+    private static SSLSocket connectTls(SSLContext tls, String host, int port) throws IOException {
+        SSLSocket socket = (SSLSocket) tls.getSocketFactory().createSocket(host, port);
         try {
-            TrustManager[] trustAll = new TrustManager[]{
-                new X509TrustManager() {
-                    public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-                    public void checkClientTrusted(X509Certificate[] certs, String authType) {}
-                    public void checkServerTrusted(X509Certificate[] certs, String authType) {}
-                }
-            };
-            SSLContext ctx = SSLContext.getInstance("TLS");
-            ctx.init(null, trustAll, null);
-            SSLSocket sock = (SSLSocket) ctx.getSocketFactory().createSocket(host, port);
-            sock.startHandshake();
-            return sock;
-        } catch (Exception e) {
-            throw new IOException("TLS connection to " + host + ":" + port + " failed", e);
+            SSLParameters parameters = socket.getSSLParameters();
+            // The server's certificate must name the host connected to, not merely be signed by the authority (BUG-0343).
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            socket.setSSLParameters(parameters);
+            socket.startHandshake();
+            return socket;
+        } catch (IOException e) {
+            socket.close();
+            throw new IOException("TLS connection to " + host + ":" + port + " failed: " + e.getMessage(), e);
         }
     }
 }

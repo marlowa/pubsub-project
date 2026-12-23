@@ -176,6 +176,56 @@ The protection has these limits, which a deployment has to take into account:
   \covers{ha_test:112}
 \end{requirement}
 
+\section{Setting members' passwords}
+\label{sec:security:setting_passwords}
+
+The administration service sets a member's password, and removes or restores a
+member's credentials, by sending requests to each authentication service over
+its listener for administration, configured in the service's \texttt{[admin]}
+section. Whoever can make those requests can set any member's password and then
+log on as that member, so each end checks the other, in the way the sequencers
+and the operator's tools do.
+
+The listener accepts only TLS. It requires the client to present a certificate,
+and accepts the connection only if the operator's certificate authority signed
+that certificate; \texttt{tls\_ca\_path} names the authority. The service
+refuses to start if \texttt{tls\_ca\_path} is empty, and it refuses a
+configuration that names \texttt{tls\_require\_client\_certificate}, because no
+setting may make the client's certificate optional. A client that presents no
+certificate, or one another authority signed, fails the TLS handshake, and the
+service reads nothing from it.
+
+The administration service presents the operator's certificate. It trusts only
+the operator's certificate authority, and checks that the service's certificate
+names the host it connected to. It refuses to start if it is to send requests
+to the authentication services but cannot read the operator's certificate.
+
+The deployment script makes each service's certificate when the environment
+file's \texttt{[operator\_certificates]} section lists the service in
+\texttt{authentication\_services}: a certificate signed by the operator's
+authority, usable only to identify a server, naming \texttt{localhost},
+\texttt{127.0.0.1} and the host the administration service is configured to
+reach that service at; and a copy of the authority's certificate. The limits
+listed for the operator's certificate above apply here too: one certificate
+identifies every operator, and whoever holds it may also set any member's
+password.
+
+\begin{requirement}{R-0243}{Only a client with the operator's certificate can set a member's password}
+  An authentication service shall act on a request to set, remove or restore a
+  member's credentials only when it arrives over TLS from a client that
+  presented a certificate signed by the operator's certificate authority. An
+  authentication service configured without that authority shall refuse to
+  start. The administration service shall send such a request only to a
+  service whose certificate that authority signed and which names the host it
+  connected to.
+  \rationale{A client that can set a member's password can log on as that
+  member and trade in its name. Checking only one end would leave the other
+  open: a service that accepted any client could be given any password, and an
+  administration service that accepted any server could hand each new password
+  to whoever answered in the service's place.}
+  \uncovered{no ha\_test scenario; auth\_service\_test.py scenarios 9 and 10, and AuthServiceClientTest in the administration service, check it}
+\end{requirement}
+
 \section{COMPID password lifecycle}
 \label{sec:security:compid_password_lifecycle}
 

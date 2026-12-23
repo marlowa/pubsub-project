@@ -99,16 +99,6 @@ enabled = true
 # ── TLS certificates ──────────────────────────────────────────────────────────
 # Place CA-signed certs before running deploy.py, then pass --skip-certs.
 
-[tls.auth_service_a]
-cert = "admin.crt"  # REPLACE with CA-signed cert
-key  = "admin.key"  # REPLACE with private key
-ca   = "ca.crt"     # REPLACE with CA cert, or "" to skip client cert verification
-
-[tls.auth_service_b]
-cert = "admin.crt"
-key  = "admin.key"
-ca   = "ca.crt"
-
 # ── Certificates for operators ────────────────────────────────────────────────
 # An operator halts trading, or lifts a halt, with scripts/operator_halt.py, over each sequencer's
 # listener for operators (docs/availability/voided_commands.md, section 6.2). Both ends present a
@@ -122,6 +112,11 @@ ca   = "ca.crt"
 directory     = "etc/operator"
 operator_name = "operator"
 listeners     = ["sequencer_primary", "sequencer_secondary"]
+# Each authentication service in authentication_services is given a certificate for its listener for
+# administration, signed by the same authority, naming the host [admin_service] reaches it at, and a copy
+# of operator_ca.crt, under the names its own section gives. The administration service sets members'
+# passwords there, presenting the operator's certificate; the service refuses any other client.
+authentication_services = ["auth_service_a", "auth_service_b"]
 
 # ── Components ────────────────────────────────────────────────────────────────
 
@@ -573,6 +568,11 @@ metrics_listen_port = 9203
 network_listen_host  = "0.0.0.0"
 network_listen_port  = 11070
 admin_listen_port    = 11072
+# The listener for administration's certificate and key, and the operator's authority, which must have signed each
+# client's certificate; [operator_certificates] says where they come from.
+admin_tls_certificate = "admin_a.crt"
+admin_tls_private_key = "admin_a.key"
+admin_tls_ca          = "operator_ca.crt"
 
 [auth_service_b]
 metrics_listen_host = "0.0.0.0"
@@ -580,6 +580,11 @@ metrics_listen_port = 9204
 network_listen_host  = "0.0.0.0"
 network_listen_port  = 11071
 admin_listen_port    = 11073
+# The listener for administration's certificate and key, and the operator's authority, which must have signed each
+# client's certificate; [operator_certificates] says where they come from.
+admin_tls_certificate = "admin_b.crt"
+admin_tls_private_key = "admin_b.key"
+admin_tls_ca          = "operator_ca.crt"
 
 [matching_engine]
 # Reactor waiting: left off here. Whether this deployment spends a core on waiting is its own

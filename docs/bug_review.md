@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 57 open entries, and each is judged below. The figures:
+There are 55 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 57 open entries, and each is judged below. The figures:
 | New requirement | 9 |
 | Investigation | 18 |
 | Test or tool | 11 |
-| Defect that breaks no principle | 8: BUG-0309, BUG-0328, BUG-0334, BUG-0342, BUG-0343, BUG-0344, BUG-0354, BUG-0355 |
+| Defect that breaks no principle | 6: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355 |
 
 **The decisions that would unblock the most.**
 
@@ -66,8 +66,10 @@ included.
 3. [BUG-0135](bug_list.md#bug_0135), closed on 23 December 2026: while the leader trades without its follower, the
    WAL's helper thread syncs the WAL to disk once a second, so a power failure loses at most about a second of
    records; order latency is unchanged.
-4. [BUG-0343](bug_list.md#bug_0343) with [BUG-0342](bug_list.md#bug_0342): setting a member's password is not
-   authenticated at either end, and the library's TLS client does not check the server's name.
+4. [BUG-0343](bug_list.md#bug_0343) with [BUG-0342](bug_list.md#bug_0342), closed on 23 December 2026: the
+   administration service and the authentication service each check the other's certificate, signed by the
+   operator's certificate authority, when a member's password is set; and the library's TLS client checks that the
+   server's certificate names the host it connected to.
 
 ## The end of phase 12: the guarantees, the evidence, and the risks accepted
 
@@ -116,8 +118,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0330](bug_list.md#bug_0330) | A test tool; the venue refuses the duplicates correctly, and a run that gives each session its own `--first-cl-ord-id` is not affected |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0334](bug_list.md#bug_0334) | The setting has no effect, and having none is what the venue needs: no subscriber is dropped for being behind |
-| [BUG-0343](bug_list.md#bug_0343) | It needs someone with access to the venue's own network. It is to be put right before a production deployment, which this release is not |
-| [BUG-0342](bug_list.md#bug_0342) | No program of the venue makes an outgoing TLS connection through the library |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
 | [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0305](bug_list.md#bug_0305), [BUG-0321](bug_list.md#bug_0321), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312), [BUG-0345](bug_list.md#bug_0345), [BUG-0347](bug_list.md#bug_0347) | Each is in a test, a script, a model check or the build, not in the venue |
@@ -275,7 +275,7 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Ten entries.
+Eight entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -284,8 +284,6 @@ Ten entries.
 | [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
 | [BUG-0047](bug_list.md#bug_0047): disaster recovery is not modelled | **New requirement**, deliberately deferred | Not designed | Nothing until Andrew says |
-| [BUG-0343](bug_list.md#bug_0343): the administration service and the authentication service do not check who they are talking to when a member's password is set | **Defect** | `PduChannel.connectTls` accepts every certificate, and the authentication service's configuration asks for none | Certificates checked by both sides, as on the operator's connection to the sequencers |
-| [BUG-0342](bug_list.md#bug_0342): an outgoing TLS connection made by the library does not check that the certificate names the server | **Defect** | `TlsContext::create_client` turns on the check of the signature, and nothing gives OpenSSL the host name | Give OpenSSL the configured host, and test it with a certificate that names another |
 | [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
 | [BUG-0353](bug_list.md#bug_0353): memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path | **Investigation** | Eighteen alternating runs in measurement mode, 21 Dec 2026: the recorder and Kafka add 2 to 4 µs at the median, the order viewer in its first seconds about 4 more; two loops copying memory on the efficiency cores add 14 µs with no recorder at all | The same comparison on a machine like the production ones, with Kafka on machines of its own |
 | [BUG-0355](bug_list.md#bug_0355): the order viewer copies the whole of an order's fields and steps for every event of it | **Defect that breaks no principle** | Its threads' processor time over two batches of 10,000 orders: about a fifth of a core once started, most of it the main thread and the garbage collector; one reader for each writer schema took the main thread from 100 to 77 microseconds an event | A profile, then add to an order in place |
