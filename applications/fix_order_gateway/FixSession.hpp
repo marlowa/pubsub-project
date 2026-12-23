@@ -13,8 +13,8 @@
 #include <tsl/robin_map.h>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
-#include <pubsub_itc_fw/TimerID.hpp>
 
 #include "FixOrderLimits.hpp"
 #include "SeqNumRanges.hpp"
@@ -157,7 +157,8 @@ struct FixSession {
      * not yet established, and nothing may be sent to the member.
      */
     bool awaiting_sequence_state{false};
-    pubsub_itc_fw::TimerID sequence_state_timeout_timer_id{};
+    // The deadline for hearing where the session's numbering stands, in the gateway's table of session deadlines.
+    pubsub_itc_fw::DeadlineID sequence_state_deadline{};
     /// Whether the sequencer reported the session's numbering before it was opened, for the test event that says so.
     bool numbering_confirmed_by_sequencer{false};
 
@@ -279,8 +280,9 @@ struct FixSession {
     int64_t absolute_head_seen_{0};
     int64_t absolute_bytes_committed_{0};
 
-    // The timer that bounds the wait for the authentication service (default-constructed = not scheduled).
-    pubsub_itc_fw::TimerID scram_auth_timeout_timer_id{};
+    // The deadline that bounds the wait for the authentication service, in the gateway's table of session deadlines
+    // (default-constructed while nothing is waited for).
+    pubsub_itc_fw::DeadlineID scram_auth_deadline{};
 };
 
 } // namespaces

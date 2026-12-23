@@ -45,6 +45,7 @@
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
@@ -103,6 +104,7 @@ class BurstSender : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
+        timer_ = create_timer(TimerType(TimerType::Recurring));
         if (opener_ == Opener::ThisThread) {
             connect_to_service(receiver_service);
         }
@@ -113,7 +115,7 @@ class BurstSender : public ApplicationThread {
         if (per_tick_ == 0) {
             send_up_to(count_);
         } else {
-            timer_ = start_recurring_timer(std::chrono::milliseconds{1});
+            start_timer(timer_, std::chrono::milliseconds{1});
         }
     }
 
@@ -140,7 +142,7 @@ class BurstSender : public ApplicationThread {
         }
         if (next_ > count_ && !burst_sent.load(std::memory_order_relaxed)) {
             if (per_tick_ != 0) {
-                cancel_timer(timer_);
+                stop_timer(timer_);
             }
             burst_sent.store(true, std::memory_order_release);
         }
@@ -194,7 +196,8 @@ class PausingReceiver : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        timer_ = start_recurring_timer(std::chrono::milliseconds{1});
+        timer_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(timer_, std::chrono::milliseconds{1});
         if (opener_ == Opener::ThisThread) {
             connect_to_service(sender_service);
         }

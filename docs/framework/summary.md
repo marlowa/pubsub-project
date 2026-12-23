@@ -167,7 +167,7 @@ The gateway listens for FIX connections on port 9879. With its log level at Debu
 **Virtual callbacks on `ApplicationThread`:**
 - `on_initial_event()`, `on_app_ready_event()`, `on_termination_event(reason)`
 - `on_itc_message(msg)` — pure virtual
-- `on_timer_event(id)` — the `TimerID` of the timer that fired
+- `on_timer_event(id)` — the `TimerID` of the timer that fired; a ring from an earlier start of the same timer is dropped before this is called
 - `on_pubsub_message(msg)` — topic records are delivered here (see "Topic pub/sub delivery" below), `on_raw_socket_message(msg)`
 - `on_framework_pdu_message(msg)` — **the thread must call `release_pdu_payload(msg)` once it has finished with the payload**
 - `on_connection_established(id)`, `on_connection_failed(reason)`, `on_connection_lost(id, reason)`
@@ -186,7 +186,7 @@ The gateway listens for FIX connections on port 9879. With its log level at Debu
 | `InboundConnectionManager` | Owns all inbound connection state: listener registry, accepted connection maps, accept/read/write/teardown/idle-timeout logic |
 | `OutboundConnectionManager` | Owns all outbound connection state: connection maps, connect/read/write/teardown/timeout logic |
 | `ReactorConfiguration` | All config: timeouts, slab sizes, HA topology, command queue config, `connect_timeout` (default 5s), `socket_maximum_inactivity_interval_` (default 60s) |
-| `ReactorControlCommand` | Commands: `AddTimer`, `CancelTimer`, `Connect`, `Disconnect`, `SendPdu`, `SendRaw`, `CommitRawBytes`, `InstallInlinePduHandler`, `RequestWritableNotification`, `PauseReading`, `ResumeReading` |
+| `ReactorControlCommand` | Commands: `CreateTimer`, `StartTimer`, `StopTimer`, `Connect`, `Disconnect`, `SendPdu`, `SendRaw`, `CommitRawBytes`, `InstallInlinePduHandler`, `RequestWritableNotification`, `PauseReading`, `ResumeReading` |
 | `ServiceRegistry` | Static service catalog; interns each service to a stable `ServiceID` at registration and maps id→(name, `ServiceEndpoints`); populated before threads start; no file I/O. `connect_to_service(name)` resolves the name to its id up front (fail-fast on unknown), so a `Connect` command carries the integer id, not a `std::string` |
 | `ServiceEndpoints` | Primary + secondary `NetworkEndpointConfig`; secondary port==0 means not configured |
 | `ConnectionID` | Strongly-typed connection identifier; 0 = invalid; monotonically increasing from 1; allocated by `Reactor::allocate_connection_id()` which is shared between both managers |
@@ -352,7 +352,7 @@ Without it, the app uses `available < last_available_` to detect a tail advance.
 
 | Class | Description |
 |---|---|
-| `EventMessage` | Move-only envelope; `EventType` tag, payload pointer, `slab_id`, `TimerID`, reason string, originating `ThreadID`, `ConnectionID` |
+| `EventMessage` | Move-only envelope; `EventType` tag, payload pointer, `slab_id`, `TimerID` and the timer's arming number (`TimerArmingNumber`), reason string, originating `ThreadID`, `ConnectionID` |
 | `EventType` | None, Initial, AppReady, Termination, InterthreadCommunication, Timer, PubSubCommunication, RawSocketCommunication, FrameworkPdu, ConnectionEstablished, ConnectionFailed, ConnectionLost, ConnectionWritable |
 
 **Key factory methods:**
@@ -641,8 +641,9 @@ The receiving node's reactor accepts data via epoll and delivers it zero-copy to
 
 | Tag | Fields |
 |---|---|
-| `AddTimer` | `owner_thread_id_`, `timer_id_`, `timer_name_`, `interval_`, `timer_type_` |
-| `CancelTimer` | `owner_thread_id_`, `timer_id_` |
+| `CreateTimer` | `owner_thread_id_`, `timer_id_`, `timer_type_` |
+| `StartTimer` | `owner_thread_id_`, `timer_id_`, `interval_`, `timer_arming_number_` |
+| `StopTimer` | `owner_thread_id_`, `timer_id_` |
 | `Connect` | `requesting_thread_id_`, `service_id_` (a `ServiceID`; the name is resolved to this id by `connect_to_service`, fail-fast on unknown) |
 | `Disconnect` | `connection_id_` |
 | `SendPdu` | `connection_id_`, `slab_id_`, `pdu_chunk_ptr_`, `pdu_byte_count_` |

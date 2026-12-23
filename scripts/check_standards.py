@@ -1187,13 +1187,6 @@ _PERMITTED_LOCKS = [
     ('libraries/pubsub_itc_fw/src/Reactor.cpp', 'Reactor::wait_for_all_threads', _START_UP_AND_SHUTDOWN),
     ('libraries/pubsub_itc_fw/src/Reactor.cpp', 'Reactor::finalize_threads_after_shutdown', _START_UP_AND_SHUTDOWN),
     ('libraries/pubsub_itc_fw/src/Reactor.cpp', 'Reactor::handle_sigterm_and_singint', _START_UP_AND_SHUTDOWN),
-    ('libraries/pubsub_itc_fw/src/Reactor.cpp', 'Reactor::cancel_all_timer_fds_for_thread', _START_UP_AND_SHUTDOWN),
-    # The reactor's timer lock: every timer start creates a timer and every cancel destroys one.
-    ('libraries/pubsub_itc_fw/include/pubsub_itc_fw/Reactor.hpp', 'timer_registry_mutex_',
-     'breach: BUG-0128, removed by a framework fix done alongside the phases'),
-    ('libraries/pubsub_itc_fw/src/Reactor.cpp', 'Reactor::allocate_timer_id', 'breach: BUG-0128, removed by a framework fix done alongside the phases'),
-    ('libraries/pubsub_itc_fw/src/Reactor.cpp', 'Reactor::create_timer_fd', 'breach: BUG-0128, removed by a framework fix done alongside the phases'),
-    ('libraries/pubsub_itc_fw/src/Reactor.cpp', 'Reactor::cancel_timer_fd', 'breach: BUG-0128, removed by a framework fix done alongside the phases'),
     # Memory pools.
     ('libraries/pubsub_itc_fw/include/pubsub_itc_fw/ExpandablePoolAllocator.hpp', 'callback_mutex_', _ERROR_PATH),
     # Metrics: registration happens at start-up, and the scrape runs on the endpoint's own thread.

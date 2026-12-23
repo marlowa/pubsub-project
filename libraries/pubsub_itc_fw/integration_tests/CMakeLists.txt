@@ -21,6 +21,7 @@ add_executable(pubsub_itc_fw_integration_tests
     StatusQueryResponseTest.cpp
     TlsOutboundIntegrationTest.cpp
     TlsProtocolHandlerIntegrationTest.cpp
+    TimerHeapUseIntegrationTest.cpp
     TopicPubSubIntegrationTest.cpp
     VariableLengthPduTest.cpp
     WritableNotificationIntegrationTest.cpp

@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 359 |
-| Open | 55 (26 defects, 29 tasks) |
-| Closed | 304 |
-| Next id | BUG-0360 |
+| Bugs recorded | 365 |
+| Open | 60 (29 defects, 31 tasks) |
+| Closed | 305 |
+| Next id | BUG-0366 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 26 low.
+1 high, 31 medium, 28 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -25,7 +25,6 @@
 | [BUG-0113](#bug_0113) | medium | defect | Without a recovery service, the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it |
 | [BUG-0119](#bug_0119) | medium | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
 | [BUG-0121](#bug_0121) | medium | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
-| [BUG-0128](#bug_0128) | medium | defect | Every timer start creates a new timer and every cancel destroys one, taking a lock and making system calls on the reactor thread |
 | [BUG-0134](#bug_0134) | medium | defect | A venue running without a standby says so once, and not at all when no follower is connected |
 | [BUG-0136](#bug_0136) | medium | task | Whether any copy of the log outside the leader's machine could recover the commands lost with it is not known |
 | [BUG-0173](#bug_0173) | medium | task | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
@@ -42,6 +41,10 @@
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
+| [BUG-0360](#bug_0360) | medium | defect | A timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each, back to back |
+| [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
+| [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
+| [BUG-0365](#bug_0365) | medium | defect | The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -68,6 +71,8 @@
 | [BUG-0354](#bug_0354) | low | defect | Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread |
 | [BUG-0355](#bug_0355) | low | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
 | [BUG-0356](#bug_0356) | low | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
+| [BUG-0363](#bug_0363) | low | defect | Every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads |
+| [BUG-0364](#bug_0364) | low | defect | The reactor writes a Warning each time a thread reports bytes used on a connection that has just closed, which is expected whenever a member disconnects |
 
 ---
 
@@ -1049,72 +1054,6 @@ removed. Point 3, the dashboard's alert, is not built.
 **No time limit.** Decided with Andrew, 11 October 2026: the venue does not halt itself after running
 without a standby for some time, because that would turn a loss of resilience into a loss of service
 (V11). Whether to halt is for the operators, with this reporting in front of them.
-
-### BUG-0128: Every timer start creates a new timer and every cancel destroys one, taking a lock and making system calls on the reactor thread {#bug_0128}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-10-11 |
-| Recorded | 2026-10-11 |
-| How | Reviewing principle F2 (no locks on fast paths) in `docs/design_principles.md`, and asking whether `Reactor::timer_registry_mutex_` could be allowed because timers are created at start-up. They are not: the framework has no way to create a timer separately from starting it |
-| Impact | Any application thread that starts or cancels a timer takes a mutex that the reactor thread also takes, and makes the reactor thread, which carries every order, allocate from the heap, create or close a file descriptor and make three or four system calls. Nothing stops an application from doing this on the order path |
-| Description | The framework has no way to create a timer once and reuse it: every start of a timer creates a new one and every cancel destroys it. Each of those takes a lock that the reactor thread also takes, and makes the reactor thread, which carries every order, allocate memory and make several system calls |
-
-**What happens now.** `ApplicationThread` offers `start_one_off_timer`, `start_recurring_timer` and
-`cancel_timer`, and nothing else. There is no separate step that creates a timer.
-
-Starting a timer (`ApplicationThread::schedule_timer`):
-
-1. On the application thread, `Reactor::allocate_timer_id` takes `timer_registry_mutex_` to hand out
-   the next timer number, and an "add timer" command is put on the reactor's queue.
-2. On the reactor thread, `Reactor::create_timer_fd` takes the same mutex, allocates a new
-   `TimerHandler` on the heap, which calls `timerfd_create` and `timerfd_settime`, registers the new
-   file descriptor with epoll, and inserts it into two tables.
-
-Cancelling a timer (`Reactor::cancel_timer_fd`, on the reactor thread) takes the mutex, removes the
-timer from both tables, removes the descriptor from epoll, closes it and frees the handler. It also
-writes a log line at Info level on every cancel (`ApplicationThread::cancel_timer`).
-
-**Who does this during the trading day.**
-
-- The FIX gateway starts and cancels one-off timers per session: the logon timeout, the
-  authentication timeout, the sequence-state timeout and resend request retries.
-- Both gateways start a one-off timer for the cancel-on-disconnect grace period, and a one-off timer
-  for each batch of cancels while cancelling a departed session's orders.
-- The binary gateway starts and cancels the authentication timeout per session.
-- The matching engine cancels and restarts its reconciliation timer.
-
-The recurring timers that every component starts in its start-up handlers are not a problem.
-
-**What is wanted.** Agreed with Andrew, 11 October 2026; the design is to be written up and agreed
-before any code:
-
-1. **Creating a timer is separate from starting it.** A thread creates its timers while it is
-   initialising, with a function such as `create_timer(type)`. The reactor creates the timer file
-   descriptor unarmed, registers it with epoll and returns the `TimerID`. Locks, allocation and
-   system calls are acceptable here because this is start-up. Creating a timer after initialisation
-   fails with a precondition exception.
-2. **Starting and stopping a timer re-arms or disarms the existing descriptor.** `start_timer(id,
-   interval)` and `stop_timer(id)` put a command on the reactor's queue, and the reactor calls
-   `timerfd_settime` on the descriptor it already has: no lock, no allocation, no new descriptor.
-   Starting a timer that is already running re-arms it. Timers are destroyed only at shutdown.
-3. **A ring from an earlier start is discarded.** A timer can ring just before it is stopped or
-   restarted, leaving a ring message already in the application thread's queue. Each start increases
-   a count kept with the timer, the ring message carries the count, and the framework discards a ring
-   whose count is out of date before the application sees it.
-4. **Timers belonging to a session use one timer per thread.** Sessions arrive and leave during the
-   day, so their timers cannot all be created at start-up. Instead each thread that needs them
-   creates one recurring timer at start-up, and keeps its own list of session deadlines; on each tick
-   it handles the deadlines that have passed. Session deadlines are counted in seconds, so a tick of
-   about 10 milliseconds is precise enough. Per-session timing then sends no commands to the reactor.
-
-With timer numbers handed out only during initialisation, and the tables changed only by the reactor
-thread afterwards, `timer_registry_mutex_` has nothing to protect during the day and is removed.
-
-The design, for review before any code, is [timers_created_once.md](framework/timers_created_once.md).
-
-**Principle.** F2 in `docs/design_principles.md`: this lock is not accepted as an exception.
 
 ### BUG-0121: A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader {#bug_0121}
 
@@ -2273,7 +2212,252 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 [latency_findings.md](operations/latency_findings.md) does for the order path; then, if it is the reactor's queue, the
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
+### BUG-0360: A timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each, back to back {#bug_0360}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| How | Andrew asked, while BUG-0128 was being fixed, whether the framework combines a timer's events when its handler takes longer than the timer's interval. Running `TimerTest.SlowHandlerCoalescesExpirations` with its Debug log showed that it does not: every read of the timer's descriptor found one expiration, and nothing was combined |
+| Impact | While an application thread is busy, each of its recurring timers adds one event to its queue every interval: a timer of 1 millisecond adds 1,000 during a stall of a second. When the thread catches up it runs the timer's handler once for each, back to back, which delays the messages behind them and repeats work, such as a snapshot or a heartbeat, that is wanted only once. The lease timers are not affected, because a timer checked between messages refuses to run twice within half its interval |
+| Description | The framework combines a timer's rings only when the reactor itself falls behind in reading the timer. It does not combine them when the application thread falls behind in handling them, which is the usual case, so a slow handler leaves a growing queue of timer events behind it |
+
+**What happens now.** When a timer's descriptor rings, the reactor reads from it the number of expirations since its
+last read, and sends the owning thread one event for them all (`TimerHandler::handle_event`). That combines expirations
+only if the reactor did not read the descriptor in time. The handler runs on the application thread, not the reactor
+thread, so a slow handler does not slow the reactor: it reads the descriptor at every ring, finds one expiration each
+time, and puts one event per ring in the thread's queue. A thread that prioritises data over timers holds its timer
+events back while data is waiting, so under load it collects them in the same way.
+
+`TimerTest.SlowHandlerCoalescesExpirations` (a 20 millisecond timer whose handler takes 40 milliseconds) is named and
+described as checking that expirations are combined, but checks only that the timer runs at least three times, which it
+does whether or not anything is combined. Run on 23 December 2026, its log shows every read finding one expiration.
+
+**What is wanted.** Agreed with Andrew, 23 December 2026: at most one event for each timer waits in a thread's queue.
+Each timer gets one atomic flag meaning "an event of this timer is waiting in the owning thread's queue". The reactor
+sets it when it sends an event; the application thread clears it when it takes the event. While the flag is set, the
+reactor reads the descriptor, so that it stops reporting itself ready, and sends nothing. That takes no lock and no
+allocation, and costs one atomic operation for each event on each thread. It is to be designed in a short note first,
+and given the tests a change to the reactor needs: unit and integration tests, including one that fails on today's
+code, and the fairness and soak tests. `SlowHandlerCoalescesExpirations` is to check what its name says.
+
+**Principle.** None is broken; the framework does more work than it needs to, at the moment a thread can least afford it.
+
+### BUG-0361: No one has checked that each of the framework library's tests fails when the code it tests is broken {#bug_0361}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| How | BUG-0360 was found because `TimerTest.SlowHandlerCoalescesExpirations` passes whether or not timer expirations are combined: its name says it checks the combining, and it checks only that the timer runs three times. Andrew asked for every test of the framework library to be checked in the same way, as the next work once BUG-0128 and BUG-0360 are finished |
+| Impact | A test that cannot fail gives the same green result as a test that checks the property, so a defect in the code it is meant to protect goes unseen, as BUG-0360 did. Everything in the venue rests on the framework library's reactor, timers, queues and allocators |
+| Description | The project's rule is that a new test is made to fail on purpose, by breaking the code it tests, before it is trusted. The framework library's older tests were written before that rule and have never been checked this way, so some may not check what their names say |
+
+**What is wanted.** Agreed with Andrew, 23 December 2026, to be done once BUG-0128 and BUG-0360 are finished. The
+framework library has 95 files of unit tests and 16 of integration tests. For each test whose name or comment says
+that something holds, break the code that makes it hold, run the test, and confirm that it fails; then undo the
+break from a copy taken beforehand. Where the test does not fail, either strengthen it until it does, or, if the code
+does not do what the test's name says, record a bug. Work in batches of related tests, starting with the reactor,
+timers, the queues and the allocators, and report each batch: which tests were checked, what was broken, and what
+was found.
+
+**The lock-free structures need more than one run of each break.** A defect such as the ABA problem in the
+free list (a thread reads the head, another takes that node and the next and puts the first back, and the first
+thread's compare-and-swap then succeeds when it should not) shows only when threads interleave in one particular way,
+so a broken version can pass most runs. For the free list, the pools and the queues: run each break many times and
+report how often it was caught, not only whether; make the tests provoke the interleaving, with many threads, a pool of
+two or three nodes so a node comes back quickly, and, in a test build only, a pause between reading the head and the
+compare-and-swap; and run GenMC on the C++, which tries every interleaving, as [BUG-0313](#bug_0313) proposes. The TLA+
+models in `docs/framework/tla` already check broken versions, but they check the models, not the C++.
+
+**GenMC is proposed, not adopted.** GenMC is an open-source model checker for concurrent C and C++ programs, from the
+Max Planck Institute for Software Systems. Given a small test program (two or three threads doing a few pushes and pops,
+with assertions about what must hold), it compiles it with clang and runs it under every interleaving of the threads,
+including the reorderings of memory reads and writes that the C++ memory model allows for the orderings the code uses.
+It reports any interleaving that breaks an assertion, reads freed memory or races on data, with the steps that led to
+it. That covers what the other checks cannot: a test run sees only the interleavings that happen to occur; ThreadSanitizer
+watches real runs and reports data races, not wrong logic such as ABA; and the TLA+ models assume every thread sees
+memory writes in one order, which is the gap `docs/framework/tla/findings.md` names. Its limits: it checks only within
+the bounds the test program gives it; loops must be bounded; its support for the C++ standard library is partial, so
+the code checked would be pulled out into a test program of its own; and it needs a particular LLVM version. It is not
+installed. Whether the project uses it is Andrew's decision, to be taken after a trial: build it here, confirm it finds
+a fault put into the free list on purpose, and confirm it can be built on the Rocky 8 image and on a machine with no
+network, from a copied source release. If adopted, it goes in the Rocky 8 Dockerfile like any other tool.
+
+What GenMC's own pages say, read on 23 December 2026 (its README, manual and change log on GitHub; latest version
+0.20.0 of 31 October 2026): it is "a stateless model checker for C/C++ and Rust programs". C++ support was added as
+experimental in version 0.5 and improved in 0.9, and the pages give no current statement of how complete it is. The
+interfaces they document are C's: the C11 atomics of `stdatomic.h`, the `pthread` functions, `malloc` and `free`. They do
+not say whether `std::atomic`, `std::thread`, templates or `new` and `delete` work, nor whether a 16-byte
+compare-and-swap is supported, which `FixedSizeMemoryPool`'s free list depends on (it uses the `CMPXCHG16B`
+instruction). It needs LLVM 19 to 22 and a compiler of C++20; this machine has clang 18 and g++ 13. So the trial
+must first find whether GenMC can check the free list's own code; if it cannot take the 16-byte compare-and-swap, the
+check would be of a version holding the counter and a node's number in 8 bytes, which is a model of the code, not
+the code.
+
+Checkers tried and rejected for the lock-free code, so that they are not proposed again: IKOS, NASA's static
+analyser for C and C++, which Andrew tried. It analyses a program as if it had one thread, so it cannot find a fault
+that needs two threads to interleave. TLA+ with its model checker TLC is used, for the models in `docs/framework/tla`.
+
+**Principle.** None is broken by the tests themselves; the evidence that the principles hold is only as good as the
+tests that are its evidence.
+
+### BUG-0362: The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only {#bug_0362}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| How | Reading `scripts/release_check.py` on 23 December 2026, after Andrew made the HA suite with the secondary matching engine first compulsory before a release |
+| Impact | A release can be tagged without the unit and integration tests having run under ThreadSanitizer or AddressSanitizer, so a data race or a memory error that those tools would report can be released. And the release check's HA stage runs `ha_test.py --scenario all` only, so a release can be tagged without the scenarios in which the secondary matching engine leads having run |
+| Description | The release check is the list of checks that must pass before a release is tagged. It runs neither of the two checking builds the project has for its tests, nor the second half of the HA suite, so each depends on someone remembering to run it by hand |
+
+**What is wanted.** Agreed with Andrew, 23 December 2026. Three new stages in `scripts/release_check.py`, each able to be
+skipped by name like the others:
+
+1. **ThreadSanitizer:** build with `build.py --tsan` in its own build tree, and run the framework's and the
+   applications' unit and integration tests in it.
+2. **AddressSanitizer:** the same with `build.py --asan`.
+3. **The HA suite with the secondary matching engine first:** `ha_test.py --scenario all --secondary-engine-first`, on
+   the ordinary build, after the existing HA stage, with the WALs and the venue's other state cleared between the two.
+
+The venue's programs, the HA suite and the performance run stay on the ordinary build: an instrumented build runs
+several times slower, which would make the scenarios that depend on timing fail for that reason alone. The
+ThreadSanitizer build cannot check `FixedSizeMemoryPool`'s lock-free free list, which it replaces with a version
+guarded by a mutex because ThreadSanitizer cannot follow the `CMPXCHG16B` instruction (the header says why); the
+AddressSanitizer build runs the lock-free free list itself. The new stages are dropped by `--quick`, as the stages that
+need a deployed venue are, if they take more than a few minutes.
+
+**Principle.** None is broken; a release can be made without checks the project already has.
+
+### BUG-0363: Every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads {#bug_0363}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| How | `scripts/heap_allocation_count.py --expectations scripts/heap_allocation_expectations.toml`, run on 23 December 2026 to check BUG-0128's change, and its run of 22 December compared |
+| Impact | The reactor thread carries every order, so a heap call on it can delay an order behind it. The calls come from the housekeeping tick, not from handling an order, so they happen about once a second whatever the load, and the order round trip measured does not show them. The heap check passes regardless, because its expectations name only the four application threads on the order path (`FixOrderGateway`, `BinaryOrderGate`, `SequencerThread`, `MatchingEngineT`) and no reactor thread |
+| Description | Each program's reactor thread allocates and frees a little memory every time its housekeeping timer runs, which goes against the rule that the threads orders pass through do not use the heap during the day (principle F5). Nothing noticed, because the check for that rule does not look at reactor threads |
+
+**What happens now.** In the 60 seconds the window was open, each reactor thread made between 240 and 481 heap calls,
+each one freed again: `fixGwReactor` 244 (2,048 bytes), `binGwReactor` 244, `meReactor` 240 and 296, `seqReactor` 360
+and 481. The call stacks run through `TimerHandler::handle_event` (`TimerHandler.cpp`, where the housekeeping timer's
+ring calls `Reactor::on_housekeeping_tick`). The most frequent, 120 in a minute in the FIX gateway, is
+`std::vector<unsigned long>::resize`; inlining hides which of the tick's steps calls it. The run of 22 December 2026, before
+BUG-0128's change, gave the same counts (244, 244, 296, 240, 477 and 360), so that change did not cause them.
+
+**What is wanted.** Find which step of the housekeeping tick allocates, from a build without inlining or with `perf`
+on the reactor thread, and make it reuse storage made at start-up. Then add the reactor threads to
+`scripts/heap_allocation_expectations.toml` with a most of 0, and make the check fail on purpose with a deliberate
+allocation in the tick before trusting it.
+
+**Principle.** F5: no heap use on the order path during the day.
+
+### BUG-0364: The reactor writes a Warning each time a thread reports bytes used on a connection that has just closed, which is expected whenever a member disconnects {#bug_0364}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| How | Reading FIX gateway a's Quill log after the four-hour soak of BUG-0128's change, and the gateway logs of 10 to 21 December 2026 kept by `ha_test.py` |
+| Impact | A Warning that means nothing is wrong teaches an operator to ignore Warnings. In the soak of 23 December 2026 it was 435 of the gateway's 446 Warnings, one for about every second connection that closed |
+| Description | When a member's connection closes, the reactor removes it, and the gateway's thread may still afterwards tell the reactor how many of the bytes it was given it has used. The reactor finds no such connection and writes a Warning each time, though nothing has gone wrong |
+
+**What happens now.** An application thread that has read a connection's bytes reports how many it used with a
+`CommitRawBytes` command. If the connection has closed in between, the reactor finds it in neither
+`outbound_manager_` nor `inbound_manager_`, and logs "Reactor::process_control_commands: unknown connection id N for
+CommitRawBytes" at Warning (`Reactor.cpp`, the `CommitRawBytes` case of `process_control_commands`). The race is
+expected: the reactor closes the connection on its own thread while the application thread is still handling what it
+read. The gateway logs of 10 and 13 December 2026 have one each, for their one teardown each, so it predates BUG-0128's
+change.
+
+**What is wanted.** Treat it as sends to a connection that has gone are treated (`sends_to_gone_connections_`, reported
+once each housekeeping tick): counted, and logged at Debug when it happens, or reported in one line for each connection
+once a tick, so that a Warning still means something to act on.
+
+**Principle.** None is broken; a Warning should mean that someone needs to look.
+
+### BUG-0365: The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session {#bug_0365}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| How | Reading why one logon of the four-hour soak of BUG-0128's change waited five seconds for its numbering: the soak's "abandon" session had left the comp id `CLIENT` logged on, unread, on another connection |
+| Impact | While a comp id has two sessions open on one FIX gateway, what the venue sends for that comp id goes to whichever of the two the gateway finds first. In the soak the sequencer's answer giving the new session its numbering went to the old session, so the new session waited the full five seconds and then opened at sequence number 1, which a member expecting a higher number sees as a gap. Execution reports for the comp id are found the same way, by comp id |
+| Description | The binary gateway refuses a logon for a comp id that is already logged on through it. The FIX gateway has no such check, so the same member can have two sessions at once, and the gateway then cannot tell which of them a message from the venue is for |
+
+**What happens now.** `FixOrderGatewayThread` accepts a Logon for a comp id that already has an established session on
+the gateway. The sequencer sees the same comp id bound again ("re-bound from ... connection=558 to ... connection=560"
+in its log) and sends its `SessionBoundAck`, but the gateway finds the session it is for with
+`find_session_by_comp_id`, which returns the first session with that comp id in `sessions_`. In the soak of 23 December
+2026, at 16:39:24, connection 558 had been left logged on as `CLIENT` since 16:39:14, connection 560 logged on as
+`CLIENT`, the answer was applied to 558, and 560 logged "the sequencer did not report this session's numbering within
+5s -- opening the session at 1 anyway" at 16:39:29. The binary gateway refuses such a logon with
+`LogonOutcome::DuplicateCompId` (`BinaryOrderGatewayThread.cpp`), as `docs/venue/binary_order_gateway.md` states.
+
+**What is wanted.** The FIX gateway refuses a Logon for a comp id that already has a session on it, as the binary
+gateway does, with a Logout giving the reason; and a test, in each gateway, that a second logon of one comp id is
+refused while the first session is open and accepted once it has closed. Whether a comp id may hold a session on two
+gateways at once is a separate question: the sequencer notes the case and does not refuse it.
+
+**Principle.** None by name; a member's session must receive what the venue sends it.
+
 ## Closed
+
+### BUG-0128: Every timer start creates a new timer and every cancel destroys one, taking a lock and making system calls on the reactor thread {#bug_0128}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-10-11 |
+| Recorded | 2026-10-11 |
+| How | Reviewing principle F2 (no locks on fast paths) in `docs/design_principles.md`, and asking whether `Reactor::timer_registry_mutex_` could be allowed because timers are created at start-up. They are not: the framework has no way to create a timer separately from starting it |
+| Impact | Any application thread that starts or cancels a timer takes a mutex that the reactor thread also takes, and makes the reactor thread, which carries every order, allocate from the heap, create or close a file descriptor and make three or four system calls. Nothing stops an application from doing this on the order path |
+| Fixed | 2026-12-23 -- a thread creates every timer it will use while it initialises (`ApplicationThread::create_timer`, `create_recurring_timer_checked_between_messages`), and during the day only starts and stops it (`start_timer`, `stop_timer`), which re-arms or disarms the descriptor the reactor already has, with no lock and no allocation on either thread. Creating a timer once the thread is operational is refused. A ring from an earlier start is dropped by its arming number (`TimerArmingNumber`). The deadlines of sessions are kept in a `DeadlineTable`, on one timer per thread that ticks every 10 milliseconds while it holds a deadline. `timer_registry_mutex_` is removed. Design: [timers_created_once.md](framework/timers_created_once.md) |
+| Description | The framework has no way to create a timer once and reuse it: every start of a timer creates a new one and every cancel destroys it. Each of those takes a lock that the reactor thread also takes, and makes the reactor thread, which carries every order, allocate memory and make several system calls |
+
+**What happens now.** A thread creates its timers in `on_initial_event` or `on_app_ready_event`. Creating one puts a
+`CreateTimer` command on the reactor's queue; the reactor makes the timer's descriptor, unarmed, registers it with
+epoll, and keeps it until the thread shuts down. Timer numbers come from the thread's own block of numbers, so handing
+one out needs no lock. Creating a timer once the thread is operational throws `PreconditionAssertion`.
+
+`start_timer` and `stop_timer` put a `StartTimer` or `StopTimer` command on the queue, and the reactor makes one
+`timerfd_settime` call on the descriptor it has. Each start and each stop of a running timer moves the timer's arming
+number on; the start carries it to the reactor, every ring carries it back, and the thread drops a ring whose number is
+out of date before `on_timer_event` is called. `timer_is_running` says whether a timer will ring.
+
+The gateways keep their sessions' deadlines (the logon timeout, the wait for the authentication service, the wait for
+the logon reply's sequence number, the wait for a resend, and the once-a-second liveness deadline) in a `DeadlineTable`
+each, whose one timer is created at initialisation and ticks every 10 milliseconds while the table holds a deadline.
+Adding and removing a deadline sends nothing to the reactor. The grace period, the announcements and the matching
+engine's reconciliation use timers created at initialisation and started when needed.
+
+**How it was checked, 23 December 2026.**
+
+- Unit tests of timers, the deadline table and the arming number, and `TimerHeapUseIntegrationTest`, which counts no
+  allocation on the application thread or the reactor thread in a million starts and stops and a million deadlines.
+  Each new test was made to fail by breaking what it checks.
+- Every test program, the integration tests and `scripts/devsetup.sh`; every HA scenario, 163 of 163 with the primary
+  matching engine first and 56 of 56 with the secondary first.
+- Twenty alternating runs against the build from before: order round trip medians 79.36 and 79.59 µs at the 50th
+  percentile, 89.90 and 89.92 µs at the 99th, inside the spread between runs of one build.
+- `heap_allocation_count.py`: no heap call on the four order-path threads. What it found on the reactor threads predates
+  this change and is [BUG-0363](#bug_0363).
+- `fix_session_soak.py --hours 4 --seed 56`: 159 rounds and 712 untidy sessions, every probe answered at the first attempt; the gateway's descriptors back to 28 after every round that left no socket open, its resident memory between 265,052 and 265,072 kB in the last two hours, six threads throughout, no Error.
+
+The figures are in [timers_created_once.md](framework/timers_created_once.md), section 8.
+
+**Principle.** F2 in `docs/design_principles.md`: no lock on a path an order can take. It holds for timers.
 
 ### BUG-0342: An outgoing TLS connection made by the library does not check that the certificate names the server {#bug_0342}
 

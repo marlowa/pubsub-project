@@ -143,7 +143,7 @@ class OwnerThread : public ApplicationThread, public WalFollowerLinksInterface, 
         wal_.open(directory_, segment_size);
         write(initial_records_);
         service_ = std::make_unique<WalFollowerService>(get_logger(), wal_, positions_, *this, *this);
-        static_cast<void>(schedule_timer(std::chrono::microseconds{100}, TimerType(TimerType::Recurring)));
+        start_timer(create_timer(TimerType(TimerType::Recurring)), std::chrono::microseconds{100});
     }
 
     void on_timer_event(TimerID /*id*/) override {
@@ -410,7 +410,7 @@ class PartlyPublishedOwnerThread : public ApplicationThread, public WalFollowerL
         end_ = wal_.write_position();
         positions_.publish_committed(records); // the limit, deliberately ahead of the published write position
         service_ = std::make_unique<WalFollowerService>(get_logger(), wal_, positions_, *this, *this);
-        static_cast<void>(schedule_timer(std::chrono::microseconds{1000}, TimerType(TimerType::Recurring)));
+        start_timer(create_timer(TimerType(TimerType::Recurring)), std::chrono::microseconds{1000});
         ready.store(true, std::memory_order_release);
     }
 

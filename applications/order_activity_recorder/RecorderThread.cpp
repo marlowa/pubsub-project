@@ -190,11 +190,17 @@ void RecorderThread::on_initial_event() {
     for (const std::string& service : technical_event_services_) {
         connect_to_service(service);
     }
-    check_timer_ = start_recurring_timer(check_interval);
+    check_timer_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    start_timer(check_timer_, check_interval);
+    retry_timer_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
     if (test_events_config_.enabled) {
         test_events_.emplace(test_event_links_, test_events_config_.component, instance_id_, thread_name);
     }
     if (ha_enabled_) {
+        // Created now, while the thread initialises, and started when the work starts, which may be once the thread is
+        // operational: a test's connection is made first.
+        lease_tick_timer_ = create_recurring_timer_checked_between_messages();
+        connection_report_timer_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
         // Nothing about leading is kept on disk, so it starts knowing no epoch.
         lease_agent_.emplace(thread_name, get_logger(), lease_links_, fix_common::pair_id_of(pubsub_itc_fw_app::ComponentGroup::order_activity_recorder),
                              instance_id_, instance_id_ == 1 ? 2 : 1, arbiter_pool_voter_id, "the arbiter", lease_timing_, Clock::now(), 0,
@@ -226,8 +232,8 @@ void RecorderThread::start_work() {
     for (const char* service : {peer_service, arbiter_primary_service, arbiter_secondary_service}) {
         connect_to_service(service);
     }
-    lease_tick_timer_ = start_recurring_timer_checked_between_messages(pubsub_itc_fw::LeaseTiming::tick_interval);
-    connection_report_timer_ = start_recurring_timer(connection_report_interval);
+    start_timer(*lease_tick_timer_, pubsub_itc_fw::LeaseTiming::tick_interval);
+    start_timer(*connection_report_timer_, connection_report_interval);
 }
 
 void RecorderThread::on_termination_event([[maybe_unused]] const std::string& reason) {
@@ -816,15 +822,12 @@ void RecorderThread::forget_what_is_not_confirmed() {
     stuck_ = false;
     refusal_logged_.reset();
     pause_topic();
-    if (retry_timer_.has_value()) {
-        cancel_timer(*retry_timer_);
-        retry_timer_.reset();
-    }
+    stop_timer(retry_timer_);
 }
 
 void RecorderThread::try_again_later() {
-    if (!retry_timer_.has_value()) {
-        retry_timer_ = start_one_off_timer(producer_config_.retry_delay);
+    if (!timer_is_running(retry_timer_)) {
+        start_timer(retry_timer_, producer_config_.retry_delay);
     }
 }
 
@@ -958,7 +961,6 @@ void RecorderThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     } else if (id == connection_report_timer_) {
         send_connection_report_to_peer();
     } else if (id == retry_timer_) {
-        retry_timer_.reset();
         on_retry_timer();
     }
 }

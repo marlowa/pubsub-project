@@ -9,6 +9,7 @@
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/EventType.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
 
 using namespace pubsub_itc_fw;
@@ -72,10 +73,11 @@ TEST_F(EventMessageTest, ItcMessageZeroLengthPayload) {
 TEST_F(EventMessageTest, TimerEventCreation) {
     const TimerID tid(12'345);
 
-    const EventMessage message = EventMessage::create_timer_event(tid);
+    const EventMessage message = EventMessage::create_timer_event(tid, TimerArmingNumber(9));
 
     EXPECT_EQ(message.type().as_tag(), EventType::Timer);
     EXPECT_EQ(message.timer_id().get_value(), 12'345);
+    EXPECT_EQ(message.timer_arming_number(), TimerArmingNumber(9));
 
     EXPECT_EQ(message.payload_size(), 0U);
     EXPECT_EQ(message.payload(), nullptr);

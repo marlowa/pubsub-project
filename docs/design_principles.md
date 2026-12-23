@@ -115,14 +115,12 @@ source and by recording, with `perf`, every time a thread of the running venue w
 for a mutex (`lock-audit-report.txt`). Nothing checks that an order-handling thread does not wait for
 another thread by other means.
 
-**Today: broken in one place**, by a lock taken during the trading day, though not for each order.
+**Today: holds.**
 
-`Reactor::timer_registry_mutex_` is taken when an application thread starts or cancels a timer, and
-by the reactor thread when it creates or destroys the timer. It is not accepted as an exception. The
-framework has no way to create a timer separately from starting it, so every start creates a new
-timer and every cancel destroys one, and nothing stops that from happening on the order path. Timers
-are to be created during initialisation and only started and stopped afterwards, which leaves the lock
-nothing to protect. Recorded as [BUG-0128](bug_list.md#bug_0128).
+Timers take no lock. A thread creates its timers while it initialises, numbering them from a range of numbers that
+is its own, and during the day only starts and stops them; the reactor's table of timers is changed only by the
+reactor thread ([timers_created_once.md](framework/timers_created_once.md),
+[BUG-0128](bug_list.md#bug_0128), fixed).
 
 `Reactor::thread_registry_mutex_` is taken only at start-up and shutdown, where the tables of threads
 it guards are changed. The paths that run during the day read those tables without it: routing a
@@ -237,7 +235,10 @@ order-path thread with `scripts/heap_allocation_expectations.toml`, which allows
 in 60 seconds on any order-path thread: the sequencers', the matching engines' and both gateways'. `Wal::append` gives
 the writer its own small header and the caller's bytes as two pieces, which are copied straight into the mapped segment,
 so it allocates nothing whatever the size of the record ([BUG-0323](bug_list.md#bug_0323), closed), and
-`WalAppendHeapUseTest.cpp` requires that for records of 72 to 4,000 bytes. The count covers the load it applies; a path that load does not
+`WalAppendHeapUseTest.cpp` requires that for records of 72 to 4,000 bytes. Starting and stopping timers allocates nothing,
+on the thread that asks or on the reactor thread, because every timer is created while its thread initialises
+(principle F2; [timers_created_once.md](framework/timers_created_once.md)); `TimerHeapUseIntegrationTest.cpp` requires
+it for a million starts and stops and a million session deadlines added and removed. The count covers the load it applies; a path that load does not
 reach, such as a resend from far back ([BUG-0113](bug_list.md#bug_0113)), is not measured by it.
 
 ### F6. Messages are not copied

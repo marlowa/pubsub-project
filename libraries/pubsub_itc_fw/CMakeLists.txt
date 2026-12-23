@@ -61,6 +61,7 @@ set(PUBSUB_ITC_FW_SRC
         src/ApplicationThread.cpp
         src/CpuLayout.cpp
         src/CpuRegistry.cpp
+        src/DeadlineTable.cpp
         src/InetAddress.cpp
         src/EmptySlabQueue.cpp
         src/EventMessage.cpp

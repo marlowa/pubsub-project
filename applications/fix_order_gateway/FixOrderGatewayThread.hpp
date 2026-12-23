@@ -17,6 +17,8 @@
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
+#include <pubsub_itc_fw/DeadlineTable.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/HistogramHandle.hpp>
@@ -464,8 +466,8 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
         explicit SessionLayerLinks(FixOrderGatewayThread& owner) : owner_(owner) {}
         void send_bytes(fix_session::FixSessionLayer& session, std::string_view wire) override;
         void close_connection(fix_session::FixSessionLayer& session, const std::string& reason) override;
-        [[nodiscard]] pubsub_itc_fw::TimerID start_session_timer(std::chrono::milliseconds delay) override;
-        void cancel_session_timer(pubsub_itc_fw::TimerID timer) override;
+        [[nodiscard]] pubsub_itc_fw::DeadlineID add_session_deadline(fix_session::FixSessionLayer& session, std::chrono::milliseconds delay) override;
+        void remove_session_deadline(pubsub_itc_fw::DeadlineID deadline) override;
         [[nodiscard]] int64_t wall_clock_now_ns() override;
         [[nodiscard]] bool note_outbound_used(fix_session::FixSessionLayer& session, int32_t seq_num, int64_t record) override;
         [[nodiscard]] bool note_expected_inbound(fix_session::FixSessionLayer& session, int32_t expected) override;
@@ -612,7 +614,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void announce_sessions_on_new_link(pubsub_itc_fw::ConnectionID sequencer_connection_id);
     // Announces the sessions down a sequencer link that has just come up: now, or, when a test asks for a delay
     // ([test_events] delay_session_announcements_ms), when @p delay_timer_id fires.
-    void announce_sessions_when_due(pubsub_itc_fw::ConnectionID sequencer_connection_id, pubsub_itc_fw::TimerID& delay_timer_id);
+    void announce_sessions_when_due(pubsub_itc_fw::ConnectionID sequencer_connection_id, pubsub_itc_fw::TimerID delay_timer_id);
     // The timers for announcements a test asked to be delayed, one for each sequencer link.
     pubsub_itc_fw::TimerID announce_to_primary_timer_id_{};
     pubsub_itc_fw::TimerID announce_to_secondary_timer_id_{};
@@ -785,6 +787,20 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // expiry while entries remain.
     pubsub_itc_fw::TimerID grace_timer_id_{};
 
+    // The most deadlines one session waits for at once: the session layer's logon, resend request and liveness
+    // deadlines, and this gateway's deadlines for the sequencer's word on its numbering and for authentication.
+    static constexpr size_t most_deadlines_of_one_session = 5;
+
+    // The deadlines of the sessions this gateway holds, each keyed by its session's connection id. Sessions come and go
+    // during the day, so they cannot have timers of their own (docs/framework/timers_created_once.md, "Timers that belong to sessions"). Room
+    // for most_connected members' deadlines is allocated here; connections that have not logged on also hold one, and
+    // beyond that the table grows, logging at Warning.
+    pubsub_itc_fw::DeadlineTable session_deadlines_{get_logger(), "FixOrderGatewayThread sessions",
+                                                    config_.members_most_connected* most_deadlines_of_one_session};
+
+    // Handles a session deadline that has passed: the session layer's, or one of this gateway's own.
+    void on_session_deadline(pubsub_itc_fw::DeadlineID deadline, int64_t connection);
+
     // Drives the periodic report of each session's outbound sequence number to the sequencer.
     //
     // Periodic rather than only-at-unbind because the value matters most exactly when it
@@ -806,7 +822,6 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
 
     /** @brief Tells the sequencer where each established session's numbering has reached. */
     void report_session_sequence_numbers();
-    bool grace_timer_active_{false};
 
     // Ends every grace_sessions_ entry whose deadline has passed, and rearms for the next, if any.
     void expire_grace_sessions();

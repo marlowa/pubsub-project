@@ -95,7 +95,7 @@ void KafkaReportThread::ask(std::unique_ptr<KafkaRequest> request) {
 }
 
 void KafkaReportThread::on_app_ready_event() {
-    start_recurring_timer(collect_interval);
+    start_timer(create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring)), collect_interval);
 }
 
 void KafkaReportThread::on_termination_event([[maybe_unused]] const std::string& reason) {

@@ -38,7 +38,7 @@
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/ThreadLifecycleState.hpp>
 #include <pubsub_itc_fw/ThreadWithJoinTimeout.hpp>
-#include <pubsub_itc_fw/TimerHandler.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
 
@@ -308,61 +308,75 @@ class ApplicationThread {
     /**
      * @name Timer API Contract
      *
-     * The timer APIs (`start_one_off_timer`, `start_recurring_timer`,
-     * `cancel_timer`, and all user-overridable timer callbacks) have strict
-     * lifecycle and threading requirements. Violating any of these is a precondition failure.
+     * A thread creates every timer it will use while it initialises, and during the day only starts and stops them.
+     * Creating a timer makes a timer descriptor in the reactor, which allocates and makes system calls; starting or
+     * stopping one re-arms or disarms that descriptor, which takes no lock and allocates nothing, on this thread or on
+     * the reactor thread, whose time every order shares (docs/framework/timers_created_once.md).
+     *
+     * **Why creating a timer and starting it are separate**
+     * -----------------------------------------------------
+     * - Cost. Creating a timer is the expensive part, and a thread that created a timer at each start would pay it on
+     *   the reactor thread every time a session arrived or a lease was renewed, during the trading day. Creating every
+     *   timer at initialisation pays it once, before the venue takes orders.
+     * - Descriptors. A timer's descriptor is closed only when its thread shuts down. A descriptor closed during the
+     *   day frees its number for the next file or socket the process opens, and a mistaken second close of the old
+     *   timer would then close that file or socket.
+     * - No lock. Timers are created only while the thread initialises, by the thread itself, so the numbering of timers
+     *   needs no lock shared with other threads.
+     * - One id all day. A timer keeps its TimerID from its first start to its last, so the thread can hold it in a
+     *   field and ask timer_is_running() about it, without replacing the id at every start.
+     * - Known resources. The number of timers a thread holds is fixed once it is operational, so the descriptors and
+     *   memory timers take do not grow during the day.
+     * - Mistakes found at once. A timer created during the day is refused when it is created, in the first test that
+     *   does it, not discovered as a slow leak.
+     *
+     * Things that come and go during the day, such as the sessions of members, keep their deadlines in a DeadlineTable,
+     * which needs one timer of its own, created at initialisation, for any number of deadlines.
      *
      * **Threading Requirements**
      * --------------------------
-     * - Timer APIs must be called **only from within the owning
-     *   ApplicationThread's callback context** (e.g., `on_initial_event`,
-     *   `on_app_ready_event`, `on_itc_message`, `on_timer_event`, etc.).
-     * - They must never be called from other threads, including the Reactor
-     *   thread or application threads posting messages to each other.
-     * - Enforcement is performed by `assert_called_from_owner()`, which
-     *   compares the current pthread ID with the owning thread's ID.
+     * - The timer functions must be called **only from within the owning ApplicationThread's callback context** (e.g.,
+     *   `on_initial_event`, `on_app_ready_event`, `on_itc_message`, `on_timer_event`, etc.).
+     * - They must never be called from other threads, including the Reactor thread or application threads posting
+     *   messages to each other.
+     * - Enforcement is performed by `assert_called_from_owner()`, which compares the current pthread ID with the owning
+     *   thread's ID.
      *
      * **Lifecycle Requirements**
      * --------------------------
-     * - Timer APIs must not be called **before `start()` has been invoked**.
-     *   Prior to `start()`, the underlying thread object does not exist and
-     *   no timer operations are valid.
-     * - Timer APIs must not be called **after the thread has left the
-     *   Running band** (i.e., after entering `ShuttingDown` or `Terminated`).
-     * - Timers are created and owned by the Reactor; ApplicationThread only
-     *   schedules and cancels them.
+     * - A timer is created only while the thread initialises: in `on_initial_event` or `on_app_ready_event`. Creating
+     *   one once the thread is operational throws PreconditionAssertion, so a timer created during the day is found by
+     *   the first test that does it.
+     * - A timer is started and stopped as often as needed, from initialisation on.
+     * - Timers are destroyed only when the thread finishes.
+     *
+     * **A ring from an earlier start**
+     * --------------------------------
+     * A timer can ring just before it is stopped or started again, leaving its ring waiting in this thread's queue.
+     * Each timer keeps an arming number (TimerArmingNumber), moved on by every start and every stop, which each ring
+     * carries; a ring whose number is out of date is dropped before `on_timer_event` is called. So once `stop_timer` returns, `on_timer_event` is not called
+     * for that timer until it is started again, and once `start_timer` returns, it is called only for the new start.
      *
      * **Safety Guarantees**
      * ---------------------
-     * - If a timer API is called before the thread has started, or from the
-     *   wrong thread, a `PreconditionAssertion` is thrown.
-     * - These checks prevent undefined behaviour such as dereferencing a
-     *   null `thread_` pointer or manipulating timer state from the wrong
-     *   execution context.
+     * - If a timer function is called before the thread has started, or from the wrong thread, or is given a timer this
+     *   thread did not create, a `PreconditionAssertion` is thrown.
+     */
+
+    /**
+     * @brief Creates a timer, unarmed: it does not ring until start_timer starts it.
+     * @param [in] type One-off, ringing once for each start, or recurring, ringing at its interval until stopped.
+     * @return The timer's id; retain it to start and stop the timer, and to recognise it in on_timer_event.
      *
-     * These constraints ensure that timer operations are deterministic,
-     * thread-safe, and consistent with the Reactor's ownership model.
+     * @pre The thread is initialising: this is called from on_initial_event or on_app_ready_event. Violating this throws
+     *      PreconditionAssertion. So does creating more than timers_in_a_block - 1 timers, or a thread id above
+     *      highest_thread_id_with_timers, since the timer's number could not then be told from another thread's.
      */
+    TimerID create_timer(TimerType type);
 
     /**
-     * @brief Starts a one-off timer.
-     * @param [in] interval The timer interval.
-     * @return the TimerID for the timer created; retain it to cancel the timer
-     *         or to recognise it in on_timer_event.
-     */
-    TimerID start_one_off_timer(std::chrono::microseconds interval);
-
-    /**
-     * @brief Starts a recurring timer.
-     * @param [in] interval The timer interval, which must be greater than zero. A timer of no interval could only never
-     *                      fire or fire without pause, so it is refused with PreconditionAssertion on the calling thread.
-     * @return the TimerID for the timer created; retain it to cancel the timer
-     *         or to recognise it in on_timer_event.
-     */
-    TimerID start_recurring_timer(std::chrono::microseconds interval);
-
-    /**
-     * @brief Starts a recurring timer that keeps its interval however much work is waiting in this thread's queue.
+     * @brief Creates a recurring timer that keeps its interval however much work is waiting in this thread's queue,
+     *        unarmed until start_timer starts it.
      *
      * An ordinary timer's event goes into this thread's queue behind every message already there, and a thread that
      * prioritises data over timers handles it only once the queue is empty. A thread given more work than it can do,
@@ -375,18 +389,43 @@ class ApplicationThread {
      * Meant for the timer that renews a lease, whose lateness makes another instance take the lead. It cannot help when
      * one message takes longer than the interval to handle, since nothing runs while a handler runs.
      *
-     * @param [in] interval The timer interval, which must be greater than zero; refused with PreconditionAssertion
-     *                      otherwise.
-     * @return the TimerID for the timer created; retain it to recognise it in on_timer_event or to cancel it.
+     * @return The timer's id; retain it to start and stop the timer, and to recognise it in on_timer_event.
+     * @pre As for create_timer. Violating this throws PreconditionAssertion.
      */
-    TimerID start_recurring_timer_checked_between_messages(std::chrono::microseconds interval);
+    TimerID create_recurring_timer_checked_between_messages();
 
     /**
-     * @brief Cancels a timer.
-     * @param [in] id The TimerID returned when the timer was started. Unknown or
-     *                already-fired ids are ignored.
+     * @brief Starts a timer this thread created, or starts it again from now if it is running.
+     * @param [in] id       The timer, as create_timer or create_recurring_timer_checked_between_messages returned it.
+     * @param [in] interval How long until the timer rings, and for a recurring timer how often it rings after that. A
+     *                      one-off timer of no interval rings at once.
+     *
+     * Puts a command on the reactor's queue; the reactor re-arms the timer's descriptor. No lock and no allocation.
+     * A ring of an earlier start still waiting in this thread's queue is dropped when it is reached.
+     *
+     * @pre @p id is a timer this thread created, and a recurring timer's interval is greater than zero, since a timer of
+     *      no interval could only never ring or ring without pause. Violating this throws PreconditionAssertion.
      */
-    void cancel_timer(TimerID id);
+    void start_timer(TimerID id, std::chrono::microseconds interval);
+
+    /**
+     * @brief Stops a timer this thread created. Stopping a timer that is not running does nothing.
+     * @param [in] id The timer, as create_timer or create_recurring_timer_checked_between_messages returned it.
+     *
+     * Puts a command on the reactor's queue; the reactor disarms the timer's descriptor. No lock and no allocation. A ring
+     * already waiting in this thread's queue is dropped when it is reached.
+     *
+     * @pre @p id is a timer this thread created. Violating this throws PreconditionAssertion.
+     */
+    void stop_timer(TimerID id);
+
+    /**
+     * @brief Whether a timer this thread created is running: started, not stopped, and, for a one-off timer, not yet
+     *        rung. A one-off timer is no longer running by the time on_timer_event is called for its ring.
+     * @param [in] id The timer, as create_timer or create_recurring_timer_checked_between_messages returned it.
+     * @pre @p id is a timer this thread created. Violating this throws PreconditionAssertion.
+     */
+    [[nodiscard]] bool timer_is_running(TimerID id);
 
     /**
      * @name Connection API Contract
@@ -620,22 +659,6 @@ class ApplicationThread {
      * @param[in] connection_id The ConnectionID to be notified about. Owned by some other thread.
      */
     void request_writable_notification_for_connection_owned_elsewhere(const ConnectionID& connection_id);
-
-    /**
-     * @brief Schedules a high-resolution timer.
-     * @param [in] interval The delay or interval before the timer rings.
-     * @param [in] type Whether the timer is single-shot or recurring.
-     * @return The TimerID for the timer created.
-     *
-     * Timers are scheduled by ApplicationThread but managed by Reactor. Reactor owns
-     * the underlying timerfd, waits for it in epoll, reads it when it becomes
-     * readable, and enqueues one TimerRings event per ring into this thread's
-     * message queue. ApplicationThread never touches timerfds directly.
-     *
-     * Each call allocates a fresh TimerID; there is no name-based deduplication.
-     * To replace an existing timer, cancel it with its TimerID first.
-     */
-    TimerID schedule_timer(std::chrono::microseconds interval, TimerType type);
 
     /**
      * @brief When this thread last began handling an event.
@@ -998,10 +1021,9 @@ class ApplicationThread {
     void on_timer_id_event(TimerID id);
 
     /**
-     * @brief Called when a timer this thread scheduled rings.
-     * @param [in] id The TimerID returned by start_one_off_timer /
-     *                start_recurring_timer / schedule_timer. Compare against the
-     *                ids the thread retained to identify which timer fired.
+     * @brief Called when a timer this thread started rings. Not called for a ring from an earlier start of the timer.
+     * @param [in] id The TimerID returned by create_timer or create_recurring_timer_checked_between_messages. Compare
+     *                against the ids the thread retained to identify which timer rang.
      */
     virtual void on_timer_event([[maybe_unused]] TimerID id) {}
 
@@ -1116,21 +1138,45 @@ class ApplicationThread {
     std::atomic<int64_t> time_event_started_ns_{0};
     std::atomic<int64_t> time_event_finished_ns_{0};
 
-    // A timer started with start_recurring_timer_checked_between_messages: its id, its interval, and when it last ran,
-    // in nanoseconds on HighResolutionClock. Only this thread reads or writes these.
-    struct TimerCheckedBetweenMessages {
-        TimerID id;
+    // When a timer runs: when its ring is taken from this thread's queue, or also, for a recurring timer created by
+    // create_recurring_timer_checked_between_messages, before any message once its interval has passed.
+    enum class WhenATimerRuns { WhenItsRingIsTaken, AlsoCheckedBetweenMessages };
+
+    // A timer this thread created. Only this thread reads or writes these.
+    struct CreatedTimer {
+        TimerType type{TimerType::SingleShot};
+        WhenATimerRuns when{WhenATimerRuns::WhenItsRingIsTaken};
+        // Whether the timer is started and has not yet rung for the last time: a one-off timer stops running when its
+        // ring is handled.
+        bool running{false};
+        // Moved on by every start and every stop of a running timer. A ring carries the number of the start it belongs
+        // to, and a ring whose number differs from this is from an earlier start, and is dropped.
+        TimerArmingNumber arming_number{};
+        // For a timer checked between messages: its interval, and when it last ran, in nanoseconds on
+        // HighResolutionClock.
         int64_t interval_ns{0};
         int64_t last_ran_ns{0};
     };
-    std::vector<TimerCheckedBetweenMessages> timers_checked_between_messages_;
+
+    // The timers this thread created, in the order it created them: timer number t * timers_in_a_block + 1 + i, for
+    // thread t, is at index i. Grows only while the thread initialises.
+    std::vector<CreatedTimer> created_timers_;
+
+    // The indexes in created_timers_ of the timers checked between messages.
+    std::vector<size_t> timers_checked_between_messages_;
+
+    // Creates a timer for create_timer and create_recurring_timer_checked_between_messages.
+    TimerID create_timer_that_runs(TimerType type, WhenATimerRuns when);
+
+    // The timer @p id, which this thread created; throws PreconditionAssertion, naming @p asked_by, if it did not.
+    CreatedTimer& created_timer(TimerID id, const char* asked_by);
 
     // Runs each timer checked between messages whose interval has passed by now_ns. Returns whether any ran.
     bool run_timers_due_between_messages(int64_t now_ns);
 
-    // Called when a timer's queued event arrives. A timer checked between messages runs only if at least half its
-    // interval has passed since it last ran; any other timer runs.
-    void run_queued_timer(TimerID id);
+    // Called when a timer's ring is taken from the queue. A ring from an earlier start is dropped. A timer checked
+    // between messages runs only if at least half its interval has passed since it last ran; any other timer runs.
+    void run_queued_timer(TimerID id, TimerArmingNumber arming_number);
 
     // Returns true, having logged at Error and counted the refusal, if a payload of payload_bytes is larger than
     // largest_message_bytes_. Names the function refusing and, for a PDU, its pdu_id; send_raw passes no pdu_id.

@@ -315,9 +315,9 @@ London is 07:50 UTC in winter and 06:50 UTC in summer.
   more than one check away, the leader asks the engine then, so that the answer has arrived by the check at which
   the time comes, and the phase is entered at that check rather than the one after.
 - **A phase waiting on its conditions is reported once.** When the time has come and a condition does not hold,
-  the check says why at Warning, and says it again only at Debug until the reason changes. If more exact timing is ever wanted, the leader also starts a one-off timer
-  (`start_one_off_timer`) for the time remaining, and starts it again whenever the phase or the schedule
-  changes and whenever it takes the lead; the check once a second stays as a backstop.
+  the check says why at Warning, and says it again only at Debug until the reason changes. If more exact timing is ever wanted, the leader creates a one-off timer
+  while it initialises, starts it (`start_timer`) for the time remaining, and starts it again whenever the phase or
+  the schedule changes and whenever it takes the lead; the check once a second stays as a backstop.
 - **A halt is obeyed.** The check moves the phase on while trading is halted only as section 2.6 allows: not while halted because a matching engine cannot account for the orders the venue holds.
 - **A change is never written twice.** The check writes a phase change only while the venue is in that phase's
   predecessor, and writing it moves the venue on. A repeated check, an operator's request arriving in the same

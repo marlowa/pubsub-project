@@ -45,6 +45,7 @@
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
@@ -178,7 +179,8 @@ class ConnectingThread : public ApplicationThread {
         }
     }
     void on_app_ready_event() override {
-        timer_ = start_recurring_timer(std::chrono::milliseconds{1});
+        timer_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(timer_, std::chrono::milliseconds{1});
         if (!connect_in_initial_event_) {
             connect_to_service("peer");
         }
@@ -220,7 +222,8 @@ class ReconnectingThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        timer_ = start_recurring_timer(std::chrono::milliseconds{1});
+        timer_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(timer_, std::chrono::milliseconds{1});
         connect_to_service("peer");
     }
     void on_timer_event(TimerID id) override {

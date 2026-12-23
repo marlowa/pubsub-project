@@ -99,6 +99,7 @@
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
@@ -800,6 +801,7 @@ class SoakSenderThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
+        burst_timer_ = create_timer(TimerType(TimerType::Recurring));
         connect_to_service(receiver_service);
     }
 
@@ -809,7 +811,7 @@ class SoakSenderThread : public ApplicationThread {
 
         // One millisecond between bursts. Long enough that the reactor finishes the burst and
         // finds nothing left, which is the state the next burst has to wake it out of.
-        burst_timer_ = schedule_timer(std::chrono::microseconds(1000), TimerType(TimerType::Recurring));
+        start_timer(burst_timer_, std::chrono::microseconds(1000));
     }
 
     void on_connection_failed(const std::string& /*reason*/) override {}
@@ -825,7 +827,7 @@ class SoakSenderThread : public ApplicationThread {
         send_one_burst();
         ++bursts_done_;
         if (bursts_done_ >= soak_burst_count) {
-            cancel_timer(burst_timer_);
+            stop_timer(burst_timer_);
             all_bursts_sent.store(true, std::memory_order_release);
         }
     }
@@ -1106,9 +1108,9 @@ constexpr int fewest_acceptable_heartbeats = 100;
 /**
  * @brief Takes work from every source at once and reports what it saw of each.
  *
- * The ITC messages are what drives the command queue: each one is answered by asking the
- * reactor for a timer, so a test thread pushing messages in as fast as it can is also pushing
- * commands in as fast as it can.
+ * The ITC messages are what drives the command queue: every hundredth one is answered by
+ * starting a timer again, which sends the reactor a command, so a test thread pushing messages
+ * in as fast as it can is also pushing commands in as fast as it can.
  */
 class AllSourcesThread : public ApplicationThread {
   public:
@@ -1124,6 +1126,7 @@ class AllSourcesThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
+        load_timer_ = create_timer(TimerType(TimerType::SingleShot));
         ready.store(true, std::memory_order_release);
     }
 
@@ -1136,9 +1139,9 @@ class AllSourcesThread : public ApplicationThread {
         messages_from_threads.fetch_add(1, std::memory_order_release);
 
         // Answering with a request to the reactor is what puts this test's load on the command
-        // queue. Single-shot, so each one is asked for and then goes away by itself.
+        // queue. Each start of the one-off timer replaces the one before.
         if (timers_asked_for.fetch_add(1, std::memory_order_release) % 100 == 0) {
-            schedule_timer(std::chrono::microseconds(50'000), TimerType(TimerType::SingleShot));
+            start_timer(load_timer_, std::chrono::microseconds(50'000));
         }
     }
 
@@ -1147,6 +1150,9 @@ class AllSourcesThread : public ApplicationThread {
     void on_connection_established(ConnectionID /*id*/) override {}
     void on_connection_lost(const ConnectionID& /*id*/, const std::string& /*reason*/) override {}
     void on_raw_socket_message(const EventMessage& /*message*/) override {}
+
+  private:
+    TimerID load_timer_{};
 };
 
 /**
@@ -1170,7 +1176,7 @@ class HeartbeatThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        schedule_timer(heartbeat_interval, TimerType(TimerType::Recurring));
+        start_timer(create_timer(TimerType(TimerType::Recurring)), heartbeat_interval);
         ready.store(true, std::memory_order_release);
     }
 

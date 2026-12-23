@@ -133,8 +133,7 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     pubsub_itc_fw_app::Role role_{pubsub_itc_fw_app::Role::unknown};
     int32_t epoch_{0};
 
-    // Timer ids (default-constructed = not scheduled); on_timer_event compares
-    // a fired timer's id against these to identify it.
+    // Timer ids, each created at the initial event; on_timer_event compares a timer's id against these to identify it.
     pubsub_itc_fw::TimerID wal_snapshot_timer_id_{};
     pubsub_itc_fw::TimerID lease_tick_timer_id_{};
 
@@ -183,6 +182,7 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     void publish_the_appended_record(int64_t seq_no, int16_t pdu_id);
     // In a replay at a rate: the copy, read in order, and how far writing it has gone.
     pubsub_itc_fw::WalCursor replay_source_;
+    // Created at the initial event when there is a replay to write, and running while it is written.
     std::optional<pubsub_itc_fw::TimerID> replay_writing_timer_id_;
     std::optional<ReplayPace> replay_pace_;
     int64_t replay_reports_written_{0};

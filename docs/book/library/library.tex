@@ -750,35 +750,69 @@ The payload layout and generated code are specified in
 \section{Timers}
 \label{sec:fw_timers}
 
-An application thread can start a one-off timer or a recurring timer with an
-interval in microseconds. Each request receives a new \texttt{TimerID}; the
-framework does not assign timer names or replace a timer by name. The
-application retains the identifier to recognise the timer in its callback or
-to cancel it later. Scheduling and cancellation must be requested from the
-owning application thread, while it is running, normally from one of its
-callbacks. Timer identifiers are allocated by the reactor and are unique
-within that reactor.
+An application thread creates every timer it will use while it initialises,
+in \texttt{on\_initial\_event()} or \texttt{on\_app\_ready\_event()}, and
+during the trading day only starts and stops them. Creating a timer fixes its
+type, one-off or recurring, and returns its \texttt{TimerID}, which the timer
+keeps for the life of the thread. The application retains the identifier to
+recognise the timer in its callback and to start and stop it. Creating a timer
+once the thread is operational is refused with a precondition exception, as is
+any use of an identifier the thread did not create. All timer requests must
+come from the owning application thread.
+
+Creating and starting are separate because they cost different amounts.
+Creating a timer makes a timer descriptor, registers it with \texttt{epoll},
+and allocates and records the reactor's handler for it; starting or stopping a
+timer that exists is one system call, with no lock and no allocation. Created
+at start-up, timers add none of the cost of creation to the path every order
+takes, even when sessions come and go. A descriptor closed during the day could
+have its number reused by another file the process opens, so that a mistaken
+second close would close that file; descriptors of timers are closed only at
+shutdown. The descriptors and memory that timers use are fixed once the threads
+have initialised, and do not grow with activity.
+
+Each thread numbers its timers from a range of numbers that is its own, so
+creating a timer needs no lock and no counter shared with other threads.
+
+\begin{requirement}{R-0244}{No timer is created or destroyed during the trading day}
+  An application thread shall create its timers only while it initialises, and
+  the framework shall refuse to create one once the thread is operational.
+  Starting and stopping a timer shall take no lock and allocate no memory, on
+  the application thread or on the reactor thread. A timer's descriptor shall
+  be closed only when its thread shuts down.
+  \rationale{The reactor thread carries every order. A lock, an allocation or
+  the system calls that make and close a descriptor, taken whenever a session
+  arrives or leaves, would cost orders time exactly when the venue is busiest.
+  A descriptor closed during the day leaves a number another file can take,
+  which a mistaken second close would then close.}
+  \uncovered{no ha\_test scenario; TimerHeapUseIntegrationTest counts no
+  allocation on either thread in a million starts and stops, and TimerTest
+  checks that creating a timer once operational is refused and that a timer's
+  descriptor stays open until shutdown}
+\end{requirement}
 
 \subsection{Requests to the reactor}
 
 Application threads do not create or operate timer file descriptors
-themselves. When an application starts a timer, its thread builds an
-\texttt{AddTimer} control command containing the timer identifier, owner thread,
-interval and timer type, and puts the command on the reactor's control-command
-queue. Cancelling a timer sends a \texttt{CancelTimer} command with its
-identifier and owner. The reactor processes these commands on its own thread;
-when it is waiting for work, the command queue's wakeup descriptor alerts it
-to pending commands. This keeps timer state and descriptor registration under
-reactor ownership.
+themselves. Creating a timer puts a \texttt{CreateTimer} control command,
+containing the timer identifier, owner thread and timer type, on the reactor's
+control-command queue. Starting a timer sends a \texttt{StartTimer} command
+with the identifier and the interval, and stopping it sends a
+\texttt{StopTimer} command. The reactor processes these commands on its own
+thread, in the order each thread sent them; when it is waiting for work, the
+command queue's wakeup descriptor alerts it to pending commands. This keeps
+timer state and descriptor registration under reactor ownership.
 
 For each application timer, the reactor creates a non-blocking Linux
-\texttt{timerfd} driven by \texttt{CLOCK\_MONOTONIC} and registers it with the
-same \texttt{epoll} set used for sockets. The first expiration is after the
-requested interval. A one-off timer is armed for one expiration; a recurring
-timer uses that interval both for its first expiration and for each following
-expiration. Wall-clock changes therefore do not move the timer deadline. The
-reactor's event loop checks timer and socket readiness together, so timer
-handling does not require a separate timer thread.
+\texttt{timerfd} driven by \texttt{CLOCK\_MONOTONIC}, unarmed, and registers it
+with the same \texttt{epoll} set used for sockets. Starting the timer arms the
+descriptor; the first expiration is after the requested interval, counted from
+the start. A one-off timer is armed for one expiration; a recurring timer uses
+that interval both for its first expiration and for each following expiration.
+Starting a timer that is running arms it again from the new start. Wall-clock
+changes do not move the timer deadline. The reactor's event loop checks timer
+and socket readiness together, so timer handling does not require a separate
+timer thread.
 
 \subsection{Expiry delivery to the application thread}
 
@@ -797,9 +831,29 @@ Operating-system scheduling, reactor work and earlier application callbacks
 can delay delivery. If a recurring timer expires more than once before the
 reactor reads its descriptor, the reactor coalesces those expirations into
 one event. It does not enqueue one callback per missed interval. If the owner
-thread is not operational when the reactor handles an expiration, that
-expiration is dropped rather than delivered to a thread that is starting or
-shutting down.
+thread is not operational when the reactor handles an expiration, which happens
+only once the thread is shutting down, that expiration is dropped.
+
+A timer can expire just before it is stopped or started again, leaving its
+event in the thread's queue. Each timer therefore has an arming number, which
+every start and every stop moves on, and each event carries the number of the
+start that produced it. An event from
+an earlier start is dropped before the callback is called, so the callback
+never acts on a start that has been replaced: a logon timeout does not fire
+after the logon has arrived. A one-off timer stops counting as running when its
+event is taken, so its callback may start it again.
+
+\begin{requirement}{R-0245}{An expiry from a start that has been replaced is never acted on}
+  When a timer is started again or stopped, an expiry of its earlier start that
+  has not yet been handled shall be discarded, and the application's timer
+  callback shall not be called for it.
+  \rationale{The timer keeps its identifier from one start to the next, so the
+  identifier alone cannot tell an expiry of the earlier start from one of the
+  current start. Acting on the earlier one would, for example, time out a logon
+  that has already arrived.}
+  \uncovered{no ha\_test scenario; TimerTest.ARingFromAnEarlierStartIsDropped
+  checks it}
+\end{requirement}
 
 Application-thread event queues may also contain socket messages and other
 work when a timer event arrives. A thread normally handles events in queue
@@ -810,21 +864,90 @@ available in that queue drain. This lets a component process data such as a
 WAL acknowledgement before work initiated by a timer, while still delivering
 the timer callback on the same thread.
 
-\subsection{Cancellation and shutdown}
+\subsection{Deadlines of sessions}
 
-Calling \texttt{cancel\_timer()} puts a cancellation command on the reactor's
-control queue. When the reactor processes it, it removes the timer descriptor
-from \texttt{epoll} and releases the timer handler. Cancelling an unknown or
-already-expired identifier is ignored. Cancellation is asynchronous: a timer
-event that the reactor has already placed on the application thread's queue
-may still be handled, so the callback should check any component state that
-determines whether its work is still appropriate.
+A deadline is a moment by which something is expected to have happened, and at
+which the thread that set it acts if it has not. The gateways set deadlines for
+the sessions of members:
 
-The reactor tracks timers by their owning application thread. During shutdown
-it cancels that thread's remaining timers, so timer descriptors do not outlive
-their owner. The reactor also has its own recurring housekeeping timer; it
-runs reactor maintenance such as checking inbound connections for inactivity
-and does not invoke an application timer callback.
+\begin{itemize}
+  \item A member that connects must log on within a few seconds; if it has
+        not, the gateway closes the connection.
+  \item A gateway that has asked the authentication service whether a member's
+        password is right waits only so long for the answer, and refuses the
+        logon if it does not come.
+  \item A FIX gateway that has accepted a logon waits only so long to hear from
+        the venue which sequence number the session's reply carries.
+  \item A session that has asked the member to resend messages it missed waits
+        only so long for them.
+  \item Once a second, a session's liveness deadline passes and is set again,
+        and the session counts the seconds since it last sent and last received
+        anything. From those counts it decides when to send a heartbeat, when
+        to send a test request, and when to give up on a member that does not
+        answer.
+\end{itemize}
+
+Most deadlines are removed before they pass, because what they wait for
+happens: the member logs on, or the answer arrives. Only a deadline still held
+when its moment comes is acted on.
+
+Sessions arrive and leave during the day, in numbers not known in advance, so
+their deadlines cannot each be a timer created at start-up. A thread that holds
+sessions keeps their deadlines in a table of deadlines instead: for each
+deadline, the time it falls due and which session it belongs to. The table
+checks its deadlines on one recurring timer of its own, every 10 milliseconds,
+which runs only while the table holds a deadline. Room for the deadlines of the
+most members the thread accepts is allocated at start-up; if more are needed,
+the table grows and logs a warning. Adding and removing a deadline sends
+nothing to the reactor.
+
+\begin{requirement}{R-0246}{A session's deadline is acted on no earlier than it falls due, and soon after}
+  A deadline shall never be acted on before the moment it falls due. While its
+  thread is not busy with other work, it shall be acted on no more than one tick
+  of its table, 10 milliseconds, after that moment.
+  \rationale{A member is told how long it has, to log on or to answer a test
+  request, and must have all of that time. Acting much later would leave a
+  connection that should have been closed holding the venue's resources, and a
+  member waiting on a reply the venue has given up on. A tick of 10 milliseconds
+  is precise enough for deadlines counted in seconds.}
+  \uncovered{no ha\_test scenario;
+  TimerTest.ADeadlineIsActedOnNoEarlierThanItFallsDueAndWithinATickAfter checks
+  five deadlines of 50 milliseconds, allowing 15 milliseconds more than the tick
+  for the threads to be scheduled}
+\end{requirement}
+
+When a deadline is added, the table gives back an identifier, which the
+session keeps so that it can remove the deadline, and so that it can tell which
+of its deadlines has passed. The table keeps each deadline in a slot and gives
+the slot to a new deadline once the old one has passed or been removed, so an
+identifier holds both the slot and a count of how many times the slot has been
+given out.
+
+\begin{requirement}{R-0247}{Removing a deadline that has gone never removes another}
+  Removing a deadline that has already passed or been removed shall do nothing,
+  even when the table has since given its place to a new deadline.
+  \rationale{A session may remove a deadline twice, or remove one that has just
+  passed. If that removed the new deadline in the same place, which may belong
+  to another session, that session's timeout would never happen: a member that
+  never logged on would hold its connection all day.}
+  \uncovered{no ha\_test scenario;
+  DeadlineTableTest.RemovingAnIdThatHasPassedLeavesTheSlotsNewDeadlineAlone
+  checks it}
+\end{requirement}
+
+\subsection{Stopping and shutdown}
+
+Stopping a timer puts a \texttt{StopTimer} command on the reactor's control
+queue, and the reactor disarms the descriptor. Stopping a timer that is not
+running does nothing. An event already in the thread's queue from the start
+that was stopped is dropped when it is reached.
+
+The reactor tracks timers by their owning application thread. When the thread
+shuts down, the reactor removes its timers from \texttt{epoll} and closes their
+descriptors, so timer descriptors do not outlive their owner. The reactor also
+has its own recurring housekeeping timer; it runs reactor maintenance such as
+checking inbound connections for inactivity and does not invoke an application
+timer callback.
 
 \section{Configuration and logging}
 \label{sec:fw_configuration}

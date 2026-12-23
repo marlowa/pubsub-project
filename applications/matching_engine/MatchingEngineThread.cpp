@@ -220,6 +220,13 @@ void MatchingEngineThread::on_initial_event() {
     // first event delivered on this thread is this one, so the book is handed to it here, before
     // anything on this thread uses it.
     order_book_.hand_over_ownership();
+
+    // Created now, while the thread initialises, and started and stopped as the engine needs them during the day.
+    reconciliation_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    halt_request_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    peer_answer_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
+    void_request_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    lose_and_regain_lease_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
 }
 
 void MatchingEngineThread::on_app_ready_event() {
@@ -235,7 +242,8 @@ void MatchingEngineThread::on_app_ready_event() {
             get_reactor().metrics().register_histogram(order_path_metrics::execution_report_out_scope, order_path_metrics::order_path_elapsed_metric_name,
                                                        order_path_metrics::order_path_elapsed_help, config_.order_path_elapsed_buckets);
     }
-    book_metrics_timer_id_ = start_recurring_timer(book_metrics_sample_interval);
+    book_metrics_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    start_timer(book_metrics_timer_id_, book_metrics_sample_interval);
     publish_book_metrics();
 
     // How changes of leader go when the disk is slow (BUG-0228). Each is recorded on this thread, its one writer.
@@ -294,7 +302,8 @@ void MatchingEngineThread::on_app_ready_event() {
         }
         lease_agent_->keep_promises_in(*background_promise_recorder_, lease_promise_store_.load(), lease_promise_store_.load_statement(),
                                        std::chrono::steady_clock::now());
-        lease_tick_timer_id_ = start_recurring_timer_checked_between_messages(pubsub_itc_fw::LeaseTiming::tick_interval);
+        lease_tick_timer_id_ = create_recurring_timer_checked_between_messages();
+        start_timer(lease_tick_timer_id_, pubsub_itc_fw::LeaseTiming::tick_interval);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "MatchingEngineThread: leading only while the peer or the arbiter grants a lease (period={} ms); nothing is asked for during the first "
                    "period",
@@ -942,7 +951,7 @@ void MatchingEngineThread::lose_and_regain_lease_if_named(const pubsub_itc_fw_ap
     lost_and_regained_lease_ = true;
     // From a timer rather than here, so that the order is finished with first, as it is when a lease runs out between
     // two orders.
-    lose_and_regain_lease_timer_id_ = start_one_off_timer(std::chrono::milliseconds{1});
+    start_timer(lose_and_regain_lease_timer_id_, std::chrono::milliseconds{1});
 }
 
 CommandSource MatchingEngineThread::command_source_for(int64_t sequence_number) {
@@ -1237,7 +1246,6 @@ void MatchingEngineThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     }
 
     if (id == peer_answer_timer_id_) {
-        peer_answer_timer_id_ = pubsub_itc_fw::TimerID{};
         died_applying_check_.peer_answer_timer_fired();
         return;
     }
@@ -2171,12 +2179,11 @@ void MatchingEngineThread::CatchUpLinks::send_follow_request(const pubsub_itc_fw
 }
 
 void MatchingEngineThread::CatchUpLinks::start_retry_timer() {
-    owner_.reconciliation_timer_id_ = owner_.start_recurring_timer(std::chrono::seconds(owner_.config_.catch_up_retry_seconds));
+    owner_.start_timer(owner_.reconciliation_timer_id_, std::chrono::seconds(owner_.config_.catch_up_retry_seconds));
 }
 
 void MatchingEngineThread::CatchUpLinks::stop_retry_timer() {
-    owner_.cancel_timer(owner_.reconciliation_timer_id_);
-    owner_.reconciliation_timer_id_ = pubsub_itc_fw::TimerID{};
+    owner_.stop_timer(owner_.reconciliation_timer_id_);
 }
 
 void MatchingEngineThread::CatchUpLinks::request_halt() {
@@ -2184,14 +2191,13 @@ void MatchingEngineThread::CatchUpLinks::request_halt() {
 }
 
 void MatchingEngineThread::CatchUpLinks::start_halt_timer() {
-    if (!owner_.halt_request_timer_id_.is_valid()) {
-        owner_.halt_request_timer_id_ = owner_.start_recurring_timer(halt_request_interval);
+    if (!owner_.timer_is_running(owner_.halt_request_timer_id_)) {
+        owner_.start_timer(owner_.halt_request_timer_id_, halt_request_interval);
     }
 }
 
 void MatchingEngineThread::CatchUpLinks::stop_halt_timer() {
-    owner_.cancel_timer(owner_.halt_request_timer_id_);
-    owner_.halt_request_timer_id_ = pubsub_itc_fw::TimerID{};
+    owner_.stop_timer(owner_.halt_request_timer_id_);
 }
 
 void MatchingEngineThread::CatchUpLinks::region_rebuilt(int64_t through) {
@@ -2402,14 +2408,11 @@ pubsub_itc_fw::ConnectionID MatchingEngineThread::DiedApplyingLinks::ask_peer_wh
 }
 
 void MatchingEngineThread::DiedApplyingLinks::start_peer_answer_timer() {
-    owner_.peer_answer_timer_id_ = owner_.start_one_off_timer(owner_.config_.lease.period);
+    owner_.start_timer(owner_.peer_answer_timer_id_, owner_.config_.lease.period);
 }
 
 void MatchingEngineThread::DiedApplyingLinks::stop_peer_answer_timer() {
-    if (owner_.peer_answer_timer_id_.is_valid()) {
-        owner_.cancel_timer(owner_.peer_answer_timer_id_);
-        owner_.peer_answer_timer_id_ = pubsub_itc_fw::TimerID{};
-    }
+    owner_.stop_timer(owner_.peer_answer_timer_id_);
 }
 
 void MatchingEngineThread::DiedApplyingLinks::send_void_request(int64_t command) {
@@ -2424,14 +2427,11 @@ void MatchingEngineThread::DiedApplyingLinks::send_void_request(int64_t command)
 }
 
 void MatchingEngineThread::DiedApplyingLinks::start_void_request_timer() {
-    owner_.void_request_timer_id_ = owner_.start_recurring_timer(void_request_interval);
+    owner_.start_timer(owner_.void_request_timer_id_, void_request_interval);
 }
 
 void MatchingEngineThread::DiedApplyingLinks::stop_void_request_timer() {
-    if (owner_.void_request_timer_id_.is_valid()) {
-        owner_.cancel_timer(owner_.void_request_timer_id_);
-        owner_.void_request_timer_id_ = pubsub_itc_fw::TimerID{};
-    }
+    owner_.stop_timer(owner_.void_request_timer_id_);
 }
 
 void MatchingEngineThread::DiedApplyingLinks::settled(int64_t command, pubsub_itc_fw_app::DiedApplyingOutcome outcome) {

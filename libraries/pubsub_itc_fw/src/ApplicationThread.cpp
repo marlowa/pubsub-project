@@ -251,77 +251,137 @@ void ApplicationThread::post_message(ThreadID target_thread_id, EventMessage mes
     reactor_.route_message(target_thread_id, std::move(message));
 }
 
-TimerID ApplicationThread::start_one_off_timer(std::chrono::microseconds interval) {
-    return schedule_timer(interval, TimerType(TimerType::SingleShot));
+TimerID ApplicationThread::create_timer(TimerType type) {
+    return create_timer_that_runs(type, WhenATimerRuns::WhenItsRingIsTaken);
 }
 
-TimerID ApplicationThread::start_recurring_timer(std::chrono::microseconds interval) {
-    if (interval <= std::chrono::microseconds::zero()) {
+TimerID ApplicationThread::create_recurring_timer_checked_between_messages() {
+    return create_timer_that_runs(TimerType(TimerType::Recurring), WhenATimerRuns::AlsoCheckedBetweenMessages);
+}
+
+TimerID ApplicationThread::create_timer_that_runs(TimerType type, WhenATimerRuns when) {
+    assert_called_from_owner();
+    if (get_lifecycle_state().as_tag() >= ThreadLifecycleState::Operational) {
+        throw PreconditionAssertion(fmt::format("ApplicationThread {}: a timer is created while the thread initialises, in on_initial_event or "
+                                                "on_app_ready_event, not once it is operational: creating one takes the reactor's time with "
+                                                "system calls and allocation on the path every order takes",
+                                                thread_name_),
+                                    __FILE__, __LINE__);
+    }
+    const int thread = thread_id_.get_value();
+    if (thread < 0 || thread > highest_thread_id_with_timers) {
+        throw PreconditionAssertion(fmt::format("ApplicationThread {}: thread id {} has no block of timer numbers; the highest that has is {}", thread_name_,
+                                                thread, highest_thread_id_with_timers),
+                                    __FILE__, __LINE__);
+    }
+    if (created_timers_.size() >= static_cast<size_t>(timers_in_a_block - 1)) {
+        throw PreconditionAssertion(fmt::format("ApplicationThread {}: has created {} timers, the most one thread may", thread_name_, created_timers_.size()),
+                                    __FILE__, __LINE__);
+    }
+    const TimerID id(thread * timers_in_a_block + 1 + static_cast<int>(created_timers_.size()));
+    CreatedTimer timer;
+    timer.type = type;
+    timer.when = when;
+    created_timers_.push_back(timer);
+    if (when == WhenATimerRuns::AlsoCheckedBetweenMessages) {
+        timers_checked_between_messages_.push_back(created_timers_.size() - 1);
+    }
+
+    ReactorControlCommand command(ReactorControlCommand::CommandTag::CreateTimer);
+    command.owner_thread_id_ = thread_id_;
+    command.timer_id_ = id;
+    command.timer_type_ = type;
+    reactor_.enqueue_control_command(command);
+    return id;
+}
+
+ApplicationThread::CreatedTimer& ApplicationThread::created_timer(TimerID id, const char* asked_by) {
+    const int64_t index = static_cast<int64_t>(id.get_value()) - static_cast<int64_t>(thread_id_.get_value()) * timers_in_a_block - 1;
+    if (index < 0 || index >= static_cast<int64_t>(created_timers_.size())) {
+        throw PreconditionAssertion(
+            fmt::format("ApplicationThread {}: {} was given timer id {}, which this thread did not create", thread_name_, asked_by, id.get_value()), __FILE__,
+            __LINE__);
+    }
+    return created_timers_[static_cast<size_t>(index)];
+}
+
+void ApplicationThread::start_timer(TimerID id, std::chrono::microseconds interval) {
+    assert_called_from_owner();
+    CreatedTimer& timer = created_timer(id, "start_timer");
+    if (timer.type == TimerType(TimerType::Recurring) && interval <= std::chrono::microseconds::zero()) {
         throw PreconditionAssertion(
             fmt::format("ApplicationThread {}: a recurring timer needs an interval greater than zero, or it would never fire", thread_name_), __FILE__,
             __LINE__);
     }
-    return schedule_timer(interval, TimerType(TimerType::Recurring));
+    timer.arming_number = next_arming_number(timer.arming_number);
+    timer.running = true;
+    if (timer.when == WhenATimerRuns::AlsoCheckedBetweenMessages) {
+        timer.interval_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(interval).count();
+        timer.last_ran_ns = HighResolutionClock::now().time_since_epoch().count();
+    }
+
+    ReactorControlCommand command(ReactorControlCommand::CommandTag::StartTimer);
+    command.owner_thread_id_ = thread_id_;
+    command.timer_id_ = id;
+    command.interval_ = interval;
+    command.timer_arming_number_ = timer.arming_number;
+    reactor_.enqueue_control_command(command);
 }
 
-TimerID ApplicationThread::start_recurring_timer_checked_between_messages(std::chrono::microseconds interval) {
-    const TimerID id = start_recurring_timer(interval);
-    const int64_t interval_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(interval).count();
-    timers_checked_between_messages_.push_back(TimerCheckedBetweenMessages{id, interval_ns, HighResolutionClock::now().time_since_epoch().count()});
-    return id;
+void ApplicationThread::stop_timer(TimerID id) {
+    assert_called_from_owner();
+    CreatedTimer& timer = created_timer(id, "stop_timer");
+    if (!timer.running) {
+        return;
+    }
+    timer.running = false;
+    // Moved on so that a ring already in the queue is dropped when it is reached.
+    timer.arming_number = next_arming_number(timer.arming_number);
+
+    ReactorControlCommand command(ReactorControlCommand::CommandTag::StopTimer);
+    command.owner_thread_id_ = thread_id_;
+    command.timer_id_ = id;
+    reactor_.enqueue_control_command(command);
+}
+
+bool ApplicationThread::timer_is_running(TimerID id) {
+    assert_called_from_owner();
+    return created_timer(id, "timer_is_running").running;
 }
 
 bool ApplicationThread::run_timers_due_between_messages(int64_t now_ns) {
     bool any_ran = false;
-    // By index, and with the id copied out, because a handler may start or cancel a timer, which changes the list.
-    // A range-based loop would go on reading the list's old storage after a new timer made the list move.
-    // NOLINTNEXTLINE(modernize-loop-convert)
-    for (size_t index = 0; index < timers_checked_between_messages_.size(); ++index) {
-        TimerCheckedBetweenMessages& timer = timers_checked_between_messages_[index];
-        if (now_ns - timer.last_ran_ns < timer.interval_ns) {
+    // created_timers_ does not change once the thread is operational, so a handler that starts or stops a timer leaves
+    // these references good.
+    for (const size_t index : timers_checked_between_messages_) {
+        CreatedTimer& timer = created_timers_[index];
+        if (!timer.running || now_ns - timer.last_ran_ns < timer.interval_ns) {
             continue;
         }
         timer.last_ran_ns = now_ns;
-        const TimerID id = timer.id;
-        on_timer_id_event(id);
+        on_timer_id_event(TimerID(thread_id_.get_value() * timers_in_a_block + 1 + static_cast<int>(index)));
         any_ran = true;
     }
     return any_ran;
 }
 
-void ApplicationThread::run_queued_timer(TimerID id) {
-    for (TimerCheckedBetweenMessages& timer : timers_checked_between_messages_) {
-        if (timer.id != id) {
-            continue;
-        }
+void ApplicationThread::run_queued_timer(TimerID id, TimerArmingNumber arming_number) {
+    CreatedTimer& timer = created_timer(id, "a timer's ring");
+    if (arming_number != timer.arming_number || !timer.running) {
+        PUBSUB_LOG(logger_, FwLogLevel::Debug, "Thread {}: dropped a ring of timer id {} from an earlier start", thread_name_, id.get_value());
+        return;
+    }
+    if (timer.type == TimerType(TimerType::SingleShot)) {
+        timer.running = false;
+    }
+    if (timer.when == WhenATimerRuns::AlsoCheckedBetweenMessages) {
         const int64_t now_ns = HighResolutionClock::now().time_since_epoch().count();
         if (now_ns - timer.last_ran_ns < timer.interval_ns / 2) {
             return;
         }
         timer.last_ran_ns = now_ns;
-        break;
     }
     on_timer_id_event(id);
-}
-
-void ApplicationThread::cancel_timer(TimerID id) {
-    assert_called_from_owner();
-
-    // An unset (default-constructed) id means "no timer" -- e.g. a timer field
-    // that was never armed, or one whose one-shot already fired. Cancelling it is
-    // a no-op, so avoid sending a command the reactor would only reject.
-    if (!id.is_valid()) {
-        return;
-    }
-    timers_checked_between_messages_.erase(std::remove_if(timers_checked_between_messages_.begin(), timers_checked_between_messages_.end(),
-                                                          [id](const TimerCheckedBetweenMessages& timer) { return timer.id == id; }),
-                                           timers_checked_between_messages_.end());
-
-    PUBSUB_LOG(logger_, FwLogLevel::Info, "Thread {} sending cancel timer command to reactor for timer id {}", thread_name_, id.get_value());
-    ReactorControlCommand command(ReactorControlCommand::CommandTag::CancelTimer);
-    command.owner_thread_id_ = thread_id_;
-    command.timer_id_ = id;
-    reactor_.enqueue_control_command(command);
 }
 
 void ApplicationThread::connect_to_service(const std::string& service_name) const {
@@ -802,7 +862,7 @@ void ApplicationThread::process_message(const EventMessage& message) {
 
         case EventType::Timer: {
             PUBSUB_LOG(logger_, FwLogLevel::Debug, "Thread {}: Received timer message", thread_name_);
-            run_queued_timer(message.timer_id());
+            run_queued_timer(message.timer_id(), message.timer_arming_number());
             break;
         }
 
@@ -913,23 +973,6 @@ void ApplicationThread::set_lifecycle_state(ThreadLifecycleState::Tag new_tag) {
                ThreadLifecycleState::to_string(new_tag));
 
     lifecycle_state_.store(new_tag, std::memory_order_release);
-}
-
-TimerID ApplicationThread::schedule_timer(std::chrono::microseconds interval, TimerType type) {
-    assert_called_from_owner();
-
-    // Ask Reactor to create and register the timerfd. The reactor allocates a
-    // globally unique id, so there is no name-based deduplication here: callers
-    // that want to replace a timer cancel it (by id) first.
-    TimerID id = reactor_.allocate_timer_id();
-    ReactorControlCommand command(ReactorControlCommand::CommandTag::AddTimer);
-    command.owner_thread_id_ = thread_id_;
-    command.timer_id_ = id;
-    command.interval_ = interval;
-    command.timer_type_ = type;
-    reactor_.enqueue_control_command(command);
-
-    return id;
 }
 
 void ApplicationThread::enqueue_send_pdu_command(const ConnectionID& connection_id, SlabHandle slab_id, void* chunk, uint32_t payload_bytes,

@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -10,6 +11,7 @@
 #include <pubsub_itc_fw/EventType.hpp>
 #include <pubsub_itc_fw/SlabHandle.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
 
 namespace pubsub_itc_fw {
@@ -59,11 +61,12 @@ class EventMessage {
     struct Header {
         EventType type;
         int payload_size;
-        int64_t tail_position;          ///< Used for RawSocketCommunication events.
-        TimerID timer_id;               ///< Used for Timer events.
-        std::string reason;             ///< Used for Termination and ConnectionFailed/ConnectionLost events.
-        ThreadID originating_thread_id; ///< Used for InterthreadCommunication events.
-        ConnectionID connection_id;     ///< Used for ConnectionEstablished and ConnectionLost events.
+        int64_t tail_position;                 ///< Used for RawSocketCommunication events.
+        TimerID timer_id;                      ///< Used for Timer events.
+        TimerArmingNumber timer_arming_number; ///< Used for Timer events: the start the ring belongs to (TimerHandler::arm).
+        std::string reason;                    ///< Used for Termination and ConnectionFailed/ConnectionLost events.
+        ThreadID originating_thread_id;        ///< Used for InterthreadCommunication events.
+        ConnectionID connection_id;            ///< Used for ConnectionEstablished and ConnectionLost events.
     };
 
   private:
@@ -97,7 +100,7 @@ class EventMessage {
      * @param[in] size         The size of the payload in bytes.
      */
     EventMessage(EventType type, const uint8_t* payload_data, int size)
-        : header_{type, size, 0, TimerID(), "", ThreadID(), ConnectionID()}, payload_(payload_data) {}
+        : header_{type, size, 0, TimerID(), TimerArmingNumber(), "", ThreadID(), ConnectionID()}, payload_(payload_data) {}
 
   public:
     // Disallow copy, allow move.
@@ -177,10 +180,12 @@ class EventMessage {
 
     /**
      * @brief Factory method for timer events.
-     * @param[in] timer_id The ID of the expired timer.
+     * @param[in] timer_id    The ID of the timer that rang.
+     * @param[in] arming_number The number the owning thread gave the start that armed the timer, by which the thread
+     *                          drops a ring left over from an earlier start.
      * @return EventMessage instance.
      */
-    [[nodiscard]] static EventMessage create_timer_event(TimerID timer_id);
+    [[nodiscard]] static EventMessage create_timer_event(TimerID timer_id, TimerArmingNumber arming_number);
 
     /**
      * @brief Factory method for termination events.
@@ -340,6 +345,13 @@ class EventMessage {
      * @return The timer ID.
      */
     [[nodiscard]] TimerID timer_id() const;
+
+    /**
+     * @brief The number the owning thread gave the start that armed the timer that rang.
+     *
+     * Valid only for Timer events.
+     */
+    [[nodiscard]] TimerArmingNumber timer_arming_number() const;
 
     /**
      * @brief Gets the reason string.

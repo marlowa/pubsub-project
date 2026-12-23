@@ -39,7 +39,7 @@ Subclasses override these to implement their behaviour:
 | `on_app_ready_event()` | All threads are operational; start sending traffic |
 | `on_termination_event(reason)` | A `Termination` event arrived, for example because the process received SIGTERM or SIGINT; release resources |
 | `on_itc_message(msg)` | ITC message delivered from another thread — **pure virtual** |
-| `on_timer_event(id)` | A timer fired; `id` is the `TimerID` returned by `start_one_off_timer`, `start_recurring_timer` or `start_recurring_timer_checked_between_messages` (compare against retained ids to identify it) |
+| `on_timer_event(id)` | A timer fired; `id` is the `TimerID` returned by `create_timer` or `create_recurring_timer_checked_between_messages` when the timer was created (compare against retained ids to identify it). A ring from an earlier start of the same timer is dropped before this is called |
 | `on_pubsub_message(msg)` | Pub/sub delivery |
 | `on_raw_socket_message(msg)` | Raw byte stream delivery (see [Socket Comms](socket_comms.md)) |
 | `on_framework_pdu_message(msg)` | Inbound PDU delivered — **the thread must call `release_pdu_payload(msg)` once it has finished with the payload**, which returns the chunk to the reactor's inbound slab allocator |
@@ -54,12 +54,32 @@ One further virtual changes the order of delivery rather than receiving an event
 other messages taken in the same pass, so that a heartbeat or snapshot timer does not delay a
 data message that arrived at the same moment.
 
+### Timers
+A thread creates every timer it will use while it initialises, in `on_initial_event` or `on_app_ready_event`, with
+`create_timer(type)`, which returns the timer's `TimerID`; the type, one-off or recurring, is fixed then. Creating a
+timer once the thread is operational throws `PreconditionAssertion`. During the day the thread uses only:
+
+- `start_timer(id, interval)`, which starts the timer, or starts it again from now if it is running;
+- `stop_timer(id)`, which stops it, and does nothing if it is not running;
+- `timer_is_running(id)`, which says whether the timer will ring. A one-off timer stops counting as running when its
+  ring is taken, before `on_timer_event` is called, so a handler may start it again.
+
+A start replaces any start before it, and so does a stop: a ring that an earlier start has already left in the queue
+is dropped before `on_timer_event` is called. None of the three takes a lock or allocates, and starting or stopping
+sends the reactor one command, which it handles with one system call. Every function taking a `TimerID` throws
+`PreconditionAssertion` for an id this thread did not create. Why creating and starting are separate is set out in
+[Timers created once, started and stopped many times](timers_created_once.md).
+
+Deadlines that belong to sessions, which come and go during the day, are not each a timer. A thread keeps them in a
+`DeadlineTable`, which checks them on one recurring timer of its own, every 10 milliseconds, running only while the
+table holds a deadline.
+
 ### A timer that keeps its interval under load
 A timer's event goes into the thread's queue behind every message already there. A thread given
 more work than it can do keeps a long queue, and its timers wait behind it; a thread that
 prioritises data over timers runs them only once the queue is empty.
 
-`start_recurring_timer_checked_between_messages(interval)` starts a recurring timer that is also
+`create_recurring_timer_checked_between_messages()` creates a recurring timer that, once started, is also
 checked by the clock before each message is handled. Once its interval has passed since it last
 ran, `on_timer_event` is called with its id at once, between that message and the one before,
 however many messages are still waiting. The clock is the one already read before each message
@@ -68,7 +88,7 @@ arrives through the queue as an ordinary timer's does, so that an idle thread ru
 runs it then only when at least half the interval has passed since it last ran, so that the two
 ways do not run it twice in quick succession.
 
-The timer that renews a lease is started this way in every component that holds one: the
+The timer that renews a lease is created this way in every component that holds one: the
 sequencer, the matching engine, the matching engine publisher and the arbiter. A lease renewed
 late lets another instance take the lead, although nothing has failed. Nothing runs while a
 handler runs, so a single message whose handling takes longer than the lease still delays it.

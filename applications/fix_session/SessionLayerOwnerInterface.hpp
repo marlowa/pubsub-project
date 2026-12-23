@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-#include <pubsub_itc_fw/TimerID.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
 
 #include <ResendSummary.hpp>
 
@@ -36,11 +36,14 @@ class SessionLayerOwnerInterface {
     /// Closes the session's connection. The program learns that it has gone in the usual way, and destroys the session.
     virtual void close_connection(FixSessionLayer& session, const std::string& reason) = 0;
 
-    /// Starts a timer that fires once, after @p delay. The program hands the timer's firing to FixSessionLayer::on_timer.
-    [[nodiscard]] virtual pubsub_itc_fw::TimerID start_session_timer(std::chrono::milliseconds delay) = 0;
+    /// Adds a deadline of @p session's, @p delay from now. When it passes, the program hands it to the session's
+    /// FixSessionLayer::on_deadline. A deadline rather than a timer, because sessions come and go during the day and a
+    /// thread creates its timers only while it initialises (pubsub_itc_fw::DeadlineTable).
+    [[nodiscard]] virtual pubsub_itc_fw::DeadlineID add_session_deadline(FixSessionLayer& session, std::chrono::milliseconds delay) = 0;
 
-    /// Cancels a timer started by start_session_timer. A timer that is not running is ignored.
-    virtual void cancel_session_timer(pubsub_itc_fw::TimerID timer) = 0;
+    /// Removes a deadline added by add_session_deadline. One that has passed or been removed, or a default-constructed
+    /// id, is ignored.
+    virtual void remove_session_deadline(pubsub_itc_fw::DeadlineID deadline) = 0;
 
     /// The time by the wall clock, in nanoseconds since the epoch.
     [[nodiscard]] virtual int64_t wall_clock_now_ns() = 0;

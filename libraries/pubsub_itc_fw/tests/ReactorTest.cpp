@@ -13,6 +13,7 @@
 #include <sstream>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <sys/epoll.h>
 
@@ -37,6 +38,7 @@
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/ThreadLifecycleState.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
 
@@ -208,11 +210,11 @@ class TestApplicationThread : public ApplicationThread {
 /**
  * @brief Schedules a number of recurring timers and records which of them fire.
  *
- * Scheduling a timer is how a test can send the reactor a control command and then see, from
- * the outside, whether the reactor acted on it. The application thread asks for the timer, the
- * request crosses to the reactor as a ReactorControlCommand, and the reactor creates the
- * descriptor. A command that is lost produces a timer that never fires, which is the failure
- * these tests are looking for.
+ * Starting a timer is how a test can send the reactor a control command and then see, from
+ * the outside, whether the reactor acted on it. The application thread creates its timers while
+ * it initialises and starts them later; each start crosses to the reactor as a
+ * ReactorControlCommand, and the reactor arms the descriptor. A command that is lost produces a
+ * timer that never fires, which is the failure these tests are looking for.
  *
  * Recurring rather than single-shot, so that a timer which fires late still fires at all and the
  * test is not a race against one chance.
@@ -254,7 +256,11 @@ class TimerSchedulingThread : public ApplicationThread {
     }
 
   protected:
-    void on_initial_event() override {}
+    void on_initial_event() override {
+        for (int i = 0; i < timers_wanted; ++i) {
+            created_.push_back(create_timer(TimerType(TimerType::Recurring)));
+        }
+    }
 
     void on_app_ready_event() override {
         if (!schedule_when_messaged) {
@@ -276,13 +282,14 @@ class TimerSchedulingThread : public ApplicationThread {
   private:
     void ask_for_the_timers() {
         const std::lock_guard<std::mutex> lock(mutex_);
-        for (int i = 0; i < timers_wanted; ++i) {
-            const TimerID id = schedule_timer(std::chrono::microseconds(1000), TimerType(TimerType::Recurring));
+        for (const TimerID id : created_) {
+            start_timer(id, std::chrono::microseconds(1000));
             scheduled_.insert(id.get_value());
         }
     }
 
     mutable std::mutex mutex_;
+    std::vector<TimerID> created_;
     std::set<int> scheduled_;
     std::set<int> fired_;
 };
@@ -825,7 +832,7 @@ TEST_F(ReactorTest, FinalizePromotesShuttingDownToTerminated) {
     EXPECT_EQ(t->get_lifecycle_state().as_tag(), ThreadLifecycleState::Terminated);
 }
 
-TEST_F(ReactorTest, CancelTimerWrongOwnerThrows) {
+TEST_F(ReactorTest, StartingOrStoppingAnotherThreadsTimerThrows) {
     const ReactorConfiguration configuration;
     Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
@@ -837,10 +844,13 @@ TEST_F(ReactorTest, CancelTimerWrongOwnerThrows) {
     reactor.register_thread(t1);
     reactor.register_thread(t2);
 
-    const TimerID tid = reactor.allocate_timer_id();
-    reactor.create_timer_fd(tid, ThreadID(1), std::chrono::milliseconds(10), TimerType(TimerType::SingleShot));
+    // The first timer of thread 1's block of timer numbers.
+    const TimerID tid(1 * timers_in_a_block + 1);
+    reactor.create_timer_fd(tid, ThreadID(1), TimerType(TimerType::SingleShot));
 
-    EXPECT_THROW(reactor.cancel_timer_fd(ThreadID(2), tid), PreconditionAssertion); // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)
+    EXPECT_THROW(reactor.start_timer_fd(ThreadID(2), tid, std::chrono::milliseconds(10), TimerArmingNumber(1)),
+                 PreconditionAssertion);                                          // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)
+    EXPECT_THROW(reactor.stop_timer_fd(ThreadID(2), tid), PreconditionAssertion); // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)
 }
 
 TEST_F(ReactorTest, DispatchEventsUnknownFdIsIgnored) {

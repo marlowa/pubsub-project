@@ -284,6 +284,15 @@ FixOrderGatewayThread::FixOrderGatewayThread(pubsub_itc_fw::ApplicationThread::C
 }
 
 void FixOrderGatewayThread::on_app_ready_event() {
+    // Every timer this gateway uses, created while it initialises, and started and stopped as needed during the day.
+    session_deadlines_.create_timer(*this);
+    grace_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
+    announce_to_primary_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
+    announce_to_secondary_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
+    order_progress_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    authentication_heartbeat_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    sequence_report_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+
     // Only when a test started this gateway (docs/availability/test_events.md).
     if (config_.test_events.enabled) {
         test_events_.emplace(test_event_links_, config_.test_events.component, static_cast<int64_t>(config_.instance_id), "FixOrderGatewayThread");
@@ -298,9 +307,9 @@ void FixOrderGatewayThread::on_app_ready_event() {
                                      "FixOrderGatewayThread");
     }
 
-    order_progress_timer_id_ = start_recurring_timer(order_progress_timer_interval);
+    start_timer(order_progress_timer_id_, order_progress_timer_interval);
 
-    authentication_heartbeat_timer_id_ = start_recurring_timer(config_.authentication_heartbeat_interval);
+    start_timer(authentication_heartbeat_timer_id_, config_.authentication_heartbeat_interval);
     connect_to_service("authentication_service_primary");
     if (config_.ha_enabled) {
         connect_to_service("authentication_service_secondary");
@@ -310,7 +319,7 @@ void FixOrderGatewayThread::on_app_ready_event() {
         connect_to_service("sequencer_secondary");
     }
 
-    sequence_report_timer_id_ = start_recurring_timer(sequence_report_interval);
+    start_timer(sequence_report_timer_id_, sequence_report_interval);
 }
 
 void FixOrderGatewayThread::on_connection_established(pubsub_itc_fw::ConnectionID id) {
@@ -373,8 +382,9 @@ void FixOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::ConnectionID
     auto it = sessions_.find(id);
     if (it != sessions_.end()) {
         FixSession& session = it->second;
-        session.layer.cancel_timers();
-        cancel_timer(session.scram_auth_timeout_timer_id);
+        session.layer.remove_deadlines();
+        session_deadlines_.remove(session.scram_auth_deadline);
+        session_deadlines_.remove(session.sequence_state_deadline);
         log_throttling_ended_by_disconnection(session);
         // Told before the session object goes: the sequencer addresses reports at this
         // connection, and once it is gone there is nothing here to receive them. Announced
@@ -953,30 +963,39 @@ void FixOrderGatewayThread::on_timer_event(pubsub_itc_fw::TimerID timer_id) {
         return;
     }
 
-    for (auto& [id, session] : sessions_) {
-        if (session.layer.on_timer(timer_id)) {
-            return;
+    static_cast<void>(
+        session_deadlines_.on_timer(timer_id, [this](pubsub_itc_fw::DeadlineID deadline, int64_t connection) { on_session_deadline(deadline, connection); }));
+}
+
+void FixOrderGatewayThread::on_session_deadline(pubsub_itc_fw::DeadlineID deadline, int64_t connection) {
+    FixSession* found = find_session_by_conn_id(static_cast<int32_t>(connection));
+    if (found == nullptr) {
+        return; // the connection has gone
+    }
+    FixSession& session = *found;
+    const pubsub_itc_fw::ConnectionID id = session.connection_id;
+    if (session.layer.on_deadline(deadline)) {
+        return;
+    }
+    if (deadline == session.sequence_state_deadline) {
+        if (session.awaiting_sequence_state) {
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                       "FixOrderGatewayThread: connection {} comp_id='{}' the sequencer did not report this session's numbering within {}s -- "
+                       "opening the session at {} anyway; a member expecting a higher number will see a low sequence and disconnect",
+                       id.get_value(), session.layer.comp_id(), sequence_state_timeout.count(), session.layer.next_outbound());
+            // The Logon's own number is judged here too, against the number expected of a new session, or the
+            // member's first message after it would be taken for a gap.
+            open_session(session, SessionNumbering::NotReportedInTime, session.layer.next_outbound(), session.layer.expected_inbound());
         }
-        if (timer_id == session.sequence_state_timeout_timer_id) {
-            if (session.awaiting_sequence_state) {
-                PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                           "FixOrderGatewayThread: connection {} comp_id='{}' the sequencer did not report this session's numbering within {}s -- "
-                           "opening the session at {} anyway; a member expecting a higher number will see a low sequence and disconnect",
-                           id.get_value(), session.layer.comp_id(), sequence_state_timeout.count(), session.layer.next_outbound());
-                // The Logon's own number is judged here too, against the number expected of a new session, or the
-                // member's first message after it would be taken for a gap.
-                open_session(session, SessionNumbering::NotReportedInTime, session.layer.next_outbound(), session.layer.expected_inbound());
-            }
-            return;
+        return;
+    }
+    if (deadline == session.scram_auth_deadline) {
+        if (session.auth_pending) {
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: connection {} SCRAM authentication timeout -- disconnecting",
+                       id.get_value());
+            session.layer.refuse_logon("Authentication service timeout", "SCRAM authentication timeout");
         }
-        if (timer_id == session.scram_auth_timeout_timer_id) {
-            if (session.auth_pending) {
-                PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                           "FixOrderGatewayThread: connection {} SCRAM authentication timeout -- disconnecting", id.get_value());
-                session.layer.refuse_logon("Authentication service timeout", "SCRAM authentication timeout");
-            }
-            return;
-        }
+        return;
     }
 }
 
@@ -1071,7 +1090,7 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     }
     FixSession& session = *session_ptr;
     session.auth_pending = false;
-    cancel_timer(session.scram_auth_timeout_timer_id);
+    session_deadlines_.remove(session.scram_auth_deadline);
 
     if (view.outcome != pubsub_itc_fw_app::AuthenticationOutcome::Granted) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "FixOrderGatewayThread: connection {} authentication failed outcome={} -- sending Logout",
@@ -1156,7 +1175,7 @@ void FixOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw::Ev
     // carrying a number the member could not accept.
     announce_session_bound(session);
     session.awaiting_sequence_state = true;
-    session.sequence_state_timeout_timer_id = start_one_off_timer(sequence_state_timeout);
+    session.sequence_state_deadline = session_deadlines_.add(sequence_state_timeout, session.connection_id.get_value());
 
     if (session.cancel_on_disconnect_enabled.has_value() || session.cancel_on_disconnect_grace_period_seconds.has_value()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
@@ -1181,7 +1200,7 @@ void FixOrderGatewayThread::open_session(FixSession& session, SessionNumbering n
         return;
     }
     session.awaiting_sequence_state = false;
-    cancel_timer(session.sequence_state_timeout_timer_id);
+    session_deadlines_.remove(session.sequence_state_deadline);
     session.numbering_confirmed_by_sequencer = numbering == SessionNumbering::ConfirmedBySequencer;
     // The session layer judges the Logon's own number, sends the reply, and calls on_session_open; or ends the session
     // if the Logon's number is too low.
@@ -1281,9 +1300,9 @@ void FixOrderGatewayThread::handle_logon(FixSession& session, const ParsedFixMes
     auth_request.client_nonce = pubsub_itc_fw_app::BytesView{session.scram_client_nonce.data(), session.scram_client_nonce.size()};
     send_pdu(auth_connection_id, pubsub_itc_fw_app::AuthenticationRequest::message_pdu_id, 0, auth_request);
 
-    // Arm a timeout so the session is not left pending indefinitely if the
+    // A deadline, so that the session is not left pending indefinitely if the
     // authentication service is slow or loses the request.
-    session.scram_auth_timeout_timer_id = start_one_off_timer(config_.scram_auth_timeout);
+    session.scram_auth_deadline = session_deadlines_.add(config_.scram_auth_timeout, session.connection_id.get_value());
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: connection {} AuthenticationRequest sent request_id={} comp_id='{}' timeout={}s", session.connection_id.get_value(),
@@ -2619,16 +2638,15 @@ void FixOrderGatewayThread::note_session_ended(FixSession& session) {
                                         [](const std::chrono::steady_clock::time_point& due, const DeadSession& entry) { return due < entry.cancel_due; });
     const bool new_front = place == grace_sessions_.begin();
     grace_sessions_.insert(place, std::move(dead));
-    if (new_front && grace_timer_active_) {
+    if (new_front && timer_is_running(grace_timer_id_)) {
         // The timer is set for a later deadline than this one: set it again for this one.
-        cancel_timer(grace_timer_id_);
-        grace_timer_active_ = false;
+        stop_timer(grace_timer_id_);
     }
     arm_grace_timer();
 }
 
 void FixOrderGatewayThread::arm_grace_timer() {
-    if (grace_timer_active_ || grace_sessions_.empty()) {
+    if (timer_is_running(grace_timer_id_) || grace_sessions_.empty()) {
         return;
     }
     // The entries are kept in deadline order, so the front is always the earliest due. A deadline
@@ -2638,8 +2656,7 @@ void FixOrderGatewayThread::arm_grace_timer() {
     // Rounded up, not down: a timer that fires before the earliest deadline finds nothing due, and is armed again for what
     // remains (docs/bug_list.md, BUG-0239).
     const auto delay = due > now ? std::chrono::ceil<std::chrono::milliseconds>(due - now) : std::chrono::milliseconds{1};
-    grace_timer_id_ = start_one_off_timer(delay);
-    grace_timer_active_ = true;
+    start_timer(grace_timer_id_, delay);
 }
 
 fix_common::GatewayRefusal FixOrderGatewayThread::keep_until_answered(const pubsub_itc_fw_app::WalRecord& envelope, std::string_view comp_id,
@@ -2709,12 +2726,13 @@ void FixOrderGatewayThread::SessionLayerLinks::close_connection(fix_session::Fix
     owner_.disconnect_connection(session.connection_id(), reason);
 }
 
-pubsub_itc_fw::TimerID FixOrderGatewayThread::SessionLayerLinks::start_session_timer(std::chrono::milliseconds delay) {
-    return owner_.start_one_off_timer(delay);
+pubsub_itc_fw::DeadlineID FixOrderGatewayThread::SessionLayerLinks::add_session_deadline(fix_session::FixSessionLayer& session,
+                                                                                         std::chrono::milliseconds delay) {
+    return owner_.session_deadlines_.add(delay, session.connection_id().get_value());
 }
 
-void FixOrderGatewayThread::SessionLayerLinks::cancel_session_timer(pubsub_itc_fw::TimerID timer) {
-    owner_.cancel_timer(timer);
+void FixOrderGatewayThread::SessionLayerLinks::remove_session_deadline(pubsub_itc_fw::DeadlineID deadline) {
+    owner_.session_deadlines_.remove(deadline);
 }
 
 int64_t FixOrderGatewayThread::SessionLayerLinks::wall_clock_now_ns() {
@@ -2786,8 +2804,6 @@ void FixOrderGatewayThread::on_connection_writable(pubsub_itc_fw::ConnectionID i
 }
 
 void FixOrderGatewayThread::expire_grace_sessions() {
-    grace_timer_active_ = false;
-
     const auto now = std::chrono::steady_clock::now();
     size_t expired_sessions = 0;
     while (!grace_sessions_.empty() && grace_sessions_.front().cancel_due <= now) {
@@ -2938,10 +2954,10 @@ void FixOrderGatewayThread::announce_sessions_on_new_link(pubsub_itc_fw::Connect
     send_pdu(sequencer_connection_id, pubsub_itc_fw_app::SessionsAnnounced::message_pdu_id, 0, done);
 }
 
-void FixOrderGatewayThread::announce_sessions_when_due(pubsub_itc_fw::ConnectionID sequencer_connection_id, pubsub_itc_fw::TimerID& delay_timer_id) {
+void FixOrderGatewayThread::announce_sessions_when_due(pubsub_itc_fw::ConnectionID sequencer_connection_id, pubsub_itc_fw::TimerID delay_timer_id) {
     // A test can delay the announcements, to make a sequencer lead before it has been told of the sessions.
     if (config_.test_events.delay_session_announcements_ms > 0) {
-        delay_timer_id = start_one_off_timer(std::chrono::milliseconds{config_.test_events.delay_session_announcements_ms});
+        start_timer(delay_timer_id, std::chrono::milliseconds{config_.test_events.delay_session_announcements_ms});
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: sequencer connection {} came up -- announcing the sessions in {} ms, as the test asked",
                    sequencer_connection_id.get_value(), config_.test_events.delay_session_announcements_ms);

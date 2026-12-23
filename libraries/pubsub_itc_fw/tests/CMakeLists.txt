@@ -53,6 +53,8 @@ add_executable(pubsub_itc_fw_tests
     TlsStateTest.cpp
     ThreadWithJoinTimeoutTest.cpp
     TimerTest.cpp
+    DeadlineTableTest.cpp
+    TimerArmingNumberTest.cpp
     TomlConfigurationTest.cpp
     WalCursorTest.cpp
     WalTest.cpp

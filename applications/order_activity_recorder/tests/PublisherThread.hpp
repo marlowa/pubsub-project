@@ -140,7 +140,8 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
     }
 
     void on_app_ready_event() override {
-        end_of_day_timer_ = start_recurring_timer(std::chrono::milliseconds(5));
+        end_of_day_timer_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+        start_timer(end_of_day_timer_, std::chrono::milliseconds(5));
     }
 
     void on_timer_event(pubsub_itc_fw::TimerID id) override {

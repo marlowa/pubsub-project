@@ -36,7 +36,7 @@ void read_number(std::string_view field, int& number) {
 FixSessionLayer::FixSessionLayer(pubsub_itc_fw::ConnectionID connection_id, SessionLayerOwnerInterface& owner, const FixSerialiser& serialiser,
                                  pubsub_itc_fw::QuillLogger& logger, const SessionLayerSettings& settings)
     : connection_id_(connection_id), owner_(owner), serialiser_(serialiser), logger_(logger), settings_(settings) {
-    logon_timer_ = owner_.start_session_timer(std::chrono::duration_cast<std::chrono::milliseconds>(settings_.logon_timeout));
+    logon_deadline_ = owner_.add_session_deadline(*this, std::chrono::duration_cast<std::chrono::milliseconds>(settings_.logon_timeout));
 }
 
 FixSessionLayer::Disposition FixSessionLayer::on_message(const ParsedFixMessage& message) {
@@ -178,8 +178,8 @@ bool FixSessionLayer::place_inbound(const ParsedFixMessage& message, InboundKind
 }
 
 void FixSessionLayer::on_logon(const ParsedFixMessage& message) {
-    owner_.cancel_session_timer(logon_timer_);
-    logon_timer_ = pubsub_itc_fw::TimerID{};
+    owner_.remove_session_deadline(logon_deadline_);
+    logon_deadline_ = pubsub_itc_fw::DeadlineID{};
     state_ = State::LogonReceived;
     comp_id_ = std::string(message.get(Tag::SenderCompID));
     // Kept, not judged: the number to expect is not known until the program has found the session's numbering, so
@@ -231,8 +231,8 @@ void FixSessionLayer::close_gap_if_passed(std::string_view how) {
         return;
     }
     inbound_gap_open_ = false;
-    owner_.cancel_session_timer(resend_request_timer_);
-    resend_request_timer_ = pubsub_itc_fw::TimerID{};
+    owner_.remove_session_deadline(resend_request_deadline_);
+    resend_request_deadline_ = pubsub_itc_fw::DeadlineID{};
     owner_.on_inbound_gap_changed(*this);
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "{}: connection {} comp_id='{}' the gap is closed -- {} MsgSeqNum={}", settings_.log_name,
                connection_id_.get_value(), comp_id_, how, std::max(inbound_gap_through_, expected_inbound_ - 1));
@@ -270,13 +270,14 @@ void FixSessionLayer::send_resend_request() {
     }
     ++resend_requests_sent_;
     // Started every time, so that an unanswered request is bounded rather than waited on for ever.
-    owner_.cancel_session_timer(resend_request_timer_);
-    resend_request_timer_ = owner_.start_session_timer(std::chrono::duration_cast<std::chrono::milliseconds>(settings_.resend_request_retry_interval));
+    owner_.remove_session_deadline(resend_request_deadline_);
+    resend_request_deadline_ =
+        owner_.add_session_deadline(*this, std::chrono::duration_cast<std::chrono::milliseconds>(settings_.resend_request_retry_interval));
 }
 
 void FixSessionLayer::retry_or_abandon_resend_request() {
     if (!inbound_gap_open_ || state_ != State::Open) {
-        return; // answered while the timer was running
+        return; // answered while the deadline was waited for
     }
     if (resend_requests_sent_ >= settings_.resend_requests_most) {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
@@ -343,7 +344,7 @@ void FixSessionLayer::open(int32_t next_outbound, int32_t expected_inbound) {
     seconds_since_received_ = 0;
     test_request_outstanding_ = false;
     if (heartbeat_interval_seconds_ > 0) {
-        liveness_timer_ = owner_.start_session_timer(liveness_tick);
+        liveness_deadline_ = owner_.add_session_deadline(*this, liveness_tick);
     }
     owner_.on_session_open(*this);
 
@@ -555,13 +556,13 @@ void FixSessionLayer::finish_resend(int64_t messages_sent_again) {
     }
 }
 
-void FixSessionLayer::cancel_timers() {
-    owner_.cancel_session_timer(logon_timer_);
-    owner_.cancel_session_timer(resend_request_timer_);
-    owner_.cancel_session_timer(liveness_timer_);
-    logon_timer_ = pubsub_itc_fw::TimerID{};
-    resend_request_timer_ = pubsub_itc_fw::TimerID{};
-    liveness_timer_ = pubsub_itc_fw::TimerID{};
+void FixSessionLayer::remove_deadlines() {
+    owner_.remove_session_deadline(logon_deadline_);
+    owner_.remove_session_deadline(resend_request_deadline_);
+    owner_.remove_session_deadline(liveness_deadline_);
+    logon_deadline_ = pubsub_itc_fw::DeadlineID{};
+    resend_request_deadline_ = pubsub_itc_fw::DeadlineID{};
+    liveness_deadline_ = pubsub_itc_fw::DeadlineID{};
 }
 
 void FixSessionLayer::write(std::string_view wire) {
@@ -576,7 +577,7 @@ void FixSessionLayer::note_received() {
 }
 
 void FixSessionLayer::on_liveness_tick() {
-    liveness_timer_ = pubsub_itc_fw::TimerID{};
+    liveness_deadline_ = pubsub_itc_fw::DeadlineID{};
     if (state_ != State::Open) {
         return;
     }
@@ -618,13 +619,13 @@ void FixSessionLayer::on_liveness_tick() {
         }
     }
     if (state_ == State::Open) {
-        liveness_timer_ = owner_.start_session_timer(liveness_tick);
+        liveness_deadline_ = owner_.add_session_deadline(*this, liveness_tick);
     }
 }
 
-bool FixSessionLayer::on_timer(pubsub_itc_fw::TimerID timer) {
-    if (logon_timer_.is_valid() && timer == logon_timer_) {
-        logon_timer_ = pubsub_itc_fw::TimerID{};
+bool FixSessionLayer::on_deadline(pubsub_itc_fw::DeadlineID deadline) {
+    if (logon_deadline_.is_valid() && deadline == logon_deadline_) {
+        logon_deadline_ = pubsub_itc_fw::DeadlineID{};
         if (state_ == State::AwaitingLogon) {
             PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "{}: connection {} logon timeout -- disconnecting", settings_.log_name,
                        connection_id_.get_value());
@@ -632,12 +633,12 @@ bool FixSessionLayer::on_timer(pubsub_itc_fw::TimerID timer) {
         }
         return true;
     }
-    if (liveness_timer_.is_valid() && timer == liveness_timer_) {
+    if (liveness_deadline_.is_valid() && deadline == liveness_deadline_) {
         on_liveness_tick();
         return true;
     }
-    if (resend_request_timer_.is_valid() && timer == resend_request_timer_) {
-        resend_request_timer_ = pubsub_itc_fw::TimerID{};
+    if (resend_request_deadline_.is_valid() && deadline == resend_request_deadline_) {
+        resend_request_deadline_ = pubsub_itc_fw::DeadlineID{};
         retry_or_abandon_resend_request();
         return true;
     }

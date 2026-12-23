@@ -8,18 +8,18 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 55 open entries, and each is judged below. The figures:
+There are 60 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 2: BUG-0128, BUG-0119; and 1 more if its cause proves to be in the venue: BUG-0184 |
+| Breach of a named principle | 2: BUG-0119, BUG-0363; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 9 |
 | Investigation | 18 |
-| Test or tool | 11 |
-| Defect that breaks no principle | 6: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355 |
+| Test or tool | 13 |
+| Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0360, BUG-0364, BUG-0365 |
 
 **The decisions that would unblock the most.**
 
@@ -48,7 +48,7 @@ There are 55 open entries, and each is judged below. The figures:
    FIX gateway is bounded as the binary one is, by its thread stopping taking orders from a member's bytes while the
    limit on unanswered commands is reached. Built on 23 November, and BUG-0279 is closed.
 3. The four decisions above, each put to Andrew with its background and options. All four decided on 22 November 2026.
-4. The breaches that need a short design first: BUG-0127 (closed 24 November) and BUG-0128 (the framework's two locks), BUG-0119
+4. The breaches that need a short design first: BUG-0127 (closed 24 November) and BUG-0128 (the framework's two locks, closed 23 December), BUG-0119
    (shutdown), BUG-0273 (the matching engine's held reports, closed 3 December) and BUG-0131's remainder (closed 28 November).
 5. BUG-0121 (start-up time), then the recovery service with BUG-0048 and BUG-0113, the largest piece of work.
 6. Then the new requirements, the investigations and the tests and tools, in the order Andrew chooses.
@@ -93,7 +93,11 @@ for its area. The table gives, for each, why the venue can be released with it.
 |---|---|
 | [BUG-0068](bug_list.md#bug_0068) | It is the record of which requirements are verified, kept open on purpose; the evidence above states the position |
 | [BUG-0229](bug_list.md#bug_0229) | The specification is being extended area by area; what it does not yet say is listed in `docs/book/functional_coverage_map.md` |
-| [BUG-0128](bug_list.md#bug_0128) | It costs time on the reactor thread when a timer is started or cancelled; nothing is lost or wrong because of it |
+| [BUG-0360](bug_list.md#bug_0360) | A slow handler runs again for each ring it missed; the work is repeated, not lost or wrong, and the lease timers are protected |
+| [BUG-0361](bug_list.md#bug_0361) | It is a review of the tests; any defect it finds is recorded and judged on its own |
+| [BUG-0363](bug_list.md#bug_0363) | About four small heap calls a second on each reactor thread, from housekeeping; the order round trip does not show them |
+| [BUG-0364](bug_list.md#bug_0364) | It is a message at the wrong level; nothing is lost or wrong |
+| [BUG-0365](bug_list.md#bug_0365) | Only a member that logs on twice at once is affected, and the second session still opens, five seconds late |
 | [BUG-0119](bug_list.md#bug_0119) | It can crash a component only while the component is shutting down |
 | [BUG-0332](bug_list.md#bug_0332) | A few hundred orders at most in a run take over 10 ms, and none is lost |
 | [BUG-0331](bug_list.md#bug_0331) | It is an experiment towards a more thorough design, not a fault in what runs |
@@ -115,6 +119,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0344](bug_list.md#bug_0344) | The venue cannot amend an order yet, so an amend has no effect; the member is left without an answer, but its orders are not affected |
 | [BUG-0329](bug_list.md#bug_0329) | The gateways check every field a member sends against its own limit, so nothing too long gets past them |
 | [BUG-0328](bug_list.md#bug_0328) | Only the operator tools decode in Java, and only replies the venue itself sends |
+| [BUG-0362](bug_list.md#bug_0362) | Each check it would add can be run by hand before a release |
 | [BUG-0330](bug_list.md#bug_0330) | A test tool; the venue refuses the duplicates correctly, and a run that gives each session its own `--first-cl-ord-id` is not affected |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0334](bug_list.md#bug_0334) | The setting has no effect, and having none is what the venue needs: no subscriber is dropped for being behind |
@@ -211,10 +216,11 @@ Two entries.
 
 ## 5. The gateways and what a member sees
 
-Nine entries.
+Ten entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
+| [BUG-0365](bug_list.md#bug_0365): the FIX gateway lets a comp id log on again while its earlier session is open, and gives the venue's answers for it to the earlier session | **Defect that breaks no principle** | The soak of 23 December 2026: connection 560 waited 5 s for its numbering, which went to connection 558, left logged on as the same comp id | Refuse the second logon as the binary gateway does, with a test in each gateway |
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
 | [BUG-0046](bug_list.md#bug_0046): the binary gateway has no recovery of reports in flight | **New requirement** | The binary protocol has no resend | A recovery for the binary protocol, designed with the recovery service of BUG-0113 |
@@ -230,7 +236,7 @@ with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
 
-Ten entries.
+Thirteen entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -238,24 +244,28 @@ Ten entries.
 | [BUG-0328](bug_list.md#bug_0328): the Java decoders make an array as long as whatever count a message says, before reading any entry | **Defect that breaks no principle** | By reading the Java generator; only the operator tools decode in Java, and only replies the venue sends | Refuse a count the bytes left could not hold before making the array, and a test with random input |
 | [BUG-0330](bug_list.md#bug_0330): `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates | **Test or tool** | Shown on 11 December 2026: 520,000 of 4,000,000 orders refused as duplicates, verdict PASS | ClOrdIDs that cannot repeat within a trading day, and a verdict that reports refusals |
 | [BUG-0283](bug_list.md#bug_0283): parts of the framework library that the venue runs every day are not reached by any test | **Partly done** | Groups 1 to 3 have tests, each made to fail by breaking the code it tests; the coverage baseline records 11,292 of 12,811 lines run | Group 1's reading of `/sys`, which needs a made-up `/sys` tree; then groups 4 and 5, the failures that change what the venue does |
-| [BUG-0128](bug_list.md#bug_0128): every timer start creates a timer and every cancel destroys one, with a lock and system calls on the reactor thread | **Breach** of F2 and F3 | `Reactor` takes `timer_registry_mutex_`, and there is no way to create a timer apart from starting it | Timers created once and armed and disarmed afterwards; the design the entry asks for |
+| [BUG-0360](bug_list.md#bug_0360): a timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each | **Defect that breaks no principle** | `TimerTest.SlowHandlerCoalescesExpirations`, run with its Debug log on 23 December 2026: every read of the timer found one expiration, and nothing was combined | At most one event of each timer waiting in a thread's queue, by an atomic flag the reactor sets and the thread clears, as the entry describes; a design note first |
+| [BUG-0361](bug_list.md#bug_0361): no one has checked that each of the framework library's tests fails when the code it tests is broken | **Test or tool** | BUG-0360 was found in a test that passes whether or not the property its name states holds | Break the code behind each of the framework's tests and confirm the test fails, in batches, starting with the reactor, timers, queues and allocators |
+| [BUG-0363](bug_list.md#bug_0363): every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads | **Breach** of F5 | `heap_allocation_count.py` on 22 and 23 December 2026: 240 to 481 calls a minute on each reactor thread, through `on_housekeeping_tick` | Find the step that allocates, make it reuse storage, and add the reactor threads to the check's expectations |
+| [BUG-0364](bug_list.md#bug_0364): the reactor writes a Warning each time a thread reports bytes used on a connection that has just closed | **Defect that breaks no principle** | FIX gateway a's log of the soak of 23 December 2026: 435 of its 446 Warnings | Count it, and log at Debug or once a housekeeping tick, as sends to a gone connection are |
 | [BUG-0119](bug_list.md#bug_0119): a thread still in a handler when its reactor shuts down uses the destroyed reactor | **Breach** of F8, shutdown is deterministic | Shutdown does not wait for a thread still in a handler, nor refuse to destroy the reactor while one may still run | Decide whether a reactor may ever be destroyed while one of its threads may still run, and make shutdown wait or refuse accordingly |
 | [BUG-0184](bug_list.md#bug_0184): a paused connection sometimes went on delivering | **Investigation**, a **Breach** if the fault is in the reactor | The test fails about one run in four of the coverage build, as the entry records | Find whether pausing fails or the test's timing does, under load |
 | [BUG-0104](bug_list.md#bug_0104): a connection whose reads were paused can stay stalled after they resume | **Investigation** | The kernel's rule for this case is not established | As the entry describes; best done with BUG-0184 |
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
 | [BUG-0313](bug_list.md#bug_0313): the free list's 16-byte read of its head assumes an order of memory writes that no checker has checked | **Investigation** | `docs/framework/tla/findings.md` says the models assume one order of writes and names GenMC as the checker for C++ atomics | Run GenMC on the free list's code and record the result |
 
-**Recommended order in this area.** BUG-0128 first, the remaining lock on a path an order can take,
-needing a design agreed before code. BUG-0119 with the shutdown sequence.
+**Recommended order in this area.** BUG-0360 first, agreed with Andrew on 23 December 2026, with a design note
+first; then BUG-0361, the review of the framework's tests, also agreed that day. BUG-0119 with the shutdown sequence.
 BUG-0184 and BUG-0104 together. BUG-0283's remaining groups by its own rule, testing the failures that change
 what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Twelve entries.
+Thirteen entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
+| [BUG-0362](bug_list.md#bug_0362): the release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only | **Test or tool** | `scripts/release_check.py --list`, read on 23 December 2026: no instrumented stage, and the HA stage runs `ha_test.py --scenario all` alone | Three stages: the unit and integration tests under each of the two instrumented builds, and the secondary-first HA suite |
 | [BUG-0296](bug_list.md#bug_0296): a test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads | **Investigation** | Once in one full `mvn verify` on 29 November 2026; five runs of the test on its own passed | Run it in a loop under load, with the subscriber's connections logged |
 | [BUG-0173](bug_list.md#bug_0173): no scenario withholds a record during a real catch-up | **Test or tool**, a missing scenario | No scenario does it | As the entry describes |
 | [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |

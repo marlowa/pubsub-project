@@ -87,6 +87,7 @@
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 #include <pubsub_itc_fw/TlsListenerConfiguration.hpp>
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
@@ -604,6 +605,10 @@ class TlsBackpressureServerThread : public ApplicationThread {
     ConnectionID connection_id{};
 
   protected:
+    void on_app_ready_event() override {
+        deferred_commit_timer_id_ = create_timer(TimerType(TimerType::SingleShot));
+    }
+
     void on_connection_established(ConnectionID id) override {
         connection_id = id;
         connection_established.store(true, std::memory_order_release);
@@ -620,7 +625,7 @@ class TlsBackpressureServerThread : public ApplicationThread {
 
         if (!timer_armed_) {
             timer_armed_ = true;
-            deferred_commit_timer_id_ = start_one_off_timer(std::chrono::milliseconds(100));
+            start_timer(deferred_commit_timer_id_, std::chrono::milliseconds(100));
         }
     }
 

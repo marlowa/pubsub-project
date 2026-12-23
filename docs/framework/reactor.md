@@ -21,7 +21,7 @@ This separation keeps all file-descriptor state — connection maps, timer fds, 
 | `InboundConnectionManager` | Owns all inbound connection state: listener registry, accepted-connection maps, accept/read/write/teardown/idle-timeout logic |
 | `OutboundConnectionManager` | Owns all outbound connection state: connection maps, connect/read/write/teardown/timeout logic |
 | `ReactorConfiguration` | All config: timeouts, slab sizes, HA topology, command queue capacity, `connect_timeout` (default 5 s), `socket_maximum_inactivity_interval_` (default 60 s) |
-| `ReactorControlCommand` | Commands sent from application threads to the reactor: `AddTimer`, `CancelTimer`, `Connect`, `Disconnect`, `SendPdu`, `SendRaw`, `CommitRawBytes`, `InstallInlinePduHandler`, `RequestWritableNotification`, `PauseReading`, `ResumeReading` |
+| `ReactorControlCommand` | Commands sent from application threads to the reactor: `CreateTimer`, `StartTimer`, `StopTimer`, `Connect`, `Disconnect`, `SendPdu`, `SendRaw`, `CommitRawBytes`, `InstallInlinePduHandler`, `RequestWritableNotification`, `PauseReading`, `ResumeReading` |
 | `ServiceRegistry` | Static service catalog; interns each service to a stable `ServiceID` at registration and maps id→(name, `ServiceEndpoints`); populated before threads start; no file I/O at runtime. `connect_to_service(name)` resolves the name to its `ServiceID` up front (fail-fast on an unknown name), so a `Connect` command carries the integer id, not a `std::string` |
 | `ServiceEndpoints` | Primary + secondary `NetworkEndpointConfig`; secondary `port==0` means not configured |
 | `ConnectionID` | Strongly-typed connection identifier; 0 = invalid; monotonically increasing from 1; allocated by `Reactor::allocate_connection_id()`, shared across both managers |
@@ -58,24 +58,37 @@ The reactor's main loop calls `epoll_wait` and dispatches each ready event:
 
 ## Timers
 
-Timers are backed by Linux `timerfd`. Each `Timer` object carries an interval, a type
-(`OneShot` or `Recurring`), and an owner `ThreadID`.
+Timers are backed by Linux `timerfd`. Each `Timer` object carries a type (`SingleShot` or `Recurring`) and an owner
+`ThreadID`. A thread creates every timer it will use while it initialises, and during the day only starts and stops
+them; [Timers created once, started and stopped many times](timers_created_once.md) says why the two are separate.
 
-`TimerHandler` is created when an `AddTimer` command is processed:
-- Calls `timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC)`.
-- Arms the fd via `timerfd_settime`; for recurring timers `it_interval` is also set.
-- Registers the fd with epoll.
+`TimerHandler` is created when a `CreateTimer` command is processed:
+- Calls `timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC)`. The descriptor is not armed.
+- Registers the descriptor with epoll, and records the handler in the reactor's table of timers, keyed by `TimerID`.
+  The table is used only on the reactor thread, so it needs no lock.
+
+A `StartTimer` command arms the descriptor with `timerfd_settime`, from now, for the interval the command carries; a
+recurring timer's `it_interval` is set too. Starting a timer that is running arms it again from now. The command also
+carries the timer's arming number (`TimerArmingNumber`), which the handler keeps and puts on every ring. A `StopTimer` command disarms the
+descriptor. Each is one system call and no allocation. A command for a timer whose thread has already finished is
+logged at Debug and ignored; a command for a timer that belongs to another thread throws `PreconditionAssertion`.
 
 On expiry (`EPOLLIN` on the timerfd), `TimerHandler::handle_event()`:
-1. Reads the 8-byte expiration count (draining the fd non-blocking).
-2. If the owner `ThreadID == 0`, calls `reactor_.on_housekeeping_tick()` — this is the
-   reactor's internal backstop timer, not an application-owned timer.
-3. Otherwise checks the owner thread's lifecycle state. If not `Operational`, all pending
-   expirations are dropped (prevents delivering timer events to a shutting-down thread).
-4. Coalesces multiple expirations into one `EventMessage` of type `Timer` and delivers it to
-   the owner thread's ITC queue via `reactor_.route_message()`.
+1. Reads the 8-byte expiration count (draining the descriptor without blocking). Nothing to read is expected when the
+   timer was started again or stopped after epoll reported it ready, and is logged at Debug.
+2. If the owner `ThreadID == 0`, calls `reactor_.on_housekeeping_tick()`: this is the reactor's own housekeeping timer,
+   not one an application thread owns.
+3. Otherwise checks the owner thread's lifecycle state. If it is not `Operational`, the expirations are dropped. The
+   reactor handles commands only once it is in its event loop, after every thread has initialised, so this happens only
+   once the thread is shutting down.
+4. Coalesces multiple expirations into one `EventMessage` of type `Timer`, carrying the timer's id and arming number, and
+   delivers it to the owner thread's queue via `reactor_.route_message()`.
 
-`CancelTimer` removes the `TimerHandler` from epoll and destroys it.
+The application thread compares the arming number on the ring with the timer's own, and drops a ring that belongs to an
+earlier start before `on_timer_event` is called.
+
+Timers are destroyed, and their descriptors closed, only when their thread shuts down
+(`cancel_all_timer_fds_for_thread`).
 
 ---
 

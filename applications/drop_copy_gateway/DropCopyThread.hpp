@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +16,8 @@
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
+#include <pubsub_itc_fw/DeadlineTable.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
@@ -275,8 +278,8 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
         explicit SessionLayerLinks(DropCopyThread& owner) : owner_(owner) {}
         void send_bytes(fix_session::FixSessionLayer& session, std::string_view wire) override;
         void close_connection(fix_session::FixSessionLayer& session, const std::string& reason) override;
-        [[nodiscard]] pubsub_itc_fw::TimerID start_session_timer(std::chrono::milliseconds delay) override;
-        void cancel_session_timer(pubsub_itc_fw::TimerID timer) override;
+        [[nodiscard]] pubsub_itc_fw::DeadlineID add_session_deadline(fix_session::FixSessionLayer& session, std::chrono::milliseconds delay) override;
+        void remove_session_deadline(pubsub_itc_fw::DeadlineID deadline) override;
         [[nodiscard]] int64_t wall_clock_now_ns() override;
         [[nodiscard]] bool note_outbound_used(fix_session::FixSessionLayer& session, int32_t seq_num, int64_t record) override;
         [[nodiscard]] bool note_expected_inbound(fix_session::FixSessionLayer& session, int32_t expected) override;
@@ -295,6 +298,13 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
     DropCopyScope scope_;
     fix_session::FixSerialiser serialiser_;
     fix_session::SessionLayerSettings session_layer_settings_;
+    // The most deadlines one client's session layer waits for at once: its logon, resend request and liveness deadlines.
+    static constexpr size_t most_deadlines_of_one_session = 3;
+    // The deadlines of the clients' session layers, each keyed by its client's connection id. Clients come and go during
+    // the day, so they cannot have timers of their own (docs/framework/timers_created_once.md, "Timers that belong to sessions"). Room for the
+    // configured sessions' deadlines is allocated here; beyond that the table grows, logging at Warning.
+    pubsub_itc_fw::DeadlineTable session_deadlines_{get_logger(), "DropCopyThread sessions",
+                                                    std::max<size_t>(config_.sessions.size(), 1) * most_deadlines_of_one_session};
     // Declared before the clients, whose session layers refer to it.
     SessionLayerLinks session_layer_links_{*this};
     std::vector<Session> sessions_;

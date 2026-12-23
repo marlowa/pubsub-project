@@ -112,8 +112,11 @@ void DropCopyThread::on_app_ready_event() {
     for (const std::string& service : config_.technical_events.publisher_services()) {
         connect_to_service(service);
     }
-    session_timer_id_ = start_recurring_timer(session_timer_interval);
-    authentication_heartbeat_timer_id_ = start_recurring_timer(config_.authentication_heartbeat_interval);
+    session_deadlines_.create_timer(*this);
+    session_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    start_timer(session_timer_id_, session_timer_interval);
+    authentication_heartbeat_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    start_timer(authentication_heartbeat_timer_id_, config_.authentication_heartbeat_interval);
     for (Session& session : sessions_) {
         // One gauge for each session, its scope the session's comp id. A metric's scope may hold only letters, digits and
         // underscores, so any other character of the comp id is written as an underscore.
@@ -386,12 +389,13 @@ void DropCopyThread::on_timer_event(pubsub_itc_fw::TimerID id) {
         on_authentication_heartbeat_timer();
         return;
     }
-    // A logon timeout, or the wait for an answer to a ResendRequest, of one client's session layer.
-    for (auto& entry : clients_) {
-        if (entry.second.layer->on_timer(id)) {
-            return;
+    // A logon timeout, the wait for an answer to a ResendRequest, or the liveness check, of one client's session layer.
+    static_cast<void>(session_deadlines_.on_timer(id, [this](pubsub_itc_fw::DeadlineID deadline, int64_t connection) {
+        Client* client = find_client(pubsub_itc_fw::ConnectionID{static_cast<int>(connection)});
+        if (client != nullptr) {
+            static_cast<void>(client->layer->on_deadline(deadline));
         }
-    }
+    }));
 }
 
 void DropCopyThread::topic_send_subscribe_request(pubsub_itc_fw::ConnectionID connection_id, const pubsub_itc_fw::TopicSubscribeRequest& request) {
@@ -566,7 +570,7 @@ void DropCopyThread::on_client_lost(const pubsub_itc_fw::ConnectionID& id, const
     }
     Client* client = find_client(id);
     if (client != nullptr) {
-        client->layer->cancel_timers();
+        client->layer->remove_deadlines();
     }
     clients_.erase(id);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "DropCopyThread: drop copy client connection {} closed: {}", id.get_value(), reason);
@@ -1023,12 +1027,12 @@ void DropCopyThread::SessionLayerLinks::close_connection(FixSessionLayer& sessio
     owner_.disconnect(id, reason);
 }
 
-pubsub_itc_fw::TimerID DropCopyThread::SessionLayerLinks::start_session_timer(std::chrono::milliseconds delay) {
-    return owner_.start_one_off_timer(delay);
+pubsub_itc_fw::DeadlineID DropCopyThread::SessionLayerLinks::add_session_deadline(fix_session::FixSessionLayer& session, std::chrono::milliseconds delay) {
+    return owner_.session_deadlines_.add(delay, session.connection_id().get_value());
 }
 
-void DropCopyThread::SessionLayerLinks::cancel_session_timer(pubsub_itc_fw::TimerID timer) {
-    owner_.cancel_timer(timer);
+void DropCopyThread::SessionLayerLinks::remove_session_deadline(pubsub_itc_fw::DeadlineID deadline) {
+    owner_.session_deadlines_.remove(deadline);
 }
 
 int64_t DropCopyThread::SessionLayerLinks::wall_clock_now_ns() {

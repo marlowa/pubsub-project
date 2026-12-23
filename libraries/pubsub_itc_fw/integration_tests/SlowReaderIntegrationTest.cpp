@@ -51,6 +51,7 @@
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
@@ -117,7 +118,8 @@ class RoundRobinSender : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        timer_ = start_recurring_timer(std::chrono::milliseconds{1});
+        timer_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(timer_, std::chrono::milliseconds{1});
         if (connect_out_) {
             for (size_t index = 0; index < expected_connections_; ++index) {
                 connect_to_service(receiver_service_name(index));
@@ -262,7 +264,8 @@ class TickCounter : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        timer_ = start_recurring_timer(std::chrono::milliseconds{1});
+        timer_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(timer_, std::chrono::milliseconds{1});
     }
     void on_timer_event(TimerID id) override {
         if (id != timer_) {
@@ -337,7 +340,8 @@ class Receiver : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        timer_ = start_recurring_timer(std::chrono::milliseconds{1});
+        timer_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(timer_, std::chrono::milliseconds{1});
         if (connect_out_) {
             connect_to_service("sender");
         }

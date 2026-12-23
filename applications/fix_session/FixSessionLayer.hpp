@@ -16,8 +16,8 @@
 
 #include <fix_codec/FixReject.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
-#include <pubsub_itc_fw/TimerID.hpp>
 
 namespace fix_session {
 
@@ -126,11 +126,12 @@ class FixSessionLayer {
     /// Ends the resend: gap-fills what is left of the range, then sends what was held while it was answered.
     void finish_resend(int64_t messages_sent_again);
 
-    /// Handles a timer the class started. Returns false if the timer is not this session's.
-    bool on_timer(pubsub_itc_fw::TimerID timer);
+    /// Handles a deadline of this session's that has passed. Returns false if the deadline is not one the session is
+    /// waiting for.
+    bool on_deadline(pubsub_itc_fw::DeadlineID deadline);
 
-    /// Cancels the timers the class has running, for a connection that has gone.
-    void cancel_timers();
+    /// Removes the deadlines the session is waiting for, for a connection that has gone.
+    void remove_deadlines();
 
     [[nodiscard]] const pubsub_itc_fw::ConnectionID& connection_id() const {
         return connection_id_;
@@ -247,7 +248,7 @@ class FixSessionLayer {
     bool logon_poss_dup_{false};
     bool reset_requested_{false};
     bool ended_by_logout_{false};
-    pubsub_itc_fw::TimerID logon_timer_{};
+    pubsub_itc_fw::DeadlineID logon_deadline_{};
 
     int32_t next_outbound_{1};
     int32_t expected_inbound_{1};
@@ -259,9 +260,9 @@ class FixSessionLayer {
     int64_t inbound_gap_opened_at_ns_{0};
     int32_t inbound_gap_through_{0};
     int resend_requests_sent_{0};
-    pubsub_itc_fw::TimerID resend_request_timer_{};
-    // Whether the far side is still there, counted in whole seconds by a timer that fires once a second.
-    pubsub_itc_fw::TimerID liveness_timer_{};
+    pubsub_itc_fw::DeadlineID resend_request_deadline_{};
+    // Whether the far side is still there, counted in whole seconds by a deadline that passes once a second.
+    pubsub_itc_fw::DeadlineID liveness_deadline_{};
     int seconds_since_sent_{0};
     int seconds_since_received_{0};
     bool test_request_outstanding_{false};

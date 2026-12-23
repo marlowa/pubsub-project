@@ -155,8 +155,12 @@ Reactor::Reactor(const ReactorConfiguration& reactor_configuration, const Servic
         throw PubSubItcException("epoll_ctl ADD failed for signal_fd in Reactor constructor");
     }
 
-    auto timer_id = allocate_timer_id();
-    create_timer_fd(timer_id, ThreadID(system_thread_id_value), config_.inactivity_check_interval_, TimerType(TimerType::Recurring));
+    // The reactor's housekeeping timer is the first of thread 0's block of timer numbers.
+    const TimerID housekeeping_timer_id(system_thread_id_value * timers_in_a_block + 1);
+    create_timer_fd(housekeeping_timer_id, ThreadID(system_thread_id_value), TimerType(TimerType::Recurring));
+    // The reactor handles this timer's rings itself, and no thread compares their arming number; it is given the first
+    // one, as any timer's first start is.
+    start_timer_fd(ThreadID(system_thread_id_value), housekeeping_timer_id, config_.inactivity_check_interval_, next_arming_number(TimerArmingNumber{}));
     PUBSUB_LOG_STR(logger_, FwLogLevel::Info, "backstop timer created");
 }
 
@@ -536,25 +540,17 @@ void Reactor::register_thread(const std::shared_ptr<ApplicationThread>& thread) 
 }
 
 void Reactor::cancel_all_timer_fds_for_thread(ThreadID owner_thread_id) {
-    const std::lock_guard<std::mutex> lock(timer_registry_mutex_);
-
     PUBSUB_LOG(logger_, FwLogLevel::Info, "Reactor::run event loop has finished, will cancel all timers for thread {}", owner_thread_id.get_value());
 
-    auto it_thread = thread_timer_ids_.find(owner_thread_id);
-    if (it_thread == thread_timer_ids_.end()) {
-        return;
-    }
-
-    for (const TimerID id : it_thread->second) {
-        auto id_it = timer_id_to_fd_.find(id);
-        if (id_it != timer_id_to_fd_.end()) {
-            const int fd = id_it->second;
-            timer_id_to_fd_.erase(id_it);
-            deregister_handler(fd);
+    for (auto timer = timers_by_id_.begin(); timer != timers_by_id_.end();) {
+        if (timer->second->get_timer().get_owner_thread_id() != owner_thread_id) {
+            ++timer;
+            continue;
         }
+        const int fd = timer->second->get_fd();
+        timer = timers_by_id_.erase(timer);
+        deregister_handler(fd);
     }
-
-    thread_timer_ids_.erase(it_thread);
 }
 
 bool Reactor::wait_for_all_threads(const std::function<bool(const ApplicationThread&)>& predicate, const std::string& phase_name) {
@@ -956,56 +952,46 @@ ServiceID Reactor::resolve_service(const std::string& name) const {
     return service_registry_.resolve(name);
 }
 
-TimerID Reactor::allocate_timer_id() {
-    const std::lock_guard<std::mutex> lock(timer_registry_mutex_);
-    TimerID id = next_timer_id_;
-    ++next_timer_id_;
-    return id;
-}
-
-void Reactor::create_timer_fd(TimerID timer_id, ThreadID owner_thread_id, std::chrono::microseconds interval, TimerType type) {
-    const std::lock_guard<std::mutex> lock(timer_registry_mutex_);
-
-    auto& thread_timers = thread_timer_ids_[owner_thread_id];
-    if (thread_timers.find(timer_id) != thread_timers.end()) {
-        throw PreconditionAssertion(fmt::format("Thread {} already has a timer with id {}", owner_thread_id.get_value(), timer_id.get_value()), __FILE__,
-                                    __LINE__);
+void Reactor::create_timer_fd(TimerID timer_id, ThreadID owner_thread_id, TimerType type) {
+    if (timers_by_id_.find(timer_id) != timers_by_id_.end()) {
+        throw PreconditionAssertion(fmt::format("Thread {} asked for a timer with id {}, which exists", owner_thread_id.get_value(), timer_id.get_value()),
+                                    __FILE__, __LINE__);
     }
 
     PUBSUB_LOG(logger_, FwLogLevel::Debug, "Reactor created timer id {}", timer_id.get_value());
-    const Timer timer(owner_thread_id, timer_id, type, interval);
-    auto timer_handler = std::make_unique<TimerHandler>(timer, *this);
-    thread_timers.insert(timer_id);
-    timer_id_to_fd_[timer_id] = timer_handler->get_fd();
+    auto timer_handler = std::make_unique<TimerHandler>(Timer(owner_thread_id, timer_id, type), *this);
+    timers_by_id_[timer_id] = timer_handler.get();
     register_handler(std::move(timer_handler));
 }
 
-void Reactor::cancel_timer_fd(ThreadID owner_thread_id, TimerID id) {
-    const std::lock_guard<std::mutex> lock(timer_registry_mutex_);
-
-    auto id_it = timer_id_to_fd_.find(id);
-    if (id_it == timer_id_to_fd_.end()) {
-        return;
+TimerHandler* Reactor::find_timer_of(ThreadID owner_thread_id, TimerID timer_id) {
+    const auto found = timers_by_id_.find(timer_id);
+    if (found == timers_by_id_.end()) {
+        // Its thread has finished, and the reactor has closed its timers.
+        PUBSUB_LOG(logger_, FwLogLevel::Debug, "Reactor: thread {} started or stopped timer id {}, which the reactor no longer holds",
+                   owner_thread_id.get_value(), timer_id.get_value());
+        return nullptr;
     }
-
-    const int fd = id_it->second;
-
-    if (handlers_.find(fd) == handlers_.end()) {
-        return;
+    if (found->second->get_timer().get_owner_thread_id() != owner_thread_id) {
+        throw PreconditionAssertion(fmt::format("Thread {} started or stopped timer id {}, which belongs to thread {}", owner_thread_id.get_value(),
+                                                timer_id.get_value(), found->second->get_timer().get_owner_thread_id().get_value()),
+                                    __FILE__, __LINE__);
     }
+    return found->second;
+}
 
-    auto thread_it = thread_timer_ids_.find(owner_thread_id);
-    if (thread_it == thread_timer_ids_.end() || thread_it->second.find(id) == thread_it->second.end()) {
-        throw PreconditionAssertion(fmt::format("Thread {} does not have a timer with id {}", owner_thread_id.get_value(), id.get_value()), __FILE__, __LINE__);
+void Reactor::start_timer_fd(ThreadID owner_thread_id, TimerID timer_id, std::chrono::microseconds interval, TimerArmingNumber arming_number) {
+    TimerHandler* timer = find_timer_of(owner_thread_id, timer_id);
+    if (timer != nullptr) {
+        timer->arm(interval, arming_number);
     }
+}
 
-    thread_it->second.erase(id);
-    if (thread_it->second.empty()) {
-        thread_timer_ids_.erase(thread_it);
+void Reactor::stop_timer_fd(ThreadID owner_thread_id, TimerID timer_id) {
+    TimerHandler* timer = find_timer_of(owner_thread_id, timer_id);
+    if (timer != nullptr) {
+        timer->disarm();
     }
-
-    timer_id_to_fd_.erase(id_it);
-    deregister_handler(fd);
 }
 
 void Reactor::register_handler(std::unique_ptr<EventHandler> handler) {
@@ -1436,12 +1422,16 @@ size_t Reactor::process_control_commands(size_t max_commands) {
         PUBSUB_LOG(logger_, FwLogLevel::Debug, "Reactor process_control_commands picked up command {}", command.as_string());
 
         switch (command.as_tag()) {
-            case ReactorControlCommand::AddTimer:
-                create_timer_fd(command.timer_id_, command.owner_thread_id_, command.interval_, command.timer_type_);
+            case ReactorControlCommand::CreateTimer:
+                create_timer_fd(command.timer_id_, command.owner_thread_id_, command.timer_type_);
                 break;
 
-            case ReactorControlCommand::CancelTimer:
-                cancel_timer_fd(command.owner_thread_id_, command.timer_id_);
+            case ReactorControlCommand::StartTimer:
+                start_timer_fd(command.owner_thread_id_, command.timer_id_, command.interval_, command.timer_arming_number_);
+                break;
+
+            case ReactorControlCommand::StopTimer:
+                stop_timer_fd(command.owner_thread_id_, command.timer_id_);
                 break;
 
             case ReactorControlCommand::Connect: {

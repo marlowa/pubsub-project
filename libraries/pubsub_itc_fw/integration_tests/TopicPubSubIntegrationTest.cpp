@@ -45,6 +45,7 @@
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/ThreadWithJoinTimeout.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 #include <pubsub_itc_fw/TopicControlChannel.hpp>
 #include <pubsub_itc_fw/TopicPublisher.hpp>
 #include <pubsub_itc_fw/TopicSubscriberChannel.hpp>
@@ -240,10 +241,12 @@ class TopicPublisherThread : public ApplicationThread, public TopicPublisherHost
   protected:
     void on_initial_event() override {
         if (become_leader_after_.count() > 0) {
-            become_leader_timer_ = start_one_off_timer(become_leader_after_);
+            become_leader_timer_ = create_timer(TimerType(TimerType::SingleShot));
+            start_timer(become_leader_timer_, become_leader_after_);
         }
         wal_.open(wal_directory_, segment_size_);
-        append_timer_ = start_recurring_timer(std::chrono::milliseconds(5));
+        append_timer_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(append_timer_, std::chrono::milliseconds(5));
         // Records appended before any subscriber connects (drives gap-on-resubscribe).
         for (int i = 1; i <= startup_records_; ++i) {
             if (startup_records_are_recovered_) {
@@ -782,7 +785,8 @@ class RecorderLikeSubscriberThread : public TopicSubscriberThread {
             pause_topic();
             paused.store(topic_is_paused(), std::memory_order_release);
         }
-        timer_ = start_recurring_timer(std::chrono::milliseconds{1});
+        timer_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(timer_, std::chrono::milliseconds{1});
     }
 
     void on_connection_established(ConnectionID id) override {

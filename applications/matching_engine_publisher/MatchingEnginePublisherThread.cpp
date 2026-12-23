@@ -189,13 +189,21 @@ void MatchingEnginePublisherThread::on_initial_event() {
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: WAL is fresh");
     }
 
-    wal_snapshot_timer_id_ = start_recurring_timer(std::chrono::seconds(config_.snapshot_interval_seconds));
+    wal_snapshot_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    start_timer(wal_snapshot_timer_id_, std::chrono::seconds(config_.snapshot_interval_seconds));
+    // Started at the end of the day, if the publisher is to stay up after it.
+    end_of_day_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
+    if (!config_.replay_source_directory.empty()) {
+        // Started when writing the replay starts.
+        replay_writing_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    }
 
     if (config_.test_events.enabled) {
         test_events_.emplace(test_event_links_, config_.test_events.component, static_cast<int64_t>(config_.instance_id), thread_name);
     }
     if (recorder_backlog_.has_value()) {
-        recorder_backlog_timer_id_ = start_recurring_timer(recorder_backlog_check_interval);
+        recorder_backlog_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+        start_timer(recorder_backlog_timer_id_, recorder_backlog_check_interval);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "MepThread: while this publisher leads, it reports at Critical when an execution report has waited longer than {} ms for the "
                    "order activity recorder to acknowledge it",
@@ -220,7 +228,8 @@ void MatchingEnginePublisherThread::on_initial_event() {
         lease_agent_.emplace("MepThread", get_logger(), lease_links_, fix_common::pair_id_of(pubsub_itc_fw_app::ComponentGroup::matching_engine_publisher),
                              self_id, peer_id, arbiter_pool_voter_id, "the arbiter", config_.lease, std::chrono::steady_clock::now(), 0,
                              pubsub_itc_fw::PeerStatementsFlag{pubsub_itc_fw::PeerStatementsFlag::PeerAlwaysMayLead});
-        lease_tick_timer_id_ = start_recurring_timer_checked_between_messages(pubsub_itc_fw::LeaseTiming::tick_interval);
+        lease_tick_timer_id_ = create_recurring_timer_checked_between_messages();
+        start_timer(lease_tick_timer_id_, pubsub_itc_fw::LeaseTiming::tick_interval);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "MepThread: ha_enabled=true -- leading only while the peer or the arbiter grants a lease (period={} ms)", config_.lease.period.count());
     }
@@ -288,11 +297,11 @@ int64_t MatchingEnginePublisherThread::open_the_day_to_replay_at_a_rate() {
 }
 
 void MatchingEnginePublisherThread::start_writing_the_replay() {
-    if (config_.replay_source_directory.empty() || replay_writing_timer_id_.has_value() || replay_writing_finished_) {
+    if (!replay_writing_timer_id_.has_value() || timer_is_running(*replay_writing_timer_id_) || replay_writing_finished_) {
         return;
     }
     replay_pace_.emplace(config_.replay_execution_reports_per_second, std::chrono::steady_clock::now());
-    replay_writing_timer_id_ = start_recurring_timer(replay_writing_interval);
+    start_timer(*replay_writing_timer_id_, replay_writing_interval);
     write_the_replay_at_its_rate();
 }
 
@@ -304,8 +313,7 @@ void MatchingEnginePublisherThread::write_the_replay_at_its_rate() {
     size_t size = 0;
     while (replay_reports_written_ < allowed) {
         if (!replay_source_.read_next(seq_no, entry, size)) {
-            cancel_timer(*replay_writing_timer_id_);
-            replay_writing_timer_id_.reset();
+            stop_timer(*replay_writing_timer_id_);
             replay_writing_finished_ = true;
             const auto elapsed = std::chrono::duration<double>(now - replay_pace_->started());
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
@@ -918,7 +926,7 @@ void MatchingEnginePublisherThread::note_technical_event(int64_t seq_no, const u
                    config_.trading_day, seq_no, config_.stay_up_after_the_end_seconds);
     }
     if (config_.stay_up_after_the_end_seconds > 0) {
-        end_of_day_timer_id_ = start_one_off_timer(std::chrono::seconds(config_.stay_up_after_the_end_seconds));
+        start_timer(end_of_day_timer_id_, std::chrono::seconds(config_.stay_up_after_the_end_seconds));
     }
     stop_if_the_day_is_done();
 }

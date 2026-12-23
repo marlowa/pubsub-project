@@ -4,12 +4,15 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -17,14 +20,20 @@
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
+#include <pubsub_itc_fw/DeadlineTable.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/HighResolutionClock.hpp>
+#include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/ThreadLifecycleState.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
@@ -40,8 +49,8 @@ constexpr auto interval = std::chrono::milliseconds(100);
 constexpr auto long_interval = std::chrono::milliseconds(500);
 constexpr int wait_milliseconds = 3000;
 
-// Short enough that a few hundred armings take under a second, long enough that the
-// reactor drains each expiry and its reap command comfortably between firings.
+// Short enough that a few hundred startings take under a second, long enough that the
+// reactor deals with each ring comfortably before the next.
 constexpr auto rearm_interval = std::chrono::milliseconds(1);
 
 // What the reactor itself keeps open once running: the epoll descriptor, the wakeup
@@ -128,7 +137,7 @@ class TimerTest : public ::testing::Test {
     std::thread reactor_thread_;
 };
 
-// OneOffTimerThread -- starts a single one-off timer in on_app_ready_event
+// OneOffTimerThread -- creates and starts a single one-off timer in on_app_ready_event
 
 class OneOffTimerThread : public ApplicationThread {
   public:
@@ -143,7 +152,8 @@ class OneOffTimerThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        one_off_id = start_one_off_timer(interval);
+        one_off_id = create_timer(TimerType(TimerType::SingleShot));
+        start_timer(one_off_id, interval);
     }
 
     void on_timer_event(TimerID id) override {
@@ -155,7 +165,7 @@ class OneOffTimerThread : public ApplicationThread {
     void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
-// Starts a one-off timer of no interval in on_app_ready_event: a timer that is already due, as a caller arming a timer
+// Creates and starts a one-off timer of no interval in on_app_ready_event: a timer that is already due, as a caller arming a timer
 // for a deadline that has just arrived asks for.
 class ZeroIntervalTimerThread : public ApplicationThread {
   public:
@@ -167,7 +177,7 @@ class ZeroIntervalTimerThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        static_cast<void>(start_one_off_timer(std::chrono::microseconds{0}));
+        start_timer(create_timer(TimerType(TimerType::SingleShot)), std::chrono::microseconds{0});
     }
 
     void on_timer_event(TimerID /*id*/) override {
@@ -216,7 +226,7 @@ TEST_F(TimerTest, OneOffTimerDeliversCorrectIdToCallback) {
     EXPECT_TRUE(t->one_off_id.is_valid());
 }
 
-// RecurringTimerThread -- starts a recurring timer; self-cancels at cancel_after
+// RecurringTimerThread -- starts a recurring timer; stops it itself at cancel_after
 
 class RecurringTimerThread : public ApplicationThread {
   public:
@@ -230,7 +240,8 @@ class RecurringTimerThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        recurring_id = start_recurring_timer(interval);
+        recurring_id = create_timer(TimerType(TimerType::Recurring));
+        start_timer(recurring_id, interval);
     }
 
     void on_timer_event(TimerID id) override {
@@ -239,7 +250,7 @@ class RecurringTimerThread : public ApplicationThread {
         }
         const int n = fire_count.fetch_add(1, std::memory_order_acq_rel) + 1;
         if (n >= cancel_after) {
-            cancel_timer(recurring_id);
+            stop_timer(recurring_id);
         }
     }
 
@@ -263,7 +274,7 @@ TEST_F(TimerTest, RecurringTimerStopsFiringAfterCancel) {
     ASSERT_TRUE(wait_for([&] { return t->fire_count.load(std::memory_order_acquire) >= RecurringTimerThread::cancel_after; }))
         << "Recurring timer did not reach cancel threshold";
 
-    // Allow time for the cancel command to be processed by the reactor.
+    // Allow time for the stop command to be processed by the reactor.
     std::this_thread::sleep_for(interval * 2);
     const int stable_count = t->fire_count.load(std::memory_order_acquire);
 
@@ -271,7 +282,7 @@ TEST_F(TimerTest, RecurringTimerStopsFiringAfterCancel) {
     EXPECT_EQ(t->fire_count.load(std::memory_order_acquire), stable_count) << "Recurring timer continued to fire after cancel";
 }
 
-// CancelBeforeExpiryThread -- starts a one-off and cancels it immediately
+// CancelBeforeExpiryThread -- starts a one-off and stops it immediately
 
 class CancelBeforeExpiryThread : public ApplicationThread {
   public:
@@ -284,8 +295,9 @@ class CancelBeforeExpiryThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        const TimerID id = start_one_off_timer(long_interval);
-        cancel_timer(id);
+        const TimerID id = create_timer(TimerType(TimerType::SingleShot));
+        start_timer(id, long_interval);
+        stop_timer(id);
         ready.store(true, std::memory_order_release);
     }
 
@@ -296,43 +308,48 @@ class CancelBeforeExpiryThread : public ApplicationThread {
     void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
-// Starts and cancels many timers, one after another, so that the reactor deletes many timer descriptors while another
-// thread of the process is opening and closing files.
-class ManyCancelledTimersThread : public ApplicationThread {
+// Starts and stops one timer many times, one after another, so that the reactor arms and disarms its descriptor many
+// times while another thread of the process is opening and closing files.
+class StartedAndStoppedManyTimesThread : public ApplicationThread {
   public:
-    static constexpr int timers = 20'000;
+    static constexpr int startings = 20'000;
 
-    ManyCancelledTimersThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
-        : ApplicationThread(token, logger, reactor, "ManyCancelledTimersThread", ThreadID{1}, make_queue_config(), make_allocator_config("ManyCancelPool"),
-                            ApplicationThreadConfiguration{}) {}
+    StartedAndStoppedManyTimesThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "StartedAndStoppedManyTimesThread", ThreadID{1}, make_queue_config(),
+                            make_allocator_config("StartStopPool"), ApplicationThreadConfiguration{}) {}
 
     std::atomic<bool> done{false};
+    std::atomic<int> rings{0};
 
   protected:
     void on_app_ready_event() override {
-        for (int timer = 0; timer < timers; ++timer) {
-            cancel_timer(start_one_off_timer(long_interval));
+        const TimerID id = create_timer(TimerType(TimerType::SingleShot));
+        for (int starting = 0; starting < startings; ++starting) {
+            start_timer(id, long_interval);
+            stop_timer(id);
         }
-        // A last timer to fire, so that every cancel before it has been dealt with by the time it does.
-        start_one_off_timer(interval);
+        // A last start to ring, so that every stop before it has been dealt with by the time it does.
+        start_timer(id, interval);
     }
 
     void on_timer_event(TimerID /*id*/) override {
+        rings.fetch_add(1, std::memory_order_acq_rel);
         done.store(true, std::memory_order_release);
     }
 
     void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
-// docs/bug_list.md, BUG-0295: a cancelled timer's descriptor must be closed once only. Closed twice, the second close can
-// fall on a file another thread opened in between with the same number, and close it under that thread. The test's own
-// thread opens, checks and closes /dev/null over and over while the reactor deletes 20,000 timers, and counts each time it
-// found its own descriptor closed by someone else.
-TEST_F(TimerTest, ACancelledTimersDescriptorIsClosedOnceSoNoOtherThreadsFileIsClosed) {
-    // The thread starts and cancels all 20,000 timers before it reports itself ready. That takes under 2 seconds in an
+// docs/bug_list.md, BUG-0295: stopping a timer must never close a descriptor. Closed when it should not be, a descriptor
+// number can be reused by a file another thread opens in between, and a later close falls on that file and closes it
+// under that thread. The test's own thread opens, checks and closes /dev/null over and over while the reactor starts and
+// stops one timer 20,000 times, and counts each time it found its own descriptor closed by someone else. Only the last
+// start rings: every earlier one was stopped before its 500 ms were up.
+TEST_F(TimerTest, StartingAndStoppingATimerManyTimesClosesNoOtherThreadsFile) {
+    // The thread starts and stops the timer 20,000 times before it reports itself ready. That takes under 2 seconds in an
     // ordinary build and more in a build instrumented for coverage, so the thread is given 30 seconds, not 2.
     make_reactor(std::chrono::seconds(30));
-    auto t = ApplicationThread::create<ManyCancelledTimersThread>(logger_->logger, *reactor_);
+    auto t = ApplicationThread::create<StartedAndStoppedManyTimesThread>(logger_->logger, *reactor_);
     reactor_->register_thread(t);
     start_reactor();
     int closed_under_this_thread = 0;
@@ -350,9 +367,10 @@ TEST_F(TimerTest, ACancelledTimersDescriptorIsClosedOnceSoNoOtherThreadsFileIsCl
             ++closed_under_this_thread;
         }
     }
-    ASSERT_TRUE(t->done.load(std::memory_order_acquire)) << "the timers were not all dealt with within a minute";
-    EXPECT_EQ(closed_under_this_thread, 0) << "of " << opened << " files this thread opened, " << closed_under_this_thread
-                                           << " were closed by another thread: a descriptor closed twice";
+    ASSERT_TRUE(t->done.load(std::memory_order_acquire)) << "the timer's starts and stops were not all dealt with within a minute";
+    EXPECT_EQ(closed_under_this_thread, 0) << "of " << opened << " files this thread opened, " << closed_under_this_thread << " were closed by another thread";
+    std::this_thread::sleep_for(interval * 2);
+    EXPECT_EQ(t->rings.load(std::memory_order_acquire), 1) << "a start that was stopped still rang";
 }
 
 TEST_F(TimerTest, CancelledOneOffTimerNeverFires) {
@@ -366,10 +384,9 @@ TEST_F(TimerTest, CancelledOneOffTimerNeverFires) {
     EXPECT_EQ(t->fire_count.load(std::memory_order_acquire), 0) << "Cancelled timer fired";
 }
 
-// CancelUnsetTimerThread -- cancels a default-constructed (never-armed) TimerID,
-// then arms a real one. Cancelling id 0 must be a harmless no-op: id 0 is the
-// invalid sentinel and must never collide with a real timer (e.g. the reactor
-// backstop), so the reactor keeps running and the real timer still fires.
+// CancelUnsetTimerThread -- stops a timer it created but never started, then starts
+// another. Stopping a timer that is not running does nothing, so the reactor keeps
+// running and the other timer still fires.
 
 class CancelUnsetTimerThread : public ApplicationThread {
   public:
@@ -382,8 +399,10 @@ class CancelUnsetTimerThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        cancel_timer(TimerID{}); // never-armed / unset -- must be a no-op, not a crash
-        real_id = start_one_off_timer(interval);
+        const TimerID never_started = create_timer(TimerType(TimerType::SingleShot));
+        real_id = create_timer(TimerType(TimerType::SingleShot));
+        stop_timer(never_started); // never started -- must do nothing, not crash
+        start_timer(real_id, interval);
     }
 
     void on_timer_event(TimerID id) override {
@@ -395,14 +414,14 @@ class CancelUnsetTimerThread : public ApplicationThread {
     void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
-TEST_F(TimerTest, CancellingUnsetTimerIsHarmless) {
+TEST_F(TimerTest, StoppingATimerNeverStartedIsHarmless) {
     auto t = ApplicationThread::create<CancelUnsetTimerThread>(logger_->logger, *reactor_);
     reactor_->register_thread(t);
     start_reactor();
 
     ASSERT_TRUE(wait_for([&] { return t->fire_count.load(std::memory_order_acquire) >= 1; }))
-        << "Reactor did not survive cancelling an unset timer, or the real timer never fired";
-    EXPECT_FALSE(reactor_->is_finished()) << "Reactor terminated after cancelling an unset timer";
+        << "Reactor did not survive stopping a timer never started, or the other timer never fired";
+    EXPECT_FALSE(reactor_->is_finished()) << "Reactor terminated after stopping a timer never started";
 }
 
 // TwoTimersThread -- two independent one-off timers, distinguished by their ids
@@ -420,8 +439,10 @@ class TwoTimersThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        alpha_id = start_one_off_timer(interval);
-        beta_id = start_one_off_timer(interval * 2);
+        alpha_id = create_timer(TimerType(TimerType::SingleShot));
+        beta_id = create_timer(TimerType(TimerType::SingleShot));
+        start_timer(alpha_id, interval);
+        start_timer(beta_id, interval * 2);
     }
 
     void on_timer_event(TimerID id) override {
@@ -449,7 +470,7 @@ TEST_F(TimerTest, TwoIndependentTimersEachFireOnce) {
     EXPECT_NE(t->alpha_id, t->beta_id) << "each timer must get its own id";
 }
 
-// RescheduleTimerThread -- reschedule a one-off by starting a fresh one from the callback
+// RescheduleTimerThread -- starts a one-off timer again from its own callback
 
 class RescheduleTimerThread : public ApplicationThread {
   public:
@@ -462,7 +483,8 @@ class RescheduleTimerThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        current_id = start_one_off_timer(interval);
+        current_id = create_timer(TimerType(TimerType::SingleShot));
+        start_timer(current_id, interval);
     }
 
     void on_timer_event(TimerID id) override {
@@ -471,8 +493,8 @@ class RescheduleTimerThread : public ApplicationThread {
         }
         const int n = fire_count.fetch_add(1, std::memory_order_acq_rel) + 1;
         if (n == 1) {
-            // On the first fire, reschedule: a fresh one-off with a new id.
-            current_id = start_one_off_timer(interval);
+            // On the first fire, start the same timer again.
+            start_timer(current_id, interval);
         }
     }
 
@@ -503,7 +525,8 @@ class ManyTimersThread : public ApplicationThread {
   protected:
     void on_app_ready_event() override {
         for (int index = 0; index < timer_count; ++index) {
-            ids_[index] = start_one_off_timer(interval + std::chrono::milliseconds(10 * index));
+            ids_[index] = create_timer(TimerType(TimerType::SingleShot));
+            start_timer(ids_[index], interval + std::chrono::milliseconds(10 * index));
         }
     }
 
@@ -533,9 +556,9 @@ TEST_F(TimerTest, ManyIndependentTimersAllFireOnce) {
         << "Not all independent timers fired";
 }
 
-// CancelOneOfTwoThread -- two recurring timers; cancel one, the other keeps firing.
-// Exercises cancel_timer_fd removing a single timerfd while leaving the thread's
-// other timer registered.
+// CancelOneOfTwoThread -- two recurring timers; stop one, the other keeps firing.
+// Exercises stop_timer_fd disarming a single timerfd while leaving the thread's
+// other timer running.
 
 class CancelOneOfTwoThread : public ApplicationThread {
   public:
@@ -551,15 +574,17 @@ class CancelOneOfTwoThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        keep_id = start_recurring_timer(interval);
-        drop_id = start_recurring_timer(interval);
+        keep_id = create_timer(TimerType(TimerType::Recurring));
+        drop_id = create_timer(TimerType(TimerType::Recurring));
+        start_timer(keep_id, interval);
+        start_timer(drop_id, interval);
     }
 
     void on_timer_event(TimerID id) override {
         if (id == keep_id) {
             const int n = keep_count.fetch_add(1, std::memory_order_acq_rel) + 1;
             if (n == 2 && !dropped.load(std::memory_order_acquire)) {
-                cancel_timer(drop_id);
+                stop_timer(drop_id);
                 dropped.store(true, std::memory_order_release);
             }
         } else if (id == drop_id) {
@@ -603,19 +628,20 @@ class SlowHandlerThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        recurring_id = start_recurring_timer(std::chrono::milliseconds(20));
+        recurring_id = create_timer(TimerType(TimerType::Recurring));
+        start_timer(recurring_id, std::chrono::milliseconds(20));
     }
 
     void on_timer_event(TimerID id) override {
         if (id != recurring_id || done.load(std::memory_order_acquire)) {
-            return; // once cancelled, drain any queued backlog without sleeping
+            return; // once stopped, drain any queued backlog without sleeping
         }
         const int n = fire_count.fetch_add(1, std::memory_order_acq_rel) + 1;
         // Block long enough that several timerfd expirations accumulate before the
         // next read, so the reactor coalesces them into one delivered event.
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
         if (n >= 3) {
-            cancel_timer(recurring_id);
+            stop_timer(recurring_id);
             done.store(true, std::memory_order_release);
         }
     }
@@ -623,11 +649,10 @@ class SlowHandlerThread : public ApplicationThread {
     void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
-// RearmingOneOffThread -- re-arms a one-off from its own callback a fixed number of
+// RearmingOneOffThread -- starts a one-off again from its own callback a fixed number of
 // times, then stops. This is the shape a gateway uses for a periodic report it wants to
-// reschedule from the callback, and it is the shape that leaked: a fired single-shot
-// stays armed in no sense at all, but until the reactor reaped it the descriptor, the
-// epoll registration and both timer-registry entries lived for the life of the process.
+// reschedule from the callback. The timer keeps its one descriptor throughout, so the
+// number of descriptors the process holds does not grow with the number of startings.
 
 class RearmingOneOffThread : public ApplicationThread {
   public:
@@ -641,7 +666,8 @@ class RearmingOneOffThread : public ApplicationThread {
 
   protected:
     void on_app_ready_event() override {
-        current_id_ = start_one_off_timer(rearm_interval);
+        current_id_ = create_timer(TimerType(TimerType::SingleShot));
+        start_timer(current_id_, rearm_interval);
         armings.fetch_add(1, std::memory_order_release);
     }
 
@@ -652,7 +678,7 @@ class RearmingOneOffThread : public ApplicationThread {
         if (armings.load(std::memory_order_acquire) >= target_armings) {
             return;
         }
-        current_id_ = start_one_off_timer(rearm_interval);
+        start_timer(current_id_, rearm_interval);
         armings.fetch_add(1, std::memory_order_release);
     }
 
@@ -672,28 +698,31 @@ TEST_F(TimerTest, RepeatedlyRearmedOneOffTimerLeaksNoDescriptors) {
     ASSERT_TRUE(wait_for([&] { return t->armings.load(std::memory_order_acquire) >= RearmingOneOffThread::target_armings; }))
         << "the thread reached only " << t->armings.load(std::memory_order_acquire) << " of " << RearmingOneOffThread::target_armings << " armings";
 
-    // Each reap is a control command, so the last few are still in flight when the final
-    // arming is counted. Wait for the total to settle rather than sampling once.
+    // The last few starts are still in flight when the final one is counted. Wait for the
+    // total to settle rather than sampling once.
     ASSERT_TRUE(wait_for([&] { return open_descriptors() <= before_reactor + reactor_descriptor_allowance; }))
         << open_descriptors() << " descriptors open after " << RearmingOneOffThread::target_armings << " armings; there were " << before_reactor
-        << " before the reactor started, so a spent single-shot timer is not being released";
+        << " before the reactor started, so starting a timer again is creating descriptors";
 }
 
-TEST_F(TimerTest, AFiredOneOffTimerReleasesItsTimerDescriptor) {
-    // Counted before the one-off exists: the reactor's own backstop timer, and any timer descriptor that
+// A timer's descriptor is made when the timer is created, kept while it rings and stops, and closed only when the
+// reactor shuts down, so that nothing during the day makes or closes a descriptor.
+TEST_F(TimerTest, ATimerKeepsItsDescriptorUntilTheReactorShutsDown) {
+    // Counted before the one-off exists: the reactor's own housekeeping timer, and any timer descriptor that
     // something else in this process holds. Earlier tests may leave some open on purpose -- a reactor
-    // kept alive because a test abandoned a thread keeps its backstop -- so the count is not assumed.
+    // kept alive because a test abandoned a thread keeps its housekeeping timer -- so the count is not assumed.
     const size_t timer_descriptors_before = open_timer_descriptors();
     auto t = ApplicationThread::create<OneOffTimerThread>(logger_->logger, *reactor_);
     reactor_->register_thread(t);
     start_reactor();
 
     ASSERT_TRUE(wait_for([&] { return t->fire_count.load(std::memory_order_acquire) >= 1; })) << "One-off timer never fired";
+    std::this_thread::sleep_for(interval);
+    EXPECT_EQ(open_timer_descriptors(), timer_descriptors_before + 1) << "the one-off timer's descriptor did not stay open after it rang";
 
-    // The reactor's own backstop timer is recurring and stays. Nothing else should:
-    // the one-off has fired, so its descriptor is disarmed and must have been closed.
-    ASSERT_TRUE(wait_for([&] { return open_timer_descriptors() <= timer_descriptors_before; }))
-        << open_timer_descriptors() << " timer descriptors still open after the one-off fired, against " << timer_descriptors_before << " before it was armed";
+    reactor_->shutdown("test complete");
+    reactor_thread_.join();
+    EXPECT_LE(open_timer_descriptors(), timer_descriptors_before) << "the reactor's shutdown left the one-off timer's descriptor open";
 }
 
 // FloodedThread -- a thread that, like the sequencer, prioritises data over timers, and is sent more messages than it
@@ -704,12 +733,18 @@ constexpr int flood_messages = 600;
 constexpr auto flood_message_cost = std::chrono::milliseconds(1);
 constexpr auto flood_timer_interval = std::chrono::milliseconds(20);
 
+// Which kind of recurring timer a FloodedThread creates.
+enum class FloodedThreadTimer {
+    Ordinary,              // created by create_timer: it runs only when its ring is taken from the queue
+    CheckedBetweenMessages // created by create_recurring_timer_checked_between_messages
+};
+
 class FloodedThread : public ApplicationThread {
   public:
-    FloodedThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, bool checked_between_messages)
+    FloodedThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, FloodedThreadTimer timer_kind)
         : ApplicationThread(token, logger, reactor, "FloodedThread", ThreadID{1}, make_queue_config(), make_allocator_config("FloodedPool"),
                             ApplicationThreadConfiguration{})
-        , checked_between_messages_(checked_between_messages) {}
+        , timer_kind_(timer_kind) {}
 
     std::atomic<int> messages_handled{0};
     std::atomic<int> timer_runs_during_the_flood{0};
@@ -722,8 +757,9 @@ class FloodedThread : public ApplicationThread {
     }
 
     void on_app_ready_event() override {
-        timer_id_ =
-            checked_between_messages_ ? start_recurring_timer_checked_between_messages(flood_timer_interval) : start_recurring_timer(flood_timer_interval);
+        timer_id_ = timer_kind_ == FloodedThreadTimer::CheckedBetweenMessages ? create_recurring_timer_checked_between_messages()
+                                                                              : create_timer(TimerType(TimerType::Recurring));
+        start_timer(timer_id_, flood_timer_interval);
         timer_started.store(true, std::memory_order_release);
     }
 
@@ -745,7 +781,7 @@ class FloodedThread : public ApplicationThread {
     }
 
   private:
-    const bool checked_between_messages_;
+    const FloodedThreadTimer timer_kind_;
     TimerID timer_id_{};
 };
 
@@ -768,7 +804,7 @@ bool flood(const std::shared_ptr<FloodedThread>& thread, const std::function<boo
 // The flood is real: an ordinary timer does not run at all while the messages are handled, because its event waits
 // until the queue is empty. Without this, the next test could pass because the thread was never kept busy.
 TEST_F(TimerTest, AnOrdinaryTimerDoesNotRunWhileAThreadThatPrioritisesDataIsFlooded) {
-    auto thread = ApplicationThread::create<FloodedThread>(logger_->logger, *reactor_, false);
+    auto thread = ApplicationThread::create<FloodedThread>(logger_->logger, *reactor_, FloodedThreadTimer::Ordinary);
     reactor_->register_thread(thread);
     start_reactor();
     ASSERT_TRUE(flood(thread, [this](const std::function<bool()>& pred, int timeout_ms) { return wait_for(pred, timeout_ms); }));
@@ -778,7 +814,7 @@ TEST_F(TimerTest, AnOrdinaryTimerDoesNotRunWhileAThreadThatPrioritisesDataIsFloo
 // About 600 ms of work and a 20 ms timer: the timer checked between messages runs throughout, about 30 times. At
 // least 15 is asked for, so that a slow or loaded machine does not fail the test.
 TEST_F(TimerTest, ATimerCheckedBetweenMessagesRunsWhileTheThreadIsFlooded) {
-    auto thread = ApplicationThread::create<FloodedThread>(logger_->logger, *reactor_, true);
+    auto thread = ApplicationThread::create<FloodedThread>(logger_->logger, *reactor_, FloodedThreadTimer::CheckedBetweenMessages);
     reactor_->register_thread(thread);
     start_reactor();
     ASSERT_TRUE(flood(thread, [this](const std::function<bool()>& pred, int timeout_ms) { return wait_for(pred, timeout_ms); }));
@@ -788,7 +824,7 @@ TEST_F(TimerTest, ATimerCheckedBetweenMessagesRunsWhileTheThreadIsFlooded) {
 // With nothing to do, the timer checked between messages runs from its queued event alone, at its interval and not
 // twice as often: over 500 ms of a 20 ms timer, about 25 runs. The bounds allow for a loaded machine.
 TEST_F(TimerTest, AnIdleThreadRunsATimerCheckedBetweenMessagesAtItsInterval) {
-    auto thread = ApplicationThread::create<FloodedThread>(logger_->logger, *reactor_, true);
+    auto thread = ApplicationThread::create<FloodedThread>(logger_->logger, *reactor_, FloodedThreadTimer::CheckedBetweenMessages);
     reactor_->register_thread(thread);
     start_reactor();
     ASSERT_TRUE(wait_for([&] { return thread->timer_started.load(std::memory_order_acquire); }));
@@ -805,6 +841,297 @@ TEST_F(TimerTest, SlowHandlerCoalescesExpirations) {
     start_reactor();
 
     ASSERT_TRUE(wait_for([&] { return t->fire_count.load(std::memory_order_acquire) >= 3; })) << "Slow-handler recurring timer did not fire enough times";
+}
+
+// StartedAgainBeforeItsRingIsTakenThread -- on a message, starts a one-off timer of 1 ms, waits long enough that its ring
+// is already in the thread's queue, then starts the same timer again for 300 ms. The ring in the queue belongs to the
+// first start and must be dropped, so the timer runs once, about 300 ms later, and not at once. This is done on a message
+// and not in on_app_ready_event, because on_app_ready_event runs before the reactor enters its event loop: the reactor
+// would then receive both starts together, and the first would never ring.
+
+constexpr auto ring_already_queued_wait = std::chrono::milliseconds(50);
+constexpr auto second_start_interval = std::chrono::milliseconds(300);
+
+class StartedAgainBeforeItsRingIsTakenThread : public ApplicationThread {
+  public:
+    StartedAgainBeforeItsRingIsTakenThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "StartedAgainThread", ThreadID{1}, make_queue_config(), make_allocator_config("StartedAgainPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<int> fire_count{0};
+    std::atomic<int64_t> second_start_ns{0};
+    std::atomic<int64_t> first_fire_ns{0};
+
+  protected:
+    void on_app_ready_event() override {
+        id_ = create_timer(TimerType(TimerType::SingleShot));
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {
+        start_timer(id_, std::chrono::milliseconds(1));
+        // The thread is busy here, so the first start's ring waits in the queue.
+        std::this_thread::sleep_for(ring_already_queued_wait);
+        start_timer(id_, second_start_interval);
+        second_start_ns.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+    }
+
+    void on_timer_event(TimerID id) override {
+        if (id != id_) {
+            return;
+        }
+        if (fire_count.fetch_add(1, std::memory_order_acq_rel) == 0) {
+            first_fire_ns.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+        }
+    }
+
+  private:
+    TimerID id_{};
+};
+
+TEST_F(TimerTest, ARingFromAnEarlierStartIsDropped) {
+    auto t = ApplicationThread::create<StartedAgainBeforeItsRingIsTakenThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return t->get_lifecycle_state().as_tag() == ThreadLifecycleState::Operational; })) << "the thread never became operational";
+    t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
+
+    ASSERT_TRUE(wait_for([&] { return t->fire_count.load(std::memory_order_acquire) >= 1; })) << "the timer never ran";
+    std::this_thread::sleep_for(second_start_interval);
+    EXPECT_EQ(t->fire_count.load(std::memory_order_acquire), 1) << "the ring of the first start was not dropped";
+    const auto waited = std::chrono::nanoseconds(t->first_fire_ns.load() - t->second_start_ns.load());
+    // A little short of the interval is allowed, because the second start was counted just after it was asked for.
+    EXPECT_GE(waited, second_start_interval - std::chrono::milliseconds(20))
+        << "the timer ran " << std::chrono::duration_cast<std::chrono::milliseconds>(waited).count()
+        << " ms after it was started again, which is the ring of the first start";
+}
+
+// RunningTimersThread -- records what timer_is_running says at each point in the life of a one-off and a recurring timer.
+
+class RunningTimersThread : public ApplicationThread {
+  public:
+    RunningTimersThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "RunningTimersThread", ThreadID{1}, make_queue_config(), make_allocator_config("RunningPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<bool> one_off_running_once_created{true};
+    std::atomic<bool> one_off_running_once_started{false};
+    std::atomic<bool> one_off_running_in_its_own_handler{true};
+    std::atomic<bool> recurring_running_in_its_own_handler{false};
+    std::atomic<bool> recurring_running_once_stopped{true};
+    std::atomic<bool> done{false};
+
+  protected:
+    void on_app_ready_event() override {
+        one_off_ = create_timer(TimerType(TimerType::SingleShot));
+        recurring_ = create_timer(TimerType(TimerType::Recurring));
+        one_off_running_once_created.store(timer_is_running(one_off_));
+        start_timer(one_off_, interval);
+        one_off_running_once_started.store(timer_is_running(one_off_));
+        start_timer(recurring_, interval * 2);
+    }
+
+    void on_timer_event(TimerID id) override {
+        if (id == one_off_) {
+            one_off_running_in_its_own_handler.store(timer_is_running(one_off_));
+        } else if (id == recurring_ && !done.load()) {
+            recurring_running_in_its_own_handler.store(timer_is_running(recurring_));
+            stop_timer(recurring_);
+            recurring_running_once_stopped.store(timer_is_running(recurring_));
+            done.store(true, std::memory_order_release);
+        }
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {}
+
+  private:
+    TimerID one_off_{};
+    TimerID recurring_{};
+};
+
+TEST_F(TimerTest, TimerIsRunningSaysWhetherATimerWillRing) {
+    auto t = ApplicationThread::create<RunningTimersThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+
+    ASSERT_TRUE(wait_for([&] { return t->done.load(std::memory_order_acquire); })) << "the recurring timer never ran";
+    EXPECT_FALSE(t->one_off_running_once_created.load()) << "a timer created but not started was said to be running";
+    EXPECT_TRUE(t->one_off_running_once_started.load()) << "a started timer was said not to be running";
+    EXPECT_FALSE(t->one_off_running_in_its_own_handler.load()) << "a one-off timer was still said to be running when it had rung";
+    EXPECT_TRUE(t->recurring_running_in_its_own_handler.load()) << "a recurring timer was said to have stopped when it rang";
+    EXPECT_FALSE(t->recurring_running_once_stopped.load()) << "a stopped timer was said to be running";
+}
+
+// RefusedTimerCallsThread -- once operational, and so while it handles a message, tries to create a timer and to stop a
+// timer it never created, and keeps what it was told.
+
+class RefusedTimerCallsThread : public ApplicationThread {
+  public:
+    RefusedTimerCallsThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "RefusedTimerCallsThread", ThreadID{1}, make_queue_config(), make_allocator_config("RefusedPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::string creation_refusal;
+    std::string foreign_stop_refusal;
+    std::atomic<bool> done{false};
+
+  protected:
+    void on_itc_message(const EventMessage& /*message*/) override {
+        try {
+            static_cast<void>(create_timer(TimerType(TimerType::SingleShot)));
+        } catch (const PreconditionAssertion& refusal) {
+            creation_refusal = refusal.what();
+        }
+        try {
+            // The first timer number of thread 2's block, which this thread (thread 1) cannot have created.
+            stop_timer(TimerID(2 * timers_in_a_block + 1));
+        } catch (const PreconditionAssertion& refusal) {
+            foreign_stop_refusal = refusal.what();
+        }
+        done.store(true, std::memory_order_release);
+    }
+};
+
+TEST_F(TimerTest, AThreadCannotCreateATimerOnceOperationalNorUseOneItDidNotCreate) {
+    auto t = ApplicationThread::create<RefusedTimerCallsThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return t->get_lifecycle_state().as_tag() == ThreadLifecycleState::Operational; })) << "the thread never became operational";
+
+    t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
+    ASSERT_TRUE(wait_for([&] { return t->done.load(std::memory_order_acquire); })) << "the thread never handled the message";
+    // The texts are checked because every refusal throws the same exception.
+    EXPECT_NE(t->creation_refusal.find("not once it is operational"), std::string::npos) << "refusal: '" << t->creation_refusal << "'";
+    EXPECT_NE(t->foreign_stop_refusal.find("which this thread did not create"), std::string::npos) << "refusal: '" << t->foreign_stop_refusal << "'";
+}
+
+// DeadlineTableThread -- holds a table of deadlines whose timer is created while the thread initialises. Each message
+// adds a deadline of 50 ms, and the thread records whether the table's timer is running before and after the deadline
+// is added, and when it passes.
+
+constexpr auto table_deadline = std::chrono::milliseconds(50);
+
+class DeadlineTableThread : public ApplicationThread {
+  public:
+    DeadlineTableThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "DeadlineTableThread", ThreadID{1}, make_queue_config(), make_allocator_config("DeadlinePool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<bool> ticking_before_any_deadline{true};
+    std::atomic<bool> ticking_once_a_deadline_is_held{false};
+    std::atomic<int> deadlines_passed{0};
+    std::atomic<int> ticks_while_empty{0};
+    std::atomic<bool> ticking_once_empty{true};
+
+  protected:
+    void on_app_ready_event() override {
+        table_.create_timer(*this);
+        ticking_before_any_deadline.store(timer_is_running(table_.timer()));
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {
+        static_cast<void>(table_.add(table_deadline, 5));
+        ticking_once_a_deadline_is_held.store(timer_is_running(table_.timer()));
+    }
+
+    void on_timer_event(TimerID id) override {
+        const size_t held = table_.size();
+        if (table_.on_timer(id, [this](DeadlineID /*deadline*/, int64_t /*key*/) { deadlines_passed.fetch_add(1); })) {
+            if (held == 0) {
+                ticks_while_empty.fetch_add(1);
+            }
+            ticking_once_empty.store(timer_is_running(table_.timer()));
+        }
+    }
+
+  private:
+    DeadlineTable table_{get_logger(), "DeadlineTableThread", 4};
+};
+
+// The table's timer runs only while it holds a deadline: it is started by the first deadline added and stopped by the
+// tick that finds the table empty.
+TEST_F(TimerTest, ATableOfDeadlinesTicksOnlyWhileItHoldsOne) {
+    auto t = ApplicationThread::create<DeadlineTableThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return t->get_lifecycle_state().as_tag() == ThreadLifecycleState::Operational; })) << "the thread never became operational";
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    EXPECT_FALSE(t->ticking_before_any_deadline.load()) << "the table's timer ran before any deadline was added";
+    EXPECT_EQ(t->ticks_while_empty.load(), 0);
+
+    for (int round = 0; round < 3; ++round) {
+        t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
+        ASSERT_TRUE(wait_for([&] { return t->deadlines_passed.load() == round + 1; })) << "deadline " << round + 1 << " never passed";
+        EXPECT_TRUE(t->ticking_once_a_deadline_is_held.load()) << "adding a deadline did not start the table's timer";
+        EXPECT_FALSE(t->ticking_once_empty.load()) << "the table's timer was not stopped once the table was empty";
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(t->deadlines_passed.load(), 3);
+    EXPECT_EQ(t->ticks_while_empty.load(), 0) << "the table's timer ran while the table held nothing";
+}
+
+// Adds one deadline at a time, a fixed delay ahead, and records how long after adding it the deadline was acted on.
+class DeadlineTimingThread : public ApplicationThread {
+  public:
+    static constexpr auto delay = std::chrono::milliseconds(50);
+    static constexpr int rounds = 5;
+
+    DeadlineTimingThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "DeadlineTimingThread", ThreadID{1}, make_queue_config(), make_allocator_config("DeadlineTimingPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<int> deadlines_passed{0};
+    // Nanoseconds from adding each deadline to acting on it, written by this thread and read once all have passed.
+    std::array<std::atomic<int64_t>, rounds> waited_ns{};
+
+  protected:
+    void on_app_ready_event() override {
+        table_.create_timer(*this);
+        add_next();
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {}
+
+    void on_timer_event(TimerID id) override {
+        static_cast<void>(table_.on_timer(id, [this](DeadlineID /*deadline*/, int64_t round) {
+            waited_ns[static_cast<size_t>(round)].store(now_ns() - added_ns_);
+            deadlines_passed.fetch_add(1);
+            if (round + 1 < rounds) {
+                add_next();
+            }
+        }));
+    }
+
+  private:
+    static int64_t now_ns() {
+        return HighResolutionClock::now().time_since_epoch().count();
+    }
+
+    void add_next() {
+        added_ns_ = now_ns();
+        static_cast<void>(table_.add(delay, next_round_++));
+    }
+
+    DeadlineTable table_{get_logger(), "DeadlineTimingThread", 4};
+    int64_t added_ns_{0};
+    int64_t next_round_{0};
+};
+
+// Requirement R-0246: a deadline is never acted on before it falls due, and, while its thread has nothing else to do,
+// no more than one tick of its table (10 milliseconds) after. The upper bound allows a further 15 milliseconds for the
+// reactor thread and this thread to be scheduled.
+TEST_F(TimerTest, ADeadlineIsActedOnNoEarlierThanItFallsDueAndWithinATickAfter) {
+    auto t = ApplicationThread::create<DeadlineTimingThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return t->deadlines_passed.load() == DeadlineTimingThread::rounds; }, 5000)) << "not every deadline passed";
+
+    const int64_t due_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(DeadlineTimingThread::delay).count();
+    const int64_t latest_ns = due_ns + std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::milliseconds(10 + 15)).count();
+    for (int round = 0; round < DeadlineTimingThread::rounds; ++round) {
+        const int64_t waited = t->waited_ns[static_cast<size_t>(round)].load();
+        EXPECT_GE(waited, due_ns) << "deadline " << round << " was acted on " << (due_ns - waited) / 1000 << " microseconds before it fell due";
+        EXPECT_LE(waited, latest_ns) << "deadline " << round << " was acted on " << (waited - due_ns) / 1000 << " microseconds after it fell due";
+    }
 }
 
 } // namespaces

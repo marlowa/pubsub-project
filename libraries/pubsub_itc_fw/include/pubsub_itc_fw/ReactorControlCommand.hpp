@@ -17,6 +17,7 @@
 #include <pubsub_itc_fw/ServiceID.hpp>
 #include <pubsub_itc_fw/SlabHandle.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
 
@@ -35,8 +36,9 @@ namespace pubsub_itc_fw {
  *
  * Tag / payload field mapping:
  *
- *   AddTimer       -- owner_thread_id_, timer_id_, interval_, timer_type_
- *   CancelTimer    -- owner_thread_id_, timer_id_
+ *   CreateTimer    -- owner_thread_id_, timer_id_, timer_type_
+ *   StartTimer     -- owner_thread_id_, timer_id_, interval_, timer_arming_number_
+ *   StopTimer      -- owner_thread_id_, timer_id_
  *   Connect        -- requesting_thread_id_, service_id_
  *   ConnectNow     -- service_id_
  *   Disconnect     -- connection_id_
@@ -62,8 +64,9 @@ namespace pubsub_itc_fw {
 class ReactorControlCommand {
   public:
     enum CommandTag {
-        AddTimer,
-        CancelTimer,
+        CreateTimer,                 ///< Make a timer's descriptor, unarmed (owner_thread_id_, timer_id_, timer_type_).
+        StartTimer,                  ///< Arm a timer's descriptor (owner_thread_id_, timer_id_, interval_, timer_arming_number_).
+        StopTimer,                   ///< Disarm a timer's descriptor (owner_thread_id_, timer_id_).
         Connect,                     ///< Request the reactor to establish an outbound TCP connection.
         ConnectNow,                  ///< Make a service's waiting attempt to connect again at once (service_id_).
         Disconnect,                  ///< Request the reactor to close an established connection.
@@ -117,11 +120,14 @@ class ReactorControlCommand {
     }
 
     [[nodiscard]] std::string as_string() const {
-        if (tag_ == AddTimer) {
-            return "AddTimer";
+        if (tag_ == CreateTimer) {
+            return "CreateTimer";
         }
-        if (tag_ == CancelTimer) {
-            return "CancelTimer";
+        if (tag_ == StartTimer) {
+            return "StartTimer";
+        }
+        if (tag_ == StopTimer) {
+            return "StopTimer";
         }
         if (tag_ == Connect) {
             return "Connect";
@@ -198,12 +204,14 @@ class ReactorControlCommand {
      */
     SendLatencyClass::SendLatencyClassTag latency_class_{SendLatencyClass::Routine};
 
-    // AddTimer / CancelTimer payload fields
+    // CreateTimer / StartTimer / StopTimer payload fields
 
     ThreadID owner_thread_id_{};
     TimerID timer_id_{};
     std::chrono::microseconds interval_{0};
     TimerType timer_type_{TimerType::SingleShot};
+    // The owning thread's count of the timer's starts and stops, which the reactor puts on each ring of this start.
+    TimerArmingNumber timer_arming_number_{};
 
     // Connect payload fields
 
@@ -332,7 +340,7 @@ class ReactorControlCommand {
     int64_t bytes_consumed_{0};
 
   private:
-    CommandTag tag_{AddTimer};
+    CommandTag tag_{CreateTimer};
 };
 
 inline bool operator==(const ReactorControlCommand& lhs, const ReactorControlCommand& rhs) {

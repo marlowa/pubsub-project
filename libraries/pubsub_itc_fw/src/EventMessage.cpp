@@ -20,9 +20,10 @@ EventMessage EventMessage::create_reactor_event(EventType type) {
     return message;
 }
 
-EventMessage EventMessage::create_timer_event(TimerID timer_id) {
+EventMessage EventMessage::create_timer_event(TimerID timer_id, TimerArmingNumber arming_number) {
     EventMessage message(EventType(EventType::Timer), nullptr, 0);
     message.header_.timer_id = timer_id;
+    message.header_.timer_arming_number = arming_number;
     return message;
 }
 
@@ -100,6 +101,10 @@ int EventMessage::payload_size() const {
 
 TimerID EventMessage::timer_id() const {
     return header_.timer_id;
+}
+
+TimerArmingNumber EventMessage::timer_arming_number() const {
+    return header_.timer_arming_number;
 }
 
 const std::string& EventMessage::reason() const {

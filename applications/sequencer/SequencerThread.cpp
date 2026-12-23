@@ -376,13 +376,16 @@ void SequencerThread::on_initial_event() {
     // without one when the whole venue was down; no earlier than the first record, before which there was nothing to
     // recover (EngineAbsenceRule).
     presence_.started(config_.wal_directory, config_.trading_day, replicated_wal_->wal().first_wall_time_ns().value_or(0), config_.wall_clock->now_ns());
-    engine_absence_timer_id_ = start_recurring_timer(engine_absence_check_interval);
+    engine_absence_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    start_timer(engine_absence_timer_id_, engine_absence_check_interval);
     // Checked between messages, as the lease tick is, so that a backlog in this thread's queue does not hold up the rounds
     // in which the engine is judged: a round that waited behind the backlog would make the engine look still for as long
     // as this thread took to reach it (docs/availability/a_matching_engine_that_stops_working.md, section 3.1).
-    engine_judgement_timer_id_ = start_recurring_timer_checked_between_messages(StalledEngineRule::query_interval);
+    engine_judgement_timer_id_ = create_recurring_timer_checked_between_messages();
+    start_timer(engine_judgement_timer_id_, StalledEngineRule::query_interval);
 
-    wal_check_timer_id_ = start_recurring_timer(std::chrono::seconds(config_.check_interval_seconds));
+    wal_check_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+    start_timer(wal_check_timer_id_, std::chrono::seconds(config_.check_interval_seconds));
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: WAL check timer started (interval={}s)", config_.check_interval_seconds);
 
     if (!config_.ha_enabled) {
@@ -393,9 +396,11 @@ void SequencerThread::on_initial_event() {
         // than after every message queued ahead of the timer's event (docs/bug_list.md, BUG-0262). A test can make it an
         // ordinary timer, to show what happens without the check.
         lease_tick_timer_id_ = config_.test_events.lease_tick_not_checked_between_messages
-                                   ? start_recurring_timer(pubsub_itc_fw::LeaseTiming::tick_interval)
-                                   : start_recurring_timer_checked_between_messages(pubsub_itc_fw::LeaseTiming::tick_interval);
-        acknowledgement_watch_timer_id_ = start_recurring_timer(pubsub_itc_fw::ReplicatedWal::acknowledgement_watch_interval);
+                                   ? create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring))
+                                   : create_recurring_timer_checked_between_messages();
+        start_timer(lease_tick_timer_id_, pubsub_itc_fw::LeaseTiming::tick_interval);
+        acknowledgement_watch_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+        start_timer(acknowledgement_watch_timer_id_, pubsub_itc_fw::ReplicatedWal::acknowledgement_watch_interval);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "SequencerThread: ha_enabled=true -- leading only while the peer or the arbiter grants a lease (period={} ms); nothing is asked for "
                    "during the first period",

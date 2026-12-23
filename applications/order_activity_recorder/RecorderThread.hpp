@@ -280,7 +280,8 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     pubsub_itc_fw::CounterHandle publishes_timed_out_counter_;
     // Whether the alarm was last raised, and not cleared.
     bool cannot_store_{false};
-    std::optional<pubsub_itc_fw::TimerID> retry_timer_;
+    // The one-off timer after which an unconfirmed publication is tried again; running while a retry is waited for.
+    pubsub_itc_fw::TimerID retry_timer_{};
     pubsub_itc_fw::TimerID check_timer_{};
 
     // Made at the initial event, if a test started this recorder, and before lease_agent_, which is given it.

@@ -442,7 +442,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     void report_order_outcome(const fix_common::SessionIdentity& session, std::string_view cl_ord_id, pubsub_itc_fw_app::OrderOutcomeKind outcome,
                               ReportIsRepeat repeat, int64_t sequence_number, std::string_view orig_cl_ord_id = {});
 
-    // Armed while this instance is reconciling, and cancelled by the ack: its ticks go to EngineCatchUp::on_retry_tick.
+    // Started while this instance is reconciling, and stopped by the ack: its ticks go to EngineCatchUp::on_retry_tick.
     pubsub_itc_fw::TimerID reconciliation_timer_id_{};
 
     // Whether reports are held until this instance knows whether it serves: it is catching up, with high availability

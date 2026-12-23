@@ -319,7 +319,7 @@ machines and a round trip to a second machine to each logon, and would protect n
 | `BookUpdate` replication | Removed, under option B (section 10) | Nothing |
 
 **The order, lowest risk first.** The work follows these seven steps, each with its own design. The framework fixes that are not about high availability (the timers,
-BUG-0128; the thread registry, BUG-0129; the WAL's helper, BUG-0130; the sequencer's allocations,
+BUG-0128, closed; the thread registry, BUG-0129; the WAL's helper, BUG-0130; the sequencer's allocations,
 BUG-0131; the memory pools, BUG-0127) are separate and can be done at any point:
 
 1. **Move the lease classes and their messages into the library**, unchanged in behaviour: mostly a
@@ -510,7 +510,7 @@ everything into the library, would change the same code twice.
 
 **What "yes" means.** Section 12's order replaces the five. The locks of the second that have nothing
 to do with high availability are done separately, at any point: the timers
-([BUG-0128](../bug_list.md#bug_0128)), the thread registry ([BUG-0129](../bug_list.md#bug_0129)), the
+([BUG-0128](../bug_list.md#bug_0128), closed), the thread registry ([BUG-0129](../bug_list.md#bug_0129)), the
 WAL's helper thread ([BUG-0130](../bug_list.md#bug_0130)) and the sequencer's allocations
 ([BUG-0131](../bug_list.md#bug_0131)).
 

@@ -108,6 +108,13 @@ BinaryOrderGatewayThread::BinaryOrderGatewayThread(pubsub_itc_fw::ApplicationThr
 }
 
 void BinaryOrderGatewayThread::on_app_ready_event() {
+    // Every timer this gateway uses, created while it initialises, and started and stopped as needed during the day.
+    session_deadlines_.create_timer(*this);
+    grace_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
+    announce_to_primary_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
+    announce_to_secondary_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
+    authentication_heartbeat_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
+
     // Only when a test started this gateway (docs/availability/test_events.md).
     if (config_.test_events.enabled) {
         test_events_.emplace(test_event_links_, config_.test_events.component, static_cast<int64_t>(config_.instance_id), "BinaryOrderGatewayThread");
@@ -122,7 +129,7 @@ void BinaryOrderGatewayThread::on_app_ready_event() {
                                      "BinaryOrderGatewayThread");
     }
 
-    authentication_heartbeat_timer_id_ = start_recurring_timer(config_.authentication_heartbeat_interval);
+    start_timer(authentication_heartbeat_timer_id_, config_.authentication_heartbeat_interval);
     connect_to_service("authentication_service_primary");
     if (config_.ha_enabled) {
         connect_to_service("authentication_service_secondary");
@@ -152,16 +159,19 @@ void BinaryOrderGatewayThread::on_timer_event(pubsub_itc_fw::TimerID timer_id) {
         return;
     }
 
+    static_cast<void>(
+        session_deadlines_.on_timer(timer_id, [this](pubsub_itc_fw::DeadlineID deadline, int64_t connection) { on_session_deadline(deadline, connection); }));
+}
+
+void BinaryOrderGatewayThread::on_session_deadline(pubsub_itc_fw::DeadlineID deadline, int64_t connection) {
     // A logon left pending because the authentication service never answered. Refusing it
     // matters: a session stuck in auth_pending would otherwise hold a connection open for
     // ever without ever being able to trade.
-    for (auto& [connection_id_value, session] : sessions_) {
-        if (session.auth_pending && timer_id == session.scram_auth_timeout_timer_id) {
-            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: connection {} authentication timed out -- refusing logon",
-                       session.connection_id.get_value());
-            refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::AuthenticationTimeout, "authentication service did not respond");
-            return;
-        }
+    BinarySession* session = find_session_by_conn_id(static_cast<int32_t>(connection));
+    if (session != nullptr && session->auth_pending && deadline == session->scram_auth_deadline) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: connection {} authentication timed out -- refusing logon",
+                   session->connection_id.get_value());
+        refuse_logon(*session, pubsub_itc_fw_app::LogonOutcome::AuthenticationTimeout, "authentication service did not respond");
     }
 }
 
@@ -293,6 +303,7 @@ void BinaryOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::Connectio
         // The client is gone but its orders are still on the book with nobody managing
         // them, so cancel them on its behalf before the session is destroyed.
         note_session_ended(it->second);
+        session_deadlines_.remove(it->second.scram_auth_deadline);
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
         sessions_owner_.check();
 #endif
@@ -572,7 +583,7 @@ void BinaryOrderGatewayThread::begin_scram_authentication(BinarySession& session
     auth_request.client_nonce = pubsub_itc_fw_app::BytesView{session.scram_client_nonce.data(), session.scram_client_nonce.size()};
     send_pdu(auth_connection_id, pubsub_itc_fw_app::AuthenticationRequest::message_pdu_id, 0, auth_request);
 
-    session.scram_auth_timeout_timer_id = start_one_off_timer(config_.scram_auth_timeout);
+    session.scram_auth_deadline = session_deadlines_.add(config_.scram_auth_timeout, session.connection_id.get_value());
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "BinaryOrderGatewayThread: connection {} AuthenticationRequest sent request_id={} comp_id='{}' timeout={}s", session.connection_id.get_value(),
@@ -707,7 +718,7 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
     release_pdu_payload(message);
 
     session.auth_pending = false;
-    cancel_timer(session.scram_auth_timeout_timer_id);
+    session_deadlines_.remove(session.scram_auth_deadline);
 
     if (outcome != pubsub_itc_fw_app::AuthenticationOutcome::Granted) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
@@ -1305,10 +1316,10 @@ void BinaryOrderGatewayThread::announce_sessions_on_new_link(const pubsub_itc_fw
     send_pdu(sequencer_connection_id, pubsub_itc_fw_app::SessionsAnnounced::message_pdu_id, 0, done);
 }
 
-void BinaryOrderGatewayThread::announce_sessions_when_due(const pubsub_itc_fw::ConnectionID& sequencer_connection_id, pubsub_itc_fw::TimerID& delay_timer_id) {
+void BinaryOrderGatewayThread::announce_sessions_when_due(const pubsub_itc_fw::ConnectionID& sequencer_connection_id, pubsub_itc_fw::TimerID delay_timer_id) {
     // A test can delay the announcements, to make a sequencer lead before it has been told of the sessions.
     if (config_.test_events.delay_session_announcements_ms > 0) {
-        delay_timer_id = start_one_off_timer(std::chrono::milliseconds{config_.test_events.delay_session_announcements_ms});
+        start_timer(delay_timer_id, std::chrono::milliseconds{config_.test_events.delay_session_announcements_ms});
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: sequencer connection {} came up -- announcing the sessions in {} ms, as the test asked",
                    sequencer_connection_id.get_value(), config_.test_events.delay_session_announcements_ms);
@@ -1666,16 +1677,15 @@ void BinaryOrderGatewayThread::note_session_ended(BinarySession& session) {
                                         [](const std::chrono::steady_clock::time_point& due, const DeadSession& entry) { return due < entry.cancel_due; });
     const bool new_front = place == grace_sessions_.begin();
     grace_sessions_.insert(place, std::move(dead));
-    if (new_front && grace_timer_active_) {
+    if (new_front && timer_is_running(grace_timer_id_)) {
         // The timer is set for a later deadline than this one: set it again for this one.
-        cancel_timer(grace_timer_id_);
-        grace_timer_active_ = false;
+        stop_timer(grace_timer_id_);
     }
     arm_grace_timer();
 }
 
 void BinaryOrderGatewayThread::arm_grace_timer() {
-    if (grace_timer_active_ || grace_sessions_.empty()) {
+    if (timer_is_running(grace_timer_id_) || grace_sessions_.empty()) {
         return;
     }
     const auto now = std::chrono::steady_clock::now();
@@ -1683,8 +1693,7 @@ void BinaryOrderGatewayThread::arm_grace_timer() {
     // Rounded up, not down: a timer that fires before the earliest deadline finds nothing due, and is armed again for what
     // remains (docs/bug_list.md, BUG-0239).
     const auto delay = due > now ? std::chrono::ceil<std::chrono::milliseconds>(due - now) : std::chrono::milliseconds{1};
-    grace_timer_id_ = start_one_off_timer(delay);
-    grace_timer_active_ = true;
+    start_timer(grace_timer_id_, delay);
 }
 
 fix_common::GatewayRefusal BinaryOrderGatewayThread::keep_until_answered(const pubsub_itc_fw_app::WalRecord& envelope, std::string_view comp_id,
@@ -1767,8 +1776,6 @@ void BinaryOrderGatewayThread::on_connection_writable(pubsub_itc_fw::ConnectionI
 }
 
 void BinaryOrderGatewayThread::expire_grace_sessions() {
-    grace_timer_active_ = false;
-
     const auto now = std::chrono::steady_clock::now();
     size_t expired_sessions = 0;
     while (!grace_sessions_.empty() && grace_sessions_.front().cancel_due <= now) {

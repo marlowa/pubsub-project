@@ -10,6 +10,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -224,7 +225,7 @@ class TestThreadOneOffTimer : public TestThread {
 
     void on_initial_event() override {
         TestThread::on_initial_event();
-        start_one_off_timer(std::chrono::milliseconds(5));
+        start_timer(create_timer(TimerType(TimerType::SingleShot)), std::chrono::milliseconds(5));
     }
 };
 
@@ -236,7 +237,7 @@ class TestThreadRecurringTimer : public TestThread {
 
     void on_initial_event() override {
         TestThread::on_initial_event();
-        start_recurring_timer(std::chrono::milliseconds(5));
+        start_timer(create_timer(TimerType(TimerType::Recurring)), std::chrono::milliseconds(5));
     }
 
     std::atomic<int>* counter{nullptr};
@@ -245,15 +246,16 @@ class TestThreadRecurringTimer : public TestThread {
     }
 };
 
-class TestThreadCancelTimer : public TestThread {
+class TestThreadStopTimer : public TestThread {
   public:
-    TestThreadCancelTimer(ConstructorToken token, QuillLogger& logger, Reactor& reactor, const std::string& name, ThreadID id,
-                          const QueueConfiguration& queue_config, const AllocatorConfiguration& allocator_config)
+    TestThreadStopTimer(ConstructorToken token, QuillLogger& logger, Reactor& reactor, const std::string& name, ThreadID id,
+                        const QueueConfiguration& queue_config, const AllocatorConfiguration& allocator_config)
         : TestThread(token, logger, reactor, name, id, queue_config, allocator_config) {}
 
     void on_initial_event() override {
         TestThread::on_initial_event();
-        tick_id_ = start_recurring_timer(std::chrono::milliseconds(5));
+        tick_id_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(tick_id_, std::chrono::milliseconds(5));
     }
 
     std::atomic<int>* counter{nullptr};
@@ -262,7 +264,7 @@ class TestThreadCancelTimer : public TestThread {
     }
 
     void on_itc_message([[maybe_unused]] const EventMessage& message) override {
-        cancel_timer(tick_id_);
+        stop_timer(tick_id_);
     }
 
   private:
@@ -307,7 +309,8 @@ class TestThreadNameTimer : public TestThread {
 
     void on_initial_event() override {
         TestThread::on_initial_event();
-        scheduled_id = start_one_off_timer(std::chrono::milliseconds(5));
+        scheduled_id = create_timer(TimerType(TimerType::SingleShot));
+        start_timer(scheduled_id, std::chrono::milliseconds(5));
     }
 
     void on_timer_event(TimerID id) override {
@@ -327,8 +330,10 @@ class TestThreadMultiTimer : public TestThread {
 
     void on_initial_event() override {
         TestThread::on_initial_event();
-        a_id_ = start_recurring_timer(std::chrono::milliseconds(5));
-        b_id_ = start_recurring_timer(std::chrono::milliseconds(7));
+        a_id_ = create_timer(TimerType(TimerType::Recurring));
+        b_id_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(a_id_, std::chrono::milliseconds(5));
+        start_timer(b_id_, std::chrono::milliseconds(7));
     }
 
     void on_timer_event(TimerID id) override {
@@ -341,8 +346,8 @@ class TestThreadMultiTimer : public TestThread {
     }
 
     void on_itc_message([[maybe_unused]] const EventMessage& message) override {
-        cancel_timer(a_id_);
-        cancel_timer(b_id_);
+        stop_timer(a_id_);
+        stop_timer(b_id_);
     }
 
   private:
@@ -365,16 +370,41 @@ TEST_F(ApplicationThreadTest, ThreadIDOfZeroReserved) {
         PreconditionAssertion); // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)
 }
 
-TEST_F(ApplicationThreadTest, ARecurringTimerOfNoIntervalIsRefused) {
-    auto thread = ApplicationThread::create<TestThread>(logger_with_sink_.logger, *reactor_, "NoIntervalTest", ThreadID(124), make_queue_config(),
-                                                        make_allocator_config());
-    // The text is checked because this thread is not the one that owns the timer, which is refused with the same exception.
-    try {
-        static_cast<void>(thread->start_recurring_timer(std::chrono::microseconds{0}));
-        FAIL() << "a recurring timer of no interval was accepted";
-    } catch (const PreconditionAssertion& refusal) {
-        EXPECT_NE(std::string(refusal.what()).find("greater than zero"), std::string::npos) << refusal.what();
+namespace {
+
+// Creates a recurring timer while it initialises and tries to start it with no interval, keeping what it was told.
+class NoIntervalThread : public TestThread {
+  public:
+    using TestThread::TestThread;
+
+    std::atomic<bool> tried{false};
+    std::string refusal;
+
+    void on_initial_event() override {
+        TestThread::on_initial_event();
+        const TimerID id = create_timer(TimerType(TimerType::Recurring));
+        try {
+            start_timer(id, std::chrono::microseconds{0});
+        } catch (const PreconditionAssertion& exception) {
+            refusal = exception.what();
+        }
+        tried.store(true, std::memory_order_release);
     }
+};
+
+} // namespaces
+
+TEST_F(ApplicationThreadTest, ARecurringTimerOfNoIntervalIsRefused) {
+    auto thread = ApplicationThread::create<NoIntervalThread>(logger_with_sink_.logger, *reactor_, "NoIntervalTest", ThreadID(124), make_queue_config(),
+                                                              make_allocator_config());
+    reactor_->register_thread(thread);
+    reactor_thread_ = std::make_unique<ThreadWithJoinTimeout>([this] { reactor_->run(); });
+    for (int i = 0; i < 2000 && !thread->tried.load(std::memory_order_acquire); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_TRUE(thread->tried.load(std::memory_order_acquire)) << "the thread never initialised";
+    // The text is checked because other refusals throw the same exception.
+    EXPECT_NE(thread->refusal.find("greater than zero"), std::string::npos) << "refusal: '" << thread->refusal << "'";
 }
 
 // TEST 1: Start and shutdown
@@ -1168,11 +1198,11 @@ TEST_F(ApplicationThreadTest, RecurringTimerFiresMultipleTimes) {
     EXPECT_GE(count.load(), 3);
 }
 
-TEST_F(ApplicationThreadTest, CancelTimerStopsEvents) {
+TEST_F(ApplicationThreadTest, StoppingATimerStopsItsEvents) {
     std::atomic<int> count{0};
 
-    auto cthread = ApplicationThread::create<TestThreadCancelTimer>(logger_with_sink_.logger, *reactor_, "TimerThread", ThreadID(1), make_queue_config(),
-                                                                    make_allocator_config());
+    auto cthread = ApplicationThread::create<TestThreadStopTimer>(logger_with_sink_.logger, *reactor_, "TimerThread", ThreadID(1), make_queue_config(),
+                                                                  make_allocator_config());
     cthread->counter = &count;
 
     reactor_->register_thread(cthread);
@@ -1278,7 +1308,7 @@ TEST_F(ApplicationThreadTest, CreatingTimerFromWrongThreadThrows) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
-    EXPECT_THROW(thread->start_one_off_timer(std::chrono::milliseconds(5)),
+    EXPECT_THROW(static_cast<void>(thread->create_timer(TimerType(TimerType::SingleShot))),
                  PreconditionAssertion); // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)
 }
 
@@ -1337,7 +1367,7 @@ class TimerPriorityThread : public ApplicationThread {
         // Both Timer and ITC land in the queue while the thread is blocked here.
         // When go_future_ returns, on_app_ready_event() returns, the reactor sets
         // Operational, and the drain loop finds Timer + ITC in the queue.
-        start_one_off_timer(std::chrono::milliseconds(10));
+        start_timer(create_timer(TimerType(TimerType::SingleShot)), std::chrono::milliseconds(10));
         ready_promise_.set_value();
         go_future_.wait();
     }
@@ -1423,7 +1453,7 @@ TEST_F(ApplicationThreadTest, PrioritisesDataOverTimers) {
 // Note: a companion test verifying FIFO ordering without prioritisation was
 // considered but is inherently racy. Whether the Timer event arrives in the
 // queue before the ITC event depends on how quickly the reactor processes the
-// AddTimer command, which is not deterministic under scheduler load. The
+// StartTimer command, which is not deterministic under scheduler load. The
 // positive PrioritisesDataOverTimers test above is sufficient to prove the
 // deferral mechanism works.
 

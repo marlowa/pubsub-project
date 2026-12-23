@@ -805,8 +805,10 @@ template <typename T> class FixedSizeMemoryPool {
      *
      * @return Current value of the free list head (pointer + counter).
      *
-     * @note Uses __atomic_load to ensure we see all writes that happened-before
-     *       the head was stored.
+     * @note Reads the head with one 16-byte SSE load (movdqa) of its aligned address, not with __atomic_load, which for
+     *       16 bytes is a call into libatomic. An x86-64 processor that supports AVX makes such a load atomic, and every
+     *       x86-64 load has acquire ordering in the hardware; the "memory" clobber stops the compiler moving other memory
+     *       accesses across it, so the load sees every write that happened before the head was stored.
      */
     [[nodiscard]] HeadPtr load_head() const {
         // On x86-64, a 16-byte aligned load via SSE movdqa is atomic.

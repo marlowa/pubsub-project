@@ -56,15 +56,15 @@ class RecordingOwner : public SessionLayerOwnerInterface {
     void close_connection(FixSessionLayer& /*session*/, const std::string& reason) override {
         closed_because = reason;
     }
-    pubsub_itc_fw::TimerID start_session_timer(std::chrono::milliseconds delay) override {
-        const pubsub_itc_fw::TimerID timer{++timers_started};
-        running_timers.insert(timer.get_value());
-        last_timer = timer;
+    pubsub_itc_fw::DeadlineID add_session_deadline(FixSessionLayer& /*session*/, std::chrono::milliseconds delay) override {
+        const pubsub_itc_fw::DeadlineID deadline{++deadlines_added};
+        waiting_deadlines.insert(deadline.get_value());
+        last_deadline = deadline;
         last_delay = delay;
-        return timer;
+        return deadline;
     }
-    void cancel_session_timer(pubsub_itc_fw::TimerID timer) override {
-        running_timers.erase(timer.get_value());
+    void remove_session_deadline(pubsub_itc_fw::DeadlineID deadline) override {
+        waiting_deadlines.erase(deadline.get_value());
     }
     int64_t wall_clock_now_ns() override {
         return 1000;
@@ -98,9 +98,9 @@ class RecordingOwner : public SessionLayerOwnerInterface {
 
     std::vector<SentMessage> sent;
     std::optional<std::string> closed_because;
-    int timers_started{0};
-    std::set<int> running_timers;
-    pubsub_itc_fw::TimerID last_timer{};
+    int64_t deadlines_added{0};
+    std::set<int64_t> waiting_deadlines;
+    pubsub_itc_fw::DeadlineID last_deadline{};
     std::chrono::milliseconds last_delay{0};
     std::vector<std::pair<int32_t, int64_t>> noted_outbound;
     int32_t noted_expected_inbound{0};
@@ -147,11 +147,11 @@ class FixSessionLayerTest : public ::testing::Test {
         owner_.sent.clear();
     }
 
-    // Fires the session's one-second timer @p seconds times, stopping early if the session ends. The timer starts
-    // itself again each time, so the one to fire next is always the last started.
+    // Passes the session's one-second deadline @p seconds times, stopping early if the session ends. The session adds
+    // the next each time, so the one to pass next is always the last added.
     void let_seconds_pass(int seconds) {
         for (int second = 0; second < seconds && session_.is_open(); ++second) {
-            ASSERT_TRUE(session_.on_timer(owner_.last_timer));
+            ASSERT_TRUE(session_.on_deadline(owner_.last_deadline));
         }
     }
 
@@ -168,9 +168,9 @@ class FixSessionLayerTest : public ::testing::Test {
 // A connection that sends no Logon within the logon timeout is closed.
 TEST_F(FixSessionLayerTest, ANewConnectionThatSendsNoLogonIsClosedWhenTheTimeoutFires) {
     EXPECT_EQ(owner_.last_delay, std::chrono::milliseconds{10'000});
-    EXPECT_TRUE(session_.on_timer(owner_.last_timer));
+    EXPECT_TRUE(session_.on_deadline(owner_.last_deadline));
     EXPECT_EQ(owner_.closed_because, "logon timeout");
-    EXPECT_FALSE(session_.on_timer(pubsub_itc_fw::TimerID{999}));
+    EXPECT_FALSE(session_.on_deadline(pubsub_itc_fw::DeadlineID{999}));
 }
 
 // A first message that is not a Logon closes the connection.
@@ -187,7 +187,7 @@ TEST_F(FixSessionLayerTest, ALogonOpensTheSessionWithAReplyOnTheFirstNumber) {
     EXPECT_TRUE(session_.logon_pending());
     EXPECT_EQ(session_.comp_id(), "MEMBER");
     EXPECT_EQ(session_.heartbeat_interval_seconds(), 45);
-    EXPECT_TRUE(owner_.running_timers.empty()) << "the logon timeout is cancelled by the Logon";
+    EXPECT_TRUE(owner_.waiting_deadlines.empty()) << "the logon deadline is removed by the Logon";
 
     session_.open(1, 1);
     EXPECT_TRUE(session_.is_open());
@@ -282,8 +282,8 @@ TEST_F(FixSessionLayerTest, ATestRequestIsAnsweredAndAnApplicationMessageIsHande
 TEST_F(FixSessionLayerTest, AGapIsAskedForOnceAndClosesWhenTheNumberThatRevealedItIsPassed) {
     log_on();
     EXPECT_EQ(receive(MsgType::NewOrderSingle, "5"), FixSessionLayer::Disposition::Handled);
-    // The timer started when the ResendRequest was sent, to send it again if it is not answered.
-    const int retry_timer = owner_.last_timer.get_value();
+    // The deadline added when the ResendRequest was sent, to send it again if it is not answered.
+    const int64_t retry_deadline = owner_.last_deadline.get_value();
     EXPECT_EQ(owner_.last_delay, std::chrono::milliseconds{5000});
     EXPECT_EQ(receive(MsgType::NewOrderSingle, "6"), FixSessionLayer::Disposition::Handled);
     ASSERT_EQ(owner_.sent.size(), 1U) << "one ResendRequest for the gap, not one for each message";
@@ -304,21 +304,21 @@ TEST_F(FixSessionLayerTest, AGapIsAskedForOnceAndClosesWhenTheNumberThatRevealed
     EXPECT_EQ(receive(MsgType::TestRequest, "7", {{Tag::PossDupFlag, "Y"}, {Tag::TestReqID, "X"}}), FixSessionLayer::Disposition::Handled);
     EXPECT_FALSE(session_.inbound_gap_open());
     EXPECT_EQ(owner_.gap_changes, (std::vector<bool>{true, false}));
-    EXPECT_EQ(owner_.running_timers.count(retry_timer), 0U) << "the retry timer is cancelled when the gap closes";
+    EXPECT_EQ(owner_.waiting_deadlines.count(retry_deadline), 0U) << "the retry deadline is removed when the gap closes";
 }
 
-// An unanswered ResendRequest is sent again on the timer, and the session ends after the last attempt.
+// An unanswered ResendRequest is sent again at its deadline, and the session ends after the last attempt.
 TEST_F(FixSessionLayerTest, AnUnansweredResendRequestIsSentAgainThenTheSessionEnds) {
     log_on();
     static_cast<void>(receive(MsgType::NewOrderSingle, "5"));
     EXPECT_EQ(owner_.last_delay, std::chrono::milliseconds{5000});
-    EXPECT_TRUE(session_.on_timer(owner_.last_timer));
-    EXPECT_TRUE(session_.on_timer(owner_.last_timer));
+    EXPECT_TRUE(session_.on_deadline(owner_.last_deadline));
+    EXPECT_TRUE(session_.on_deadline(owner_.last_deadline));
     ASSERT_EQ(owner_.sent.size(), 3U);
     for (const SentMessage& message : owner_.sent) {
         EXPECT_EQ(message.type(), "2");
     }
-    EXPECT_TRUE(session_.on_timer(owner_.last_timer));
+    EXPECT_TRUE(session_.on_deadline(owner_.last_deadline));
     ASSERT_EQ(owner_.sent.size(), 4U);
     EXPECT_EQ(owner_.sent[3].type(), "5");
     EXPECT_EQ(owner_.closed_because, "ResendRequest unanswered");

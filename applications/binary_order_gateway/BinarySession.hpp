@@ -9,7 +9,7 @@
 #include <vector>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
-#include <pubsub_itc_fw/TimerID.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
 
 #include "SessionThrottles.hpp"
 
@@ -87,8 +87,9 @@ struct BinarySession {
      */
     std::string client_password;
 
-    /** @brief Fires if the authentication service does not answer, so a logon cannot hang. */
-    pubsub_itc_fw::TimerID scram_auth_timeout_timer_id{};
+    /** @brief Passes if the authentication service does not answer, so a logon cannot hang: a deadline in the gateway's
+     *         table of session deadlines. */
+    pubsub_itc_fw::DeadlineID scram_auth_deadline{};
 };
 
 } // namespaces

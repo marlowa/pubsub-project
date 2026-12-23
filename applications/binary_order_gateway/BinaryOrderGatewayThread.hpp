@@ -16,6 +16,8 @@
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
+#include <pubsub_itc_fw/DeadlineTable.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/HistogramHandle.hpp>
@@ -337,7 +339,7 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void announce_sessions_on_new_link(const pubsub_itc_fw::ConnectionID& sequencer_connection_id);
     // Announces the sessions down a sequencer link that has just come up: now, or, when a test asks for a delay
     // ([test_events] delay_session_announcements_ms), when @p delay_timer_id fires.
-    void announce_sessions_when_due(const pubsub_itc_fw::ConnectionID& sequencer_connection_id, pubsub_itc_fw::TimerID& delay_timer_id);
+    void announce_sessions_when_due(const pubsub_itc_fw::ConnectionID& sequencer_connection_id, pubsub_itc_fw::TimerID delay_timer_id);
     // The timers for announcements a test asked to be delayed, one for each sequencer link.
     pubsub_itc_fw::TimerID announce_to_primary_timer_id_{};
     pubsub_itc_fw::TimerID announce_to_secondary_timer_id_{};
@@ -417,7 +419,15 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     std::deque<DeadSession> grace_sessions_;
 
     pubsub_itc_fw::TimerID grace_timer_id_{};
-    bool grace_timer_active_{false};
+
+    // The deadline of each session waiting for the authentication service, keyed by its session's connection id.
+    // Sessions come and go during the day, so they cannot have timers of their own
+    // (docs/framework/timers_created_once.md, "Timers that belong to sessions"). Room for one deadline for each of most_connected members is
+    // allocated here; beyond that the table grows, logging at Warning.
+    pubsub_itc_fw::DeadlineTable session_deadlines_{get_logger(), "BinaryOrderGatewayThread sessions", config_.members_most_connected};
+
+    // Handles a session deadline that has passed: a logon the authentication service did not answer in time.
+    void on_session_deadline(pubsub_itc_fw::DeadlineID deadline, int64_t connection);
 
     void expire_grace_sessions();
     void arm_grace_timer();

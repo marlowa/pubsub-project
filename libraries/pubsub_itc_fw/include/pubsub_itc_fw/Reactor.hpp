@@ -14,7 +14,6 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include <sys/epoll.h>
@@ -46,6 +45,8 @@
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/ThreadLifecycleState.hpp>
 #include <pubsub_itc_fw/ThreadLookupInterface.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
+#include <pubsub_itc_fw/TimerHandler.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
 #include <pubsub_itc_fw/TlsListenerConfiguration.hpp>
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
@@ -303,20 +304,49 @@ class Reactor : public ThreadLookupInterface {
         return lifecycle_.load(std::memory_order_acquire) == ReactorLifecycleState::Running;
     }
 
-    void create_timer_fd(TimerID timer_id, ThreadID owner_thread_id, std::chrono::microseconds interval, TimerType type);
+    /**
+     * @brief Makes a timer's descriptor, unarmed, and waits for it from now on.
+     * @param[in] timer_id        The timer's number, from the owning thread's block (timers_in_a_block).
+     * @param[in] owner_thread_id The thread that created the timer, and is told when it rings.
+     * @param[in] type            Whether the timer is one-off or recurring.
+     *
+     * Allocates and makes system calls, so it is done while the owning thread initialises
+     * (ApplicationThread::create_timer), or when the reactor is made, for its housekeeping timer. Only the reactor thread
+     * calls it once the reactor runs. Throws PreconditionAssertion if a timer of that number exists.
+     */
+    void create_timer_fd(TimerID timer_id, ThreadID owner_thread_id, TimerType type);
 
     /**
-     * @brief Cancels and deregisters a previously created timerfd.
+     * @brief Arms a timer's descriptor: one system call, no lock and no allocation.
+     * @param[in] owner_thread_id The thread asking, which must be the timer's owner.
+     * @param[in] timer_id        The timer.
+     * @param[in] interval        How long until it rings, and for a recurring timer how often after that.
+     * @param[in] arming_number   The number the owning thread gave this start, put on each ring.
      *
-     * After cancellation, the Reactor will no longer watch the associated timerfd
-     * and no further Timer events will be generated for this TimerID.
-     * If the TimerID is unknown, this function is a no-op.
-     *
-     * @param[in] owner_thread_id The thread that owns the timer.
-     * @param[in] id              The TimerID to cancel.
+     * A timer the reactor no longer holds, because its thread has finished, is ignored. Throws PreconditionAssertion if
+     * the timer belongs to another thread.
      */
-    void cancel_timer_fd(ThreadID owner_thread_id, TimerID id);
+    void start_timer_fd(ThreadID owner_thread_id, TimerID timer_id, std::chrono::microseconds interval, TimerArmingNumber arming_number);
 
+    /**
+     * @brief Disarms a timer's descriptor: one system call, no lock and no allocation.
+     * @param[in] owner_thread_id The thread asking, which must be the timer's owner.
+     * @param[in] timer_id        The timer.
+     *
+     * A timer the reactor no longer holds is ignored. Throws PreconditionAssertion if the timer belongs to another
+     * thread.
+     */
+    void stop_timer_fd(ThreadID owner_thread_id, TimerID timer_id);
+
+    /// The timer @p timer_id, or nullptr if the reactor no longer holds it. Throws PreconditionAssertion if it is not
+    /// @p owner_thread_id's.
+    TimerHandler* find_timer_of(ThreadID owner_thread_id, TimerID timer_id);
+
+    /**
+     * @brief Closes the descriptors of every timer @p owner_thread_id created, when the thread or the reactor finishes.
+     *
+     * Called by the reactor thread alone.
+     */
     void cancel_all_timer_fds_for_thread(ThreadID owner_thread_id);
 
     void enqueue_control_command(ReactorControlCommand command);
@@ -327,8 +357,6 @@ class Reactor : public ThreadLookupInterface {
     // Called from application threads by connect_to_service to keep the service
     // name off the control-command queue; the registry is read-only after setup.
     [[nodiscard]] ServiceID resolve_service(const std::string& name) const;
-
-    [[nodiscard]] TimerID allocate_timer_id();
 
     QuillLogger& get_logger() {
         return logger_;
@@ -688,23 +716,6 @@ class Reactor : public ThreadLookupInterface {
 
     std::atomic<bool> initialization_complete_{false};
 
-    /**
-     * @brief Mutex protecting all timer-related collections and next_timer_id_.
-     */
-    mutable std::mutex timer_registry_mutex_;
-
-    // Monotonically increasing counter used to generate unique TimerIDs.
-    // Allocation starts at 1 so that id 0 is reserved as the invalid/"not
-    // scheduled" sentinel (a default-constructed TimerID). This means cancelling
-    // an unset TimerID is a harmless no-op and never collides with a real timer
-    // -- including the reactor backstop, which is simply the first id allocated.
-    TimerID next_timer_id_{1};
-
-    // Per-thread set of live TimerIDs, so all of a thread's timers can be
-    // cancelled when its event loop finishes. TimerIDs are unique by construction
-    // (allocate_timer_id), so no name-based bookkeeping is needed.
-    std::map<ThreadID, std::unordered_set<TimerID>> thread_timer_ids_;
-
     // Handler management: maps file descriptors to their EventHandlers.
     std::map<int, std::unique_ptr<EventHandler>> handlers_;
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
@@ -713,7 +724,10 @@ class Reactor : public ThreadLookupInterface {
     ThreadConfinementCheck handlers_owner_{"Reactor handlers"};
 #endif
 
-    std::unordered_map<TimerID, int> timer_id_to_fd_;
+    // Every timer the reactor holds, by its number. The handler itself is owned by handlers_. Filled while threads
+    // initialise, and read when a timer is started or stopped; only the reactor thread uses it once the reactor runs,
+    // so no lock guards it (principle F2).
+    std::unordered_map<TimerID, TimerHandler*> timers_by_id_;
 
     /**
      * Thread registry invariants:

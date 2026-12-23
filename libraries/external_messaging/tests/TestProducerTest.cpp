@@ -93,7 +93,7 @@ class PublishingThread : public pubsub_itc_fw::ApplicationThread {
     void on_app_ready_event() override {
         producer_ = std::make_unique<TestProducer>(system_, ProducerReportSender(get_reactor(), get_thread_id()), "oar");
         ASSERT_EQ(producer_->start_producer(), 1);
-        start_recurring_timer(std::chrono::milliseconds(1));
+        start_timer(create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring)), std::chrono::milliseconds(1));
         ready.store(true, std::memory_order_release);
     }
 
