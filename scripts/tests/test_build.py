@@ -201,6 +201,49 @@ def test_cmake_passes_clang_tidy_fix_check(monkeypatch):
     assert "-DCLANG_TIDY_FIX_CHECK=misc-include-cleaner" in commands[0]
 
 
+def test_cmake_passes_the_include_check_setting(monkeypatch):
+    """CMake is told whether to check each file's includes, ON or OFF, so that a cached setting cannot carry over."""
+    commands = []
+    monkeypatch.setattr(build, "run_command", lambda command, **kwargs: commands.append(command))
+
+    build.configure_cmake(Path("build"), Path("source"), compiler_options=build.CMakeCompilerOptions(enable_include_check=True))
+    build.configure_cmake(Path("build"), Path("source"), compiler_options=build.CMakeCompilerOptions())
+
+    assert "-DENABLE_INCLUDE_CHECK=ON" in commands[0]
+    assert "-DENABLE_INCLUDE_CHECK=OFF" in commands[1]
+
+
+def test_include_check_is_on_by_default_where_clang_tidy_can_run_it(monkeypatch):
+    """With clang-tidy 17 or later, an ordinary build checks includes, and --no-include-check turns the check off."""
+    monkeypatch.setattr(build, "clang_tidy_major_version", lambda: 18)
+
+    assert build.include_check_wanted(build.argparse.Namespace(), clang_tidy_requested=False)
+    assert not build.include_check_wanted(build.argparse.Namespace(no_include_check=True), clang_tidy_requested=False)
+
+
+@pytest.mark.parametrize("arguments, clang_tidy_requested", [
+    ({"coverage": True}, False),
+    ({"asan": True}, False),
+    ({"tsan": True}, False),
+    ({}, True),
+])
+def test_include_check_is_off_for_builds_that_do_not_need_it(monkeypatch, arguments, clang_tidy_requested):
+    """The coverage and sanitizer builds compile what the ordinary build checks, and a clang-tidy build runs the check
+    among all its others."""
+    monkeypatch.setattr(build, "clang_tidy_major_version", lambda: 18)
+
+    assert not build.include_check_wanted(build.argparse.Namespace(**arguments), clang_tidy_requested)
+
+
+@pytest.mark.parametrize("version, found", [(None, "no clang-tidy was found"), (16, "the clang-tidy found is version 16")])
+def test_include_check_is_skipped_and_said_so_without_clang_tidy_17(monkeypatch, capsys, version, found):
+    """Without clang-tidy 17 or later the build goes on without the check, and says why."""
+    monkeypatch.setattr(build, "clang_tidy_major_version", lambda: version)
+
+    assert not build.include_check_wanted(build.argparse.Namespace(), clang_tidy_requested=False)
+    assert found in capsys.readouterr().out
+
+
 def test_clang_tidy_selects_clang_as_the_compiler():
     """A clang-tidy build selects Clang unless an explicit Clang version is named."""
     options = build.compiler_options_for_args(build.argparse.Namespace(clang_tidy=True, compiler=None))

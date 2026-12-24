@@ -26,6 +26,11 @@ RUN dnf install -y \
     && alternatives --set python3 /usr/bin/python3.12 \
     && dnf clean all
 
+# clang-tidy, for the include check scripts/build.py runs on each C++ file as it is compiled: misc-include-cleaner, which
+# needs clang-tidy 17 or later. Rocky 8's AppStream gives clang-tidy 22. Without it the build goes on without the check.
+RUN dnf install -y clang-tools-extra \
+    && dnf clean all
+
 # PostgreSQL — use the version native to Rocky 8 (matches RHEL8 target environment).
 # initdb is done at runtime by docker-entrypoint.sh, not here.
 RUN dnf install -y postgresql-server postgresql \

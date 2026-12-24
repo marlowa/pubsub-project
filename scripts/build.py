@@ -34,6 +34,7 @@ class CMakeCompilerOptions:
     compiler: Optional[str] = None
     enable_clang_tidy: bool = False
     clang_tidy_fix_check: Optional[str] = None
+    enable_include_check: bool = False
 
 
 def _is_rhel8():
@@ -687,6 +688,7 @@ def configure_cmake(build_dir, source_dir, enable_valgrind=False, enable_coverag
         compiler_options = CMakeCompilerOptions()
     cmake_args.append(f"-DENABLE_CLANG_TIDY={'ON' if compiler_options.enable_clang_tidy else 'OFF'}")
     cmake_args.append(f"-DCLANG_TIDY_FIX_CHECK={compiler_options.clang_tidy_fix_check or ''}")
+    cmake_args.append(f"-DENABLE_INCLUDE_CHECK={'ON' if compiler_options.enable_include_check else 'OFF'}")
     if install_dir is not None:
         cmake_args.append(f"-DCMAKE_INSTALL_PREFIX={install_dir}")
     if compiler_options.compiler is not None:
@@ -766,7 +768,45 @@ def compiler_options_for_args(args):
         compiler=compiler,
         enable_clang_tidy=clang_tidy_requested,
         clang_tidy_fix_check=getattr(args, "clang_tidy_fix", None),
+        enable_include_check=include_check_wanted(args, clang_tidy_requested),
     )
+
+
+# misc-include-cleaner, the one check the include check runs, first came with clang-tidy 17.
+INCLUDE_CHECK_LOWEST_CLANG_TIDY_VERSION = 17
+
+
+def clang_tidy_major_version():
+    """The major version of the clang-tidy on the PATH, or None when there is none or its version cannot be read."""
+    executable = shutil.which("clang-tidy")
+    if executable is None:
+        return None
+    try:
+        result = subprocess.run([executable, "--version"], capture_output=True, text=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.search(r"version (\d+)", result.stdout)
+    return int(match.group(1)) if match else None
+
+
+def include_check_wanted(args, clang_tidy_requested):
+    """Whether to check, as each C++ file is compiled, that it includes each header it uses and none it does not.
+
+    It is on unless --no-include-check is given, with three exceptions. A clang-tidy build runs the same check among all
+    the others. The coverage, AddressSanitizer and ThreadSanitizer builds compile the same files as the ordinary build,
+    which checks them, and the coverage build passes options that only GCC understands. And a machine without clang-tidy
+    17 or later cannot run the check, so the build goes on without it and says so."""
+    if getattr(args, "no_include_check", False) or clang_tidy_requested:
+        return False
+    if getattr(args, "coverage", False) or getattr(args, "asan", False) or getattr(args, "tsan", False):
+        return False
+    version = clang_tidy_major_version()
+    if version is None or version < INCLUDE_CHECK_LOWEST_CLANG_TIDY_VERSION:
+        found = "no clang-tidy was found" if version is None else f"the clang-tidy found is version {version}"
+        print(f"NOTE: the include check is skipped: it needs clang-tidy {INCLUDE_CHECK_LOWEST_CLANG_TIDY_VERSION} "
+              f"or later, and {found}")
+        return False
+    return True
 
 
 def clang_tidy_enabled(args):
@@ -1601,6 +1641,11 @@ Examples:
 
     parser.add_argument('--debug', action='store_true',
         help='Build with CMAKE_BUILD_TYPE=Debug (default: Release)'
+    )
+
+    parser.add_argument('--no-include-check', action='store_true',
+        help='Do not check, as each C++ file is compiled, that it includes each header it uses and none it does not '
+             '(the check runs clang-tidy with misc-include-cleaner alone, and needs clang-tidy 17 or later)'
     )
 
     parser.add_argument('--no-cpp', action='store_true',

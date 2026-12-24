@@ -67,7 +67,22 @@ Common options:
 | `--no-tests` | Skip all tests (C++ unit/integration tests and Maven Surefire) |
 | `--valgrind` | C++ build with Valgrind-compatible options (disables lock-free optimisations) |
 | `--doxygen` | Generate Doxygen documentation after the C++ build |
-| `-j N` | C++ build parallelism (default: all CPUs) |
+| `-j N` | C++ build parallelism (default: 4) |
+| `--no-include-check` | Do not run the include check described below |
+| `--clang-tidy` | Run the full clang-tidy analysis instead of an ordinary build, in `build-clang-tidy-clang`; `scripts/clang_tidy_baseline.sh` runs it from a clean build directory and compares the result with `sca-results/` |
+
+**The include check.** As each C++ file is compiled, the build runs clang-tidy on it with one check,
+`misc-include-cleaner`, and stops if the file includes a header it does not use, or uses a name without including
+the header that declares it. Only the files the build compiles again are checked: those changed, those including a
+header that changed, and the few that include the generated `BuildInfo.hpp`, which changes on every build. Measured
+on 24 December 2026 with 4 jobs, it adds about 15 seconds to a build after one changed `.cpp` file, about 35 seconds
+after a change to a header that 22 files depend on, and about 2 minutes to a whole build. It needs clang-tidy 17 or
+later; without one the build goes on without the check and says so. It is not run in the coverage,
+AddressSanitizer or ThreadSanitizer builds, which compile the same files as the ordinary build.
+
+An include that clang-tidy wrongly calls unused, because it credits the name the file uses to another header, is
+kept by marking it `// IWYU pragma: keep`. A header that is not meant to be included directly, but which the check
+would ask for, is listed in `IgnoreHeaders` in `CMakeLists.txt`.
 
 `build.sh` is a thin wrapper that sets the platform-specific environment variables required by CMake and then calls `build.py`.
 

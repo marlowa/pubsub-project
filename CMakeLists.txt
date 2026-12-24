@@ -56,6 +56,22 @@ if(NOT ENABLE_CLANG_TIDY AND NOT CLANG_TIDY_FIX_CHECK STREQUAL "")
     message(FATAL_ERROR "CLANG_TIDY_FIX_CHECK requires ENABLE_CLANG_TIDY")
 endif()
 
+option(ENABLE_INCLUDE_CHECK "Check, as each C++ file is compiled, that it includes each header it uses and none it does not" OFF)
+
+# misc-include-cleaner asks for the header that declares each name a file uses. For some names that is a header not
+# meant to be included directly, while the header that is meant to be is already there. These are: glibc's bits/
+# headers (timeval, sigset_t, pthread_t, std::chrono::ceil) behind <sys/time.h>, <signal.h>, <pthread.h> and <chrono>;
+# toml++'s impl/ headers behind <toml++/toml.hpp>; fmt's base.h behind <fmt/format.h>; <sys/syslog.h>, which
+# QuillLogger.cpp must not include, as the comment there explains; and the OpenSSL headers that declare its types and
+# protocol version numbers behind <openssl/ssl.h> and <openssl/evp.h>. Those are openssl/types.h and openssl/prov_ssl.h
+# in OpenSSL 3, and openssl/ossl_typ.h and openssl/tls1.h in OpenSSL 1.1.1, the version on Red Hat 8. The OpenSSL 3
+# headers must not be named, because OpenSSL 1.1.1 does not have them. The check neither asks for nor reports as unused
+# a header whose path ends with this pattern. Its option takes a list separated by semicolons, which CMake would split
+# into separate arguments, so the headers are given as one pattern with alternatives. The pattern is in YAML single
+# quotes, which take a backslash as it is; in double quotes \+ is an error and clang-tidy stops.
+set(CLANG_TIDY_IGNORED_HEADERS [[bits/.*|toml\+\+/impl/.*|fmt/base\.h|sys/syslog\.h|openssl/types\.h|openssl/prov_ssl\.h|openssl/ossl_typ\.h|openssl/tls1\.h]])
+set(CLANG_TIDY_INCLUDE_CLEANER_CONFIG "--config={CheckOptions: {misc-include-cleaner.IgnoreHeaders: '(${CLANG_TIDY_IGNORED_HEADERS})'}}")
+
 if(ENABLE_CLANG_TIDY)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "ENABLE_CLANG_TIDY requires Clang as the C++ compiler")
@@ -84,16 +100,7 @@ if(ENABLE_CLANG_TIDY)
     endif()
     string(REPLACE ";" "," CLANG_TIDY_CHECK_ARGUMENT "${CLANG_TIDY_CHECKS}")
     set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXECUTABLE};--checks=${CLANG_TIDY_CHECK_ARGUMENT}")
-    # misc-include-cleaner asks for the header that declares each name a file uses. For some names that is a header
-    # not meant to be included directly, while the header that is meant to be is already there: glibc's bits/ headers
-    # (timeval, sigset_t, pthread_t, std::chrono::ceil) behind <sys/time.h>, <signal.h>, <pthread.h> and <chrono>;
-    # toml++'s impl/ headers behind <toml++/toml.hpp>; fmt's base.h behind <fmt/format.h>; and <sys/syslog.h>, which
-    # QuillLogger.cpp must not include, as the comment there explains. The check neither asks for nor reports as unused
-    # a header whose path ends with this pattern. Its option takes a list separated by semicolons, which CMake would
-    # split into separate arguments, so the headers are given as one pattern with alternatives. The pattern is in YAML
-    # single quotes, which take a backslash as it is; in double quotes \+ is an error and clang-tidy stops.
-    list(APPEND CMAKE_CXX_CLANG_TIDY
-         [[--config={CheckOptions: {misc-include-cleaner.IgnoreHeaders: '(bits/.*|toml\+\+/impl/.*|fmt/base\.h|sys/syslog\.h)'}}]])
+    list(APPEND CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_INCLUDE_CLEANER_CONFIG}")
     if(NOT CLANG_TIDY_FIX_CHECK STREQUAL "")
         # Fixes are applied to the file being compiled only. Files are compiled several at a time, and two that
         # include the same header would both write their fixes into it.
@@ -107,6 +114,27 @@ if(ENABLE_CLANG_TIDY)
         string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" CLANG_TIDY_SOURCE_DIR_PATTERN "${CMAKE_SOURCE_DIR}")
         list(APPEND CMAKE_CXX_CLANG_TIDY "--header-filter=^${CLANG_TIDY_SOURCE_DIR_PATTERN}/(applications|libraries)/")
     endif()
+elseif(ENABLE_INCLUDE_CHECK)
+    # The include check runs clang-tidy with misc-include-cleaner alone on each C++ file just before it is compiled, so
+    # an incremental build checks only the files it compiles again: those changed, and those including a header that
+    # changed. A file that includes a header it does not use, or uses a name without including the header that declares
+    # it, fails to build. It works with GCC as well as Clang: clang-tidy parses the file with the flags GCC is given.
+    # -Wno-everything turns off Clang's own compiler warnings while it does, which the check does not need and which
+    # -Werror would turn into errors where Clang warns and GCC does not.
+    find_program(CLANG_TIDY_EXECUTABLE NAMES clang-tidy)
+    if(NOT CLANG_TIDY_EXECUTABLE)
+        message(FATAL_ERROR "ENABLE_INCLUDE_CHECK needs clang-tidy, and none was found")
+    endif()
+    execute_process(COMMAND "${CLANG_TIDY_EXECUTABLE}" --version OUTPUT_VARIABLE CLANG_TIDY_VERSION_TEXT)
+    string(REGEX MATCH "version ([0-9]+)" CLANG_TIDY_VERSION_MATCH "${CLANG_TIDY_VERSION_TEXT}")
+    if(NOT CMAKE_MATCH_1 OR CMAKE_MATCH_1 LESS 17)
+        message(FATAL_ERROR "ENABLE_INCLUDE_CHECK needs clang-tidy 17 or later, the first with misc-include-cleaner; "
+                            "${CLANG_TIDY_EXECUTABLE} is: ${CLANG_TIDY_VERSION_TEXT}")
+    endif()
+    set(CMAKE_CXX_CLANG_TIDY
+        "${CLANG_TIDY_EXECUTABLE};--checks=-*,misc-include-cleaner;--warnings-as-errors=misc-include-cleaner;--quiet"
+        "--extra-arg=-Wno-everything;${CLANG_TIDY_INCLUDE_CLEANER_CONFIG}")
+    message(STATUS "Checking the includes of each C++ file as it is compiled: ${CLANG_TIDY_EXECUTABLE}")
 else()
     set(CMAKE_CXX_CLANG_TIDY "")
 endif()
