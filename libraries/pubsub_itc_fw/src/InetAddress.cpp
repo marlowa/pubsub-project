@@ -6,7 +6,6 @@
 #include <netinet/in.h> // For sockaddr_in, sockaddr_in6
 #include <sys/socket.h> // For sockaddr, sockaddr_storage, AF_INET, AF_INET6, socklen_t
 
-#include <cerrno>  // For errno
 #include <cstdint> // For uint8_t, uint16_t
 #include <cstring> // For memset
 

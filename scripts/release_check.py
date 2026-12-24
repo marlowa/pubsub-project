@@ -293,7 +293,7 @@ def stage_rocky(args) -> tuple[bool, str]:
     code, out = run(["docker", "image", "inspect", ROCKY_IMAGE])
     if code != 0:
         return False, (f"image '{ROCKY_IMAGE}' not present. Build it first:\n"
-                       f"    docker build -t {ROCKY_IMAGE} --build-context tla2tools=$THIRDPARTY_DIR/tla2tools-1.8.0 .\n"
+                       f"    docker build --network=host -t {ROCKY_IMAGE} --build-context tla2tools=$THIRDPARTY_DIR/tla2tools-1.8.0 .\n"
                        "The second build input is the directory holding the TLA+ tools jar the models were checked with;\n"
                        "see the Dockerfile.")
 

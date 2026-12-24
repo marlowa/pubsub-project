@@ -11,7 +11,6 @@
 // with a generation the venue used long ago.
 
 #include <cstdint>
-#include <cstdio>
 #include <fstream>
 #include <ios>
 #include <string>

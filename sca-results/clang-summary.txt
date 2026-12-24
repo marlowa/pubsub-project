@@ -74,7 +74,7 @@ check summary has 83 categories and is as follows:-
     190 [hicpp-signed-bitwise]
     239 [performance-enum-size]
     244 [bugprone-easily-swappable-parameters]
-    335 [cppcoreguidelines-pro-bounds-array-to-pointer-decay,hicpp-no-array-decay]
+    336 [cppcoreguidelines-pro-bounds-array-to-pointer-decay,hicpp-no-array-decay]
     348 [cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays]
     360 [cppcoreguidelines-pro-bounds-constant-array-index]
     476 [bugprone-unchecked-optional-access]

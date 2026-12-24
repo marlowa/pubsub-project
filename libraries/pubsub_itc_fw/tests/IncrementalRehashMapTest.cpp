@@ -10,6 +10,7 @@
 #include <string>
 #include <thread> // IWYU pragma: keep
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <unistd.h>

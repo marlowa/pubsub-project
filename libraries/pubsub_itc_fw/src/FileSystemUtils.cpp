@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include <climits>
 #include <cstdlib>
 #include <stdlib.h>
 #include <sys/stat.h>

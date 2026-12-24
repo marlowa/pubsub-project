@@ -84,6 +84,12 @@ An include that clang-tidy wrongly calls unused, because it credits the name the
 kept by marking it `// IWYU pragma: keep`. A header that is not meant to be included directly, but which the check
 would ask for, is listed in `IgnoreHeaders` in `CMakeLists.txt`.
 
+The check's answer depends on the clang-tidy version and on the versions of the libraries whose headers it reads, so
+a file can pass on one machine and fail on another. The code passes it in both places it is built: with clang-tidy 18,
+OpenSSL 3 and the current GNU C library on Linux Mint, and with clang-tidy 22, OpenSSL 1.1.1 and GCC 8.5's standard
+library in the Rocky 8 image. A change to includes should be built in both. In particular, a header that only
+OpenSSL 3 has, such as `<openssl/types.h>`, must not be included, because the build on Red Hat 8 then fails.
+
 `build.sh` is a thin wrapper that sets the platform-specific environment variables required by CMake and then calls `build.py`.
 
 ## Building on RHEL 8 with Docker
@@ -108,8 +114,10 @@ docker run --rm hello-world
 From the project root:
 
 ```bash
-docker build -t pubsub-rhel8 --build-context tla2tools=$THIRDPARTY_DIR/tla2tools-1.8.0 .
+docker build --network=host -t pubsub-rhel8 --build-context tla2tools=$THIRDPARTY_DIR/tla2tools-1.8.0 .
 ```
+
+`--network=host` lets the steps that download packages use the machine's own network and name lookup. Without it, on some machines, `dnf` inside the build cannot look up the address of `mirrors.rockylinux.org`, and the build stops at the first step that installs a package, even though a container started with `docker run` can look it up.
 
 This downloads Rocky Linux 8, installs the compiler toolchain and PostgreSQL, and saves the result as a local image called `pubsub-rhel8`. It takes a few minutes the first time; subsequent builds are fast because Docker caches layers.
 
