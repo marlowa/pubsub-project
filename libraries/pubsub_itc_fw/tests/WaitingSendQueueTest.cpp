@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include <pubsub_itc_fw/SlabHandle.hpp>
+
 #include <pubsub_itc_fw/ExpandableSlabAllocator.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/WaitingSendQueue.hpp>

@@ -31,6 +31,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <prometheus/client_metric.h>
 #include <prometheus/counter.h>
 #include <prometheus/gauge.h>
 
@@ -52,6 +53,13 @@
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 
 #include <lease_messages.hpp>
+#include <pubsub_itc_fw/CommandIdentityInterface.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/LeaderStatement.hpp>
+#include <pubsub_itc_fw/LeaseLinksInterface.hpp>
+#include <pubsub_itc_fw/LeasePromiseRecord.hpp>
+#include <pubsub_itc_fw/LeasePromiseStore.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 #include <replication_messages.hpp>
 #include <test_events.hpp>
 

@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -16,7 +17,10 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <prometheus/client_metric.h>
 #include <prometheus/counter.h>
+
+#include <pubsub_itc_fw/InstancesBarredFromLeading.hpp>
 
 #include <lease_messages.hpp>
 #include <pubsub_itc_fw/BackgroundPromiseRecorder.hpp>

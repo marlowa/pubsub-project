@@ -31,19 +31,25 @@
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
+#include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/ThreadWithJoinTimeout.hpp>
+#include <pubsub_itc_fw/TimerID.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
+#include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/WalFollowerClient.hpp>
 #include <pubsub_itc_fw/WalFollowerService.hpp>
 #include <pubsub_itc_fw/WalFollowing.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 #include <pubsub_itc_fw/WalReadingThread.hpp>
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>

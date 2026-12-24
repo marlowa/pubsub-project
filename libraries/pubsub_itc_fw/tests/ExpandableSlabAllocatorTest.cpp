@@ -20,14 +20,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <future>
 #include <iostream>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
+
+#include <pubsub_itc_fw/SlabHandle.hpp>
 
 #include <pubsub_itc_fw/EmptySlabQueue.hpp>
 #include <pubsub_itc_fw/ExpandableSlabAllocator.hpp>

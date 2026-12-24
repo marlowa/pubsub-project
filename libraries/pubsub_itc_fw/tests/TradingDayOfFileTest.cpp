@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <fstream>
+#include <ios>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -22,6 +23,8 @@
 #include <pubsub_itc_fw/LeasePromiseStore.hpp>
 #include <pubsub_itc_fw/TradingDayOfFile.hpp>
 
+#include <pubsub_itc_fw/LeaderStatement.hpp>
+#include <pubsub_itc_fw/LeasePromiseRecord.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 
 namespace {

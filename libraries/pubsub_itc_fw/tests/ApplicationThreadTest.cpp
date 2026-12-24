@@ -1,14 +1,18 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <future>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -38,6 +42,8 @@
 #include <pubsub_itc_fw/ThreadWithJoinTimeout.hpp>
 
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/TimerID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestSink.hpp>
 

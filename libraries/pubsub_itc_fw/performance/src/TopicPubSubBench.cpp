@@ -48,12 +48,14 @@ in FixedPoolBench.cpp (perf_event_paranoid).
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>

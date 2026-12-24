@@ -6,9 +6,13 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string_view>
+
+#include <pubsub_itc_fw/BumpAllocator.hpp>
 
 using namespace pubsub_itc_fw;
 

@@ -34,6 +34,8 @@
 
 #include <gtest/gtest.h>
 
+#include <pubsub_itc_fw/CpuPinning.hpp>
+
 #include <pubsub_itc_fw/CpuLayout.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 

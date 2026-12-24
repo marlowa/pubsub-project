@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -15,6 +16,9 @@
 #include <pubsub_itc_fw/WalCursor.hpp>
 #include <pubsub_itc_fw/WalHandedOverFollowers.hpp>
 
+#include <pubsub_itc_fw/WalEntryContents.hpp>
+#include <pubsub_itc_fw/WalFollowing.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 
 namespace pubsub_itc_fw::tests {

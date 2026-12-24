@@ -10,7 +10,9 @@
 //   EagainDuringPayload      -- valid header then EAGAIN -> {true,""}, PDU dispatched on next call
 //   ReadErrorDuringHeader    -- socket error while reading header bytes -> {false, error}
 
+#include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <deque>
 #include <exception>
@@ -19,10 +21,12 @@
 #include <random>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
+#include <netinet/in.h>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
@@ -40,6 +44,7 @@
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/SimpleSpan.hpp>
 
+#include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 
 using pubsub_itc_fw::tests_common::LoggerWithSink;

@@ -18,14 +18,18 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <set>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <cerrno>
 #include <cstdlib>
+#include <stdlib.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <gtest/gtest.h>

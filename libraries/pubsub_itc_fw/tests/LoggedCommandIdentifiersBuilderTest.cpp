@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -19,6 +21,8 @@
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 
 #include "TestCommandIdentity.hpp"
+
+#include <pubsub_itc_fw/WalPosition.hpp>
 
 namespace pubsub_itc_fw::tests {
 

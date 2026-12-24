@@ -7,6 +7,8 @@
 
 #include <gtest/gtest.h>
 
+#include <pubsub_itc_fw/SlabHandle.hpp>
+
 #include <pubsub_itc_fw/ProtocolHandlerInterface.hpp>
 
 using namespace pubsub_itc_fw;

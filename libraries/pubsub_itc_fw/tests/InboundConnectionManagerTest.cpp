@@ -26,6 +26,7 @@
  */
 
 #include <arpa/inet.h>
+#include <asm-generic/socket.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -36,6 +37,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -60,6 +62,8 @@
 #include <pubsub_itc_fw/TcpAcceptor.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 
+#include <pubsub_itc_fw/InboundConnection.hpp>
+#include <pubsub_itc_fw/WaitingSendQueue.hpp>
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
 

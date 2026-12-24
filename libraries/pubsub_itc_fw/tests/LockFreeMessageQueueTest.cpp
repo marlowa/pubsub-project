@@ -61,8 +61,10 @@
 // include the gtest header first avoid spurious cyclic include warning from clang-tidy
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <random>
 #include <thread>
 #include <vector>
@@ -75,6 +77,7 @@
 #include <set>
 #include <string>
 #include <sys/epoll.h>
+#include <unistd.h>
 #include <utility>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>

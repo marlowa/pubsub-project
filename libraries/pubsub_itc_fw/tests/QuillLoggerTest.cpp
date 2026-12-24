@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <chrono>
+#include <memory>
 #include <string>
+#include <sys/stat.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -12,6 +15,7 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
+#include <pubsub_itc_fw/RollingLogfileConfiguration.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 using namespace pubsub_itc_fw;
 

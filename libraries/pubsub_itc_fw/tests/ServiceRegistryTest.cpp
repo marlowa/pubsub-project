@@ -5,6 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
+#include <pubsub_itc_fw/ServiceID.hpp>
+
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 

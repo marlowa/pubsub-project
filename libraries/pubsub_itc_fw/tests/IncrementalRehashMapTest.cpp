@@ -1,10 +1,12 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <random>
 #include <string>
 #include <thread>
@@ -15,6 +17,8 @@
 #include <unistd.h>
 
 #include <gtest/gtest.h>
+
+#include <pubsub_itc_fw/AllocationGrowthReporter.hpp>
 
 #include <pubsub_itc_fw/GrowthReportingAllocator.hpp> // IWYU pragma: keep -- AllocationGrowthReporter
 #include <pubsub_itc_fw/IncrementalRehashMap.hpp>

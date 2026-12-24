@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include <replication_messages.hpp>
+
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/WalFollowerClient.hpp>
 

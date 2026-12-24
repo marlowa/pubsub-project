@@ -10,11 +10,14 @@
 // that comes back at epoch 0 elects itself quite happily and stamps messages
 // with a generation the venue used long ago.
 
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <ios>
 #include <string>
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <gtest/gtest.h>
