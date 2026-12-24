@@ -3,8 +3,22 @@
 
 #include "ServingWalFollowers.hpp"
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Wal.hpp>
+#include <pubsub_itc_fw/WalFollowerService.hpp>
+#include <pubsub_itc_fw/WalFollowing.hpp>
+#include <pubsub_itc_fw/WalHandedOverFollowers.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
+#include <replication_messages.hpp>
 
 #include "PublisherRecordFromWal.hpp"
 

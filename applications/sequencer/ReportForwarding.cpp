@@ -2,14 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ReportForwarding.hpp"
+#include "EngineReportPosition.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
+#include <optional>
 #include <utility>
+#include <vector>
 
+#include <SessionIdentity.hpp>
+#include <leader_follower.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/SlabHandle.hpp>
 
 #include <fix_orders.hpp>
 

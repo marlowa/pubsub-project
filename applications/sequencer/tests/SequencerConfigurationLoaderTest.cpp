@@ -9,6 +9,7 @@
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
+#include "SequencerConfiguration.hpp"
 #include "SequencerConfigurationLoader.hpp"
 
 namespace {

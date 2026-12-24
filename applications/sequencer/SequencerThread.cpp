@@ -8,6 +8,7 @@
 #include "OrderRelease.hpp"
 #include "PublisherRecordFromWal.hpp"
 #include "RecoveryLimitRule.hpp"
+#include "SequencerCommandIdentity.hpp"
 #include "SequencerConfiguration.hpp"
 #include "StalledEngineRule.hpp"
 #include "TradingScheduleState.hpp"
@@ -50,6 +51,7 @@
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
+#include <pubsub_itc_fw/CommandIdentityInterface.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/CpuLayout.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
@@ -71,6 +73,7 @@
 #include <pubsub_itc_fw/SlabHandle.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 #include <pubsub_itc_fw/TradingDayOfFile.hpp>
 #include <pubsub_itc_fw/WalCursor.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>

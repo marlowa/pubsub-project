@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -15,9 +16,11 @@
 #include <fix_orders.hpp>
 #include <leader_follower.hpp>
 
+#include "FirmShares.hpp"
 #include "GatewayIds.hpp"
 #include "SessionIdentity.hpp"
 #include "VenueStateFromTheWal.hpp"
+#include "VoidedCommandList.hpp"
 
 namespace sequencer::tests {
 

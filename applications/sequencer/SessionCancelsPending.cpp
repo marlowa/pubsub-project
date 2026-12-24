@@ -3,6 +3,10 @@
 
 #include "SessionCancelsPending.hpp"
 
+#include <cstdint>
+
+#include <SessionIdentity.hpp>
+
 namespace sequencer {
 
 namespace {

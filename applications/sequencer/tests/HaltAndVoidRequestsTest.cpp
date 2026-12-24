@@ -9,11 +9,15 @@
 
 #include <gtest/gtest.h>
 
+#include <leader_follower.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
 #include "HaltAndVoidRequests.hpp"
+#include "TradingHaltState.hpp"
+#include "TradingPhaseState.hpp"
+#include "VoidFromWal.hpp"
 
 namespace sequencer::tests {
 

@@ -2,15 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "HaltAndVoidRequests.hpp"
+#include "TradingHaltState.hpp"
+#include "TradingPhaseState.hpp"
+#include "VoidFromWal.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
+#include <string_view>
 
 #include <fmt/format.h>
 
+#include <leader_follower.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 
 namespace sequencer {
 

@@ -3,6 +3,12 @@
 
 #include "MemberSessions.hpp"
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include <SeqNumRanges.hpp>
+#include <SessionIdentity.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 

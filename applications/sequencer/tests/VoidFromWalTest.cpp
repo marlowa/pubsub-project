@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -9,7 +10,9 @@
 #include "VoidFromWal.hpp"
 #include "VoidedCommandList.hpp"
 
+#include <fix_orders.hpp>
 #include <leader_follower.hpp>
+#include <pubsub_itc_fw/WalEntryContents.hpp>
 
 namespace {
 

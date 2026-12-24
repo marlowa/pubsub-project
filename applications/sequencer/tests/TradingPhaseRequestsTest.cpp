@@ -1,18 +1,25 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include <leader_follower.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
+#include "EngineReportPosition.hpp"
+#include "TradingHaltState.hpp"
 #include "TradingPhaseRequests.hpp"
+#include "TradingPhaseState.hpp"
+#include "TradingScheduleState.hpp"
 
 namespace sequencer::tests {
 

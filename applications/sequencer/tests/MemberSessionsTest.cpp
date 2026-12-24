@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,6 +15,7 @@
 
 #include "GatewayIds.hpp"
 #include "MemberSessions.hpp"
+#include "SessionIdentity.hpp"
 
 namespace sequencer::tests {
 

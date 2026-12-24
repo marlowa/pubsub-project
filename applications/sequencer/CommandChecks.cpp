@@ -3,10 +3,18 @@
 
 #include "CommandChecks.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <optional>
 
+#include <fix_orders.hpp>
+#include <leader_follower.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/ReplicatedWal.hpp>
 
 #include "GatewayIds.hpp"
 #include "SequencerCommandIdentity.hpp"

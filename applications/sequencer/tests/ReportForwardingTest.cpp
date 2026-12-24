@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -13,14 +14,18 @@
 
 #include <gtest/gtest.h>
 
+#include <leader_follower.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/SlabHandle.hpp>
 
 #include <fix_orders.hpp>
 
+#include "EngineReportPosition.hpp"
 #include "GatewayIds.hpp"
 #include "ReportForwarding.hpp"
+#include "SessionIdentity.hpp"
 
 namespace sequencer::tests {
 

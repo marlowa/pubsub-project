@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <leader_follower.hpp>
+
 #include "TradingHaltState.hpp"
 
 namespace {

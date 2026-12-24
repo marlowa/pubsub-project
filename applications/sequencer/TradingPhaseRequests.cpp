@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "TradingPhaseRequests.hpp"
+#include "TradingHaltState.hpp"
+#include "TradingPhaseState.hpp"
+#include "TradingScheduleState.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,8 +15,11 @@
 
 #include <fmt/format.h>
 
+#include <leader_follower.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 
 namespace sequencer {
 
