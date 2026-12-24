@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 367 |
-| Open | 60 (30 defects, 30 tasks) |
+| Bugs recorded | 368 |
+| Open | 61 (31 defects, 30 tasks) |
 | Closed | 307 |
-| Next id | BUG-0368 |
+| Next id | BUG-0369 |
 
 ## Open bugs by severity
 
-1 high, 30 medium, 29 low.
+1 high, 31 medium, 29 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -44,6 +44,7 @@
 | [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
 | [BUG-0365](#bug_0365) | medium | defect | The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session |
+| [BUG-0368](#bug_0368) | medium | defect | The ThreadSanitizer build has not compiled since November, and even when it does, sixteen of its tests fail because of ThreadSanitizer itself and its programs need address randomisation off on this machine |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -2388,6 +2389,66 @@ No store is shown to be too small; the texts no longer say why each size is enou
 
 **What is wanted.** For each of the three, the size worked out again from what now bounds the store, and the text
 corrected to say so, with the current rate where a rate still matters.
+
+### BUG-0368: The ThreadSanitizer build has not compiled since November, and even when it does, sixteen of its tests fail because of ThreadSanitizer itself and its programs need address randomisation off on this machine {#bug_0368}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-24 |
+| Recorded | 2026-12-24 |
+| How | Building with `scripts/build.py --tsan` to check that the part that publishes to Kafka now runs under ThreadSanitizer |
+| Impact | The ThreadSanitizer build is how the project looks for data races. While it does not compile, and while its test run cannot pass when it does, nothing looks for them; a race added since November would not have been found |
+| Description | GCC 13 refuses `EngineReportPacing.cpp` in the ThreadSanitizer build with a warning, made an error by `-Werror`, that the code shows to be false. With that warning let through, 16 tests fail for reasons that come from ThreadSanitizer, not from the code they test, and on this machine most test programs stop at start-up unless address randomisation is turned off. No test reported a data race |
+
+**The compile failure.** Line 153 of `applications/matching_engine/EngineReportPacing.cpp`, `*found = Connection{};`,
+resets one entry of the array `connections_`. GCC 13.3 with `-fsanitize=thread` says it writes 121 bytes into a
+region of 4, and names the region as `ConnectionID::value_`, the 4-byte first member of `Connection`. The whole
+`Connection` starts at the same address, and the ordinary build compiles the same line with the same warning on and
+says nothing, so the warning is false: ThreadSanitizer's instrumentation changes how GCC follows the pointer that
+`find` returns. The ThreadSanitizer build last linked the matching engine on 31 August 2026; this code has been as
+it is since 9 November. Two ways to fix it are open, and the choice is Andrew's: write the reset in a form GCC can
+follow, if one is as clear as the present line; or let `-Wstringop-overflow` through as a warning in the
+ThreadSanitizer build only, where the ordinary build still checks the same code.
+
+**The tests that cannot pass under ThreadSanitizer.** With the warning let through in `build-tsan` alone:
+
+- Twelve tests check whether memory is locked into RAM: three of `IncrementalRehashMapTest`, two of
+  `MappedSlotStoreTest`, three of `MemoryLockingAllocatorTest`, two of `ReplicatedWalCommandTest`, one of
+  `LoggedCommandIdentifiersTest` and one of the matching engine's `FollowerReportComparisonTest`. The sanitizers
+  replace `mlock` with a version that does nothing and reports success. So no page is locked, and a test that
+  lowers the limit on locked memory and expects locking to be refused, as
+  `FollowerReportComparisonTest.AStoreLargerThanTheLimitOnLockedMemoryIsNotLocked` does, sees it succeed.
+- `WalTest.AppendingTakesNoPageFaultsBecauseEveryPageOfANewSegmentIsMadeWritableBeforehand` counted 1,193 page
+  faults against its limit of 32: ThreadSanitizer's own shadow memory takes faults of its own.
+- `LockFreeMessageQueueTest.ThroughputBenchmark` reached 39,986 messages a second against a minimum of 50,000.
+  ThreadSanitizer makes code several times slower.
+- `MessagesWaitingIntegrationTest.AFloodWithoutALimitDoesNotStopItsReactorServingAnotherThreadsTimer` found a gap
+  of 23.6 ms between rings of a timer, against its limit of 20 ms, for the same reason.
+- `RecorderKafkaTest.ATopicWithTwoPartitionsIsNoticed` failed in three runs of four. It needs Kafka to confirm
+  messages out of order, which depends on timing; with the ordinary build it passed three runs in three. A topic
+  with two partitions is refused by `scripts/kafka_administration.py` before the recorder is given it.
+
+`build.py` stops at the first test program that fails, so with these failures the application tests and the
+integration tests are never reached in a ThreadSanitizer run.
+
+**Address randomisation.** On this machine most of the ThreadSanitizer build's test programs stop at start-up with
+"FATAL: ThreadSanitizer: unexpected memory mapping", depending on where the program happens to be loaded. This
+machine runs Ubuntu's 6.14 kernel, which is configured with `CONFIG_ARCH_MMAP_RND_BITS=32`, the most address
+randomisation x86-64 allows, and GCC 13's ThreadSanitizer cannot work with that much. Run under `setarch x86_64 -R`,
+which turns randomisation off for the program, every one of them starts. It is the kernel's configuration that
+matters, not its version: the kernels of RHEL 8 (4.18) and RHEL 9 (5.14), read from their packages, both set 28, the
+Linux default. An administrator can change the value in force with `sysctl vm.mmap_rnd_bits`.
+
+**What was shown to work.** The framework library's unit tests passed apart from the tests above (1,491 passed).
+Run under `setarch x86_64 -R`, every application test program passed apart from the matching engine's
+locked-memory test; 107 of the 108 integration tests of the framework library passed; and 27 of the 28 Kafka tests
+passed. No test reported a data race.
+
+**What is wanted.** The compile failure fixed, by Andrew's choice of the two ways above. Then the tests that cannot
+pass under ThreadSanitizer either skipped in that build, with the reason, or made to test what they can there; the
+ThreadSanitizer run made to turn address randomisation off for its programs; and the run made part of a check that
+is actually done, which is [BUG-0362](#bug_0362).
 
 ### BUG-0367: A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds {#bug_0367}
 
