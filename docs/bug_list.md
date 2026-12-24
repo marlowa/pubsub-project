@@ -2407,9 +2407,13 @@ region of 4, and names the region as `ConnectionID::value_`, the 4-byte first me
 `Connection` starts at the same address, and the ordinary build compiles the same line with the same warning on and
 says nothing, so the warning is false: ThreadSanitizer's instrumentation changes how GCC follows the pointer that
 `find` returns. The ThreadSanitizer build last linked the matching engine on 31 August 2026; this code has been as
-it is since 9 November. Two ways to fix it are open, and the choice is Andrew's: write the reset in a form GCC can
-follow, if one is as clear as the present line; or let `-Wstringop-overflow` through as a warning in the
-ThreadSanitizer build only, where the ordinary build still checks the same code.
+it is since 9 November. GCC has reports of the same false warning with ThreadSanitizer, for example its bugs 113214
+and 94881. Moving the assignment into a member function of `Connection` gave the same warning there.
+
+This part is fixed. The line is surrounded by `#pragma GCC diagnostic` lines that turn the warning off for that line
+alone, only when GCC builds with ThreadSanitizer, which is when it defines `__SANITIZE_THREAD__`. A comment above the
+line explains it. Preprocessing the file with and without `-fsanitize=thread` showed the pragma present only with
+it, so the ordinary build still treats the warning as an error on that line.
 
 **The tests that cannot pass under ThreadSanitizer.** With the warning let through in `build-tsan` alone:
 
@@ -2445,7 +2449,7 @@ Run under `setarch x86_64 -R`, every application test program passed apart from 
 locked-memory test; 107 of the 108 integration tests of the framework library passed; and 27 of the 28 Kafka tests
 passed. No test reported a data race.
 
-**What is wanted.** The compile failure fixed, by Andrew's choice of the two ways above. Then the tests that cannot
+**What is wanted.** The tests that cannot
 pass under ThreadSanitizer either skipped in that build, with the reason, or made to test what they can there; the
 ThreadSanitizer run made to turn address randomisation off for its programs; and the run made part of a check that
 is actually done, which is [BUG-0362](#bug_0362).

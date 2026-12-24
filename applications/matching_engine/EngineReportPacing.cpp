@@ -150,7 +150,26 @@ void EngineReportPacing::connection_lost(const pubsub_itc_fw::ConnectionID& conn
                    "answering commands {} to {} -- the {} sequencer may not hold them, and their members may not be told",
                    sequencer_name, unknown.count, unknown.lowest_seq_no, unknown.highest_seq_no, sequencer_name);
     }
+    // Under ThreadSanitizer, GCC gives a false warning on the next line, and because warnings are errors in this project,
+    // the false warning would stop the build. GCC 13 says the line "writes 121 bytes into a region of size 4", and names
+    // the region as ConnectionID::value_, the 4-byte number at the start of the record. It has lost track of what found
+    // points to: found points to the whole record, which starts at the same address as that number. The line is
+    // correct. The ordinary build compiles the same line with the same warning turned on and gives no warning.
+    // ThreadSanitizer adds checking code around every memory access, and that confuses the analysis GCC uses for this
+    // warning. GCC has reports of the same false warning with ThreadSanitizer, for example its bugs 113214, against GCC
+    // 13.2, and 94881, since GCC 10. Writing the line differently does not help: moving the assignment into a member
+    // function of Connection gave the same warning there.
+    // So the warning is turned off for this line only, and only when GCC builds with ThreadSanitizer, which is when it
+    // defines __SANITIZE_THREAD__. The ordinary build keeps the warning as an error on this line, so a real overflow
+    // here would still be caught.
+#if defined(__SANITIZE_THREAD__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+#endif
     *found = Connection{};
+#if defined(__SANITIZE_THREAD__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
     if (connection == paced_) {
         paced_ = pubsub_itc_fw::ConnectionID{};
         if (paused_) {
