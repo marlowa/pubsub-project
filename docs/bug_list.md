@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 365 |
+| Bugs recorded | 366 |
 | Open | 60 (29 defects, 31 tasks) |
-| Closed | 305 |
-| Next id | BUG-0366 |
+| Closed | 306 |
+| Next id | BUG-0367 |
 
 ## Open bugs by severity
 
-1 high, 31 medium, 28 low.
+1 high, 30 medium, 29 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -33,7 +33,6 @@
 | [BUG-0222](#bug_0222) | medium | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0229](#bug_0229) | medium | task | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
 | [BUG-0242](#bug_0242) | medium | task | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
-| [BUG-0264](#bug_0264) | medium | task | Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time |
 | [BUG-0281](#bug_0281) | medium | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
@@ -73,6 +72,7 @@
 | [BUG-0356](#bug_0356) | low | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
 | [BUG-0363](#bug_0363) | low | defect | Every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads |
 | [BUG-0364](#bug_0364) | low | defect | The reactor writes a Warning each time a thread reports bytes used on a connection that has just closed, which is expected whenever a member disconnects |
+| [BUG-0366](#bug_0366) | low | task | Three texts justify the size of a store with a rate of 34,000 orders a second, a third of what is now measured, and with reasoning that no longer matches how the stores are emptied |
 
 ---
 
@@ -708,33 +708,6 @@ this test, so a slow accept alone should not take five seconds.
 
 **To find out.** Run the test a few hundred times in a loop, with the machine loaded, and log each connection the
 subscriber makes and each page the stand-in leader sends.
-
-### BUG-0264: Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time {#bug_0264}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-11-19 |
-| Recorded | 2026-11-19 |
-| How | Measuring the throughput of [gathering sends](framework/gathering_sends.md), for [BUG-0251](#bug_0251) |
-| Impact | While the leader runs alone, a record it holds and the follower does not is on one machine only, so resilience is reduced; and each time it begins, the leader commits nothing until a voter confirms that the follower may not lead |
-| Description | When the venue is overloaded, the follower sequencer cannot always keep up with the leader. The leader then carries on alone for short periods, so for that time some records exist on one machine only and a failure there would lose them |
-
-**What happens.** In the overload of 19 November 2026 with gathering sends built (1.8 million orders offered on four
-sessions as fast as the sockets accept them, the gateways' limit at 16,384, 68,626 orders a second; logs in
-`tmp/bug0251/reactors_gathered/`), the leader logged nine times that the follower was too far behind, each time because
-its storage for orders waiting on the follower was full, and ran as if alone for 3,963 ms of the 26.2-second run in all,
-the longest period 461 ms. Every order was acknowledged and no lease ran out.
-
-Before gathering sends, the leading sequencer's reactor was the limit, and the follower's reactor and thread were idle
-much of the time; with it, the leader's reactor is idle about half the time, so what now holds the follower back is not
-known: its reactor, its thread, its writes to the disk, or how its acknowledgements reach the leader (one message for
-each record).
-
-**What is wanted.** The stage that now limits the follower found by profiling it in the same overload, as the leader's
-was, and the follower kept in step at the rate the leader sustains, or the rate at which it falls behind stated as the
-venue's ceiling.
 
 ### BUG-0267: `ha_test.py` is one script of 17,000 lines, its checks in one function of 7,900 lines {#bug_0267}
 
@@ -2412,7 +2385,85 @@ gateways at once is a separate question: the sequencer notes the case and does n
 
 **Principle.** None by name; a member's session must receive what the venue sends it.
 
+### BUG-0366: Three texts justify the size of a store with a rate of 34,000 orders a second, a third of what is now measured, and with reasoning that no longer matches how the stores are emptied {#bug_0366}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-24 |
+| Recorded | 2026-12-24 |
+| How | Correcting the same figure in the comment on `orders_held_at_most`, while closing [BUG-0264](#bug_0264) |
+| Impact | A reader checking whether a store is large enough is given a rate that is out of date and a calculation that no longer describes what fills the store, so cannot tell from the text whether the size is still right |
+| Description | The comment on the follower's store of kept reports, and two design documents, work out how much a store must hold from "the highest rate measured on this venue, about 34,000 orders a second". The venue now reaches about 115,000. The calculations also predate two changes that bound what the stores hold: a full store of kept reports first discards those the leader has forwarded, and each gateway stops reading at 16,384 unanswered commands |
+
+**What happens now.** Three places reason from 34,000 orders a second:
+
+1. `applications/sequencer/KeptReports.hpp`: the follower's store of kept reports is sized for 4.25 seconds of reports,
+   about 212,000 at that rate, and holds 262,144. At 115,000 orders a second, 4.25 seconds of reports is about 733,000.
+   But since [BUG-0256](#bug_0256) a full store first discards the reports the leader's records say it has forwarded,
+   and an in-step follower overwrote none in a flood of 1.8 million cancels; what the store must hold when a leader
+   dies is the reports the leader had not yet forwarded, which the gateways' limit on unanswered commands bounds.
+2. `docs/availability/change_of_sequencer_leader.md`, the same calculation for the same store.
+3. `docs/availability/commands_during_a_change_of_leader.md`, decision 4: each gateway's store of unanswered commands,
+   262,144, is said to last about eight seconds at that rate. Since [BUG-0251](#bug_0251) a gateway stops reading at
+   16,384 unanswered commands, so the store cannot fill.
+
+No store is shown to be too small; the texts no longer say why each size is enough.
+
+**What is wanted.** For each of the three, the size worked out again from what now bounds the store, and the text
+corrected to say so, with the current rate where a rate still matters.
+
 ## Closed
+
+### BUG-0264: Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time {#bug_0264}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-11-19 |
+| Recorded | 2026-11-19 |
+| Fixed | 2026-12-24 -- no change was needed: the same overload, run again three times, no longer leaves the follower behind. The follower's work for each record had become cheaper since 19 November, with the WAL's checksum computed by the CRC-32C instruction ([BUG-0357](#bug_0357)) and a copy and a heap call removed from each append ([BUG-0323](#bug_0323)). Which of the two matters most was not measured |
+| How | Measuring the throughput of [gathering sends](framework/gathering_sends.md), for [BUG-0251](#bug_0251) |
+| Impact | While the leader runs alone, a record it holds and the follower does not is on one machine only, so resilience is reduced; and each time it begins, the leader commits nothing until a voter confirms that the follower may not lead |
+| Description | When the venue is overloaded, the follower sequencer cannot always keep up with the leader. The leader then carries on alone for short periods, so for that time some records exist on one machine only and a failure there would lose them |
+
+**What happens.** In the overload of 19 November 2026 with gathering sends built (1.8 million orders offered on four
+sessions as fast as the sockets accept them, the gateways' limit at 16,384, 68,626 orders a second; logs in
+`tmp/bug0251/reactors_gathered/`), the leader logged nine times that the follower was too far behind, each time because
+its storage for orders waiting on the follower was full, and ran as if alone for 3,963 ms of the 26.2-second run in all,
+the longest period 461 ms. Every order was acknowledged and no lease ran out.
+
+Before gathering sends, the leading sequencer's reactor was the limit, and the follower's reactor and thread were idle
+much of the time; with it, the leader's reactor is idle about half the time, so what now holds the follower back is not
+known: its reactor, its thread, its writes to the disk, or how its acknowledgements reach the leader (one message for
+each record).
+
+**What is wanted.** The stage that now limits the follower found by profiling it in the same overload, as the leader's
+was, and the follower kept in step at the rate the leader sustains, or the rate at which it falls behind stated as the
+venue's ceiling.
+
+**Measured, 24 December 2026.** The overload of 19 November was run again three times on the development venue, each
+from a fresh WAL and a fresh book, without the order activity recorder: `binary_load_client` with 4 sessions sending 1.8
+million orders, in 450 bursts of 1,000 each, with no `--rate`. The Quill logs of both sequencers, both matching engines,
+binary gateway a and arbiter a are kept in `/nvme/mystuff2/bug264_20261224/` on the development machine.
+
+| Run | Orders a second, round trip | Times the follower was too far behind | Time the leader ran as if alone |
+|---|---|---|---|
+| 19 November 2026 | 68,626 | 9 | 3,963 ms, the longest 461 ms |
+| 1 | 70,369 | 0 | 0 ms |
+| 2 | 71,582 | 0 | 0 ms |
+| 3 | 72,285 | 0 | 0 ms |
+| The leader's storage cut to 64 orders | 76,778 | about 11,000 | 12,196 ms, the longest 43 ms |
+
+Every order was acknowledged in every run. The last run checks the count itself: with the leader allowed to hold only
+64 orders waiting on the follower (`[commands] orders_held_at_most`, normally 16,384), the same overload makes the leader
+say many times that the follower is too far behind, so a count of 0 in the other runs means the follower kept up.
+
+`perf_run.py` reached 113,000 to 115,000 orders a second on 20 and 21 December 2026, also with both sequencers and both
+matching engines. Whether the follower kept up at that rate is not known: the leader's logs of those runs are no longer
+on the machine.
 
 ### BUG-0128: Every timer start creates a new timer and every cancel destroys one, taking a lock and making system calls on the reactor thread {#bug_0128}
 

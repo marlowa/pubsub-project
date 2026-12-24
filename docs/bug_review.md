@@ -106,7 +106,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0134](bug_list.md#bug_0134) | Running without a standby is reported, though not as often as wanted; trading is not affected |
 | [BUG-0136](bug_list.md#bug_0136) | It asks a question about recovery after the leader's machine is lost for good while it ran alone; it is not a fault in what runs |
 | [BUG-0222](bug_list.md#bug_0222) | It is the operator's procedure for the double fault of the leader's machine lost while it ran alone |
-| [BUG-0264](bug_list.md#bug_0264) | Under overload the leader runs alone for part of the time, which is a loss of resilience, not of service |
+| [BUG-0366](bug_list.md#bug_0366) | It is the reasoning given for three sizes that is out of date; no store is shown to be too small |
 | [BUG-0356](bug_list.md#bug_0356): a component still catching up on the day's records when the trading day ends can miss the end of the day | **Investigation** | In one run on 21 December 2026 the end of the day arrived 24 seconds after it was written, and a publisher may stop after 10; none has been seen to miss it | A run in which the recorder does not hold the leading publisher up |
 | [BUG-0314](bug_list.md#bug_0314) | It is a property no model checks yet; no run has shown the leading engine stop acting on commands |
 | [BUG-0113](bug_list.md#bug_0113), [BUG-0048](bug_list.md#bug_0048) | The WAL grows through the day and is archived at the end of it, so its size is bounded by one day's trading. The recovery service that reclaims it during the day is decided, and is the largest piece of work after the plan |
@@ -178,7 +178,7 @@ requirements to be placed in the order with the rest.
 
 ## 2. The write-ahead log, its retention, the disk, and the trading day
 
-Six entries.
+Five entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -186,10 +186,9 @@ Six entries.
 | [BUG-0048](bug_list.md#bug_0048): nothing removes records from the WAL during the day, so it grows through the whole trading day | **Decided**, and waiting to be built | `Wal::truncate_below` is called by nothing, and nothing reclaims the WAL during the day. Of the positions retention depends on, the matching engine's position is not reported to the sequencer, and members' resends are to be served by the recovery service's own store | The recovery service built; the engine's position reported; and retention anchored to the lower of the follower's acknowledgement and the engine's checkpoint |
 | [BUG-0332](bug_list.md#bug_0332): with four sessions, orders still occasionally take over 10 milliseconds, from a stall of the follower sequencer and from the leading sequencer's thread being slow to take its messages | **Investigation** | Two of eight load runs on 11 December 2026, after BUG-0175 was fixed: 216 and 13 orders over 10 ms, from different causes | Runs with both sequencers sampled and the scheduler's events recorded, to find each cause |
 | [BUG-0331](bug_list.md#bug_0331): try taking writes to the WAL file off the sequencer's thread altogether | **Investigation**, an experiment Andrew asked for | The sequencer's thread writes every record into a mapped file, so the kernel's handling of that file happens on it | The experiment as the entry describes, measured against the change of BUG-0175 |
-| [BUG-0264](bug_list.md#bug_0264): under overload the follower sequencer still falls behind its leader | **Investigation** | In an overload of 68,626 orders a second the leader judged its follower too far behind nine times, because its storage for orders waiting on the follower was full, and ran without it for 3,963 ms of a 26.2-second run. The leader's reactor is idle about half the time, so what holds the follower back is not known | Profile the follower in the same overload to find the stage that limits it; then keep it in step at the rate the leader sustains, or state that rate as the venue's ceiling |
 
 **Recommended order in this area.** BUG-0113 and BUG-0048 are the recovery service, decided and to be built.
-BUG-0332 and BUG-0264 are investigations to schedule, and BUG-0331 an experiment. BUG-0356 needs one run.
+BUG-0332 is an investigation to schedule, and BUG-0331 an experiment. BUG-0356 needs one run.
 
 ## 3. The matching engine
 
@@ -206,12 +205,13 @@ of it. BUG-0209 waits on BUG-0048. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 
-Two entries.
+Three entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0291](bug_list.md#bug_0291): while the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
 | [BUG-0354](bug_list.md#bug_0354): looking in the WAL for the report answering a command sent again can read past the last committed record, on the sequencer's thread | **Defect that breaks no principle** | Found by reading the code; the case is a command sent again soon after a restart or a change of leader, with no report yet | Stop the loop at the last record it may read, with a test that counts the reads |
+| [BUG-0366](bug_list.md#bug_0366): three texts justify a store's size with 34,000 orders a second and with reasoning that no longer matches how the stores are emptied | **Investigation** | The venue now reaches about 115,000 orders a second; since BUG-0256 a full store of kept reports discards forwarded ones first, and since BUG-0251 a gateway stops reading at 16,384 unanswered commands | Work each size out again from what now bounds the store, and correct the texts |
 
 
 ## 5. The gateways and what a member sees

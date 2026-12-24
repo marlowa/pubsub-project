@@ -193,8 +193,9 @@ struct SequencerConfiguration {
      * or a voter's confirmation. Orders that arrive with the storage full wait in the WAL instead, and
      * are sent to the matching engine from there when they are released, by the reading thread. When
      * the storage is full the follower is treated as too far behind and the leader runs as if alone. At
-     * the highest rate measured on this venue, about 34,000 orders a second, 16,384 is about half a
-     * second of orders, well beyond the replicated WAL's acknowledgement timeout, so in practice the
+     * the highest rate measured on this venue, about 115,000 orders a second with both sequencers and
+     * both matching engines (perf_run.py, 21 December 2026), 16,384 is about 140 milliseconds of orders,
+     * still beyond the replicated WAL's acknowledgement timeout of 100 milliseconds, so in practice the
      * timeout is what notices a follower that has stopped, and this only bounds the storage. Each slot
      * holds the envelope and a pointer, so 16,384 slots are a few megabytes, allocated once when the
      * sequencer starts. Read only when ha_enabled=true; otherwise 16,384.
