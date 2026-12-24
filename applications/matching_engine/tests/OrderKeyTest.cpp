@@ -4,10 +4,12 @@
 #include <OrderKey.hpp>
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include <gtest/gtest.h>
 
+#include "FixOrderLimits.hpp"
 #include "GatewayIds.hpp"
 #include "SessionIdentity.hpp"
 

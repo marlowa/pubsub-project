@@ -4,10 +4,16 @@
 #include "EngineCatchUp.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <string>
+#include <unordered_set>
 
+#include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <replication_messages.hpp>
 
 namespace matching_engine {
 

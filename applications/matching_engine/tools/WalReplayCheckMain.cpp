@@ -55,10 +55,14 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include <fmt/format.h>
 
+#include <SessionIdentity.hpp>
+#include <VoidedCommandList.hpp>
+#include <matching_engine_test_events.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>

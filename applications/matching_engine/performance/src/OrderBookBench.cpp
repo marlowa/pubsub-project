@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -37,11 +38,13 @@
 
 #include <fmt/format.h>
 
+#include <fix_orders.hpp>
 #include <pubsub_itc_fw/IncrementalRehashMap.hpp>
 
 #include "OrderBook.hpp"
 #include "OrderEntry.hpp"
 #include "OrderKey.hpp"
+#include "SessionIdentity.hpp"
 
 namespace {
 

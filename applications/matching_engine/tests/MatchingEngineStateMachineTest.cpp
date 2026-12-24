@@ -14,9 +14,11 @@
 
 #include <MatchingEngineStateMachine.hpp>
 
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <limits>
@@ -24,10 +26,21 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include <FixOrderLimits.hpp>
+#include <OrderBook.hpp>
+#include <OrderEntry.hpp>
+#include <OrderKey.hpp>
+#include <SessionIdentity.hpp>
+#include <VoidedCommandList.hpp>
+#include <fix_orders.hpp>
+#include <leader_follower.hpp>
+#include <matching_engine_test_events.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>

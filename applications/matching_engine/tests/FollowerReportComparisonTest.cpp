@@ -14,11 +14,13 @@
 
 #include <gtest/gtest.h>
 
+#include <matching_engine_test_events.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
 #include "FollowerReportComparison.hpp"
 #include "HeldEngineReport.hpp"
+#include "SessionIdentity.hpp"
 
 namespace matching_engine::tests {
 

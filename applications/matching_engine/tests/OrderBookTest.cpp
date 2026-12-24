@@ -14,15 +14,22 @@
 #include <OrderBook.hpp>
 
 #include <cstdlib>
+#include <stdlib.h>
 #include <string>
 #include <unistd.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <set>
+#include <system_error>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include <OrderEntry.hpp>
+#include <OrderKey.hpp>
+#include <SessionIdentity.hpp>
+#include <fix_orders.hpp>
 #include <pubsub_itc_fw/MappedSlotStore.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>

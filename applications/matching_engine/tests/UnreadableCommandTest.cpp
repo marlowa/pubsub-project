@@ -13,12 +13,16 @@
 
 #include <UnreadableCommand.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include <fix_orders.hpp>
+#include <leader_follower.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 
 #include <FixOrderLimits.hpp>

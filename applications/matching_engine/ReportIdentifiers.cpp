@@ -2,11 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ReportIdentifiers.hpp"
+#include "Ff1Cipher.hpp"
 
+#include <array>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 
 #include <openssl/evp.h>
 #include <openssl/hmac.h>

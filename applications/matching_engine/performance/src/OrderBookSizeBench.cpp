@@ -59,6 +59,7 @@
 #include "OrderBook.hpp"
 #include "OrderEntry.hpp"
 #include "OrderKey.hpp"
+#include "SessionIdentity.hpp"
 
 namespace {
 

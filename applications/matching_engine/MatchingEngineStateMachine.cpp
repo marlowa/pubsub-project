@@ -4,18 +4,33 @@
 #include "MatchingEngineStateMachine.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
+#include <optional>
+#include <utility>
 
 #include <fmt/format.h>
 
+#include <SessionIdentity.hpp>
+#include <VoidedCommandList.hpp>
+#include <fix_orders.hpp>
+#include <leader_follower.hpp>
+#include <matching_engine_test_events.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 
 #include "FixOrderLimits.hpp"
+#include "OrderBook.hpp"
+#include "OrderEntry.hpp"
 #include "OrderKey.hpp"
+#include "ReportIdentifiers.hpp"
+#include "UnreadableCommand.hpp"
 
 namespace matching_engine {
 

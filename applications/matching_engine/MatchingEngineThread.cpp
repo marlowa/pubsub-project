@@ -2,34 +2,63 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "MatchingEngineThread.hpp"
+#include "EngineRole.hpp"
+#include "HeldEngineReport.hpp"
+#include "MatchingEngineConfiguration.hpp"
+#include "MatchingEngineStateMachine.hpp"
+#include "UnreadableCommand.hpp"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include <fmt/format.h>
 
+#include <GatewayIds.hpp>
 #include <LeasePairNumbers.hpp>
 #include <OrderPathMetrics.hpp>
+#include <SessionIdentity.hpp>
+#include <VoidedCommandList.hpp>
+#include <fix_orders.hpp>
+#include <leader_follower.hpp>
 #include <lease_messages.hpp>
+#include <matching_engine_replication.hpp>
+#include <matching_engine_test_events.hpp>
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/InstancesBarredFromLeading.hpp>
 #include <pubsub_itc_fw/LeaderEpoch.hpp>
 #include <pubsub_itc_fw/LeaderStatement.hpp>
 #include <pubsub_itc_fw/LockedMemory.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/PairLeaseAgent.hpp>
 #include <pubsub_itc_fw/PeerStatementsFlag.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/StoreCapacityDiffersException.hpp>
+#include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 #include <pubsub_itc_fw/TradingDayOfFile.hpp>
+#include <replication_messages.hpp>
+#include <test_events.hpp>
 
 namespace matching_engine {
 

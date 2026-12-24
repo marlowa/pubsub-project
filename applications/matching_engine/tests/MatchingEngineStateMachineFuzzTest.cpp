@@ -24,6 +24,7 @@
  * MATCHING_ENGINE_FUZZ_SEED to try another seed.
  */
 
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <cstdint>
@@ -33,6 +34,8 @@
 #include <random>
 #include <set>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -41,9 +44,14 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
+#include <FixOrderLimits.hpp>
 #include <MatchingEngineStateMachine.hpp>
+#include <OrderBook.hpp>
 #include <OrderKey.hpp>
 #include <ReportIdentifiers.hpp>
+#include <SessionIdentity.hpp>
+#include <fix_orders.hpp>
+#include <matching_engine_test_events.hpp>
 
 namespace matching_engine::tests {
 

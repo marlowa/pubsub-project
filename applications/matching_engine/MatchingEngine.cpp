@@ -4,13 +4,18 @@
 #include "MatchingEngine.hpp"
 #include "MatchingEngineConfiguration.hpp"
 #include "MatchingEngineConfigurationLoader.hpp"
+#include "MatchingEngineThread.hpp"
 
 #include <chrono>
+#include <cstddef>
+#include <exception>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <utility>
 
 #include <pubsub_itc_fw/ApplicationAnnouncer.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ComponentArguments.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/CpuLayout.hpp>
@@ -23,6 +28,7 @@
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/ProtocolType.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/TradingDayOfFile.hpp>

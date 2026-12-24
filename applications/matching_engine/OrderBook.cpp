@@ -2,15 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "OrderBook.hpp"
+#include "OrderEntry.hpp"
+#include "OrderKey.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <exception>
+#include <functional>
 #include <string>
 #include <string_view>
 
 #include <fmt/format.h>
 
+#include <pubsub_itc_fw/AllocationGrowthReporter.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 
 namespace matching_engine {
