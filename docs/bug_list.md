@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 368 |
+| Bugs recorded | 369 |
 | Open | 60 (30 defects, 30 tasks) |
-| Closed | 308 |
-| Next id | BUG-0369 |
+| Closed | 309 |
+| Next id | BUG-0370 |
 
 ## Open bugs by severity
 
@@ -2428,6 +2428,24 @@ processor the reactor's threads get, the 60-second wait is simply too short for 
 the test. If it falls much faster, find what the polling threads are waiting for.
 
 ## Closed
+
+### BUG-0369: Doxygen stops with an error on the include graph of Reactor.cpp, so every build that generates the documentation fails at its install step {#bug_0369}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-24 |
+| Recorded | 2026-12-24 |
+| Fixed | 2026-12-24 -- the Doxyfile allows 100 nodes in a graph, up from Doxygen's default of 50 |
+| How | Running the release check's ThreadSanitizer stage, whose build generated the documentation at its install step |
+| Impact | `scripts/devsetup.sh`, and the release check's `build-local` stage, fail at the install step unless Doxygen is turned off, after the build and every test have passed |
+| Description | Doxygen draws a graph of the headers each source file includes. `libraries/pubsub_itc_fw/src/Reactor.cpp` includes 62 headers directly, more than the 50 nodes the Doxyfile allowed in one graph, so Doxygen left the graph out and warned. The Doxyfile sets `WARN_AS_ERROR = YES`, so that warning stopped Doxygen, and the CMake install step that runs Doxygen failed. |
+
+**What was done.** `DOT_GRAPH_MAX_NODES` in the `Doxyfile` is 100, with a comment saying why. Doxygen run with the
+project's `Doxyfile` now finishes with no warning; with the limit put back to 50 and nothing else changed, it stops with
+`Include graph for 'Reactor.cpp' not generated, too many nodes (62), threshold is 50`. The release check's
+ThreadSanitizer stage no longer generates the documentation at all, because the documentation is the same whatever the
+build, and the `build-local` stage generates it.
 
 ### BUG-0368: The ThreadSanitizer build has not compiled since November, and even when it does, sixteen of its tests fail because of ThreadSanitizer itself and its programs need address randomisation off on this machine {#bug_0368}
 
