@@ -31,6 +31,11 @@ RUN dnf install -y \
 RUN dnf install -y clang-tools-extra \
     && dnf clean all
 
+# The run-time libraries of GCC's ThreadSanitizer and AddressSanitizer, for scripts/build.py --tsan and --asan. Without
+# them a program built with -fsanitize=thread or -fsanitize=address does not link.
+RUN dnf install -y libtsan libasan \
+    && dnf clean all
+
 # PostgreSQL — use the version native to Rocky 8 (matches RHEL8 target environment).
 # initdb is done at runtime by docker-entrypoint.sh, not here.
 RUN dnf install -y postgresql-server postgresql \
