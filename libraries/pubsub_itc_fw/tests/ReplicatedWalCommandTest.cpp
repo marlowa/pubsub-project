@@ -36,6 +36,7 @@
 #include <pubsub_itc_fw/WalPosition.hpp>
 #include <pubsub_itc_fw/tests_common/LockedMemoryForTests.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
+#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 
 #include <lease_messages.hpp>
 #include <replication_messages.hpp>
@@ -163,6 +164,9 @@ class ReplicatedWalCommandTest : public ::testing::Test {
 } // namespaces
 
 TEST_F(ReplicatedWalCommandTest, ARecordToBeHeldInMemoryIsLockedAndTheOwnerIsToldNothing) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    }
     const size_t before = tests_common::locked_kilobytes();
     open(100'000, &LoggedCommandIdentifiers::identifier, true);
     build_record();
@@ -175,6 +179,9 @@ TEST_F(ReplicatedWalCommandTest, ARecordToBeHeldInMemoryIsLockedAndTheOwnerIsTol
 }
 
 TEST_F(ReplicatedWalCommandTest, ARecordThatCannotBeLockedIsLoggedAtCriticalAndTheOwnerIsToldOnce) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    }
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root may lock memory whatever its limit, so a lowered limit cannot make locking fail";
     }

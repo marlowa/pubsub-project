@@ -1148,6 +1148,36 @@ def build_directory_notice(args, build_dir):
     print("  Pass --build-dir explicitly to override this.")
 
 
+def test_command(test_binary, use_tsan):
+    """The command that runs a test program.
+
+    In the ThreadSanitizer build every test program is run under `setarch <machine> -R`, which turns address
+    randomisation off for that one program and changes nothing for the rest of the machine. ThreadSanitizer divides the
+    address space into fixed areas and stops before main, with "unexpected memory mapping", if the kernel has loaded the
+    program outside the area it expects. How widely the kernel randomises load addresses is set when the kernel is built,
+    by CONFIG_ARCH_MMAP_RND_BITS. The Linux default is 28, which the ThreadSanitizer runtimes of GCC 8 and GCC 13 work
+    with; some distributions use 32, the most x86-64 allows, and with that most programs stop. The kernels of RHEL 8 and
+    RHEL 9 use 28 and Ubuntu's use 32, and an administrator can change the value in force with sysctl vm.mmap_rnd_bits.
+    Turning randomisation off always works, so it is done whatever the machine, and the run does not depend on how the
+    machine running it is configured."""
+    if use_tsan:
+        return ["setarch", platform.machine(), "-R", str(test_binary)]
+    return [str(test_binary)]
+
+
+def test_environment_for(build_dir, use_tsan, tsan_suppressions):
+    """The environment a test program runs in: test_environment(), plus the ThreadSanitizer suppressions file if one was
+    given with --tsan-suppressions. ThreadSanitizer reads its suppressions from TSAN_OPTIONS, not from the command line."""
+    env = test_environment(build_dir)
+    if use_tsan and tsan_suppressions is not None:
+        suppressions_path = Path(tsan_suppressions).resolve()
+        if not suppressions_path.exists():
+            print(f"WARNING: TSan suppressions file not found: {suppressions_path}", file=sys.stderr)
+        else:
+            env["TSAN_OPTIONS"] = f"suppressions={suppressions_path}"
+    return env
+
+
 def run_tests(build_dir, use_tsan=False, tsan_suppressions=None):
     """Run the test suite"""
     test_binary = build_dir / "libraries" / "pubsub_itc_fw" / "tests" / "pubsub_itc_fw_tests"
@@ -1156,37 +1186,20 @@ def run_tests(build_dir, use_tsan=False, tsan_suppressions=None):
         print(f"ERROR: Test binary not found at {test_binary}", file=sys.stderr)
         sys.exit(1)
 
-    if use_tsan:
-        # TSan reserves specific virtual address ranges for its shadow memory.
-        # ASLR can place kernel mappings in those ranges, causing TSan to abort
-        # with "unexpected memory mapping" before any tests run.
-        # setarch -R disables ASLR for this process only, giving TSan the
-        # address space it needs. This has no effect on the rest of the system.
-        cmd = ["setarch", platform.machine(), "-R", str(test_binary)]
-    else:
-        cmd = [str(test_binary)]
-
-    # TSan suppressions are passed via environment variable, not command line.
-    env = test_environment(build_dir)
     if use_tsan and tsan_suppressions is not None:
-        suppressions_path = Path(tsan_suppressions).resolve()
-        if not suppressions_path.exists():
-            print(f"WARNING: TSan suppressions file not found: {suppressions_path}", file=sys.stderr)
-        else:
-            env["TSAN_OPTIONS"] = f"suppressions={suppressions_path}"
-            print(f"NOTE: Using TSan suppressions from {suppressions_path}")
+        print(f"NOTE: Using TSan suppressions from {Path(tsan_suppressions).resolve()}")
 
     run_command(
-        cmd,
+        test_command(test_binary, use_tsan),
         cwd=build_dir,
         description="Running test suite",
-        env=env
+        env=test_environment_for(build_dir, use_tsan, tsan_suppressions)
     )
 
     print("\n✓ All tests passed")
 
 
-def run_integration_tests(build_dir):
+def run_integration_tests(build_dir, use_tsan=False, tsan_suppressions=None):
     """Run the integration test suite. Only called after unit tests pass."""
     test_binary = (build_dir / "libraries" / "pubsub_itc_fw" /
                    "integration_tests" / "pubsub_itc_fw_integration_tests")
@@ -1196,16 +1209,16 @@ def run_integration_tests(build_dir):
         return
 
     run_command(
-        [str(test_binary)],
+        test_command(test_binary, use_tsan),
         cwd=build_dir,
         description="Running integration test suite",
-        env=test_environment(build_dir)
+        env=test_environment_for(build_dir, use_tsan, tsan_suppressions)
     )
 
     print("\n✓ All integration tests passed")
 
 
-def run_library_tests(build_dir, library):
+def run_library_tests(build_dir, library, use_tsan=False, tsan_suppressions=None):
     """Run the unit tests of the named library under libraries/, whose program is named after it. Only called after the
     framework's own unit tests pass. A program that is not there is an error, because tests that are not run look the
     same as tests that pass."""
@@ -1216,16 +1229,16 @@ def run_library_tests(build_dir, library):
         sys.exit(1)
 
     run_command(
-        [str(test_binary)],
+        test_command(test_binary, use_tsan),
         cwd=build_dir,
         description=f"Running {library} test suite",
-        env=test_environment(build_dir)
+        env=test_environment_for(build_dir, use_tsan, tsan_suppressions)
     )
 
     print(f"\n✓ All {library} tests passed")
 
 
-def run_application_tests(build_dir):
+def run_application_tests(build_dir, use_tsan=False, tsan_suppressions=None):
     """Run every application test binary. Only called after unit tests pass.
 
     The binaries are discovered rather than listed, because a list is exactly how these
@@ -1248,10 +1261,10 @@ def run_application_tests(build_dir):
 
     for test_binary in binaries:
         run_command(
-            [str(test_binary)],
+            test_command(test_binary, use_tsan),
             cwd=build_dir,
             description=f"Running {test_binary.name}",
-            env=test_environment(build_dir)
+            env=test_environment_for(build_dir, use_tsan, tsan_suppressions)
         )
 
     print(f"\n\u2713 All application tests passed ({len(binaries)} suites)")
@@ -1739,9 +1752,9 @@ Examples:
         if not skip_cpp_tests:
             run_tests(build_dir, use_tsan=args.tsan, tsan_suppressions=args.tsan_suppressions)
             for library in ("fix_codec", "scram_crypto", "external_messaging"):
-                run_library_tests(build_dir, library)
-            run_application_tests(build_dir)
-            run_integration_tests(build_dir)
+                run_library_tests(build_dir, library, use_tsan=args.tsan, tsan_suppressions=args.tsan_suppressions)
+            run_application_tests(build_dir, use_tsan=args.tsan, tsan_suppressions=args.tsan_suppressions)
+            run_integration_tests(build_dir, use_tsan=args.tsan, tsan_suppressions=args.tsan_suppressions)
             if not args.no_performance_tests:
                 run_fix_codec_performance_tests(build_dir)
 

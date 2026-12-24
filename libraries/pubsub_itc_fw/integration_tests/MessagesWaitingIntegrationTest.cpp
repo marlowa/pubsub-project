@@ -50,6 +50,7 @@
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
+#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 
 #include <replication_messages.hpp>
 
@@ -549,8 +550,15 @@ TEST_F(MessagesWaitingIntegrationTest, AFloodOnALimitedConnectionDoesNotHoldUpAn
     const auto trickle = std::make_tuple(500, true, std::chrono::milliseconds{1});
     Receiver& receiver = make_listening_receiver({64, 0}, {unstamped, trickle}, TakingPlan{});
     ASSERT_TRUE(wait_for([&]() { return receiver.count(0) == static_cast<size_t>(flood) && receiver.count(1) == 500U; }));
-    EXPECT_LT(receiver.connection(1).longest_wait_ns, 20'000'000) << "a trickled PDU waited behind the flood for more than 20 ms";
-    EXPECT_LT(receiver.longest_tick_gap_us.load(), 20'000) << "the receiver's timer went more than 20 ms without a tick";
+    // Under ThreadSanitizer most runs measure about 2 ms for both, but some have one stall of 30 to 35 ms, which the
+    // ordinary build does not have, so the limit for that build is 100 ms. The fault this test guards against, a flood
+    // holding up the other connection and the timer, held them for the whole of the flood when BUG-0238 was found: 1.99
+    // seconds for 100,000 messages. So the test fails with either limit if that fault comes back.
+    const int64_t longest_allowed_us = pubsub_itc_fw::tests_common::built_with_thread_sanitizer ? 100'000 : 20'000;
+    EXPECT_LT(receiver.connection(1).longest_wait_ns, longest_allowed_us * 1000)
+        << "a trickled PDU waited behind the flood for more than " << longest_allowed_us / 1000 << " ms";
+    EXPECT_LT(receiver.longest_tick_gap_us.load(), longest_allowed_us)
+        << "the receiver's timer went more than " << longest_allowed_us / 1000 << " ms without a tick";
 }
 
 // The same measurement with and without an effective limit, in one run, to show that the test above can tell the
@@ -627,7 +635,13 @@ TEST_F(MessagesWaitingIntegrationTest, AFloodWithoutALimitDoesNotStopItsReactorS
     ASSERT_TRUE(wait_for([&]() { return receiver.count(0) == static_cast<size_t>(big_flood); }, 120'000));
     EXPECT_TRUE(exactly_once_in_order(receiver.connection(0).received, big_flood));
     EXPECT_GT(tick_counter_->ticks.load(), 100) << "the flood was too short for the timer to be tested";
-    EXPECT_LT(tick_counter_->longest_gap_us.load(), 20'000) << "the reactor went more than 20 ms without ringing another thread's timer";
+    // ThreadSanitizer makes the reactor several times slower: under it the longest gap measured is between about 23 and
+    // 24 ms, so its limit is 100 ms. The fault this test guards against, a flood holding the reactor in one read, held
+    // the reactor for the whole of the flood when BUG-0238 was found: 1.99 seconds for 100,000 messages. So the test
+    // fails with either limit if that fault comes back.
+    const int64_t longest_gap_allowed_us = pubsub_itc_fw::tests_common::built_with_thread_sanitizer ? 100'000 : 20'000;
+    EXPECT_LT(tick_counter_->longest_gap_us.load(), longest_gap_allowed_us)
+        << "the reactor went more than " << longest_gap_allowed_us / 1000 << " ms without ringing another thread's timer";
 }
 
 // BUG-0238: two floods without a limit into one reactor are both served throughout, neither held up by the other.

@@ -922,7 +922,12 @@ TEST(LockFreeMessageQueueTest, ThroughputBenchmark) {
 
     // Assert a reasonable minimum throughput.
     // This threshold is intentionally conservative.
-#ifdef USING_VALGRIND
+#if defined(__SANITIZE_THREAD__)
+    // ThreadSanitizer adds checking code around every memory access. Under it this test has measured between about
+    // 40,000 and 68,000 messages a second on a machine of 16 hardware threads, so the minimum is half the lowest of
+    // those. A queue that had become several times slower would still fail.
+    const double minimum_throughput = 20'000.0;
+#elif defined(USING_VALGRIND)
     const double minimum_throughput = 50'000.0; // Realistic for instrumented code
 #else
     const double minimum_throughput = 500'000.0; // Production floor

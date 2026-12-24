@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 368 |
-| Open | 61 (31 defects, 30 tasks) |
-| Closed | 307 |
+| Open | 60 (30 defects, 30 tasks) |
+| Closed | 308 |
 | Next id | BUG-0369 |
 
 ## Open bugs by severity
 
-1 high, 31 medium, 29 low.
+1 high, 30 medium, 29 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -44,7 +44,6 @@
 | [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
 | [BUG-0365](#bug_0365) | medium | defect | The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session |
-| [BUG-0368](#bug_0368) | medium | defect | The ThreadSanitizer build has not compiled since November, and even when it does, sixteen of its tests fail because of ThreadSanitizer itself and its programs need address randomisation off on this machine |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -2390,6 +2389,39 @@ No store is shown to be too small; the texts no longer say why each size is enou
 **What is wanted.** For each of the three, the size worked out again from what now bounds the store, and the text
 corrected to say so, with the current rate where a rate still matters.
 
+### BUG-0367: A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds {#bug_0367}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-24 |
+| Recorded | 2026-12-24 |
+| How | Running every unit test program at once, the larger ones in four parts, with the framework library's integration tests beside them: 14 test processes together on a machine of 16 hardware threads |
+| Impact | Unknown until the cause is found. If the fault is in the reactor, a polling reactor on a busy machine falls to a small fraction of its rate instead of sharing the processor. If it is in the test, the integration tests cannot be run beside other work and trusted |
+| Description | `FrameworkPduBurstIntegrationTest.PollingReactorLosesNothingOverAHundredThousandSends` connects two polling reactors and sends 100,000 messages from one to the other. Run alone it passes in about 0.3 seconds, about 330,000 messages a second. Run beside 13 other test processes, only 21,510 messages had arrived when its 60-second wait ran out: about 360 a second, nearly a thousand times slower. Sharing the processors with other work would explain a test running a few times slower, not a thousand times |
+
+**What was seen.** On 24 December 2026 the integration tests ran at the same time as four parts each of the
+framework library's, the sequencer's and the matching engine's unit tests, and the other unit test programs one
+after another. 107 of the 108 integration tests passed. This one failed: the receiver's count was 21,510 against
+100,000 sent, after 60,334 ms. Run alone straight afterwards, it passed twice, in 305 ms and 316 ms.
+
+**Why it may be more than the load.** A polling reactor's thread never sleeps: it checks its sockets and queues
+over and over. With more threads wanting to run than there are hardware threads, the kernel shares them out, so
+each polling thread runs for part of the time. That would make the test slower by a factor of a few. A drop by a
+factor of nearly a thousand suggests that something else goes wrong when a polling thread is not running, for
+example that the sending and receiving threads each wait for the other in a way that costs a whole share of the
+processor each time.
+
+[BUG-0186](#bug_0186) is a different polling-reactor test that failed under load; its cause was found to be the
+timers, not the socket load. Whether this failure has the same kind of cause is not known.
+
+**What is wanted.** Run the test many times beside a known load, such as a fixed number of processes that only
+spin, and measure how its rate falls as the load rises. If the rate falls in proportion to the share of the
+processor the reactor's threads get, the 60-second wait is simply too short for a loaded machine, and the fix is in
+the test. If it falls much faster, find what the polling threads are waiting for.
+
+## Closed
+
 ### BUG-0368: The ThreadSanitizer build has not compiled since November, and even when it does, sixteen of its tests fail because of ThreadSanitizer itself and its programs need address randomisation off on this machine {#bug_0368}
 
 | | |
@@ -2397,6 +2429,7 @@ corrected to say so, with the current rate where a rate still matters.
 | Severity | medium |
 | Found | 2026-12-24 |
 | Recorded | 2026-12-24 |
+| Fixed | 2026-12-24 -- the false warning is turned off for its one line, under ThreadSanitizer only; the tests that cannot pass there skip themselves with their reason, and the timing tests have limits measured under ThreadSanitizer; `build.py` runs every test program under `setarch`. Making the run part of the release check is [BUG-0362](#bug_0362) |
 | How | Building with `scripts/build.py --tsan` to check that the part that publishes to Kafka now runs under ThreadSanitizer |
 | Impact | The ThreadSanitizer build is how the project looks for data races. While it does not compile, and while its test run cannot pass when it does, nothing looks for them; a race added since November would not have been found |
 | Description | GCC 13 refuses `EngineReportPacing.cpp` in the ThreadSanitizer build with a warning, made an error by `-Werror`, that the code shows to be false. With that warning let through, 16 tests fail for reasons that come from ThreadSanitizer, not from the code they test, and on this machine most test programs stop at start-up unless address randomisation is turned off. No test reported a data race |
@@ -2444,48 +2477,26 @@ which turns randomisation off for the program, every one of them starts. It is t
 matters, not its version: the kernels of RHEL 8 (4.18) and RHEL 9 (5.14), read from their packages, both set 28, the
 Linux default. An administrator can change the value in force with `sysctl vm.mmap_rnd_bits`.
 
-**What was shown to work.** The framework library's unit tests passed apart from the tests above (1,491 passed).
-Run under `setarch x86_64 -R`, every application test program passed apart from the matching engine's
-locked-memory test; 107 of the 108 integration tests of the framework library passed; and 27 of the 28 Kafka tests
-passed. No test reported a data race.
+**What was done.**
 
-**What is wanted.** The tests that cannot
-pass under ThreadSanitizer either skipped in that build, with the reason, or made to test what they can there; the
-ThreadSanitizer run made to turn address randomisation off for its programs; and the run made part of a check that
-is actually done, which is [BUG-0362](#bug_0362).
+- The twelve locked-memory tests skip themselves under ThreadSanitizer, with the reason, which GoogleTest prints in
+  every run. ThreadSanitizer says itself that it ignores `mlock`: run with `TSAN_OPTIONS=verbosity=1`, it prints
+  "ThreadSanitizer ignores mlock/mlockall/munlock/munlockall", and a page it was asked to lock shows 0 kB in `VmLck`.
+  The test of a topic with two partitions skips itself too, because its outcome depends on timing and no limit
+  changes that. The constant that says whether a program was built with ThreadSanitizer, and the reasons, are in
+  `tests_common/ThreadSanitizerBuild.hpp`.
+- The timing tests keep running under ThreadSanitizer, with limits measured there. The queue's throughput measured
+  about 40,000 to 68,000 messages a second, so its minimum is 20,000. The WAL test took about 1,200 to 1,250 page faults
+  with the pages made writable beforehand and about 2,730 to 2,790 with that turned off, so its limit is 4 a page.
+  Three integration tests of timer gaps and of waiting behind a flood measured a few milliseconds in most runs, but
+  some runs had one stall of 30 to 55 ms that the ordinary build does not have, so their limit is 100 ms. What causes
+  that stall is not known; ThreadSanitizer pausing every thread to clear out its own records is one possibility. Each
+  test's comment gives its figures, and why the fault it guards against still fails with the limit.
+- `build.py` runs every test program of the ThreadSanitizer build under `setarch <machine> -R`, not only the
+  framework's unit tests.
 
-### BUG-0367: A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds {#bug_0367}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-24 |
-| Recorded | 2026-12-24 |
-| How | Running every unit test program at once, the larger ones in four parts, with the framework library's integration tests beside them: 14 test processes together on a machine of 16 hardware threads |
-| Impact | Unknown until the cause is found. If the fault is in the reactor, a polling reactor on a busy machine falls to a small fraction of its rate instead of sharing the processor. If it is in the test, the integration tests cannot be run beside other work and trusted |
-| Description | `FrameworkPduBurstIntegrationTest.PollingReactorLosesNothingOverAHundredThousandSends` connects two polling reactors and sends 100,000 messages from one to the other. Run alone it passes in about 0.3 seconds, about 330,000 messages a second. Run beside 13 other test processes, only 21,510 messages had arrived when its 60-second wait ran out: about 360 a second, nearly a thousand times slower. Sharing the processors with other work would explain a test running a few times slower, not a thousand times |
-
-**What was seen.** On 24 December 2026 the integration tests ran at the same time as four parts each of the
-framework library's, the sequencer's and the matching engine's unit tests, and the other unit test programs one
-after another. 107 of the 108 integration tests passed. This one failed: the receiver's count was 21,510 against
-100,000 sent, after 60,334 ms. Run alone straight afterwards, it passed twice, in 305 ms and 316 ms.
-
-**Why it may be more than the load.** A polling reactor's thread never sleeps: it checks its sockets and queues
-over and over. With more threads wanting to run than there are hardware threads, the kernel shares them out, so
-each polling thread runs for part of the time. That would make the test slower by a factor of a few. A drop by a
-factor of nearly a thousand suggests that something else goes wrong when a polling thread is not running, for
-example that the sending and receiving threads each wait for the other in a way that costs a whole share of the
-processor each time.
-
-[BUG-0186](#bug_0186) is a different polling-reactor test that failed under load; its cause was found to be the
-timers, not the socket load. Whether this failure has the same kind of cause is not known.
-
-**What is wanted.** Run the test many times beside a known load, such as a fixed number of processes that only
-spin, and measure how its rate falls as the load rises. If the rate falls in proportion to the share of the
-processor the reactor's threads get, the 60-second wait is simply too short for a loaded machine, and the fix is in
-the test. If it falls much faster, find what the polling threads are waiting for.
-
-## Closed
+With these, `build.py --tsan` built everything and every unit test program passed. In the ordinary build the
+skipped tests still run and pass. No test reported a data race.
 
 ### BUG-0305: Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known {#bug_0305}
 

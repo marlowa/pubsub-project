@@ -38,6 +38,7 @@
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/StoreCapacityDiffersException.hpp>
 #include <pubsub_itc_fw/tests_common/LockedMemoryForTests.hpp>
+#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 
 namespace pubsub_itc_fw::tests {
 
@@ -882,6 +883,9 @@ TEST_F(MappedSlotStoreTest, LayoutStillAgreesWithTheStore) {
 }
 
 TEST_F(MappedSlotStoreTest, LockingInMemoryLocksEveryPageAndClosingUnlocksThem) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    }
     const size_t before = locked_kilobytes();
     {
         MappedSlotStore store;
@@ -893,6 +897,9 @@ TEST_F(MappedSlotStoreTest, LockingInMemoryLocksEveryPageAndClosingUnlocksThem) 
 }
 
 TEST_F(MappedSlotStoreTest, LockingInMemoryFailsWithAnErrorWhenTheLimitIsTooLow) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    }
     if (::geteuid() == 0) {
         GTEST_SKIP() << "run as root, the process may lock memory whatever its limit";
     }

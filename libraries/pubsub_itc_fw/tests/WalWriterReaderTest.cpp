@@ -31,6 +31,7 @@
 #include <pubsub_itc_fw/WalWriter.hpp>
 
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
+#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 namespace pubsub_itc_fw::tests {
 
 namespace {
@@ -538,8 +539,14 @@ TEST_F(WalTest, AppendingTakesNoPageFaultsBecauseEveryPageOfANewSegmentIsMadeWri
     const long faults_taken = minor_faults_of_this_thread() - faults_before;
 
     const long pages_written = static_cast<long>(2 * megabyte_segment / static_cast<size_t>(::sysconf(_SC_PAGESIZE)));
-    EXPECT_LT(faults_taken, pages_written / 16) << "the appending thread took " << faults_taken << " page faults writing " << pages_written
-                                                << " pages, so its first write to each page was not made beforehand";
+    // ThreadSanitizer keeps records of its own about the program's memory, and the appending thread takes page faults on
+    // those whether or not the WAL's pages were made writable beforehand. Under it, writing these 512 pages has measured
+    // about 1,200 to 1,250 faults with the pages made writable beforehand, and about 2,730 to 2,790 with that turned off.
+    // A limit of 4 faults a page lies well between the two, so the test still fails if the pages stop being made
+    // writable beforehand.
+    const long faults_allowed = pubsub_itc_fw::tests_common::built_with_thread_sanitizer ? pages_written * 4 : pages_written / 16;
+    EXPECT_LT(faults_taken, faults_allowed) << "the appending thread took " << faults_taken << " page faults writing " << pages_written
+                                            << " pages, so its first write to each page was not made beforehand";
 }
 
 TEST_F(WalTest, RollingOverAdoptsThePreparedSegmentRatherThanMakingOne) {

@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 61 open entries, and each is judged below. The figures:
+There are 60 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 61 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 9 |
 | Investigation | 18 |
-| Test or tool | 14 |
+| Test or tool | 13 |
 | Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0360, BUG-0364, BUG-0365 |
 
 **The decisions that would unblock the most.**
@@ -264,12 +264,11 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Thirteen entries.
+Twelve entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0362](bug_list.md#bug_0362): the release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only | **Test or tool** | `scripts/release_check.py --list`, read on 23 December 2026: no instrumented stage, and the HA stage runs `ha_test.py --scenario all` alone | Three stages: the unit and integration tests under each of the two instrumented builds, and the secondary-first HA suite |
-| [BUG-0368](bug_list.md#bug_0368): the ThreadSanitizer build has not compiled since November, and its test run cannot pass when it does | **Test or tool** | Shown on 24 December 2026: a false GCC 13 warning stops the build; with it let through, 16 tests fail because of ThreadSanitizer itself, and the programs need address randomisation off on this machine | A choice from Andrew on the compile failure, then as the entry describes, with [BUG-0362](bug_list.md#bug_0362) |
 | [BUG-0296](bug_list.md#bug_0296): a test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads | **Investigation** | Once in one full `mvn verify` on 29 November 2026; five runs of the test on its own passed | Run it in a loop under load, with the subscriber's connections logged |
 | [BUG-0173](bug_list.md#bug_0173): no scenario withholds a record during a real catch-up | **Test or tool**, a missing scenario | No scenario does it | As the entry describes |
 | [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |

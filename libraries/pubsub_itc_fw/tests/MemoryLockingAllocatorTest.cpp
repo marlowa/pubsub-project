@@ -18,6 +18,7 @@
 #include <pubsub_itc_fw/LockedMemory.hpp>
 #include <pubsub_itc_fw/MemoryLockingAllocator.hpp>
 #include <pubsub_itc_fw/tests_common/LockedMemoryForTests.hpp>
+#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 
 namespace pubsub_itc_fw::tests {
 
@@ -32,6 +33,9 @@ constexpr size_t one_mebibyte = 1024UL * 1024UL;
 } // un-named namespace
 
 TEST(MemoryLockingAllocatorTest, WhatItAllocatesIsLockedAndCountedAndFreeingItUnlocksIt) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    }
     MemoryLockRecord record;
     const size_t before = locked_kilobytes();
     {
@@ -52,6 +56,9 @@ TEST(MemoryLockingAllocatorTest, WithNoRecordNothingIsLocked) {
 }
 
 TEST(MemoryLockingAllocatorTest, ABlockThatCannotBeLockedIsStillGivenAndTheFailureIsRecorded) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    }
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root may lock memory whatever its limit, so a lowered limit cannot make locking fail";
     }
@@ -77,6 +84,9 @@ TEST(MemoryLockingAllocatorTest, OnlyTheFirstFailureIsKept) {
 }
 
 TEST(MemoryLockingAllocatorTest, AHashMapLocksItsTableThroughTheRebindAndStillReportsItsGrowth) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    }
     using Allocator = MemoryLockingAllocator<std::pair<uint64_t, uint64_t>>;
     MemoryLockRecord record;
     AllocationGrowthReporter reporter;

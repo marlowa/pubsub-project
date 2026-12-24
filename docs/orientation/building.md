@@ -103,6 +103,16 @@ fetches like the other Java programs' libraries; `--no-java` leaves that part ou
 
 `--asan` and `--tsan` are mutually exclusive; `build.py` rejects the combination.
 
+**What changes when the tests run in the `--tsan` build.** Every test program is run under `setarch <machine> -R`,
+which turns address randomisation off for that one program. ThreadSanitizer stops a program before `main`, with
+"unexpected memory mapping", if the kernel loads it outside the addresses ThreadSanitizer expects, which happens on
+kernels configured for more randomisation than the Linux default, such as Ubuntu's; RHEL 8 and RHEL 9 use the default.
+Tests whose outcome ThreadSanitizer itself decides skip themselves there, and GoogleTest prints each skip with its
+reason: ThreadSanitizer ignores `mlock`, so the tests that lock memory cannot pass. Tests with limits on time, speed or
+page faults use limits measured under ThreadSanitizer, which makes a program several times slower.
+`libraries/pubsub_itc_fw/tests_common/include/pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp` says whether a
+program was built with ThreadSanitizer.
+
 **`--keep-going`** is not a flavour: it makes the build carry on past a file that does not compile, so that one
 build reports every error. The build still fails at the end if anything did not compile.
 

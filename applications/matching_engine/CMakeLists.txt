@@ -159,6 +159,7 @@ target_include_directories(matching_engine_tests PRIVATE
 
 target_link_libraries(matching_engine_tests PRIVATE
         pubsub_itc_fw
+        pubsub_itc_fw_test_helpers
         OpenSSL::Crypto
         GTest::gtest_main
 )

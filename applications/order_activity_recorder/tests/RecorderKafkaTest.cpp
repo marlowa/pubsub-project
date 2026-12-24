@@ -47,6 +47,7 @@
 #include <order_activity_recorder_test_events.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 
 #include "DayOfRecords.hpp"
 #include "RecorderThread.hpp"
@@ -627,6 +628,10 @@ TEST_F(RecorderKafkaTest, AMessageThatIsNotTheRecordersStopsAnythingBeingPublish
 
 // Kafka keeps the order only within a partition, so a topic with two cannot be used.
 TEST_F(RecorderKafkaTest, ATopicWithTwoPartitionsIsNoticed) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << "Kafka confirms messages out of order only when they are sent quickly enough, and under ThreadSanitizer they "
+                        "mostly are not, so whether this test passes depends on timing in this build";
+    }
     tell_kafka("create-topic " + topic_ + " 2");
     publish_day(20'000);
     start_recorder();

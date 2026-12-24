@@ -14,6 +14,7 @@
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
 #include <pubsub_itc_fw/tests_common/LockedMemoryForTests.hpp>
+#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 
 using pubsub_itc_fw::LoggedCommandIdentifiers;
 using pubsub_itc_fw::WalPosition;
@@ -264,6 +265,9 @@ TEST(LoggedCommandIdentifiersTest, TheTableSizeWorkedOutBeforehandIsTheSizeReser
 }
 
 TEST(LoggedCommandIdentifiersTest, GivenARecordOfLockingTheTableIsLockedIntoMemory) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    }
     pubsub_itc_fw::MemoryLockRecord lock_record;
     const size_t before = pubsub_itc_fw::tests_common::locked_kilobytes();
     {

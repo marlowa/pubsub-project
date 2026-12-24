@@ -56,6 +56,7 @@
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
+#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 
 #include <leader_follower.hpp>
 #include <replication_messages.hpp>
@@ -617,8 +618,13 @@ TEST_F(SlowReaderIntegrationTest, ReadersThatKeepUpAreServedAlikeWhileOneHasStop
 
     // With a receiver stopped, the reactor came back to its timers within 8 milliseconds every time
     // this was measured. A reactor that went on taking commands without a bound would not come back
-    // for as long as the sender kept sending.
-    EXPECT_LT(longest_gap_ms, 50) << "a timer on the sender's reactor went " << longest_gap_ms << " ms without a tick while one receiver had stopped reading";
+    // for as long as the sender kept sending. Under ThreadSanitizer most runs measure about 1 ms, but
+    // some have one stall of 47 to 54 ms, which the ordinary build does not have, so the limit for that
+    // build is 100 ms. The sending lasts most of the test's 1.7 seconds under ThreadSanitizer, so a
+    // reactor that did not come back would still fail.
+    const int64_t longest_gap_allowed_ms = pubsub_itc_fw::tests_common::built_with_thread_sanitizer ? 100 : 50;
+    EXPECT_LT(longest_gap_ms, longest_gap_allowed_ms) << "a timer on the sender's reactor went " << longest_gap_ms
+                                                      << " ms without a tick while one receiver had stopped reading";
     EXPECT_LT(receivers_[0]->count(), static_cast<size_t>(count)) << "the stopped receiver received everything";
 }
 
