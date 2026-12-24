@@ -3,6 +3,7 @@
 
 #include <fix_codec/FixMessageWriter.hpp>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 

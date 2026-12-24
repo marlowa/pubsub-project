@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <fix_codec/fix_dictionary.hpp>
+
 #include <FixMessage.hpp>
 #include <InboundSequence.hpp>
 

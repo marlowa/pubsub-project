@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <tuple>
 #include <utility> // for std::move
+
+#include <pubsub_itc_fw/IdleTimeoutFlag.hpp>
+#include <pubsub_itc_fw/PduFramer.hpp>
+#include <pubsub_itc_fw/WaitingSendQueue.hpp>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/InboundConnection.hpp>

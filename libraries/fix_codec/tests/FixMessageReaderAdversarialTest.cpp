@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <fix_codec/FixField.hpp>
 #include <fix_codec/FixMessageReader.hpp>
 #include <fix_codec/FixMessageWriter.hpp>
 #include <fix_codec/fix_dictionary.hpp>

@@ -3,10 +3,13 @@
 
 #include "PeerSettingsCheck.hpp"
 
+#include <cstdint>
+#include <string>
 #include <utility>
 
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 
 namespace matching_engine {
 

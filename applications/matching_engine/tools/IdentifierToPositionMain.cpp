@@ -17,6 +17,7 @@
  * 0 when every identifier was turned back, 1 when any was not an OrderID or an ExecID, and 2 when it could not start.
  */
 
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <stdexcept>

@@ -5,6 +5,7 @@
 
 #include <HistogramsUnderTest.hpp>
 
+#include <InterfaceHistogramHandle.hpp>
 #include <SingleWriterHistogramThroughInterface.hpp>
 #include <pubsub_itc_fw/HistogramHandle.hpp>
 #include <pubsub_itc_fw/MetricKey.hpp>

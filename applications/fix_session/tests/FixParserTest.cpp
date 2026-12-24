@@ -11,6 +11,8 @@
 
 #include <gtest/gtest.h>
 
+#include <FixMessage.hpp>
+#include <fix_codec/FixMessageReader.hpp>
 #include <fix_codec/FixMessageWriter.hpp>
 #include <fix_codec/FixReject.hpp>
 #include <fix_codec/fix_dictionary.hpp>

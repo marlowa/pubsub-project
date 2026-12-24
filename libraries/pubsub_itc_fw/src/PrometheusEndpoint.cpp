@@ -13,10 +13,17 @@
 
 #include <fmt/format.h>
 
+#include <prometheus/counter.h>
 #include <prometheus/exposer.h>
+#include <prometheus/gauge.h>
 #include <prometheus/metric_family.h>
 #include <prometheus/registry.h>
 #include <prometheus/text_serializer.h>
+
+#include <pubsub_itc_fw/CounterHandle.hpp>
+#include <pubsub_itc_fw/GaugeHandle.hpp>
+#include <pubsub_itc_fw/HistogramHandle.hpp>
+#include <pubsub_itc_fw/MetricsConfiguration.hpp>
 
 #include <pubsub_itc_fw/MetricKey.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>

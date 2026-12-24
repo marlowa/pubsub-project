@@ -4,6 +4,7 @@
 #include <fix_codec/FixReject.hpp>
 
 #include <array>
+#include <cstddef>
 #include <set>
 #include <string>
 #include <string_view>

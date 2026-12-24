@@ -2,18 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "FixParser.hpp"
+#include "FixMessage.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <fix_codec/FixField.hpp>
 #include <fix_codec/FixMessageReader.hpp>
 #include <fix_codec/FixMessageValidator.hpp>
 #include <fix_codec/FixReject.hpp>
+#include <fix_codec/fix_dictionary.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 
 namespace fix_session {
 

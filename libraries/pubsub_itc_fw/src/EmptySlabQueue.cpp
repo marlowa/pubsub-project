@@ -3,6 +3,8 @@
 
 #include <pubsub_itc_fw/EmptySlabQueue.hpp>
 
+#include <atomic>
+
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 
 namespace pubsub_itc_fw {

@@ -7,6 +7,7 @@
 
 #include <array>
 #include <iterator>
+#include <string.h>
 #include <string>
 #include <string_view>
 

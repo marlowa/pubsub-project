@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <FixMessage.hpp>
 #include <fix_codec/FixMessageReader.hpp>
 #include <fix_codec/fix_dictionary.hpp>
 #include <pubsub_itc_fw/WallClock.hpp>

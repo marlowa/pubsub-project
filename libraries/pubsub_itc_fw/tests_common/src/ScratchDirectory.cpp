@@ -7,8 +7,10 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <vector>
 
+#include <stdlib.h>
 #include <unistd.h>
 
 namespace pubsub_itc_fw::tests_common {

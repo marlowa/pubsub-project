@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "InboundSequence.hpp"
+#include "FixMessage.hpp"
 
 #include <charconv>
 #include <string_view>
 #include <system_error>
+
+#include <fix_codec/fix_dictionary.hpp>
 
 namespace fix_session {
 

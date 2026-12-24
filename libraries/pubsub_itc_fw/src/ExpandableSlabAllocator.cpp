@@ -3,7 +3,10 @@
 
 #include <pubsub_itc_fw/ExpandableSlabAllocator.hpp>
 
+#include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -11,8 +14,11 @@
 
 #include <fmt/format.h>
 
+#include <pubsub_itc_fw/EmptySlabQueue.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
+#include <pubsub_itc_fw/SlabAllocator.hpp>
+#include <pubsub_itc_fw/SlabHandle.hpp>
 
 namespace pubsub_itc_fw {
 

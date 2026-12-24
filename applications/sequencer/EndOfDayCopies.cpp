@@ -4,10 +4,13 @@
 #include "EndOfDayCopies.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <string>
 
 #include <fmt/format.h>
+
+#include <pubsub_itc_fw/ConnectionID.hpp>
 
 namespace sequencer {
 

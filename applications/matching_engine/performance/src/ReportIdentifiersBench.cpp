@@ -18,6 +18,8 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <ratio>
+#include <string_view>
 #include <vector>
 
 #include <fmt/format.h>

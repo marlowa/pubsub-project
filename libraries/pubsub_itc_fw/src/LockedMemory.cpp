@@ -4,6 +4,7 @@
 #include <pubsub_itc_fw/LockedMemory.hpp>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <string>
 

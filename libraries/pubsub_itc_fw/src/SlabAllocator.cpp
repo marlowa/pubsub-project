@@ -3,9 +3,13 @@
 
 #include <pubsub_itc_fw/SlabAllocator.hpp>
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <sys/mman.h>
 
+#include <pubsub_itc_fw/EmptySlabQueue.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 
 namespace pubsub_itc_fw {

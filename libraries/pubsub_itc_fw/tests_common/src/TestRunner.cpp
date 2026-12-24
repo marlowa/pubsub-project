@@ -4,6 +4,7 @@
 #include <chrono>
 
 #include <gtest/gtest.h>
+#include <quill/backend/BackendOptions.h>
 
 #include <quill/Backend.h>
 

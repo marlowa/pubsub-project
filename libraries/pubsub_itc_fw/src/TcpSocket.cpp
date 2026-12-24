@@ -22,6 +22,8 @@
 // Third party headers
 #include <fmt/format.h> // For fmt::format
 
+#include <pubsub_itc_fw/ByteStreamInterface.hpp>
+
 // Project headers
 #include <pubsub_itc_fw/InetAddress.hpp> // For InetAddress
 #include <pubsub_itc_fw/SimpleSpan.hpp>  // For SimpleSpan

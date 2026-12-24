@@ -4,8 +4,10 @@
 #include "Ff1Cipher.hpp"
 
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
+#include <string_view>
 
 #include <openssl/evp.h>
 

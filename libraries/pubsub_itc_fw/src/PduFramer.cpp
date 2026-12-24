@@ -3,8 +3,16 @@
 
 #include <arpa/inet.h>
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <endian.h>
+#include <netinet/in.h>
+#include <string>
+#include <tuple>
+
+#include <pubsub_itc_fw/ByteStreamInterface.hpp>
+#include <pubsub_itc_fw/PduHeader.hpp>
+#include <pubsub_itc_fw/SimpleSpan.hpp>
 
 #include <pubsub_itc_fw/PduFramer.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>

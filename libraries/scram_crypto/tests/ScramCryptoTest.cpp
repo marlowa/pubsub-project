@@ -3,6 +3,7 @@
 
 #include <scram_crypto/ScramCrypto.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>

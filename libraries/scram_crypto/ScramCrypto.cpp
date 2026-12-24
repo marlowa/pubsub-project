@@ -5,8 +5,12 @@
 #include <openssl/hmac.h>
 #include <openssl/sha.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <scram_crypto/ScramCrypto.hpp>
 

@@ -5,10 +5,12 @@
 #include <csignal>
 #include <cstdint>
 
+#include <cstddef>
 #include <fstream>
 #include <ios>
 #include <memory>
 #include <mutex>
+#include <signal.h>
 #include <string>
 #include <string_view>
 #include <utility> // for std::move and std::pair
@@ -18,11 +20,20 @@
 #include <quill/Frontend.h>
 #include <quill/LogMacros.h>
 #include <quill/Logger.h>
+#include <quill/backend/BackendOptions.h>
 #include <quill/backend/PatternFormatter.h>
+#include <quill/core/Common.h>
+#include <quill/core/LogLevel.h>
+#include <quill/core/PatternFormatterOptions.h>
 #include <quill/sinks/ConsoleSink.h>
 #include <quill/sinks/FileSink.h>
 #include <quill/sinks/RotatingFileSink.h>
+#include <quill/sinks/RotatingSink.h>
 #include <quill/sinks/Sink.h>
+#include <quill/sinks/StreamSink.h>
+// LOG_USER and LOG_PID come from <syslog.h>, which SyslogSink.h includes. <syslog.h> must not be included above this
+// line: its LOG_DEBUG and LOG_INFO share their names with quill's logging macros from LogMacros.h, and SyslogSink.h
+// relies on <syslog.h>, read here for the first time, to define them again as syslog's levels.
 #include <quill/sinks/SyslogSink.h>
 
 #include <pubsub_itc_fw/FileOpenMode.hpp>

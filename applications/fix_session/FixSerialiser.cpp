@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "FixSerialiser.hpp"
+#include "FixMessage.hpp"
 
 #include <cstddef>
 #include <ctime>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <fix_codec/FixMessageWriter.hpp>
+#include <fix_codec/fix_dictionary.hpp>
+#include <pubsub_itc_fw/WallClock.hpp>
 
 namespace fix_session {
 

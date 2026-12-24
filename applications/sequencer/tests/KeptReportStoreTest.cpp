@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <random>
 #include <string>
@@ -10,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include "EngineReportPosition.hpp"
 #include "KeptReportStore.hpp"
 
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
