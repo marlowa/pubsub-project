@@ -47,6 +47,8 @@ on the host itself before a release is trusted.
 from __future__ import annotations
 
 import argparse
+import datetime
+import json
 import os
 import re
 import shutil
@@ -66,6 +68,17 @@ CONTAINER_WORKSPACE = "/workspace"
 ROCKY_IMAGE = "pubsub-rhel8"
 # Where the gcc-8.5-built compiled deps volume is mounted inside the container.
 CONTAINER_DEPS = "/opt/deps"
+
+# Where a release check that ran every stage and passed them all writes its record, one file for each commit it checked.
+# scripts/release_notes_for_github.py will not write the text of a GitHub release unless the commit its tag names has
+# a record here that lists every stage. It is in the project's tmp/ directory, which git ignores, so writing it changes
+# nothing in the repository, and no build's --clean removes it.
+RECORD_DIRECTORY = PROJECT_ROOT / "tmp" / "release_checks"
+
+
+def record_path(commit: str) -> Path:
+    """The file that records a full, passed release check of the commit @p commit, given by its full hash."""
+    return RECORD_DIRECTORY / f"{commit}.json"
 
 
 @dataclass
@@ -181,6 +194,22 @@ def stage_build_local(args) -> tuple[bool, str]:
     parts usually skipped for speed must be exercised.
     """
     code, out = run(["./scripts/devsetup.sh", "--clean", "--skip-db", "--skip-certs", f"-j{args.jobs}"],
+                    timeout=args.build_timeout)
+    return code == 0, tail(out, 30)
+
+
+def stage_tsan(args) -> tuple[bool, str]:
+    """The race check: the ThreadSanitizer build, with every unit, application and integration test program run in it.
+
+    A release must not carry a data race that ThreadSanitizer would report, and this is the only place where the
+    ThreadSanitizer build is run as a matter of course. It builds in build-tsan/, apart from the ordinary build.
+    build.py runs each test program under setarch, because some kernels randomise addresses more widely than
+    ThreadSanitizer can work with. Left out: the Java build, which ThreadSanitizer does not instrument; the fix_codec
+    performance tests, which measure speed, which means nothing in a build that ThreadSanitizer makes several times
+    slower; and Doxygen, whose documentation is the same whatever the build, and which the build-local stage builds.
+    """
+    code, out = run([sys.executable, "scripts/build.py", "--tsan", "--no-java", "--no-performance-tests", "--no-doxygen",
+                     "-j", str(args.jobs)],
                     timeout=args.build_timeout)
     return code == 0, tail(out, 30)
 
@@ -484,6 +513,7 @@ STAGES = [
     ("version", stage_version_consistency, "CMakeLists, README x2, CHANGELOG and project_status agree; the notes give the bug counts"),
     ("standards", stage_standards, "scripts/check_standards.py"),
     ("build-local", stage_build_local, "full clean build, nothing skipped"),
+    ("tsan", stage_tsan, "the ThreadSanitizer build, every unit, application and integration test program run in it"),
     ("coverage", stage_coverage, "coverage analysis; fails only if the baseline is stale"),
     ("rocky", stage_rocky, "build and test under RHEL8's gcc 8.5 in the Rocky container"),
     ("deploy", stage_deploy, "deployment scripts present and runnable"),
@@ -497,6 +527,10 @@ STAGES = [
 # mid-work sanity run, and a release is expected to run everything.
 _NEEDS_ENVIRONMENT = {"ha", "perf"}
 
+# The stages --quick leaves out: those that need a deployed environment, and the ThreadSanitizer stage, which takes about
+# 25 minutes. A run that leaves out any stage writes no record, so a release cannot be made from it.
+_DROPPED_BY_QUICK = _NEEDS_ENVIRONMENT | {"tsan"}
+
 
 def select_stages(args) -> list:
     """Resolve --only / --skip / --quick into the ordered list of stages to run."""
@@ -506,14 +540,35 @@ def select_stages(args) -> list:
             continue
         if name in args.skip:
             continue
-        if not args.only and args.quick and name in _NEEDS_ENVIRONMENT:
+        if not args.only and args.quick and name in _DROPPED_BY_QUICK:
             continue
         selected.append((name, function, desc))
     return selected
 
 
-def report(results: list[StageResult]) -> int:
-    """Print the summary table and return the process exit code."""
+def head_commit() -> str:
+    """The full hash of the commit checked out, or an empty string if git cannot say."""
+    code, out = run(["git", "rev-parse", "HEAD"])
+    return out.strip() if code == 0 else ""
+
+
+def write_record(commit: str, results: list[StageResult]) -> Path:
+    """Write the record that every stage of the release check ran and passed on the commit @p commit, and return where
+    it was written."""
+    RECORD_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    record = {
+        "commit": commit,
+        "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "stages": [{"name": result.name, "seconds": round(result.seconds, 1)} for result in results],
+    }
+    path = record_path(commit)
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def report(results: list[StageResult], commit_at_start: str) -> int:
+    """Print the summary table, write the record if every stage ran and passed on one commit, and return the process
+    exit code."""
     print("\n" + "=" * 78)
     print("Summary")
     print("=" * 78)
@@ -534,7 +589,15 @@ def report(results: list[StageResult]) -> int:
     if missing:
         print("NOTE: this was not a full release check. Stages not run: "
               + ", ".join(missing))
-        print("      Do not tag a GitHub release on a partial run.")
+        print("      Do not tag a GitHub release on a partial run. No record was written, so")
+        print("      release_notes_for_github.py will not write the release's text for this commit.")
+    elif not commit_at_start or head_commit() != commit_at_start:
+        print("NOTE: the commit checked out changed while the release check ran, so it is not known which commit was")
+        print("      checked. No record was written. Run the release check again.")
+    else:
+        path = write_record(commit_at_start, results)
+        print(f"Every stage ran and passed on commit {commit_at_start}. The record is in {path};")
+        print("release_notes_for_github.py checks it before it writes the release's text. Tag that commit.")
     print("Remember: the Rocky image has RHEL8's gcc and Python 3.12, but it is not the RHEL8 host;")
     print("build on the host itself before a release is trusted.")
     print("The GitHub release's description is not the notes file itself, whose relative links do not work on the release")
@@ -560,9 +623,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip", metavar="STAGE", action="append", default=[],
                         help="Skip this stage; repeatable.")
     parser.add_argument("--quick", action="store_true",
-                        help="Skip the stages that need a deployed, running environment "
-                             f"({', '.join(sorted(_NEEDS_ENVIRONMENT))}). For a sanity run "
-                             "mid-work -- NOT sufficient before tagging a release.")
+                        help="Skip the stages that need a deployed, running environment, and the slow "
+                             f"ThreadSanitizer stage ({', '.join(sorted(_DROPPED_BY_QUICK))}). For a sanity run "
+                             "mid-work -- NOT sufficient before tagging a release, and it writes no record.")
     # Every stage used to be opt-in behind --all. Kept so an existing habit or script
     # does not fail, but it now describes the default and does nothing.
     parser.add_argument("--all", action="store_true",
@@ -597,8 +660,12 @@ def main() -> int:
 
     if args.list:
         for name, _, desc in STAGES:
-            note = " (needs a deployed environment; dropped by --quick)" \
-                   if name in _NEEDS_ENVIRONMENT else ""
+            if name in _NEEDS_ENVIRONMENT:
+                note = " (needs a deployed environment; dropped by --quick)"
+            elif name in _DROPPED_BY_QUICK:
+                note = " (slow; dropped by --quick)"
+            else:
+                note = ""
             print(f"  {name:<14} {desc}{note}")
         return 0
 
@@ -611,8 +678,9 @@ def main() -> int:
     print("release_check -- pre-release verification (this is not a normal build)")
     print("=" * 78)
 
+    commit_at_start = head_commit()
     results = [run_stage(name, function, desc, args) for name, function, desc in selected]
-    return report(results)
+    return report(results, commit_at_start)
 
 
 if __name__ == "__main__":

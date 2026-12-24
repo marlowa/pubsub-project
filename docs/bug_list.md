@@ -2281,6 +2281,13 @@ guarded by a mutex because ThreadSanitizer cannot follow the `CMPXCHG16B` instru
 AddressSanitizer build runs the lock-free free list itself. The new stages are dropped by `--quick`, as the stages that
 need a deployed venue are, if they take more than a few minutes.
 
+**Done: stage 1, on 24 December 2026.** `release_check.py`'s `tsan` stage runs `build.py --tsan`, which runs every
+unit, application and integration test program under ThreadSanitizer. Andrew asked that the race check cannot be
+forgotten again, as it was for release 0.7.0, so a release check that ran every stage and passed them all writes a
+record of its commit in `tmp/release_checks/`, and `release_notes_for_github.py` will not write a release's text unless
+the tagged commit has that record, listing every stage. Stages 2 and 3 are still to be added; once they are stages of
+the release check, the record requires them too.
+
 **Principle.** None is broken; a release can be made without checks the project already has.
 
 ### BUG-0363: Every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads {#bug_0363}

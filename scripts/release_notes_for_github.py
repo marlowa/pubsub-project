@@ -18,16 +18,24 @@ Each file a link names must exist at the tag, or the script writes nothing and s
 
 The copy is what is pasted into the release's description, or given to gh release create or gh release edit with
 --notes-file. The notes in the repository are not changed.
+
+Before it writes anything, the script checks that scripts/release_check.py ran every one of its stages on the commit the
+tag names, and passed them all: a release check that does so writes a record for that commit, and without the record
+the script stops and says why. So a release cannot be made from a commit that was not fully checked. In particular, the
+ThreadSanitizer stage, the race check, cannot be forgotten.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import posixpath
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+import release_check
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -82,6 +90,30 @@ def rewrite_links(notes: str, notes_directory: str, tag: str, repository: str,
     return _LINK.sub(replace, notes), faults
 
 
+def release_check_faults(record_text: str | None, commit: str, required_stages: list[str]) -> list[str]:
+    """What is wrong with the record of the release check of the commit @p commit, whose text is @p record_text, or None
+    if there is no record; an empty list if the record shows that every stage in @p required_stages ran and passed on
+    that commit."""
+    if record_text is None:
+        return [f"no release check ran every stage and passed on commit {commit}: run scripts/release_check.py on that "
+                "commit, with no --skip, --only or --quick, before making the release"]
+    try:
+        record = json.loads(record_text)
+        recorded_commit = record["commit"]
+        recorded_stages = {stage["name"] for stage in record["stages"]}
+    except (ValueError, KeyError, TypeError) as error:
+        return [f"the record of the release check of commit {commit} cannot be read ({error!r}): run "
+                "scripts/release_check.py again"]
+    faults = []
+    if recorded_commit != commit:
+        faults.append(f"the record of the release check names commit {recorded_commit}, not {commit}")
+    missing = [stage for stage in required_stages if stage not in recorded_stages]
+    if missing:
+        faults.append(f"the release check of commit {commit} did not run these stages, which it has now: "
+                      f"{', '.join(missing)}; run scripts/release_check.py again")
+    return faults
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Command-line interface."""
     parser = argparse.ArgumentParser(
@@ -105,6 +137,18 @@ def main() -> int:
     if subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}"], cwd=PROJECT_ROOT,
                       capture_output=True, check=False).returncode != 0:
         sys.exit(f"error: there is no tag {tag}; tag the release first, because the links name the files at the tag")
+    commit = subprocess.run(["git", "rev-list", "-n", "1", tag], cwd=PROJECT_ROOT, check=True, capture_output=True,
+                            text=True).stdout.strip()
+    record = release_check.record_path(commit)
+    required_stages = [name for name, _, _ in release_check.STAGES]
+    check_faults = release_check_faults(record.read_text(encoding="utf-8") if record.exists() else None, commit,
+                                        required_stages)
+    if check_faults:
+        print(f"error: {tag} names commit {commit}, which has not passed a full release check; nothing was written:",
+              file=sys.stderr)
+        for fault in check_faults:
+            print(f"  {fault}", file=sys.stderr)
+        return 1
     repository = (arguments.repository or repository_address()).rstrip("/")
     notes_directory = notes_path.parent.relative_to(PROJECT_ROOT).as_posix()
     text, faults = rewrite_links(notes_path.read_text(encoding="utf-8"), notes_directory, tag, repository)

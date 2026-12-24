@@ -3,6 +3,8 @@
 """Tests for release_notes_for_github.py, which makes the relative links in a release's notes into full addresses of the
 files at the release's tag, so that they work on the GitHub release page."""
 
+import json
+
 import release_notes_for_github
 
 REPOSITORY = "https://github.com/owner/name"
@@ -57,3 +59,48 @@ def test_a_link_that_leads_outside_the_repository_is_reported():
     """A link that climbs above the top of the repository is reported."""
     _, faults = rewrite("[out](../../../../elsewhere.md)")
     assert faults == ["../../../../elsewhere.md: leads outside the repository"]
+
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+STAGES = ["git-clean", "build-local", "tsan", "ha"]
+
+
+def record(commit: str = COMMIT, stages: list[str] | None = None) -> str:
+    """The text of a release check's record of commit @p commit that lists the stages @p stages, all of STAGES if not
+    given."""
+    names = STAGES if stages is None else stages
+    return json.dumps({"commit": commit, "checked_at": "2026-12-24T17:00:00+00:00",
+                       "stages": [{"name": name, "seconds": 1.0} for name in names]})
+
+
+def test_a_commit_without_a_record_of_a_full_release_check_is_refused():
+    """With no record of a release check of the tagged commit, nothing may be written, and the reason names the commit."""
+    faults = release_notes_for_github.release_check_faults(None, COMMIT, STAGES)
+    assert len(faults) == 1
+    assert COMMIT in faults[0] and "release_check.py" in faults[0]
+
+
+def test_a_record_that_lists_every_stage_of_the_commit_is_accepted():
+    """A record of the tagged commit that lists every stage of the release check lets the notes be written."""
+    assert not release_notes_for_github.release_check_faults(record(), COMMIT, STAGES)
+
+
+def test_a_record_without_the_thread_sanitizer_stage_is_refused():
+    """A release check that left out a stage, here the race check, does not count, and the fault names the stage."""
+    faults = release_notes_for_github.release_check_faults(record(stages=["git-clean", "build-local", "ha"]), COMMIT, STAGES)
+    assert len(faults) == 1
+    assert "tsan" in faults[0]
+
+
+def test_a_record_of_another_commit_is_refused():
+    """A record whose text names a different commit does not show that the tagged commit was checked."""
+    faults = release_notes_for_github.release_check_faults(record(commit="f" * 40), COMMIT, STAGES)
+    assert len(faults) == 1
+    assert "f" * 40 in faults[0]
+
+
+def test_a_record_that_cannot_be_read_is_refused():
+    """A damaged record is reported as one that cannot be read, not taken as a pass."""
+    faults = release_notes_for_github.release_check_faults("{not json", COMMIT, STAGES)
+    assert len(faults) == 1
+    assert "cannot be read" in faults[0]
