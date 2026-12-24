@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 60 open entries, and each is judged below. The figures:
+There are 61 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 60 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 9 |
-| Investigation | 18 |
+| Investigation | 19 |
 | Test or tool | 13 |
 | Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0360, BUG-0364, BUG-0365 |
 
@@ -107,6 +107,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0136](bug_list.md#bug_0136) | It asks a question about recovery after the leader's machine is lost for good while it ran alone; it is not a fault in what runs |
 | [BUG-0222](bug_list.md#bug_0222) | It is the operator's procedure for the double fault of the leader's machine lost while it ran alone |
 | [BUG-0366](bug_list.md#bug_0366) | It is the reasoning given for three sizes that is out of date; no store is shown to be too small |
+| [BUG-0367](bug_list.md#bug_0367) | It is a test that failed once on a heavily loaded machine and passes alone; no run of the venue has shown the fault |
 | [BUG-0356](bug_list.md#bug_0356): a component still catching up on the day's records when the trading day ends can miss the end of the day | **Investigation** | In one run on 21 December 2026 the end of the day arrived 24 seconds after it was written, and a publisher may stop after 10; none has been seen to miss it | A run in which the recorder does not hold the leading publisher up |
 | [BUG-0314](bug_list.md#bug_0314) | It is a property no model checks yet; no run has shown the leading engine stop acting on commands |
 | [BUG-0113](bug_list.md#bug_0113), [BUG-0048](bug_list.md#bug_0048) | The WAL grows through the day and is archived at the end of it, so its size is bounded by one day's trading. The recovery service that reclaims it during the day is decided, and is the largest piece of work after the plan |
@@ -251,6 +252,7 @@ Thirteen entries.
 | [BUG-0119](bug_list.md#bug_0119): a thread still in a handler when its reactor shuts down uses the destroyed reactor | **Breach** of F8, shutdown is deterministic | Shutdown does not wait for a thread still in a handler, nor refuse to destroy the reactor while one may still run | Decide whether a reactor may ever be destroyed while one of its threads may still run, and make shutdown wait or refuse accordingly |
 | [BUG-0184](bug_list.md#bug_0184): a paused connection sometimes went on delivering | **Investigation**, a **Breach** if the fault is in the reactor | The test fails about one run in four of the coverage build, as the entry records | Find whether pausing fails or the test's timing does, under load |
 | [BUG-0104](bug_list.md#bug_0104): a connection whose reads were paused can stay stalled after they resume | **Investigation** | The kernel's rule for this case is not established | As the entry describes; best done with BUG-0184 |
+| [BUG-0367](bug_list.md#bug_0367): a polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine | **Investigation** | One failure on 24 December 2026, beside 13 other test processes, at about 360 messages a second against about 330,000 alone | Measure how the rate falls as a known load rises, to tell a wait that is too short from threads waiting on each other |
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
 | [BUG-0313](bug_list.md#bug_0313): the free list's 16-byte read of its head assumes an order of memory writes that no checker has checked | **Investigation** | `docs/framework/tla/findings.md` says the models assume one order of writes and names GenMC as the checker for C++ atomics | Run GenMC on the free list's code and record the result |
 

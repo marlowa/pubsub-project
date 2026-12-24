@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 366 |
-| Open | 60 (29 defects, 31 tasks) |
+| Bugs recorded | 367 |
+| Open | 61 (30 defects, 31 tasks) |
 | Closed | 306 |
-| Next id | BUG-0367 |
+| Next id | BUG-0368 |
 
 ## Open bugs by severity
 
-1 high, 30 medium, 29 low.
+1 high, 30 medium, 30 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -73,6 +73,7 @@
 | [BUG-0363](#bug_0363) | low | defect | Every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads |
 | [BUG-0364](#bug_0364) | low | defect | The reactor writes a Warning each time a thread reports bytes used on a connection that has just closed, which is expected whenever a member disconnects |
 | [BUG-0366](#bug_0366) | low | task | Three texts justify the size of a store with a rate of 34,000 orders a second, a third of what is now measured, and with reasoning that no longer matches how the stores are emptied |
+| [BUG-0367](#bug_0367) | low | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
 
 ---
 
@@ -2413,6 +2414,37 @@ No store is shown to be too small; the texts no longer say why each size is enou
 
 **What is wanted.** For each of the three, the size worked out again from what now bounds the store, and the text
 corrected to say so, with the current rate where a rate still matters.
+
+### BUG-0367: A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds {#bug_0367}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-24 |
+| Recorded | 2026-12-24 |
+| How | Running every unit test program at once, the larger ones in four parts, with the framework library's integration tests beside them: 14 test processes together on a machine of 16 hardware threads |
+| Impact | Unknown until the cause is found. If the fault is in the reactor, a polling reactor on a busy machine falls to a small fraction of its rate instead of sharing the processor. If it is in the test, the integration tests cannot be run beside other work and trusted |
+| Description | `FrameworkPduBurstIntegrationTest.PollingReactorLosesNothingOverAHundredThousandSends` connects two polling reactors and sends 100,000 messages from one to the other. Run alone it passes in about 0.3 seconds, about 330,000 messages a second. Run beside 13 other test processes, only 21,510 messages had arrived when its 60-second wait ran out: about 360 a second, nearly a thousand times slower. Sharing the processors with other work would explain a test running a few times slower, not a thousand times |
+
+**What was seen.** On 24 December 2026 the integration tests ran at the same time as four parts each of the
+framework library's, the sequencer's and the matching engine's unit tests, and the other unit test programs one
+after another. 107 of the 108 integration tests passed. This one failed: the receiver's count was 21,510 against
+100,000 sent, after 60,334 ms. Run alone straight afterwards, it passed twice, in 305 ms and 316 ms.
+
+**Why it may be more than the load.** A polling reactor's thread never sleeps: it checks its sockets and queues
+over and over. With more threads wanting to run than there are hardware threads, the kernel shares them out, so
+each polling thread runs for part of the time. That would make the test slower by a factor of a few. A drop by a
+factor of nearly a thousand suggests that something else goes wrong when a polling thread is not running, for
+example that the sending and receiving threads each wait for the other in a way that costs a whole share of the
+processor each time.
+
+[BUG-0186](#bug_0186) is a different polling-reactor test that failed under load; its cause was found to be the
+timers, not the socket load. Whether this failure has the same kind of cause is not known.
+
+**What is wanted.** Run the test many times beside a known load, such as a fixed number of processes that only
+spin, and measure how its rate falls as the load rises. If the rate falls in proportion to the share of the
+processor the reactor's threads get, the 60-second wait is simply too short for a loaded machine, and the fix is in
+the test. If it falls much faster, find what the polling threads are waiting for.
 
 ## Closed
 
