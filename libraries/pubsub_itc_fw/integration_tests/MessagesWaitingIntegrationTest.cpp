@@ -32,7 +32,7 @@
 #include <utility>
 #include <vector>
 
-#include <fmt/format.h>
+#include <fmt/format.h> // IWYU pragma: keep
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>

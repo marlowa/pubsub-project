@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include <arpa/inet.h>
+#include <arpa/inet.h> // IWYU pragma: keep
 #include <gtest/gtest.h>
 #include <netinet/in.h>
 

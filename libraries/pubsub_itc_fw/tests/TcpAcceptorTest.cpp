@@ -19,11 +19,8 @@
  *     the source is left empty. Covers operator=(TcpAcceptor&&).
  */
 
-#include <netinet/in.h>
-
 #include <memory>
 #include <string>
-#include <tuple>
 #include <utility>
 
 #include <gtest/gtest.h>

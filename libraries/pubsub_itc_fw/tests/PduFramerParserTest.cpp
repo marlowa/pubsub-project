@@ -12,7 +12,7 @@
 #include <tuple>
 #include <vector>
 
-#include <arpa/inet.h>
+#include <arpa/inet.h> // IWYU pragma: keep
 #include <endian.h>
 #include <gtest/gtest.h>
 #include <netinet/in.h>

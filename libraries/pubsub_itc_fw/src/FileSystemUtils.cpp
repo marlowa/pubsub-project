@@ -13,7 +13,6 @@
 #include <cstdlib>
 #include <stdlib.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 
 #include <pubsub_itc_fw/StringUtils.hpp>
 

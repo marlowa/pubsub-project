@@ -36,7 +36,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-#include <fmt/format.h>
+#include <fmt/format.h> // IWYU pragma: keep
 
 #include <fix_orders.hpp>
 #include <pubsub_itc_fw/IncrementalRehashMap.hpp>

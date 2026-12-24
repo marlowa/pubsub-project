@@ -5,7 +5,6 @@
 #include "OrderEntry.hpp"
 #include "OrderKey.hpp"
 
-#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <exception>

@@ -4,7 +4,7 @@
 #include <fcntl.h>       // For fcntl, O_NONBLOCK
 #include <netinet/tcp.h> // For TCP_NODELAY
 #include <sys/socket.h>  // For socket(), bind(), listen(), accept(), connect(), shutdown(), setsockopt(), getsockopt(), socklen_t, sendmsg()
-#include <sys/uio.h>     // For iovec
+#include <sys/uio.h>     // IWYU pragma: keep
 #include <unistd.h>      // For close()
 
 // C++ headers whose names start with 'c'

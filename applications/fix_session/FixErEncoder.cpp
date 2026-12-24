@@ -15,7 +15,7 @@
 
 #include <CancelRejection.hpp>
 
-#include "FixMessage.hpp"
+#include "FixMessage.hpp" // IWYU pragma: keep
 
 namespace fix_session {
 namespace {

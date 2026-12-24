@@ -4,10 +4,8 @@
 #include "EngineReportSending.hpp"
 #include "HeldEngineReport.hpp"
 
-#include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <utility>
 
 #include <leader_follower.hpp>
 #include <matching_engine_test_events.hpp>

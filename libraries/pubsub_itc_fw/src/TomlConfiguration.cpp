@@ -11,7 +11,6 @@
 #include <functional>
 #include <map>
 #include <set>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -19,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-#include <toml++/toml.hpp>
+#include <toml++/toml.hpp> // IWYU pragma: keep
 
 #include <fmt/format.h>
 

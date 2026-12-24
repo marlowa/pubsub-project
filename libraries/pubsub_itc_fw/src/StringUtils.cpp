@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-#include <fmt/format.h>
+#include <fmt/format.h> // IWYU pragma: keep
 
 #include <cstring> // for strerror_r
 

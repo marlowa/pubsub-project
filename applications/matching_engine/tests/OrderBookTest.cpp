@@ -16,7 +16,6 @@
 #include <cstdlib>
 #include <stdlib.h>
 #include <string>
-#include <unistd.h>
 
 #include <cstdint>
 #include <filesystem>

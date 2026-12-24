@@ -16,10 +16,9 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
-#include <thread>
+#include <thread> // IWYU pragma: keep
 #include <vector>
 
 #include <fcntl.h>

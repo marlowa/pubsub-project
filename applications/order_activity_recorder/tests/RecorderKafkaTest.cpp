@@ -8,7 +8,7 @@
  * scripts/kafka_recorder_test.py starts Kafka and runs this program. It is not run by the build, which has no Kafka.
  */
 
-#include <signal.h>
+#include <signal.h> // IWYU pragma: keep
 #include <stdlib.h>
 
 #include <array>
@@ -18,11 +18,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
-#include <iostream>
+#include <iostream> // IWYU pragma: keep
 #include <map>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <tuple>
 #include <utility>

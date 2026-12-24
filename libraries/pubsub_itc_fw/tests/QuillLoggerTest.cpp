@@ -1,11 +1,11 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-#include <chrono>
+#include <chrono> // IWYU pragma: keep
 #include <memory>
 #include <string>
 #include <sys/stat.h>
-#include <thread>
+#include <thread> // IWYU pragma: keep
 #include <unistd.h>
 #include <vector>
 

@@ -7,8 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <filesystem>
-#include <fstream>
 #include <future>
 #include <iostream>
 #include <memory>
@@ -22,8 +20,6 @@
 #include <pthread.h>
 
 #include <gtest/gtest.h>
-
-#include <quill/Frontend.h>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
@@ -45,7 +41,6 @@
 #include <pubsub_itc_fw/TimerID.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
-#include <pubsub_itc_fw/tests_common/TestSink.hpp>
 
 using pubsub_itc_fw::tests_common::LoggerWithSink;
 using namespace pubsub_itc_fw;

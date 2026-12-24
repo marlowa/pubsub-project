@@ -46,13 +46,12 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
-#include <numeric>
 #include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include <fmt/format.h>
+#include <fmt/format.h> // IWYU pragma: keep
 
 #include <pubsub_itc_fw/IncrementalRehashMap.hpp>
 

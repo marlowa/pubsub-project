@@ -22,7 +22,6 @@
 
 #include "FixOrderGatewayConfiguration.hpp"
 #include "FixOrderGatewayConfigurationLoader.hpp"
-#include "FixSession.hpp"
 #include "GatewayMetrics.hpp"
 #include "OrderFieldLimitsLoader.hpp"
 #include "OrderPathMetrics.hpp"

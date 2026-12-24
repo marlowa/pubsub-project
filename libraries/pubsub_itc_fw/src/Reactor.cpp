@@ -25,14 +25,10 @@
 #include <sys/eventfd.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
-#include <sys/timerfd.h>
-#include <sys/types.h>
+#include <sys/types.h> // IWYU pragma: keep
 #include <unistd.h>
 
-#include <fmt/chrono.h>
 #include <fmt/format.h>
-
-#include <quill/Backend.h>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
@@ -57,7 +53,6 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/MillisecondClock.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
-#include <pubsub_itc_fw/PduProtocolHandler.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/ProtocolType.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>

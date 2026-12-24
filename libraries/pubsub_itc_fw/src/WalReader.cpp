@@ -4,7 +4,6 @@
 #include <pubsub_itc_fw/WalReader.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cerrno>
 #include <cinttypes>
 #include <cstdint>
@@ -21,10 +20,8 @@
 
 #include <fmt/format.h>
 
-#include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
-#include <pubsub_itc_fw/WalWriter.hpp>
 
 #include <pubsub_itc_fw/WalEntryChecks.hpp>
 

@@ -6,7 +6,6 @@
 #include "BarredEngineRule.hpp"
 #include "EngineRecordFromWal.hpp"
 #include "OrderRelease.hpp"
-#include "PublisherRecordFromWal.hpp"
 #include "RecoveryLimitRule.hpp"
 #include "SequencerCommandIdentity.hpp"
 #include "SequencerConfiguration.hpp"
@@ -21,7 +20,6 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <deque>
 #include <exception>
 #include <limits>
 #include <memory>
@@ -37,7 +35,6 @@
 #include <OrderPathMetrics.hpp>
 #include <SeqNumRanges.hpp>
 #include <SessionIdentity.hpp>
-#include <TradingDate.hpp>
 #include <TradingSession.hpp>
 #include <VoidedCommandList.hpp>
 #include <fix_orders.hpp>
@@ -45,7 +42,6 @@
 #include <lease_messages.hpp>
 #include <replication_messages.hpp>
 #include <sequencer_test_events.hpp>
-#include <topics_registry.hpp>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
@@ -67,7 +63,6 @@
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
-#include <pubsub_itc_fw/ReactorControlCommand.hpp>
 #include <pubsub_itc_fw/RecentAnswers.hpp>
 #include <pubsub_itc_fw/ReplicatedWal.hpp>
 #include <pubsub_itc_fw/SlabHandle.hpp>
@@ -80,7 +75,6 @@
 #include <pubsub_itc_fw/WalFollowerService.hpp>
 #include <pubsub_itc_fw/WalFollowing.hpp>
 #include <pubsub_itc_fw/WalHandedOverFollowers.hpp>
-#include <pubsub_itc_fw/WalReader.hpp>
 
 namespace sequencer {
 

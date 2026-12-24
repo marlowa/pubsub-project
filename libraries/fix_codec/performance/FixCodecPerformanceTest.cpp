@@ -29,7 +29,7 @@
 #include <limits>
 #include <string_view>
 
-#include <fmt/format.h>
+#include <fmt/format.h> // IWYU pragma: keep
 #include <vector>
 
 #include <gtest/gtest.h>

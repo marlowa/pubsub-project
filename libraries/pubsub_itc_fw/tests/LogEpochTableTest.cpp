@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstdint>
-#include <thread>
+#include <thread> // IWYU pragma: keep
 
 #include <gtest/gtest.h>
 

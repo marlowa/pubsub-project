@@ -12,7 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <arpa/inet.h>
+#include <arpa/inet.h> // IWYU pragma: keep
 #include <asm-generic/socket.h>
 #include <netinet/in.h>
 #include <sys/epoll.h>

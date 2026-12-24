@@ -18,10 +18,8 @@
 
 #include <quill/Backend.h>
 #include <quill/Frontend.h>
-#include <quill/LogMacros.h>
 #include <quill/Logger.h>
 #include <quill/backend/BackendOptions.h>
-#include <quill/backend/PatternFormatter.h>
 #include <quill/core/Common.h>
 #include <quill/core/LogLevel.h>
 #include <quill/core/PatternFormatterOptions.h>

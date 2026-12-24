@@ -4,12 +4,10 @@
 #include <fix_codec/FixMessageWriter.hpp>
 
 #include <cstddef>
-#include <string>
 #include <string_view>
 
 #include <gtest/gtest.h>
 
-#include <fix_codec/FixChecksum.hpp>
 #include <fix_codec/FixMessageReader.hpp>
 #include <fix_codec/fix_dictionary.hpp>
 

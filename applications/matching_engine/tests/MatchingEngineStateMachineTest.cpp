@@ -15,7 +15,6 @@
 #include <MatchingEngineStateMachine.hpp>
 
 #include <stdlib.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstddef>

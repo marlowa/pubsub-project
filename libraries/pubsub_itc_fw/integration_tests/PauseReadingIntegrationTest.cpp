@@ -51,7 +51,6 @@
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
 
-#include <leader_follower.hpp>
 #include <replication_messages.hpp>
 
 using pubsub_itc_fw::tests_common::LoggerWithSink;

@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -37,7 +36,6 @@
 #include <pubsub_itc_fw/MillisecondClock.hpp>
 #include <pubsub_itc_fw/OutboundConnectionManager.hpp>
 #include <pubsub_itc_fw/PduHeader.hpp>
-#include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/StringUtils.hpp>
 #include <pubsub_itc_fw/TcpConnector.hpp>
 #include <pubsub_itc_fw/WaitingSendQueue.hpp>

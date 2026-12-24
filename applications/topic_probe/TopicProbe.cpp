@@ -42,7 +42,7 @@ TopicNotLeader; point the probe at the leader instance's port instead.
 
 #include <unistd.h>
 
-#include <fmt/format.h>
+#include <fmt/format.h> // IWYU pragma: keep
 
 #include <argparse/argparse.hpp>
 

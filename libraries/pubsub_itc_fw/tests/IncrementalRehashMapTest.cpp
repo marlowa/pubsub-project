@@ -5,15 +5,13 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
 #include <functional>
 #include <random>
 #include <string>
-#include <thread>
+#include <thread> // IWYU pragma: keep
 #include <unordered_map>
 #include <vector>
 
-#include <sys/resource.h>
 #include <unistd.h>
 
 #include <gtest/gtest.h>
@@ -22,7 +20,7 @@
 
 #include <pubsub_itc_fw/GrowthReportingAllocator.hpp> // IWYU pragma: keep -- AllocationGrowthReporter
 #include <pubsub_itc_fw/IncrementalRehashMap.hpp>
-#include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/PreconditionAssertion.hpp> // IWYU pragma: keep
 #include <pubsub_itc_fw/tests_common/LockedMemoryForTests.hpp>
 
 namespace pubsub_itc_fw::tests {

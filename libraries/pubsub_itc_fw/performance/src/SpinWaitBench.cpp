@@ -39,7 +39,7 @@
 #include <thread>
 #include <vector>
 
-#include <fmt/format.h>
+#include <fmt/format.h> // IWYU pragma: keep
 
 #include <immintrin.h>
 #include <pthread.h>

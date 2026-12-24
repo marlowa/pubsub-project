@@ -22,7 +22,7 @@
 #include <string_view>
 #include <vector>
 
-#include <fmt/format.h>
+#include <fmt/format.h> // IWYU pragma: keep
 
 #include "ReportIdentifiers.hpp"
 

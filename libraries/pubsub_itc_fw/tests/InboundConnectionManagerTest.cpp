@@ -27,7 +27,6 @@
 
 #include <arpa/inet.h>
 #include <asm-generic/socket.h>
-#include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -38,11 +37,9 @@
 #include <memory>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include <gtest/gtest.h>
 
-#include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
@@ -52,8 +49,6 @@
 #include <pubsub_itc_fw/InboundListener.hpp>
 #include <pubsub_itc_fw/InetAddress.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
-#include <pubsub_itc_fw/PreconditionAssertion.hpp>
-#include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>

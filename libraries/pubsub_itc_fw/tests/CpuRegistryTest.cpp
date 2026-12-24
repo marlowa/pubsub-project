@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdlib>
-#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -20,7 +19,6 @@
 #include <pubsub_itc_fw/CpuRegistry.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
-#include <pubsub_itc_fw/StringUtils.hpp>
 
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 using namespace pubsub_itc_fw;

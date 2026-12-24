@@ -20,8 +20,6 @@
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/SlabHandle.hpp>
 
-#include <fix_orders.hpp>
-
 #include "GatewayIds.hpp"
 
 namespace sequencer {

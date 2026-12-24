@@ -34,7 +34,7 @@
 #include <limits>
 #include <string_view>
 
-#include <fmt/format.h>
+#include <fmt/format.h> // IWYU pragma: keep
 
 #include <fix_codec/FixMessageReader.hpp>
 #include <fix_codec/FixMessageValidator.hpp>

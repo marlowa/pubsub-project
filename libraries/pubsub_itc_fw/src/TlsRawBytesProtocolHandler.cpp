@@ -5,7 +5,6 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/types.h>
-#include <unistd.h>
 
 #include <array>
 #include <cerrno>
@@ -21,7 +20,6 @@
 #include <openssl/ssl.h>
 #include <openssl/tls1.h>
 #include <openssl/x509_vfy.h>
-#include <openssl/x509v3.h>
 
 #include <pubsub_itc_fw/TlsRawBytesProtocolHandler.hpp>
 

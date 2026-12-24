@@ -9,7 +9,6 @@
 #include "UnreadableCommand.hpp"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -42,7 +41,6 @@
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/InstancesBarredFromLeading.hpp>
-#include <pubsub_itc_fw/LeaderEpoch.hpp>
 #include <pubsub_itc_fw/LeaderStatement.hpp>
 #include <pubsub_itc_fw/LockedMemory.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>

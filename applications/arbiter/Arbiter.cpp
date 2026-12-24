@@ -8,13 +8,8 @@
 #include <utility>
 
 #include "ArbiterConfiguration.hpp"
-#include "ArbiterConfigurationLoader.hpp"
 #include "ArbiterThread.hpp"
-#include <pubsub_itc_fw/ApplicationAnnouncer.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
-#include <pubsub_itc_fw/ConfigurationException.hpp>
-#include <pubsub_itc_fw/CpuLayout.hpp>
-#include <pubsub_itc_fw/FileOpenMode.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>

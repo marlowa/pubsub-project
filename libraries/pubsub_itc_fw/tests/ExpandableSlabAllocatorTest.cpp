@@ -26,7 +26,6 @@
 #include <mutex>
 #include <string>
 #include <thread>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -34,11 +33,8 @@
 
 #include <pubsub_itc_fw/SlabHandle.hpp>
 
-#include <pubsub_itc_fw/EmptySlabQueue.hpp>
 #include <pubsub_itc_fw/ExpandableSlabAllocator.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
-#include <pubsub_itc_fw/PubSubItcException.hpp>
-#include <pubsub_itc_fw/SlabAllocator.hpp>
 
 namespace pubsub_itc_fw::tests {
 

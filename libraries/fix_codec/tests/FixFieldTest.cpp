@@ -3,7 +3,6 @@
 
 #include <fix_codec/FixField.hpp>
 
-#include <cstdint>
 #include <string>
 #include <string_view>
 

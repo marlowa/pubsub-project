@@ -86,7 +86,6 @@ install imagemagick to be able to convert svg files to jpg.
 #include <cassert>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <iostream>
 #include <thread>

@@ -6,14 +6,12 @@
 #include <sched.h>
 
 #include <cstddef>
-#include <cstdint>
 
 #include <algorithm>
 #include <atomic>
 #include <functional>
 #include <iostream>
 #include <thread>
-#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
