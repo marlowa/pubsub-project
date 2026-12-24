@@ -95,7 +95,7 @@ class LeaseHolder {
     [[nodiscard]] int64_t record_request(int64_t voter_id, Clock::time_point now) {
         // A grant that arrives more than a lease period after its request is worth nothing, so a
         // request older than that will never be matched and is forgotten.
-        Outstanding* oldest = &outstanding_[0];
+        Outstanding* oldest = outstanding_.data();
         Outstanding* free_slot = nullptr;
         for (Outstanding& request : outstanding_) {
             if (request.in_use && now - request.sent_at > lease_period_) {

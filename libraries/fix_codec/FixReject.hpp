@@ -32,7 +32,7 @@ enum class RejectReason : int {
 };
 
 /** @brief The reason name, used in diagnostics (never allocates). */
-inline constexpr std::string_view reason_text(RejectReason reason) {
+constexpr std::string_view reason_text(RejectReason reason) {
     switch (reason) {
         case RejectReason::None:
             return "None";

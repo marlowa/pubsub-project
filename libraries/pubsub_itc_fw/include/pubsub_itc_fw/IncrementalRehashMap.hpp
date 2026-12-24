@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <new>
 #include <utility>
 
@@ -655,7 +656,7 @@ class IncrementalRehashMap {
         }
         for (size_t slot = 0; slot < table.capacity; ++slot) {
             if (table.states[slot] == SlotState::Occupied) {
-                table.entries[slot].entry.~EntryType();
+                std::destroy_at(&table.entries[slot].entry);
             }
         }
         std::memset(table.states, 0, table.capacity * sizeof(SlotState));
@@ -740,7 +741,7 @@ class IncrementalRehashMap {
      */
     size_t remove_at(size_t table_index, size_t slot) {
         Table& table = mutable_table_for(table_index);
-        table.entries[slot].entry.~EntryType();
+        std::destroy_at(&table.entries[slot].entry);
         --table.live;
         --size_;
         const bool migrated_out_of = is_migrating() && table_index == 0;
@@ -776,7 +777,7 @@ class IncrementalRehashMap {
                     new (&table.entries[gap].entry) EntryType(std::move(table.entries[slot].entry));
                     table.hashes[gap] = table.hashes[slot];
                     table.states[gap] = SlotState::Occupied;
-                    table.entries[slot].entry.~EntryType();
+                    std::destroy_at(&table.entries[slot].entry);
                     gap = slot;
                 }
             }
@@ -911,7 +912,7 @@ class IncrementalRehashMap {
         ++next_.live;
         ++next_.used;
 
-        entry.~EntryType();
+        std::destroy_at(&entry);
         // A tombstone, not Empty: an entry further along this slot's probe chain may not have been moved yet, and a lookup
         // in this table stops at the first Empty slot, so marking it Empty would lose that entry until the migration
         // reaches it. Nothing is inserted into this table while it is being migrated out of, so the tombstone is never

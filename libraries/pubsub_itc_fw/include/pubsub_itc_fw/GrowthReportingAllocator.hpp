@@ -103,7 +103,10 @@ template <typename T> class GrowthReportingAllocator {
     }
 
     [[nodiscard]] T* allocate(size_t element_count) {
-        const size_t bytes = element_count * sizeof(T);
+        // T is a pointer type when a standard container rebinds this allocator to allocate its array of buckets, which
+        // are pointers to nodes; clang-tidy then reports sizeof(T) as the size of a pointer where the size of what it
+        // points to may have been meant. For an array of pointers, the size of a pointer is the right size.
+        const size_t bytes = element_count * sizeof(T); // NOLINT(bugprone-sizeof-expression)
         if (reporter_ != nullptr && bytes >= reporter_->report_threshold_bytes) {
             // Recorded before the allocation, not after: if this is the allocation that
             // exhausts memory, the report is the last useful thing that happens, and a

@@ -282,8 +282,7 @@ inline void extract_party_ids(int declared, fix_codec::group_iterator& it, const
  * @return The group over its limit, or an empty FieldOverLimit.
  */
 [[nodiscard]] inline fix_common::FieldOverLimit first_group_over_limit(const fix_codec::FixMessageReader& reader, const fix_common::OrderFieldLimits& limits) {
-    for (fix_codec::group_iterator it = reader.begin(); it != reader.end(); ++it) {
-        const fix_codec::FixField field = *it;
+    for (const fix_codec::FixField field : reader) {
         size_t limit = 0;
         std::string_view fix_name;
         std::string_view binary_name;

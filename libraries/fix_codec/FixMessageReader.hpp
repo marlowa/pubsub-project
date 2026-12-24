@@ -138,7 +138,7 @@ class FixMessageReader {
                 next_ = end_;
                 return;
             }
-            const char* equals = static_cast<const char*>(find_char(field_start_, end_, '='));
+            const char* equals = find_char(field_start_, end_, '=');
             if (equals == nullptr) {
                 field_start_ = end_;
                 next_ = end_;
@@ -150,7 +150,7 @@ class FixMessageReader {
             if (incoming_data_length > 0 && value_start + incoming_data_length <= end_) {
                 value_end = value_start + incoming_data_length;
             } else {
-                value_end = static_cast<const char*>(find_char(value_start, end_, soh));
+                value_end = find_char(value_start, end_, soh);
             }
             if (value_end == nullptr || value_end >= end_) {
                 field_start_ = end_;

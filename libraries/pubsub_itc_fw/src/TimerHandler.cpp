@@ -41,7 +41,7 @@ TimerHandler::~TimerHandler() {
     }
 }
 
-TimerHandler::TimerHandler(const Timer& timer, Reactor& reactor) : timer_(timer), reactor_(reactor), owner_thread_(nullptr) {
+TimerHandler::TimerHandler(const Timer& timer, Reactor& reactor) : timer_(timer), reactor_(reactor) {
     // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer)
     fd_ = ::timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
     if (fd_ == -1) {

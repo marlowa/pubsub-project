@@ -60,9 +60,8 @@ class LoggerUtils {
             case FwLogLevel::Debug:
                 return quill::LogLevel::Debug;
             case FwLogLevel::Info:
+            case FwLogLevel::Notice: // Quill has no Notice level, so Notice is logged as Info
                 return quill::LogLevel::Info;
-            case FwLogLevel::Notice:
-                return quill::LogLevel::Info; // Quill has no Notice; map to Info
             case FwLogLevel::Warning:
                 return quill::LogLevel::Warning;
             case FwLogLevel::Error:

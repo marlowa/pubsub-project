@@ -86,7 +86,7 @@ class FollowerReportComparisonTest : public ::testing::Test {
     std::vector<std::string> take_after(int64_t reported_through) {
         std::vector<std::string> taken;
         static_cast<void>(comparison_->take_reports_after(
-            reported_through, [&taken](HeldEngineReport&& report) { taken.emplace_back(report.bytes, report.bytes + report.size); }));
+            reported_through, [&taken](const HeldEngineReport& report) { taken.emplace_back(report.bytes, report.bytes + report.size); }));
         return taken;
     }
 
@@ -119,7 +119,7 @@ class FollowerReportComparisonTest : public ::testing::Test {
     // the lead: the number each answers, which is what the sequencer routes it by.
     std::vector<std::pair<std::string, int64_t>> take_after_with_numbers(int64_t reported_through) {
         std::vector<std::pair<std::string, int64_t>> taken;
-        static_cast<void>(comparison_->take_reports_after(reported_through, [&taken](HeldEngineReport&& report) {
+        static_cast<void>(comparison_->take_reports_after(reported_through, [&taken](const HeldEngineReport& report) {
             taken.emplace_back(std::string(report.bytes, report.bytes + report.size), report.seq_no);
         }));
         return taken;
@@ -343,7 +343,7 @@ TEST_F(FollowerReportComparisonTest, TakingTheLeadHandsOnTheReportsTheWalLacksAn
     keep(2, "b");
     keep(3, "c");
     std::vector<std::string> taken;
-    const int64_t sent = comparison_->take_reports_after(1, [&taken](HeldEngineReport&& report) {
+    const int64_t sent = comparison_->take_reports_after(1, [&taken](const HeldEngineReport& report) {
         taken.emplace_back(report.bytes, report.bytes + report.size);
         EXPECT_TRUE(report.poss_resend);
     });

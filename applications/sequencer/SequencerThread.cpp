@@ -1033,8 +1033,8 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
             write_command_record_halt();
         }
         return; // The payload is released when the held order is sent on, or at once if it waits in the log.
-
-    } else if (is_er_pdu) {
+    }
+    if (is_er_pdu) {
         if (!replicated_wal_.has_value()) {
             // Replay mode: the matching engine's reports to the replayed orders are not recorded, because
             // replay writes nothing to the WAL it reads.

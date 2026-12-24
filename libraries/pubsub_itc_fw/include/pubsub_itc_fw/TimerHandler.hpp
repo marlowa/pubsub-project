@@ -86,7 +86,7 @@ class TimerHandler : public EventHandler {
     int fd_{-1};
     Timer timer_;
     Reactor& reactor_;
-    ApplicationThread* owner_thread_; // lock-free pointer to owner thread
+    ApplicationThread* owner_thread_{nullptr}; // lock-free pointer to owner thread
     // The arming number the descriptor was last armed with, put on each ring.
     TimerArmingNumber arming_number_{};
 };

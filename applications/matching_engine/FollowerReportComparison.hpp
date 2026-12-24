@@ -221,7 +221,7 @@ class FollowerReportComparison {
                 report.session = kept.session;
                 // Sent by an instance taking the lead after the leader that may have sent it already.
                 report.poss_resend = true;
-                take(std::move(report));
+                take(report);
                 ++sent;
             }
         }
