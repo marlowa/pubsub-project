@@ -39,9 +39,10 @@ Checks implemented:
   29. A raw std::thread in venue code; threads are created through ThreadWithJoinTimeout (principle F8)
   30. A read of the WAL in the sequencer that is not in the table of permitted WAL reads (principle F4)
   31. A decimal integer literal of five or more digits without digit separators (123'456'789), or with them misplaced
+  32. A logging macro (PUBSUB_LOG, PUBSUB_LOG_STR, or one of Quill's LOG_ macros) called in the body of a destructor
 
 And, for every file of the project rather than C++ alone, when the whole tree is checked:
-  32. A file or directory name containing a space or any other white space character, among the files git tracks and the
+  33. A file or directory name containing a space or any other white space character, among the files git tracks and the
       new files it would add
 """
 
@@ -1547,6 +1548,52 @@ def check_copyright_and_licence(path: Path, lines: list[str], _stripped: list[st
                                        f"'{wanted[0].strip()}' and '{wanted[1].strip()}'")]
 
 
+# ── Check 32: logging in a destructor ─────────────────────────────────────────
+
+# A destructor's body: either "Name::~Name(...) ... {" out of line, or "~Name(...) ... {" inside a class.
+_DESTRUCTOR_BODY_RE = re.compile(r'(?:\b(\w+)\s*::\s*)?~\s*(\w+)\s*\(\s*\)[^;{]*\{')
+# The project's two logging macros, and Quill's own macros, which all begin with LOG_.
+_LOGGING_CALL_RE = re.compile(r'\b(?:PUBSUB_LOG|PUBSUB_LOG_STR|LOG_[A-Z0-9_]+)\s*\(')
+
+def check_logging_in_destructor(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Coding rule: no use of the logger in a destructor.
+
+    When a destructor runs, the logger it would use may already have been destroyed: the order in which separate
+    objects are destroyed is not something a destructor can rely on, and Quill's own backend thread and queues are
+    destroyed at the end of the program in an order the project does not control. A log call there would then use an
+    object that no longer exists. This reports each call of PUBSUB_LOG, PUBSUB_LOG_STR or one of Quill's LOG_ macros
+    written in the body of a destructor. A call of a function that itself logs is not found. Writing to standard output
+    or standard error is allowed: the standard streams are never destroyed while the program runs.
+    """
+    stripped_text = ''.join(stripped)
+    line_starts = []
+    offset = 0
+    for line in stripped:
+        line_starts.append(offset)
+        offset += len(line)
+
+    violations = []
+    for destructor in _DESTRUCTOR_BODY_RE.finditer(stripped_text):
+        qualifier, name = destructor.group(1), destructor.group(2)
+        if qualifier is not None and qualifier != name:
+            continue
+        depth = 1
+        position = destructor.end()
+        while depth > 0 and position < len(stripped_text):
+            if stripped_text[position] == '{':
+                depth += 1
+            elif stripped_text[position] == '}':
+                depth -= 1
+            position += 1
+        body_start = destructor.end()
+        for call in _LOGGING_CALL_RE.finditer(stripped_text, body_start, position):
+            line_number = bisect.bisect_right(line_starts, call.start())
+            violations.append(Violation(path, line_number,
+                                        f"logging in the destructor of '{name}'; the coding rules ban it, because the logger "
+                                        "may already have been destroyed when a destructor runs"))
+    return violations
+
+
 _CHECKS = [
     check_copyright_and_licence,
     check_defines,
@@ -1583,6 +1630,7 @@ _CHECKS = [
     check_raw_thread,
     check_wal_reads,
     check_digit_separators,
+    check_logging_in_destructor,
 ]
 
 

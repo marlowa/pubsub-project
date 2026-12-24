@@ -215,6 +215,11 @@ Prefer signed integers over unsigned. So dont pick an unsigned type just because
 Trailing return type syntax: Not used (use traditional T* function() not auto function() -> T*)
 prefer functions scoped to the unnamed namespace rather than the old C-style static (file-scoped) functions
 do not use noexcept, not even on destructors or move operations.
+do not use the logger in a destructor: no PUBSUB_LOG, PUBSUB_LOG_STR or Quill LOG_ macro in a destructor's body.
+When a destructor runs, the logger may already have been destroyed, because the order in which separate objects are
+destroyed is not something a destructor can rely on, and Quill's own backend thread and queues are destroyed at the end
+of the program in an order the project does not control. Writing to standard output or standard error, with fmt::print,
+is allowed: the standard streams are never destroyed while the program runs. check_standards.py enforces this.
 dont use the "final" keyword.
 refrain from making a class non-movable just because you think it is advisable or useful.
 when writing unit tests please do not add comments numbering the tests. That is fragile.

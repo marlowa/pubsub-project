@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -62,11 +63,16 @@ ApplicationThread::~ApplicationThread() {
     //       condition. Detaching is not safe because the thread is still running and
     //       still holds a reference to this object. std::terminate() is the only
     //       honest response.
+    // In case (b) the Reactor has already logged that the thread did not stop. The
+    // message here goes to standard error, not to the logger: a destructor must not use
+    // the logger, which may already have been destroyed, but the standard streams are
+    // never destroyed while the program runs. A program started by devenv.py has its
+    // standard error written to its output file in the run directory.
     if (thread_ != nullptr && thread_->joinable()) {
-        PUBSUB_LOG(logger_, FwLogLevel::Error,
-                   "ApplicationThread {} destroyed while thread is still joinable. "
+        fmt::print(stderr,
+                   "ApplicationThread {} destroyed while its thread is still joinable. "
                    "This indicates finalize_threads_after_shutdown() was not called "
-                   "or the thread refused to stop. Terminating.",
+                   "or the thread refused to stop. Terminating.\n",
                    thread_name_);
         std::terminate();
     }
