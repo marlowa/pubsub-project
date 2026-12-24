@@ -67,14 +67,20 @@ option(ENABLE_INCLUDE_CHECK "Check, as each C++ file is compiled, that it includ
 set(CLANG_TIDY_IGNORED_HEADERS [[bits/.*|toml\+\+/impl/.*|fmt/base\.h|sys/syslog\.h|openssl/types\.h|openssl/prov_ssl\.h|openssl/ossl_typ\.h|openssl/tls1\.h]])
 set(CLANG_TIDY_INCLUDE_CLEANER_CONFIG "--config={CheckOptions: {misc-include-cleaner.IgnoreHeaders: '(${CLANG_TIDY_IGNORED_HEADERS})'}}")
 
-# The full clang-tidy analysis adds one option to those above. readability-function-cognitive-complexity scores how hard
-# a function is to follow by its branches and loops and how deeply they nest. Without IgnoreMacros it also counts the
-# branches inside every macro the function uses, after the macro is expanded: GoogleTest's EXPECT_ and ASSERT_ macros
-# and, before the analysis defined CLANG_TIDY, the logging macros, which gave a function that logs a few times a score
-# of several hundred. With it the check scores the code as it is written.
+# The full clang-tidy analysis adds two options to those above.
+# readability-function-cognitive-complexity scores how hard a function is to follow by its branches and loops and how
+# deeply they nest. Without IgnoreMacros it also counts the branches inside every macro the function uses, after the
+# macro is expanded, such as GoogleTest's EXPECT_ and ASSERT_ macros, which have branches inside them. With it the check
+# scores the code as it is written.
+# misc-non-private-member-variables-in-classes reports every public data member, including those of a structure whose
+# members are all public. The C++ Core Guidelines approve of such a structure (rule C.2: use a struct when the members
+# can vary independently), and their own version of the check, cppcoreguidelines-non-private-member-variables-in-classes,
+# leaves it alone by default. IgnoreClassesWithAllMemberVariablesBeingPublic makes the misc- version do the same, so both
+# report only a class that mixes public data members with private or protected ones.
 string(CONCAT CLANG_TIDY_ANALYSIS_CONFIG
     "--config={CheckOptions: {misc-include-cleaner.IgnoreHeaders: '(${CLANG_TIDY_IGNORED_HEADERS})', "
-    "readability-function-cognitive-complexity.IgnoreMacros: true}}")
+    "readability-function-cognitive-complexity.IgnoreMacros: true, "
+    "misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic: true}}")
 
 if(ENABLE_CLANG_TIDY)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
