@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
@@ -17,6 +18,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <pubsub_itc_fw/Crc32c.hpp>
@@ -24,6 +26,8 @@
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/StringUtils.hpp>
 #include <pubsub_itc_fw/WalCursor.hpp>
+#include <pubsub_itc_fw/WalEntryContents.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 #include <pubsub_itc_fw/WalReader.hpp>
 
 namespace pubsub_itc_fw {

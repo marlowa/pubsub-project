@@ -7,19 +7,24 @@
 #include <array>
 #include <cerrno>
 #include <cinttypes>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
+#include <string>
 
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <fmt/format.h>
 
 #include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 #include <pubsub_itc_fw/WalWriter.hpp>
 
 #include <pubsub_itc_fw/WalEntryChecks.hpp>

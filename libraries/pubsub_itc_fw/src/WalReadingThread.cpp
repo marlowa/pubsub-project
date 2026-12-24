@@ -4,6 +4,8 @@
 #include <pubsub_itc_fw/WalReadingThread.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -13,10 +15,20 @@
 
 #include <fmt/format.h>
 
+#include <pubsub_itc_fw/AllocatorConfiguration.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
+#include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QueueConfiguration.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
+#include <pubsub_itc_fw/WalFollowing.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
+#include <replication_messages.hpp>
 
 namespace pubsub_itc_fw {
 

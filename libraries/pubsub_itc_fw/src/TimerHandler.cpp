@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <ctime>
 
+#include <time.h>
 #include <unistd.h> // for close
 
 #ifdef CLANG_TIDY
@@ -21,12 +22,14 @@
 #include <fmt/format.h>
 
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/ThreadLifecycleState.hpp>
 #include <pubsub_itc_fw/Timer.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
 #include <pubsub_itc_fw/TimerHandler.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
 

@@ -2,19 +2,34 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <string>
+#include <utility>
 
 #include <memory>
 
 #include <pubsub_itc_fw/OutboundConnection.hpp>
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
+#include <pubsub_itc_fw/ByteStreamInterface.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/ExpandableSlabAllocator.hpp>
+#include <pubsub_itc_fw/PduFramer.hpp>
+#include <pubsub_itc_fw/PduParser.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/ServiceEndpoints.hpp>
+#include <pubsub_itc_fw/SimpleSpan.hpp>
+#include <pubsub_itc_fw/SlabHandle.hpp>
+#include <pubsub_itc_fw/TcpConnector.hpp>
 #include <pubsub_itc_fw/TcpSocket.hpp>
+#include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TlsClientConfiguration.hpp>
 #include <pubsub_itc_fw/TlsContext.hpp>
 #include <pubsub_itc_fw/TlsRawBytesProtocolHandler.hpp>
+#include <pubsub_itc_fw/WaitingSendQueue.hpp>
 
 namespace pubsub_itc_fw {
 

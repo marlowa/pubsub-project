@@ -2,8 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstdint> // IWYU pragma: keep
+#include <memory>
+#include <utility>
 
 #include <string>
+
+#include <pubsub_itc_fw/SlabHandle.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>

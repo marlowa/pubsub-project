@@ -9,6 +9,8 @@
 #include <string>
 #include <tuple>
 
+#include <pubsub_itc_fw/ClientCertificateFlag.hpp>
+
 #include <pubsub_itc_fw/TlsContext.hpp>
 
 namespace pubsub_itc_fw {

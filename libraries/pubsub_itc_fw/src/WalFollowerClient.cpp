@@ -7,6 +7,9 @@
 #include <string>
 #include <utility>
 
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <replication_messages.hpp>
+
 namespace pubsub_itc_fw {
 
 WalFollowerClient::WalFollowerClient(std::string follower_name, bool wants_new_records, int64_t last_seq_no, WalFollowerClientLinksInterface& links)

@@ -3,6 +3,7 @@
 
 #include <pubsub_itc_fw/Crc32c.hpp>
 
+#include <cstdint>
 #include <cstring>
 
 #include <nmmintrin.h>

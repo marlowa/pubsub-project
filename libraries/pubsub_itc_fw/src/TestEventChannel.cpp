@@ -3,11 +3,18 @@
 
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
 #include <utility>
 
 #include <unistd.h>
 
 #include <pubsub_itc_fw/BumpAllocator.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
+#include <test_events.hpp>
 
 namespace pubsub_itc_fw {
 

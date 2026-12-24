@@ -10,8 +10,11 @@
 
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/LastStateFile.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
+#include <pubsub_itc_fw/ServiceRegistry.hpp>
+#include <pubsub_itc_fw/TomlConfiguration.hpp>
 
 #include <leader_follower.hpp>
 

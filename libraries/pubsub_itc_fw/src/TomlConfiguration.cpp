@@ -3,19 +3,27 @@
 
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
+#include <cctype>
 #include <charconv>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <toml++/toml.hpp>
 
 #include <fmt/format.h>
+
+#include <pubsub_itc_fw/ConfigurationException.hpp>
 
 namespace pubsub_itc_fw {
 

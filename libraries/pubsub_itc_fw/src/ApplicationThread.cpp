@@ -3,10 +3,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -18,6 +21,14 @@
 #include <unistd.h>
 
 #include <fmt/format.h>
+
+#include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/MessagesWaitingLimit.hpp>
+#include <pubsub_itc_fw/PduHeader.hpp>
+#include <pubsub_itc_fw/SendLatencyClass.hpp>
+#include <pubsub_itc_fw/ServiceID.hpp>
+#include <pubsub_itc_fw/SlabHandle.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>

@@ -3,11 +3,18 @@
 
 #include <pubsub_itc_fw/WalHandedOverFollowers.hpp>
 
+#include <cstdint>
 #include <cstring>
+#include <memory>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/Wal.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
+#include <pubsub_itc_fw/WalFollowing.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
 
 namespace pubsub_itc_fw {

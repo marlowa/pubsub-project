@@ -7,7 +7,10 @@
 #include <array>
 #include <cerrno>
 #include <cinttypes>
+#include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include <dirent.h>
@@ -20,6 +23,7 @@
 
 #include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 #include <pubsub_itc_fw/WalWriter.hpp>
 
 #include <pubsub_itc_fw/WalEntryChecks.hpp>
