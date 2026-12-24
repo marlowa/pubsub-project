@@ -37,8 +37,10 @@ it finds out whether the library can lose events.
 operating system's own libcurl, whatever its version. The project never builds libcurl.
 
 **The part of the venue that publishes to Kafka is built unless `ENABLE_KAFKA` is off.** `cmake . -DENABLE_KAFKA=OFF` leaves it out, and the
-order activity recorder then offers only its implementation for tests. The ThreadSanitizer build always leaves it out, because librdkafka
-does not run cleanly under ThreadSanitizer.
+order activity recorder then offers only its implementation for tests. The ThreadSanitizer build includes it. That works because
+`scripts/build_librdkafka.sh` builds librdkafka without C11 threads: ThreadSanitizer does not see threads started with C11's
+`thrd_create`, and a program crashes inside ThreadSanitizer in the first of them to allocate memory. librdkafka itself is not built
+with ThreadSanitizer, so races inside it are not looked for.
 
 **The order activity recorder's tests with a real Kafka are run by hand,** because they need an unpacked Kafka release and Java 17. The
 build makes the test program but does not run it. Run them after changing anything in `libraries/external_messaging` or

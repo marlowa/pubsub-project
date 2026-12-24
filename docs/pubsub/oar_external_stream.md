@@ -224,7 +224,8 @@ it takes on the helper thread's choice of processors.
 The test implementation reports its confirmations the same way, from a thread of its own created
 with `ThreadWithJoinTimeout`. This is deliberate. It means the ThreadSanitizer build exercises the
 hand-over from a foreign thread to OAR's thread, which is the part of this code most likely to be
-wrong, even though the Pulsar and Kafka implementations are not built under ThreadSanitizer.
+wrong. The Kafka implementation is built under ThreadSanitizer too, and so is checked in the same way; librdkafka itself is not
+built with ThreadSanitizer, so races inside it are not looked for.
 
 **What a confirmation says.** One report says that a message and every message given to the producer before it have been stored, so many
 messages can be confirmed by one report. It gives the trading day and sequence number of that message, and how many messages the
@@ -1571,9 +1572,12 @@ The considerations that were weighed:
   system, and so does every machine it runs on. It is built with TLS and SCRAM, which librdkafka implements itself; with every kind of
   compression; and with OAuth, for which it fetches a token from a web server with curl. It is built without Cyrus SASL,
   so Kerberos is not part of it. `scripts/build_librdkafka.sh --kerberos` makes a second build that has it, in a directory of its own.
-- librdkafka does not run cleanly under ThreadSanitizer, so the Kafka implementation is not built in
-  the ThreadSanitizer configuration. Section 3.3 explains how the hand-over of confirmations to OAR's
-  thread is still checked there.
+- librdkafka is built without C11 threads, so that a program using it can run under ThreadSanitizer.
+  ThreadSanitizer does not see threads started with C11's `thrd_create`, and a program crashes inside
+  ThreadSanitizer in the first of them to allocate memory (librdkafka issue 5418). The Kafka
+  implementation is built in the ThreadSanitizer configuration, but librdkafka itself is not built with
+  ThreadSanitizer, so races inside it are not looked for. Section 3.3 explains how the hand-over of
+  confirmations to OAR's thread is checked.
 - A pull request to librdkafka cannot be approved until the contributor has signed Confluent's
   contributor licence agreement, whose text is not published where it can be read beforehand. The
   Pulsar C++ client is an Apache Software Foundation project, where an ordinary pull request needs

@@ -98,6 +98,21 @@ fi
 sed -i 's/^  if(NOT WIN32 AND (SASL_FOUND OR WITH_SASL_CYRUS_BOOL))$/  if(PUBSUB_KERBEROS AND (SASL_FOUND OR WITH_SASL_CYRUS_BOOL))/' \
     "${SOURCE_COPY}/CMakeLists.txt"
 
+# librdkafka starts its threads with C11's thrd_create whenever the C library provides it, as glibc does from 2.28, and
+# its CMake build has no switch to refuse. A program built with ThreadSanitizer cannot then use it. ThreadSanitizer
+# learns about a new thread by intercepting pthread_create, but glibc's thrd_create calls glibc's own pthread_create
+# directly, so ThreadSanitizer knows nothing of librdkafka's threads and crashes in the first of them to allocate
+# memory (librdkafka issue 5418, LLVM issue 199585). So the result of librdkafka's test for C11 threads is overridden
+# here, in the copy of the source, and librdkafka uses its bundled tinycthread instead, which starts threads with
+# pthread_create. In glibc, C11 threads are themselves built on pthreads, so nothing else changes. The line after
+# which the test's result is overridden must be found exactly once.
+SETUP_LINE='include("packaging/cmake/try_compile/rdkafka_setup.cmake")'
+if [ "$(grep -cxF "${SETUP_LINE}" "${SOURCE_COPY}/CMakeLists.txt")" -ne 1 ]; then
+    echo "ERROR: the line of librdkafka's CMakeLists.txt that runs its test for C11 threads is not the one this script expects" >&2
+    exit 1
+fi
+sed -i 's|^include("packaging/cmake/try_compile/rdkafka_setup.cmake")$|&\nset(WITH_C11THREADS OFF)|' "${SOURCE_COPY}/CMakeLists.txt"
+
 # librdkafka switches most of its optional features on by itself whenever CMake happens to find
 # the library each needs, so the same source built on two machines can produce two different
 # libraries. Every feature is therefore set here, on or off:
@@ -113,6 +128,7 @@ sed -i 's/^  if(NOT WIN32 AND (SASL_FOUND OR WITH_SASL_CYRUS_BOOL))$/  if(PUBSUB
 #   OAuth, where librdkafka fetches a token from a web server.
 # - zstd on (compression), from the system package libzstd-devel.
 # - lz4 from the copy bundled with librdkafka rather than a system one.
+# - C11 threads off, as explained above. The check after configuring confirms it.
 # - Plugins off: they load code into the client at run time, which nothing here needs.
 # - Tests off; the examples are built, for trying the library against a broker.
 # - lib, not lib64, so the layout is the same on both platforms. librdkafka++ is given an RPATH
@@ -135,6 +151,10 @@ cmake -S "${SOURCE_COPY}" -B "${BUILD_DIR}" \
     -DWITH_PLUGINS=OFF
 
 CONFIG_H="${BUILD_DIR}/generated/config.h"
+if ! grep -q '^#define WITH_C11THREADS 0' "${CONFIG_H}"; then
+    echo "ERROR: librdkafka was configured with C11 threads, so a program built with ThreadSanitizer cannot use it" >&2
+    exit 1
+fi
 if ! grep -q '^#define WITH_SASL_SCRAM 1' "${CONFIG_H}"; then
     echo "ERROR: librdkafka was configured without SCRAM, so a user name and password cannot be used to sign in" >&2
     exit 1

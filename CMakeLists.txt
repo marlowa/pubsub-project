@@ -44,11 +44,6 @@ option(ENABLE_ASAN "Build with AddressSanitizer" OFF)
 option(ENABLE_TSAN "Build with ThreadSanitizer" OFF)
 option(ENABLE_KAFKA "Build the part of the external messaging library that publishes to Kafka" ON)
 option(ENABLE_KAFKA_KERBEROS "Let a program log in to Kafka with Kerberos, with the librdkafka that scripts/build_librdkafka.sh --kerberos builds" OFF)
-if(ENABLE_TSAN AND ENABLE_KAFKA)
-    # librdkafka is not built with ThreadSanitizer, which would report a data race wherever its threads and the venue's meet.
-    message(STATUS "ThreadSanitizer is on, so the part that publishes to Kafka is not built")
-    set(ENABLE_KAFKA OFF)
-endif()
 option(ENABLE_CLANG_TIDY "Run clang-tidy on C++ files as they are built with Clang" OFF)
 set(CLANG_TIDY_FIX_CHECK "" CACHE STRING "Apply clang-tidy fixes for this check only")
 
