@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
 #include <cstdlib>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -15,7 +18,17 @@
 #include <external_messaging/ExternalMessagingConfigurationLoader.hpp>
 
 #include <external_messaging/ConfigurationSectionReader.hpp>
+#include <external_messaging/ConsumerConfiguration.hpp>
+#include <external_messaging/ConsumerStart.hpp>
+#include <external_messaging/ExternalMessagingConfiguration.hpp>
+#include <external_messaging/ExternalMessagingSystem.hpp>
+#include <external_messaging/KafkaAuthentication.hpp>
+#include <external_messaging/KafkaConnectionConfiguration.hpp>
+#include <external_messaging/ProducerConfiguration.hpp>
+#include <external_messaging/ProgramTopic.hpp>
+#include <external_messaging/RegisteredSchema.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/TomlConfiguration.hpp>
 
 namespace external_messaging {
 

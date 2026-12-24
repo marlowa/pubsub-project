@@ -3,9 +3,12 @@
 
 #include <charconv>
 #include <cstddef>
+#include <string>
 #include <system_error>
+#include <tuple>
 
 #include <fmt/format.h>
+#include <librdkafka/rdkafka.h>
 
 #include <external_messaging/KafkaMessagePosition.hpp>
 

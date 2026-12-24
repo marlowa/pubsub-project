@@ -4,18 +4,25 @@
 #include <unistd.h>
 
 #include <array>
+#include <memory>
 #include <string>
 
 #include <fmt/format.h>
 
 #include <external_messaging/ProducerFactory.hpp>
 
+#include <external_messaging/ExternalMessagingConfiguration.hpp>
 #include <external_messaging/ExternalMessagingSystem.hpp>
+#include <external_messaging/KafkaConnectionConfiguration.hpp>
+#include <external_messaging/ProducerReportSender.hpp>
 #include <external_messaging/TestMessagingSystem.hpp>
 #include <external_messaging/TestProducer.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/ThreadID.hpp>
 
 #ifdef EXTERNAL_MESSAGING_HAS_KAFKA
 #include <external_messaging/KafkaProducer.hpp>

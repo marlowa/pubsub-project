@@ -4,10 +4,17 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include <external_messaging/SchemaRegistryStartupCheck.hpp>
 
+#include <external_messaging/ExternalMessagingConfiguration.hpp>
 #include <external_messaging/ExternalMessagingSystem.hpp>
+#include <external_messaging/KafkaConnectionConfiguration.hpp>
+#include <external_messaging/ProgramTopic.hpp>
+#include <external_messaging/RegisteredSchema.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 
 #ifdef EXTERNAL_MESSAGING_HAS_KAFKA
 #include <external_messaging/RegisteredSchemaCheck.hpp>

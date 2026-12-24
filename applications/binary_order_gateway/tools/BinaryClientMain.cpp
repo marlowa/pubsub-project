@@ -13,11 +13,13 @@
 //   binary_client --host 127.0.0.1 --port 9890 --comp-id BINCLIENT --orders 5
 
 #include <arpa/inet.h>
+#include <asm-generic/socket.h>
 #include <endian.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <cerrno>

@@ -2,22 +2,37 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #include <fmt/format.h>
+#include <librdkafka/rdkafka.h>
 
 #include <external_messaging/KafkaReportThread.hpp>
 
+#include <external_messaging/KafkaClient.hpp>
 #include <external_messaging/KafkaMessagePosition.hpp>
+#include <external_messaging/KafkaProperties.hpp>
+#include <external_messaging/KafkaRequest.hpp>
 #include <external_messaging/KafkaStatistics.hpp>
 #include <external_messaging/KafkaWakeUpHandler.hpp>
+#include <external_messaging/ProducerReport.hpp>
+#include <external_messaging/WakeUpDescriptor.hpp>
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 
 namespace external_messaging {
 

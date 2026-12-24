@@ -2,11 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <algorithm>
+#include <cstdint>
+#include <memory>
 #include <mutex>
+#include <string>
+#include <tuple>
 #include <utility>
 
 #include <external_messaging/TestProducer.hpp>
 
+#include <external_messaging/ExternalMessage.hpp>
+#include <external_messaging/ProducerReport.hpp>
+#include <external_messaging/ProducerReportSender.hpp>
+#include <external_messaging/PublishOutcome.hpp>
+#include <external_messaging/StoredTestMessage.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 
 namespace external_messaging {

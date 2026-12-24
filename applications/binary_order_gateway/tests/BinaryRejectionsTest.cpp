@@ -5,10 +5,12 @@
 
 #include <gtest/gtest.h>
 
+#include <binary_session.hpp>
 #include <fix_orders.hpp>
 
 #include "BinaryRejections.hpp"
 #include "GatewayRefusal.hpp"
+#include "RequestRefusal.hpp"
 
 namespace binary_order_gateway::tests {
 

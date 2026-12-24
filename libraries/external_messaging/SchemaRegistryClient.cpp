@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <curl/curl.h>
+#include <curl/easy.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -15,6 +18,8 @@
 #include <external_messaging/SchemaRegistryClient.hpp>
 
 #include <external_messaging/CurlDeleter.hpp>
+#include <external_messaging/SchemaRegistryAnswer.hpp>
+#include <external_messaging/SchemaRegistryConfiguration.hpp>
 
 namespace external_messaging {
 

@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,12 +18,39 @@
 
 #include <fmt/format.h>
 
+#include <AuthenticationServiceLink.hpp>
+#include <GatewayIds.hpp>
+#include <GatewayRefusal.hpp>
+#include <RefusedCommand.hpp>
+#include <RequestRefusal.hpp>
+#include <SentAgainEnvelope.hpp>
+#include <TradingSession.hpp>
+#include <authentication.hpp>
+#include <binary_session.hpp>
+#include <fix_orders.hpp>
+#include <leader_follower.hpp>
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
+#include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorControlCommand.hpp>
+#include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
+#include <scram_crypto/ScramCrypto.hpp>
+#include <test_events.hpp>
 
+#include "BinaryCommandChecks.hpp"
+#include "BinaryOrderGatewayConfiguration.hpp"
+#include "BinaryRejections.hpp"
+#include "BinarySession.hpp"
 #include "CancelRejection.hpp"
 #include "FixOrderLimits.hpp"
 #include "GatewayMetrics.hpp"

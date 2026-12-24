@@ -3,8 +3,17 @@
 
 #include <external_messaging/ExternalMessagingConfiguration.hpp>
 
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+
+#include <external_messaging/ConsumerStart.hpp>
+#include <external_messaging/ExternalMessagingSystem.hpp>
+#include <external_messaging/KafkaAuthentication.hpp>
+#include <external_messaging/RegisteredSchema.hpp>
 
 namespace external_messaging {
 

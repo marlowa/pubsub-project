@@ -11,6 +11,7 @@
 
 #include <external_messaging/ExternalMessagingConfigurationLoader.hpp>
 #include <external_messaging/KafkaAuthentication.hpp>
+#include <external_messaging/KafkaConnectionConfiguration.hpp>
 
 namespace external_messaging {
 

@@ -2,15 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "BinaryOrderGateway.hpp"
+#include "BinaryOrderGatewayConfiguration.hpp"
 #include "BinaryOrderGatewayConfigurationLoader.hpp"
+#include "BinaryOrderGatewayThread.hpp"
 
 #include <chrono>
+#include <cstddef>
+#include <exception>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 
+#include <fmt/format.h>
+
 #include <pubsub_itc_fw/ApplicationAnnouncer.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ComponentArguments.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/CpuLayout.hpp>

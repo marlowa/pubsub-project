@@ -26,10 +26,13 @@
 //   echo -e "T\nT" | binary_load_client --sessions 2      # two bursts, then finish
 
 #include <arpa/inet.h>
+#include <asm-generic/socket.h>
 #include <endian.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -40,11 +43,13 @@
 #include <cstring>
 #include <deque>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <fmt/format.h>

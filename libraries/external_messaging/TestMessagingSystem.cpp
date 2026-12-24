@@ -1,10 +1,17 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
 #include <utility>
+#include <vector>
 
 #include <external_messaging/TestMessagingSystem.hpp>
 
+#include <external_messaging/PublishOutcome.hpp>
+#include <external_messaging/StoredTestMessage.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 
 namespace external_messaging {

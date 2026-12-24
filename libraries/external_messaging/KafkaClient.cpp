@@ -2,9 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <tuple>
 #include <utility>
 
 #include <fmt/format.h>
+#include <librdkafka/rdkafka.h>
+
+#include <external_messaging/KafkaDeleter.hpp>
+#include <external_messaging/KafkaProperties.hpp>
+#include <external_messaging/WakeUpDescriptor.hpp>
 
 #include <external_messaging/KafkaClient.hpp>
 

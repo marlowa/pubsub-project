@@ -11,6 +11,7 @@
 
 #include "BinaryCommandChecks.hpp"
 #include "FixOrderLimits.hpp"
+#include "RequestRefusal.hpp"
 
 namespace binary_order_gateway::tests {
 

@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -24,6 +25,14 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+
+#include <external_messaging/DeclaredTopic.hpp>
+#include <external_messaging/PublishOutcome.hpp>
+#include <external_messaging/StoredTestMessage.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/TimerID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 
 #include <external_messaging/ExternalMessage.hpp>
 #include <external_messaging/ProducerReport.hpp>

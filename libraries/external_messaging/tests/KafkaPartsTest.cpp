@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <librdkafka/rdkafka.h>
 
+#include <external_messaging/KafkaAuthentication.hpp>
 #include <external_messaging/KafkaConnectionConfiguration.hpp>
 #include <external_messaging/KafkaDeleter.hpp>
 #include <external_messaging/KafkaProperties.hpp>

@@ -14,6 +14,11 @@
 
 #include <gtest/gtest.h>
 
+#include <external_messaging/ConsumerStart.hpp>
+#include <external_messaging/DeclaredTopic.hpp>
+#include <external_messaging/ExternalMessagingSystem.hpp>
+#include <external_messaging/KafkaAuthentication.hpp>
+
 #include <external_messaging/ExternalMessagingConfiguration.hpp>
 #include <external_messaging/ExternalMessagingConfigurationLoader.hpp>
 #include <external_messaging/ProgramTopic.hpp>

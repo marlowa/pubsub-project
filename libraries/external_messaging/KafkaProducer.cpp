@@ -4,16 +4,31 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <sys/types.h>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include <fmt/format.h>
+#include <librdkafka/rdkafka.h>
 
 #include <external_messaging/KafkaProducer.hpp>
 
 #include <external_messaging/BorrowedAffinity.hpp>
+#include <external_messaging/ExternalMessage.hpp>
+#include <external_messaging/KafkaClient.hpp>
+#include <external_messaging/KafkaConnectionConfiguration.hpp>
 #include <external_messaging/KafkaDeleter.hpp>
 #include <external_messaging/KafkaMessagePosition.hpp>
+#include <external_messaging/KafkaProperties.hpp>
+#include <external_messaging/KafkaReportThread.hpp>
 #include <external_messaging/KafkaRequest.hpp>
+#include <external_messaging/ProducerReportSender.hpp>
+#include <external_messaging/PublishOutcome.hpp>
+#include <external_messaging/RegisteredSchema.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 
 namespace external_messaging {

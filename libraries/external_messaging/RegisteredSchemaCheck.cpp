@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <algorithm>
+#include <chrono>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -9,8 +12,11 @@
 
 #include <external_messaging/RegisteredSchemaCheck.hpp>
 
+#include <external_messaging/RegisteredSchema.hpp>
+#include <external_messaging/SchemaRegistryAnswer.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 
 namespace external_messaging {
 
