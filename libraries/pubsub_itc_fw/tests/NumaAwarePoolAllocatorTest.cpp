@@ -19,16 +19,6 @@
 #include <pubsub_itc_fw/ExpandablePoolAllocator.hpp>
 #include <pubsub_itc_fw/UseHugePagesFlag.hpp>
 
-#ifdef CLANG_TIDY
-struct ClangTidyGtestSkipSink {
-    template <typename T> ClangTidyGtestSkipSink& operator<<([[maybe_unused]] const T& rhs) {
-        return *this;
-    }
-};
-// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define GTEST_SKIP(...) ClangTidyGtestSkipSink()
-#endif
-
 namespace pubsub_itc_fw::tests {
 
 // Helper class for NUMA-aware thread pinning

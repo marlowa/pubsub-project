@@ -67,6 +67,15 @@ option(ENABLE_INCLUDE_CHECK "Check, as each C++ file is compiled, that it includ
 set(CLANG_TIDY_IGNORED_HEADERS [[bits/.*|toml\+\+/impl/.*|fmt/base\.h|sys/syslog\.h|openssl/types\.h|openssl/prov_ssl\.h|openssl/ossl_typ\.h|openssl/tls1\.h]])
 set(CLANG_TIDY_INCLUDE_CLEANER_CONFIG "--config={CheckOptions: {misc-include-cleaner.IgnoreHeaders: '(${CLANG_TIDY_IGNORED_HEADERS})'}}")
 
+# The full clang-tidy analysis adds one option to those above. readability-function-cognitive-complexity scores how hard
+# a function is to follow by its branches and loops and how deeply they nest. Without IgnoreMacros it also counts the
+# branches inside every macro the function uses, after the macro is expanded: GoogleTest's EXPECT_ and ASSERT_ macros
+# and, before the analysis defined CLANG_TIDY, the logging macros, which gave a function that logs a few times a score
+# of several hundred. With it the check scores the code as it is written.
+string(CONCAT CLANG_TIDY_ANALYSIS_CONFIG
+    "--config={CheckOptions: {misc-include-cleaner.IgnoreHeaders: '(${CLANG_TIDY_IGNORED_HEADERS})', "
+    "readability-function-cognitive-complexity.IgnoreMacros: true}}")
+
 if(ENABLE_CLANG_TIDY)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "ENABLE_CLANG_TIDY requires Clang as the C++ compiler")
@@ -95,7 +104,11 @@ if(ENABLE_CLANG_TIDY)
     endif()
     string(REPLACE ";" "," CLANG_TIDY_CHECK_ARGUMENT "${CLANG_TIDY_CHECKS}")
     set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXECUTABLE};--checks=${CLANG_TIDY_CHECK_ARGUMENT}")
-    list(APPEND CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_INCLUDE_CLEANER_CONFIG}")
+    list(APPEND CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_ANALYSIS_CONFIG}")
+    # CLANG_TIDY is defined for clang-tidy alone, not for the compile, so the program built is the same. It turns each
+    # logging macro into one function call that takes every argument; LoggingMacros.hpp explains why. The include check
+    # below does not define it, so it sees the headers the real macros use.
+    list(APPEND CMAKE_CXX_CLANG_TIDY "--extra-arg=-DCLANG_TIDY")
     if(NOT CLANG_TIDY_FIX_CHECK STREQUAL "")
         # Fixes are applied to the file being compiled only. Files are compiled several at a time, and two that
         # include the same header would both write their fixes into it.

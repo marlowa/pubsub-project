@@ -60,17 +60,32 @@ template <typename S, typename... Args> void validate_at_compile_time(S format_s
 
 } // namespaces
 
-// In clang-tidy analysis mode the macros are neutralised to avoid false
-// positives from the variadic forwarding.
+// When clang-tidy analyses the code, the build defines CLANG_TIDY, and the two
+// logging macros become one ordinary function call that takes every argument
+// and does nothing. The real macros expand into a chain of if and else on the
+// log level, each branch holding one of Quill's own macros with branches of its
+// own. clang-tidy would otherwise count all of that against every function that
+// logs: its cognitive complexity check, for one, scored such functions in the
+// hundreds when the code written in them scored a few dozen. A function call
+// has no branches, yet it still uses every argument, so a variable or parameter
+// whose only use is in a log call is not reported as unused, as it would be if
+// the macros expanded to nothing.
 #ifdef CLANG_TIDY
+
+namespace pubsub_itc_fw::logging_help {
+
+/**
+ * @brief Takes the arguments of a log call and does nothing with them; used only when clang-tidy analyses the code.
+ * @tparam Args The types of the arguments.
+ */
+template <typename... Args> void uses_its_arguments(const Args&... /*args*/) {}
+
+} // namespaces
+
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define PUBSUB_LOG(logger_expr, log_level_expr, fmt, ...)                                                                                                      \
-    do {                                                                                                                                                       \
-    } while (0)
+#define PUBSUB_LOG(logger_expr, log_level_expr, fmt, ...) ::pubsub_itc_fw::logging_help::uses_its_arguments((logger_expr), (log_level_expr), fmt, ##__VA_ARGS__)
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define PUBSUB_LOG_STR(logger_expr, log_level_expr, message)                                                                                                   \
-    do {                                                                                                                                                       \
-    } while (0)
+#define PUBSUB_LOG_STR(logger_expr, log_level_expr, message) ::pubsub_itc_fw::logging_help::uses_its_arguments((logger_expr), (log_level_expr), (message))
 #else
 
 // PUBSUB_LOG -- log a format string with zero or more arguments.

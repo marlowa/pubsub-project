@@ -544,7 +544,7 @@ TEST_F(WalTest, AppendingTakesNoPageFaultsBecauseEveryPageOfANewSegmentIsMadeWri
     // about 1,200 to 1,250 faults with the pages made writable beforehand, and about 2,730 to 2,790 with that turned off.
     // A limit of 4 faults a page lies well between the two, so the test still fails if the pages stop being made
     // writable beforehand.
-    const long faults_allowed = pubsub_itc_fw::tests_common::built_with_thread_sanitizer ? pages_written * 4 : pages_written / 16;
+    const int64_t faults_allowed = pubsub_itc_fw::tests_common::built_with_thread_sanitizer ? pages_written * 4 : pages_written / 16;
     EXPECT_LT(faults_taken, faults_allowed) << "the appending thread took " << faults_taken << " page faults writing " << pages_written
                                             << " pages, so its first write to each page was not made beforehand";
 }

@@ -3324,7 +3324,7 @@ void SequencerThread::consider_withdrawal(const pubsub_itc_fw_app::EnginePositio
         return;
     }
     for (int64_t instance = 1; instance <= 2; ++instance) {
-        BarredEngine& barred = barred_engines_[static_cast<size_t>(instance - 1)];
+        const BarredEngine& barred = barred_engines_[static_cast<size_t>(instance - 1)];
         // Only the answer to the latest question asked of that engine counts, so that a late answer cannot withdraw a
         // statement made since.
         if (!engines_said_may_not_lead_.contains(instance) || answer.request_id != barred.request_id) {
