@@ -4,6 +4,7 @@
 #include <FixSessionLayer.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -14,7 +15,12 @@
 
 #include <gtest/gtest.h>
 
+#include <ResendSummary.hpp>
+#include <SessionLayerOwnerInterface.hpp>
+#include <SessionLayerSettings.hpp>
 #include <fix_codec/FixReject.hpp>
+#include <fix_codec/fix_dictionary.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
 #include <pubsub_itc_fw/WallClock.hpp>
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 

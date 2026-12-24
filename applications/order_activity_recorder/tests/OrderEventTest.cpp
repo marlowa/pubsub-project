@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <avro/GenericDatum.hh>
+#include <avro/Types.hh>
 #include <gtest/gtest.h>
 
 #include <external_messaging/AvroBinaryWriter.hpp>

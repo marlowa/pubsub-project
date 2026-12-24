@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "OrderActivityRecorderConfigurationLoader.hpp"
+#include "OrderActivityRecorderConfiguration.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -13,6 +15,7 @@
 #include <external_messaging/ExternalMessagingConfigurationLoader.hpp>
 #include <external_messaging/ProgramTopic.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
 #include <pubsub_itc_fw/TestEventsConfiguration.hpp>

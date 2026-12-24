@@ -3,27 +3,54 @@
 
 #include "DropCopyThread.hpp"
 #include "CancelRejection.hpp"
+#include "DropCopyConfiguration.hpp"
+#include "DropCopyScope.hpp"
 #include "ScramClientProof.hpp"
+#include "SessionNumbers.hpp"
 
 #include <openssl/rand.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 
+#include <FixErEncoder.hpp>
+#include <FixMessage.hpp>
+#include <FixParser.hpp>
+#include <FixSessionLayer.hpp>
+#include <InboundByteCursor.hpp>
+#include <ResendSummary.hpp>
+#include <authentication.hpp>
+#include <fix_codec/FixMessageReader.hpp>
+#include <fix_codec/FixReject.hpp>
+#include <fix_codec/fix_dictionary.hpp>
+#include <fix_orders.hpp>
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/DeadlineID.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorControlCommand.hpp>
+#include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
+#include <topics.hpp>
 
 #include <InboundSequence.hpp>
 

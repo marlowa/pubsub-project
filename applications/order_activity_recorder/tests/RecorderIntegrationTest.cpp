@@ -18,6 +18,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -35,6 +36,7 @@
 #include <external_messaging/StoredTestMessage.hpp>
 #include <external_messaging/TestMessagingSystem.hpp>
 #include <external_messaging/TestProducer.hpp>
+#include <order_activity_recorder_test_events.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 
 #include "DayOfRecords.hpp"

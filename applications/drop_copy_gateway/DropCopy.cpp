@@ -2,18 +2,29 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "DropCopy.hpp"
+#include "DropCopyConfiguration.hpp"
 #include "DropCopyConfigurationLoader.hpp"
+#include "DropCopyScope.hpp"
+#include "DropCopyThread.hpp"
+#include "SessionNumbers.hpp"
 
+#include <cstddef>
+#include <exception>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include <sys/stat.h>
 
+#include <fmt/format.h>
+
 #include <pubsub_itc_fw/ApplicationAnnouncer.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ComponentArguments.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/CpuLayout.hpp>
@@ -23,6 +34,8 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/ProtocolType.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 
 namespace drop_copy_gateway {

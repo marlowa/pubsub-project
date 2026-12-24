@@ -2,16 +2,30 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "FixSessionLayer.hpp"
+#include "FixMessage.hpp"
+#include "FixSerialiser.hpp"
 #include "InboundSequence.hpp"
+#include "ResendSummary.hpp"
+#include "SessionLayerOwnerInterface.hpp"
+#include "SessionLayerSettings.hpp"
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
+#include <cstdint>
+#include <optional>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 
+#include <fix_codec/FixReject.hpp>
+#include <fix_codec/fix_dictionary.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 
 namespace fix_session {
 

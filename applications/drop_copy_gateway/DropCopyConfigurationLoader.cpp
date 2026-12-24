@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "DropCopyConfigurationLoader.hpp"
+#include "DropCopyConfiguration.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <fmt/format.h>
 
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 

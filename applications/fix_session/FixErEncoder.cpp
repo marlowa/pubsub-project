@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <string_view>
 
@@ -9,6 +10,8 @@
 
 #include <fix_codec/FixMessageWriter.hpp>
 #include <fix_codec/fix_dictionary.hpp>
+#include <fix_orders.hpp>
+#include <pubsub_itc_fw/WallClock.hpp>
 
 #include <CancelRejection.hpp>
 

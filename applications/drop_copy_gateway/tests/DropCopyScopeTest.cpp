@@ -5,10 +5,12 @@
 #include <fstream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "DropCopyConfiguration.hpp"
 #include "DropCopyScope.hpp"
 
 namespace drop_copy_gateway {

@@ -2,15 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "OrderActivityRecorder.hpp"
+#include "OrderActivityRecorderConfiguration.hpp"
 #include "OrderActivityRecorderConfigurationLoader.hpp"
+#include "RecorderThread.hpp"
 
 #include <chrono>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <fmt/format.h>
 
 #include <external_messaging/ProducerFactory.hpp>
 #include <external_messaging/ProducerReportSender.hpp>
@@ -27,6 +32,7 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/ProtocolType.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 

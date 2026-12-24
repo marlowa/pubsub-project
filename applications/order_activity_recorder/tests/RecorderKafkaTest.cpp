@@ -37,6 +37,7 @@
 #include <external_messaging/ExternalMessagingConfiguration.hpp>
 #include <external_messaging/ExternalMessagingProducerInterface.hpp>
 #include <external_messaging/ExternalMessagingSystem.hpp>
+#include <external_messaging/KafkaAuthentication.hpp>
 #include <external_messaging/KafkaConnectionConfiguration.hpp>
 #include <external_messaging/KafkaDeleter.hpp>
 #include <external_messaging/KafkaMessagePosition.hpp>
@@ -44,6 +45,7 @@
 #include <external_messaging/ProducerFactory.hpp>
 #include <external_messaging/ProducerReportSender.hpp>
 #include <external_messaging/PublishOutcome.hpp>
+#include <order_activity_recorder_test_events.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 

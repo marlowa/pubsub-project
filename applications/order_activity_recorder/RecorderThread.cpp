@@ -2,29 +2,50 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "RecorderThread.hpp"
+#include "EncodedRecord.hpp"
+#include "OrderActivityRecorderConfiguration.hpp"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 
 #include <external_messaging/DeclaredTopic.hpp>
 #include <external_messaging/ExternalMessage.hpp>
+#include <external_messaging/ProducerReport.hpp>
+#include <external_messaging/PublishOutcome.hpp>
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaderStatement.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PeerStatementsFlag.hpp>
 #include <pubsub_itc_fw/PrometheusEndpoint.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
+#include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 #include <pubsub_itc_fw/TopicAcknowledgeWhen.hpp>
+#include <pubsub_itc_fw/TopicSubscriberThread.hpp>
 #include <pubsub_itc_fw/WalFollowing.hpp>
+#include <test_events.hpp>
+#include <topics.hpp>
 
 #include <LeasePairNumbers.hpp>
 #include <RecorderSubscriberId.hpp>
