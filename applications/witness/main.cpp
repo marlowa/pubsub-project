@@ -4,6 +4,7 @@
 // The witness program: reads its configuration and runs the library's Witness, which is the voting
 // service described in docs/venue/witness.md.
 
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <optional>

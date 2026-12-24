@@ -2,18 +2,31 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "WitnessThread.hpp"
+#include "WitnessConfiguration.hpp"
 
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+
+#include <fmt/format.h>
 
 #include <lease_messages.hpp>
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/LeaseVoter.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
+#include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerID.hpp>
+#include <pubsub_itc_fw/TopicSubscriberThread.hpp>
 
 namespace witness {
 

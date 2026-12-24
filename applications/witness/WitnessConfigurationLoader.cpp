@@ -2,8 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "WitnessConfigurationLoader.hpp"
+#include "WitnessConfiguration.hpp"
+
+#include <cstdint>
+#include <string>
 
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>

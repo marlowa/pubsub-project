@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ArbiterConfigurationLoader.hpp"
+#include "ArbiterConfiguration.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
 #include <pubsub_itc_fw/TestEventsConfiguration.hpp>

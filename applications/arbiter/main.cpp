@@ -4,6 +4,7 @@
 // The arbiter program: reads its configuration and runs the library's Arbiter, which is the voting
 // service described in docs/venue/arbiter.md.
 
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <optional>

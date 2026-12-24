@@ -34,6 +34,7 @@ TopicNotLeader; point the probe at the leader instance's port instead.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <string>
