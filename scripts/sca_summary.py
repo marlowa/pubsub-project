@@ -30,7 +30,12 @@ def get_filename_and_folder(filename):
     return leafname.upper()
 
 def get_fullname_from_filenameswithfolder(filename, filenameswithfolder):
-    """Return the full filename by looking up leafname in supplied list"""
+    """Return the filename relative to the project root. A path inside the project is made relative to it; any other
+    path is looked up by its leaf name and folder in the supplied list, and kept as it is if not found there."""
+    project_root = os.getcwd() + os.sep
+    real_name = os.path.realpath(filename)
+    if real_name.startswith(project_root):
+        return real_name[len(project_root):]
     leafname = get_filename_and_folder(filename)
     if leafname in filenameswithfolder:
         filename = filenameswithfolder[leafname]
@@ -43,13 +48,42 @@ def remove_dot_and_dot_dot_from_path(filename):
         return posixpath.normpath(filename)
     return ntpath.normpath(filename)
 
+NOTE_EXPRESSION = re.compile(r'^(.*\.(?:cpp|cc|hpp|hh|h)):[0-9]+:[0-9]+: note: ')
+WARNING_OR_ERROR_EXPRESSION = re.compile(r'^.*:[0-9]+:[0-9]+: (?:warning|error): ')
+
+def project_file_for_warning(filename, lines, next_line_index):
+    """The file to count a warning against. A warning is placed in a file outside the project, such as a system header,
+    when the project's code is at fault but the check reports where the name was first declared: a function the project
+    defines with parameter names different from the system header's declaration is one case. Then the warning is
+    counted against the first file inside the project named by one of the notes that follow it, and against
+    @p filename if no note names one. @p lines are the lines of clang-tidy's output, and @p next_line_index is the
+    index in them of the line after the warning."""
+    if not os.path.isabs(filename):
+        return filename
+    project_root = os.getcwd() + os.sep
+    for line in lines[next_line_index:]:
+        if WARNING_OR_ERROR_EXPRESSION.match(line):
+            break
+        note = NOTE_EXPRESSION.match(line)
+        if note:
+            real_name = os.path.realpath(note.group(1))
+            if real_name.startswith(project_root):
+                return real_name[len(project_root):]
+    return filename
+
+# Directories holding copies of the sources or third-party code, which clang-tidy does not analyse: a file of the same
+# name in one of them must not be taken for the project's own.
+NOT_THE_PROJECTS_SOURCES = re.compile(r'^(tmp|thirdparty|test_scratch|release|build.*|installed.*|\..*)$')
+
 def find_all_leafnames():
     """Find all the header filenames and cpp filenames and return a map of them where the value is the pathname relative to the current directory"""
     leafnameswithfolder = {}
-    for root, _dirs, filenames in os.walk('.'):
+    for root, dirs, filenames in os.walk('.'):
+        if root == '.':
+            dirs[:] = [name for name in dirs if not NOT_THE_PROJECTS_SOURCES.match(name)]
         if filenames:
             for filename in filenames:
-                if re.match(r'.*\.cpp$', filename) or re.match(r'.*\.h$', filename):
+                if re.match(r'.*\.(cpp|hpp|h)$', filename):
                     full_name = os.path.join(root, filename)
                     full_name = os.path.join(root, filename)
                     if full_name.startswith('./') or full_name.startswith('.\\'):
@@ -134,7 +168,7 @@ class ScaSummary:
         self.failed_filenames = []
 
         # The pattern is: sourceFilename colon digits colon digits anything square bracket anything square backet
-        self.expression = r"""(.*\.(?:cpp|cc|hh|h)):([0-9]*):[0-9]*:.*(\[.*\])"""
+        self.expression = r"""(.*\.(?:cpp|cc|hpp|hh|h)):([0-9]*):[0-9]*:.*(\[.*\])"""
 
         self.no_error_list = []
         no_error_list_filename = 'clang-check-summary-no-error-list.txt'
@@ -287,7 +321,7 @@ class ScaSummary:
                     filename = item[0]
                     while '/../' in filename or '\\..\\' in filename or '/./' in filename or '\\.\\' in filename:
                         filename = remove_dot_and_dot_dot_from_path(filename)
-                    filename = get_fullname_from_filenameswithfolder(filename, leafnameswithfolder)
+                    filename = project_file_for_warning(get_fullname_from_filenameswithfolder(filename, leafnameswithfolder), lines, line_number)
                     category = item[2]
                     if category in self.override_categories:
                         # these warnings are done later

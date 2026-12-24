@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 367 |
-| Open | 61 (30 defects, 31 tasks) |
-| Closed | 306 |
+| Open | 60 (30 defects, 30 tasks) |
+| Closed | 307 |
 | Next id | BUG-0368 |
 
 ## Open bugs by severity
 
-1 high, 30 medium, 30 low.
+1 high, 30 medium, 29 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -52,7 +52,6 @@
 | [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
 | [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
-| [BUG-0305](#bug_0305) | low | task | Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known |
 | [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
@@ -661,31 +660,6 @@ steps, its entries taken off the list in the same change. The functions are the 
 `parse_arguments`; `sca_summary.py`'s `ScaSummary.report`; and `cpu_affinity_report.py`'s
 `CpuAffinityWindow._create_cpu_card`. A script that runs the venue, such as `perf_run.py`, is run before and after
 the change, and must give the same results.
-
-### BUG-0305: Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known {#bug_0305}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task: an investigation |
-| Found | 2026-12-03 |
-| Recorded | 2026-12-03 |
-| How | Andrew's experiments: CMake can run clang-tidy on each C++ file in place of compiling it, in parallel, building the compile database as it goes |
-| Impact | `sca.py` keeps its own copy of what the build knows: the include directories in `includes.txt`, the macros in `extra_macros.txt`, and a compiler command with `-std=c++17` and a fixed path to g++. When the build changes and these do not, the analysis goes wrong without saying so, as `ct.sh`'s list of headers to generate did |
-| Description | `sca.py` runs clang-tidy over every C++ file with a compile database it writes itself. CMake can instead run clang-tidy as each file is built, with exactly that file's compiler flags, and in parallel with `make -j`. If that gives the same analysis, `sca.py` is no longer needed |
-
-**What is to be found out.**
-
-- Whether `CMAKE_CXX_CLANG_TIDY`, in a build directory of its own or behind an option so that the ordinary build does
-  not pay for it, analyses every file `ct.sh` analyses today, with the same checks (`ignore-checks.txt`) and the same
-  header filter.
-- How long a full analysis takes that way, against `ct.sh`, on the same machine.
-- Whether a warning in a header is reported once, or once for every file that includes it, since that changes the
-  counts `sca_summary.py` reports.
-- Whether `sca_summary.py` and `sca_diff.py` can read the output unchanged, so that the league table of checks and the
-  comparison with the previous run are kept.
-
-`sca.py` is kept, and its faults fixed ([BUG-0300](#bug_0300)), until this is settled.
 
 ### BUG-0296: A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads {#bug_0296}
 
@@ -2447,6 +2421,53 @@ processor the reactor's threads get, the 60-second wait is simply too short for 
 the test. If it falls much faster, find what the polling threads are waiting for.
 
 ## Closed
+
+### BUG-0305: Whether CMake can run clang-tidy on each file as it is built, in place of `sca.py`, is not known {#bug_0305}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task: an investigation |
+| Found | 2026-12-03 |
+| Recorded | 2026-12-03 |
+| Fixed | 2026-12-24 -- CMake does the analysis, and `sca.py` and `ct.sh` are removed, with `includes.txt`, `extra_macros.txt` and `excludes.txt`, which only they read. `scripts/build.py --clang-tidy` builds in `build-clang-tidy-clang` with the checks from `ignore-checks.txt`, and `scripts/clang_tidy_baseline.sh` runs it from a clean build directory and writes the summary that `sca-results/` keeps. The findings are below |
+| How | Andrew's experiments: CMake can run clang-tidy on each C++ file in place of compiling it, in parallel, building the compile database as it goes |
+| Impact | `sca.py` keeps its own copy of what the build knows: the include directories in `includes.txt`, the macros in `extra_macros.txt`, and a compiler command with `-std=c++17` and a fixed path to g++. When the build changes and these do not, the analysis goes wrong without saying so, as `ct.sh`'s list of headers to generate did |
+| Description | `sca.py` runs clang-tidy over every C++ file with a compile database it writes itself. CMake can instead run clang-tidy as each file is built, with exactly that file's compiler flags, and in parallel with `make -j`. If that gives the same analysis, `sca.py` is no longer needed |
+
+**What is to be found out.**
+
+- Whether `CMAKE_CXX_CLANG_TIDY`, in a build directory of its own or behind an option so that the ordinary build does
+  not pay for it, analyses every file `ct.sh` analyses today, with the same checks (`ignore-checks.txt`) and the same
+  header filter.
+- How long a full analysis takes that way, against `ct.sh`, on the same machine.
+- Whether a warning in a header is reported once, or once for every file that includes it, since that changes the
+  counts `sca_summary.py` reports.
+- Whether `sca_summary.py` and `sca_diff.py` can read the output unchanged, so that the league table of checks and the
+  comparison with the previous run are kept.
+
+`sca.py` is kept, and its faults fixed ([BUG-0300](#bug_0300)), until this is settled.
+
+**What was found.** Measured on 24 December 2026 with `scripts/clang_tidy_baseline.sh`:
+
+- **Which files are analysed.** CMake analyses each file it compiles, with that file's own compiler flags: 426
+  compiles of 379 distinct `.cpp` files, since 37 files are built into more than one program. Five `.cpp` files in
+  the source tree are not compiled by CMake, so are not analysed: the four in
+  `applications/order_activity_recorder/kafka_client_test/`, which `scripts/kafka_client_test.py` compiles with its
+  own compiler command, and `libraries/pubsub_itc_fw/src/pubsub_itc_fw_coverage.cpp`, built only with
+  `ENABLE_COVERAGE`. The checks are those `ignore-checks.txt` leaves on. A header filter, set in `CMakeLists.txt`,
+  reports on the project's own headers under `applications/` and `libraries/`, and not on the headers the build
+  generates, which are in the build directory.
+- **How long it takes.** About 40 minutes from a clean build directory, with four files analysed at a time. How long
+  `ct.sh` took on the same machine was not measured before it was removed.
+- **Warnings in headers.** A header's warnings are reported once for each file that includes it.
+  `clang_tidy_baseline.sh` keeps one copy of each repeated warning before the summary is made.
+- **The summary and the comparison.** `sca_diff.py` reads the output unchanged. `sca_summary.py` needed four changes:
+  it now recognises `.hpp` files, which it did not before, so no warning in a header had been counted; it names a
+  file inside the project by its path, where it had matched files by name and folder and could take a copy under
+  `tmp/` for the real file; it no longer looks for files in `tmp/`, `thirdparty/`, `release/` or the build and
+  install directories; and a warning that clang-tidy places in a system header, for a function the project defines
+  with different parameter names, is counted against the project file its note names.
 
 ### BUG-0264: Under overload the follower sequencer still falls behind its leader, so the leader runs alone for part of the time {#bug_0264}
 

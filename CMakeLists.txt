@@ -84,8 +84,28 @@ if(ENABLE_CLANG_TIDY)
     endif()
     string(REPLACE ";" "," CLANG_TIDY_CHECK_ARGUMENT "${CLANG_TIDY_CHECKS}")
     set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXECUTABLE};--checks=${CLANG_TIDY_CHECK_ARGUMENT}")
+    # misc-include-cleaner asks for the header that declares each name a file uses. For some names that is a header
+    # not meant to be included directly, while the header that is meant to be is already there: glibc's bits/ headers
+    # (timeval, sigset_t, pthread_t, std::chrono::ceil) behind <sys/time.h>, <signal.h>, <pthread.h> and <chrono>;
+    # toml++'s impl/ headers behind <toml++/toml.hpp>; fmt's base.h behind <fmt/format.h>; and <sys/syslog.h>, which
+    # QuillLogger.cpp must not include, as the comment there explains. The check neither asks for nor reports as unused
+    # a header whose path ends with this pattern. Its option takes a list separated by semicolons, which CMake would
+    # split into separate arguments, so the headers are given as one pattern with alternatives. The pattern is in YAML
+    # single quotes, which take a backslash as it is; in double quotes \+ is an error and clang-tidy stops.
+    list(APPEND CMAKE_CXX_CLANG_TIDY
+         [[--config={CheckOptions: {misc-include-cleaner.IgnoreHeaders: '(bits/.*|toml\+\+/impl/.*|fmt/base\.h|sys/syslog\.h)'}}]])
     if(NOT CLANG_TIDY_FIX_CHECK STREQUAL "")
+        # Fixes are applied to the file being compiled only. Files are compiled several at a time, and two that
+        # include the same header would both write their fixes into it.
         list(APPEND CMAKE_CXX_CLANG_TIDY "--fix")
+    else()
+        # Without a header filter clang-tidy reports only on the .cpp file it is given. The filter makes it report on
+        # the project's own headers as well: those under applications/ and libraries/, and not the headers the build
+        # generates, which are in the build directory, nor those of other libraries, which are outside the project.
+        # A header's warnings are then reported once for each file that includes it; scripts/clang_tidy_baseline.sh
+        # keeps one copy of each.
+        string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" CLANG_TIDY_SOURCE_DIR_PATTERN "${CMAKE_SOURCE_DIR}")
+        list(APPEND CMAKE_CXX_CLANG_TIDY "--header-filter=^${CLANG_TIDY_SOURCE_DIR_PATTERN}/(applications|libraries)/")
     endif()
 else()
     set(CMAKE_CXX_CLANG_TIDY "")

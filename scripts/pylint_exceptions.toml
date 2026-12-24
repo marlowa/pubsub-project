@@ -1205,13 +1205,6 @@ count = 7
 reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
 
 [[exception]]
-file = "scripts/sca.py"
-name = "Sca"
-check = "too-many-instance-attributes"
-count = 20
-reason = "The attributes are the state of one Sca, which its methods read and change together; split across objects they would be held apart for no gain."
-
-[[exception]]
 file = "scripts/sca_summary.py"
 name = "ScaSummary"
 check = "too-many-instance-attributes"

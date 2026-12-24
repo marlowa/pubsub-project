@@ -1,8 +1,8 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """
-sca_common.py -- what the static analysis scripts sca.py, sca_summary.py and sca_diff.py share: the exception each
-raises when it cannot finish, and how each runs its work and turns the outcome into its exit status.
+sca_common.py -- what sca_summary.py and sca_diff.py, which summarise and compare clang-tidy's output, share: the
+exception each raises when it cannot finish, and how each runs its work and turns the outcome into its exit status.
 """
 
 from __future__ import annotations

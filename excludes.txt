@@ -1,4 +1,0 @@
-build
-build/generated_dsl
-thirdparty
-tmp
