@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <stdlib.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -206,12 +207,24 @@ class RecorderKafkaTest : public RecorderWithPublisherTest {
         store_message(headers);
     }
 
-    // Stores a message with these headers, which librdkafka then owns.
+    // Stores a message with these headers, which librdkafka then owns. The arguments are given as an array, as
+    // KafkaProducer gives them, because librdkafka's RD_KAFKA_V_ macros check their types with a GNU extension that
+    // Clang refuses.
     void store_message(rd_kafka_headers_t* headers) const {
         const std::unique_ptr<rd_kafka_t, KafkaClientDeleter> client =
             make_client(RD_KAFKA_PRODUCER, external_messaging::make_producer_properties(*messaging_.kafka, "test"));
         ASSERT_NE(client, nullptr);
-        ASSERT_EQ(rd_kafka_producev(client.get(), RD_KAFKA_V_TOPIC(topic_.c_str()), RD_KAFKA_V_HEADERS(headers), RD_KAFKA_V_END), RD_KAFKA_RESP_ERR_NO_ERROR);
+        std::array<rd_kafka_vu_t, 2> arguments{};
+        arguments[0].vtype = RD_KAFKA_VTYPE_TOPIC;
+        arguments[0].u.cstr = topic_.c_str();
+        arguments[1].vtype = RD_KAFKA_VTYPE_HEADERS;
+        arguments[1].u.headers = headers;
+        const std::unique_ptr<rd_kafka_error_t, external_messaging::KafkaDeleter> error(rd_kafka_produceva(client.get(), arguments.data(), arguments.size()));
+        if (error != nullptr) {
+            // librdkafka takes the headers only when it takes the message.
+            rd_kafka_headers_destroy(headers);
+            FAIL() << "librdkafka did not take the message: " << rd_kafka_error_string(error.get());
+        }
         ASSERT_EQ(rd_kafka_flush(client.get(), 20'000), RD_KAFKA_RESP_ERR_NO_ERROR);
     }
 
@@ -591,7 +604,7 @@ TEST_F(RecorderKafkaTest, AnEventOfALaterDayStopsAnythingBeingPublished) {
     start_recorder();
     ASSERT_TRUE(wait_for([this]() {
         return count_recorder_events<pubsub_itc_fw_app::PublishingStopped, pubsub_itc_fw_app::PublishingStoppedView>(
-                   [this](const pubsub_itc_fw_app::PublishingStoppedView& stopped) {
+                   [](const pubsub_itc_fw_app::PublishingStoppedView& stopped) {
                        return stopped.because == pubsub_itc_fw_app::PublishingStoppedBecause::LaterTradingDay && stopped.trading_day == today + 1;
                    }) == 1;
     }));

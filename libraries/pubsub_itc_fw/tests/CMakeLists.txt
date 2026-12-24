@@ -105,9 +105,10 @@ target_link_libraries(pubsub_itc_fw_tests PRIVATE
     GTest::gtest_main
 )
 
-# WalAppendHeapUseTest.cpp replaces the global operator new and delete to count heap use, as
-# applications/fix_common/tests/ThrottleHeapUseTest.cpp does, and for the reason given there Clang must be told that
-# their declarations without noexcept are intended.
+# WalAppendHeapUseTest.cpp replaces the global operator new and delete to count heap use, and declares them without
+# noexcept, which the project's rules do not allow. A deallocation function is noexcept whether or not it says so, so
+# the replacement means the same either way; Clang nevertheless reports that it differs from the declaration in <new>,
+# and GCC does not.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     set_source_files_properties(WalAppendHeapUseTest.cpp PROPERTIES COMPILE_OPTIONS "-Wno-implicit-exception-spec-mismatch")
 endif()
