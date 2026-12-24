@@ -3,17 +3,24 @@
 
 #include <fmt/format.h>
 
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <tuple>
+#include <utility>
 
+#include <FixOrderLimits.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingConfigurationLoader.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
+#include "FixOrderGatewayConfiguration.hpp"
 #include "FixOrderGatewayConfigurationLoader.hpp"
 #include "FixSession.hpp"
 #include "GatewayMetrics.hpp"

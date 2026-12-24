@@ -11,7 +11,9 @@
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
+#include <scram_crypto/ScramCrypto.hpp>
 
+#include "AuthenticationServiceConfiguration.hpp"
 #include "AuthenticationServiceConfigurationLoader.hpp"
 
 namespace authentication_service::tests {

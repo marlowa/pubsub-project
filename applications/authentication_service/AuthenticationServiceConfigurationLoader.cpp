@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <fmt/format.h>
@@ -23,6 +27,7 @@
 
 #include <ThrottleLimits.hpp>
 
+#include "AuthenticationServiceConfiguration.hpp"
 #include "AuthenticationServiceConfigurationLoader.hpp"
 
 namespace authentication_service {

@@ -75,6 +75,7 @@
 #include <pubsub_itc_fw/StringUtils.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
+#include <pubsub_itc_fw/TimerType.hpp>
 
 namespace fix_order_gateway {
 

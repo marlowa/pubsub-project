@@ -2,13 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "MatchingEnginePublisher.hpp"
+#include "MatchingEnginePublisherConfiguration.hpp"
 #include "MatchingEnginePublisherConfigurationLoader.hpp"
+#include "MatchingEnginePublisherThread.hpp"
 
+#include <exception>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <pubsub_itc_fw/ApplicationAnnouncer.hpp>
+#include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ComponentArguments.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/CpuLayout.hpp>

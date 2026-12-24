@@ -9,6 +9,7 @@
 #include <fix_codec/FixMessageReader.hpp>
 
 #include "FixGroupExtractor.hpp"
+#include "OrderFieldChecks.hpp"
 #include "OrderFieldLimits.hpp"
 
 namespace fix_order_gateway::tests {

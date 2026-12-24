@@ -23,6 +23,7 @@
  * messages are tried (20,000 by default), and FIX_RANDOM_INPUT_SEED to try another seed.
  */
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -36,10 +37,13 @@
 #include <gtest/gtest.h>
 
 #include <fix_codec/FixMessageReader.hpp>
+#include <fix_codec/FixReject.hpp>
+#include <fix_orders.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 
 #include "FixGroupExtractor.hpp"
+#include "FixMessage.hpp"
 #include "FixParser.hpp"
 #include "OrderFieldChecks.hpp"
 #include "OrderFieldLimits.hpp"

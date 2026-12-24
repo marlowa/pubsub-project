@@ -5,8 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <fix_codec/fix_dictionary.hpp>
 #include <fix_orders.hpp>
 
+#include <FixMessage.hpp>
 #include <GatewayRefusal.hpp>
 
 using fix_order_gateway::make_reject_execution_report;

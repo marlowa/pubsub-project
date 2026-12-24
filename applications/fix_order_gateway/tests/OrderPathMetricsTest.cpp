@@ -14,12 +14,15 @@
 // and carried the right value. A stub would only confirm that the function called what the
 // test author expected it to call.
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/ConfigurationException.hpp>
+#include <pubsub_itc_fw/HistogramHandle.hpp>
 #include <pubsub_itc_fw/MetricsConfiguration.hpp>
 #include <pubsub_itc_fw/PrometheusEndpoint.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>

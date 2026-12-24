@@ -6,6 +6,9 @@
 #include <string>
 #include <string_view>
 
+#include <fix_codec/fix_dictionary.hpp>
+#include <fix_orders.hpp>
+
 namespace fix_order_gateway {
 
 FixMessage make_reject_execution_report(std::string_view order_id, std::string_view exec_id, std::string_view cl_ord_id, std::string_view symbol,

@@ -3,11 +3,15 @@
 
 #include "ScramExchanges.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <authentication.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
 #include <scram_crypto/ScramCrypto.hpp>
 
 namespace authentication_service {
