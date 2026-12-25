@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 370 |
-| Open | 60 (31 defects, 29 tasks) |
-| Closed | 310 |
+| Open | 59 (31 defects, 28 tasks) |
+| Closed | 311 |
 | Next id | BUG-0371 |
 
 ## Open bugs by severity
 
-5 high, 26 medium, 29 low.
+5 high, 22 medium, 32 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -19,33 +19,31 @@
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0365](#bug_0365) | high | defect | The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
-| [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
 | [BUG-0048](#bug_0048) | medium | defect | Nothing checks at start-up that the disk can hold a day's WAL, and nothing shows that a full disk stops the sequencer cleanly |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
-| [BUG-0060](#bug_0060) | medium | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium | task | A member cannot ask the venue what it is holding |
-| [BUG-0113](#bug_0113) | medium | defect | Without a recovery service, the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it |
+| [BUG-0113](#bug_0113) | medium | defect | A request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it |
 | [BUG-0119](#bug_0119) | medium | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
 | [BUG-0121](#bug_0121) | medium | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
 | [BUG-0134](#bug_0134) | medium | defect | A venue running without a standby says so once, and not at all when no follower is connected |
 | [BUG-0173](#bug_0173) | medium | task | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
 | [BUG-0184](#bug_0184) | medium | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
 | [BUG-0209](#bug_0209) | medium | task | No scenario reaches the halt when a matching engine cannot account for the orders the venue holds |
-| [BUG-0229](#bug_0229) | medium | task | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
 | [BUG-0242](#bug_0242) | medium | task | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
-| [BUG-0331](#bug_0331) | medium | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0360](#bug_0360) | medium | defect | A timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each, back to back |
 | [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
 | [BUG-0370](#bug_0370) | medium | defect | Some settings may be left out of a component's file, and the component then quietly uses a value written only in its code |
+| [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
+| [BUG-0229](#bug_0229) | low | task | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
 | [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 17,000 lines, its checks in one function of 7,900 lines |
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
@@ -60,6 +58,7 @@
 | [BUG-0328](#bug_0328) | low | defect | The Java decoders make an array as long as whatever count a message says, before reading any entry |
 | [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
 | [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
+| [BUG-0331](#bug_0331) | low | task | Try taking writes to the WAL file off the sequencer's thread altogether |
 | [BUG-0334](#bug_0334) | low | defect | The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it |
 | [BUG-0344](#bug_0344) | low | defect | The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support |
 | [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
@@ -383,7 +382,7 @@ waiting for a processor when its queue grows; then a fix for each.
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | low |
 | Kind | task |
 | Found | 2026-12-11 |
 | Recorded | 2026-12-11 |
@@ -791,7 +790,7 @@ Related: [BUG-0241](#bug_0241), the length of Symbol; docs/venue/gateway_refusal
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | low |
 | Kind | task |
 | Found | 2026-11-04 |
 | Recorded | 2026-11-04 |
@@ -945,9 +944,13 @@ the purpose and scenario 52 run against it: the engine asked for the halt, the f
 not lead and wrote nothing, the leading sequencer wrote a `TechnicalEvent` at seq 3001, and the engine applied it and
 halted. That build is not the venue's, and the check is not repeated.
 
-**What is wanted.** A scenario in which the WAL begins after the first command of the day and an engine with a damaged
-region takes the lead: trading halts by the command, nothing is cancelled, and an order sent afterwards is refused.
-It becomes possible once the WAL is reclaimed ([BUG-0048](#bug_0048)).
+**Decided (25 December 2026): the halt is removed, and this entry is dismissed with it.** The WAL is never trimmed
+(see [BUG-0048](#bug_0048)), so it always reaches the first command of the day and the second case of R-0123 cannot
+arise: a follower that has lost its first segment is sent every record again, and an instance running without high
+availability refuses to start ([BUG-0210](#bug_0210)). Andrew decided to remove the second case from R-0123 in the book,
+the matching engine's decision to ask for the halt, and the sequencer's handling of the request, rather than keep code
+for a case that cannot arise and can be tested only in a build altered for the purpose. That is a code change, to be
+made after BUG-0360, BUG-0361 and BUG-0370; this entry is dismissed when it is made.
 
 ### BUG-0134: A venue running without a standby says so once, and not at all when no follower is connected {#bug_0134}
 
@@ -1090,7 +1093,7 @@ still be running, which is a question for the framework; and whether that test's
 for the second connection's 50,000 messages is too tight on a busy machine, since it failed there with
 and without the change for BUG-0112.
 
-### BUG-0113: Without a recovery service, the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it {#bug_0113}
+### BUG-0113: A request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it {#bug_0113}
 
 | | |
 |---|---|
@@ -1098,8 +1101,8 @@ and without the change for BUG-0112.
 | Found | 2026-10-04 |
 | Recorded | 2026-10-04 |
 | How | Checking whether the sequencer holds its write-ahead log in memory, while sizing the record of identifiers for part 4.3 of [change_of_sequencer_leader.md](availability/change_of_sequencer_leader.md) |
-| Impact | Nothing removes records from the WAL during the day, because answering members reads it: about 46 GB in one sequencer's WAL at the close of a 40 million order day and about 230 GB at 200 million, worked out from measured record sizes, so a disk smaller than the day stops the sequencer writing, and a sequencer restarted late in the day has the more to read. A request reaching far back reads up to the whole day's WAL from disk, by the arithmetic below up to about two minutes at 200 million orders; the reading thread answers one request at a time, so every other member's resend or missed reports waits behind it, and a returning member's new reports are held until its missed ones are sent. Orders are not held up: the reads are not made on the thread that sequences orders |
-| Description | A member can ask the venue to send its reports again, and a member returning after a time away is sent the reports it missed. Both are answered by reading the sequencer's WAL, which holds every member's records together, so the WAL has to keep the whole day and a request from early in the day means reading through most of it. The remedy chosen is a separate recovery service that keeps each member's reports in a store of its own. This entry is the fullest account of that service until its design document is written, at step 5 of the order of work in the bug review |
+| Impact | A request reaching far back, or a member returning after a long time away, is answered by reading back through the whole day's WAL on the sequencer's reading thread, which serves every member, so every other member's resend waits behind it. The WAL itself is kept whole for the day in any case: it is never trimmed |
+| Description | A member can ask the venue to send its reports again, and a member returning after a time away is sent the reports it missed. Both are answered by reading the sequencer's WAL, which holds every member's records together, so a request from early in the day means reading through most of it. The remedy chosen is a separate recovery service that keeps each member's recent reports in a store of its own |
 
 **What happens.** Two requests are answered by reading the sequencer's WAL. Both reads are made by the leading
 sequencer's WAL reading thread, not the thread that sequences orders (the first step, below), and
@@ -1146,10 +1149,9 @@ runs on, not memory.
 channel apart from order entry. It follows the sequencer's log, as the publishers do, writes each
 member's execution reports into that member's own store, and answers resend requests itself, so the
 sequencer never serves one. Reaching a member's reports then means reading only that member's
-reports. It also means the reports are no longer a reason for the sequencer's log to cover the whole
-day: once the matching engine's checkpoint exists, the log need only reach back to it, and could be
-reclaimed during the day, which bounds both its size and the time a restarted sequencer spends reading
-it at startup.
+reports. The sequencer's log is still kept whole for the
+whole day: the WAL is never trimmed (decided by Andrew on 25 December 2026, see [BUG-0048](#bug_0048)), so the
+service exists to serve members, not to let the log be shortened.
 
 **Decided (2026-11-08): the recovery service keeps a fixed count of recent messages for each comp
 id.** For each comp id it keeps the most recent application messages sent to that comp id during
@@ -1182,7 +1184,7 @@ reads gave 4 to 13 ms, at most 3%, and every report. The 99th percentile was cho
 single wait was found not to tell the two apart, a few orders waiting about 100 ms either way ([BUG-0291](#bug_0291)).
 Running scenario 131 also found [BUG-0292](#bug_0292).
 
-**Left before this entry closes:** the recovery service, with [BUG-0048](#bug_0048).
+**Left before this entry closes:** the recovery service.
 
 **Decided (22 November 2026): undelivered reports are all kept.** The count settles resends: a resend asks for
 messages the member has already been sent, under FIX sequence numbers, and for numbers beyond what is kept
@@ -1208,7 +1210,7 @@ the count are lost.
    change of leader of the service or of the sequencer.
 3. The service acknowledges a WAL position only once what it needs to answer from that position is durable,
    or held by its other instance, so that a restart neither loses a report it has acknowledged nor stores one
-   twice. The WAL is reclaimed ([BUG-0048](#bug_0048)) only up to a position the service can still recover.
+   twice.
 4. A request from far back is answered in batches, oldest first, with a bound on the memory it takes and
    without holding up the service's following of the WAL. The present code sizes its working window as the
    records asked for plus the records to skip; the service must not allocate in proportion to how far back
@@ -1464,7 +1466,7 @@ the arbiters and witness are quieter and can wait until something needs explaini
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | low |
 | Kind | task -- a performance characteristic nothing currently reports |
 | Found | 2026-08-28 |
 | Recorded | 2026-08-28 |
@@ -1548,29 +1550,6 @@ specifying them separately means specifying it twice. The note also records why 
 built on a cursor cannot have BUG-0051 -- and why a proposed one that could is a warning sign
 rather than a gain in test coverage.
 
-### BUG-0047: Disaster recovery is not modelled {#bug_0047}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task -- design not started, deliberately deferred |
-| Found | 2026-08-06, noted while settling the primary/backup gateway pair |
-| Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
-| How | Reading the gateway HA design's own open-questions section against the bug list |
-| Impact | No second-site capability, and the shape of one is not decided |
-| Description | Real venues offer a third connection point at a second site, for disaster recovery, which works under different rules from the gateway instances at the main site. The venue has no such thing, and how it should work has deliberately not been decided yet |
-
-Venues publish a third address at a second site. It runs under a **different regime** from the
-gateway instances at the main site: typically a start-of-day sequence reset, and no continuity of in-flight
-state.
-
-**So it is not a third gateway instance and must not be built as one.** Adding it as another
-instance members may log on to would produce exactly the wrong thing -- a site that claims continuity
-it cannot deliver, discovered at the moment it is needed.
-
-Deliberately out of scope for 0.3.0 and not urgent. Recorded here because "we decided not to do
-this yet" and "nobody has thought about it" are different states, and only one of them is true.
-
 ### BUG-0048: Nothing checks at start-up that the disk can hold a day's WAL, and nothing shows that a full disk stops the sequencer cleanly {#bug_0048}
 
 | | |
@@ -1609,9 +1588,12 @@ exception, and not as a failure part way through appending a record.
    a run: the sequencer stops writing, logs an Error naming the full disk, and does not crash part way or carry on as
    though the records had been written.
 
-The leading sequencer also logs a Warning every 30 seconds once the WAL holds more than 5 million records, saying that
-nothing is reclaiming it. With the WAL never trimmed, that message describes the venue working as designed, and it is
-to be changed.
+4. **A warning during the day.** The leading sequencer logs a Warning when the free space on the WAL's disk falls below
+   what the rest of the configured day needs, so that an operator hears of a disk filling before it is full.
+5. **The Warning that nothing is reclaiming the WAL removed.** The leading sequencer logs a Warning every 30 seconds
+   once the WAL holds more than 5 million records, saying that nothing is reclaiming it. With the WAL never trimmed,
+   that message describes the venue working as designed, and on a busy day it would be logged all afternoon. Decided
+   by Andrew on 25 December 2026: it is removed, and item 4 takes its place.
 
 **What a day of retention costs, measured 2026-08-31 rather than estimated.** A twenty-minute
 run of 2,496,000 orders wrote 9,284,048 records into 686 four-megabyte segments, which gives the
@@ -2485,6 +2467,30 @@ The Java tools' configuration has not been examined.
 Related: the configuration chapter of the book, which is to state the rule that every setting is required.
 
 ## Closed
+
+### BUG-0047: Disaster recovery is not modelled {#bug_0047}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task -- design not started, deliberately deferred |
+| Found | 2026-08-06, noted while settling the primary/backup gateway pair |
+| Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
+| Dismissed | 2026-12-25 -- moved to the roadmap's open design questions, as "Disaster recovery to a second site": it is a feature not yet designed, not a fault in what the venue does. Decided by Andrew |
+| How | Reading the gateway HA design's own open-questions section against the bug list |
+| Impact | No second-site capability, and the shape of one is not decided |
+| Description | Real venues offer a third connection point at a second site, for disaster recovery, which works under different rules from the gateway instances at the main site. The venue has no such thing, and how it should work has deliberately not been decided yet |
+
+Venues publish a third address at a second site. It runs under a **different regime** from the
+gateway instances at the main site: typically a start-of-day sequence reset, and no continuity of in-flight
+state.
+
+**So it is not a third gateway instance and must not be built as one.** Adding it as another
+instance members may log on to would produce exactly the wrong thing -- a site that claims continuity
+it cannot deliver, discovered at the moment it is needed.
+
+Deliberately out of scope for 0.3.0 and not urgent. Recorded here because "we decided not to do
+this yet" and "nobody has thought about it" are different states, and only one of them is true.
 
 ### BUG-0136: Whether any copy of the log outside the leader's machine could recover the commands lost with it is not known {#bug_0136}
 

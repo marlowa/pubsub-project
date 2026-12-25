@@ -452,6 +452,13 @@ Each entry is a decision. Where what it describes is not built, the entry says s
   gateway a change to that gateway alone. Open until a deployment with more gateways forces the
   choice.
 
+- **Disaster recovery to a second site.** Real venues publish a third connection point at a second site, for
+  members to use when the main site is lost. It works under different rules from the gateway instances at the main
+  site: typically the session's sequence numbers start again at the start of the day, and orders in flight are not
+  carried over. So it must never be built as a third gateway instance that members may log on to: that would claim a
+  continuity it cannot deliver, discovered at the moment it is needed. Not designed, and deliberately left until the
+  venue at one site is complete.
+
 - **Market data integration mechanism.** Depends on requirements from the downstream market data consumer. Possibilities: another WAL follower, topic-based pubsub, or bespoke mechanism. Under investigation.
 
 - **Long-term retention and archival of audit records.** How long the write-ahead log, the matching

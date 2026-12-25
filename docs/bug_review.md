@@ -8,15 +8,15 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 60 open entries, and each is judged below. The figures:
+There are 59 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
 | Breach of a named principle | 2: BUG-0119, BUG-0363; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
-| Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
-| New requirement | 9 |
+| Decided, and waiting to be built | 2: BUG-0048, the check of the disk, and BUG-0113, the recovery service |
+| New requirement | 8 |
 | Investigation | 17 |
 | Test or tool | 13 |
 | Defect that breaks no principle | 10: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0360, BUG-0364, BUG-0365, BUG-0370 |
@@ -109,12 +109,12 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0367](bug_list.md#bug_0367) | It is a test that failed once on a heavily loaded machine and passes alone; no run of the venue has shown the fault |
 | [BUG-0356](bug_list.md#bug_0356) | No component has been seen to miss the end of the day; in the one run that came closest, it arrived 24 seconds after it was written |
 | [BUG-0314](bug_list.md#bug_0314) | It is a property no model checks yet; no run has shown the leading engine stop acting on commands |
-| [BUG-0113](bug_list.md#bug_0113), [BUG-0048](bug_list.md#bug_0048) | The WAL grows through the day and is archived at the end of it, so its size is bounded by one day's trading. The recovery service that reclaims it during the day is decided, and is the largest piece of work after the plan |
+| [BUG-0113](bug_list.md#bug_0113), [BUG-0048](bug_list.md#bug_0048) | The WAL is kept whole for the day and archived at the end of it, so its size is bounded by one day's trading, and the disk is sized to hold it. The recovery service that serves resends from its own store is decided, and is the largest piece of work after the plan |
 | [BUG-0209](bug_list.md#bug_0209) | A missing scenario, possible once BUG-0048 is done |
 | [BUG-0216](bug_list.md#bug_0216) | A cost of a few microseconds at the median, within the venue's measured latency |
 | [BUG-0291](bug_list.md#bug_0291) | About one order in a thousand is delayed while another member is sent 100,000 reports at once; nothing is lost |
 | [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
-| [BUG-0089](bug_list.md#bug_0089), [BUG-0046](bug_list.md#bug_0046), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060), [BUG-0047](bug_list.md#bug_0047) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
+| [BUG-0089](bug_list.md#bug_0089), [BUG-0046](bug_list.md#bug_0046), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
 | [BUG-0309](bug_list.md#bug_0309) | A member's SequenceReset that moves its numbering back is ignored instead of answered with a Reject; the session is not damaged |
 | [BUG-0344](bug_list.md#bug_0344) | The venue cannot amend an order yet, so an amend has no effect; the member is left without an answer, but its orders are not affected |
 | [BUG-0329](bug_list.md#bug_0329) | The gateways check every field a member sends against its own limit, so nothing too long gets past them |
@@ -181,13 +181,13 @@ Five entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0113](bug_list.md#bug_0113): without a recovery service the WAL cannot be reclaimed during the day, and a request reaching far back is read from the whole day's WAL, delaying every other member's recovery behind it; lowered to medium on 28 November 2026, since the reads no longer hold up orders | **Decided**, its first step built | Since 23 November 2026 both reads are made by the sequencer's reading thread (`ha_test.py` scenarios 131 and 132), and `scripts/check_standards.py` permits neither on the sequencer's thread | The recovery service, with BUG-0048 |
-| [BUG-0048](bug_list.md#bug_0048): nothing removes records from the WAL during the day, so it grows through the whole trading day | **Decided**, and waiting to be built | `Wal::truncate_below` is called by nothing, and nothing reclaims the WAL during the day. Of the positions retention depends on, the matching engine's position is not reported to the sequencer, and members' resends are to be served by the recovery service's own store | The recovery service built; the engine's position reported; and retention anchored to the lower of the follower's acknowledgement and the engine's checkpoint |
+| [BUG-0113](bug_list.md#bug_0113): a request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it; lowered to medium on 28 November 2026, since the reads no longer hold up orders | **Decided**, its first step built | Since 23 November 2026 both reads are made by the sequencer's reading thread (`ha_test.py` scenarios 131 and 132), and `scripts/check_standards.py` permits neither on the sequencer's thread | The recovery service |
+| [BUG-0048](bug_list.md#bug_0048): nothing checks at start-up that the disk can hold a day's WAL, and nothing shows that a full disk stops the sequencer cleanly | **Decided**, and waiting to be built | The WAL is never trimmed (decided 25 December 2026), so the disk must hold a day of it: about 1,153 bytes per order, measured. No free-space check exists, and no test fills the disk | The size documented; a free-space check at start-up and a warning during the day; a test that a full disk stops the sequencer cleanly; the Warning that nothing is reclaiming the WAL removed |
 | [BUG-0332](bug_list.md#bug_0332): with four sessions, orders still occasionally take over 10 milliseconds, from a stall of the follower sequencer and from the leading sequencer's thread being slow to take its messages | **Investigation** | Two of eight load runs on 11 December 2026, after BUG-0175 was fixed: 216 and 13 orders over 10 ms, from different causes | Runs with both sequencers sampled and the scheduler's events recorded, to find each cause |
 | [BUG-0331](bug_list.md#bug_0331): try taking writes to the WAL file off the sequencer's thread altogether | **Investigation**, an experiment Andrew asked for | The sequencer's thread writes every record into a mapped file, so the kernel's handling of that file happens on it | The experiment as the entry describes, measured against the change of BUG-0175 |
 | [BUG-0356](bug_list.md#bug_0356): a component still catching up on the day's records when the trading day ends can miss the end of the day | **Investigation** | In one run on 21 December 2026 the end of the day arrived 24 seconds after it was written, and a publisher may stop after 10; none has been seen to miss it | A run in which the recorder does not hold the leading publisher up |
 
-**Recommended order in this area.** BUG-0113 and BUG-0048 are the recovery service, decided and to be built.
+**Recommended order in this area.** BUG-0048 is small and decided. BUG-0113 is the recovery service, decided and to be built.
 BUG-0332 is an investigation to schedule, and BUG-0331 an experiment. BUG-0356 needs one run.
 
 ## 3. The matching engine
@@ -285,7 +285,7 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Nine entries.
+Eight entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -293,7 +293,6 @@ Nine entries.
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
 | [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
-| [BUG-0047](bug_list.md#bug_0047): disaster recovery is not modelled | **New requirement**, deliberately deferred | Not designed | Nothing until Andrew says |
 | [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
 | [BUG-0353](bug_list.md#bug_0353): memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path | **Investigation** | Eighteen alternating runs in measurement mode, 21 Dec 2026: the recorder and Kafka add 2 to 4 µs at the median, the order viewer in its first seconds about 4 more; two loops copying memory on the efficiency cores add 14 µs with no recorder at all | The same comparison on a machine like the production ones, with Kafka on machines of its own |
 | [BUG-0355](bug_list.md#bug_0355): the order viewer copies the whole of an order's fields and steps for every event of it | **Defect that breaks no principle** | Its threads' processor time over two batches of 10,000 orders: about a fifth of a core once started, most of it the main thread and the garbage collector; one reader for each writer schema took the main thread from 100 to 77 microseconds an event | A profile, then add to an order in place |

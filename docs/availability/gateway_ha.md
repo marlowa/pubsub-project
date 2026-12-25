@@ -121,7 +121,7 @@ Each of these is a real limit, and each is recorded:
 - **A comp id may hold a session only once venue-wide, and that is not enforced.** The sequencer
   logs when an identity binds while it is already bound elsewhere; refusing the second session is
   recorded in the [roadmap](../roadmap.md), under gateway availability, fairness and identity.
-- **Disaster recovery is not modelled** ([BUG-0047](../bug_list.md#bug_0047)).
+- **Disaster recovery is not modelled**: it is an open design question in the [roadmap](../roadmap.md).
 
 ---
 
@@ -378,7 +378,8 @@ session is still served by one instance.
   18 ms for 4 MB, which is comfortable for a reconnect and would not be for anything frequent. A
   cursor per session, or skipping segments, would trade work on the order path or memory for it,
   and neither is worth paying while a replay is rare.
-- **Disaster recovery.** A second site is not a third gateway instance. [BUG-0047](../bug_list.md#bug_0047).
+- **Disaster recovery.** A second site is not a third gateway instance. It is an open design question in the
+  [roadmap](../roadmap.md).
 - **What happens to members' orders when their gateways are down for longer than the grace period?**
   [BUG-0281](../bug_list.md#bug_0281). The next section sets out the question and the recommendation.
 
