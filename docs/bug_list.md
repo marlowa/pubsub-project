@@ -17,7 +17,7 @@
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
-| [BUG-0048](#bug_0048) | medium | defect | Nothing removes records from the WAL during the day, so it grows through the whole trading day |
+| [BUG-0048](#bug_0048) | medium | defect | Nothing checks at start-up that the disk can hold a day's WAL, and nothing shows that a full disk stops the sequencer cleanly |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0060](#bug_0060) | medium | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -1585,39 +1585,47 @@ it cannot deliver, discovered at the moment it is needed.
 Deliberately out of scope for 0.3.0 and not urgent. Recorded here because "we decided not to do
 this yet" and "nobody has thought about it" are different states, and only one of them is true.
 
-### BUG-0048: Nothing removes records from the WAL during the day, so it grows through the whole trading day {#bug_0048}
+### BUG-0048: Nothing checks at start-up that the disk can hold a day's WAL, and nothing shows that a full disk stops the sequencer cleanly {#bug_0048}
 
 | | |
 |---|---|
 | Severity | medium |
-| Found | 2026-08-24, and re-diagnosed 2026-08-30 |
+| Found | 2026-08-24, and re-diagnosed 2026-08-30 and 2026-12-25 |
 | Recorded | 2026-08-24 |
-| How | Originally by checking a claim in `wal_and_ha.md` against the code. The re-diagnosis came from asking what a restarted matching engine would recover from |
-| Impact | The WAL grows for as long as the venue runs: about 46 GB in one sequencer's WAL at the close of a 40 million order day, and about 230 GB at 200 million, worked out from measured record sizes. A disk smaller than the day stops the sequencer writing, and a sequencer restarted late in the day has the more to read |
-| Description | The sequencer's WAL keeps every record of the trading day and nothing removes any of them during the day, so the WAL grows for as long as the venue runs. Reclaiming the older part during the day waits for the recovery service of BUG-0113, which will hold what members may still ask for |
+| How | Originally by checking a claim in `wal_and_ha.md` against the code. Re-diagnosed on 2026-12-25, when Andrew decided that the WAL is never trimmed, so that what is missing is a check of the disk and a test of the disk filling, not a way to reclaim the WAL |
+| Impact | A sequencer started on a disk too small for the day's WAL runs until the disk fills, part way through the trading day, and what it then does has never been tested. Whether it stops cleanly and says why, or fails in some other way, is not known |
+| Description | The WAL is kept whole for the whole trading day, so the disk must be large enough to hold a day of it. Nothing checks that when a sequencer starts, and no test fills the disk to show that the sequencer then stops cleanly with a message naming the cause |
+
+**The decision this rests on.** The WAL is never trimmed: it is kept whole for the whole trading day, and no segment
+is deleted while the venue runs (decided by Andrew on 25 December 2026; the reasons are in the
+[roadmap's decision log](roadmap.md) and in [wal.md](durability/wal.md), "Retention and truncation"). A disk too small
+for a day's WAL therefore cannot be made to work by software. It is a matter of sizing the disk, documenting the size
+needed, and checking it.
 
 **What the WAL does.** The sequencer writes its WAL into segments of 4 MB, and nothing deletes a segment during
 the trading day. `Wal::take_snapshot()`, which the matching engine publisher calls on a timer, records where the WAL
-has reached and deletes nothing. `Wal::truncate_below()` deletes every segment wholly below a position it is given, and
-no component calls it; only a benchmark does. Once the WAL holds more than 5 million records, the leading sequencer
-logs a Warning every 30 seconds saying that nothing is reclaiming it. At the end of the trading day the WALs are
-archived, and the next day starts with empty ones.
+has reached and deletes nothing. `Wal::truncate_below()` is used only by the library's own tests and a benchmark. At the
+end of the trading day the WALs are archived, and the next day starts with empty ones. Each segment is written out in
+full by the WAL's helper thread, a few segments ahead of the one being written, before anything is appended to it
+(`WalWriter::fill_new_segment`), so a full disk shows as a failure to write out a new segment, which raises an
+exception, and not as a failure part way through appending a record.
 
-**Why nothing may be deleted yet.** A segment may be deleted only when nothing can still ask for a record in it. Two
-positions decide that:
+**What is wanted.**
 
-| Position | State |
-|---|---|
-| The follower sequencer's acknowledgement | Known to the leader (`ReplicatedWal::peer_acked_through_`) |
-| The matching engine's checkpoint, the position up to which its saved open orders are complete | Recorded by the engine in its open-order region (`MappedSlotStore::publish`, read back by `OrderBook::recover()`), and carried to the sequencer by no message, so the sequencer cannot know it |
+1. **The size documented.** The disk a sequencer needs for a day, from the figures below: about 1,153 bytes per order,
+   so 46 GB for one sequencer's WAL in a day of 40 million orders and 92 GB on a machine running both sequencers, plus
+   the matching engine publishers' WALs, not yet measured. It belongs in the operations documents, with the warning
+   that the figure must be measured again whenever the set of messages sequenced for each order changes.
+2. **A check at start-up.** A sequencer compares the free space on the WAL's disk with what the configured busiest day
+   needs, and says so at once if it is short, rather than when the disk fills during the day. Whether it refuses to
+   start or warns is to be decided.
+3. **A test that a full disk stops the sequencer cleanly.** The WAL's directory on a small filesystem that fills during
+   a run: the sequencer stops writing, logs an Error naming the full disk, and does not crash part way or carry on as
+   though the records had been written.
 
-Members' resends are a third reason to keep records, and stop being one once the recovery service of
-[BUG-0113](#bug_0113) keeps members' reports in its own store (R-0008, decided 8 November 2026, below).
-
-**Why deleting on a timer would be wrong.** A component recovering from a checkpoint asks for every record after its
-position. A segment deleted below that position makes the answer unavailable, with no error at either end, and the
-busier the venue the sooner. So the WAL is kept whole until both positions are known: a full disk is a visible and
-bounded problem, and a reader silently given nothing is neither.
+The leading sequencer also logs a Warning every 30 seconds once the WAL holds more than 5 million records, saying that
+nothing is reclaiming it. With the WAL never trimmed, that message describes the venue working as designed, and it is
+to be changed.
 
 **What a day of retention costs, measured 2026-08-31 rather than estimated.** A twenty-minute
 run of 2,496,000 orders wrote 9,284,048 records into 686 four-megabyte segments, which gives the
@@ -1672,13 +1680,10 @@ the kernel's writeback thresholds matter here -- see
 [filesystem requirements](operations/filesystem_requirements.md), where a mount option turned
 out to decide whether the sequencer stalled.
 
-**Storage is not the constraint, and that settles one thing:** 1.7 TB free holds roughly
-eighteen typical days for both sequencers. So the retention period should be chosen by what a
-member needs in order to reconnect and resend, not by what happens to fit. A period that is a
-by-product of disk size is exactly what R-0008 forbids.
-
-**It does put a deadline on this entry, though.** Nothing reclaims anything today, and at 46 GB
-a day a disk fills in about a month of trading. This has stopped being a tidiness question.
+**Storage is not the constraint for a day:** 1.7 TB free holds roughly eighteen typical days
+for both sequencers. The archived WALs of past days are a separate question, of how long the
+venue's records must be kept and where, which the roadmap lists under long-term retention and
+archival.
 
 **The rate is worth recording next to the volume**, because it is what the storage has to
 sustain rather than merely hold: 1.97 MB/s for the primary averaged across a 6.5-hour day at 40
@@ -1691,10 +1696,14 @@ measured under a burst -- see [BUG-0060](#bug_0060).
 as it stands. A change that adds one sequenced message per order makes it 4.72 and a typical day
 58 GB, so this arithmetic should be redone whenever the set changes.
 
+**The messages kept for each member's resends.** This is the recovery service's design
+([BUG-0113](#bug_0113)), not the disk's. It is kept here because the figures it rests on came from
+the same measurements, and other documents cite them here.
+
 **DECIDED 2026-11-08: a fixed count of recent messages for each comp id, the same count for every
-comp id, with a FIX gap fill beyond it.** This replaces the decision of 2026-08-31 to keep the whole
-trading day, which would have meant every resend being served from a record of the whole day: about
-230 GB for one sequencer on a 200 million order day.
+comp id, with a FIX gap fill beyond it.** Resends are then served from the recovery service's own
+store, not by reading back through a record of the whole day: about 230 GB for one sequencer on a
+200 million order day.
 
 What is decided:
 
@@ -1710,10 +1719,8 @@ What is decided:
 - A resend request for a message older than the N kept is answered with a FIX gap fill: a
   SequenceReset with GapFillFlag set, covering the messages that are no longer kept.
 - No message from an earlier trading day can be asked for. Every trading day starts fresh.
-- The sequencer's write-ahead log then no longer has to reach back for resends at all. Its retention
-  is anchored to the follower's acknowledgement and the matching engine's checkpoint, the first two
-  positions in the table above, so the third position in that table is replaced by the recovery
-  service's own store.
+- The sequencer's write-ahead log then no longer has to be read back for resends at all. It is
+  still kept whole for the day: it is not trimmed when resends stop needing it.
 
 This is the practice of the London Stock Exchange and Turquoise, and it was chosen because it is the
 established practice at other exchanges, which members already know how to work with.
@@ -1764,19 +1771,8 @@ be one more setting for each comp id that an operator could get wrong, and a mem
 then depend on configuration it cannot see. If the busiest members' windows prove too short in
 practice, this is the change to make.
 
-**What closing this entry needs**, now that the period is decided:
-
-- The recovery service and its store for each comp id ([BUG-0113](#bug_0113)).
-- The PDU that carries the matching engine's checkpoint position to the sequencer.
-- A generation number, so that a reused segment's old records are not replayed as current
-  (`WalEntryHeader` has an unused `filler(8)` field for one).
-- The reclaiming itself, anchored to the lower of the follower's acknowledgement and the matching
-  engine's checkpoint.
-
-Until that is built the log grows without bound, which remains the right way to be wrong.
-
-Related: [BUG-0046](#bug_0046), since a member's resend is served from this log; and the checkpoint
-work, which cannot be completed without this.
+Related: [BUG-0113](#bug_0113), the recovery service, which serves members' resends from a store of
+its own.
 
 ### BUG-0068: The specification states behaviour that almost nothing tests {#bug_0068}
 
