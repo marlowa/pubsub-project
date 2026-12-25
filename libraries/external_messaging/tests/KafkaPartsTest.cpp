@@ -6,6 +6,10 @@
  * @brief Tests of what the Kafka implementation does without a Kafka. scripts/kafka_recorder_test.py tests it with one.
  */
 
+#include <pthread.h>
+#include <sched.h>
+#include <sys/poll.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -14,18 +18,21 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <librdkafka/rdkafka.h>
 
+#include <external_messaging/BorrowedAffinity.hpp>
 #include <external_messaging/KafkaAuthentication.hpp>
 #include <external_messaging/KafkaConnectionConfiguration.hpp>
 #include <external_messaging/KafkaDeleter.hpp>
 #include <external_messaging/KafkaProperties.hpp>
 #include <external_messaging/KafkaRequest.hpp>
 #include <external_messaging/KafkaRequestList.hpp>
+#include <external_messaging/WakeUpDescriptor.hpp>
 #include <pubsub_itc_fw/ThreadWithJoinTimeout.hpp>
 
 namespace external_messaging {
@@ -60,6 +67,20 @@ void expect_accepted(const KafkaProperties& properties) {
     for (const auto& [name, value] : properties) {
         EXPECT_EQ(rd_kafka_conf_set(configuration.get(), name.c_str(), value.c_str(), error.data(), error.size()), RD_KAFKA_CONF_OK) << error;
     }
+}
+
+// Whether the descriptor can be read now, without waiting.
+bool is_readable(const WakeUpDescriptor& descriptor) {
+    pollfd watched{descriptor.get(), POLLIN, 0};
+    constexpr int do_not_wait = 0;
+    return ::poll(&watched, 1, do_not_wait) == 1 && (watched.revents & POLLIN) != 0;
+}
+
+cpu_set_t affinity_of(pthread_t thread) {
+    cpu_set_t cpus;
+    CPU_ZERO(&cpus);
+    EXPECT_EQ(pthread_getaffinity_np(thread, sizeof(cpus), &cpus), 0);
+    return cpus;
 }
 
 std::unique_ptr<KafkaRequest> make_request(const std::string& topic) {
@@ -147,6 +168,57 @@ TEST(KafkaRequestListTest, NothingIsLostWhenOneThreadAddsWhileAnotherTakes) {
     ASSERT_TRUE(taker.join_with_timeout(std::chrono::seconds(10)));
     ASSERT_EQ(taken.size(), number_of_requests);
     EXPECT_TRUE(std::is_sorted(taken.begin(), taken.end()));
+}
+
+TEST(WakeUpDescriptorTest, ItIsReadableAfterASignalUntilItIsCleared) {
+    const WakeUpDescriptor descriptor;
+    EXPECT_FALSE(is_readable(descriptor));
+    descriptor.signal();
+    descriptor.signal();
+    EXPECT_TRUE(is_readable(descriptor));
+    descriptor.clear();
+    EXPECT_FALSE(is_readable(descriptor)) << "one clear did not undo every signal before it";
+    descriptor.clear();
+    EXPECT_FALSE(is_readable(descriptor));
+    descriptor.signal();
+    EXPECT_TRUE(is_readable(descriptor));
+}
+
+TEST(BorrowedAffinityTest, TheThreadRunsWhereTheLenderMayAndGoesBackAfterwards) {
+    const cpu_set_t own = affinity_of(pthread_self());
+    // The lender may run on one CPU only, the first this thread may run on, so that the two affinities differ wherever this thread
+    // may run on more than one.
+    int first_cpu = 0;
+    while (CPU_ISSET(first_cpu, &own) == 0) {
+        ++first_cpu;
+    }
+    cpu_set_t lenders{};
+    CPU_ZERO(&lenders);
+    CPU_SET(first_cpu, &lenders);
+
+    std::atomic<bool> lender_ready{false};
+    std::atomic<bool> lender_may_stop{false};
+    std::atomic<pthread_t> lender_id{};
+    pubsub_itc_fw::ThreadWithJoinTimeout lender([&]() {
+        EXPECT_EQ(pthread_setaffinity_np(pthread_self(), sizeof(lenders), &lenders), 0);
+        lender_id.store(pthread_self(), std::memory_order_release);
+        lender_ready.store(true, std::memory_order_release);
+        while (!lender_may_stop.load(std::memory_order_acquire)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
+    while (!lender_ready.load(std::memory_order_acquire)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    {
+        const BorrowedAffinity borrowed(lender_id.load(std::memory_order_acquire));
+        const cpu_set_t during = affinity_of(pthread_self());
+        EXPECT_TRUE(CPU_EQUAL(&during, &lenders) != 0);
+    }
+    const cpu_set_t after = affinity_of(pthread_self());
+    EXPECT_TRUE(CPU_EQUAL(&after, &own) != 0);
+    lender_may_stop.store(true, std::memory_order_release);
+    ASSERT_TRUE(lender.join_with_timeout(std::chrono::seconds(10)));
 }
 
 } // namespaces

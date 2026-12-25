@@ -55,6 +55,7 @@ add_executable(external_messaging_tests
         tests/AvroBinaryWriterTest.cpp
         tests/ExternalMessagingConfigurationLoaderTest.cpp
         tests/KafkaStatisticsTest.cpp
+        tests/ProducerFactoryTest.cpp
         tests/RegisteredSchemaCheckTest.cpp
         tests/TestProducerTest.cpp
         "${EVERY_AVRO_TYPE_DIR}/every_avro_type.hpp"
@@ -69,7 +70,13 @@ target_link_libraries(external_messaging_tests PRIVATE
 )
 
 if(ENABLE_KAFKA)
-    target_sources(external_messaging_tests PRIVATE tests/KafkaPartsTest.cpp tests/SchemaRegistryClientTest.cpp)
+    target_sources(external_messaging_tests PRIVATE
+            tests/KafkaPartsTest.cpp
+            tests/KafkaProducerFactoryTest.cpp
+            tests/KafkaProducerTest.cpp
+            tests/SchemaRegistryClientTest.cpp
+            tests/SchemaRegistryStartupCheckTest.cpp
+    )
 endif()
 
 if(avro-cpp_FOUND)

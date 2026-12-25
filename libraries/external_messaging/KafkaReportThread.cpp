@@ -259,7 +259,9 @@ void KafkaReportThread::on_not_stored(const rd_kafka_message_t& message) {
     if (message.err == RD_KAFKA_RESP_ERR_NO_ERROR) {
         report->reason = "Kafka confirmed messages out of order, which it does when a topic has more than one partition";
     } else {
-        report->reason = fmt::format("{}{}{}", rd_kafka_message_errstr(&message), fatal_error.empty() ? "" : "; ", fatal_error);
+        // Not rd_kafka_message_errstr(), which gives the payload as the text of the error whenever there is a payload, and every payload
+        // starts with a byte of 0, which ends the text before it starts.
+        report->reason = fmt::format("{}{}{}", rd_kafka_err2str(message.err), fatal_error.empty() ? "" : "; ", fatal_error);
     }
     sender_->send(std::move(report));
 }
