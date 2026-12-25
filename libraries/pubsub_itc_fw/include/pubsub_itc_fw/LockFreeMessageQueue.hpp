@@ -319,7 +319,11 @@ template <typename T> class LockFreeMessageQueue {
         return tail->next_.load(std::memory_order_acquire) == nullptr;
     }
 
-    // To test for priority inversion we need to add some hooks that are just used by a unit test.
+    // Called by enqueue() after it has made its node the head and before it links the previous head to that node. A unit
+    // test sets it to hold a producer at that point, and checks that while it is held a consumer can take neither its
+    // message nor any message a second producer enqueues after it, and that once it is let go both arrive, in order.
+    // Nothing else sets it, and it is public so that the test can.
+    // NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
     std::function<void()> test_stall_callback_;
 
     /// How many pools the queue's node allocator has added since it was made, beyond those it started with. Any above

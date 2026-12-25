@@ -542,10 +542,8 @@ class Reactor : public ThreadLookupInterface {
      */
     [[nodiscard]] size_t hot_path_threads_needed() const;
 
-  protected:
-    std::atomic<ReactorLifecycleState::Tag> lifecycle_{ReactorLifecycleState::NotStarted};
-
   private:
+    std::atomic<ReactorLifecycleState::Tag> lifecycle_{ReactorLifecycleState::NotStarted};
     [[nodiscard]] bool initialize_threads();
 
     /**

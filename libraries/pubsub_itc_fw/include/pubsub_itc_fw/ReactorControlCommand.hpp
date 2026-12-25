@@ -176,6 +176,11 @@ class ReactorControlCommand {
     }
 
   public:
+    // The fields below are what a command carries: the thread that sends it fills in those its tag uses, and the reactor
+    // reads them. Nothing about them has to stay consistent with anything else, so accessors would add nothing. Only the
+    // tag is private, because chunk_ptr() decides from it which field holds the slab chunk.
+    // NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
+
     /**
      * @brief When an application thread put this command on the reactor's queue.
      *
@@ -338,6 +343,7 @@ class ReactorControlCommand {
      * time the command is processed.
      */
     int64_t bytes_consumed_{0};
+    // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 
   private:
     CommandTag tag_{CreateTimer};

@@ -1023,3 +1023,56 @@ add_subdirectory(libraries/pubsub_itc_fw/performance)
 add_subdirectory(libraries/pubsub_itc_fw/benchmarks)
 add_subdirectory(libraries/pubsub_itc_fw/integration_tests)
 add_subdirectory(applications)
+
+# A test and a measurement program are full of threads and fixtures whose results the test or the program's main function
+# reads straight from their data members once they have finished. The two checks below ask for every such member to be
+# private, with an accessor, which in a test adds code and makes it no clearer, so they are turned off for every target
+# whose name ends in _tests or _test, and for every target whose source files are all in a directory of tests or
+# measurement programs: one named tests, integration_tests, tests_common, performance or benchmarks. A test target that
+# also compiles an application's own source files does not lose the checks on them, because the application's own
+# target compiles them too. The checks stay on for the libraries and the programs a deployment runs. A target's
+# clang-tidy command is a copy of CMAKE_CXX_CLANG_TIDY made when the target is defined, so it is changed here, once every
+# directory has been added, by visiting every target in the build.
+function(turn_off_clang_tidy_checks_in_test_targets directory)
+    get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        get_target_property(target_type ${target} TYPE)
+        if(target_type STREQUAL "INTERFACE_LIBRARY" OR target_type STREQUAL "UTILITY")
+            continue()
+        endif()
+        get_target_property(target_clang_tidy ${target} CXX_CLANG_TIDY)
+        if(NOT target_clang_tidy)
+            continue()
+        endif()
+        get_target_property(target_source_directory ${target} SOURCE_DIR)
+        get_target_property(target_sources ${target} SOURCES)
+        # Sources the build generates are in the build directory, and say nothing about what the target is.
+        set(sources_in_the_tree 0)
+        set(sources_elsewhere 0)
+        foreach(source IN LISTS target_sources)
+            cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${target_source_directory}" OUTPUT_VARIABLE source_path)
+            cmake_path(IS_PREFIX CMAKE_BINARY_DIR "${source_path}" source_is_generated)
+            if(source_is_generated)
+                continue()
+            endif()
+            if(source_path MATCHES "/(tests|integration_tests|tests_common|performance|benchmarks)/")
+                math(EXPR sources_in_the_tree "${sources_in_the_tree} + 1")
+            else()
+                math(EXPR sources_elsewhere "${sources_elsewhere} + 1")
+            endif()
+        endforeach()
+        if(target MATCHES "_tests?$" OR (sources_in_the_tree GREATER 0 AND sources_elsewhere EQUAL 0))
+            list(TRANSFORM target_clang_tidy REPLACE "^--checks=(.*)$"
+                 "--checks=\\1,-cppcoreguidelines-non-private-member-variables-in-classes,-misc-non-private-member-variables-in-classes")
+            set_target_properties(${target} PROPERTIES CXX_CLANG_TIDY "${target_clang_tidy}")
+        endif()
+    endforeach()
+    get_property(subdirectories DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+    foreach(subdirectory IN LISTS subdirectories)
+        turn_off_clang_tidy_checks_in_test_targets("${subdirectory}")
+    endforeach()
+endfunction()
+
+if(ENABLE_CLANG_TIDY AND CLANG_TIDY_FIX_CHECK STREQUAL "")
+    turn_off_clang_tidy_checks_in_test_targets("${CMAKE_SOURCE_DIR}")
+endif()

@@ -1097,12 +1097,10 @@ class ApplicationThread {
      */
     virtual void on_connection_writable([[maybe_unused]] ConnectionID id) {}
 
-  protected:
+  private:
     // Set by run() on the way out, so that somebody asking "is this thread still executing?" gets
     // an answer about the thread rather than about its lifecycle label.
     std::atomic<bool> thread_exited_{false};
-
-  private:
     QuillLogger& logger_;
     Reactor& reactor_;
     /// How long start() waits for the new thread to enter its run loop, which normally takes microseconds.
