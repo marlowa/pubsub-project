@@ -136,16 +136,22 @@ many subscribers at different positions is just many cursors over one log. See
 
 ### Retention and truncation
 
-**Nothing reclaims the WAL while the venue runs.** `Wal::truncate_below` deletes the segments
-wholly below a **safe floor**, the lowest sequence number any reader still needs, but nothing
-in the venue calls it. The snapshot both the sequencer and the publisher take
-(`Wal::take_snapshot`) records where the log has reached and deletes nothing. Every trading day
-starts with an empty log, so a log holds one day at most (principle V12); whether it may be
-reclaimed during the day waits on a decision about how long execution reports must remain
-available (see [wal_and_ha.md](../availability/wal_and_ha.md)).
+**The WAL is never trimmed.** It is kept whole for the whole trading day: no segment is deleted
+while the venue runs. This is a decision, taken by Andrew on 25 December 2026 and recorded in the
+[roadmap's decision log](../roadmap.md), not a gap waiting to be filled. The snapshot both the sequencer and
+the publisher take (`Wal::take_snapshot`) records where the log has reached and deletes nothing.
+`Wal::truncate_below`, which deletes the segments wholly below a sequence number, is used only by the
+library's own tests and a benchmark, never by the venue. Every trading day starts with an empty log, so a log holds one day (principle V12), and at
+the end of the day it is archived.
 
-The rule any reclaiming must obey: **never delete history that a legitimate reader has not yet
-passed.**
+The reasons. The WAL is the venue's record of the day: it is archived, a past day is replayed from it,
+and `wal_replay_check` replays the whole of it. And a matching engine whose saved open orders cannot be
+read rebuilds its book by replaying the day's WAL from the start, which trimming would make impossible.
+
+So the disk is sized to hold a day's WAL: about 1,153 bytes per order, measured, which is 46 GB for one
+sequencer in a day of 40 million orders and 92 GB on a machine running both sequencers. If the disk
+fills anyway, the failure comes when the WAL's helper cannot write out a new segment, before anything is
+appended to it.
 
 ---
 

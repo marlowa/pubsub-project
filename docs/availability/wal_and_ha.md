@@ -144,11 +144,12 @@ stops reading delays only the messages addressed to it.
 
 The sequencer records where its log has reached every thirty seconds (`Wal::take_snapshot`): the last
 sequence number, the number of records and the position of the end of the log, in a 48-byte file. It
-holds no other state, and taking it deletes nothing. `Wal::truncate_below`, which deletes segments
-below a given sequence number, exists but nothing in the venue calls it, so the log is never
-reclaimed while the venue runs. Every trading day starts with an empty log (principle V12), so the log
-holds one day at most. Whether it can be reclaimed during the day waits on a decision about how long
-execution reports must remain available to a member that asks for them again.
+holds no other state, and taking it deletes nothing. The log is never trimmed: it is
+kept whole for the whole trading day, and `Wal::truncate_below`, which deletes segments below a given
+sequence number, is not used by the venue. Every trading day starts with an empty log (principle V12),
+so the log holds one day, and the disk is sized to hold it. This is a decision, taken on 25 December
+2026; the reasons are in [wal.md](../durability/wal.md), "Retention and truncation", and in the
+[roadmap's decision log](../roadmap.md).
 
 ### When something is wrong with the log
 
@@ -564,7 +565,6 @@ PTP, as [time_synchronisation.md](../operations/time_synchronisation.md) states.
 |---|---|
 | Disaster recovery to a second site | Not designed |
 | Several instruments: one sequencer, or one per group of instruments | Not designed |
-| Whether the log can be reclaimed during the trading day | Waiting on a decision about how long execution reports must be available |
 
 ---
 

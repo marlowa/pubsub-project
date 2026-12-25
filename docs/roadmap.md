@@ -416,6 +416,18 @@ Each entry is a decision. Where what it describes is not built, the entry says s
   ([BUG-0113](bug_list.md#bug_0113)); the measurement and arithmetic behind the count are in
   [BUG-0048](bug_list.md#bug_0048).
 
+- **The write-ahead log is never trimmed.** Decided by Andrew on 25 December 2026. The sequencer's
+  WAL is kept whole for the whole trading day: no segment is deleted, reclaimed or truncated while the
+  venue runs, and `Wal::truncate_below` is not used by the venue. The WAL is the venue's record of the
+  day, not only a way to recover: it is archived at the end of the day, a past day is replayed from it,
+  and `wal_replay_check` replays the whole of it. It is also what a matching engine rebuilds its book
+  from when its saved open orders cannot be read, so trimming it would turn that failure, which a full
+  replay recovers from, into one that halts the venue. The disk is therefore sized to hold a day's WAL:
+  measured at about 1,153 bytes per order, which is 46 GB for one sequencer's WAL in a day of 40 million
+  orders and 92 GB on a machine running both sequencers. A disk too small for that cannot be made to
+  work by software, so the remedy is a larger disk, documented and checked at start-up. If disk ever
+  became short, complete segments would be moved to other storage after a verified copy, never deleted.
+
 ### Leaning
 
 - **High availability building blocks shared by every component.** The write-ahead log is in the
@@ -440,22 +452,14 @@ Each entry is a decision. Where what it describes is not built, the entry says s
   gateway a change to that gateway alone. Open until a deployment with more gateways forces the
   choice.
 
-- **Reclaiming space in the write-ahead log.** The venue never deletes log segments: the snapshot it
-  writes records a position and holds no state, and nothing truncates the log. How long a member's
-  messages are kept is decided (see "Messages kept for each member" under Decided), so reclaiming
-  waits on work rather than on a decision: the recovery service, and the matching engine's
-  checkpoint position reported to the sequencer. The design in mind keeps two rolling snapshots and
-  truncates only below the older one, so that a snapshot found to be bad always has an earlier one
-  behind it.
-
 - **Market data integration mechanism.** Depends on requirements from the downstream market data consumer. Possibilities: another WAL follower, topic-based pubsub, or bespoke mechanism. Under investigation.
 
 - **Long-term retention and archival of audit records.** How long the write-ahead log, the matching
   engine's records and the published activity must be kept, which depends on the regulation of the
   place the venue runs, and therefore how segments are archived, copied off the machine, protected
   against tampering and restored without the live system. Not core framework code, but the log's
-  segment format must allow it. It is linked to the retention period for execution reports, which
-  must be decided before any log space is reclaimed. Needed before any production deployment.
+  segment format must allow it. The log itself is never trimmed during the day (see "The write-ahead
+  log is never trimmed" under Decided). Needed before any production deployment.
 
 - **Operational monitoring of PTP, leases and the arbiters.** Checks for an operations team's
   monitoring system: whether the machines' clocks are synchronised within the drift allowance the
