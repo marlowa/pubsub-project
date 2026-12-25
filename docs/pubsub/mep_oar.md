@@ -291,7 +291,7 @@ thread ([BUG-0172](../bug_list.md#bug_0172)).
 
 ### 5.3 WAL truncation
 
-The sequencer's WAL is never reclaimed during the day ([BUG-0048](../bug_list.md#bug_0048)), so a publisher's
+The sequencer's WAL is never trimmed during the day ([wal.md](../durability/wal.md), "Retention and truncation"), so a publisher's
 position does not hold back anything. Every trading day starts with fresh WALs (principle V12).
 
 ### 5.4 `SequencerConfiguration` additions

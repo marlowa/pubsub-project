@@ -4,7 +4,7 @@
 the first step of [BUG-0113](../bug_list.md#bug_0113),
 chosen on 22 November 2026: move the two reads of the WAL that answer a member onto the sequencer's existing reading
 thread, before the recovery service is built. The recovery service remains the design for the 100,000 messages kept
-for each comp id and for reclaiming the WAL ([BUG-0048](../bug_list.md#bug_0048)); this step removes the danger
+for each comp id; this step removes the danger
 BUG-0113 records, and the recovery service later takes the same requests from the same place.
 
 ## 1. What happens now

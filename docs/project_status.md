@@ -78,12 +78,10 @@ they are being fixed. The ones most likely to matter first, by design area:
   missed the end ([BUG-0137](bug_list.md#bug_0137), closed). This is checked by `scripts/trading_day_test.py`
   and by `ha_test.py` scenarios that lose the leading sequencer during the end of day. A trading halt is venue-wide;
   halting one instrument is part of the design of the venue's list of instruments ([BUG-0242](bug_list.md#bug_0242)).
-- **The write-ahead log is never reclaimed during the day** ([BUG-0048](bug_list.md#bug_0048)).
-  How long history is kept is decided: a recovery service will answer members' resend requests from its own
-  store of the most recent 100,000 messages sent to each member, with a FIX gap fill for anything older
-  ([BUG-0113](bug_list.md#bug_0113)). The WAL then has to reach back only as far as the follower sequencer has
-  acknowledged and the matching engine has checkpointed. Neither the recovery service nor the reclaiming of the
-  WAL is built.
+- **The write-ahead log is never trimmed**: it is kept whole for the trading day, by decision, so the disk must
+  hold a day of it. Nothing yet checks at start-up that it can ([BUG-0048](bug_list.md#bug_0048)). A recovery
+  service will answer members' resend requests from its own store of the most recent 100,000 messages sent to each
+  member, with a FIX gap fill for anything older ([BUG-0113](bug_list.md#bug_0113)); it is not built.
 
 ## What comes next
 

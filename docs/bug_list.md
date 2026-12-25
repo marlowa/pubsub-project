@@ -1446,9 +1446,9 @@ series to plot. Whatever the cause turns out to be, the venue could not have sho
 - **How long a sequenced order spends in the sequencer**, as a histogram. The gateway measures
   the whole round trip; nothing measures this leg, so a tail cannot be attributed to it or
   ruled out.
-- **The size of the log and whether anything is reclaiming it.** The count is already logged
-  every thirty seconds along with a warning that retention is anchored to nothing --- see
-  [BUG-0048](#bug_0048) --- so the number exists and simply is not published.
+- **The size of the log and the free space left on its disk.** The count of records is already
+  logged every thirty seconds, so the number exists and simply is not published. The WAL is never
+  trimmed, so the free space on its disk is what an operator needs to watch ([BUG-0048](#bug_0048)).
 - **The maps that grow**: `seq_no_to_session_` and `pending_er_` are bounded by orders in
   flight rather than by resting orders, which is a claim worth being able to check rather than
   read from the source.

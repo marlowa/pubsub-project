@@ -109,9 +109,10 @@ Each of these is a real limit, and each is recorded:
 - **Only execution reports can be sent again.** They are the only messages to a member that are in
   the sequencer's log; administrative messages are gap-filled, which FIX permits. There is no
   separate store of what was sent to each member.
-- **How far back a member can recover depends on the sequencer's log.** Nothing deletes the log
-  today ([BUG-0048](../bug_list.md#bug_0048)), so the limit is disk space rather than a retention
-  policy. A production venue would keep a store of each trading day's outbound messages.
+- **How far back a member can recover depends on the sequencer's log.** The log is kept whole
+  for the trading day and never trimmed ([wal.md](../durability/wal.md), "Retention and truncation"), so a member can recover anything
+  sent to it that day. Resends are to be served by a recovery service with a store of its own, the most
+  recent 100,000 messages for each comp id ([BUG-0113](../bug_list.md#bug_0113)).
 - **The remembered sequence positions do not survive a restart of the sequencer pair.** They are
   held in the sequencers' memory.
 - **The binary gateway cannot send reports again.** Its protocol has no session layer to build a

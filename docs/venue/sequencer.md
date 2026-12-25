@@ -390,8 +390,8 @@ survives the loss of a machine.
 
 The sequencer writes no snapshot of its log: a restarted sequencer reads the whole log, because the
 table of epochs needs every record's epoch and the check for a gap needs every record's number
-([BUG-0121](../bug_list.md#bug_0121)). The log keeps all of its history: nothing is removed from it during the day
-([BUG-0048](../bug_list.md#bug_0048)). See
+([BUG-0121](../bug_list.md#bug_0121)). The log keeps all of its history: it is never trimmed during the day
+([wal.md](../durability/wal.md), "Retention and truncation"). See
 [The write-ahead log](../durability/wal.md) and [WAL and High Availability](../availability/wal_and_ha.md).
 
 **The log is the library's replicated WAL** (`ReplicatedWal`, described in

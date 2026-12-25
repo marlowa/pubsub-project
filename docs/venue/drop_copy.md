@@ -154,11 +154,8 @@ the Logout's `Text` (58), the connection closed, and both instances stopping for
 service started again after that finds the end in the file and exits at once. A development run started on a fresh WAL
 clears them (`devenv.py --fresh-wal`), because the new WAL numbers the topic's records from 1 again.
 
-A resend can reach back to the start of the trading day, because the venue keeps the whole day's WAL
-([BUG-0048](../bug_list.md#bug_0048)) and every trading day starts with a new one. Once the WAL can be reclaimed
-during the day, which needs the recovery service ([BUG-0113](../bug_list.md#bug_0113)), a resend reaching further
-back than the WAL then holds has to be answered from the recovery service, as a member's own resend will be. That is
-to be designed with the recovery service. A subscription can start from any
+A resend can reach back to the start of the trading day, because the venue keeps the whole day's WAL and never
+trims it ([wal.md](../durability/wal.md), "Retention and truncation"), and every trading day starts with a new one. A subscription can start from any
 record number (`TopicSubscribeRequest`, `from_seq_no`), so a resend opens a second subscription from the first record
 wanted, and closes it when the range is sent.
 

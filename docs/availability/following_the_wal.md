@@ -653,9 +653,8 @@ order's round trip is measured before and after, as in
 - **The duplicate check's reading of the WAL** stays until the checks against sequencing a command twice
   are replaced with one check in the library's WAL ([one_check_against_sequencing_twice.md](one_check_against_sequencing_twice.md)).
 - **Replay mode** is unchanged.
-- **Retention** is unchanged: the WAL is still never reclaimed during the day
-  ([BUG-0048](../bug_list.md#bug_0048)). The positions that followers report are what retention would
-  one day need, but deciding how long history is kept is not part of this design.
+- **Retention** is unchanged: the WAL is kept whole for the trading day and never trimmed
+  ([wal.md](../durability/wal.md), "Retention and truncation").
 - **No rule of replication, committing, carrying on alone or repair changes.**
 
 ## 7. Cost

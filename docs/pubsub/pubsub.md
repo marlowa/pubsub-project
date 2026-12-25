@@ -110,9 +110,9 @@ either drops, the pair is torn down.
 The one thing a publisher still needs from a subscriber is **how far it has consumed**. So
 `TopicAck` is not on the hot path: a subscriber reports its cursor *periodically* (every eight records, unless the
 subscriber chooses another number), and the publisher compares it with the retention window to decide whether the
-subscriber has fallen too far behind (D4). The acknowledged positions are also what any reclaiming of
-the log would have to respect, never deleting what the slowest subscriber has not passed; nothing
-reclaims the log today.
+subscriber has fallen too far behind (D4). No log is trimmed during the trading day
+([wal.md](../durability/wal.md), "Retention and truncation"), so the acknowledged positions are used only to tell how far behind a
+subscriber is, never to decide what may be deleted.
 
 **No retention window may ever apply to the order activity recorder**: the publisher keeps every record of the trading day for it, however far behind it falls. For the recorder, a gap would be a permanent loss of
 events that R-0049 forbids, not something a consumer can recover from. However far behind it falls,

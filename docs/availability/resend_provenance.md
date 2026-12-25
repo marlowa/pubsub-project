@@ -134,10 +134,11 @@ death are lost, and are then simply uncovered: gap-filled, not guessed at.
 so the two cannot be set differently. Numbers that fall out of it become uncovered and are
 gap-filled, the same path as a number that never carried a report.
 
-The record exists to serve replays, so the limit belongs with how long the sequencer keeps reports.
-Nothing deletes the log today ([BUG-0048](../bug_list.md#bug_0048)); when how long the log keeps
-reports is decided, this limit must be tied to it, or the venue would believe it can serve a range
-whose reports it no longer holds.
+The record exists to serve replays. The sequencer's log is kept whole for the trading day and never
+trimmed ([wal.md](../durability/wal.md), "Retention and truncation"), so every report a remembered number names is still in it. The
+figure is the same count of messages that the recovery service is to keep for each comp id
+([BUG-0113](../bug_list.md#bug_0113)), and the two must stay equal, or the venue would believe it can serve a
+range whose reports it no longer holds.
 
 ## What a member gets, and what it does not
 
