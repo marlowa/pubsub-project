@@ -1,4 +1,4 @@
-check summary has 18 categories and is as follows:-
+check summary has 17 categories and is as follows:-
      17 [clang-analyzer-optin.performance.Padding]
      24 [cppcoreguidelines-pro-type-member-init,hicpp-member-init]
      26 [cppcoreguidelines-pro-type-union-access]
@@ -16,4 +16,3 @@ check summary has 18 categories and is as follows:-
     324 [cppcoreguidelines-pro-bounds-constant-array-index]
     435 [bugprone-unchecked-optional-access]
     565 [cppcoreguidelines-pro-bounds-pointer-arithmetic]
-    655 [cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes]
