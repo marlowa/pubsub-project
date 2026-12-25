@@ -60,3 +60,21 @@ performance-noexcept-move-constructor
 # A data member is given its initial value where it is declared, as in "TimerID timer_{};", even when the type would
 # set the same value without it. The braces show the reader that the member has a value, so they are not redundant.
 readability-redundant-member-init
+
+# cert-dcl21-cpp wants a postfix operator++ or operator-- to return a const object. A const return value cannot be moved
+# from, so the rule costs a copy and prevents nothing that matters. The rule has been withdrawn from the CERT guidelines,
+# and clang-tidy deprecated the check in version 17 and removed it in version 19.
+cert-dcl21-cpp
+
+# modernize-return-braced-init-list wants "return SessionIdentity{a, b};" written as "return {a, b};". The longer form
+# names the type being returned where the reader of the function body can see it.
+modernize-return-braced-init-list
+
+# google-build-using-namespace reports every using-directive. The coding rules ban only "using namespace std", which
+# scripts/check_standards.py enforces; a test's "using namespace pubsub_itc_fw;" is allowed.
+google-build-using-namespace
+
+# readability-redundant-access-specifiers reports a second "public:" straight after a public section. The coding rules
+# put the type definitions first and the public interface after them, and a second "public:" marks where the interface
+# begins.
+readability-redundant-access-specifiers

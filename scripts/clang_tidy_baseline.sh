@@ -35,8 +35,14 @@ fi
 # make's progress lines ("[ 40%] Building CXX object ...", "Built target ...") and its directory changes say nothing
 # about the code, and are left out. clang-tidy is run once for each .cpp file, so a warning in a header is reported
 # again for every file that includes it: only its first report is kept, with the lines clang-tidy prints under it.
+# A file that includes a header by a relative path, such as tests/../include/pubsub_itc_fw/Reactor.hpp, has the
+# header's warnings reported under that path. Each "directory/.." in a warning's path is removed first, so that the
+# same warning is recognised as a repeat whichever path it was reported under, and is counted once.
 grep -vE '^\[ *[0-9]+%\] |^gmake(\[[0-9]+\])?: (Entering|Leaving) directory' "$log" |
-    awk '/^[^ ]+:[0-9]+:[0-9]+: (warning|error): / { repeat = ($0 in seen); seen[$0] = 1 }
+    awk '/^[^ ]+:[0-9]+:[0-9]+: (warning|error): / {
+             while (sub(/\/[^\/.][^\/]*\/\.\.\//, "/")) { }
+             repeat = ($0 in seen); seen[$0] = 1
+         }
          !repeat { print }' > clang-output.txt
 rm -f "$log"
 
