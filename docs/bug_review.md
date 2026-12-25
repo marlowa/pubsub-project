@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 60 open entries, and each is judged below. The figures:
+There are 59 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 60 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048 and BUG-0113, the recovery service |
 | New requirement | 9 |
-| Investigation | 18 |
+| Investigation | 17 |
 | Test or tool | 13 |
 | Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0360, BUG-0364, BUG-0365 |
 
@@ -104,7 +104,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0184](bug_list.md#bug_0184) | It is a test that fails about one run in five; whether the fault is in the test or the reactor is not known, and no run of the venue has shown the fault |
 | [BUG-0121](bug_list.md#bug_0121) | A quick restart of a sequencer changes which one leads; trading goes on under the other |
 | [BUG-0134](bug_list.md#bug_0134) | Running without a standby is reported, though not as often as wanted; trading is not affected |
-| [BUG-0136](bug_list.md#bug_0136) | It asks a question about recovery after the leader's machine is lost for good while it ran alone; it is not a fault in what runs |
 | [BUG-0222](bug_list.md#bug_0222) | It is the operator's procedure for the double fault of the leader's machine lost while it ran alone |
 | [BUG-0366](bug_list.md#bug_0366) | It is the reasoning given for three sizes that is out of date; no store is shown to be too small |
 | [BUG-0367](bug_list.md#bug_0367) | It is a test that failed once on a heavily loaded machine and passes alone; no run of the venue has shown the fault |
@@ -163,19 +162,18 @@ review recommends working on them.
 
 ## 1. Leadership, leases and the arbiters
 
-Five entries.
+Four entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0121](bug_list.md#bug_0121): a restarted sequencer takes longer to start than its peer's lease | **Partly done** | The record of command identifiers is built in the background (`LoggedCommandIdentifiersBuilder`). `ReplicatedWal::open` still reads the whole WAL, because the table of epochs needs every record's epoch and the check for a gap needs every record's number. So a supervised restart late in a busy day is not back within the lease, and rule 6's promise that a restarted leader keeps the lead does not hold then | The decided change, not yet designed: keep the table of epochs in a small file written when the epoch changes, and check for gaps only after the last snapshot |
 | [BUG-0134](bug_list.md#bug_0134): a venue running without a standby says so too quietly | **Partly done** | The gauge `sequencer_running_alone` covers both ways of running without a standby; starting to do so is logged at Error, and the Error is repeated once a minute with how long it has lasted and how many records exist only on the leader (`ReplicatedWal.cpp`) | The dashboard's alert |
 | [BUG-0222](bug_list.md#bug_0222): no operator procedure lets the follower lead after the old leader's machine is lost while it ran alone | **New requirement** (R-0161, R-0162) | Not built; [a_follower_behind_does_not_lead.md](availability/a_follower_behind_does_not_lead.md), section 4.4, says so | The operator's tool and the procedure for telling members, designed together |
-| [BUG-0136](bug_list.md#bug_0136): whether a copy of the WAL elsewhere could recover what the leader's machine took with it | **Investigation** | The order activity recorder publishes events, not the WAL, and nothing else keeps a copy of the WAL away from the two sequencers' machines | Find out what each follower of the WAL keeps; then decide whether recovering from it is worth designing. Best done with BUG-0222 |
 | [BUG-0314](bug_list.md#bug_0314): nothing checks that a leading matching engine whose follower has died goes on acting on commands | **Test or tool**, a missing model check | `FollowerBehindHA.cfg` lists invariants and no properties; the only progress property for leadership is in `EngineStallLiveHA.cfg` | A progress property in `FollowerBehindHA.tla`, under the fairness the findings already state |
 
 **Recommended order in this area.** BUG-0121 first, because without it the rule that a restarted leader keeps the
-lead fails late in a busy day. BUG-0134's alert is small. BUG-0222 with BUG-0136 are new
-requirements to be placed in the order with the rest.
+lead fails late in a busy day. BUG-0134's alert is small. BUG-0222, which now also asks
+BUG-0136's question, is a new requirement to be placed in the order with the rest.
 
 ## 2. The write-ahead log, its retention, the disk, and the trading day
 

@@ -3,19 +3,22 @@
 | | |
 |---|---|
 | Bugs recorded | 369 |
-| Open | 60 (30 defects, 30 tasks) |
-| Closed | 309 |
+| Open | 59 (30 defects, 29 tasks) |
+| Closed | 310 |
 | Next id | BUG-0370 |
 
 ## Open bugs by severity
 
-1 high, 30 medium, 29 low.
+5 high, 25 medium, 29 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
+| [BUG-0046](#bug_0046) | high | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
+| [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
+| [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
+| [BUG-0365](#bug_0365) | high | defect | The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
-| [BUG-0046](#bug_0046) | medium | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0047](#bug_0047) | medium | task | Disaster recovery is not modelled |
 | [BUG-0048](#bug_0048) | medium | defect | Nothing checks at start-up that the disk can hold a day's WAL, and nothing shows that a full disk stops the sequencer cleanly |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
@@ -26,14 +29,11 @@
 | [BUG-0119](#bug_0119) | medium | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
 | [BUG-0121](#bug_0121) | medium | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
 | [BUG-0134](#bug_0134) | medium | defect | A venue running without a standby says so once, and not at all when no follower is connected |
-| [BUG-0136](#bug_0136) | medium | task | Whether any copy of the log outside the leader's machine could recover the commands lost with it is not known |
 | [BUG-0173](#bug_0173) | medium | task | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
 | [BUG-0184](#bug_0184) | medium | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
 | [BUG-0209](#bug_0209) | medium | task | No scenario reaches the halt when a matching engine cannot account for the orders the venue holds |
-| [BUG-0222](#bug_0222) | medium | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0229](#bug_0229) | medium | task | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
 | [BUG-0242](#bug_0242) | medium | task | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
-| [BUG-0281](#bug_0281) | medium | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
@@ -43,7 +43,6 @@
 | [BUG-0360](#bug_0360) | medium | defect | A timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each, back to back |
 | [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
-| [BUG-0365](#bug_0365) | medium | defect | The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -850,7 +849,7 @@ This waits until the bugs before it in [bug_review.md](bug_review.md) are done.
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | high |
 | Kind | task |
 | Found | 2026-11-02 |
 | Recorded | 2026-11-02 |
@@ -870,6 +869,16 @@ lost for good, the follower is refused the lead, correctly, and nothing in the v
    so that the follower can take the lead, and logs at Warning what it has done and why (R-0161).
 2. A procedure that establishes which orders members were sent execution reports for that the surviving log does not
    hold, and tells each member affected which of its orders these are (R-0162).
+
+**Whether a copy of the log elsewhere could recover the lost commands.** This was BUG-0136, folded into this
+entry on 25 December 2026 because it is the same failure seen from the other side. The publishers and the order
+activity recorder both follow the leading sequencer's log. If any of them keeps every record, the trading done while
+the leader ran alone might exist off the leader's machine after all, and could in principle be used to rebuild the
+record after the machine is lost, instead of an operator letting the follower lead and accepting the loss
+(`docs/availability/a_follower_behind_does_not_lead.md`, section 4.4). What each follower of the log keeps, for how long
+and where, is to be established first: the publishers, and the order activity recorder's external stream
+(`docs/pubsub/oar_external_stream.md`). Then whether recovering from such a copy is worth designing, and if so, what it
+must check before the record it rebuilds can be trusted.
 
 **Principles.** V11: a loss of resilience is not a loss of service.
 
@@ -938,30 +947,6 @@ halted. That build is not the venue's, and the check is not repeated.
 **What is wanted.** A scenario in which the WAL begins after the first command of the day and an engine with a damaged
 region takes the lead: trading halts by the command, nothing is cancelled, and an order sent afterwards is refused.
 It becomes possible once the WAL is reclaimed ([BUG-0048](#bug_0048)).
-
-### BUG-0136: Whether any copy of the log outside the leader's machine could recover the commands lost with it is not known {#bug_0136}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-10-11 |
-| Recorded | 2026-10-11 |
-| How | Discussing with Andrew what the venue should do when its follower sequencer has been away for a long time, while reviewing principles V10 and V11 in `docs/design_principles.md` |
-| Impact | While the leader trades alone, every command since the follower left exists only on the leader's machine. If that machine is lost for good, those commands are lost from the venue's record, although members have reports for them (V4). If a copy exists elsewhere, it is not known, and nothing could use it |
-| Description | While the leading sequencer trades without its follower, the only copy of the recent record is on the leader's machine. Other components, such as the publishers, also read that record, and it is not known whether any of them keeps a copy complete enough to rebuild what would be lost with the leader's machine |
-
-**The question.** The publishers and the order activity recorder both follow the leading sequencer's
-log. If any of them keeps every record, an hour's trading might exist off the leader's machine after
-all, and could in principle be used to rebuild the record after the machine is lost, instead of an
-operator letting the follower lead and accepting the loss
-(`docs/availability/a_follower_behind_does_not_lead.md`, section 4.4).
-
-**What is wanted.** Establish what each follower of the log keeps, for how long and where: the
-publishers, and the order activity recorder's external stream
-(`docs/pubsub/oar_external_stream.md`). Then decide whether recovering from such a copy
-is worth designing, and if so, what it must check before the record it rebuilds can be trusted. An
-investigation, not a change.
 
 ### BUG-0134: A venue running without a standby says so once, and not at all when no follower is connected {#bug_0134}
 
@@ -1532,7 +1517,7 @@ degraded path. The same class of problem -- the member's timeout budget deciding
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | high |
 | Kind | task -- a capability the FIX gateway has and this one does not |
 | Found | 2026-08-06, when session pinning was settled for both gateways but resend only for FIX |
 | Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
@@ -2003,7 +1988,7 @@ To be done after the bugs agreed before it ([bug_review.md](bug_review.md)).
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | high |
 | Kind | task |
 | Found | 2026-11-21 |
 | Recorded | 2026-11-21 |
@@ -2340,7 +2325,7 @@ once a tick, so that a Warning still means something to act on.
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | high |
 | Found | 2026-12-23 |
 | Recorded | 2026-12-23 |
 | How | Reading why one logon of the four-hour soak of BUG-0128's change waited five seconds for its numbering: the soak's "abandon" session had left the comp id `CLIENT` logged on, unread, on another connection |
@@ -2424,6 +2409,31 @@ processor the reactor's threads get, the 60-second wait is simply too short for 
 the test. If it falls much faster, find what the polling threads are waiting for.
 
 ## Closed
+
+### BUG-0136: Whether any copy of the log outside the leader's machine could recover the commands lost with it is not known {#bug_0136}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-10-11 |
+| Recorded | 2026-10-11 |
+| Dismissed | 2026-12-25 -- folded into [BUG-0222](#bug_0222), which now asks this question as part of the procedure for losing the leader's machine while it ran alone |
+| How | Discussing with Andrew what the venue should do when its follower sequencer has been away for a long time, while reviewing principles V10 and V11 in `docs/design_principles.md` |
+| Impact | While the leader trades alone, every command since the follower left exists only on the leader's machine. If that machine is lost for good, those commands are lost from the venue's record, although members have reports for them (V4). If a copy exists elsewhere, it is not known, and nothing could use it |
+| Description | While the leading sequencer trades without its follower, the only copy of the recent record is on the leader's machine. Other components, such as the publishers, also read that record, and it is not known whether any of them keeps a copy complete enough to rebuild what would be lost with the leader's machine |
+
+**The question.** The publishers and the order activity recorder both follow the leading sequencer's
+log. If any of them keeps every record, an hour's trading might exist off the leader's machine after
+all, and could in principle be used to rebuild the record after the machine is lost, instead of an
+operator letting the follower lead and accepting the loss
+(`docs/availability/a_follower_behind_does_not_lead.md`, section 4.4).
+
+**What is wanted.** Establish what each follower of the log keeps, for how long and where: the
+publishers, and the order activity recorder's external stream
+(`docs/pubsub/oar_external_stream.md`). Then decide whether recovering from such a copy
+is worth designing, and if so, what it must check before the record it rebuilds can be trusted. An
+investigation, not a change.
 
 ### BUG-0369: Doxygen stops with an error on the include graph of Reactor.cpp, so every build that generates the documentation fails at its install step {#bug_0369}
 
