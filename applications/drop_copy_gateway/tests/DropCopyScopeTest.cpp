@@ -70,7 +70,7 @@ TEST(DropCopyScopeTest, TheFirmFileIsReadFromItsCompIdEntries) {
     }
     std::unordered_map<std::string, std::string> firm_of_comp_id;
     const auto [read, error] = DropCopyScope::read_firm_file(path, firm_of_comp_id);
-    std::remove(path.c_str());
+    EXPECT_EQ(std::remove(path.c_str()), 0);
     ASSERT_TRUE(read) << error;
     EXPECT_EQ(firm_of_comp_id.size(), 2U);
     EXPECT_EQ(firm_of_comp_id.at("MEMBER1"), "FIRM_A");
@@ -86,7 +86,7 @@ TEST(DropCopyScopeTest, ACompIdEntryWithNoFirmIsRefused) {
     }
     std::unordered_map<std::string, std::string> firm_of_comp_id;
     const auto [read, error] = DropCopyScope::read_firm_file(path, firm_of_comp_id);
-    std::remove(path.c_str());
+    EXPECT_EQ(std::remove(path.c_str()), 0);
     EXPECT_FALSE(read);
 }
 

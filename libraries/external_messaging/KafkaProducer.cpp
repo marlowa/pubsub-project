@@ -121,6 +121,7 @@ std::tuple<PublishOutcome, std::string> KafkaProducer::publish(const ExternalMes
     arguments[1].u.i = RD_KAFKA_MSG_F_COPY;
     arguments[2].vtype = RD_KAFKA_VTYPE_KEY;
     // librdkafka copies the key and does not change it.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the pointer librdkafka takes is not const
     arguments[2].u.mem.ptr = const_cast<char*>(message.key.data());
     arguments[2].u.mem.size = message.key.size();
     arguments[3].vtype = RD_KAFKA_VTYPE_VALUE;

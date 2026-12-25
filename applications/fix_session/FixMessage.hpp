@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <array>
 #include <string>
 #include <string_view>
@@ -101,12 +102,7 @@ class FixMessage {
      * @brief Returns true if the given tag is present in the message.
      */
     [[nodiscard]] bool has(int tag) const {
-        for (const Field& field : fields_) {
-            if (field.first == tag) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(fields_.begin(), fields_.end(), [&](const Field& field) { return field.first == tag; });
     }
 
     /**

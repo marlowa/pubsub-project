@@ -118,7 +118,7 @@ class ReportIdentifiers {
     [[nodiscard]] int64_t secret_fingerprint() const;
 
   private:
-    std::string_view make(Buffer& buffer, char letter, Ff1Cipher& cipher, int64_t sequence_number, int64_t place);
+    static std::string_view make(Buffer& buffer, char letter, Ff1Cipher& cipher, int64_t sequence_number, int64_t place);
 
     Secret secret_{};
     int32_t trading_date_{-1};

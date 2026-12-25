@@ -97,7 +97,7 @@ class ThreadWithJoinTimeout {
         using Functor = std::decay_t<Callable>;
         std::unique_ptr<Functor> functor = std::make_unique<Functor>(std::forward<Callable>(func));
 
-        int rc = pthread_create(
+        const int rc = pthread_create(
             &thread_, nullptr,
             [](void* arg) -> void* {
                 const std::unique_ptr<Functor> owned_functor(static_cast<Functor*>(arg));
@@ -162,7 +162,7 @@ class ThreadWithJoinTimeout {
         timespec ts{};
         clock_gettime(CLOCK_REALTIME, &ts);
 
-        auto ns = static_cast<long>(timeout.count()) * 1'000'000L;
+        const int64_t ns = static_cast<int64_t>(timeout.count()) * 1'000'000;
         ts.tv_sec += ns / 1'000'000'000L;
         ts.tv_nsec += ns % 1'000'000'000L;
         if (ts.tv_nsec >= 1'000'000'000L) {

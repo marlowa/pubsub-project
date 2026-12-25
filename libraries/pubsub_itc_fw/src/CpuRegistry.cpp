@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <fcntl.h>
-#include <signal.h>
+#include <signal.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's kill, which <csignal> does not declare
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>

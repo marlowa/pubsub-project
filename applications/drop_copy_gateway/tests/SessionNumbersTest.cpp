@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <system_error>
 
 #include <gtest/gtest.h>
 
@@ -18,10 +20,12 @@ class SessionNumbersTest : public ::testing::Test {
   protected:
     void SetUp() override {
         path_ = std::string(::testing::TempDir()) + "session_numbers_test." + ::testing::UnitTest::GetInstance()->current_test_info()->name();
-        std::remove(path_.c_str());
+        std::error_code not_there; // the file need not exist
+        std::filesystem::remove(path_, not_there);
     }
     void TearDown() override {
-        std::remove(path_.c_str());
+        std::error_code not_there; // the file need not exist
+        std::filesystem::remove(path_, not_there);
     }
     void write_file(const std::string& text) const {
         std::ofstream file(path_);

@@ -206,23 +206,23 @@ int run_program(int argc, char** argv) {
     }
     const std::string mode = argv[1];
     if (mode == "map" && argc == 3) {
-        return measure_map(std::atol(argv[2]));
+        return measure_map(std::stol(argv[2]));
     }
     if (mode == "sort" && argc == 3) {
-        return measure_sort(std::atol(argv[2]));
+        return measure_sort(std::stol(argv[2]));
     }
     if (argc < 4) {
         return usage();
     }
     const std::string region = argv[2];
-    const auto records = static_cast<OrderBook::SlotIndex>(std::atol(argv[3]));
+    const auto records = static_cast<OrderBook::SlotIndex>(std::stol(argv[3]));
     if (mode == "create" && argc == 4) {
         return measure_create(region, records);
     }
     if (argc != 5) {
         return usage();
     }
-    const int64_t orders = std::atol(argv[4]);
+    const int64_t orders = std::stol(argv[4]);
     if (mode == "fill") {
         return fill(region, records, orders);
     }

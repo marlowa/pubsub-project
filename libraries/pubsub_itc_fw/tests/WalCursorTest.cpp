@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -275,6 +276,23 @@ TEST_F(WalCursorTest, AnIncompleteLastEntryIsReadOnceItIsComplete) {
     const std::vector<Record> rest = drain(cursor);
     ASSERT_EQ(rest.size(), 1U);
     EXPECT_EQ(rest[0].id, 5);
+}
+
+TEST(SegmentFileNameTest, OnlyWalSixDigitsDotLogIsTheNameOfASegment) {
+    EXPECT_EQ(segment_number_from_file_name("wal_000000.log"), std::optional<uint64_t>{0});
+    EXPECT_EQ(segment_number_from_file_name("wal_000042.log"), std::optional<uint64_t>{42});
+    EXPECT_EQ(segment_number_from_file_name("wal_999999.log"), std::optional<uint64_t>{999'999});
+
+    // A name that merely begins like a segment's is not one.
+    EXPECT_FALSE(segment_number_from_file_name("wal_000001.log.preparing").has_value());
+    EXPECT_FALSE(segment_number_from_file_name("filling_wal_000001.helper").has_value());
+    EXPECT_FALSE(segment_number_from_file_name("wal_00001.log").has_value());
+    EXPECT_FALSE(segment_number_from_file_name("wal_0000001.log").has_value());
+    EXPECT_FALSE(segment_number_from_file_name("wal_00000x.log").has_value());
+    EXPECT_FALSE(segment_number_from_file_name("wal_+00001.log").has_value());
+    EXPECT_FALSE(segment_number_from_file_name("wal_000001.txt").has_value());
+    EXPECT_FALSE(segment_number_from_file_name(".").has_value());
+    EXPECT_FALSE(segment_number_from_file_name("").has_value());
 }
 
 } // namespaces

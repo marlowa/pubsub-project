@@ -91,7 +91,7 @@ class ReportsHeldForUnknownSessions {
      *
      * @return How many records were handed back.
      */
-    template <typename Visit> size_t release(const fix_common::SessionIdentity& identity, Visit&& visit) {
+    template <typename Visit> size_t release(const fix_common::SessionIdentity& identity, Visit visit) {
         size_t released = 0;
         for (size_t position = 0; position < entry_count_; ++position) {
             Entry& entry = entries_[index_after_oldest(position)];
@@ -113,7 +113,7 @@ class ReportsHeldForUnknownSessions {
      *
      * @return How many records were handed back.
      */
-    template <typename Visit> size_t take_all(Visit&& visit) {
+    template <typename Visit> size_t take_all(Visit visit) {
         size_t taken = 0;
         for (size_t position = 0; position < entry_count_; ++position) {
             const Entry& entry = entries_[index_after_oldest(position)];
@@ -131,7 +131,7 @@ class ReportsHeldForUnknownSessions {
      *
      * @p visit is called as visit(identity, bytes, size), with the same conditions as for release().
      */
-    template <typename Visit> void for_each_held(Visit&& visit) const {
+    template <typename Visit> void for_each_held(Visit visit) const {
         for (size_t position = 0; position < entry_count_; ++position) {
             const Entry& entry = entries_[index_after_oldest(position)];
             if (!entry.handed_back) {

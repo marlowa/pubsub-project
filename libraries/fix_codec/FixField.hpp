@@ -41,7 +41,7 @@ inline int64_t days_from_civil(int year, unsigned month, unsigned day) {
         year -= 1;
     }
     const int era = (year >= 0 ? year : year - 399) / 400;
-    const unsigned year_of_era = static_cast<unsigned>(year - era * 400);
+    const auto year_of_era = static_cast<unsigned>(year - era * 400);
     const unsigned day_of_year = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
     const unsigned day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     return static_cast<int64_t>(era) * 146'097 + static_cast<int>(day_of_era) - 719'468;

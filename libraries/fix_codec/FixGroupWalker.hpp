@@ -60,7 +60,8 @@ inline int parse_num_in_group(std::string_view text) {
  * recursively so their members do not leak into the enclosing scope. Used to consume a
  * group a consumer does not model.
  */
-inline void skip_repeating_group(const group_def& def, group_iterator& it, const group_iterator& end) {
+// Calls itself once for each level of nesting, which the group definitions fix; a message cannot make it go deeper.
+inline void skip_repeating_group(const group_def& def, group_iterator& it, const group_iterator& end) { // NOLINT(misc-no-recursion)
     while (it != end) {
         const FixField field = *it; // copy: *it aliases iterator-owned storage that ++it overwrites
         const int member = group_member_index(def, field.tag);
@@ -96,7 +97,9 @@ inline void skip_repeating_group(const group_def& def, group_iterator& it, const
  *   bool leave_group(int depth, const group_def& def, size_t instances, int declared);
  * Every bool-returning callback returns false to abort the whole walk.
  */
+// Calls itself once for each level of nesting, which the group definitions fix; a message cannot make it go deeper.
 template <typename Visitor>
+// NOLINTNEXTLINE(misc-no-recursion)
 bool walk_repeating_group(const group_def& def, int declared, group_iterator& it, const group_iterator& end, int depth, Visitor& visitor) {
     size_t instances = 0;
     bool have_instance = false;

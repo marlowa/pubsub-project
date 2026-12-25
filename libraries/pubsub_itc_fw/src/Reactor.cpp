@@ -20,6 +20,7 @@
 #include <asm-generic/socket.h>
 #include <csignal>
 #include <cstdlib>
+// NOLINTNEXTLINE(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's pthread_sigmask and signal sets, which <csignal> does not declare
 #include <signal.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>

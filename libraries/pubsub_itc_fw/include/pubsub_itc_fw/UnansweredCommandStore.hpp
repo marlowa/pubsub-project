@@ -123,7 +123,7 @@ class UnansweredCommandStore {
     }
 
     /// Hands every unanswered copy to @p visit, as visit(envelope, size), oldest first. The bytes are valid only during the call.
-    template <typename Visit> void for_each_unanswered(Visit&& visit) const {
+    template <typename Visit> void for_each_unanswered(Visit visit) const {
         check_owning_thread();
         for (size_t position = 0; position < live_; ++position) {
             const Entry& entry = entries_[(head_ + position) % entries_.size()];

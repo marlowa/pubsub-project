@@ -8,8 +8,9 @@
  * scripts/kafka_recorder_test.py starts Kafka and runs this program. It is not run by the build, which has no Kafka.
  */
 
+// NOLINTNEXTLINE(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's kill and sigaction, which <csignal> does not declare
 #include <signal.h> // IWYU pragma: keep
-#include <stdlib.h>
+#include <stdlib.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's setenv, which <cstdlib> does not declare
 
 #include <array>
 #include <atomic>
@@ -233,7 +234,7 @@ class RecorderKafkaTest : public RecorderWithPublisherTest {
     // Everything on the topic, read as a consumer does.
     std::vector<StoredMessage> stored() const {
         std::vector<StoredMessage> messages;
-        external_messaging::KafkaProperties properties = external_messaging::make_reader_properties(*messaging_.kafka, "test");
+        const external_messaging::KafkaProperties properties = external_messaging::make_reader_properties(*messaging_.kafka, "test");
         const std::unique_ptr<rd_kafka_t, KafkaClientDeleter> client = make_client(RD_KAFKA_CONSUMER, properties);
         EXPECT_NE(client, nullptr);
         rd_kafka_topic_t* topic = rd_kafka_topic_new(client.get(), topic_.c_str(), nullptr);

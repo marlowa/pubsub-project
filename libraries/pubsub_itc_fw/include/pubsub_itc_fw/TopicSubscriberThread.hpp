@@ -106,7 +106,8 @@ class TopicSubscriberThread : public ApplicationThread, public TopicSubscriberCh
     /// A fresh record of the topic. The default passes its message to on_pubsub_message(), with its number and message
     /// type; a derived thread that needs who the record concerns overrides this instead.
     virtual void on_topic_record(const pubsub_itc_fw::TopicRecordView& record) {
-        EventMessage event = EventMessage::create_pubsub_message(record.payload.data, static_cast<int>(record.payload.size), record.pdu_id, record.seq_no);
+        const EventMessage event =
+            EventMessage::create_pubsub_message(record.payload.data, static_cast<int>(record.payload.size), record.pdu_id, record.seq_no);
         on_pubsub_message(event);
     }
 
@@ -171,7 +172,7 @@ class TopicSubscriberThread : public ApplicationThread, public TopicSubscriberCh
             return;
         }
         const uint8_t* payload = message.payload();
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         std::vector<uint8_t>& arena_buffer = decode_arena_buffer();
         BumpAllocator arena(arena_buffer.data(), arena_buffer.capacity());
         size_t consumed = 0;

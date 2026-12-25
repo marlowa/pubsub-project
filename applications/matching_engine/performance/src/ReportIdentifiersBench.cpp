@@ -17,8 +17,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
+#include <cstdio>
+#include <exception>
 #include <ratio>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -26,8 +28,10 @@
 
 #include "ReportIdentifiers.hpp"
 
-int main(int argc, char** argv) {
-    const int64_t count = argc > 1 ? std::atol(argv[1]) : 10'000'000;
+namespace {
+
+int run_program(int argc, char** argv) {
+    const int64_t count = argc > 1 ? std::stol(argv[1]) : 10'000'000;
     if (count < 1'000'000) {
         fmt::print(stderr, "usage: report_identifiers_bench [identifiers, at least 1000000]\n");
         return 2;
@@ -59,4 +63,18 @@ int main(int argc, char** argv) {
                count, total_ns / static_cast<double>(count), each[each.size() / 2], each[each.size() * 999 / 1000], each[each.size() - each.size() / 1'000'000],
                each.back(), checksum);
     return 0;
+}
+
+} // namespaces
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        fmt::print(stderr, "ReportIdentifiersBench: fatal exception: {}\n", error.what());
+        return 1;
+    } catch (...) {
+        fmt::print(stderr, "ReportIdentifiersBench: unknown fatal exception\n");
+        return 1;
+    }
 }

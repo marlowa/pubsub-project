@@ -5,7 +5,6 @@
 
 #include <array>
 #include <cerrno>
-#include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -80,9 +79,9 @@ std::optional<uint64_t> WalCursor::first_segment_from(uint64_t segment) const {
     std::optional<uint64_t> first;
     struct dirent* de = nullptr;
     while ((de = ::readdir(dp)) != nullptr) {
-        uint64_t n = 0;
-        if (std::sscanf(de->d_name, "wal_%06" SCNu64 ".log", &n) == 1 && n >= segment && (!first.has_value() || n < *first)) {
-            first = n;
+        const std::optional<uint64_t> found = segment_number_from_file_name(de->d_name);
+        if (found.has_value() && *found >= segment && (!first.has_value() || *found < *first)) {
+            first = found;
         }
     }
     ::closedir(dp);
@@ -216,6 +215,7 @@ bool WalCursor::map_current_segment() {
 
 void WalCursor::unmap_current() {
     if (map_base_ != nullptr) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the cursor only reads the mapping, and munmap takes a non-const pointer
         ::munmap(const_cast<uint8_t*>(map_base_), map_size_);
         map_base_ = nullptr;
         map_size_ = 0;

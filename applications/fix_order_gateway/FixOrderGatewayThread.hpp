@@ -165,7 +165,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void disconnect_session(const FixSession& session, const std::string& reason);
     void disconnect_connection(const pubsub_itc_fw::ConnectionID& connection_id, const std::string& reason);
     /// Numbers and sends a message the gateway has built, through the session layer, which holds it during a resend.
-    void send_fix_to_session(FixSession& session, const FixMessage& message);
+    static void send_fix_to_session(FixSession& session, const FixMessage& message);
     /// Writes one whole FIX message to a member's connection, and to the FIX capture when it is on.
     void send_wire_to_member(const pubsub_itc_fw::ConnectionID& connection_id, std::string_view wire);
 
@@ -718,7 +718,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     [[nodiscard]] bool takes_replay_answer_from(FixSession& session, const pubsub_itc_fw::ConnectionID& from);
 
     // The sequencer has sent all it will for a resend: the session layer gap-fills what is left of the range.
-    void finish_replay(FixSession& session, int32_t record_count, bool truncated, int64_t last_seq_no);
+    static void finish_replay(FixSession& session, int32_t record_count, bool truncated, int64_t last_seq_no);
 
     // The resend has ended: logs and reports it, then delivers the live reports held while it ran.
     void end_replay(FixSession& session, const fix_session::ResendSummary& summary);

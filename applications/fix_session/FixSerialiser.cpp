@@ -86,8 +86,9 @@ std::string FixSerialiser::current_utc_timestamp() const {
     struct tm utc_tm {};
     gmtime_r(&t, &utc_tm);
     char timestamp_buffer[20];
-    std::strftime(timestamp_buffer, sizeof(timestamp_buffer), "%Y%m%d-%H:%M:%S", &utc_tm);
-    return {timestamp_buffer};
+    // strftime returns 0, and the buffer's contents are then undefined, only for a year of more than four digits.
+    const size_t length = std::strftime(timestamp_buffer, sizeof(timestamp_buffer), "%Y%m%d-%H:%M:%S", &utc_tm);
+    return {timestamp_buffer, length};
 }
 
 } // namespaces

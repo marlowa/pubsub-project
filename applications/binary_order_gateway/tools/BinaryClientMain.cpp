@@ -419,7 +419,7 @@ int run_program(int argc, char** argv) {
     // Stay mode: hold the logon for a while, sending nothing, and leave. What has been printed is flushed first, so that
     // a program reading this one's output through a pipe learns at once that it has logged on, not when it leaves.
     if (options.stay_seconds > 0) {
-        std::fflush(stdout);
+        std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
         std::this_thread::sleep_for(std::chrono::seconds(options.stay_seconds));
         ::close(socket_fd);
         fmt::print("done\n");

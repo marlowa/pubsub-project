@@ -10,16 +10,14 @@
 
 #include <cpptrace/basic.hpp> // For cpptrace::stacktrace and cpptrace::generate_trace
 
-// For this specific file, we will directly include the StringUtils (if leafname is moved there)
-// or just use filename directly if leafname is not part of this core framework.
-// For now, let's assume `Utils::leafname` is external or will be integrated.
-// If it's not a common utility, it might be simplified or adapted.
-
 namespace pubsub_itc_fw {
 
-namespace {
+// A named namespace, not an unnamed one: an unnamed namespace in a header gives every file that includes it a separate
+// copy of what it holds.
+namespace precondition_assertion_detail {
 
-std::string get_leafname(const char* filepath) {
+/// The part of @p filepath after its last directory separator.
+inline std::string get_leafname(const char* filepath) {
     std::string path_str(filepath);
     const size_t position = path_str.find_last_of("/\\");
     if (position == std::string::npos) {
@@ -76,7 +74,7 @@ class PreconditionAssertion : public std::logic_error {
      * @brief The stack as it stood where the assertion was raised.
      * @return The captured trace, whose first frame is the function that threw.
      */
-    const cpptrace::stacktrace& stack_trace() const {
+    [[nodiscard]] const cpptrace::stacktrace& stack_trace() const {
         return stack_trace_;
     }
 
@@ -105,7 +103,7 @@ class PreconditionAssertion : public std::logic_error {
      */
     static std::string assemble_assertion_message(const std::string& message, const char* filename, int line_number, const cpptrace::stacktrace& trace) {
         std::ostringstream output_stream;
-        output_stream << message << " (thrown from " << get_leafname(filename) << ":" << line_number << ")";
+        output_stream << message << " (thrown from " << precondition_assertion_detail::get_leafname(filename) << ":" << line_number << ")";
         // to_string() renders its own "Stack trace (most recent call first):" heading, so the
         // trace explains itself wherever the message is written, with no help from the reader.
         output_stream << "\n" << trace.to_string();

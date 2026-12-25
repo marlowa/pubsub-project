@@ -182,9 +182,9 @@ class WalCommandSearch {
             return numbers;
         }
         while (const dirent* entry = ::readdir(dir)) {
-            uint64_t number = 0;
-            if (std::sscanf(entry->d_name, "wal_%06" SCNu64 ".log", &number) == 1) {
-                numbers.push_back(number);
+            const std::optional<uint64_t> number = segment_number_from_file_name(entry->d_name);
+            if (number.has_value()) {
+                numbers.push_back(*number);
             }
         }
         ::closedir(dir);

@@ -384,14 +384,9 @@ std::vector<uint64_t> Wal::segment_numbers() const {
         return numbers;
     }
     while (const dirent* entry = ::readdir(dir)) {
-        const std::string name(entry->d_name);
-        if (name.size() != 14 || name.compare(0, 4, "wal_") != 0 || name.compare(10, 4, ".log") != 0) {
-            continue;
-        }
-        char* parsed_end = nullptr;
-        const uint64_t number = std::strtoull(name.c_str() + 4, &parsed_end, 10);
-        if (parsed_end == name.c_str() + 10) {
-            numbers.push_back(number);
+        const std::optional<uint64_t> number = segment_number_from_file_name(entry->d_name);
+        if (number.has_value()) {
+            numbers.push_back(*number);
         }
     }
     ::closedir(dir);

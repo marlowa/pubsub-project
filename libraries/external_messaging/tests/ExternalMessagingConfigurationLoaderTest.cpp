@@ -1,7 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-#include <stdlib.h>
+#include <stdlib.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's setenv and unsetenv, which <cstdlib> does not declare
 
 #include <chrono>
 #include <cstdint>
@@ -228,7 +228,7 @@ TEST_F(ExternalMessagingConfigurationLoaderTest, AMalformedServerAddressIsRefuse
          std::vector<std::string>{"kafka1", ":9093", "kafka1:", "kafka1:0", "kafka1:65536", "kafka1:90x", "::1:9093", "kafka1:9093,kafka2:9093", "a b:1"}) {
         expect_one_problem("kafka1:9093", address, "external_messaging.kafka.bootstrap_servers: '" + address + "' is not of the form host:port");
     }
-    expect_one_problem("[\"kafka1:9093\", \"[::1]:9094\"]", "[]", "external_messaging.kafka.bootstrap_servers: lists no server");
+    expect_one_problem(R"(["kafka1:9093", "[::1]:9094"])", "[]", "external_messaging.kafka.bootstrap_servers: lists no server");
 }
 
 TEST_F(ExternalMessagingConfigurationLoaderTest, AFileOrPasswordThatIsNotThereIsRefused) {
@@ -239,9 +239,9 @@ TEST_F(ExternalMessagingConfigurationLoaderTest, AFileOrPasswordThatIsNotThereIs
 }
 
 TEST_F(ExternalMessagingConfigurationLoaderTest, TheTopicsMustBeThoseTheProgramPublishesTo) {
-    expect_one_problem("[\"order_events\"]", "[\"order_events\", \"order_event\"]",
+    expect_one_problem(R"(["order_events"])", R"(["order_events", "order_event"])",
                        "external_messaging.producer_topics: 'order_event' is not a topic this program was built to use");
-    expect_one_problem("[\"order_events\"]", "[\"order_events\", \"order_events\"]",
+    expect_one_problem(R"(["order_events"])", R"(["order_events", "order_events"])",
                        "external_messaging.producer_topics: 'order_events' is listed more than once");
     expect_one_problem("[\"order_events\"]", "[]", "external_messaging.producer_topics: 'order_events' is not listed, and this program publishes to it");
 }

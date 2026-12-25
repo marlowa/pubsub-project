@@ -177,6 +177,7 @@ class SessionThrottles {
     }
 
     [[nodiscard]] const Kind& kind_for(ThrottledCommand command) const {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the non-const overload changes nothing, and is written once for both
         return const_cast<SessionThrottles*>(this)->kind_for(command);
     }
 

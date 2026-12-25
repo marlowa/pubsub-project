@@ -299,9 +299,7 @@ class WalWriter {
 
     /// A segment's temporary name while it is filled is `filling_wal_NNNNNN.` followed by one of these:
     /// different for the helper and the writer, so that the two never write the same file. It starts
-    /// `filling_` rather than `wal_` because some readers find segments with sscanf("wal_%06" ...
-    /// ".log"), which matches any name that merely begins like a segment's: a name such as
-    /// `wal_000001.log.preparing` was taken for segment 1, and opening segment 1 then failed.
+    /// `filling_` rather than `wal_`, so that no temporary name begins like a segment's.
     static constexpr const char* temporary_prefix = "filling_";
     static constexpr const char* helper_temporary_ending = "helper";
     static constexpr const char* writer_temporary_ending = "writer";

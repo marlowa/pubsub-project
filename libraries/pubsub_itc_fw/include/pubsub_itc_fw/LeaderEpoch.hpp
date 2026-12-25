@@ -54,7 +54,7 @@ class LeaderEpoch {
         if (above < 0 || above > std::numeric_limits<int32_t>::max() - 2 * epoch_stride) {
             throw pubsub_itc_fw::PreconditionAssertion(fmt::format("LeaderEpoch::next_for: epoch {} is out of range", above), __FILE__, __LINE__);
         }
-        const int32_t leader = static_cast<int32_t>(leader_instance_id);
+        const auto leader = static_cast<int32_t>(leader_instance_id);
         const int32_t base = (above / epoch_stride) * epoch_stride;
         return base + leader > above ? base + leader : base + epoch_stride + leader;
     }

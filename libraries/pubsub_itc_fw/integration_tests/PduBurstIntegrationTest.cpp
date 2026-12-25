@@ -1448,6 +1448,7 @@ TEST_F(FrameworkPduBurstIntegrationTest, PollingReactorServesSeveralClientsEvenl
     // equal by construction, so anything left over is a difference in how they were served.
 
     std::vector<std::thread> clients;
+    clients.reserve(fairness_client_count);
     std::vector<std::atomic<int64_t>> bytes_sent(fairness_client_count);
     std::vector<std::atomic<int64_t>> finished_after_ms(fairness_client_count);
     for (auto& counter : bytes_sent) {
@@ -1489,12 +1490,8 @@ TEST_F(FrameworkPduBurstIntegrationTest, PollingReactorServesSeveralClientsEvenl
     // work when they are served evenly.
     const bool all_finished = wait_for(
         [&]() {
-            for (const auto& counter : bytes_sent) {
-                if (counter.load(std::memory_order_acquire) < bytes_each_client_sends) {
-                    return false;
-                }
-            }
-            return true;
+            return std::all_of(bytes_sent.begin(), bytes_sent.end(),
+                               [&](const auto& counter) { return counter.load(std::memory_order_acquire) >= bytes_each_client_sends; });
         },
         static_cast<int>(client_fairness_deadline.count()));
 

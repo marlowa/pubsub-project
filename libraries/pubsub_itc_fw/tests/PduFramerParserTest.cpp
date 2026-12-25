@@ -492,6 +492,7 @@ TEST_F(PduFramerParserTest, ParseSingleCompletePdu) {
     EXPECT_EQ(message->payload_size(), static_cast<int>(sizeof(payload)));
     EXPECT_EQ(std::memcmp(message->payload(), payload, sizeof(payload)), 0);
     EXPECT_NE(message->slab_id(), invalid_slab_handle);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
     slab_allocator_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
 }
 
@@ -514,7 +515,9 @@ TEST_F(PduFramerParserTest, ParseTwoConsecutivePdus) {
     ASSERT_TRUE(message2.has_value());
     EXPECT_EQ(message1->payload_size(), static_cast<int>(sizeof(p1)));
     EXPECT_EQ(message2->payload_size(), static_cast<int>(sizeof(p2)));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
     slab_allocator_.deallocate(message1->slab_id(), const_cast<uint8_t*>(message1->payload()));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
     slab_allocator_.deallocate(message2->slab_id(), const_cast<uint8_t*>(message2->payload()));
 }
 
@@ -619,6 +622,7 @@ TEST_F(PduFramerParserTest, RoundTripFramerToParser) {
     EXPECT_EQ(message->payload_size(), static_cast<int>(sizeof(payload)));
     EXPECT_EQ(std::memcmp(message->payload(), payload, sizeof(payload)), 0);
     EXPECT_NE(message->slab_id(), invalid_slab_handle);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
     slab_allocator_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
 }
 

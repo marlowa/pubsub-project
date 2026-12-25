@@ -130,7 +130,7 @@ class KeptReportStore {
      *
      * @p visit is called as visit(seq_no, bytes, size). The bytes are valid only during the call.
      */
-    template <typename Visit> void take_all(Visit&& visit) {
+    template <typename Visit> void take_all(Visit visit) {
         while (!entries_.empty()) {
             const Entry& oldest = entries_.front();
             visit(oldest.seq_no, bytes_.data() + oldest.offset, oldest.size);

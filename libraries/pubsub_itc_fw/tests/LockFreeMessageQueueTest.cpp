@@ -1405,8 +1405,7 @@ class MockReactor {
         close(pipe_fds_[1]);
     }
 
-    MockReactor() {
-        epoll_fd_ = epoll_create1(0);
+    MockReactor() : epoll_fd_(epoll_create1(0)) {
         // Create a dummy pipe just so epoll has a valid descriptor to wait on
         if (pipe(pipe_fds_) == 0) {
             epoll_event event{};
@@ -1419,6 +1418,7 @@ class MockReactor {
     }
 
     // Simulates one tick of your framework's dispatch loop
+    // NOLINTNEXTLINE(readability-make-member-function-const) -- waits on the epoll set this object owns
     bool run_once(pubsub_itc_fw::LockFreeMessageQueue<TestOrder>& queue, std::vector<TestOrder>& processed_orders) {
         bool handled_work = false;
 

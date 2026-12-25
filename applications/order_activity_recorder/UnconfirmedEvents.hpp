@@ -61,7 +61,7 @@ class UnconfirmedEvents {
      * @param[in] each_confirmed Called with the time each confirmed event was handed over.
      * @return The last record now finished with, or nothing if the confirmation is of no event that is held.
      */
-    template <typename EachConfirmed> [[nodiscard]] std::optional<int64_t> confirm_through(int64_t seq_no, EachConfirmed&& each_confirmed) {
+    template <typename EachConfirmed> [[nodiscard]] std::optional<int64_t> confirm_through(int64_t seq_no, EachConfirmed each_confirmed) {
         std::optional<int64_t> finished;
         while (!events_.empty() && events_.front().seq_no <= seq_no) {
             each_confirmed(events_.front().handed_over);

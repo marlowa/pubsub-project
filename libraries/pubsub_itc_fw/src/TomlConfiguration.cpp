@@ -65,7 +65,8 @@ struct TomlConfiguration::Impl {
      * Adds the name of each key at or under `node`, which is called `name`, that nothing has read. A table, and an array
      * of tables, is not a key itself: the keys inside it are.
      */
-    void add_unread(const toml::node& node, const std::string& name, std::vector<std::string>& unread) const {
+    // Calls itself once for each level of tables and arrays in the configuration file, which the file's author decides.
+    void add_unread(const toml::node& node, const std::string& name, std::vector<std::string>& unread) const { // NOLINT(misc-no-recursion)
         for (const auto& declared : present_on_purpose) {
             if (is_within(name, declared.first)) {
                 return;
@@ -405,6 +406,7 @@ void TomlConfiguration::declare_present_on_purpose(std::string_view key, std::st
 
 std::vector<std::string> TomlConfiguration::present_on_purpose() const {
     std::vector<std::string> declarations;
+    declarations.reserve(impl_->present_on_purpose.size());
     for (const auto& [key, reason] : impl_->present_on_purpose) {
         declarations.push_back(fmt::format("{}: {}", key, reason));
     }

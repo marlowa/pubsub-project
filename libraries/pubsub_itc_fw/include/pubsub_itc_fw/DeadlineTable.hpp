@@ -96,7 +96,7 @@ class DeadlineTable {
      *                   remove deadlines; one it moves past in the table is found at the next ring instead.
      * @return Whether @p timer is the table's own.
      */
-    template <typename Handler> bool on_timer(TimerID timer, Handler&& handle) {
+    template <typename Handler> bool on_timer(TimerID timer, Handler handle) {
         if (!timer_.is_valid() || timer != timer_) {
             return false;
         }
@@ -112,7 +112,7 @@ class DeadlineTable {
      * @param[in] now_ns The time, in nanoseconds on HighResolutionClock.
      * @param[in] handle Called as handle(DeadlineID id, int64_t key) for each deadline that has passed.
      */
-    template <typename Handler> void take_passed(int64_t now_ns, Handler&& handle) {
+    template <typename Handler> void take_passed(int64_t now_ns, Handler handle) {
         size_t index = 0;
         while (index < entries_.size()) {
             if (entries_[index].due_ns > now_ns) {

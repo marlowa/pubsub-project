@@ -12,6 +12,7 @@
 #include <ios>
 #include <memory>
 #include <mutex>
+// NOLINTNEXTLINE(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's pthread_sigmask and signal sets, which <csignal> does not declare
 #include <signal.h>
 #include <string>
 #include <string_view>
@@ -64,6 +65,8 @@ using PubsubFrontend = quill::FrontendImpl<pubsub_itc_fw::QuillLoggerFrontendOpt
 constexpr const char* log_pattern = "%(time) [%(thread_id)] %(thread_name:<24) %(short_source_location:<28) %(log_level:<10) %(logger:<16) %(message)";
 constexpr const char* time_format = "%Y-%m-%d %H:%M:%S.%Qns";
 
+// std::call_once needs a flag it can change. It starts the Quill back end once in the process.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 std::once_flag backend_started;
 
 void ensure_backend_started() {

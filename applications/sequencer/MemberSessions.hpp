@@ -174,7 +174,7 @@ class MemberSessions {
     [[nodiscard]] CancelOnDisconnectApplied applied_instruction(const fix_common::SessionIdentity& identity) const;
 
     /// Calls @p each with the identity of every session bound to instance @p instance of protocol @p protocol.
-    template <typename Each> void for_each_bound_to(int16_t protocol, int16_t instance, Each&& each) const {
+    template <typename Each> void for_each_bound_to(int16_t protocol, int16_t instance, Each each) const {
         for (const auto& [identity, destination] : destinations_) {
             if (identity.protocol == protocol && destination.instance == instance) {
                 each(identity);

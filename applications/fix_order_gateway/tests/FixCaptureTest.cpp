@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -48,7 +50,7 @@ std::vector<ParsedRecord> read_all_records(const std::string& path) {
         }
         records.push_back(std::move(rec));
     }
-    std::fclose(file);
+    EXPECT_EQ(std::fclose(file), 0);
     return records;
 }
 
@@ -58,11 +60,13 @@ class FixCaptureTest : public ::testing::Test {
   protected:
     void SetUp() override {
         capture_file_ = std::string(testing::TempDir()) + "fix_capture_test.bin";
-        std::remove(capture_file_.c_str());
+        std::error_code not_there; // the file need not exist
+        std::filesystem::remove(capture_file_, not_there);
     }
 
     void TearDown() override {
-        std::remove(capture_file_.c_str());
+        std::error_code not_there; // the file need not exist
+        std::filesystem::remove(capture_file_, not_there);
     }
 
     std::string capture_file_;

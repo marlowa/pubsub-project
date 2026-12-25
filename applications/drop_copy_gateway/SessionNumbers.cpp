@@ -156,7 +156,7 @@ std::tuple<bool, std::string> SessionNumbers::open(const std::string& path, When
     return {true, std::string()};
 }
 
-bool SessionNumbers::append(const std::string& line) {
+bool SessionNumbers::append(const std::string& line) { // NOLINT(readability-make-member-function-const) -- writes to the file, which is not const
     if (file_descriptor_ < 0) {
         return false;
     }

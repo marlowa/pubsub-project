@@ -170,7 +170,7 @@ class PduProtocolHandlerTest : public ::testing::Test {
         uint32_t total_bytes;
     };
 
-    PrebuiltFrame make_frame(ExpandableSlabAllocator& allocator, size_t payload_size) {
+    static PrebuiltFrame make_frame(ExpandableSlabAllocator& allocator, size_t payload_size) {
         const auto total = static_cast<uint32_t>(sizeof(PduHeader) + payload_size);
         auto [slab_id, chunk] = allocator.allocate(total);
 
@@ -194,7 +194,7 @@ class PduProtocolHandlerTest : public ::testing::Test {
 
     // Drain up to max_bytes from raw_fd_ into /dev/null.
     // raw_fd_ is non-blocking; returns as soon as no data is immediately available.
-    void drain_raw(size_t max_bytes) {
+    void drain_raw(size_t max_bytes) { // NOLINT(readability-make-member-function-const) -- reads from the socket this object owns
         std::vector<uint8_t> read_buffer(4096);
         size_t drained = 0;
         while (drained < max_bytes) {

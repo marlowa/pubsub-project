@@ -61,6 +61,7 @@ template <typename T> class MemoryLockingAllocator {
 
     /// Rebinding constructor: carries the reporter and the record across when a container rebinds this allocator to
     /// its own internal type.
+    // NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions) -- a container converts its allocator to one for its own internal type
     template <typename U> MemoryLockingAllocator(const MemoryLockingAllocator<U>& other) : reporting_(other.reporter()), lock_record_(other.lock_record()) {}
 
     [[nodiscard]] AllocationGrowthReporter* reporter() const {

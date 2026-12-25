@@ -14,7 +14,7 @@
 
 #include <MatchingEngineStateMachine.hpp>
 
-#include <stdlib.h>
+#include <stdlib.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's mkdtemp, which <cstdlib> does not declare
 
 #include <algorithm>
 #include <cstddef>
@@ -1260,6 +1260,7 @@ TEST_F(MatchingEngineStateMachineTest, ACancelOfEveryOrderReportsThemInTheOrderT
     static_cast<void>(machine_.apply_cancel_book(std::numeric_limits<int64_t>::max(), 8, taken_at, trading_day, CommandSource::live));
 
     std::vector<std::string> order_ids;
+    order_ids.reserve(outputs_.reports.size());
     for (const RecordedReport& report : outputs_.reports) {
         order_ids.push_back(report.order_id);
     }

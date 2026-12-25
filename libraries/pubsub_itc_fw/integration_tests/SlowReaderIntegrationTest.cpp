@@ -458,7 +458,7 @@ class SlowReaderIntegrationTest : public ::testing::Test {
         logger_.reset();
     }
 
-    bool wait_for(const std::function<bool()>& predicate, int timeout_ms = 10'000) {
+    static bool wait_for(const std::function<bool()>& predicate, int timeout_ms = 10'000) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!predicate()) {
             if (std::chrono::steady_clock::now() > deadline) {
@@ -682,6 +682,7 @@ TEST_F(SlowReaderIntegrationTest, ManyReadersStoppingAndStartingLoseDuplicateAnd
     ReactorConfiguration receiver_config = make_reactor_config();
     receiver_config.socket_receive_buffer_size = 256 * 1024;
     std::vector<ReadingPlan> plans;
+    plans.reserve(6);
     for (int index = 0; index < 5; ++index) {
         plans.push_back(ReadingPlan{1, std::chrono::milliseconds{150 + 75 * index}, std::chrono::milliseconds{400}});
     }

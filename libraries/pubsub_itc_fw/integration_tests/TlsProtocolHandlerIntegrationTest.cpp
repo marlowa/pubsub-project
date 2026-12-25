@@ -216,8 +216,8 @@ bool write_cert_pem(const std::string& path, X509* cert) {
         return false;
     }
     const int result = PEM_write_X509(f, cert);
-    fclose(f);
-    return result == 1;
+    const bool closed = std::fclose(f) == 0;
+    return result == 1 && closed;
 }
 
 bool write_key_pem(const std::string& path, EVP_PKEY* key) {
@@ -226,8 +226,8 @@ bool write_key_pem(const std::string& path, EVP_PKEY* key) {
         return false;
     }
     const int result = PEM_write_PrivateKey(f, key, nullptr, nullptr, 0, nullptr, nullptr);
-    fclose(f);
-    return result == 1;
+    const bool closed = std::fclose(f) == 0;
+    return result == 1 && closed;
 }
 
 } // un-named namespace

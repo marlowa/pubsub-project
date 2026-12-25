@@ -14,7 +14,7 @@
 #include <OrderBook.hpp>
 
 #include <cstdlib>
-#include <stdlib.h>
+#include <stdlib.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's mkdtemp, which <cstdlib> does not declare
 #include <string>
 
 #include <cstdint>

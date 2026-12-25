@@ -80,7 +80,7 @@ class EpochStore {
      * @brief Read the stored epoch.
      * @return The stored epoch, or 0 if the file is absent, empty, or damaged.
      */
-    int32_t load() const {
+    [[nodiscard]] int32_t load() const {
         const int fd = ::open(path_.c_str(), O_RDONLY | O_CLOEXEC);
         if (fd < 0) {
             return 0;
@@ -98,8 +98,8 @@ class EpochStore {
 
         errno = 0;
         char* end = nullptr;
-        const long value = std::strtol(number, &end, 10);
-        if (end == number || errno != 0 || value < 0 || value > static_cast<long>(std::numeric_limits<int32_t>::max())) {
+        const int64_t value = std::strtoll(number, &end, 10);
+        if (end == number || errno != 0 || value < 0 || value > std::numeric_limits<int32_t>::max()) {
             return 0;
         }
         return static_cast<int32_t>(value);
@@ -111,7 +111,7 @@ class EpochStore {
      * @return True if the value reached the disk; false if it did not, in which
      *         case the previously stored value is still intact.
      */
-    bool store(int32_t epoch) const {
+    [[nodiscard]] bool store(int32_t epoch) const {
         // fmt::format_to_n rather than snprintf: bounded write into a buffer this
         // function owns, with no allocation on the path.
         char file_text[48];
@@ -155,13 +155,13 @@ class EpochStore {
     }
 
     /// @return The file this store reads and writes.
-    const std::string& path() const {
+    [[nodiscard]] const std::string& path() const {
         return path_;
     }
 
   private:
     /// Close and remove a temporary file a failed write left behind, so a later attempt starts clean.
-    bool abandon_temp(int fd) const {
+    [[nodiscard]] bool abandon_temp(int fd) const {
         ::close(fd);
         ::unlink(temp_path_.c_str());
         return false;

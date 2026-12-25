@@ -29,13 +29,14 @@ namespace fix_codec {
 class FixMessageWriter {
   public:
     FixMessageWriter(char* buffer, size_t capacity, std::string_view begin_string = "FIXT.1.1")
-        : buffer_(buffer), capacity_(capacity), begin_string_(begin_string) {
-        // Reserve room at the front for "8=<begin>\x01" and "9=<up to 10 digits>\x01",
+        // Room is reserved at the front for "8=<begin>\x01" and "9=<up to 10 digits>\x01",
         // so the header can be written backward to end exactly at the body start.
-        body_start_ = begin_string_.size() + header_reserve_slack;
-        length_ = body_start_;
-        overflow_ = capacity_ < body_start_;
-    }
+        : buffer_(buffer)
+        , capacity_(capacity)
+        , begin_string_(begin_string)
+        , body_start_(begin_string_.size() + header_reserve_slack)
+        , length_(body_start_)
+        , overflow_(capacity_ < body_start_) {}
 
     void push_back_field(int tag, std::string_view value) {
         write_int(tag);
@@ -80,7 +81,7 @@ class FixMessageWriter {
             overflow_ = true;
             return {};
         }
-        const size_t body_length_size = static_cast<size_t>(result.ptr - body_length_digits);
+        const auto body_length_size = static_cast<size_t>(result.ptr - body_length_digits);
         const size_t header_size = 2 + begin_string_.size() + 1 + 2 + body_length_size + 1;
         const size_t header_start = body_start_ - header_size;
 

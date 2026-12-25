@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -48,12 +49,7 @@ class EngineReportPacingTest : public ::testing::Test {
 
     [[nodiscard]] bool logged(const std::string& text) {
         logger_.flush();
-        for (const std::string& line : log_) {
-            if (line.find(text) != std::string::npos) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(log_.begin(), log_.end(), [&](const std::string& line) { return line.find(text) != std::string::npos; });
     }
 
     static constexpr int64_t limit = EngineReportPacing::pause_at_reports;

@@ -941,9 +941,12 @@ void MatchingEngineStateMachine::refuse_mismatched_cancel(const pubsub_itc_fw_ap
                                                           ReportIsRepeat repeat) {
     const bool symbol_differs = view.symbol != entry.get_symbol();
     const bool side_differs = view.side != entry.side;
-    const std::string_view text = symbol_differs && side_differs ? "Symbol and Side differ from the order's. The order is unchanged"
-                                  : symbol_differs               ? "Symbol differs from the order's. The order is unchanged"
-                                                                 : "Side differs from the order's. The order is unchanged";
+    std::string_view text = "Side differs from the order's. The order is unchanged";
+    if (symbol_differs && side_differs) {
+        text = "Symbol and Side differ from the order's. The order is unchanged";
+    } else if (symbol_differs) {
+        text = "Symbol differs from the order's. The order is unchanged";
+    }
     // Info: the member's mistake, which the venue answers.
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                "MatchingEngineStateMachine: refusing OCR seq={} OrigClOrdID={} (session comp_id='{}') -- it names Symbol={} Side={} and the order has "

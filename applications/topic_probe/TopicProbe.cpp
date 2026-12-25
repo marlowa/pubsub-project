@@ -165,7 +165,7 @@ void print_record(const std::string& topic_name, int64_t seq_no, int16_t pdu_id,
     if (!decoded) {
         print_hex_preview(payload, payload_size);
     }
-    std::fflush(stdout);
+    std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
 }
 
 // Subscriber thread: one data-channel subscription to one topic. Each probed topic gets
@@ -186,13 +186,13 @@ class ProbeThread : public pubsub_itc_fw::TopicSubscriberThread {
 
     void on_connection_established(pubsub_itc_fw::ConnectionID id) override {
         fmt::print("--- connected; subscribing to topic '{}'\n", topic_name());
-        std::fflush(stdout);
+        std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
         TopicSubscriberThread::on_connection_established(id);
     }
 
     void on_connection_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) override {
         fmt::print("--- connection lost: {}\n", reason);
-        std::fflush(stdout);
+        std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
         TopicSubscriberThread::on_connection_lost(id, reason);
     }
 };
@@ -304,7 +304,7 @@ int run_program(int argc, char** argv) {
     for (const std::string& topic_name : topics) {
         fmt::print("  - {} ({}:{})\n", topic_name, host, port_for_topic(topic_name));
     }
-    std::fflush(stdout);
+    std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
 
     pubsub_itc_fw::QuillLogger::block_signals_before_construction();
     pubsub_itc_fw::QuillLogger logger(pubsub_itc_fw::FwLogLevel::Warning, [](const std::string&) {});

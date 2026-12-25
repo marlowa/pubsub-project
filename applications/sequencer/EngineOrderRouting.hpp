@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -217,12 +218,7 @@ class EngineOrderRouting {
         if (!connection.is_valid()) {
             return false;
         }
-        for (const auto& [instance, own] : connection_by_instance_) {
-            if (own == connection) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(connection_by_instance_.begin(), connection_by_instance_.end(), [&](const auto& entry) { return entry.second == connection; });
     }
 
     /** @brief The epoch of the latest announcement accepted, or -1 before any. */

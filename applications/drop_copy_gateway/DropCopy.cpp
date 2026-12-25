@@ -158,7 +158,7 @@ std::optional<std::vector<SessionNumbers>> open_numbers(const DropCopyConfigurat
 
 namespace {
 
-int run_program(int argc, char* argv[]) {
+int run_program(int argc, char** argv) {
     if (pubsub_itc_fw::answer_hot_path_thread_count_query(argc, argv, drop_copy_gateway::DropCopy::hot_path_thread_count)) {
         return 0;
     }

@@ -130,7 +130,7 @@ class FixMessageValidator {
 
     /** @brief Sets a dense index in @p words, returning true if it was already set. */
     static bool test_and_set_index(uint64_t* words, int dense_index) {
-        const size_t position = static_cast<size_t>(dense_index);
+        const auto position = static_cast<size_t>(dense_index);
         const uint64_t bit = 1ULL << (position % 64);
         uint64_t& word = words[position / 64];
         if ((word & bit) != 0) {

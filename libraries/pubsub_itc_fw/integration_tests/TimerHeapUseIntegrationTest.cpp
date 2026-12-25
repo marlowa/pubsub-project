@@ -47,11 +47,13 @@
 namespace {
 
 // The allocations counted on each of the two threads, kept apart so that each can be shown to be counted.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables) -- the replaced operator new, which has no object to hold it, counts here
 std::atomic<int64_t> allocations_on_the_reactor_thread{0};
 std::atomic<int64_t> allocations_on_the_application_thread{0};
 // Which of the two counts this thread's allocations go to, or none.
 thread_local std::atomic<int64_t>* count_for_this_thread = nullptr;
 std::atomic<bool> counting_switched_on{false};
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 void* allocate(size_t bytes, size_t alignment) {
     std::atomic<int64_t>* const count = count_for_this_thread;
@@ -147,6 +149,7 @@ constexpr size_t commands_the_queue_has_room_for = 4096;
 constexpr auto never_reached = std::chrono::seconds(60);
 
 // Allocated on purpose by the threads of the tests that check the counter.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- kept where the compiler cannot prove the allocation unused and remove it
 int* allocated_on_purpose = nullptr;
 
 // What a TimerChurnThread does once counting is switched on.

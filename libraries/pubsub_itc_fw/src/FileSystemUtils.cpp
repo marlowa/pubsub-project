@@ -10,7 +10,7 @@
 #include <vector>
 
 #include <cstdlib>
-#include <stdlib.h>
+#include <stdlib.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's realpath, which <cstdlib> does not declare
 #include <sys/stat.h>
 
 #include <pubsub_itc_fw/StringUtils.hpp>

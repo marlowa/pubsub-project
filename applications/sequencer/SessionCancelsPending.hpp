@@ -84,7 +84,7 @@ class SessionCancelsPending {
     [[nodiscard]] bool pending(const fix_common::SessionIdentity& identity) const;
 
     /// Calls @p each with the identity of every session whose wait is due at @p now_ns.
-    template <typename Each> void for_each_due(int64_t now_ns, Each&& each) const {
+    template <typename Each> void for_each_due(int64_t now_ns, Each each) const {
         for (const auto& [identity, wait] : waiting_) {
             if (wait.due_ns <= now_ns) {
                 each(identity);

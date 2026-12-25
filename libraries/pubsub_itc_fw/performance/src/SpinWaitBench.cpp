@@ -34,8 +34,10 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
+#include <cstdio>
+#include <exception>
 #include <ratio>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -47,14 +49,16 @@
 
 namespace {
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables) -- the benchmark threads share it, and a global is what they can all see
 std::atomic<bool> start_now{false};
 std::atomic<bool> work_has_arrived{false};
 std::atomic<int64_t> announced_at{0};
 std::atomic<int64_t> noticed_at{0};
 std::atomic<bool> stop_neighbour{false};
 std::atomic<uint64_t> neighbour_rounds{0};
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
-volatile uint64_t sink = 0;
+volatile uint64_t sink = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables) -- keeps the compiler from removing the measured work
 
 int64_t now_ns() {
     return std::chrono::steady_clock::now().time_since_epoch().count();
@@ -159,12 +163,10 @@ void measure(int waiter_cpu, int neighbour_cpu, int rounds, bool use_pause) {
                neighbour_rounds.load());
 }
 
-} // namespaces
-
-int main(int argc, char** argv) {
-    const int waiter_cpu = argc > 1 ? atoi(argv[1]) : 2;
-    const int neighbour_cpu = argc > 2 ? atoi(argv[2]) : 3;
-    const int rounds = argc > 3 ? atoi(argv[3]) : 1500;
+int run_program(int argc, char** argv) {
+    const int waiter_cpu = argc > 1 ? std::stoi(argv[1]) : 2;
+    const int neighbour_cpu = argc > 2 ? std::stoi(argv[2]) : 3;
+    const int rounds = argc > 3 ? std::stoi(argv[3]) : 1500;
 
     fmt::print("Spin-wait harness: waiting thread on cpu{}, neighbour on cpu{}\n\n", waiter_cpu, neighbour_cpu);
 
@@ -193,4 +195,18 @@ int main(int argc, char** argv) {
     fmt::print("\nRun again with two processors on DIFFERENT physical cores as a control: where there\n");
     fmt::print("is no shared core there is no neighbour to relieve, and only the cost remains.\n");
     return 0;
+}
+
+} // namespaces
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        fmt::print(stderr, "SpinWaitBench: fatal exception: {}\n", error.what());
+        return 1;
+    } catch (...) {
+        fmt::print(stderr, "SpinWaitBench: unknown fatal exception\n");
+        return 1;
+    }
 }

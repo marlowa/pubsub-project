@@ -78,7 +78,7 @@ TEST_F(GeneratedAvroEncoderTest, RequiredFieldsOfEveryTypeAreDecodedAsWritten) {
     EXPECT_EQ(value_of<std::string>(record, "words"), "some words");
     EXPECT_EQ(text_of(value_of<std::vector<uint8_t>>(record, "raw")), raw_bytes);
     EXPECT_EQ(value_of<avro::GenericEnum>(record, "colour").symbol(), "Red");
-    const avro::GenericRecord inner = value_of<avro::GenericRecord>(record, "inner");
+    const auto inner = value_of<avro::GenericRecord>(record, "inner");
     EXPECT_EQ(value_of<int32_t>(inner, "number"), 7);
     EXPECT_EQ(value_of<avro::GenericEnum>(inner, "colour").symbol(), "Green");
     EXPECT_EQ(decoder_.encode_again(bytes), bytes);

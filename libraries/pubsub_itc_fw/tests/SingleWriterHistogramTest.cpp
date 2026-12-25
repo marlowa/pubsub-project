@@ -35,6 +35,7 @@ using Labels = std::map<std::string, std::string>;
 
 std::vector<int64_t> cumulative_counts(const prometheus::ClientMetric& metric) {
     std::vector<int64_t> counts;
+    counts.reserve(metric.histogram.bucket.size());
     for (const prometheus::ClientMetric::Bucket& bucket : metric.histogram.bucket) {
         counts.push_back(static_cast<int64_t>(bucket.cumulative_count));
     }

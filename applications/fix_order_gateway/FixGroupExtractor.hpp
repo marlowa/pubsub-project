@@ -82,6 +82,7 @@ struct UnderlyingsVisitor {
             count = index + 1;
         }
     }
+    // NOLINTNEXTLINE(readability-make-member-function-const) -- fills in the group it was given
     bool field(int /*depth*/, const fix_codec::group_def& /*def*/, size_t /*index*/, int /*member*/, const fix_codec::FixField& value) {
         if (current == nullptr) {
             return true;
@@ -104,17 +105,17 @@ struct UnderlyingsVisitor {
         }
         return true;
     }
-    bool leave_instance(int /*depth*/, const fix_codec::group_def& /*def*/, size_t /*index*/) {
+    static bool leave_instance(int /*depth*/, const fix_codec::group_def& /*def*/, size_t /*index*/) {
         return true;
     }
-    bool orphan_field(int /*depth*/, const fix_codec::group_def& /*def*/, const fix_codec::FixField& /*value*/) {
+    static bool orphan_field(int /*depth*/, const fix_codec::group_def& /*def*/, const fix_codec::FixField& /*value*/) {
         return true;
     }
-    bool enter_nested(int /*depth*/, const fix_codec::group_def& /*def*/, size_t /*index*/, const fix_codec::FixField& /*counter*/,
-                      const fix_codec::group_def& /*nested*/) {
+    static bool enter_nested(int /*depth*/, const fix_codec::group_def& /*def*/, size_t /*index*/, const fix_codec::FixField& /*counter*/,
+                             const fix_codec::group_def& /*nested*/) {
         return false; // Underlyings models no nested list -> let the walker skip it
     }
-    bool leave_group(int /*depth*/, const fix_codec::group_def& /*def*/, size_t /*instances*/, int /*declared*/) {
+    static bool leave_group(int /*depth*/, const fix_codec::group_def& /*def*/, size_t /*instances*/, int /*declared*/) {
         return true;
     }
 };
@@ -150,6 +151,7 @@ struct PartyIDsVisitor {
             }
         }
     }
+    // NOLINTNEXTLINE(readability-make-member-function-const) -- fills in the group it was given
     bool field(int depth, const fix_codec::group_def& /*def*/, size_t /*index*/, int /*member*/, const fix_codec::FixField& value) {
         if (depth == 0) {
             if (current == nullptr) {
@@ -190,10 +192,10 @@ struct PartyIDsVisitor {
         }
         return true;
     }
-    bool leave_instance(int /*depth*/, const fix_codec::group_def& /*def*/, size_t /*index*/) {
+    static bool leave_instance(int /*depth*/, const fix_codec::group_def& /*def*/, size_t /*index*/) {
         return true;
     }
-    bool orphan_field(int /*depth*/, const fix_codec::group_def& /*def*/, const fix_codec::FixField& /*value*/) {
+    static bool orphan_field(int /*depth*/, const fix_codec::group_def& /*def*/, const fix_codec::FixField& /*value*/) {
         return true;
     }
     bool enter_nested(int depth, const fix_codec::group_def& /*def*/, size_t /*index*/, const fix_codec::FixField& counter,
@@ -216,6 +218,7 @@ struct PartyIDsVisitor {
         current->no_party_sub_i_ds.data = sub_elements; // size filled in when the nested group closes
         return true;
     }
+    // NOLINTNEXTLINE(readability-make-member-function-const) -- fills in the group it was given
     bool leave_group(int depth, const fix_codec::group_def& /*def*/, size_t /*instances*/, int /*declared*/) {
         if (depth == 1 && current != nullptr) {
             current->no_party_sub_i_ds.size = sub_count;

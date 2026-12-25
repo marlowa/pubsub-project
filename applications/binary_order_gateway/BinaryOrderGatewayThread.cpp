@@ -1848,12 +1848,7 @@ BinarySession* BinaryOrderGatewayThread::find_session(const pubsub_itc_fw::Conne
 }
 
 bool BinaryOrderGatewayThread::comp_id_in_use(std::string_view comp_id) const {
-    for (const auto& [connection_id, session] : sessions_) {
-        if (session.logged_on && session.comp_id == comp_id) {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(sessions_.begin(), sessions_.end(), [&](const auto& entry) { return entry.second.logged_on && entry.second.comp_id == comp_id; });
 }
 
 void BinaryOrderGatewayThread::GatewayTestEventLinks::send_test_event(const pubsub_itc_fw::ConnectionID& connection, int16_t pdu_id, const uint8_t* bytes,

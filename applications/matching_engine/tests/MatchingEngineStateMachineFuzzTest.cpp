@@ -24,7 +24,7 @@
  * MATCHING_ENGINE_FUZZ_SEED to try another seed.
  */
 
-#include <stdlib.h>
+#include <stdlib.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's mkdtemp, which <cstdlib> does not declare
 
 #include <cstdint>
 #include <cstdlib>
@@ -110,7 +110,7 @@ constexpr int64_t first_time = 1'792'900'000'000'000'000;
 
 int64_t setting_from_environment(const char* name, int64_t fallback) {
     const char* value = std::getenv(name);
-    return value == nullptr ? fallback : std::atoll(value);
+    return value == nullptr ? fallback : std::stoll(value);
 }
 
 // One engine: its book, its outputs and its state machine.

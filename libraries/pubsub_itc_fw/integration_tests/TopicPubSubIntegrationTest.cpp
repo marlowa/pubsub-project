@@ -987,7 +987,7 @@ class TopicPubSubTest : public ::testing::Test {
             runner = std::make_unique<ThreadWithJoinTimeout>([&running]() { running.run(); });
         }
 
-        void stop() {
+        void stop() { // NOLINT(readability-make-member-function-const) -- stops the reactor and its thread
             reactor->shutdown("test complete");
             if (runner->joinable()) {
                 runner->join();

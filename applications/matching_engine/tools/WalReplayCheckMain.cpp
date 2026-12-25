@@ -48,7 +48,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -317,23 +316,28 @@ int main(int argc, char** argv) {
     int64_t region_capacity = 0;
     int64_t engine_reports_after = -1;
     int64_t engine_runs = 0;
-    for (int index = 1; index + 1 < argc; index += 2) {
-        const std::string_view option = argv[index];
-        if (option == "--wal") {
-            wal_directory = argv[index + 1];
-        } else if (option == "--work-dir") {
-            work_directory = argv[index + 1];
-        } else if (option == "--secret-file") {
-            secret_file = argv[index + 1];
-        } else if (option == "--region-capacity") {
-            region_capacity = std::atol(argv[index + 1]);
-        } else if (option == "--engine-reports-after") {
-            engine_reports_after = std::atoll(argv[index + 1]);
-        } else if (option == "--engine-runs") {
-            engine_runs = std::atol(argv[index + 1]);
-        } else {
-            return usage();
+    // std::stol and std::stoll throw a std::logic_error when the text is not a number or is out of range.
+    try {
+        for (int index = 1; index + 1 < argc; index += 2) {
+            const std::string_view option = argv[index];
+            if (option == "--wal") {
+                wal_directory = argv[index + 1];
+            } else if (option == "--work-dir") {
+                work_directory = argv[index + 1];
+            } else if (option == "--secret-file") {
+                secret_file = argv[index + 1];
+            } else if (option == "--region-capacity") {
+                region_capacity = std::stol(argv[index + 1]);
+            } else if (option == "--engine-reports-after") {
+                engine_reports_after = std::stoll(argv[index + 1]);
+            } else if (option == "--engine-runs") {
+                engine_runs = std::stol(argv[index + 1]);
+            } else {
+                return usage();
+            }
         }
+    } catch (const std::logic_error& /*error*/) {
+        return usage();
     }
     const bool engine_runs_given = engine_reports_after >= 0 || engine_runs > 0;
     if (argc % 2 == 0 || wal_directory.empty() || work_directory.empty() || secret_file.empty() || region_capacity <= 0 ||

@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -154,12 +155,7 @@ TEST(KeptReportStoreTest, RandomSizesAgreeWithASimpleModel) {
 
     // Whether the bytes [offset, offset + size) overlap any copy the model holds.
     auto overlaps = [&model](size_t offset, size_t size) {
-        for (const Modelled& held : model) {
-            if (offset < held.offset + held.size && held.offset < offset + size) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(model.begin(), model.end(), [&](const Modelled& held) { return offset < held.offset + held.size && held.offset < offset + size; });
     };
 
     std::mt19937 random(12'345); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
@@ -191,6 +187,7 @@ TEST(KeptReportStoreTest, RandomSizesAgreeWithASimpleModel) {
         // Now and then, take everything out and compare it with the model.
         if (seq_no % 997 == 0) {
             std::vector<int64_t> expected;
+            expected.reserve(model.size());
             for (const Modelled& held : model) {
                 expected.push_back(held.seq_no);
             }

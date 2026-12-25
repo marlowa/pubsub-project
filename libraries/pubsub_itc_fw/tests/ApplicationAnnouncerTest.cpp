@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -15,12 +16,7 @@ using namespace pubsub_itc_fw;
 namespace {
 
 bool any_record_contains(const std::vector<std::string>& records, const std::string& text) {
-    for (const auto& record : records) {
-        if (record.find(text) != std::string::npos) {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(records.begin(), records.end(), [&](const auto& record) { return record.find(text) != std::string::npos; });
 }
 
 } // namespaces

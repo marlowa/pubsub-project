@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <memory>
@@ -54,12 +55,8 @@ class LoggerWithSink {
     }
 
     [[nodiscard]] bool contains_message(const std::string& text) {
-        for (const auto& record : records()) {
-            if (record.find(text) != std::string::npos) {
-                return true;
-            }
-        }
-        return false;
+        const auto& held_records = records();
+        return std::any_of(held_records.begin(), held_records.end(), [&](const auto& record) { return record.find(text) != std::string::npos; });
     }
 
     [[nodiscard]] size_t count() {

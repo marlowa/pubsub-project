@@ -44,7 +44,7 @@ ExpandableSlabAllocator::ExpandableSlabAllocator(size_t slab_size) : slab_size_{
 }
 
 ExpandableSlabAllocator::~ExpandableSlabAllocator() {
-    for (std::atomic<Page*>& page_entry : pages_) {
+    for (const std::atomic<Page*>& page_entry : pages_) {
         Page* page = page_entry.load(std::memory_order_relaxed);
         if (page == nullptr) {
             break; // pages are allocated sequentially; first null means no more pages

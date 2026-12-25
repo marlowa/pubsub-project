@@ -7,6 +7,7 @@
 #include <thread>
 #include <utility>
 
+// NOLINTNEXTLINE(hicpp-deprecated-headers,modernize-deprecated-headers) -- glibc defines WIFEXITED and WEXITSTATUS here first
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/types.h>

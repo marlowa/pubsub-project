@@ -73,7 +73,7 @@ class SingleWriterHistogramRegistry : public prometheus::Collectable {
      * @brief Reads every histogram for a scrape. Called by the Exposer's threads, and by
      *        PrometheusEndpoint::exposition_text(). Takes the registration mutex.
      */
-    std::vector<prometheus::MetricFamily> Collect() const override;
+    [[nodiscard]] std::vector<prometheus::MetricFamily> Collect() const override;
 
   private:
     struct Child {

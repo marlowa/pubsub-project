@@ -258,7 +258,7 @@ int main(int argc, char** argv) {
     if (sent) {
         fmt::print("sent {} {} ClOrdID={}{}\n", cl_ord_ids.size(), options.cancel_orig_cl_ord_id.empty() ? "NewOrderSingle" : "OrderCancelRequest",
                    fmt::join(cl_ord_ids, ","), options.cancel_orig_cl_ord_id.empty() ? std::string() : " OrigClOrdID=" + options.cancel_orig_cl_ord_id);
-        std::fflush(stdout);
+        std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
     }
     // A moment for the sequencer to read the frames before the connection closes under them.
     ::usleep(200'000);

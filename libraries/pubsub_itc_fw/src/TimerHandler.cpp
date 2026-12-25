@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <ctime>
 
-#include <time.h>
+#include <time.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's CLOCK_MONOTONIC and itimerspec, which <ctime> does not declare
 #include <unistd.h> // for close
 
 #ifdef CLANG_TIDY

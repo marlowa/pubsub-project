@@ -17,7 +17,7 @@
 #include "ThrottledCommand.hpp"
 
 #include <openssl/rand.h>
-#include <time.h>
+#include <time.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for timegm, which <ctime> does not declare
 
 #include <algorithm>
 #include <charconv>

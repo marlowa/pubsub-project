@@ -7,7 +7,7 @@
 
 #include <array>
 #include <iterator>
-#include <string.h>
+#include <string.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's strerror_r, which <cstring> does not declare
 #include <string>
 #include <string_view>
 

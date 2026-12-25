@@ -325,7 +325,7 @@ class Arenas {
         }
     }
 
-    size_t count() const {
+    [[nodiscard]] size_t count() const {
         return buffers_.size();
     }
 
@@ -333,7 +333,7 @@ class Arenas {
         return pubsub_itc_fw::BumpAllocator(buffers_[index].data(), buffers_[index].size());
     }
 
-    size_t size(size_t index) const {
+    [[nodiscard]] size_t size(size_t index) const {
         return buffers_[index].size();
     }
 

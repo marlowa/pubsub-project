@@ -197,7 +197,7 @@ class ReportForwarding {
     void sessions_announced(int16_t protocol, int16_t instance, const pubsub_itc_fw::ConnectionID& link, int64_t sessions);
 
     /// Calls @p each with every gateway connection for reports that is up.
-    template <typename Each> void for_each_gateway_connection(Each&& each) const {
+    template <typename Each> void for_each_gateway_connection(Each each) const {
         for (const auto& [gateway, connection] : gateway_connections_) {
             if (connection.is_valid()) {
                 each(connection);

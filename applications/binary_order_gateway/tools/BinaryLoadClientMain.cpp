@@ -722,7 +722,7 @@ int main(int argc, char** argv) {
         }
     }
     fmt::print("{} session(s) logged on to {}:{}\n", options.session_count, options.host, options.port);
-    std::fflush(stdout);
+    std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
 
     for (const auto& session : sessions) {
         session->start_receiver();
@@ -759,7 +759,7 @@ int main(int argc, char** argv) {
         const int total = options.session_count * options.orders_per_burst;
         fmt::print("burst {}: {} order(s) sent in {:.3f}s ({:.0f} orders/s offered)\n", burst_number, total, elapsed_seconds,
                    elapsed_seconds > 0.0 ? static_cast<double>(total) / elapsed_seconds : 0.0);
-        std::fflush(stdout);
+        std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
         return true;
     };
 

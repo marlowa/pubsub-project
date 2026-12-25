@@ -81,6 +81,7 @@ std::unique_ptr<TlsRawBytesProtocolHandler> TlsRawBytesProtocolHandler::for_conn
     return handler;
 }
 
+// NOLINTNEXTLINE(readability-make-member-function-const) -- sets up the TLS connection this handler owns
 void TlsRawBytesProtocolHandler::expect_server_named(const std::string& server_host) {
     // inet_pton tells an address from a name; an address is matched against the certificate's IP address entries, and
     // a name against its DNS entries. OpenSSL 3 would recognise an address given to SSL_set1_host, but OpenSSL 1.1.1,

@@ -100,7 +100,7 @@ class EngineRoutedStamp {
     }
 
     /// Records that an engine was routed to at this time. Returns false if the write failed.
-    bool write(int64_t now_ns) {
+    bool write(int64_t now_ns) { // NOLINT(readability-make-member-function-const) -- writes to the file, which is not const
         if (fd_ < 0) {
             return false;
         }

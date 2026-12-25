@@ -36,9 +36,9 @@ class LatencyRecorder {
      * @param duration_ns The measured duration in nanoseconds.
      */
     void record(int64_t duration_ns) {
-        int64_t bucket_start = (duration_ns / 10) * 10;
+        const int64_t bucket_start = (duration_ns / 10) * 10;
 
-        std::lock_guard<std::mutex> lock(buckets_mutex_);
+        const std::lock_guard<std::mutex> lock(buckets_mutex_);
 
         auto it = buckets_.find(bucket_start);
         if (it != buckets_.end()) {
@@ -54,7 +54,7 @@ class LatencyRecorder {
      * @param label The dataset identifier (e.g., ALLOCATION).
      */
     void dump_space_delimited(const std::string& label) const {
-        std::lock_guard<std::mutex> lock(buckets_mutex_);
+        const std::lock_guard<std::mutex> lock(buckets_mutex_);
 
         std::cout << "\n# DATASET: " << label << "\n";
         std::cout << "# ns_bucket_start count\n";
@@ -62,7 +62,7 @@ class LatencyRecorder {
         // Collect and sort buckets for chronological output
         std::vector<std::pair<int64_t, size_t>> sorted_buckets;
         for (const auto& [bucket, count] : buckets_) {
-            size_t val = count.load(std::memory_order_relaxed);
+            const size_t val = count.load(std::memory_order_relaxed);
             if (val > 0) {
                 sorted_buckets.emplace_back(bucket, val);
             }
@@ -81,13 +81,14 @@ class LatencyRecorder {
      * @param[in] label The dataset identifier printed in the header line.
      */
     void dump_results(const std::string& label) const {
-        std::lock_guard<std::mutex> lock(buckets_mutex_);
+        const std::lock_guard<std::mutex> lock(buckets_mutex_);
 
         std::cout << "\n--- Latency Histogram: " << label << " ---\n";
         std::cout << std::left << std::setw(15) << "Bucket (ns)" << " | Count\n";
         std::cout << "------------------\n";
 
         std::vector<std::pair<int64_t, size_t>> sorted_buckets;
+        sorted_buckets.reserve(buckets_.size());
         for (const auto& [bucket, count] : buckets_) {
             sorted_buckets.emplace_back(bucket, count.load());
         }

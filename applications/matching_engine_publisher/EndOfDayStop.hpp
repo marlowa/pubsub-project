@@ -77,27 +77,27 @@ class EndOfDayStop {
     }
 
     /// How long ago, at @p now, the end-of-day end was written; nothing if it has not been.
-    Clock::duration since_the_end(Clock::time_point now) const {
+    [[nodiscard]] Clock::duration since_the_end(Clock::time_point now) const {
         return ended_at_.has_value() ? now - *ended_at_ : Clock::duration::zero();
     }
 
     /// Whether the end-of-day end has been written.
-    bool day_has_ended() const {
+    [[nodiscard]] bool day_has_ended() const {
         return ended_at_.has_value();
     }
 
     /// Whether this publisher waits for the recorder when it leads, which it does in an environment that runs the recorder.
-    bool waits_for_the_recorder() const {
+    [[nodiscard]] bool waits_for_the_recorder() const {
         return recorder_wait_.has_value();
     }
 
     /// The longest the leading publisher waits for the recorder after the end-of-day end.
-    std::chrono::milliseconds longest_wait_for_the_recorder() const {
+    [[nodiscard]] std::chrono::milliseconds longest_wait_for_the_recorder() const {
         return recorder_wait_.value_or(std::chrono::milliseconds::zero()) + margin_beyond_the_recorder;
     }
 
     /// The day's last execution report: the one the begin named, or else the newest execution report written, @p newest_written.
-    int64_t last_execution_report(int64_t newest_written) const {
+    [[nodiscard]] int64_t last_execution_report(int64_t newest_written) const {
         return last_execution_report_.value_or(newest_written);
     }
 

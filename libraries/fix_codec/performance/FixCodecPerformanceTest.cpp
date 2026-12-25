@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <string_view>
 
@@ -44,7 +45,7 @@ namespace tag = fix_codec::tag;
 
 namespace {
 
-uint64_t sink = 0;
+uint64_t sink = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables) -- keeps the compiler from removing the measured work
 
 // Ratios of each stage to the cost of framing one message. Measured at roughly
 // 4.6 (parse) and 10.3 (parse+validate); the headroom absorbs machine variation
@@ -82,7 +83,7 @@ void pin_to_current_processor() {
 }
 
 /** @brief Mean nanoseconds per iteration of the fastest batch. See FixCodecBenchMain. */
-template <typename Function> double measure_batched_ns(Function&& function, int batch_size, int batch_count) {
+template <typename Function> double measure_batched_ns(Function function, int batch_size, int batch_count) {
     for (int warmup = 0; warmup < batch_size; ++warmup) {
         function();
     }
@@ -121,12 +122,7 @@ constexpr int base_message_tags[] = {tag::BeginString, tag::BodyLength, tag::Che
                                      tag::SendingTime, tag::ClOrdID,    tag::Side,     tag::OrdType, tag::TransactTime, tag::OrderQty,     tag::Price};
 
 [[nodiscard]] bool is_base_message_tag(int candidate) {
-    for (const int used : base_message_tags) {
-        if (used == candidate) {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(std::begin(base_message_tags), std::end(base_message_tags), [&](const int used) { return used == candidate; });
 }
 
 /**

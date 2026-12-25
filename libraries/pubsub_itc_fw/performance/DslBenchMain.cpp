@@ -18,7 +18,7 @@
 using namespace pubsub_itc_fw;
 
 // Timing helper
-template <typename F> int64_t measure_avg_ns(F&& fn, int iterations, int64_t& min_ns, int64_t& max_ns) {
+template <typename F> int64_t measure_avg_ns(F fn, int iterations, int64_t& min_ns, int64_t& max_ns) {
     for (int i = 0; i < 100; ++i) {
         fn();
     }

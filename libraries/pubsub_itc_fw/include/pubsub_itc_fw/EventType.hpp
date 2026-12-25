@@ -39,9 +39,7 @@ class EventType {
      * @brief Constructs EventType from tag value.
      * @param[in] tag Event type tag.
      */
-    constexpr explicit EventType(EventTypeTag tag) {
-        event_type_ = tag;
-    }
+    constexpr explicit EventType(EventTypeTag tag) : event_type_(tag) {}
 
     /**
      * @brief Returns string representation of the event type.

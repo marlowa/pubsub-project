@@ -46,7 +46,7 @@ namespace tag = fix_codec::tag;
 
 namespace {
 
-template <typename Function> int64_t measure_avg_ns(Function&& function, int iterations, int64_t& min_ns, int64_t& max_ns) {
+template <typename Function> int64_t measure_avg_ns(Function function, int iterations, int64_t& min_ns, int64_t& max_ns) {
     for (int warmup = 0; warmup < 1000; ++warmup) {
         function();
     }
@@ -80,7 +80,7 @@ template <typename Function> int64_t measure_avg_ns(Function&& function, int ite
  * The fastest batch is reported rather than the mean because it is the sample least
  * disturbed by scheduling and frequency scaling.
  */
-template <typename Function> double measure_batched_ns(Function&& function, int batch_size, int batch_count) {
+template <typename Function> double measure_batched_ns(Function function, int batch_size, int batch_count) {
     for (int warmup = 0; warmup < batch_size; ++warmup) {
         function();
     }

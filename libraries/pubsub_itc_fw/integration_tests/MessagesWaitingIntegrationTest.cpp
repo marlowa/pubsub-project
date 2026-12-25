@@ -400,7 +400,7 @@ class MessagesWaitingIntegrationTest : public ::testing::Test {
         logger_.reset();
     }
 
-    bool wait_for(const std::function<bool()>& predicate, int timeout_ms = 30'000) {
+    static bool wait_for(const std::function<bool()>& predicate, int timeout_ms = 30'000) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!predicate()) {
             if (std::chrono::steady_clock::now() > deadline) {
@@ -437,6 +437,7 @@ class MessagesWaitingIntegrationTest : public ::testing::Test {
         }
         receiver_reactor.register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", any_os_assigned_port}, ThreadID{1});
         std::vector<bool> stamped;
+        stamped.reserve(senders.size());
         for (const auto& sender : senders) {
             stamped.push_back(std::get<1>(sender));
         }

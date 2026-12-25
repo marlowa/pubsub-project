@@ -512,10 +512,10 @@ namespace {
 
 // Minor page faults taken so far by the calling thread: a fault the kernel served without reading from the disk, which for
 // a mapped WAL segment is the first write to one of its pages.
-long minor_faults_of_this_thread() {
+int64_t minor_faults_of_this_thread() {
     rusage usage{};
     ::getrusage(RUSAGE_THREAD, &usage);
-    return usage.ru_minflt;
+    return static_cast<int64_t>(usage.ru_minflt);
 }
 
 } // namespaces
@@ -531,14 +531,14 @@ TEST_F(WalTest, AppendingTakesNoPageFaultsBecauseEveryPageOfANewSegmentIsMadeWri
     ASSERT_TRUE(w.wait_until_prepared(std::chrono::seconds{5})) << "the helper did not make its segments ready";
 
     const std::vector<uint8_t> payload(1000, 0x5AU);
-    const long faults_before = minor_faults_of_this_thread();
+    const int64_t faults_before = minor_faults_of_this_thread();
     int64_t record_id = 0;
     while (w.current_position().segment < 2) {
         w.append(++record_id, payload.data(), payload.size());
     }
-    const long faults_taken = minor_faults_of_this_thread() - faults_before;
+    const int64_t faults_taken = minor_faults_of_this_thread() - faults_before;
 
-    const long pages_written = static_cast<long>(2 * megabyte_segment / static_cast<size_t>(::sysconf(_SC_PAGESIZE)));
+    const auto pages_written = static_cast<int64_t>(2 * megabyte_segment / static_cast<size_t>(::sysconf(_SC_PAGESIZE)));
     // ThreadSanitizer keeps records of its own about the program's memory, and the appending thread takes page faults on
     // those whether or not the WAL's pages were made writable beforehand. Under it, writing these 512 pages has measured
     // about 1,200 to 1,250 faults with the pages made writable beforehand, and about 2,730 to 2,790 with that turned off.

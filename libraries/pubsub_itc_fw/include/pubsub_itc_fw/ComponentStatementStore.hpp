@@ -143,9 +143,9 @@ class ComponentStatementStore {
 
   private:
     static void read_line(const std::string& line, Statements& statements) {
-        long long numbers[5] = {0, 0, 0, 0, 0};
+        int64_t numbers[5] = {0, 0, 0, 0, 0};
         const char* next = line.c_str();
-        for (long long& number : numbers) {
+        for (int64_t& number : numbers) {
             errno = 0;
             char* end = nullptr;
             number = std::strtoll(next, &end, 10);
@@ -154,11 +154,11 @@ class ComponentStatementStore {
             }
             next = end;
         }
-        const long long pair_id = numbers[0];
-        const long long leader = numbers[1];
-        const long long epoch = numbers[2];
-        const long long number = numbers[3];
-        const long long may_lead = numbers[4];
+        const int64_t pair_id = numbers[0];
+        const int64_t leader = numbers[1];
+        const int64_t epoch = numbers[2];
+        const int64_t number = numbers[3];
+        const int64_t may_lead = numbers[4];
         if (pair_id < 1 || pair_id > std::numeric_limits<int32_t>::max() || (leader != 1 && leader != 2) || epoch < 0 ||
             epoch > std::numeric_limits<int32_t>::max() || number < 1 || (may_lead != 0 && may_lead != 1)) {
             return;
@@ -167,7 +167,7 @@ class ComponentStatementStore {
             pubsub_itc_fw::LeaderStatement{static_cast<int64_t>(leader), static_cast<int32_t>(epoch), static_cast<int64_t>(number), may_lead == 1};
     }
 
-    bool abandon_temp(int fd) const {
+    [[nodiscard]] bool abandon_temp(int fd) const {
         ::close(fd);
         ::unlink(temp_path_.c_str());
         return false;

@@ -10,7 +10,7 @@
 #include <system_error>
 #include <vector>
 
-#include <stdlib.h>
+#include <stdlib.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's mkdtemp, which <cstdlib> does not declare
 #include <unistd.h>
 
 namespace pubsub_itc_fw::tests_common {

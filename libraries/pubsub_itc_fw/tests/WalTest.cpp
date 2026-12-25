@@ -695,6 +695,7 @@ TEST_F(WalClassTest, TruncateBelowDeletesConsumedSegmentsAndKeepsTheRest) {
     wal.open(dir_, small_segment, capture(records));
 
     std::vector<int64_t> seq_nos;
+    seq_nos.reserve(records.size());
     for (const auto& record : records) {
         seq_nos.push_back(record.seq_no);
     }

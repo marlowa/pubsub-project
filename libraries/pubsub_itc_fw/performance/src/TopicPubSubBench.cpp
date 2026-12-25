@@ -500,11 +500,11 @@ void run_latency(QuillLogger& logger, int ping_count, int payload_size, int max_
 namespace {
 
 int run_program(int argc, char** argv) {
-    int throughput_count = argc > 1 ? std::atoi(argv[1]) : 100'000;
-    int latency_pings = argc > 2 ? std::atoi(argv[2]) : 5000;
-    int payload_size = argc > 3 ? std::atoi(argv[3]) : 64;
+    int throughput_count = argc > 1 ? std::stoi(argv[1]) : 100'000;
+    int latency_pings = argc > 2 ? std::stoi(argv[2]) : 5000;
+    int payload_size = argc > 3 ? std::stoi(argv[3]) : 64;
     // Records per TopicPage. 1 restores the old one-record-per-writable behaviour (for A/B).
-    int max_records_per_page = argc > 4 ? std::atoi(argv[4]) : 256;
+    int max_records_per_page = argc > 4 ? std::stoi(argv[4]) : 256;
     if (throughput_count < 2) {
         throughput_count = 2;
     }

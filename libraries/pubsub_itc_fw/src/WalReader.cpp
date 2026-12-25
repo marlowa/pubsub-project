@@ -5,10 +5,10 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -152,9 +152,9 @@ WalPosition WalReader::replay(const std::string& directory, WalPosition from, co
         }
         struct dirent* de = nullptr;
         while ((de = ::readdir(dp)) != nullptr) {
-            uint64_t n = 0;
-            if (std::sscanf(de->d_name, "wal_%06" SCNu64 ".log", &n) == 1) {
-                seg_nums.push_back(n);
+            const std::optional<uint64_t> found = segment_number_from_file_name(de->d_name);
+            if (found.has_value()) {
+                seg_nums.push_back(*found);
             }
         }
         ::closedir(dp);

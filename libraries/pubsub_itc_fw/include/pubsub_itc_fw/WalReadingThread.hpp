@@ -159,10 +159,12 @@ class WalReadingThread : public ApplicationThread {
 
     void serve(const WalReadingCommand& command);
     void answer(const WalReadingCommand& command);
-    // Reads one segment for the answer, then either asks itself to read the next or starts sending.
-    void gather_segment(Answer& answer);
+    // Reads one segment for the answer, then either asks itself to read the next or starts sending. Returns what
+    // send_answer_batch returns, or false when it has asked to read the next segment.
+    [[nodiscard]] bool gather_segment(Answer& answer);
     // Sends the next batch of the answer, or closes it and reports it once all are sent; erases a closed answer.
-    void send_answer_batch(Answer& answer);
+    // Returns true when it closed the answer that was being answered, so that the next one waiting can start.
+    [[nodiscard]] bool send_answer_batch(Answer& answer);
     void send_batch(Follower& follower);
     [[nodiscard]] bool read_next_record(Follower& follower, WalPosition written);
     void report(std::unique_ptr<WalReadingReport> report_to_send);
@@ -181,7 +183,8 @@ class WalReadingThread : public ApplicationThread {
     std::unordered_map<uint64_t, std::unique_ptr<Answer>> answers_;
     // Their numbers, in the order they were asked for: only the first is being answered.
     std::deque<uint64_t> answer_order_;
-    // Starts answering the first in answer_order_, if there is one.
+    // Starts answering the first in answer_order_, if there is one, and the one after it whenever an answer is closed
+    // as soon as it starts.
     void start_next_answer();
     std::vector<uint8_t> encoded_;
 };

@@ -138,7 +138,7 @@ class FollowerReportComparison {
      *                    encoded report at @p destination, which has @p room bytes, @p size of them. It returns how many
      *                    bytes it wrote, or zero when it could not write the report, which is then not kept.
      */
-    template <typename Write> void keep(int64_t produced_by, int64_t answers, const fix_common::SessionIdentity& session, size_t size, Write&& write) {
+    template <typename Write> void keep(int64_t produced_by, int64_t answers, const fix_common::SessionIdentity& session, size_t size, Write write) {
         const std::optional<size_t> offset = place_for(size);
         if (!offset.has_value()) {
             store_full(produced_by, size);
@@ -208,7 +208,7 @@ class FollowerReportComparison {
      *        every kept report is then dropped.
      * @return How many were given to @p take.
      */
-    template <typename Take> int64_t take_reports_after(int64_t reported_through, Take&& take) {
+    template <typename Take> int64_t take_reports_after(int64_t reported_through, Take take) {
         int64_t sent = 0;
         for (size_t position = 0; position < count_; ++position) {
             const KeptReport& kept = entry_at(position);

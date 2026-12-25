@@ -129,6 +129,7 @@ const Configuration& configuration() {
     return loaded;
 }
 
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- the interposed write() and close(), which have no object to hold it, read it
 std::atomic<bool> blocking{false};
 
 uint16_t port_of(const sockaddr_storage& address) {
@@ -161,7 +162,11 @@ void announce_blocking(const Configuration& config, std::string_view announcemen
     if (blocking.exchange(true, std::memory_order_acq_rel)) {
         return;
     }
-    [[maybe_unused]] const ssize_t written = write(STDERR_FILENO, announcement.data(), announcement.size());
+    // The real write, not this library's own: the announcement goes to standard error, which is never blocked, and
+    // calling the real one keeps this function from calling itself through write().
+    if (config.real_write != nullptr) {
+        [[maybe_unused]] const ssize_t written = config.real_write(STDERR_FILENO, announcement.data(), announcement.size());
+    }
     if (!config.confirmation_path.empty()) {
         const int confirmation = open(config.confirmation_path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
         if (confirmation >= 0) {

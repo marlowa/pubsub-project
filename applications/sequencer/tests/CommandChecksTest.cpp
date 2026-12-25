@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -142,12 +143,7 @@ class CommandChecksTest : public ::testing::Test {
 
     bool logged(const std::string& text) {
         logger_.flush();
-        for (const std::string& line : log_) {
-            if (line.find(text) != std::string::npos) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(log_.begin(), log_.end(), [&](const std::string& line) { return line.find(text) != std::string::npos; });
     }
 
     std::vector<std::string> log_;

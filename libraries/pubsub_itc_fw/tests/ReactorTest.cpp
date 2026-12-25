@@ -102,6 +102,7 @@ class ReactorTestEnv : public ::testing::Environment {
 };
 
 // Register this environment ONLY for this translation unit
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- GoogleTest registers a test environment through a global
 ::testing::Environment* const reactor_env = ::testing::AddGlobalTestEnvironment(new ReactorTestEnv());
 
 ReactorTestEnv* env() {

@@ -214,10 +214,12 @@ TEST_F(FirmSharesTest, TheRecordFilledFromTheFileGivesBackTheSameShares) {
     ASSERT_EQ(firms.size(), 2U);
     EXPECT_EQ(comp_ids.size(), 3U);
     std::vector<pubsub_itc_fw_app::FirmShareEntryView> firm_views;
+    firm_views.reserve(firms.size());
     for (const auto& firm : firms) {
         firm_views.push_back({firm.firm_id, firm.share});
     }
     std::vector<pubsub_itc_fw_app::CompIdFirmEntryView> comp_id_views;
+    comp_id_views.reserve(comp_ids.size());
     for (const auto& entry : comp_ids) {
         comp_id_views.push_back({entry.comp_id, entry.firm_id});
     }

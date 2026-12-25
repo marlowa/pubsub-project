@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -130,22 +131,12 @@ struct TestEventsConfiguration {
 
     /// Whether reports for @p comp_id are expected to reach no member's session.
     [[nodiscard]] bool expects_no_session_for(std::string_view comp_id) const {
-        for (const auto& listed : comp_ids_without_session) {
-            if (listed == comp_id) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(comp_ids_without_session.begin(), comp_ids_without_session.end(), [&](const auto& listed) { return listed == comp_id; });
     }
 
     /// Whether the outcome of orders from @p comp_id is to be reported.
     [[nodiscard]] bool reports_orders_of(std::string_view comp_id) const {
-        for (const auto& listed : report_orders_of) {
-            if (listed == comp_id) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(report_orders_of.begin(), report_orders_of.end(), [&](const auto& listed) { return listed == comp_id; });
     }
 };
 

@@ -38,6 +38,7 @@ constexpr std::string_view section_name = "external_messaging";
 
 std::vector<std::string_view> names_of(const std::vector<ExternalMessagingSystem>& systems) {
     std::vector<std::string_view> names;
+    names.reserve(systems.size());
     for (const ExternalMessagingSystem system : systems) {
         names.push_back(to_string(system));
     }

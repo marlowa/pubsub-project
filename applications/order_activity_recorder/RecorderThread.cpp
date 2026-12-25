@@ -312,7 +312,7 @@ void RecorderThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMe
         release_pdu_payload(message);
         return;
     }
-    const size_t size = static_cast<size_t>(message.payload_size());
+    const auto size = static_cast<size_t>(message.payload_size());
     std::vector<uint8_t>& arena_buffer = decode_arena_buffer();
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.capacity());
     if (message.pdu_id() == pubsub_itc_fw::TopicPage::message_pdu_id) {

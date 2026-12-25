@@ -92,7 +92,7 @@ class PacedResend {
      * @brief Hands the next batch of commands to @p send, as send(index), and reports whether any
      * remain. When none remain the resend is no longer active.
      */
-    template <typename Send> bool send_next_batch(Send&& send) {
+    template <typename Send> bool send_next_batch(Send send) {
         if (!active_) {
             return false;
         }

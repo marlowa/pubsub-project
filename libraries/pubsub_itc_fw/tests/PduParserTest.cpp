@@ -255,6 +255,7 @@ TEST_F(PduParserErrorTest, RandomFramesNeverMakeTheParserMisbehave) {
             while (auto message = thread_->get_queue().dequeue()) {
                 ++delivered;
                 // The parser allocated from the test's own slab, so the payload goes back to it.
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
                 slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
             }
             if (!ok) {
@@ -264,6 +265,7 @@ TEST_F(PduParserErrorTest, RandomFramesNeverMakeTheParserMisbehave) {
         while (auto message = thread_->get_queue().dequeue()) {
             ++delivered;
             // The parser allocated from the test's own slab, so the payload goes back to it.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
             slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
         }
         if (!damaged) {
@@ -334,6 +336,7 @@ TEST_F(PduParserErrorTest, EagainDuringPayloadResumesOnNextCall) {
     EXPECT_EQ(message->type().as_tag(), EventType::FrameworkPdu);
     EXPECT_EQ(message->payload_size(), static_cast<int>(sizeof(payload)));
     EXPECT_EQ(std::memcmp(message->payload(), payload, sizeof(payload)), 0);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
     slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
 }
 
@@ -365,6 +368,7 @@ TEST_F(PduParserErrorTest, OneCallDispatchesNoMoreThanTheBoundAndLeavesTheRestTo
     const auto drain = [this]() {
         int taken = 0;
         while (auto message = thread_->get_queue().dequeue()) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
             slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
             ++taken;
         }

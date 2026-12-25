@@ -173,7 +173,7 @@ class LeasePromiseStore : public LeasePromiseRecorderInterface {
             return std::nullopt;
         }
         // Up to six numbers follow the boot id: two for the promise, then four for the statement.
-        long long numbers[6] = {0, 0, 0, 0, 0, 0};
+        int64_t numbers[6] = {0, 0, 0, 0, 0, 0};
         int count = 0;
         const char* next = line.c_str() + first_space;
         for (; count < 6; ++count) {
@@ -194,7 +194,7 @@ class LeasePromiseStore : public LeasePromiseRecorderInterface {
         if ((count != 2 && count != 6) || numbers[0] < 0) {
             return std::nullopt;
         }
-        Record record{static_cast<int64_t>(numbers[0]), Clock::time_point{std::chrono::nanoseconds{numbers[1]}}, LeaderStatement{}};
+        Record record{numbers[0], Clock::time_point{std::chrono::nanoseconds{numbers[1]}}, LeaderStatement{}};
         if (count == 6) {
             const bool names_a_leader = numbers[2] == 1 || numbers[2] == 2;
             if ((numbers[2] != 0 && !names_a_leader) || (names_a_leader && numbers[4] < 1) || numbers[3] < 0 ||
@@ -202,14 +202,13 @@ class LeasePromiseStore : public LeasePromiseRecorderInterface {
                 return std::nullopt;
             }
             if (names_a_leader) {
-                record.statement =
-                    LeaderStatement{static_cast<int64_t>(numbers[2]), static_cast<int32_t>(numbers[3]), static_cast<int64_t>(numbers[4]), numbers[5] == 1};
+                record.statement = LeaderStatement{numbers[2], static_cast<int32_t>(numbers[3]), numbers[4], numbers[5] == 1};
             }
         }
         return std::make_pair(line.substr(0, first_space), record);
     }
 
-    bool abandon_temp(int fd) const {
+    [[nodiscard]] bool abandon_temp(int fd) const {
         ::close(fd);
         ::unlink(temp_path_.c_str());
         return false;

@@ -111,7 +111,7 @@ class PublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_i
     void on_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) override {
         const pubsub_itc_fw::ConnectionID id = message.connection_id();
         pubsub_itc_fw::BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
-        const size_t size = static_cast<size_t>(message.payload_size());
+        const auto size = static_cast<size_t>(message.payload_size());
         size_t consumed = 0;
         size_t arena_needed = 0;
         if (message.pdu_id() == pubsub_itc_fw::TopicSubscribeRequest::message_pdu_id) {

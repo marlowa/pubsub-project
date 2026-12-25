@@ -214,7 +214,7 @@ void WalWriter::make_every_page_writable(uint8_t* mapped) const {
     }
 }
 
-void WalWriter::release(OpenedSegment& segment) {
+void WalWriter::release(OpenedSegment& segment) { // NOLINT(readability-make-member-function-const) -- unmaps and closes a segment this writer owns
     if (segment.mmap_ptr != nullptr) {
         ::munmap(segment.mmap_ptr, segment_size_);
     }
@@ -256,14 +256,9 @@ void WalWriter::complete_short_segments(uint64_t from) {
     }
     std::vector<uint64_t> segments;
     while (const dirent* entry = ::readdir(dir)) {
-        const std::string name(entry->d_name);
-        if (name.size() != 14 || name.compare(0, 4, "wal_") != 0 || name.compare(10, 4, ".log") != 0) {
-            continue;
-        }
-        char* parsed_end = nullptr;
-        const uint64_t number = std::strtoull(name.c_str() + 4, &parsed_end, 10);
-        if (parsed_end == name.c_str() + 10 && number >= from) {
-            segments.push_back(number);
+        const std::optional<uint64_t> number = segment_number_from_file_name(entry->d_name);
+        if (number.has_value() && *number >= from) {
+            segments.push_back(*number);
         }
     }
     ::closedir(dir);
@@ -296,7 +291,7 @@ void WalWriter::complete_short_segments(uint64_t from) {
     }
 }
 
-void WalWriter::fill_new_segment(int fd, const std::string& path) {
+void WalWriter::fill_new_segment(int fd, const std::string& path) { // NOLINT(readability-make-member-function-const) -- writes to a segment this writer owns
     // Write the segment out in full rather than setting its size with ftruncate.
     //
     // ftruncate leaves the file SPARSE: the size is set and not one block is allocated. Every
@@ -391,7 +386,7 @@ void WalWriter::stop_helper() {
 // until the next one and the writer may make a segment itself, which segments_filled_inline()
 // counts and the warning function reports.
 
-void WalWriter::wake_helper() {
+void WalWriter::wake_helper() { // NOLINT(readability-make-member-function-const) -- wakes the helper thread through its event descriptor
     const uint64_t one = 1;
     if (::write(helper_wake_fd_, &one, sizeof(one)) != static_cast<ssize_t>(sizeof(one))) {
         // A lost wake: see above. Nothing to do here.

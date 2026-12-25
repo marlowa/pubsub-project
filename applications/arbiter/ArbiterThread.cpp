@@ -4,6 +4,7 @@
 #include "ArbiterThread.hpp"
 #include "ArbiterConfiguration.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -336,12 +337,8 @@ void ArbiterThread::apply_statement_from_another_pair(int32_t pair_id) {
 void ArbiterThread::on_itc_message([[maybe_unused]] const pubsub_itc_fw::EventMessage& message) {}
 
 bool ArbiterThread::votes_in(int32_t pair_id) const {
-    for (const pubsub_itc_fw::VotingPair& pair : config_.voting_pairs) {
-        if (pair.pair_id == pair_id) {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(config_.voting_pairs.begin(), config_.voting_pairs.end(),
+                       [&](const pubsub_itc_fw::VotingPair& pair) { return pair.pair_id == pair_id; });
 }
 
 std::string ArbiterThread::pair_name(int32_t pair_id) const {

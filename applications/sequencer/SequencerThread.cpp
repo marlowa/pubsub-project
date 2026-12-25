@@ -3227,12 +3227,8 @@ bool SequencerThread::unread_from_engines() const {
     }
     // Every engine's connection for reports, not only the judged engine's: which is which is not recorded, and counting
     // the other one too can only put a judgement off, never bring one about.
-    for (const pubsub_itc_fw::ConnectionID& connection : report_connections_) {
-        if (messages_waiting(connection) > 0) {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(report_connections_.begin(), report_connections_.end(),
+                       [&](const pubsub_itc_fw::ConnectionID& connection) { return messages_waiting(connection) > 0; });
 }
 
 void SequencerThread::report_round_without_progress(int64_t now_ns) {

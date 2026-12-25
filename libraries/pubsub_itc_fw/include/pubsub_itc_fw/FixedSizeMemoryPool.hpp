@@ -933,16 +933,16 @@ template <typename T> class FixedSizeMemoryPool {
 template <typename T>
 FixedSizeMemoryPool<T>::FixedSizeMemoryPool(int objects_per_pool, UseHugePagesFlag use_huge_pages_flag,
                                             const std::function<void(void*, size_t)>& handler_for_huge_pages_error)
-    : objects_per_pool_(objects_per_pool), use_huge_pages_flag_(use_huge_pages_flag) {
+    : objects_per_pool_(objects_per_pool)
+    , use_huge_pages_flag_(use_huge_pages_flag)
+    // The pool stores an array of SlotType.
+    , total_pool_size_(static_cast<size_t>(objects_per_pool) * sizeof(SlotType)) {
 #ifndef __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16
 #ifndef CLANG_TIDY
     static_assert(false, "Hardware 128-bit atomics not supported. Add -mcx16 to compiler flags.");
 #endif
 #endif
     static_assert(alignof(HeadPtr) == 16, "HeadPtr must be 16-byte aligned.");
-
-    // Calculate memory requirements: pool stores an array of SlotType.
-    total_pool_size_ = static_cast<size_t>(objects_per_pool_) * sizeof(SlotType);
 
     // Attempt allocation with requested page type.
     int flags = MAP_PRIVATE | MAP_ANONYMOUS;

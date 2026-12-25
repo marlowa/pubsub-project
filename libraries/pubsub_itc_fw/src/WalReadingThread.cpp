@@ -112,8 +112,9 @@ void WalReadingThread::on_itc_message(const EventMessage& message) {
             return;
         case WalReadingCommand::Kind::GatherMore: {
             const auto found = answers_.find(command->answer_id);
-            if (found != answers_.end()) {
-                gather_segment(*found->second); // otherwise stopped meanwhile
+            // An answer not found was stopped meanwhile.
+            if (found != answers_.end() && gather_segment(*found->second)) {
+                start_next_answer();
             }
             return;
         }
@@ -135,8 +136,8 @@ void WalReadingThread::on_connection_writable(ConnectionID id) {
     }
     for (const uint64_t answer_id : waiting) {
         const auto answer = answers_.find(answer_id);
-        if (answer != answers_.end()) {
-            send_answer_batch(*answer->second);
+        if (answer != answers_.end() && send_answer_batch(*answer->second)) {
+            start_next_answer();
         }
     }
 }
@@ -318,28 +319,31 @@ void WalReadingThread::answer(const WalReadingCommand& command) {
 }
 
 void WalReadingThread::start_next_answer() {
-    if (answer_order_.empty()) {
-        return;
+    // An answer that is closed as soon as it starts, because it needed only one segment and one batch, lets the next one
+    // start at once. The loop starts each in turn, so the stack stays the same size however many answers are waiting.
+    while (!answer_order_.empty()) {
+        const auto found = answers_.find(answer_order_.front());
+        if (found == answers_.end()) {
+            return;
+        }
+        Answer& answer = *found->second;
+        // Records up to the request's limit, and only bytes completely written: the limit is published after the position of
+        // the record, so it is never ahead of the write position read after it. Both are read when the answer starts, not
+        // when it was asked for, so that it reads everything there is by then, as answering the requests one after the other
+        // on the owning thread would.
+        const int64_t limit = positions_.limit(answer.limit);
+        answer.through_seq_no = answer.through_seq_no > 0 ? std::min(answer.through_seq_no, limit) : limit;
+        answer.written = positions_.write_position();
+        answer.next_segment = answer.written.segment;
+        PUBSUB_LOG(get_logger(), FwLogLevel::Info, "WalReadingThread: answering request {} on connection {}, from the records after {} up to {}", answer.id,
+                   answer.connection.get_value(), answer.after_seq_no, answer.through_seq_no);
+        if (!gather_segment(answer)) {
+            return;
+        }
     }
-    const auto found = answers_.find(answer_order_.front());
-    if (found == answers_.end()) {
-        return;
-    }
-    Answer& answer = *found->second;
-    // Records up to the request's limit, and only bytes completely written: the limit is published after the position of
-    // the record, so it is never ahead of the write position read after it. Both are read when the answer starts, not
-    // when it was asked for, so that it reads everything there is by then, as answering the requests one after the other
-    // on the owning thread would.
-    const int64_t limit = positions_.limit(answer.limit);
-    answer.through_seq_no = answer.through_seq_no > 0 ? std::min(answer.through_seq_no, limit) : limit;
-    answer.written = positions_.write_position();
-    answer.next_segment = answer.written.segment;
-    PUBSUB_LOG(get_logger(), FwLogLevel::Info, "WalReadingThread: answering request {} on connection {}, from the records after {} up to {}", answer.id,
-               answer.connection.get_value(), answer.after_seq_no, answer.through_seq_no);
-    gather_segment(answer);
 }
 
-void WalReadingThread::gather_segment(Answer& answer) {
+bool WalReadingThread::gather_segment(Answer& answer) {
     const uint64_t segment = answer.next_segment;
     std::vector<WalAnswerRecord> in_segment;
     int64_t first_in_segment = 0;
@@ -391,16 +395,16 @@ void WalReadingThread::gather_segment(Answer& answer) {
         more->kind = WalReadingCommand::Kind::GatherMore;
         more->answer_id = answer.id;
         post_message(get_thread_id(), carry(get_thread_id(), std::move(more)));
-        return;
+        return false;
     }
     for (int64_t skipped = 0; skipped < answer.skip_newest && !answer.chosen.empty(); ++skipped) {
         answer.chosen.pop_back();
     }
     answer.sending = true;
-    send_answer_batch(answer);
+    return send_answer_batch(answer);
 }
 
-void WalReadingThread::send_answer_batch(Answer& answer) {
+bool WalReadingThread::send_answer_batch(Answer& answer) {
     int sent_in_batch = 0;
     while (answer.next_to_send < answer.chosen.size() && sent_in_batch < records_per_batch) {
         const WalAnswerRecord& record = answer.chosen[answer.next_to_send];
@@ -417,7 +421,7 @@ void WalReadingThread::send_answer_batch(Answer& answer) {
     if (answer.next_to_send < answer.chosen.size()) {
         // The rest once the connection has taken this batch.
         request_writable_notification_for_connection_owned_elsewhere(answer.connection);
-        return;
+        return false;
     }
     WalAnswerSummary summary;
     summary.records_sent = answer.records_sent;
@@ -441,8 +445,9 @@ void WalReadingThread::send_answer_batch(Answer& answer) {
     answers_.erase(closed);
     if (!answer_order_.empty() && answer_order_.front() == closed) {
         answer_order_.pop_front();
-        start_next_answer();
+        return true;
     }
+    return false;
 }
 
 int64_t WalReadingThread::read_application_value() {

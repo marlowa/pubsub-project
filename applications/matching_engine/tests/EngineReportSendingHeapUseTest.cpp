@@ -32,8 +32,10 @@
 
 namespace {
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables) -- the replaced operator new, which has no object to hold it, counts here
 thread_local bool counting_allocations = false;
 thread_local int64_t allocations_counted = 0;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 void* allocate(size_t bytes, size_t alignment) {
     if (counting_allocations) {
@@ -70,7 +72,8 @@ class AllocationCounter {
     AllocationCounter(const AllocationCounter& other) = delete;
     AllocationCounter& operator=(const AllocationCounter& other) = delete;
 
-    [[nodiscard]] int64_t count() const {
+    // The count belongs to the time this counter has existed, so it is asked of the counter.
+    [[nodiscard]] int64_t count() const { // NOLINT(readability-convert-member-functions-to-static)
         return allocations_counted;
     }
 };

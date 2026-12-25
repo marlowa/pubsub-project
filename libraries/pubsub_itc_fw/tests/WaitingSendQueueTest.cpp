@@ -121,6 +121,7 @@ TEST(WaitingSendQueueTest, ReleaseAllReturnsEveryChunkToItsAllocator) {
     // one slab more than before is expected. Had release_all returned nothing, the allocator would need
     // as many slabs again as the chunks first took.
     std::vector<std::tuple<SlabHandle, void*>> again;
+    again.reserve(64);
     for (int index = 0; index < 64; ++index) {
         again.push_back(allocator.allocate(chunk_bytes));
     }

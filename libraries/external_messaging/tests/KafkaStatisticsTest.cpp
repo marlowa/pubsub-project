@@ -19,13 +19,12 @@ namespace external_messaging {
 namespace {
 
 std::string broker(const std::string& name, int nodeid, const std::string& source, const std::string& state) {
-    return "\"" + name + "\": { \"name\":\"" + name + "\", \"nodeid\":" + std::to_string(nodeid) + ", \"nodename\":\"" + name + "\", \"source\":\"" + source +
-           "\", \"state\":\"" + state + "\", \"stateage\":1000, \"int_latency\": { \"min\":0, \"max\":0 }, \"toppars\":{ } }";
+    return "\"" + name + R"(": { "name":")" + name + R"(", "nodeid":)" + std::to_string(nodeid) + R"(, "nodename":")" + name + R"(", "source":")" + source +
+           R"(", "state":")" + state + R"(", "stateage":1000, "int_latency": { "min":0, "max":0 }, "toppars":{ } })";
 }
 
 std::string statistics(const std::string& brokers) {
-    return "{ \"name\": \"rdkafka#producer-1\", \"type\": \"producer\", \"brokers\":{ " + brokers +
-           "}, \"topics\":{ }, \"cgrp\": { \"state\": \"up\", \"stateage\": 1 } }";
+    return R"({ "name": "rdkafka#producer-1", "type": "producer", "brokers":{ )" + brokers + R"(}, "topics":{ }, "cgrp": { "state": "up", "stateage": 1 } })";
 }
 
 } // un-named namespace

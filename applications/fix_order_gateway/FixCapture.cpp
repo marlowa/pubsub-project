@@ -15,21 +15,24 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/StringUtils.hpp>
 
 namespace fix_order_gateway {
 
 namespace {
 
-void write_uint32_le(FILE* file, uint32_t value) {
+// Returns true when all four bytes were written.
+[[nodiscard]] bool write_uint32_le(FILE* file, uint32_t value) {
     uint8_t buffer[4];
     buffer[0] = static_cast<uint8_t>(value & 0xFFU);
     buffer[1] = static_cast<uint8_t>((value >> 8) & 0xFFU);
     buffer[2] = static_cast<uint8_t>((value >> 16) & 0xFFU);
     buffer[3] = static_cast<uint8_t>((value >> 24) & 0xFFU);
-    std::fwrite(buffer, 1, sizeof(buffer), file);
+    return std::fwrite(buffer, 1, sizeof(buffer), file) == sizeof(buffer);
 }
 
-void write_int64_le(FILE* file, int64_t value) {
+// Returns true when all eight bytes were written.
+[[nodiscard]] bool write_int64_le(FILE* file, int64_t value) {
     uint8_t buffer[8];
     const auto u = static_cast<uint64_t>(value);
     buffer[0] = static_cast<uint8_t>(u & 0xFFU);
@@ -40,7 +43,7 @@ void write_int64_le(FILE* file, int64_t value) {
     buffer[5] = static_cast<uint8_t>((u >> 40) & 0xFFU);
     buffer[6] = static_cast<uint8_t>((u >> 48) & 0xFFU);
     buffer[7] = static_cast<uint8_t>((u >> 56) & 0xFFU);
-    std::fwrite(buffer, 1, sizeof(buffer), file);
+    return std::fwrite(buffer, 1, sizeof(buffer), file) == sizeof(buffer);
 }
 
 } // un-named namespace
@@ -100,9 +103,11 @@ void FixCapture::capture(Direction direction, const uint8_t* data, size_t size, 
 }
 
 void FixCapture::writer_loop() {
-    auto file_deleter = [](FILE* f) {
-        if (f != nullptr) {
-            std::fclose(f);
+    // Closing writes out whatever the C library still holds, so it can fail just as a write can.
+    auto file_deleter = [this](FILE* f) {
+        if (f != nullptr && std::fclose(f) != 0) {
+            PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error, "FixCapture: closing the capture file {} failed: {}", file_path_,
+                       pubsub_itc_fw::StringUtils::get_errno_string());
         }
     };
     std::unique_ptr<FILE, decltype(file_deleter)> file(std::fopen(file_path_.c_str(), "wb"), file_deleter);
@@ -114,6 +119,23 @@ void FixCapture::writer_loop() {
     constexpr auto flush_interval = std::chrono::milliseconds{200};
     auto last_flush = std::chrono::steady_clock::now();
     bool dirty = false;
+
+    // A capture file that cannot be written to, because the disk is full for example, is reported once. The writer
+    // goes on taking records out of the ring all the same, so that the gateway thread never finds the ring full on
+    // account of the disk; the records it cannot write are missing from the capture.
+    bool failure_reported = false;
+    auto report_failure = [&](const char* what) {
+        if (!failure_reported) {
+            PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error, "FixCapture: {} the capture file {} failed: {}. Records may be missing from it from now on",
+                       what, file_path_, pubsub_itc_fw::StringUtils::get_errno_string());
+            failure_reported = true;
+        }
+    };
+    auto flush = [&]() {
+        if (std::fflush(file.get()) != 0) {
+            report_failure("flushing");
+        }
+    };
 
     auto drain = [&]() {
         size_t read = read_offset_.load(std::memory_order_relaxed);
@@ -139,10 +161,12 @@ void FixCapture::writer_loop() {
             const uint8_t direction = slot[12];
             const uint8_t* payload = slot + header_bytes;
 
-            write_uint32_le(file.get(), payload_size);
-            write_int64_le(file.get(), timestamp_ns);
-            std::fwrite(&direction, 1, 1, file.get());
-            std::fwrite(payload, 1, static_cast<size_t>(payload_size), file.get());
+            const bool written = write_uint32_le(file.get(), payload_size) && write_int64_le(file.get(), timestamp_ns) &&
+                                 std::fwrite(&direction, 1, 1, file.get()) == 1 &&
+                                 std::fwrite(payload, 1, static_cast<size_t>(payload_size), file.get()) == static_cast<size_t>(payload_size);
+            if (!written) {
+                report_failure("writing to");
+            }
 
             read += slot_bytes(static_cast<size_t>(payload_size));
             read_offset_.store(read, std::memory_order_release);
@@ -155,20 +179,21 @@ void FixCapture::writer_loop() {
 
         const auto now = std::chrono::steady_clock::now();
         if (dirty && (now - last_flush) >= flush_interval) {
-            std::fflush(file.get());
+            flush();
             last_flush = now;
             dirty = false;
         }
 
         if (shutdown_.load(std::memory_order_acquire)) {
             drain();
-            std::fflush(file.get());
+            flush();
             break;
         }
 
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
 
+    file.reset();
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "FixCapture: capture file closed: {}", file_path_);
 }
 

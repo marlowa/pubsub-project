@@ -76,7 +76,7 @@ class TopicSubscriberChannelTest : public ::testing::Test {
     }
 
     // Gives the channel one page, holding the records first to last.
-    void give_page(TopicSubscriberChannel& channel, int64_t first, int64_t last) {
+    static void give_page(TopicSubscriberChannel& channel, int64_t first, int64_t last) {
         const uint8_t byte = 7;
         std::vector<TopicRecord> records;
         for (int64_t seq_no = first; seq_no <= last; ++seq_no) {

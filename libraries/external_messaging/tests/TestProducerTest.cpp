@@ -220,6 +220,7 @@ class TestProducerTest : public ::testing::Test {
 
     static std::vector<int64_t> numbers_of(const std::vector<StoredTestMessage>& messages) {
         std::vector<int64_t> numbers;
+        numbers.reserve(messages.size());
         for (const StoredTestMessage& message : messages) {
             numbers.push_back(message.seq_no);
         }

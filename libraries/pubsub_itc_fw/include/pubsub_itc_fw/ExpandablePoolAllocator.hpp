@@ -577,7 +577,7 @@ template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* object_to_f
 
     if (owner_pool == nullptr) {
         if (handler_for_invalid_free_ != nullptr) {
-            std::lock_guard<std::mutex> lock(callback_mutex_);
+            const std::lock_guard<std::mutex> lock(callback_mutex_);
             handler_for_invalid_free_(nullptr, object_to_free);
         }
         return;
@@ -605,7 +605,7 @@ template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* object_to_f
                    "Calling handler_for_invalid_free_.\n",
                    pool_name_, static_cast<void*>(object_to_free), slot_canary_value, *canary_ptr);
         if (handler_for_invalid_free_ != nullptr) {
-            std::lock_guard<std::mutex> lock(callback_mutex_);
+            const std::lock_guard<std::mutex> lock(callback_mutex_);
             handler_for_invalid_free_(nullptr, object_to_free);
         }
         return;
@@ -617,7 +617,7 @@ template <typename T> void ExpandablePoolAllocator<T>::deallocate(T* object_to_f
     if (!is_constructed->compare_exchange_strong(expected, 0U, std::memory_order_acq_rel, std::memory_order_acquire)) {
         // is_constructed was already 0 -- double free
         if (handler_for_invalid_free_ != nullptr) {
-            std::lock_guard<std::mutex> lock(callback_mutex_);
+            const std::lock_guard<std::mutex> lock(callback_mutex_);
             handler_for_invalid_free_(nullptr, object_to_free);
         }
         return;
@@ -668,7 +668,7 @@ template <typename T> PoolStatistics ExpandablePoolAllocator<T>::get_pool_statis
     FixedSizeMemoryPool<T>* traverse = __atomic_load_n(&head_pool_, __ATOMIC_ACQUIRE);
     while (traverse != nullptr) {
         stats.number_of_pools_++;
-        int available = traverse->get_number_of_available_objects();
+        const int available = traverse->get_number_of_available_objects();
         stats.number_of_allocated_objects_ += (objects_per_pool_ - available);
         stats.number_of_objects_available_ += available;
         if (traverse->is_full()) {
@@ -691,7 +691,7 @@ template <typename T> ExpandablePoolAllocator<T>::~ExpandablePoolAllocator() {
         pool->sweep_constructed_slots([this](T* never_freed, bool canary_ok) {
             if (!canary_ok) {
                 if (handler_for_invalid_free_ != nullptr) {
-                    std::lock_guard<std::mutex> lock(callback_mutex_);
+                    const std::lock_guard<std::mutex> lock(callback_mutex_);
                     handler_for_invalid_free_(nullptr, never_freed);
                 }
             } else {

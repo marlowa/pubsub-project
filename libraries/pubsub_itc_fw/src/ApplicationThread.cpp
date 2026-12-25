@@ -91,12 +91,12 @@ ApplicationThread::ApplicationThread(ConstructorToken /*token*/, QuillLogger& lo
     : logger_(logger)
     , reactor_(reactor)
     , outbound_allocator_(thread_config.outbound_slab_size)
+    , spin_before_block_ns_(std::chrono::duration_cast<std::chrono::nanoseconds>(thread_config.spin_before_block).count())
+    , stays_on_background_cores_(thread_config.stays_on_background_cores)
     , decode_arena_buffer_()
     , thread_name_(std::move(thread_name))
     , thread_id_(thread_id)
     , thread_(nullptr) {
-    spin_before_block_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(thread_config.spin_before_block).count();
-    stays_on_background_cores_ = thread_config.stays_on_background_cores;
     if (spin_before_block_ns_ < 0) {
         throw PreconditionAssertion(fmt::format("ApplicationThread {}: spin_before_block must not be negative", thread_name_), __FILE__, __LINE__);
     }
@@ -1003,10 +1003,12 @@ void ApplicationThread::enqueue_send_pdu_command(const ConnectionID& connection_
 }
 
 void ApplicationThread::release_pdu_payload(const EventMessage& message) const {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
     reactor_.inbound_slab_allocator().deallocate(message.slab_id(), const_cast<uint8_t*>(message.payload()));
 }
 
 void ApplicationThread::release_pdu_payload(SlabHandle slab_id, const uint8_t* payload) const {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
     reactor_.inbound_slab_allocator().deallocate(slab_id, const_cast<uint8_t*>(payload));
 }
 

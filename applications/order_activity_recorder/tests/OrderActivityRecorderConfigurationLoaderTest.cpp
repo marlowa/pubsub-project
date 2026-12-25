@@ -34,14 +34,14 @@ class OrderActivityRecorderConfigurationLoaderTest : public ::testing::Test {
         text_.replace(found, from.size(), to);
     }
 
-    OrderActivityRecorderConfiguration load() const {
+    [[nodiscard]] OrderActivityRecorderConfiguration load() const {
         const std::string path = directory_ + "/order_activity_recorder.toml";
         std::ofstream(path) << text_;
         return OrderActivityRecorderConfigurationLoader::load(path);
     }
 
     // What the loader says is wrong, or nothing if it accepts the configuration.
-    std::string refusal() const {
+    [[nodiscard]] std::string refusal() const {
         try {
             static_cast<void>(load());
         } catch (const pubsub_itc_fw::ConfigurationException& exception) {

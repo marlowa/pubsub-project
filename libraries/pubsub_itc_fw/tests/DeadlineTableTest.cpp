@@ -38,7 +38,7 @@ int64_t a_minute_from_now_ns() {
 class DeadlineTableTest : public ::testing::Test {
   protected:
     // Takes every deadline that has passed by @p at_ns, in the order the table gives them.
-    std::vector<std::pair<DeadlineID, int64_t>> take_passed(DeadlineTable& table, int64_t at_ns) {
+    static std::vector<std::pair<DeadlineID, int64_t>> take_passed(DeadlineTable& table, int64_t at_ns) {
         std::vector<std::pair<DeadlineID, int64_t>> passed;
         table.take_passed(at_ns, [&passed](DeadlineID id, int64_t key) { passed.emplace_back(id, key); });
         return passed;
@@ -148,6 +148,7 @@ TEST_F(DeadlineTableTest, AFullTableGrowsAndCountsIt) {
 TEST_F(DeadlineTableTest, AHandlerMayRemoveOtherDeadlines) {
     DeadlineTable table(logger_with_sink_.logger, "test", 8);
     std::vector<DeadlineID> ids;
+    ids.reserve(6);
     for (int key = 0; key < 6; ++key) {
         ids.push_back(table.add(std::chrono::milliseconds(1), key));
     }

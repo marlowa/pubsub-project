@@ -35,16 +35,13 @@ struct ReactorConfiguration {
         command_allocator_configuration_.objects_per_pool = 64;
         command_allocator_configuration_.initial_pools = 1;
 
-        // Safe defaults for the CPU pinning fields.
+        // The CPU pinning fields have safe defaults where they are declared.
         //
-        // In production these are always overridden by the TOML loader via
+        // In production the TOML loader always overrides them via
         // get_required_except(), which enforces that every application
-        // explicitly sets them.  The constructor initialises them to a
-        // benign state so that code paths that construct ReactorConfiguration
-        // directly (unit tests, benchmarks) do not trigger undefined behaviour
-        // from uninitialised booleans.
-        cpu_pinning_enabled = false;
-        cpu_pinning_reserve_cpu0 = false;
+        // explicitly sets them. The defaults matter to code that constructs a
+        // ReactorConfiguration directly (unit tests, benchmarks), which would
+        // otherwise read uninitialised booleans.
         // cpu_registry_lock_file is std::string -- default-constructed to "".
         // Reactor::pin_registered_threads() skips pinning when it is empty.
     }
@@ -311,7 +308,7 @@ struct ReactorConfiguration {
      *
      * Mandatory: must be explicitly set from the application's TOML configuration.
      */
-    bool cpu_pinning_enabled;
+    bool cpu_pinning_enabled{false};
 
     /**
      * @brief Exclude CPU 0 from the set of pinning candidates.
@@ -322,7 +319,7 @@ struct ReactorConfiguration {
      *
      * Mandatory: must be explicitly set from the application's TOML configuration.
      */
-    bool cpu_pinning_reserve_cpu0;
+    bool cpu_pinning_reserve_cpu0{false};
 
     /**
      * @brief Path to the shared registry file used for cross-process coordination.

@@ -26,7 +26,7 @@
 
 #include <cerrno>
 #include <cstdlib>
-#include <stdlib.h>
+#include <stdlib.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's mkdtemp, which <cstdlib> does not declare
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -106,7 +106,7 @@ class MappedSlotStoreTest : public ::testing::Test {
     }
 
     // Put one record in the store and settle it, the way a caller is meant to.
-    SlotIndex store_one(MappedSlotStore& store, uint8_t seed, int64_t seq_no) {
+    static SlotIndex store_one(MappedSlotStore& store, uint8_t seed, int64_t seq_no) {
         const SlotIndex index = store.acquire();
         EXPECT_NE(index, MappedSlotStore::no_slot);
         const std::vector<uint8_t> bytes = pattern(seed, store.payload_size());
@@ -116,7 +116,7 @@ class MappedSlotStoreTest : public ::testing::Test {
         return index;
     }
 
-    void expect_payload(const MappedSlotStore& store, SlotIndex index, uint8_t seed) {
+    static void expect_payload(const MappedSlotStore& store, SlotIndex index, uint8_t seed) {
         const std::vector<uint8_t> expected = pattern(seed, store.payload_size());
         EXPECT_EQ(std::memcmp(store.payload(index), expected.data(), expected.size()), 0) << "slot " << index;
     }

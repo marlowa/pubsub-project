@@ -942,7 +942,7 @@ void MatchingEngineThread::die_if_named(std::string_view cl_ord_id, fix_common::
     }
     // Written straight to the standard error: the Quill log is written by a thread of its own, which the abort stops.
     fmt::print(stderr, "MatchingEngineThread: dying applying the command {} at seq={}, as [test_events] die_applying_cl_ord_id says\n", named, sequence_number);
-    std::fflush(stderr);
+    std::fflush(stderr); // NOLINT(cert-err33-c) -- the process aborts next whatever the flush returns
     std::abort();
 }
 

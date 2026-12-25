@@ -267,7 +267,7 @@ void KafkaReportThread::on_not_stored(const rd_kafka_message_t& message) {
 void KafkaReportThread::on_statistics(const std::string& statistics) {
     machines_connected_gauge_.set(static_cast<double>(count_machines_connected(statistics)));
     // The statistics are JSON, written by librdkafka with no spaces. Only a broker has a state of "UP".
-    const bool connected = statistics.find("\"state\":\"UP\"") != std::string::npos;
+    const bool connected = statistics.find(R"("state":"UP")") != std::string::npos;
     if (connected && connection_reported_ != ConnectionReported::Connected) {
         connection_reported_ = ConnectionReported::Connected;
         last_error_.clear();

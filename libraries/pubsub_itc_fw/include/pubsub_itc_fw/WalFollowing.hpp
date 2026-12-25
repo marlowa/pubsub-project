@@ -293,6 +293,7 @@ template <typename T> [[nodiscard]] std::unique_ptr<T> take_carried(const EventM
         return nullptr;
     }
     // The sender made the object with new and passed its address; ownership comes with it.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the sender made the object with new; its new owner may change it
     return std::unique_ptr<T>(const_cast<T*>(reinterpret_cast<const T*>(message.payload())));
 }
 

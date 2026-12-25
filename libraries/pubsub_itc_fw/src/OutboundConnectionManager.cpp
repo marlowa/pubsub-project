@@ -108,7 +108,9 @@ void OutboundConnectionManager::process_connect_command(const ReactorControlComm
     }
 }
 
-void OutboundConnectionManager::on_connect_ready(OutboundConnection& connection) {
+// Calls itself at most once: when the connection to the secondary address completes at once. The connection is then
+// marked as trying the secondary, so the call does not try another address.
+void OutboundConnectionManager::on_connect_ready(OutboundConnection& connection) { // NOLINT(misc-no-recursion)
     auto [connected, error] = connection.connector()->finish_connect();
 
     if (!connected) {

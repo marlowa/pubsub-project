@@ -85,7 +85,7 @@ std::string directory_from(const char* variable, const char* fallback) {
 
 int64_t samples_wanted() {
     const char* given = std::getenv("EPOCH_STORE_COST_SAMPLES");
-    return given != nullptr ? std::max<int64_t>(1, std::atoll(given)) : 1000;
+    return given != nullptr ? std::max<int64_t>(1, std::stoll(given)) : 1000;
 }
 
 // The background writer: writes a file of load_file_bytes, syncs it, removes it, and starts again, until told to stop.

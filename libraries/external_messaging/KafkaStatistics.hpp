@@ -22,8 +22,8 @@ namespace external_messaging {
  * @return The number of machines connected.
  */
 [[nodiscard]] inline int count_machines_connected(std::string_view statistics) {
-    constexpr std::string_view source_key = "\"source\":\"";
-    constexpr std::string_view state_key = "\"state\":\"";
+    constexpr std::string_view source_key = R"("source":")";
+    constexpr std::string_view state_key = R"("state":")";
     int connected = 0;
     for (size_t position = statistics.find(source_key); position != std::string_view::npos; position = statistics.find(source_key, position)) {
         position += source_key.size();

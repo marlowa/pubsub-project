@@ -78,7 +78,7 @@ class SingleWriterHistogram {
 
         // lower_bound finds the first bound not less than the value, so a value equal to a bound
         // lands in that bound's bucket: Prometheus defines a bucket as "less than or equal to".
-        const size_t bucket_index =
+        const auto bucket_index =
             static_cast<size_t>(std::distance(upper_bounds_.begin(), std::lower_bound(upper_bounds_.begin(), upper_bounds_.end(), value)));
 
         std::atomic<int64_t>& count = count_for(bucket_index);

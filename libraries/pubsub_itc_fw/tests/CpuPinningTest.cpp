@@ -20,6 +20,7 @@ namespace {
 
 std::vector<int> cpu_values(const std::vector<CpuId>& cpus) {
     std::vector<int> values;
+    values.reserve(cpus.size());
     for (const CpuId cpu : cpus) {
         values.push_back(cpu.get_value());
     }

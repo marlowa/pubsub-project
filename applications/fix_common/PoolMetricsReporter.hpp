@@ -140,9 +140,9 @@ class PoolMetricsReporter {
         // what the int members of PoolStatistics can express once multiplied out: at 21
         // pools of 2^20 objects the reserved figure is over three billion bytes, which
         // overflows a 32-bit product while every factor still fits comfortably.
-        const size_t pool_count = static_cast<size_t>(pool_statistics.number_of_pools_);
-        const size_t per_pool = static_cast<size_t>(pool_statistics.number_of_objects_per_pool_);
-        const size_t allocated = static_cast<size_t>(pool_statistics.number_of_allocated_objects_);
+        const auto pool_count = static_cast<size_t>(pool_statistics.number_of_pools_);
+        const auto per_pool = static_cast<size_t>(pool_statistics.number_of_objects_per_pool_);
+        const auto allocated = static_cast<size_t>(pool_statistics.number_of_allocated_objects_);
         const size_t object_size = pool_statistics.object_size_;
 
         objects_allocated_.set(static_cast<double>(allocated));

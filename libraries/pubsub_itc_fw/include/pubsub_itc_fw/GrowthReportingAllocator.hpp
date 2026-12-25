@@ -96,6 +96,7 @@ template <typename T> class GrowthReportingAllocator {
     /// this same template, so nothing unrelated -- an int, a pointer, a string -- can
     /// convert. The constructor that COULD be dangerous, taking a raw
     /// AllocationGrowthReporter*, is explicit and stays that way.
+    // NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions) -- a container converts its allocator to one for its own internal type
     template <typename U> GrowthReportingAllocator(const GrowthReportingAllocator<U>& other) : reporter_(other.reporter()) {}
 
     [[nodiscard]] AllocationGrowthReporter* reporter() const {

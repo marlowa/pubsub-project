@@ -359,7 +359,7 @@ class IncrementalRehashMap {
         const size_t wanted = capacity_for(entry_count);
         if (size_ == 0 && !is_migrating()) {
             if (wanted > current_.capacity) {
-                Table replacement = allocate_table(wanted);
+                const Table replacement = allocate_table(wanted);
                 release_table(current_);
                 current_ = replacement;
             }
@@ -850,7 +850,7 @@ class IncrementalRehashMap {
             return;
         }
 
-        Table& target = is_migrating() ? next_ : current_;
+        const Table& target = is_migrating() ? next_ : current_;
         if ((target.used + 1) * 2 <= target.capacity) {
             return;
         }

@@ -251,7 +251,7 @@ template <typename T> class LockFreeMessageQueue {
             tail_ = next;
             node_allocator_.deallocate(tail);
 
-            int current_size = --size_;
+            const int current_size = --size_;
             if (queue_configuration_.gone_below_low_watermark_handler && current_size < queue_configuration_.low_watermark &&
                 is_high_watermark_breached_.exchange(false)) {
                 queue_configuration_.gone_below_low_watermark_handler(queue_configuration_.for_client_use);
@@ -273,7 +273,7 @@ template <typename T> class LockFreeMessageQueue {
             tail_ = next;
             node_allocator_.deallocate(tail);
 
-            int current_size = --size_;
+            const int current_size = --size_;
             if (queue_configuration_.gone_below_low_watermark_handler && current_size < queue_configuration_.low_watermark &&
                 is_high_watermark_breached_.exchange(false)) {
                 queue_configuration_.gone_below_low_watermark_handler(queue_configuration_.for_client_use);

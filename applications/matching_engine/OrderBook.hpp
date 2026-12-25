@@ -319,7 +319,7 @@ class OrderBook {
      *
      * The book must not be changed from within fn.
      */
-    template <typename Fn> void for_each(Fn&& fn) const {
+    template <typename Fn> void for_each(Fn fn) const {
         for (const auto& kv : index_) {
             fn(kv.first, *entry_at(kv.second));
         }
@@ -338,7 +338,7 @@ class OrderBook {
      * hundred million orders takes seconds. It is for a cancel of every order, which is rare, not for
      * the order path. The book must not be changed from within fn.
      */
-    template <typename Fn> void for_each_in_order_placed(Fn&& fn) const {
+    template <typename Fn> void for_each_in_order_placed(Fn fn) const {
         std::vector<std::pair<int64_t, SlotIndex>> placed;
         placed.reserve(index_.size());
         for (const auto& kv : index_) {
@@ -416,7 +416,7 @@ class OrderBook {
      * @param[in] fn     Called with each order's record, which is valid only for the call.
      * @return How many orders were removed: @p count, or fewer at the end of @p chosen.
      */
-    template <typename Fn> size_t remove_chosen(const ChosenOrders& chosen, size_t first, size_t count, Fn&& fn) {
+    template <typename Fn> size_t remove_chosen(const ChosenOrders& chosen, size_t first, size_t count, Fn fn) {
         size_t removed = 0;
         for (size_t place = first; place < chosen.size() && removed < count; ++place, ++removed) {
             const OrderEntry* entry = entry_at(chosen[place].second);

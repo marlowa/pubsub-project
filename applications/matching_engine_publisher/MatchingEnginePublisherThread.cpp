@@ -191,9 +191,14 @@ void MatchingEnginePublisherThread::on_initial_event() {
                    "MepThread: could not read the CPU layout, so the log's helper thread stays where it lands: {}", helper_layout_error);
     }
 
-    const int64_t recovered_seq = !config_.replay                           ? wal_.open(config_.wal_directory, config_.wal_segment_size, nullptr)
-                                  : config_.replay_source_directory.empty() ? open_the_day_to_replay()
-                                                                            : open_the_day_to_replay_at_a_rate();
+    int64_t recovered_seq = 0;
+    if (!config_.replay) {
+        recovered_seq = wal_.open(config_.wal_directory, config_.wal_segment_size, nullptr);
+    } else if (config_.replay_source_directory.empty()) {
+        recovered_seq = open_the_day_to_replay();
+    } else {
+        recovered_seq = open_the_day_to_replay_at_a_rate();
+    }
     refuse_a_wal_of_another_day();
     // A publisher wants every record of the day, so one whose WAL is empty asks from the first record.
     follower_client_.emplace(follower_name_, true, recovered_seq > 0 ? recovered_seq : 0, follow_links_);

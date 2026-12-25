@@ -11,9 +11,7 @@ class ThreadLifecycleState {
   public:
     enum Tag { NotCreated, Created, Started, InitialProcessed, Operational, ShuttingDown, Terminated };
 
-    constexpr explicit ThreadLifecycleState(Tag tag) {
-        tag_ = tag;
-    }
+    constexpr explicit ThreadLifecycleState(Tag tag) : tag_(tag) {}
 
     [[nodiscard]] Tag as_tag() const {
         return tag_;

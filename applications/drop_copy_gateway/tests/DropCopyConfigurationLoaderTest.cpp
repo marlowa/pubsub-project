@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -86,7 +88,8 @@ initial_slabs    = 1
 struct Remover {
     std::string path;
     ~Remover() {
-        std::remove(path.c_str());
+        std::error_code not_there; // the file need not exist
+        std::filesystem::remove(path, not_there);
     }
 };
 
@@ -106,7 +109,8 @@ DropCopyConfiguration load_with_sessions(const std::string& session_tables, Writ
         std::ofstream file(path);
         file << text;
     }
-    std::remove(sessions_path.c_str());
+    std::error_code not_there; // the file need not exist
+    std::filesystem::remove(sessions_path, not_there);
     if (write_sessions == WriteSessions::Yes) {
         std::ofstream file(sessions_path);
         file << session_tables;

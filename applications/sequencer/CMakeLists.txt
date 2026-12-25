@@ -97,6 +97,15 @@ target_link_libraries(block_sends_to_ports PRIVATE
         ${CMAKE_DL_LIBS}
 )
 
+# The library defines its own send, write and sendmsg, with parameter names that differ from those of glibc's
+# declarations, which use names reserved to the C library. readability-inconsistent-declaration-parameter-name reports
+# that at glibc's declarations, where no NOLINT comment can go, so the check is turned off for this one library.
+if(CMAKE_CXX_CLANG_TIDY)
+    set(block_sends_to_ports_clang_tidy ${CMAKE_CXX_CLANG_TIDY})
+    list(TRANSFORM block_sends_to_ports_clang_tidy REPLACE "^--checks=(.*)$" "--checks=\\1,-readability-inconsistent-declaration-parameter-name")
+    set_target_properties(block_sends_to_ports PROPERTIES CXX_CLANG_TIDY "${block_sends_to_ports_clang_tidy}")
+endif()
+
 install(TARGETS block_sends_to_ports
         LIBRARY DESTINATION lib
 )

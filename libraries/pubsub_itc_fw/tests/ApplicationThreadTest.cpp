@@ -89,6 +89,7 @@ class ApplicationThreadTestEnv : public ::testing::Environment {
 };
 
 // Register this environment ONLY for this translation unit
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- GoogleTest registers a test environment through a global
 ::testing::Environment* const app_thread_env = ::testing::AddGlobalTestEnvironment(new ApplicationThreadTestEnv());
 
 ApplicationThreadTestEnv* env() {
@@ -1727,11 +1728,11 @@ TEST_F(ApplicationThreadTest, ASendLargerThanTheLargestMessageIsRefusedToItsCall
 
 TEST(ReactorLargestMessageTest, AnInboundSlabThatCannotHoldTheLargestMessageIsRefused) {
     LoggerWithSink logger_with_sink;
-    ServiceRegistry registry;
+    const ServiceRegistry registry;
     ReactorConfiguration configuration;
     configuration.inbound_slab_size = configuration.largest_message_bytes - 1;
     try {
-        Reactor reactor(configuration, registry, logger_with_sink.logger);
+        const Reactor reactor(configuration, registry, logger_with_sink.logger);
         FAIL() << "a reactor whose inbound slab cannot hold the largest message was constructed";
     } catch (const PreconditionAssertion& refusal) {
         EXPECT_NE(std::string(refusal.what()).find("inbound_slab_size"), std::string::npos) << refusal.what();
