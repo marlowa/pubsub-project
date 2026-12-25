@@ -2,19 +2,18 @@
 
 | | |
 |---|---|
-| Bugs recorded | 370 |
-| Open | 59 (31 defects, 28 tasks) |
-| Closed | 311 |
-| Next id | BUG-0371 |
+| Bugs recorded | 377 |
+| Open | 65 (31 defects, 34 tasks) |
+| Closed | 312 |
+| Next id | BUG-0378 |
 
 ## Open bugs by severity
 
-5 high, 22 medium, 32 low.
+4 high, 28 medium, 33 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0046](#bug_0046) | high | task | The binary order gateway has no in-flight report recovery |
-| [BUG-0068](#bug_0068) | high | task | The specification states behaviour that almost nothing tests |
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0365](#bug_0365) | high | defect | The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session |
@@ -40,6 +39,12 @@
 | [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
 | [BUG-0370](#bug_0370) | medium | defect | Some settings may be left out of a component's file, and the component then quietly uses a value written only in its code |
+| [BUG-0371](#bug_0371) | medium | task | No scenario restarts every instance of a pair together |
+| [BUG-0372](#bug_0372) | medium | task | No scenario checks that a leader whose lease runs out while it stays connected stops acting at once |
+| [BUG-0373](#bug_0373) | medium | task | No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter |
+| [BUG-0374](#bug_0374) | medium | task | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
+| [BUG-0375](#bug_0375) | medium | task | No scenario puts the whole load on the instances that survive the loss of a machine |
+| [BUG-0376](#bug_0376) | medium | task | No scenario withholds a record from a component catching up, to check that it refuses to act |
 | [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -72,6 +77,7 @@
 | [BUG-0364](#bug_0364) | low | defect | The reactor writes a Warning each time a thread reports bytes used on a connection that has just closed, which is expected whenever a member disconnects |
 | [BUG-0366](#bug_0366) | low | task | Three texts justify the size of a store with a rate of 34,000 orders a second, a third of what is now measured, and with reasoning that no longer matches how the stores are emptied |
 | [BUG-0367](#bug_0367) | low | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
+| [BUG-0377](#bug_0377) | low | task | Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does |
 
 ---
 
@@ -1742,77 +1748,6 @@ practice, this is the change to make.
 Related: [BUG-0113](#bug_0113), the recovery service, which serves members' resends from a store of
 its own.
 
-### BUG-0068: The specification states behaviour that almost nothing tests {#bug_0068}
-
-| | |
-|---|---|
-| Severity | high |
-| Kind | task -- a coverage matrix, not a defect |
-| Found | 2026-08-30 |
-| Recorded | 2026-08-30 |
-| How | Writing the functional specification in `docs/book`, which records against each requirement what verifies it |
-| Impact | 139 requirements are stated and 115 have no scenario. The suite reports success on a venue that does not meet them |
-| Description | The functional specification states the venue's requirements, and most of them are not checked by any test scenario. The test suite can therefore pass on a venue that does not meet them |
-
-`scripts/check_book_requirements.py` reads the record the specification emits as it is typeset and
-reports the count on every build, so the current figures are always one `make -C docs/book check`
-away. As of 2026-09-10: **139 requirements, 24 verified, 115 awaiting coverage; 57 scenarios, of
-which 31 name a requirement at all.**
-
-**Both readings of that matter and they point opposite ways.** The proportion verified has risen
-from 4 in 63 to 24 in 139, so scenarios are being tied to requirements faster than requirements
-are being written. The number of unverified requirements has nearly doubled over the same period,
-from 59 to 115, because the specification has grown faster still. Judging this entry by the ratio
-makes it look like progress; judging it by the count makes it look like the opposite. The count is
-the one that says how much of the venue's stated behaviour nothing checks.
-
-This is not the same gap as [BUG-0030](#bug_0030), whose matrix is complete. That one asked which
-*restart cases* a pair has and covered all eighteen. This one asks which *stated behaviours* are
-verified, and the answer is almost none of them --- because the scenarios were written before
-there was anything to verify against, so they assert that leadership moved and that new orders
-flow, which is what was designed rather than what was promised.
-
-**The measured consequence.** A matching engine killed and restarted with a thousand orders open
-returns holding none of them; the gateway continues reporting them as open and the member is told
-nothing. `ha_test.py` reports `RESULT: PASS`, because sent equals answered and the loss is silent
-to every check that exists.
-
-**The scenarios that would matter most, in order:**
-
-| Missing scenario | What it would verify |
-|---|---|
-| ~~Restart the matching engine with orders open, and assert they are still open~~ | **Done 2026-08-30**, scenario 50, and it fails as it should: the engine refuses the member's cancels as orders it does not recognise. Marked as an expected failure, so the suite still passes -- and will fail if scenario 50 ever passes, because the marking must then be removed |
-| Restart every instance of a group together | R-0064 --- the generation must not restart at the beginning, which is where a pair agrees a generation the venue has already spent |
-| ~~Send from an instance whose entitlement has passed~~ | **Done 2026-08-30**, scenario 49: the leader is frozen, the peer takes over, and the leader is let run again holding a superseded generation. Every message it sends is refused. Covers R-0065 |
-| Expire a lease while its holder keeps its sockets open | R-0061 --- scenario 49 produces the condition but the takeover it asserts is driven by the peer heartbeat, not by the lease, so the lease itself is still untested |
-| Ask a freshly started arbiter about a group it has not been told of | R-0059, R-0060 --- declining rather than guessing, and not reading silence as absence |
-| Stop a leader renewing while it holds its connection open | R-0061 --- the lease, which presence alone cannot test |
-| Restart a sequencer with a session unbound, then reconnect that member | R-0011, R-0012 --- the case where a member is silently resumed at the beginning |
-| Restart a gateway at all | Nothing does. Six requirements depend on it |
-| Partition a pair, so neither instance can see the other | R-0086, R-0087 --- the condition the arbiter exists for, and nothing produces it |
-| ~~Stop a machine, rather than a process~~ | **Done 2026-08-30**, scenario 48: the arbiter, sequencer and matching engine primaries killed together and none restarted. Covers R-0083. It does not yet cover R-0085, since the survivor is not put under the whole load |
-| Partition a pair in one direction only | R-0072 and R-0086 both apply at once, and the window is closed only by a new holder reporting itself promptly |
-| Withhold a record during a catch-up | R-0101 --- a component that silently misses one is wrong and believes it is current |
-| Rewrite scenario 21 | It asserts that a promoted engine cancels what was open. Under R-0073 that is the fallback, so it should assert the fallback, and something new should assert that orders survive |
-
-Requirement identifiers are permanent and are listed in `docs/book/requirement_ids.txt`; each
-requirement in the specification names what verifies it or says that nothing does.
-
-**Why the order of work matters.** The specification distinguishes *continuity* --- the venue
-continuing to trade --- from *custody* --- the venue keeping what it was given. Continuity is easy
-to observe and custody is not, which is why the scenarios that exist all test the first. A
-specification that identifies that asymmetry and then leaves its custody requirements unverified
-has inverted its own priorities, so the custody rows above come first.
-
-**A hazard the scenarios share.** Scenario 19 writes a cancel-on-disconnect grace period into the
-database and leaves it there, so a later scenario inherits a value it did not choose. Scenario 50
-provisions its own rather than relying on the default, and anything else that depends on that
-setting should do the same.
-
-**Do not close this by making the check pass.** A scenario that names a requirement without
-asserting it is worse than one that names none, because the count then reports coverage that does
-not exist.
-
 ### BUG-0089: A member cannot ask the venue what it is holding {#bug_0089}
 
 | | |
@@ -2466,7 +2401,208 @@ The Java tools' configuration has not been examined.
 
 Related: the configuration chapter of the book, which is to state the rule that every setting is required.
 
+### BUG-0371: No scenario restarts every instance of a pair together {#bug_0371}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
+| Impact | R-0064, that a pair restarted as a whole does not start its generation again at the beginning, is stated and not checked. A defect in it would let a pair agree a generation the venue has already spent, and nothing would show it |
+| Description | When both instances of a pair are restarted together, the generation they agree must not start again at the beginning, or messages from the old generation could be taken as current. No scenario restarts both instances of a pair at once |
+
+**What is wanted.** A scenario that stops both instances of a pair, for example both sequencers, restarts them
+together, and asserts that the generation they agree is above every generation the venue has already used, and that
+nothing sent under an earlier generation is accepted. Requirement R-0064 in the book's arbiter section.
+
+The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
+
+### BUG-0372: No scenario checks that a leader whose lease runs out while it stays connected stops acting at once {#bug_0372}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
+| Impact | R-0061, that an instance's right to act lapses unless it is renewed, and that an instance whose right has lapsed stops acting at once, is stated and not checked by any scenario the book names |
+| Description | A leader holds its right to lead under a lease that lapses unless renewed. When it lapses, the leader must stop acting at once, even though its connections are still open. The book records no scenario that stops a leader renewing while it stays connected and checks that it stops |
+
+**What is wanted.** A scenario in which a leader stays connected but stops renewing its lease, and the run
+asserts that it stops acting the moment the lease runs out, before any other instance takes over. Scenario 49 produces
+a frozen leader, but its takeover is driven by the peer's heartbeat, not by the lease. Scenario 93 has a matching
+engine's lease run out through a test hook and checks that it stops leading and leads again; check first whether it
+asserts what R-0061 requires, and if it does, name it in the book against R-0061 and close this entry.
+
+The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
+
+### BUG-0373: No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter {#bug_0373}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
+| Impact | R-0059 and R-0060 are stated and not checked: an arbiter that does not know a pair must decline rather than guess, and a component that hears nothing from any voter must not take silence to mean that no one leads |
+| Description | A newly started arbiter that is asked about a pair it has not yet been told of must decline to answer rather than guess. And a component that hears nothing from any arbiter must not lead because of that silence. No scenario checks either |
+
+**What is wanted.** Two scenarios. In the first, an arbiter is restarted and asked about a pair before it has
+heard from either instance, and the run asserts that it declines, and that no instance takes the lead on its answer
+(R-0059). In the second, a component is cut off from every arbiter, and the run asserts that it does not lead (R-0060).
+
+The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
+
+### BUG-0374: No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one {#bug_0374}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
+| Impact | R-0086 and R-0087, what a pair does when its two instances cannot reach each other, are stated and not checked, and that is the very condition the arbiters exist for. The case where only one direction fails, to which R-0072 and R-0086 both apply, is not checked either |
+| Description | The arbiters exist to decide which instance of a pair leads when the two instances cannot reach each other. No scenario creates that condition, neither by cutting the connection both ways nor by cutting it in one direction only |
+
+**What is wanted.** Two scenarios. In the first, the network between the two instances of a pair is cut both
+ways while both can still reach the arbiters, and the run asserts that exactly one leads and that trading goes on
+(R-0086, R-0087). In the second, the connection is cut in one direction only, so that one instance hears the other and
+not the reverse; there R-0072 and R-0086 both apply, and the gap between them is closed only by a new leader reporting
+itself promptly. Cutting a connection needs a means of blocking traffic between two processes on one machine, to be
+chosen with the scenario.
+
+The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
+
+### BUG-0375: No scenario puts the whole load on the instances that survive the loss of a machine {#bug_0375}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
+| Impact | R-0085, that the instances left after a machine is lost carry the whole load, is stated and not checked. Scenario 48 stops a machine's components together, but the survivors are not then put under the venue's full load |
+| Description | When one machine is lost, its instances' partners must carry all of the venue's trading. Scenario 48 stops every component of one machine and checks that trading goes on, but at a light load, so nothing shows the survivors can carry the whole of it |
+
+**What is wanted.** A scenario, or a load run, that stops every component of one machine and then sends the
+venue's full load through what is left, asserting that every order is answered and that the survivors keep their leases.
+Requirement R-0085 in the book's section on losing a machine.
+
+The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
+
+### BUG-0376: No scenario withholds a record from a component catching up, to check that it refuses to act {#bug_0376}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
+| Impact | R-0101, that a component establishes that its catch-up was complete before it acts, is checked only by unit tests. A component that silently misses a record would be wrong and believe itself current, and no run of the venue tests the check against a real stream |
+| Description | A component catching up on the day's records must make sure every record arrived, once and in order, before it starts acting. The check exists and has unit tests, but no scenario withholds a record from a real stream to show that a component then refuses to act |
+
+**What is wanted.** A scenario in which a record is withheld from a component while it catches up, for example by
+a test hook in the sender, and the run asserts that the component does not begin acting and says why. Requirement
+R-0101 in the book's chapter on the shape of recovery.
+
+The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
+
+### BUG-0377: Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does {#bug_0377}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| How | Splitting BUG-0068 on 25 December 2026, whose table asked for scenario 21 to be rewritten |
+| Impact | A reader of the scenario list may take scenario 21 to describe what a promotion does to open orders today, when R-0073 requires open orders to survive a change of leader |
+| Description | Scenario 21's expected outcome says the promoted matching engine cancels the resting book. R-0073 requires an open order to survive a change of leader, and scenarios 16, 79 and 87 check that it does. Whether scenario 21 still asserts the cancel, and what causes it, has not been checked |
+
+**What is wanted.** Read scenario 21 against the venue as it is: what it sets up, what it asserts, and what causes
+the cancel it expects. Then either correct its description and what it asserts, or record why a cancel is right in its
+case.
+
 ## Closed
+
+### BUG-0068: The specification states behaviour that almost nothing tests {#bug_0068}
+
+| | |
+|---|---|
+| Severity | high |
+| Kind | task -- a coverage matrix, not a defect |
+| Found | 2026-08-30 |
+| Recorded | 2026-08-30 |
+| Dismissed | 2026-12-25 -- split, by Andrew's decision, into an entry for each missing scenario still wanted: BUG-0371 to BUG-0376, and BUG-0377 for scenario 21. Of the table's other rows, scenarios 48, 49 and 50 were written on 2026-08-30, and gateways are now restarted and stopped by scenarios 18, 23, 98, 106, 107 and 108. R-0011 and R-0012 are in a chapter of the book that is not built (`high_availability/disabled/sequencer.tex`), and scenario 77 checks the nearby case of a restarted sequencer that leads before it is told of a member's session. The count of requirements no scenario verifies is still reported on every build of the book, by `scripts/check_book_requirements.py` |
+| How | Writing the functional specification in `docs/book`, which records against each requirement what verifies it |
+| Impact | 139 requirements are stated and 115 have no scenario. The suite reports success on a venue that does not meet them |
+| Description | The functional specification states the venue's requirements, and most of them are not checked by any test scenario. The test suite can therefore pass on a venue that does not meet them |
+
+`scripts/check_book_requirements.py` reads the record the specification emits as it is typeset and
+reports the count on every build, so the current figures are always one `make -C docs/book check`
+away. As of 2026-09-10: **139 requirements, 24 verified, 115 awaiting coverage; 57 scenarios, of
+which 31 name a requirement at all.**
+
+**Both readings of that matter and they point opposite ways.** The proportion verified has risen
+from 4 in 63 to 24 in 139, so scenarios are being tied to requirements faster than requirements
+are being written. The number of unverified requirements has nearly doubled over the same period,
+from 59 to 115, because the specification has grown faster still. Judging this entry by the ratio
+makes it look like progress; judging it by the count makes it look like the opposite. The count is
+the one that says how much of the venue's stated behaviour nothing checks.
+
+This is not the same gap as [BUG-0030](#bug_0030), whose matrix is complete. That one asked which
+*restart cases* a pair has and covered all eighteen. This one asks which *stated behaviours* are
+verified, and the answer is almost none of them --- because the scenarios were written before
+there was anything to verify against, so they assert that leadership moved and that new orders
+flow, which is what was designed rather than what was promised.
+
+**The measured consequence.** A matching engine killed and restarted with a thousand orders open
+returns holding none of them; the gateway continues reporting them as open and the member is told
+nothing. `ha_test.py` reports `RESULT: PASS`, because sent equals answered and the loss is silent
+to every check that exists.
+
+**The scenarios that would matter most, in order:**
+
+| Missing scenario | What it would verify |
+|---|---|
+| ~~Restart the matching engine with orders open, and assert they are still open~~ | **Done 2026-08-30**, scenario 50, and it fails as it should: the engine refuses the member's cancels as orders it does not recognise. Marked as an expected failure, so the suite still passes -- and will fail if scenario 50 ever passes, because the marking must then be removed |
+| Restart every instance of a group together | R-0064 --- the generation must not restart at the beginning, which is where a pair agrees a generation the venue has already spent |
+| ~~Send from an instance whose entitlement has passed~~ | **Done 2026-08-30**, scenario 49: the leader is frozen, the peer takes over, and the leader is let run again holding a superseded generation. Every message it sends is refused. Covers R-0065 |
+| Expire a lease while its holder keeps its sockets open | R-0061 --- scenario 49 produces the condition but the takeover it asserts is driven by the peer heartbeat, not by the lease, so the lease itself is still untested |
+| Ask a freshly started arbiter about a group it has not been told of | R-0059, R-0060 --- declining rather than guessing, and not reading silence as absence |
+| Stop a leader renewing while it holds its connection open | R-0061 --- the lease, which presence alone cannot test |
+| Restart a sequencer with a session unbound, then reconnect that member | R-0011, R-0012 --- the case where a member is silently resumed at the beginning |
+| Restart a gateway at all | Nothing does. Six requirements depend on it |
+| Partition a pair, so neither instance can see the other | R-0086, R-0087 --- the condition the arbiter exists for, and nothing produces it |
+| ~~Stop a machine, rather than a process~~ | **Done 2026-08-30**, scenario 48: the arbiter, sequencer and matching engine primaries killed together and none restarted. Covers R-0083. It does not yet cover R-0085, since the survivor is not put under the whole load |
+| Partition a pair in one direction only | R-0072 and R-0086 both apply at once, and the window is closed only by a new holder reporting itself promptly |
+| Withhold a record during a catch-up | R-0101 --- a component that silently misses one is wrong and believes it is current |
+| Rewrite scenario 21 | It asserts that a promoted engine cancels what was open. Under R-0073 that is the fallback, so it should assert the fallback, and something new should assert that orders survive |
+
+Requirement identifiers are permanent and are listed in `docs/book/requirement_ids.txt`; each
+requirement in the specification names what verifies it or says that nothing does.
+
+**Why the order of work matters.** The specification distinguishes *continuity* --- the venue
+continuing to trade --- from *custody* --- the venue keeping what it was given. Continuity is easy
+to observe and custody is not, which is why the scenarios that exist all test the first. A
+specification that identifies that asymmetry and then leaves its custody requirements unverified
+has inverted its own priorities, so the custody rows above come first.
+
+**A hazard the scenarios share.** Scenario 19 writes a cancel-on-disconnect grace period into the
+database and leaves it there, so a later scenario inherits a value it did not choose. Scenario 50
+provisions its own rather than relying on the default, and anything else that depends on that
+setting should do the same.
+
+**Do not close this by making the check pass.** A scenario that names a requirement without
+asserting it is worse than one that names none, because the count then reports coverage that does
+not exist.
 
 ### BUG-0047: Disaster recovery is not modelled {#bug_0047}
 

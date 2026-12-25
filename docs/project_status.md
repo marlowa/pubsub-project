@@ -43,12 +43,13 @@ what is known to be wrong, and where anyone picking it up should start.
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 59 open entries, 5 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 65 open entries, 4 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 
 - **The specification is mostly untested.** 68 of 205 requirements are verified by a scenario, and
-  one more by a TLA+ model (`scripts/check_book_requirements.py` counts them; [BUG-0068](bug_list.md#bug_0068)). A scenario
+  one more by a TLA+ model (`scripts/check_book_requirements.py` counts them; the missing scenarios that matter most are
+  [BUG-0371](bug_list.md#bug_0371) to [BUG-0377](bug_list.md#bug_0377)). A scenario
   passing has repeatedly been found to say less than it appeared to, so treat untested requirements
   as unverified.
 - **Locks and heap allocation on the order path.** The design is meant to have neither. Timers are created while

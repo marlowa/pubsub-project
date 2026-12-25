@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 59 open entries, and each is judged below. The figures:
+There are 65 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,8 +17,8 @@ There are 59 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048, the check of the disk, and BUG-0113, the recovery service |
 | New requirement | 8 |
-| Investigation | 17 |
-| Test or tool | 13 |
+| Investigation | 16 |
+| Test or tool | 20 |
 | Defect that breaks no principle | 10: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0360, BUG-0364, BUG-0365, BUG-0370 |
 
 **The decisions that would unblock the most.**
@@ -53,8 +53,7 @@ There are 59 open entries, and each is judged below. The figures:
 5. BUG-0121 (start-up time), then the recovery service with BUG-0048 and BUG-0113, the largest piece of work.
 6. Then the new requirements, the investigations and the tests and tools, in the order Andrew chooses.
 
-**The work now**, agreed with Andrew on 22 December 2026: four entries, in this order, ahead of every other, BUG-0068
-included.
+**The work now**, agreed with Andrew on 22 December 2026: four entries, in this order, ahead of every other.
 
 1. [BUG-0203](bug_list.md#bug_0203), closed on 22 December 2026: no place in the venue's code reads a message's
    buffer after giving it back, shown by reading each one and by running the tests with a library, never committed,
@@ -82,8 +81,8 @@ evidence for which of them hold, and an explicit decision, recorded, about which
 
 **The evidence.** 67 of the requirements are verified by an `ha_test.py` scenario, and one more by a TLA+ model.
 `scripts/check_book_requirements.py` counts them every time the book is built. The other 133 are stated and not yet
-verified, and are not to be relied on until a scenario verifies each; [BUG-0068](bug_list.md#bug_0068) is the record
-of that.
+verified, and are not to be relied on until a scenario verifies each. The missing scenarios that matter most each have an
+entry of their own, [BUG-0371](bug_list.md#bug_0371) to [BUG-0377](bug_list.md#bug_0377).
 
 **The risks accepted.** Every open entry is accepted as a known risk: the venue is
 released with it, and work on it goes on as ordinary work after the recovery plan, in the order this review recommends
@@ -91,7 +90,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 
 | Entry | Why the venue can be released with it |
 |---|---|
-| [BUG-0068](bug_list.md#bug_0068) | It is the record of which requirements are verified, kept open on purpose; the evidence above states the position |
 | [BUG-0229](bug_list.md#bug_0229) | The specification is being extended area by area; what it does not yet say is listed in `docs/book/functional_coverage_map.md` |
 | [BUG-0360](bug_list.md#bug_0360) | A slow handler runs again for each ring it missed; the work is repeated, not lost or wrong, and the lease timers are protected |
 | [BUG-0361](bug_list.md#bug_0361) | It is a review of the tests; any defect it finds is recorded and judged on its own |
@@ -262,7 +260,7 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Twelve entries.
+Eighteen entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -271,8 +269,14 @@ Twelve entries.
 | [BUG-0173](bug_list.md#bug_0173): no scenario withholds a record during a real catch-up | **Test or tool**, a missing scenario | No scenario does it | As the entry describes |
 | [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |
 | [BUG-0301](bug_list.md#bug_0301): sixteen functions in the other scripts are long enough to be better split | **Test or tool** | Each is on the list of pylint exceptions with the reason "To be split under BUG-0301"; most are a script's `main`, of 100 to 400 lines | Split each into a function for each of its steps, taking its entries off the list |
-| [BUG-0068](bug_list.md#bug_0068): the specification states behaviour that almost nothing tests | **Investigation**, a record of coverage | `scripts/check_book_requirements.py` reports the figures on every build | Kept open as the record of coverage; worked with BUG-0229 |
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
+| [BUG-0371](bug_list.md#bug_0371): no scenario restarts every instance of a pair together | **Test or tool**, a missing scenario | R-0064 is marked as covered by nothing in the book | The scenario, asserting the generation agreed |
+| [BUG-0372](bug_list.md#bug_0372): no scenario checks that a leader whose lease runs out while it stays connected stops acting at once | **Test or tool**, a missing scenario | R-0061 is marked as covered by nothing; scenario 93 may already check it | Read scenario 93 against R-0061, then the scenario if it is still needed |
+| [BUG-0373](bug_list.md#bug_0373): no scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter | **Test or tool**, a missing scenario | R-0059 and R-0060 are marked as covered by nothing | The two scenarios |
+| [BUG-0374](bug_list.md#bug_0374): no scenario separates the two instances of a pair, in both directions or in one | **Test or tool**, a missing scenario | R-0086 and R-0087 are marked as covered by nothing | The two scenarios, and a means of cutting the connection between two processes |
+| [BUG-0375](bug_list.md#bug_0375): no scenario puts the whole load on the instances that survive the loss of a machine | **Test or tool**, a missing scenario | Scenario 48 stops a machine's components at a light load | A run at full load after a machine is lost |
+| [BUG-0376](bug_list.md#bug_0376): no scenario withholds a record from a component catching up | **Test or tool**, a missing scenario | R-0101 is checked by unit tests only | The scenario, with a test hook that withholds a record |
+| [BUG-0377](bug_list.md#bug_0377): scenario 21's description says a promoted matching engine cancels the resting book | **Test or tool**, a missing scenario | R-0073 is covered by scenarios 16, 79 and 87, which check that open orders survive | Read scenario 21 and correct it or record why |
 | [BUG-0321](bug_list.md#bug_0321): a Debug build stages into `installed/`, replacing the release programs the venue is run from | **Test or tool** | `flavour_suffix()` in `scripts/build.py` gives each instrumented build its own staging directory and has no Debug flavour | Debug added to the flavours |
 | [BUG-0311](bug_list.md#bug_0311): the build reruns only the model configurations that must fail, not the ones that must pass | **Test or tool** | The install step runs `tla_trace_pages.py`, which reruns the counterexamples only; nothing in the build calls `check_pool_free_list_tla.py` | Run the committed passing configurations where the counterexamples are rerun, and give them a requirement of their own |
 | [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | A scheduled run at the committed configuration, recording the fingerprint function |
