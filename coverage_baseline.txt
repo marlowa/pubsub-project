@@ -9,16 +9,14 @@
 #                 python3 coverage_baseline.py --update
 # Commit the result alongside the change that moved it.
 
-COMMIT 40c4b5c8
+COMMIT ab6e2e53
 PLATFORM linuxmint22.2-gcc13.3.0
-GENERATED 2026-12-25T10:56:57Z
+GENERATED 2026-12-25T13:16:22Z
 TRACEFILE build-coverage/coverage.info
-TOTALS lines 12820/14997 functions 3088/3459
+TOTALS lines 13339/14997 functions 3176/3467
 
 FILE libraries/external_messaging/AvroBinaryWriter.hpp lines 15/15 functions 4/4
-FILE libraries/external_messaging/BorrowedAffinity.hpp lines 0/10 functions 0/2
-  UNCOVERED external_messaging::BorrowedAffinity::BorrowedAffinity(unsigned long)
-  UNCOVERED external_messaging::BorrowedAffinity::~BorrowedAffinity()
+FILE libraries/external_messaging/BorrowedAffinity.hpp lines 10/10 functions 2/2
 FILE libraries/external_messaging/ConfigurationSectionReader.cpp lines 49/55 functions 11/11
 FILE libraries/external_messaging/ConfigurationSectionReader.hpp lines 8/8 functions 7/7
 FILE libraries/external_messaging/ConsumerStart.hpp lines 6/7 functions 1/1
@@ -30,109 +28,32 @@ FILE libraries/external_messaging/ExternalMessagingConfigurationLoader.cpp lines
 FILE libraries/external_messaging/ExternalMessagingProducerInterface.hpp lines 1/1 functions 1/1
 FILE libraries/external_messaging/ExternalMessagingSystem.hpp lines 6/7 functions 1/1
 FILE libraries/external_messaging/KafkaAuthentication.hpp lines 6/9 functions 1/1
-FILE libraries/external_messaging/KafkaClient.cpp lines 0/57 functions 0/8
-  UNCOVERED external_messaging::KafkaClient::KafkaClient(rd_kafka_s*, std::shared_ptr<external_messaging::WakeUpDescriptor>)
-  UNCOVERED external_messaging::KafkaClient::create(external_messaging::KafkaClient::Role, std::vector<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > const&, std::shared_ptr<external_messaging::WakeUpDescriptor>)
-  UNCOVERED external_messaging::KafkaClient::create(external_messaging::KafkaClient::Role, std::vector<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > const&, std::shared_ptr<external_messaging::WakeUpDescriptor>)::{lambda(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)#1}::operator()(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) const
-  UNCOVERED external_messaging::KafkaClient::discard_messages()
-  UNCOVERED external_messaging::KafkaClient::fatal_error[abi:cxx11]() const
-  UNCOVERED external_messaging::KafkaClient::read_last_message(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
-  UNCOVERED external_messaging::KafkaClient::watch(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
-  UNCOVERED external_messaging::KafkaClient::~KafkaClient()
-FILE libraries/external_messaging/KafkaClient.hpp lines 0/9 functions 0/4
-  UNCOVERED external_messaging::KafkaClient::get() const
-  UNCOVERED external_messaging::KafkaClient::is_broken() const
-  UNCOVERED external_messaging::KafkaClient::mark_broken()
-  UNCOVERED external_messaging::KafkaClient::next_event() const
-FILE libraries/external_messaging/KafkaDeleter.hpp lines 3/15 functions 1/5
-  UNCOVERED external_messaging::KafkaDeleter::operator()(rd_kafka_error_s*) const
-  UNCOVERED external_messaging::KafkaDeleter::operator()(rd_kafka_headers_s*) const
-  UNCOVERED external_messaging::KafkaDeleter::operator()(rd_kafka_op_s*) const
-  UNCOVERED external_messaging::KafkaDeleter::operator()(rd_kafka_queue_s*) const
-FILE libraries/external_messaging/KafkaMessagePosition.cpp lines 0/20 functions 0/3
-  UNCOVERED external_messaging::KafkaMessagePosition::read_from[abi:cxx11](rd_kafka_message_s const&)
-  UNCOVERED std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > external_messaging::(anonymous namespace)::read_number<int>(rd_kafka_headers_s const*, char const*, int&)
-  UNCOVERED std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > external_messaging::(anonymous namespace)::read_number<long>(rd_kafka_headers_s const*, char const*, long&)
-FILE libraries/external_messaging/KafkaProducer.cpp lines 0/127 functions 0/14
-  UNCOVERED external_messaging::(anonymous namespace)::write_schema_prefix(int, std::vector<unsigned char, std::allocator<unsigned char> >&)
-  UNCOVERED external_messaging::KafkaProducer::KafkaProducer(external_messaging::KafkaConnectionConfiguration, std::vector<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::vector<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::shared_ptr<external_messaging::KafkaReportThread>, external_messaging::ProducerReportSender, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >)
-  UNCOVERED external_messaging::KafkaProducer::collect_from_client()
-  UNCOVERED external_messaging::KafkaProducer::full_name[abi:cxx11](external_messaging::DeclaredTopic) const
-  UNCOVERED external_messaging::KafkaProducer::let_go_of_client()
-  UNCOVERED external_messaging::KafkaProducer::make_client()
-  UNCOVERED external_messaging::KafkaProducer::only_read(external_messaging::DeclaredTopic)
-  UNCOVERED external_messaging::KafkaProducer::outcome_of(rd_kafka_resp_err_t, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) const
-  UNCOVERED external_messaging::KafkaProducer::publish[abi:cxx11](external_messaging::ExternalMessage const&)
-  UNCOVERED external_messaging::KafkaProducer::registry_id_of(std::basic_string_view<char, std::char_traits<char> >, int) const
-  UNCOVERED external_messaging::KafkaProducer::registry_id_of(std::basic_string_view<char, std::char_traits<char> >, int) const::{lambda(external_messaging::RegisteredSchema const&)#1}::operator()(external_messaging::RegisteredSchema const&) const
-  UNCOVERED external_messaging::KafkaProducer::request_last_stored_event(external_messaging::DeclaredTopic)
-  UNCOVERED external_messaging::KafkaProducer::start_producer()
-  UNCOVERED external_messaging::KafkaProducer::~KafkaProducer()
+FILE libraries/external_messaging/KafkaClient.cpp lines 53/57 functions 8/8
+FILE libraries/external_messaging/KafkaClient.hpp lines 9/9 functions 4/4
+FILE libraries/external_messaging/KafkaDeleter.hpp lines 15/15 functions 5/5
+FILE libraries/external_messaging/KafkaMessagePosition.cpp lines 19/20 functions 3/3
+FILE libraries/external_messaging/KafkaProducer.cpp lines 119/127 functions 14/14
 FILE libraries/external_messaging/KafkaProperties.cpp lines 39/40 functions 4/4
-FILE libraries/external_messaging/KafkaReportThread.cpp lines 0/257 functions 0/28
-  UNCOVERED external_messaging::(anonymous namespace)::is_answer(rd_kafka_resp_err_t)
-  UNCOVERED external_messaging::(anonymous namespace)::make_allocator_config(pubsub_itc_fw::QuillLogger&)
+FILE libraries/external_messaging/KafkaReportThread.cpp lines 225/257 functions 26/28
   UNCOVERED external_messaging::(anonymous namespace)::make_allocator_config(pubsub_itc_fw::QuillLogger&)::{lambda(void*, int)#1}::operator()(void*, int) const
-  UNCOVERED external_messaging::(anonymous namespace)::make_queue_config()
-  UNCOVERED external_messaging::(anonymous namespace)::make_thread_config()
-  UNCOVERED external_messaging::KafkaReportThread::KafkaReportThread(pubsub_itc_fw::ApplicationThread::ConstructorToken, pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ThreadIDTag, int>, std::vector<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::shared_ptr<external_messaging::WakeUpDescriptor>)
-  UNCOVERED external_messaging::KafkaReportThread::add_to(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ThreadIDTag, int>, std::vector<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >)
-  UNCOVERED external_messaging::KafkaReportThread::ask(std::unique_ptr<external_messaging::KafkaRequest, std::default_delete<external_messaging::KafkaRequest> >)
-  UNCOVERED external_messaging::KafkaReportThread::collect()
-  UNCOVERED external_messaging::KafkaReportThread::collect_from(external_messaging::KafkaRequest&)
-  UNCOVERED external_messaging::KafkaReportThread::finish_looking(std::unique_ptr<external_messaging::ProducerReport, std::default_delete<external_messaging::ProducerReport> >)
-  UNCOVERED external_messaging::KafkaReportThread::log_from_kafka(rd_kafka_op_s&)
-  UNCOVERED external_messaging::KafkaReportThread::look_for_last_event(external_messaging::KafkaRequest const&)
-  UNCOVERED external_messaging::KafkaReportThread::make_report(external_messaging::ProducerReport::Kind) const
-  UNCOVERED external_messaging::KafkaReportThread::on_app_ready_event()
-  UNCOVERED external_messaging::KafkaReportThread::on_client_event(rd_kafka_op_s&)
-  UNCOVERED external_messaging::KafkaReportThread::on_delivery_reports(rd_kafka_op_s&)
-  UNCOVERED external_messaging::KafkaReportThread::on_itc_message(pubsub_itc_fw::EventMessage const&)
-  UNCOVERED external_messaging::KafkaReportThread::on_last_message(rd_kafka_message_s const&)
-  UNCOVERED external_messaging::KafkaReportThread::on_not_stored(rd_kafka_message_s const&)
-  UNCOVERED external_messaging::KafkaReportThread::on_reader_error(rd_kafka_resp_err_t, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
-  UNCOVERED external_messaging::KafkaReportThread::on_reader_event(rd_kafka_op_s&)
-  UNCOVERED external_messaging::KafkaReportThread::on_statistics(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
   UNCOVERED external_messaging::KafkaReportThread::on_termination_event(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
-  UNCOVERED external_messaging::KafkaReportThread::on_timer_event(pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::TimerIDTag, int>)
-  UNCOVERED external_messaging::KafkaReportThread::on_topic_described(rd_kafka_op_s&)
-  UNCOVERED external_messaging::KafkaReportThread::report_last_event_unknown(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
-  UNCOVERED external_messaging::KafkaReportThread::take_requests()
-FILE libraries/external_messaging/KafkaReportThread.hpp lines 0/2 functions 0/1
-  UNCOVERED external_messaging::KafkaReportThread::wake_up() const
-FILE libraries/external_messaging/KafkaRequestList.hpp lines 14/16 functions 3/4
-  UNCOVERED external_messaging::KafkaRequestList::KafkaRequestList()
+FILE libraries/external_messaging/KafkaReportThread.hpp lines 2/2 functions 1/1
+FILE libraries/external_messaging/KafkaRequestList.hpp lines 15/16 functions 4/4
 FILE libraries/external_messaging/KafkaStatistics.hpp lines 18/21 functions 1/1
-FILE libraries/external_messaging/KafkaWakeUpHandler.hpp lines 0/8 functions 0/3
-  UNCOVERED external_messaging::KafkaWakeUpHandler::KafkaWakeUpHandler(pubsub_itc_fw::Reactor&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ThreadIDTag, int>, std::shared_ptr<external_messaging::WakeUpDescriptor>)
-  UNCOVERED external_messaging::KafkaWakeUpHandler::get_fd() const
-  UNCOVERED external_messaging::KafkaWakeUpHandler::handle_event(unsigned int)
-FILE libraries/external_messaging/ProducerFactory.cpp lines 0/28 functions 0/4
-  UNCOVERED external_messaging::(anonymous namespace)::make_client_id(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
-  UNCOVERED external_messaging::ProducerFactory::ProducerFactory(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, external_messaging::ExternalMessagingConfiguration const&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ThreadIDTag, int>)
-  UNCOVERED external_messaging::ProducerFactory::ProducerFactory(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, external_messaging::ExternalMessagingConfiguration const&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ThreadIDTag, int>)::{lambda(external_messaging::ProducerReportSender)#1}::operator()(external_messaging::ProducerReportSender) const
-  UNCOVERED external_messaging::ProducerFactory::ProducerFactory(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, external_messaging::ExternalMessagingConfiguration const&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ThreadIDTag, int>)::{lambda(external_messaging::ProducerReportSender)#2}::operator()(external_messaging::ProducerReportSender) const
-FILE libraries/external_messaging/ProducerFactory.hpp lines 0/2 functions 0/1
-  UNCOVERED external_messaging::ProducerFactory::make(external_messaging::ProducerReportSender) const
+FILE libraries/external_messaging/KafkaWakeUpHandler.hpp lines 8/8 functions 3/3
+FILE libraries/external_messaging/ProducerFactory.cpp lines 25/28 functions 4/4
+FILE libraries/external_messaging/ProducerFactory.hpp lines 2/2 functions 1/1
 FILE libraries/external_messaging/ProducerReportSender.hpp lines 6/7 functions 2/2
 FILE libraries/external_messaging/RegisteredSchemaCheck.cpp lines 39/43 functions 4/4
 FILE libraries/external_messaging/SchemaRegistryClient.cpp lines 32/53 functions 3/5
   UNCOVERED external_messaging::(anonymous namespace)::append_to_answer(char*, unsigned long, unsigned long, void*)
   UNCOVERED external_messaging::(anonymous namespace)::describe_refusal(long)
-FILE libraries/external_messaging/SchemaRegistryStartupCheck.cpp lines 0/16 functions 0/3
-  UNCOVERED external_messaging::check_registered_schemas[abi:cxx11](pubsub_itc_fw::QuillLogger&, external_messaging::ExternalMessagingConfiguration const&, std::vector<external_messaging::ProgramTopic, std::allocator<external_messaging::ProgramTopic> > const&)
-  UNCOVERED external_messaging::check_registered_schemas[abi:cxx11](pubsub_itc_fw::QuillLogger&, external_messaging::ExternalMessagingConfiguration const&, std::vector<external_messaging::ProgramTopic, std::allocator<external_messaging::ProgramTopic> > const&)::{lambda(external_messaging::ProgramTopic const&)#1}::operator()(external_messaging::ProgramTopic const&) const
-  UNCOVERED external_messaging::check_registered_schemas[abi:cxx11](pubsub_itc_fw::QuillLogger&, external_messaging::ExternalMessagingConfiguration const&, std::vector<external_messaging::ProgramTopic, std::allocator<external_messaging::ProgramTopic> > const&)::{lambda(int, std::chrono::duration<long, std::ratio<1l, 1000l> >)#1}::operator()(int, std::chrono::duration<long, std::ratio<1l, 1000l> >) const
+FILE libraries/external_messaging/SchemaRegistryStartupCheck.cpp lines 15/16 functions 3/3
 FILE libraries/external_messaging/StoredTestMessage.hpp lines 4/4 functions 1/1
 FILE libraries/external_messaging/TestMessagingSystem.cpp lines 49/50 functions 12/12
 FILE libraries/external_messaging/TestMessagingSystem.hpp lines 1/1 functions 1/1
-FILE libraries/external_messaging/TestProducer.cpp lines 140/142 functions 14/14
-FILE libraries/external_messaging/WakeUpDescriptor.hpp lines 0/16 functions 0/5
-  UNCOVERED external_messaging::WakeUpDescriptor::WakeUpDescriptor()
-  UNCOVERED external_messaging::WakeUpDescriptor::clear() const
-  UNCOVERED external_messaging::WakeUpDescriptor::get() const
-  UNCOVERED external_messaging::WakeUpDescriptor::signal() const
-  UNCOVERED external_messaging::WakeUpDescriptor::~WakeUpDescriptor()
+FILE libraries/external_messaging/TestProducer.cpp lines 141/142 functions 14/14
+FILE libraries/external_messaging/WakeUpDescriptor.hpp lines 15/16 functions 5/5
 FILE libraries/fix_codec/FixChecksum.hpp lines 15/15 functions 2/2
 FILE libraries/fix_codec/FixField.hpp lines 81/81 functions 15/15
 FILE libraries/fix_codec/FixGroupWalker.hpp lines 50/51 functions 4/4
@@ -143,7 +64,7 @@ FILE libraries/fix_codec/FixReject.hpp lines 31/31 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/AllocatorBehaviourStatistics.hpp lines 1/1 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/AllocatorConfiguration.hpp lines 1/1 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationAnnouncer.hpp lines 5/6 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp lines 101/108 functions 224/278
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp lines 101/108 functions 226/279
   UNCOVERED bool pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw::ArbiterHeartbeat>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw::ArbiterHeartbeat const&, pubsub_itc_fw::SendLatencyClass)
   UNCOVERED bool pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw::ArbiterStateRecord>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw::ArbiterStateRecord const&, pubsub_itc_fw::SendLatencyClass)
   UNCOVERED bool pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw::LogPositionReply>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw::LogPositionReply const&, pubsub_itc_fw::SendLatencyClass)
@@ -191,7 +112,6 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp lines 1
   UNCOVERED std::shared_ptr<authentication_service::AuthenticationThread> pubsub_itc_fw::ApplicationThread::create<authentication_service::AuthenticationThread, pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, authentication_service::AuthenticationServiceConfiguration&>(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, authentication_service::AuthenticationServiceConfiguration&)
   UNCOVERED std::shared_ptr<binary_order_gateway::BinaryOrderGatewayThread> pubsub_itc_fw::ApplicationThread::create<binary_order_gateway::BinaryOrderGatewayThread, pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, binary_order_gateway::BinaryOrderGatewayConfiguration&>(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, binary_order_gateway::BinaryOrderGatewayConfiguration&)
   UNCOVERED std::shared_ptr<drop_copy_gateway::DropCopyThread> pubsub_itc_fw::ApplicationThread::create<drop_copy_gateway::DropCopyThread, pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, drop_copy_gateway::DropCopyConfiguration&, drop_copy_gateway::DropCopyScope, std::vector<drop_copy_gateway::SessionNumbers, std::allocator<drop_copy_gateway::SessionNumbers> > >(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, drop_copy_gateway::DropCopyConfiguration&, drop_copy_gateway::DropCopyScope&&, std::vector<drop_copy_gateway::SessionNumbers, std::allocator<drop_copy_gateway::SessionNumbers> >&&)
-  UNCOVERED std::shared_ptr<external_messaging::KafkaReportThread> pubsub_itc_fw::ApplicationThread::create<external_messaging::KafkaReportThread, pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ThreadIDTag, int>&, std::vector<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::shared_ptr<external_messaging::WakeUpDescriptor>&>(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ThreadIDTag, int>&, std::vector<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >&&, std::shared_ptr<external_messaging::WakeUpDescriptor>&)
   UNCOVERED std::shared_ptr<fix_order_gateway::FixOrderGatewayThread> pubsub_itc_fw::ApplicationThread::create<fix_order_gateway::FixOrderGatewayThread, pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, fix_order_gateway::FixOrderGatewayConfiguration&>(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, fix_order_gateway::FixOrderGatewayConfiguration&)
   UNCOVERED std::shared_ptr<matching_engine::MatchingEngineThread> pubsub_itc_fw::ApplicationThread::create<matching_engine::MatchingEngineThread, pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, matching_engine::MatchingEngineConfiguration&>(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, matching_engine::MatchingEngineConfiguration&)
   UNCOVERED std::shared_ptr<matching_engine_publisher::MatchingEnginePublisherThread> pubsub_itc_fw::ApplicationThread::create<matching_engine_publisher::MatchingEnginePublisherThread, pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, matching_engine_publisher::MatchingEnginePublisherConfiguration&>(pubsub_itc_fw::QuillLogger&, pubsub_itc_fw::Reactor&, matching_engine_publisher::MatchingEnginePublisherConfiguration&)
@@ -502,7 +422,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadConfinementCheck.hpp li
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadLifecycleState.hpp lines 18/21 functions 3/4
   UNCOVERED pubsub_itc_fw::ThreadLifecycleState::as_string[abi:cxx11]() const
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadLookupInterface.hpp lines 1/1 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadWithJoinTimeout.hpp lines 60/64 functions 260/261
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadWithJoinTimeout.hpp lines 60/64 functions 267/268
   UNCOVERED void pubsub_itc_fw::ThreadWithJoinTimeout::start<pubsub_itc_fw::BackgroundRecorder<arbiter::ArbiterThread::StatementsRecord>::BackgroundRecorder(std::function<bool (arbiter::ArbiterThread::StatementsRecord const&)>, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1}>(pubsub_itc_fw::BackgroundRecorder<arbiter::ArbiterThread::StatementsRecord>::BackgroundRecorder(std::function<bool (arbiter::ArbiterThread::StatementsRecord const&)>, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1}&&)
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/Timer.hpp lines 7/7 functions 4/4
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TimerArmingNumber.hpp lines 3/3 functions 1/1
@@ -553,7 +473,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WrappedInteger.hpp lines 14/1
   UNCOVERED std::ostream& pubsub_itc_fw::operator<< <pubsub_itc_fw::ServiceIDTag, int>(std::ostream&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ServiceIDTag, int> const&)
   UNCOVERED std::ostream& pubsub_itc_fw::operator<< <pubsub_itc_fw::TimerArmingNumberTag, unsigned int>(std::ostream&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::TimerArmingNumberTag, unsigned int> const&)
   UNCOVERED std::ostream& pubsub_itc_fw::operator<< <pubsub_itc_fw::TimerIDTag, int>(std::ostream&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::TimerIDTag, int> const&)
-FILE libraries/pubsub_itc_fw/src/ApplicationThread.cpp lines 466/553 functions 48/49
+FILE libraries/pubsub_itc_fw/src/ApplicationThread.cpp lines 469/553 functions 48/49
   UNCOVERED pubsub_itc_fw::ApplicationThread::release_pdu_payload(pubsub_itc_fw::SlabHandle, unsigned char const*) const
 FILE libraries/pubsub_itc_fw/src/CpuLayout.cpp lines 73/86 functions 6/6
 FILE libraries/pubsub_itc_fw/src/CpuRegistry.cpp lines 81/110 functions 6/7
