@@ -64,12 +64,7 @@ target_link_libraries(fix_session_tests PRIVATE
         GTest::gtest_main
 )
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(fix_session_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(fix_session_tests)
-endif()
+discover_project_tests(fix_session_tests)
 
 install(TARGETS fix_session_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

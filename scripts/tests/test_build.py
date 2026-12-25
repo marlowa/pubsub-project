@@ -647,3 +647,37 @@ def test_keep_going_is_spelt_for_the_generator_the_build_directory_uses(tmp_path
 
     (tmp_path / "CMakeCache.txt").write_text("CMAKE_GENERATOR:INTERNAL=Unix Makefiles\n", encoding="utf-8")
     assert build.keep_going_arguments(tmp_path) == ["--", "-k"]
+
+
+def test_coverage_notes_of_a_source_file_that_has_gone_are_removed_and_the_rest_kept():
+    """Notes whose source is in neither tree go, with their counts; notes of a source still there, of a generated
+    source, and of a source reached through .. stay."""
+    with _build_tree_temporary_directory() as scratch:
+        source_dir = Path(scratch) / "source"
+        build_dir = Path(scratch) / "build"
+        (source_dir / "library" / "src").mkdir(parents=True)
+        (source_dir / "library" / "src" / "Kept.cpp").write_text("", encoding="utf-8")
+        (source_dir / "shared").mkdir()
+        (source_dir / "shared" / "Reached.cpp").write_text("", encoding="utf-8")
+        (build_dir / "library" / "generated").mkdir(parents=True)
+        (build_dir / "library" / "generated" / "Made.cpp").write_text("", encoding="utf-8")
+        target = build_dir / "library" / "CMakeFiles" / "library.dir"
+        (target / "src").mkdir(parents=True)
+        (target / "generated").mkdir()
+        (target / "__" / "shared").mkdir(parents=True)
+        kept = target / "src" / "Kept.cpp.gcno"
+        generated = target / "generated" / "Made.cpp.gcno"
+        reached = target / "__" / "shared" / "Reached.cpp.gcno"
+        gone = target / "src" / "Gone.cpp.gcno"
+        gone_counts = target / "src" / "Gone.cpp.gcda"
+        for file in (kept, generated, reached, gone, gone_counts):
+            file.write_text("", encoding="utf-8")
+
+        removed = build.remove_orphaned_coverage_notes(build_dir, source_dir)
+
+        assert removed == 1
+        assert not gone.exists()
+        assert not gone_counts.exists()
+        assert kept.exists()
+        assert generated.exists()
+        assert reached.exists()

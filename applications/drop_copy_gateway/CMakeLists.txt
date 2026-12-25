@@ -72,12 +72,7 @@ target_link_libraries(drop_copy_gateway_tests PRIVATE
         GTest::gtest_main
 )
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(drop_copy_gateway_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(drop_copy_gateway_tests)
-endif()
+discover_project_tests(drop_copy_gateway_tests)
 
 install(TARGETS drop_copy_gateway_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

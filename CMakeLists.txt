@@ -1005,6 +1005,25 @@ add_custom_target(fix_dictionary_generated ALL
 # Run the coding-standards gate before generation so a violation fails early.
 add_dependencies(fix_dictionary_generated check_standards)
 
+# Each test program's tests are listed for ctest by gtest_discover_tests, which runs the program with --gtest_list_tests.
+# Under ThreadSanitizer the program cannot be run at build time to do that, because it needs address randomisation turned
+# off, with setarch -R, so the listing waits until the tests are run. In a coverage build the program is compiled without
+# optimisation, and when it exits it adds its counts to the files of counts that earlier runs left. For the largest test
+# programs that has been seen to take longer than the 5 seconds gtest_discover_tests allows by default, and then the
+# listing fails and the build with it, so a coverage build allows 60 seconds. Every test program is listed through this
+# function, and any further arguments are passed on to gtest_discover_tests.
+include(GoogleTest)
+function(discover_project_tests target)
+    set(discovery_arguments "")
+    if(ENABLE_TSAN)
+        list(APPEND discovery_arguments DISCOVERY_MODE PRE_TEST)
+    endif()
+    if(ENABLE_COVERAGE)
+        list(APPEND discovery_arguments DISCOVERY_TIMEOUT 60)
+    endif()
+    gtest_discover_tests(${target} ${discovery_arguments} ${ARGN})
+endfunction()
+
 # ------------------------------------------------------------
 # Add the libraries
 # ------------------------------------------------------------

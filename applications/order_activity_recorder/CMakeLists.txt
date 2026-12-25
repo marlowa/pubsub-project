@@ -78,12 +78,7 @@ if(ENABLE_KAFKA)
     )
 endif()
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(order_activity_recorder_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(order_activity_recorder_tests)
-endif()
+discover_project_tests(order_activity_recorder_tests)
 
 install(TARGETS order_activity_recorder_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

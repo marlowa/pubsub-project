@@ -126,12 +126,7 @@ else()
     message(STATUS "NUMA library not found - NUMA tests will be skipped")
 endif()
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(pubsub_itc_fw_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(pubsub_itc_fw_tests)
-endif()
+discover_project_tests(pubsub_itc_fw_tests)
 
 # Install test executable -> bin
 install(TARGETS pubsub_itc_fw_tests

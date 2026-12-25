@@ -41,12 +41,7 @@ target_link_libraries(witness_tests PRIVATE
         GTest::gtest_main
 )
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(witness_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(witness_tests)
-endif()
+discover_project_tests(witness_tests)
 
 install(TARGETS witness_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

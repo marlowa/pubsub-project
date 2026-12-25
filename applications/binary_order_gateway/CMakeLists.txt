@@ -113,12 +113,7 @@ target_link_libraries(binary_order_gateway_tests PRIVATE
 
 add_dependencies(binary_order_gateway_tests fix_orders_generated binary_session_generated leader_follower_generated)
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(binary_order_gateway_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(binary_order_gateway_tests)
-endif()
+discover_project_tests(binary_order_gateway_tests)
 
 install(TARGETS binary_order_gateway_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

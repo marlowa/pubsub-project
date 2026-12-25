@@ -56,12 +56,7 @@ target_link_libraries(authentication_service_tests PRIVATE
 
 add_dependencies(authentication_service_tests authentication_generated)
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(authentication_service_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(authentication_service_tests)
-endif()
+discover_project_tests(authentication_service_tests)
 
 install(TARGETS authentication_service_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

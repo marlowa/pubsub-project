@@ -77,12 +77,7 @@ target_link_libraries(fix_order_gateway_tests PRIVATE
 # leader_follower_generated: GatewayRefusal.hpp, which FixRejectionsTest.cpp includes, includes leader_follower.hpp, which is generated.
 add_dependencies(fix_order_gateway_tests fix_dictionary_generated fix_orders_generated leader_follower_generated)
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(fix_order_gateway_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(fix_order_gateway_tests)
-endif()
+discover_project_tests(fix_order_gateway_tests)
 
 install(TARGETS fix_order_gateway_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

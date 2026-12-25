@@ -176,12 +176,7 @@ target_link_libraries(sequencer_tests PRIVATE
 # everything the order is left to chance.
 add_dependencies(sequencer_tests fix_orders_generated leader_follower_generated sequencer_test_events_generated)
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(sequencer_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(sequencer_tests)
-endif()
+discover_project_tests(sequencer_tests)
 
 install(TARGETS sequencer_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

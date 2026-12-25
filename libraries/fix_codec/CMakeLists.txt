@@ -37,12 +37,7 @@ target_link_libraries(fix_codec_tests PRIVATE
 # The generated dictionary header must exist before the tests compile.
 add_dependencies(fix_codec_tests fix_dictionary_generated)
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(fix_codec_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(fix_codec_tests)
-endif()
+discover_project_tests(fix_codec_tests)
 
 install(TARGETS fix_codec_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

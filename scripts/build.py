@@ -397,6 +397,43 @@ def remove_orphaned_target_directories(build_dir, source_dir):
     return removed
 
 
+def remove_orphaned_coverage_notes(build_dir, source_dir):
+    """Delete the coverage notes, and the counts beside them, of source files that no longer exist.
+
+    remove_orphaned_target_directories deals with a source directory that has gone. This deals with a source file that
+    has gone from a directory that is still there: a file renamed, or moved to another library. Its .gcno file, the notes
+    GCC wrote when it compiled the file, stays in its target's directory under CMakeFiles, and gcovr fails on it in the
+    same way, because it cannot find the source the notes name.
+
+    A .gcno file's path in the build tree gives the source file's path: the part after CMakeFiles/<target>.dir/ is the
+    source's path relative to the directory the target is defined in, with ".gcno" added and with each ".." written
+    "__". The source is in the source tree, or, for a file the build generates, in the build tree. A note whose source is
+    in neither is deleted, with the .gcda file of counts beside it, if there is one.
+
+    @param[in] build_dir  Build tree to tidy.
+    @param[in] source_dir Source tree it was built from.
+    @return Number of notes removed.
+    """
+    removed = 0
+    for notes in sorted(build_dir.rglob("*.gcno")):
+        parts = notes.relative_to(build_dir).parts
+        if "CMakeFiles" not in parts:
+            continue
+        position = parts.index("CMakeFiles")
+        if len(parts) < position + 3:
+            continue
+        defined_in = Path(*parts[:position])
+        compiled = Path(*(".." if part == "__" else part for part in parts[position + 2:]))
+        source_name = compiled.with_name(compiled.name.removesuffix(".gcno"))
+        if (source_dir / defined_in / source_name).exists() or (build_dir / defined_in / source_name).exists():
+            continue
+        print(f"  removing coverage notes {notes.relative_to(build_dir)} (no {defined_in / source_name} -- renamed or deleted)")
+        notes.unlink()
+        notes.with_suffix(".gcda").unlink(missing_ok=True)
+        removed += 1
+    return removed
+
+
 def generate_coverage_report(build_dir, source_dir):
     """Generate an HTML coverage report: gcovr captures, genhtml renders.
 
@@ -417,8 +454,9 @@ def generate_coverage_report(build_dir, source_dir):
 
     # Before gcovr searches the tree, not after: an orphan left by a renamed source
     # directory aborts the whole capture, and the report-level excludes come too late to
-    # prevent it. See remove_orphaned_target_directories.
+    # prevent it. See remove_orphaned_target_directories and remove_orphaned_coverage_notes.
     remove_orphaned_target_directories(build_dir, source_dir)
+    remove_orphaned_coverage_notes(build_dir, source_dir)
     print("============================================================")
 
     raw_info = build_dir / "coverage.raw.info"

@@ -78,12 +78,7 @@ if(avro-cpp_FOUND)
     target_link_libraries(external_messaging_tests PRIVATE avro-cpp::avrocpp_shared)
 endif()
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(external_messaging_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(external_messaging_tests)
-endif()
+discover_project_tests(external_messaging_tests)
 
 install(TARGETS external_messaging_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

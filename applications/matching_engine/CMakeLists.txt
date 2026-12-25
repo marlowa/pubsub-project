@@ -170,12 +170,7 @@ target_link_libraries(matching_engine_tests PRIVATE
 add_dependencies(matching_engine_tests fix_orders_generated matching_engine_replication_generated matching_engine_test_events_generated
                  leader_follower_generated)
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(matching_engine_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(matching_engine_tests)
-endif()
+discover_project_tests(matching_engine_tests)
 
 install(TARGETS matching_engine_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

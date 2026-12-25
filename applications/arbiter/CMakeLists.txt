@@ -42,12 +42,7 @@ target_link_libraries(arbiter_tests PRIVATE
         GTest::gtest_main
 )
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(arbiter_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(arbiter_tests)
-endif()
+discover_project_tests(arbiter_tests)
 
 install(TARGETS arbiter_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

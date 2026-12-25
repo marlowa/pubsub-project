@@ -56,12 +56,7 @@ target_link_libraries(matching_engine_publisher_tests PRIVATE
         GTest::gtest_main
 )
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(matching_engine_publisher_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(matching_engine_publisher_tests)
-endif()
+discover_project_tests(matching_engine_publisher_tests)
 
 install(TARGETS matching_engine_publisher_tests
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

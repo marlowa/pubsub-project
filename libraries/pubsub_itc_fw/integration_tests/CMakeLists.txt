@@ -56,19 +56,7 @@ target_include_directories(pubsub_itc_fw_integration_tests PRIVATE
     ${FIX_DSL_INCLUDE_DIR}
 )
 
-include(GoogleTest)
-# Under ThreadSanitizer the binary cannot be run at build time to list its tests (it needs address
-# randomisation turned off, with setarch -R), so the listing waits until the tests are run.
-if(ENABLE_TSAN)
-    gtest_discover_tests(pubsub_itc_fw_integration_tests
-        DISCOVERY_MODE PRE_TEST
-        PROPERTIES DEPENDS pubsub_itc_fw_tests
-    )
-else()
-    gtest_discover_tests(pubsub_itc_fw_integration_tests
-        PROPERTIES DEPENDS pubsub_itc_fw_tests
-    )
-endif()
+discover_project_tests(pubsub_itc_fw_integration_tests PROPERTIES DEPENDS pubsub_itc_fw_tests)
 
 message(STATUS "  Added integration test: OutboundConnectionRetryIntegrationTest")
 message(STATUS "  Added integration test: PduBurstIntegrationTest")

@@ -25,9 +25,4 @@ target_link_libraries(scram_crypto_tests PRIVATE
         GTest::gtest_main
 )
 
-include(GoogleTest)
-if(ENABLE_TSAN)
-    gtest_discover_tests(scram_crypto_tests DISCOVERY_MODE PRE_TEST)
-else()
-    gtest_discover_tests(scram_crypto_tests)
-endif()
+discover_project_tests(scram_crypto_tests)
