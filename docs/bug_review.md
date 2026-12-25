@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 59 open entries, and each is judged below. The figures:
+There are 60 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 59 open entries, and each is judged below. The figures:
 | New requirement | 9 |
 | Investigation | 17 |
 | Test or tool | 13 |
-| Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0360, BUG-0364, BUG-0365 |
+| Defect that breaks no principle | 10: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0360, BUG-0364, BUG-0365, BUG-0370 |
 
 **The decisions that would unblock the most.**
 
@@ -285,7 +285,7 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Eight entries.
+Nine entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -297,6 +297,8 @@ Eight entries.
 | [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
 | [BUG-0353](bug_list.md#bug_0353): memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path | **Investigation** | Eighteen alternating runs in measurement mode, 21 Dec 2026: the recorder and Kafka add 2 to 4 µs at the median, the order viewer in its first seconds about 4 more; two loops copying memory on the efficiency cores add 14 µs with no recorder at all | The same comparison on a machine like the production ones, with Kafka on machines of its own |
 | [BUG-0355](bug_list.md#bug_0355): the order viewer copies the whole of an order's fields and steps for every event of it | **Defect that breaks no principle** | Its threads' processor time over two batches of 10,000 orders: about a fifth of a core once started, most of it the main thread and the garbage collector; one reader for each writer schema took the main thread from 100 to 77 microseconds an event | A profile, then add to an order in place |
+| [BUG-0370](bug_list.md#bug_0370): some settings may be left out of a component's file, and the component then quietly uses a value written only in its code | **Defect that breaks no principle** | Six settings are left out of every shipped file, so every deployment runs on values that appear only in the code | Make every setting required, add the missing ones to the shipped files, and add a check against optional settings |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
-exists. BUG-0245 needs one run. BUG-0353 needs a machine like the production ones; BUG-0355 is small.
+exists. BUG-0245 needs one run. BUG-0353 needs a machine like the production ones; BUG-0355 is small. BUG-0370 comes before
+the book's chapter on configuration, which is to state that every setting is required.

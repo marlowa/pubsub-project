@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 369 |
-| Open | 59 (30 defects, 29 tasks) |
+| Bugs recorded | 370 |
+| Open | 60 (31 defects, 29 tasks) |
 | Closed | 310 |
-| Next id | BUG-0370 |
+| Next id | BUG-0371 |
 
 ## Open bugs by severity
 
-5 high, 25 medium, 29 low.
+5 high, 26 medium, 29 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -43,6 +43,7 @@
 | [BUG-0360](#bug_0360) | medium | defect | A timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each, back to back |
 | [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
+| [BUG-0370](#bug_0370) | medium | defect | Some settings may be left out of a component's file, and the component then quietly uses a value written only in its code |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
@@ -2407,6 +2408,81 @@ timers, not the socket load. Whether this failure has the same kind of cause is 
 spin, and measure how its rate falls as the load rises. If the rate falls in proportion to the share of the
 processor the reactor's threads get, the 60-second wait is simply too short for a loaded machine, and the fix is in
 the test. If it falls much faster, find what the polling threads are waiting for.
+
+### BUG-0370: Some settings may be left out of a component's file, and the component then quietly uses a value written only in its code {#bug_0370}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| How | Surveying the configuration loaders to plan a chapter of the book that documents every setting |
+| Impact | A value the venue runs on in production can be one that no configuration file shows. An operator reading a component's file cannot see it, cannot tell that it exists, and cannot tell what it is set to. Six settings are left out of every shipped file today, so every deployment runs on values that appear only in the C++ code |
+| Description | Every setting is meant to be required, so that a missing one stops the component at start-up with the setting named. Some loaders instead check whether a setting is present and use a default written in the code when it is not, so those settings can be left out without anyone noticing |
+
+**The rule.** Every setting a component reads must be present in its file. A setting that may be left out is invisible:
+nothing in the file shows that it exists or what value the component is using. The book's library chapter, section
+"Configuration files", says the opposite ("Optional settings are read only when present and otherwise use their
+defined defaults"), and is to be corrected with this entry.
+
+**How the settings became optional.** `TomlConfiguration` offers only `get_required` and `get_required_except` for reading
+a value. A loader makes a setting optional in one of three ways: by calling `has_key` and reading the setting only when
+it is there; by calling `get_required`, finding that the setting is missing, and putting a default in its place; or by
+throwing away the result of `get_required` with `static_cast<void>`.
+
+**Optional, and left out of every shipped file**, so that every deployment runs on the value in the code:
+
+| Setting | Components | What the code uses when it is missing |
+|---|---|---|
+| `reactor.quiet_spins_between_polls` | sequencer, matching engine, FIX order gateway, binary order gateway | a value set in the code |
+| `reactor.connection_waiting_sends_maximum` | matching engine, FIX order gateway, binary order gateway | a value set in the code |
+| `reactor.connection_waiting_bytes_maximum` | FIX order gateway, binary order gateway | a value set in the code |
+| `reactor.socket_send_buffer_size` | FIX order gateway, binary order gateway | a value set in the code |
+| `network.raw_buffer_capacity` | drop copy gateway | a value set in the code |
+| `enabled` in each `[[gateway]]` entry | sequencer | the gateway counts as enabled |
+
+**Optional, but set in every shipped file**, so nothing is hidden today, though nothing stops a file leaving them out:
+
+| Setting | Components | What the code uses when it is missing |
+|---|---|---|
+| `reactor.spin_before_block` | sequencer, matching engine, FIX order gateway, binary order gateway | 0, no spinning |
+| `gateway.instance_id` | FIX order gateway, binary order gateway | 1 |
+| `wal.segments_kept_ready` | sequencer, matching engine publisher | a value set in the code |
+| `wal.sync_interval_while_without_follower_milliseconds` | sequencer | a value set in the code |
+| `order_book.growth_report_threshold_bytes` | matching engine | a value set in the code; the result of reading it is thrown away |
+| `metrics.enabled` | every component | metrics are switched off |
+
+**A list of tables left out completely is read as an empty list.** `TomlConfiguration::array_size` returns 0 for a key
+that is not there. The sequencer refuses an empty `[[gateway]]` list and the arbiter an empty `[[voting_pair]]` list,
+but the drop copy gateway accepts a file with no `[[session]]` list at all, and starts with no drop copy sessions.
+
+**Files written by tools rather than by hand** have optional fields too:
+
+- The authentication service's credentials file, made from the database export: a member's throttle limits (0 when
+  missing), `cancel_on_disconnect_enabled`, `cancel_on_disconnect_grace_period` and `gateway_types`.
+- The sequencer's file of firm shares: a firm with no `most_new_orders_in_a_day` is given a default share.
+- The CPU layout file made at deployment: `machine.name`, a component's `demotion_reason` and its `quill_backend_core`.
+
+**The one setting that stays optional, on purpose: the `test_events` section.** When it is left out, the test hooks
+are switched off. A production file should never mention test hooks at all, so here leaving the section out is the
+right way to say "off".
+
+**What is wanted.** Decided by Andrew on 25 December 2026:
+
+1. Every setting above becomes required, including those in the files written by tools, with the `test_events` section
+   as the one exception. A missing setting stops the component at start-up, with an error naming the setting.
+2. Each setting that is left out of the shipped files today is added to every one of them, with the value the code
+   uses now, so that nothing behaves differently.
+3. The drop copy gateway refuses a file with no `[[session]]` list.
+4. `scripts/check_standards.py` refuses `has_key`, and a `get_required` whose result is thrown away or replaced by a
+   default, in a configuration loader, except for a short list of named exceptions, each with its reason. Two exceptions
+   are known: the `test_events` section, and the authentication service's check of
+   `admin.tls_require_client_certificate`, which looks for that setting only in order to refuse it.
+5. The book's library chapter is corrected to say that every setting is required.
+
+The Java tools' configuration has not been examined.
+
+Related: the configuration chapter of the book, which is to state the rule that every setting is required.
 
 ## Closed
 
