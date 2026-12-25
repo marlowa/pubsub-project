@@ -38,7 +38,7 @@ const std::filesystem::path& base_directory() {
 } // un-named namespace
 
 std::string make_scratch_directory(const std::string& name) {
-    const std::filesystem::path base = base_directory();
+    const std::filesystem::path& base = base_directory();
 
     std::error_code ec;
     std::filesystem::create_directories(base, ec);
@@ -64,7 +64,7 @@ void remove_scratch_directory(const std::string& path) {
 }
 
 std::string scratch_path_that_does_not_exist(const std::string& name) {
-    const std::filesystem::path base = base_directory();
+    const std::filesystem::path& base = base_directory();
 
     std::error_code ec;
     std::filesystem::create_directories(base, ec);

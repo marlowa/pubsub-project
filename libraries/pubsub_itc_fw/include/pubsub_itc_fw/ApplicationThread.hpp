@@ -168,7 +168,7 @@ class ApplicationThread {
 
     virtual ~ApplicationThread();
 
-    ApplicationThread(ConstructorToken, QuillLogger& logger, Reactor& reactor, std::string thread_name, ThreadID thread_id,
+    ApplicationThread(ConstructorToken /*token*/, QuillLogger& logger, Reactor& reactor, std::string thread_name, ThreadID thread_id,
                       const QueueConfiguration& queue_config, const AllocatorConfiguration& allocator_config,
                       const ApplicationThreadConfiguration& thread_config);
 
@@ -769,7 +769,7 @@ class ApplicationThread {
         }
 
         const pthread_t owner = thread_->get_pthread_id();
-        if (!pthread_equal(owner, pthread_self())) {
+        if (pthread_equal(owner, pthread_self()) == 0) {
             throw PreconditionAssertion("Timer APIs must be called from within the owning ApplicationThread's callbacks", __FILE__, __LINE__);
         }
     }

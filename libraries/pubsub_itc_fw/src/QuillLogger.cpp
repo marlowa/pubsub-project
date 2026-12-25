@@ -6,6 +6,8 @@
 #include <cstdint>
 
 #include <cstddef>
+#include <cstdio>
+#include <exception>
 #include <fstream>
 #include <ios>
 #include <memory>
@@ -16,6 +18,7 @@
 #include <utility> // for std::move and std::pair
 #include <vector>
 
+#include <fmt/base.h>
 #include <quill/Backend.h>
 #include <quill/Frontend.h>
 #include <quill/Logger.h>
@@ -148,7 +151,12 @@ std::string QuillLogger::ensure_log_file_writable(const std::string& file_path) 
 QuillLogger::~QuillLogger() {
     // flush_log() never returns if the backend thread is not running; see the header.
     if (callback_sink_ != nullptr && quill::Backend::is_running()) {
-        flush();
+        // A destructor must not let an exception out, and must not use the logger.
+        try {
+            flush();
+        } catch (const std::exception& error) {
+            fmt::print(stderr, "QuillLogger: the log could not be flushed as the logger is destroyed: {}\n", error.what());
+        }
     }
 }
 

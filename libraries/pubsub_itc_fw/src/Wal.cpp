@@ -250,7 +250,7 @@ void Wal::zero_from(int fd, const std::string& segment, size_t from_offset) cons
             }
             const std::string reason = StringUtils::get_errno_string();
             ::close(fd);
-            throw PubSubItcException("Wal::truncate_after: pwrite(" + segment + "): " + reason);
+            throw PubSubItcException(fmt::format("Wal::truncate_after: pwrite({}): {}", segment, reason));
         }
         offset += static_cast<size_t>(written);
     }

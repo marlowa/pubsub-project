@@ -285,7 +285,8 @@ class OrderBook {
      */
     void set_applying(int64_t seq_no) {
         if (store_.is_open()) {
-            store_.set_owner_value(applying_value, seq_no);
+            // applying_value names the slot and seq_no is the value put in it, in that order.
+            store_.set_owner_value(applying_value, seq_no); // NOLINT(readability-suspicious-call-argument)
         }
     }
 
@@ -456,7 +457,7 @@ class OrderBook {
   private:
     // A record is read back at a different address than it was written at, so it must be
     // copyable as bytes and hold nothing that reaches outside itself.
-    static_assert(std::is_trivially_copyable<OrderEntry>::value, "an OrderEntry is held as bytes in the region and must be trivially copyable");
+    static_assert(std::is_trivially_copyable_v<OrderEntry>, "an OrderEntry is held as bytes in the region and must be trivially copyable");
 
     [[nodiscard]] const OrderEntry* entry_at(SlotIndex slot) const;
     [[nodiscard]] OrderEntry* entry_at(SlotIndex slot);

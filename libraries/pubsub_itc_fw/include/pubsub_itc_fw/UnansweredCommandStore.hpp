@@ -190,7 +190,7 @@ class UnansweredCommandStore {
             return std::hash<std::string_view>{}(key);
         }
     };
-    using Index = tsl::robin_map<std::string_view, size_t, KeyHash, std::equal_to<std::string_view>>;
+    using Index = tsl::robin_map<std::string_view, size_t, KeyHash, std::equal_to<>>;
 
     // The separator between the comp id and the ClOrdID in a key. It cannot occur in a FIX field value.
     static constexpr uint8_t separator = 0x01;

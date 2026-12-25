@@ -118,7 +118,7 @@ TEST(UnreadableCommandTest, FieldsLongerThanTheVenueHoldsOrNotValidAreLeftOut) {
     pubsub_itc_fw_app::NewOrderSingleView view = partly_decoded_order();
     view.symbol = long_symbol;
     view.order_qty = long_quantity;
-    view.side = static_cast<pubsub_itc_fw_app::Side>('0');
+    view.side = static_cast<pubsub_itc_fw_app::Side>('0'); // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
 
     const UnreadableCommand command = unreadable_new_order(envelope_naming(long_identifier, ""), view, UnreadableCommand::Cause::too_many_group_entries);
 

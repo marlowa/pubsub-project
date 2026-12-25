@@ -86,7 +86,7 @@ class Reactor : public ThreadLookupInterface {
      *
      * Expects all threads to have been joined by shutdown() before it is called.
      */
-    ~Reactor();
+    ~Reactor() override;
 
     /**
      * @brief Constructs a Reactor.

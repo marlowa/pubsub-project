@@ -630,7 +630,7 @@ template <typename T> class FixedSizeMemoryPool {
      *       requested but unavailable, the pool falls back to standard pages and
      *       invokes the error handler.
      */
-    FixedSizeMemoryPool(int objects_per_pool, UseHugePagesFlag use_huge_pages_flag, std::function<void(void*, size_t)> handler_for_huge_pages_error);
+    FixedSizeMemoryPool(int objects_per_pool, UseHugePagesFlag use_huge_pages_flag, const std::function<void(void*, size_t)>& handler_for_huge_pages_error);
 
     FixedSizeMemoryPool(const FixedSizeMemoryPool&) = delete;
     FixedSizeMemoryPool& operator=(const FixedSizeMemoryPool&) = delete;
@@ -817,7 +817,7 @@ template <typename T> class FixedSizeMemoryPool {
         // head_raw_ guarantees the required alignment.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic" // unsigned __int128 is a GNU extension; see the class comment
-        unsigned __int128 val;
+        unsigned __int128 val; // NOLINT(cppcoreguidelines-init-variables) -- the instructions below write it before it is read
 #pragma GCC diagnostic pop
         __asm__ volatile("movdqa %1, %%xmm0\n\t"
                          "movdqa %%xmm0, %0\n\t"
@@ -872,8 +872,8 @@ template <typename T> class FixedSizeMemoryPool {
     bool compare_exchange_weak(HeadPtr& expected, HeadPtr desired) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic" // unsigned __int128 is a GNU extension; see the class comment
-        unsigned __int128 expected_raw;
-        unsigned __int128 desired_raw;
+        unsigned __int128 expected_raw{};
+        unsigned __int128 desired_raw{};
 #pragma GCC diagnostic pop
         static_assert(sizeof(expected_raw) == sizeof(expected), "HeadPtr must be 128 bits");
         std::memcpy(&expected_raw, &expected, sizeof(expected));
@@ -932,7 +932,7 @@ template <typename T> class FixedSizeMemoryPool {
 
 template <typename T>
 FixedSizeMemoryPool<T>::FixedSizeMemoryPool(int objects_per_pool, UseHugePagesFlag use_huge_pages_flag,
-                                            std::function<void(void*, size_t)> handler_for_huge_pages_error)
+                                            const std::function<void(void*, size_t)>& handler_for_huge_pages_error)
     : objects_per_pool_(objects_per_pool), use_huge_pages_flag_(use_huge_pages_flag) {
 #ifndef __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16
 #ifndef CLANG_TIDY

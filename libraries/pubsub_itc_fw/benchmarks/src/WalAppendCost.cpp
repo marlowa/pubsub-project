@@ -73,7 +73,7 @@ void append_records(benchmark::State& state) {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
         int64_t seq_no = 0;
-        for (auto _ : state) {
+        for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
             ++seq_no;
             wal.append(seq_no, execution_report_pdu_id, payload.data(), payload_size, seq_no, 1);
         }

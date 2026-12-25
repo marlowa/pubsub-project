@@ -136,7 +136,7 @@ void identity_to_number(benchmark::State& state) {
         identities.push_back(make_identity(static_cast<int>(index % 500), static_cast<int64_t>(index) * 7919));
     }
     size_t index = 0;
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         benchmark::DoNotOptimize(LoggedCommandIdentifiers::identifier(identities[index]));
         index = (index + 1) & (count - 1);
     }
@@ -171,7 +171,7 @@ MapUnderTest& map_of(size_t capacity, size_t filled) {
 
 void fenced_empty_loop(benchmark::State& state) {
     uint64_t chain = 1;
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         benchmark::DoNotOptimize(mix(chain | absent_bit));
         _mm_lfence();
         ++chain;
@@ -181,7 +181,7 @@ void fenced_empty_loop(benchmark::State& state) {
 void find_absent(benchmark::State& state) {
     MapUnderTest& under_test = map_of(static_cast<size_t>(state.range(0)), static_cast<size_t>(state.range(1)));
     uint64_t chain = 1;
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         LoggedCommandIdentifiers::Lookup found = under_test.map->find(mix(chain | absent_bit));
         benchmark::DoNotOptimize(found.may_hold);
         _mm_lfence();
@@ -193,7 +193,7 @@ void find_absent(benchmark::State& state) {
 
 void add_new(benchmark::State& state) {
     MapUnderTest& under_test = map_of(static_cast<size_t>(state.range(0)), static_cast<size_t>(state.range(1)));
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         if (under_test.map->full()) {
             state.SkipWithError("the map is full");
             break;
@@ -349,7 +349,7 @@ void read_one_record(benchmark::State& state) {
     const WrittenWal& wal = wal_of(segment_files);
     uint64_t chain = 1;
     size_t resident_before_read = 0;
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         const WalPosition position = wal.positions[mix(chain) % wal.positions.size()];
         if (cold) {
             resident_before_read += drop_from_page_cache(segment_path(wal.directory, position.segment));
@@ -386,7 +386,7 @@ void find_segment_of_record(benchmark::State& state) {
     const int64_t first_looked_for = last_record - 3 * 12'000;
     uint64_t chain = 1;
     WalPosition found{};
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         found = wal->scan_start_for(first_looked_for + static_cast<int64_t>(mix(chain) % (3 * 12'000)));
         benchmark::DoNotOptimize(found);
         ++chain;

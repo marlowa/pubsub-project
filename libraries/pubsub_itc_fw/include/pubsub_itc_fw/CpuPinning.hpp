@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -84,7 +85,7 @@ struct CoreAllocationEntry {
 struct SharedCoreRegistryLayout {
     static constexpr size_t max_system_cores = 256;
     uint32_t active_entry_count{0};
-    CoreAllocationEntry entries[max_system_cores]; // NOLINT(modernize-avoid-c-arrays)
+    std::array<CoreAllocationEntry, max_system_cores> entries;
 };
 
 namespace detail {

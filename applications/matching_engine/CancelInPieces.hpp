@@ -32,7 +32,7 @@ template <typename Message> class CancelInPiecesLinksInterface {
     [[nodiscard]] virtual bool cancel_under_way() const = 0;
 
     /// Acts on @p message, held while a cancel had pieces left, as it would have been acted on when it arrived.
-    virtual void act_on(Message&& message) = 0;
+    virtual void act_on(const Message& message) = 0;
 };
 
 /**
@@ -87,7 +87,7 @@ template <typename Message> class CancelInPieces {
         while (!held_.empty() && !links_.cancel_under_way()) {
             Message message = std::move(held_.front());
             held_.pop_front();
-            links_.act_on(std::move(message));
+            links_.act_on(message);
         }
         // An act_on that applied a command has called after_command(), which asks for the next piece of a new cancel.
         set_paused();

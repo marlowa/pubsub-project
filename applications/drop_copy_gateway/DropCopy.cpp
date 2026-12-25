@@ -156,7 +156,9 @@ std::optional<std::vector<SessionNumbers>> open_numbers(const DropCopyConfigurat
 
 } // namespaces
 
-int main(int argc, char* argv[]) {
+namespace {
+
+int run_program(int argc, char* argv[]) {
     if (pubsub_itc_fw::answer_hot_path_thread_count_query(argc, argv, drop_copy_gateway::DropCopy::hot_path_thread_count)) {
         return 0;
     }
@@ -217,11 +219,17 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    const drop_copy_gateway::DropCopy app{config, std::move(logger), std::move(scope), std::move(*numbers)};
+    return app.run();
+}
+
+} // namespaces
+
+int main(int argc, char* argv[]) {
     try {
-        const drop_copy_gateway::DropCopy app{config, std::move(logger), std::move(scope), std::move(*numbers)};
-        return app.run();
-    } catch (const std::exception& ex) {
-        std::cerr << "DropCopy: fatal exception: " << ex.what() << "\n";
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << "DropCopy: fatal exception: " << error.what() << "\n";
         return 1;
     } catch (...) {
         std::cerr << "DropCopy: unknown fatal exception\n";

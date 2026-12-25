@@ -75,7 +75,7 @@ class LoggedCommandIdentifiers {
         }
     };
     using Allocator = MemoryLockingAllocator<std::pair<uint64_t, uint64_t>>;
-    using Map = tsl::robin_map<uint64_t, uint64_t, UseAsHash, std::equal_to<uint64_t>, Allocator>;
+    using Map = tsl::robin_map<uint64_t, uint64_t, UseAsHash, std::equal_to<>, Allocator>;
     /// One slot of the table, as `tsl::robin_map` lays it out: the entry and the distance it lies from its ideal slot.
     using Slot = tsl::detail_robin_hash::bucket_entry<std::pair<uint64_t, uint64_t>, false>;
 
@@ -306,7 +306,7 @@ class LoggedCommandIdentifiers {
         if (capacity == 0) {
             throw PreconditionAssertion("LoggedCommandIdentifiers: the capacity must be at least one", __FILE__, __LINE__);
         }
-        Map map(0, UseAsHash{}, std::equal_to<uint64_t>{}, Allocator{growth_reporter, lock_record});
+        Map map(0, UseAsHash{}, std::equal_to<>{}, Allocator{growth_reporter, lock_record});
         map.max_load_factor(max_load_factor);
         map.reserve(capacity);
         return map;

@@ -61,7 +61,7 @@ class NeverStartingThread : public ApplicationThread {
         }
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // Throws during Initial processing.
@@ -76,7 +76,7 @@ class ThrowingInitialThread : public ApplicationThread {
         throw std::runtime_error("boom in Initial");
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // Throws during AppReady processing.
@@ -93,7 +93,7 @@ class ThrowingAppReadyThread : public ApplicationThread {
         throw std::runtime_error("boom in AppReady");
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // Throws during normal ITC message processing (run loop).
@@ -107,7 +107,7 @@ class ThrowingDuringRunThread : public ApplicationThread {
     void on_initial_event() override {}
     void on_app_ready_event() override {}
 
-    void on_itc_message(const EventMessage&) override {
+    void on_itc_message(const EventMessage& /*message*/) override {
         throw std::runtime_error("boom during run loop");
     }
 };
@@ -123,11 +123,11 @@ class ThrowingTerminationThread : public ApplicationThread {
     void on_initial_event() override {}
     void on_app_ready_event() override {}
 
-    void on_termination_event(const std::string&) override {
+    void on_termination_event(const std::string& /*reason*/) override {
         throw std::runtime_error("boom in Termination");
     }
 
-    void on_itc_message(const EventMessage&) override {}
+    void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
 // Blocks forever in ITC message processing.
@@ -141,7 +141,7 @@ class RogueITCThread : public ApplicationThread {
     void on_initial_event() override {}
     void on_app_ready_event() override {}
 
-    void on_itc_message(const EventMessage&) override {
+    void on_itc_message(const EventMessage& /*message*/) override {
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }

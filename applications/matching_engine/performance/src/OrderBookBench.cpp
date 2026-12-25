@@ -29,7 +29,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <functional>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -266,7 +268,9 @@ void bench_after_eviction(const std::string& path, const std::vector<OrderKey>& 
 
 } // namespaces
 
-int main(int argc, char** argv) {
+namespace {
+
+int run_program(int argc, char** argv) {
     // Under the deployment's own directory, as every file this project writes is, and not a
     // machine-wide tmpfs. It matters more here than elsewhere: tmpfs pages never reach a disk,
     // so measuring the region there would report a cost the deployed venue does not pay.
@@ -287,4 +291,18 @@ int main(int argc, char** argv) {
     fmt::print("\n");
     bench_after_eviction(path, keys, entry);
     return 0;
+}
+
+} // namespaces
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << "OrderBookBench: fatal exception: " << error.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "OrderBookBench: unknown fatal exception\n";
+        return 1;
+    }
 }

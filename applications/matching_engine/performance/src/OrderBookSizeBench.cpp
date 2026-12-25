@@ -45,7 +45,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
+#include <iostream>
 #include <random>
 #include <string>
 #include <utility>
@@ -183,7 +185,7 @@ int measure_sort(int64_t orders) {
         placed[static_cast<size_t>(n)] = {n + 1, static_cast<OrderBook::SlotIndex>(n)};
     }
     // A fixed seed, so that a run can be repeated exactly.
-    std::mt19937_64 random(20'261'025);
+    std::mt19937_64 random(20'261'025); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
     std::shuffle(placed.begin(), placed.end(), random);
     const auto start = Clock::now();
     std::sort(placed.begin(), placed.end());
@@ -196,7 +198,9 @@ int measure_sort(int64_t orders) {
 
 } // un-named namespace
 
-int main(int argc, char** argv) {
+namespace {
+
+int run_program(int argc, char** argv) {
     if (argc < 3) {
         return usage();
     }
@@ -229,4 +233,18 @@ int main(int argc, char** argv) {
         return measure_visit_in_order(region, records, orders);
     }
     return usage();
+}
+
+} // namespaces
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << "OrderBookSizeBench: fatal exception: " << error.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "OrderBookSizeBench: unknown fatal exception\n";
+        return 1;
+    }
 }

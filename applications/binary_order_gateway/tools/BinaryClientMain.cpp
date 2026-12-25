@@ -26,6 +26,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
+#include <iostream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -357,7 +359,9 @@ int64_t now_nanoseconds() {
 
 } // namespaces
 
-int main(int argc, char** argv) {
+namespace {
+
+int run_program(int argc, char** argv) {
     Options options;
     const CommandLine command_line = parse_options(argc, argv, options);
     if (command_line == CommandLine::HelpOnly) {
@@ -573,4 +577,18 @@ int main(int argc, char** argv) {
     ::close(socket_fd);
     fmt::print("done\n");
     return 0;
+}
+
+} // namespaces
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << "BinaryClient: fatal exception: " << error.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "BinaryClient: unknown fatal exception\n";
+        return 1;
+    }
 }

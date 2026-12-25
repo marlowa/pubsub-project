@@ -81,7 +81,7 @@ const std::array<double, value_count> values = make_values();
 
 void empty_loop(benchmark::State& state) {
     size_t index = 0;
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         double value = values[index & value_index_mask];
         benchmark::DoNotOptimize(value);
         benchmark::ClobberMemory();
@@ -92,7 +92,7 @@ void empty_loop(benchmark::State& state) {
 void observe_through_virtual_call(benchmark::State& state) {
     pubsub_itc_fw_benchmarks::InterfaceHistogramHandle handle = pubsub_itc_fw_benchmarks::interface_histogram_handle();
     size_t index = 0;
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         handle.observe(values[index & value_index_mask]);
         benchmark::ClobberMemory();
         ++index;
@@ -102,7 +102,7 @@ void observe_through_virtual_call(benchmark::State& state) {
 void observe_through_concrete_handle(benchmark::State& state) {
     pubsub_itc_fw::HistogramHandle handle = pubsub_itc_fw_benchmarks::concrete_histogram_handle();
     size_t index = 0;
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         handle.observe(values[index & value_index_mask]);
         benchmark::ClobberMemory();
         ++index;

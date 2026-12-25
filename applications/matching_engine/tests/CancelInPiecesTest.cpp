@@ -29,7 +29,7 @@ struct FakeLinks : public CancelInPiecesLinksInterface<std::string> {
     [[nodiscard]] bool cancel_under_way() const override {
         return pieces_left > 0;
     }
-    void act_on(std::string&& message) override {
+    void act_on(const std::string& message) override {
         actions.push_back("act on " + message);
         if (message == "starts a cancel") {
             pieces_left = 2;

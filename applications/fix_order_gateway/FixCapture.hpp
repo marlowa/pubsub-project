@@ -87,7 +87,7 @@ class FixCapture {
     // Value written in the payload_size field of a sentinel record.
     // Must not clash with any real payload size; 0xFFFFFFFF is safe because
     // FIX messages are never 4 GB long.
-    static constexpr uint32_t sentinel_size = 0xFFFFFFFFu;
+    static constexpr uint32_t sentinel_size = 0xFFFFFFFFU;
 
     // Record header: payload_size(4) + timestamp_ns(8) + direction(1) = 13 bytes,
     // padded to 4-byte alignment = 16 bytes.
@@ -95,7 +95,7 @@ class FixCapture {
 
     // Returns the total ring space consumed by a record with the given payload.
     static constexpr size_t slot_bytes(size_t payload) {
-        return (header_bytes + payload + 3u) & ~3u;
+        return (header_bytes + payload + 3U) & ~3U;
     }
 
     void writer_loop();

@@ -74,7 +74,7 @@ std::string setting(const char* name) {
 // Does one thing to Kafka. See control() in scripts/kafka_recorder_test.py.
 void tell_kafka(const std::string& command) {
     const std::string full_command = setting("PUBSUB_KAFKA_TEST_CONTROL") + " " + command;
-    ASSERT_EQ(std::system(full_command.c_str()), 0) << command;
+    ASSERT_EQ(std::system(full_command.c_str()), 0) << command; // NOLINT(cert-env33-c) -- runs the test's own Kafka control script
 }
 
 #ifdef EXTERNAL_MESSAGING_HAS_KERBEROS
@@ -309,7 +309,7 @@ class RecorderKafkaTest : public RecorderWithPublisherTest {
         }
         std::unique_ptr<rd_kafka_t, KafkaClientDeleter> client(rd_kafka_new(type, configuration.get(), error.data(), error.size()));
         if (client != nullptr) {
-            configuration.release();
+            configuration.release(); // NOLINT(bugprone-unused-return-value) -- librdkafka owns the configuration now
         }
         return client;
     }

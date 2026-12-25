@@ -92,7 +92,7 @@ class ApplicationThreadTestEnv : public ::testing::Environment {
 ::testing::Environment* const app_thread_env = ::testing::AddGlobalTestEnvironment(new ApplicationThreadTestEnv());
 
 ApplicationThreadTestEnv* env() {
-    return static_cast<ApplicationThreadTestEnv*>(app_thread_env);
+    return dynamic_cast<ApplicationThreadTestEnv*>(app_thread_env);
 }
 
 class ApplicationThreadTest : public ::testing::Test {

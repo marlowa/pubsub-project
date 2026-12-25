@@ -285,7 +285,7 @@ void WalWriter::complete_short_segments(uint64_t from) {
             if (written <= 0) {
                 const std::string reason = std::strerror(errno);
                 ::close(fd);
-                throw PubSubItcException("WalWriter: completing " + path + ": " + reason);
+                throw PubSubItcException(fmt::format("WalWriter: completing {}: {}", path, reason));
             }
             offset += static_cast<size_t>(written);
         }
@@ -329,7 +329,7 @@ void WalWriter::fill_new_segment(int fd, const std::string& path) {
         if (written <= 0) {
             const std::string reason = std::strerror(errno);
             ::close(fd);
-            throw PubSubItcException("WalWriter: writing " + path + ": " + reason);
+            throw PubSubItcException(fmt::format("WalWriter: writing {}: {}", path, reason));
         }
         remaining -= static_cast<size_t>(written);
     }

@@ -41,7 +41,7 @@ FixMessage make_request_reject(std::string_view ref_seq_num, std::string_view re
     reject.set(Tag::RefSeqNum, ref_seq_num);
     reject.set(Tag::RefMsgType, ref_msg_type);
     if (ref_tag != 0) {
-        reject.set(Tag::RefTagID, ref_tag);
+        reject.set(Tag::RefTagID, ref_tag); // NOLINT(readability-suspicious-call-argument) -- the tag, then its value
     }
     reject.set(Tag::SessionRejectReason, session_reject_reason);
     reject.set(Tag::Text, text);

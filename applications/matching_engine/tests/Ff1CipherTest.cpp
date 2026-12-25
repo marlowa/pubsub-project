@@ -99,7 +99,7 @@ TEST(Ff1CipherTest, DecryptsEveryNistSampleBackToItsPlaintext) {
 TEST(Ff1CipherTest, SixteenHexadecimalDigitsComeBackFromDecryptingWhatWasEncrypted) {
     const std::vector<uint8_t> key = bytes_of_hex(key_256);
     Ff1Cipher cipher(key.data(), key.size(), 16);
-    std::mt19937_64 random(20'261'025);
+    std::mt19937_64 random(20'261'025); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
     for (int round = 0; round < 1000; ++round) {
         std::vector<uint16_t> numerals(16);
         for (uint16_t& numeral : numerals) {

@@ -266,7 +266,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
         void post_continuation() override;
         bool carry_out_piece() override;
         [[nodiscard]] bool cancel_under_way() const override;
-        void act_on(pubsub_itc_fw::EventMessage&& message) override;
+        void act_on(const pubsub_itc_fw::EventMessage& message) override;
 
       private:
         MatchingEngineThread& owner_;

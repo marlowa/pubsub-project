@@ -91,18 +91,21 @@ TEST_F(BinaryCommandChecksTest, AValidOrderPasses) {
 
 TEST_F(BinaryCommandChecksTest, ASideTheProtocolDoesNotDefineIsRefused) {
     NewOrderSingleView order = valid_order();
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
     order.side = static_cast<pubsub_itc_fw_app::Side>('Z');
     EXPECT_EQ(check(order), "side is missing or holds a value the protocol does not define");
 }
 
 TEST_F(BinaryCommandChecksTest, AnOrdTypeTheProtocolDoesNotDefineIsRefused) {
     NewOrderSingleView order = valid_order();
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
     order.ord_type = static_cast<pubsub_itc_fw_app::OrdType>('#');
     EXPECT_EQ(check(order), "ord_type is missing or holds a value the protocol does not define");
 }
 
 TEST_F(BinaryCommandChecksTest, AnOptionalEnumeratedFieldIsCheckedOnlyWhenPresent) {
     NewOrderSingleView order = valid_order();
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
     order.time_in_force = static_cast<pubsub_itc_fw_app::TimeInForce>('!');
     EXPECT_EQ(check(order), "") << "an absent TimeInForce was checked";
     order.has_time_in_force = true;
@@ -118,6 +121,7 @@ TEST_F(BinaryCommandChecksTest, AnEmptyRequiredStringIsRefused) {
 TEST_F(BinaryCommandChecksTest, AnInvalidValueInsideARepeatingGroupIsRefused) {
     pubsub_itc_fw_app::PartyIDsView party{};
     party.has_party_id_source = true;
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
     party.party_id_source = static_cast<pubsub_itc_fw_app::PartyIDSource>('@');
     NewOrderSingleView order = valid_order();
     order.no_party_i_ds = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::PartyIDsView>{&party, 1};
@@ -204,6 +208,7 @@ TEST_F(BinaryCommandChecksTest, ACancelWithoutAnOrigClOrdIdIsRefused) {
 
 TEST_F(BinaryCommandChecksTest, ACancelWithASideTheProtocolDoesNotDefineNamesSideAsHoldingAWrongValue) {
     OrderCancelRequestView request = valid_cancel();
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
     request.side = static_cast<pubsub_itc_fw_app::Side>('Z');
     EXPECT_EQ(field_at_fault(request), "side");
     EXPECT_EQ(kind_of_refusal(request), fix_common::RefusalReason::ValueIncorrect);
@@ -233,6 +238,7 @@ TEST_F(BinaryCommandChecksTest, ACancelsQuantityWhenGivenMustBeADecimalNumber) {
 TEST_F(BinaryCommandChecksTest, AReasonLongerThanTheBufferIsCutShortNotOverrun) {
     char small_buffer[8]{};
     NewOrderSingleView order = valid_order();
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
     order.side = static_cast<pubsub_itc_fw_app::Side>('Z');
     const std::string_view reason = check_new_order(order, limits, small_buffer, sizeof(small_buffer));
     EXPECT_EQ(reason, "side is ");

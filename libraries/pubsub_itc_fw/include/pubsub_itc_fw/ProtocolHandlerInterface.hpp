@@ -203,6 +203,8 @@ class ProtocolHandlerInterface {
      *        (docs/framework/bounding_messages_waiting.md).
      * @return false if the protocol carries no messages to count, which is every protocol but PDUs.
      */
+    // The pointer is taken by value because a handler that accepts the limit keeps it.
+    // NOLINTNEXTLINE(performance-unnecessary-value-param)
     [[nodiscard]] virtual bool limit_messages_waiting([[maybe_unused]] std::shared_ptr<MessagesWaitingLimit> limit) {
         return false;
     }

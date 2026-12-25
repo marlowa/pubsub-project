@@ -22,7 +22,7 @@ constexpr size_t plenty_of_bytes = 1024 * 1024;
 
 // A send whose chunk is not a real allocation: for tests that never return chunks to an allocator.
 WaitingSend fake_send(uintptr_t marker, uint32_t byte_count) {
-    return WaitingSend{nullptr, invalid_slab_handle, reinterpret_cast<void*>(marker), byte_count};
+    return WaitingSend{nullptr, invalid_slab_handle, reinterpret_cast<void*>(marker), byte_count}; // NOLINT(performance-no-int-to-ptr) -- never dereferenced
 }
 
 } // un-named namespace
@@ -43,7 +43,7 @@ TEST(WaitingSendQueueTest, SendsLeaveInTheOrderTheyWereAdded) {
     EXPECT_EQ(queue.size(), 1000U);
     EXPECT_EQ(queue.bytes(), 10'000U);
     for (uintptr_t marker = 1; marker <= 1000; ++marker) {
-        ASSERT_EQ(queue.front().chunk, reinterpret_cast<void*>(marker));
+        ASSERT_EQ(queue.front().chunk, reinterpret_cast<void*>(marker)); // NOLINT(performance-no-int-to-ptr) -- never dereferenced
         queue.pop_front();
     }
     EXPECT_TRUE(queue.empty());

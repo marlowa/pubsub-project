@@ -261,7 +261,7 @@ void BinaryOrderGatewayThread::on_connection_established(pubsub_itc_fw::Connecti
         // So that a member's connection is not read while this many of its messages wait in this thread's queue: with
         // the limit on the members served, it bounds what the gateway can have read and not yet sent
         // (docs/availability/bounding_what_a_gateway_has_read.md).
-        limit_messages_waiting(id, config_.members_messages_waiting_each);
+        limit_messages_waiting(id, static_cast<int64_t>(config_.members_messages_waiting_each));
         if (members_paused_) {
             pause_reading(id);
         }

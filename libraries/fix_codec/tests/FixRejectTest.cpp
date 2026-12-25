@@ -53,6 +53,7 @@ TEST(FixRejectTest, EveryReasonHasItsOwnText) {
 // An enum value outside the listed set is the only case that should read
 // "Unknown"; this also fixes the fall-through as deliberate rather than accidental.
 TEST(FixRejectTest, AnUnlistedReasonReadsAsUnknown) {
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
     EXPECT_EQ(fix_codec::reason_text(static_cast<fix_codec::RejectReason>(999)), "Unknown");
 }
 

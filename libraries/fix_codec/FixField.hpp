@@ -37,7 +37,9 @@ template <typename NumberType> inline NumberType parse_number(std::string_view t
  * Avoids timegm() so the conversion is portable and free of global state.
  */
 inline int64_t days_from_civil(int year, unsigned month, unsigned day) {
-    year -= month <= 2;
+    if (month <= 2) {
+        year -= 1;
+    }
     const int era = (year >= 0 ? year : year - 399) / 400;
     const unsigned year_of_era = static_cast<unsigned>(year - era * 400);
     const unsigned day_of_year = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;

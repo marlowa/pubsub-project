@@ -131,7 +131,7 @@ TEST(UnansweredCommandStoreTest, RandomCommandsAndAnswersAgreeWithASimpleModel) 
         size_t size;
     };
     std::deque<Held> model;
-    std::mt19937 random(2026);
+    std::mt19937 random(2026); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
     std::uniform_int_distribution<size_t> sizes(1, 300);
     int kept_count = 0;
     int refused_count = 0;

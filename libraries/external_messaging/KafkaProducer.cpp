@@ -129,14 +129,15 @@ std::tuple<PublishOutcome, std::string> KafkaProducer::publish(const ExternalMes
     arguments[4].vtype = RD_KAFKA_VTYPE_HEADERS;
     arguments[4].u.headers = headers.get();
     arguments[5].vtype = RD_KAFKA_VTYPE_OPAQUE;
-    arguments[5].u.ptr = reinterpret_cast<void*>(static_cast<intptr_t>(messages_accepted_ + 1));
+    // librdkafka hands this pointer back with the delivery report; it carries the message's number, not an address.
+    arguments[5].u.ptr = reinterpret_cast<void*>(static_cast<intptr_t>(messages_accepted_ + 1)); // NOLINT(performance-no-int-to-ptr)
 
     const std::unique_ptr<rd_kafka_error_t, KafkaDeleter> error(rd_kafka_produceva(client_->get(), arguments.data(), arguments.size()));
     if (error != nullptr) {
         return outcome_of(rd_kafka_error_code(error.get()), rd_kafka_error_string(error.get()));
     }
-    // librdkafka has taken the headers.
-    headers.release();
+    // librdkafka has taken the headers. release() returns the pointer just handed to librdkafka, which is not needed.
+    headers.release(); // NOLINT(bugprone-unused-return-value) -- librdkafka owns the headers now
     ++messages_accepted_;
     return {PublishOutcome::Accepted, ""};
 }

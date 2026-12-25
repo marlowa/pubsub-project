@@ -683,7 +683,7 @@ void report_latencies(std::vector<int64_t>& latencies) {
     std::sort(latencies.begin(), latencies.end());
     const auto at_percentile = [&latencies](double percentile) {
         const auto index = static_cast<size_t>(percentile / 100.0 * static_cast<double>(latencies.size() - 1));
-        return latencies[index] / 1000.0;
+        return static_cast<double>(latencies[index]) / 1000.0;
     };
     fmt::print("  latency us     min {:.1f}  p50 {:.1f}  p99 {:.1f}  p99.9 {:.1f}  max {:.1f}  ({} matched)\n", at_percentile(0), at_percentile(50),
                at_percentile(99), at_percentile(99.9), at_percentile(100), latencies.size());

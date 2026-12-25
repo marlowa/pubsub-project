@@ -27,6 +27,7 @@ TEST(FwLogLevelTest, AsStringIsAlwaysEightCharacters) {
 }
 
 TEST(FwLogLevelTest, AsStringReturnsUnknownForOutOfRangeTag) {
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
     const FwLogLevel level{static_cast<FwLogLevel::LogLevelTag>(99)};
 
     EXPECT_EQ(level.as_string(), "UNKNOWN ");

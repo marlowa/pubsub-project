@@ -155,8 +155,10 @@ template <typename Tag, typename T> std::ostream& operator<<(std::ostream& os, c
 
 } // namespaces
 
-// Define a hash for the generic ID class for use in standard containers
+// Define a hash for the generic ID class for use in standard containers. The C++ standard allows a program to specialise
+// std::hash for a type of its own.
 namespace std {
+// NOLINTNEXTLINE(cert-dcl58-cpp)
 template <typename Tag, typename T> struct hash<pubsub_itc_fw::WrappedInteger<Tag, T>> {
     [[nodiscard]] size_t operator()(const pubsub_itc_fw::WrappedInteger<Tag, T>& id) const {
         return hash<T>()(id.get_value());

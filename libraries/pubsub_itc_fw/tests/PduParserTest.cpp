@@ -207,7 +207,7 @@ TEST_F(PduParserErrorTest, RandomFramesNeverMakeTheParserMisbehave) {
     // never a frame. The parser must not throw; it either reads every frame or stops with an error; and it delivers no
     // more messages than there were valid frames before the first damaged one. The seed is fixed so that a failure can
     // be repeated.
-    std::mt19937_64 generator(20'261'210);
+    std::mt19937_64 generator(20'261'210); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
     auto number_up_to = [&generator](uint64_t largest) { return std::uniform_int_distribution<uint64_t>(0, largest)(generator); };
 
     for (int case_number = 0; case_number < 2000; ++case_number) {

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <iostream>
 #include <limits>
 #include <string_view>
@@ -74,7 +75,9 @@ template <typename OwningMessage, typename ViewMessage> void benchmark_message(c
 }
 
 // Main
-int main() {
+namespace {
+
+int run_program() {
     constexpr int iterations = 2000;
 
     // SmallMessage
@@ -111,4 +114,18 @@ int main() {
     benchmark_message<LargeMessage, LargeMessageView>("LargeMessage", large, iterations);
 
     return 0;
+}
+
+} // namespaces
+
+int main() {
+    try {
+        return run_program();
+    } catch (const std::exception& error) {
+        std::cerr << "DslBench: fatal exception: " << error.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "DslBench: unknown fatal exception\n";
+        return 1;
+    }
 }

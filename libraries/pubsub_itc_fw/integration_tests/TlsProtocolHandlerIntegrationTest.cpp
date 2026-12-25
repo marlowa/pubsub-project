@@ -270,6 +270,7 @@ class TlsCertDirectory {
         X509* ca_cert = (ca_key != nullptr) ? create_self_signed_cert(ca_key, "Test CA", 1) : nullptr;
 
         EVP_PKEY* server_key = generate_ec_key();
+        // NOLINTNEXTLINE(readability-suspicious-call-argument) -- the certificate authority's key is the issuer key
         X509* server_cert = ((server_key != nullptr) && (ca_cert != nullptr)) ? create_signed_cert(server_key, "Test Server", 2, ca_cert, ca_key) : nullptr;
 
         EVP_PKEY* client_key = generate_ec_key();

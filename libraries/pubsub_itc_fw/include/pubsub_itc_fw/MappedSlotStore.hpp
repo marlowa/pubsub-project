@@ -60,7 +60,7 @@ class MappedSlotStore {
     using SlotIndex = uint32_t;
 
     /// Returned by acquire() when every slot is in use.
-    static constexpr SlotIndex no_slot = 0xFFFFFFFFu;
+    static constexpr SlotIndex no_slot = 0xFFFFFFFFU;
 
     ~MappedSlotStore();
     MappedSlotStore() = default;

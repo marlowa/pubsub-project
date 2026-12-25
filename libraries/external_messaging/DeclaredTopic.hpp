@@ -19,8 +19,7 @@ class DeclaredTopic {
     /**
      * @param[in] topic A value of a generated ExternalTopic enum.
      */
-    template <typename TopicEnum, typename = std::enable_if_t<std::is_enum<TopicEnum>::value>>
-    explicit DeclaredTopic(TopicEnum topic) : name_(to_string(topic)) {}
+    template <typename TopicEnum, typename = std::enable_if_t<std::is_enum_v<TopicEnum>>> explicit DeclaredTopic(TopicEnum topic) : name_(to_string(topic)) {}
 
     /// The declared name, which is not the full name of the topic in any one environment.
     [[nodiscard]] std::string_view name() const {

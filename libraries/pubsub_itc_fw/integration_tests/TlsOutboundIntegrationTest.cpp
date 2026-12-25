@@ -321,6 +321,7 @@ class TlsOutboundCertDirectory {
 
         EVP_PKEY* server_key = generate_outbound_ec_key();
         X509* server_cert = ((server_key != nullptr) && (ca_cert != nullptr))
+                                // NOLINTNEXTLINE(readability-suspicious-call-argument) -- the certificate authority's key is the issuer key
                                 ? create_outbound_signed_cert(server_key, "Outbound Test Server", "IP:127.0.0.1", 2, ca_cert, ca_key)
                                 : nullptr;
 
@@ -331,9 +332,11 @@ class TlsOutboundCertDirectory {
 
         X509* server_named_elsewhere_cert =
             ((server_key != nullptr) && (ca_cert != nullptr))
+                // NOLINTNEXTLINE(readability-suspicious-call-argument) -- the certificate authority's key is the issuer key
                 ? create_outbound_signed_cert(server_key, "Outbound Test Server Elsewhere", "DNS:elsewhere.example", 4, ca_cert, ca_key)
                 : nullptr;
         X509* server_named_localhost_cert = ((server_key != nullptr) && (ca_cert != nullptr))
+                                                // NOLINTNEXTLINE(readability-suspicious-call-argument) -- the certificate authority's key is the issuer key
                                                 ? create_outbound_signed_cert(server_key, "Outbound Test Server Localhost", "DNS:localhost", 5, ca_cert, ca_key)
                                                 : nullptr;
 

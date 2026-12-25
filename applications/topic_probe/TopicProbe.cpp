@@ -253,7 +253,9 @@ std::vector<std::string> resolve_topics(const std::string& topics_arg) {
 } // un-named namespace
 } // namespaces
 
-int main(int argc, char** argv) {
+namespace {
+
+int run_program(int argc, char** argv) {
     using namespace topic_probe;
 
     argparse::ArgumentParser program("topic_probe");
@@ -337,4 +339,18 @@ int main(int argc, char** argv) {
     }
 
     return reactor.run();
+}
+
+} // namespaces
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << "TopicProbe: fatal exception: " << error.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "TopicProbe: unknown fatal exception\n";
+        return 1;
+    }
 }

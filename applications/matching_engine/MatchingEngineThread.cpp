@@ -924,7 +924,7 @@ bool MatchingEngineThread::CancelPiecesLinks::cancel_under_way() const {
     return owner_.state_machine_.cancel_under_way();
 }
 
-void MatchingEngineThread::CancelPiecesLinks::act_on(pubsub_itc_fw::EventMessage&& message) {
+void MatchingEngineThread::CancelPiecesLinks::act_on(const pubsub_itc_fw::EventMessage& message) {
     owner_.on_framework_pdu_message(message);
 }
 
@@ -1209,19 +1209,14 @@ void MatchingEngineThread::handle_sequencer_role_announcement(const pubsub_itc_f
         return;
     }
     const pubsub_itc_fw::ConnectionID& connection = message.connection_id();
-    AnnouncedSequencerRole* announced = nullptr;
-    const char* which = "";
-    if (connection == report_sending_.connection(EngineReportSending::Sequencer::primary)) {
-        announced = &primary_sequencer_role_;
-        which = "primary";
-    } else if (connection == report_sending_.connection(EngineReportSending::Sequencer::secondary)) {
-        announced = &secondary_sequencer_role_;
-        which = "secondary";
-    } else {
+    const bool from_primary = connection == report_sending_.connection(EngineReportSending::Sequencer::primary);
+    if (!from_primary && connection != report_sending_.connection(EngineReportSending::Sequencer::secondary)) {
         return;
     }
-    announced->role = announcement.current_role;
-    announced->epoch = announcement.epoch;
+    AnnouncedSequencerRole& announced = from_primary ? primary_sequencer_role_ : secondary_sequencer_role_;
+    const char* which = from_primary ? "primary" : "secondary";
+    announced.role = announcement.current_role;
+    announced.epoch = announcement.epoch;
     // A sequencer leading at a later epoch has made no statement yet: one an earlier leadership made no longer stands.
     if (statement_from_sequencer_.maker_epoch_known(announcement.epoch)) {
         apply_statement_from_sequencer();

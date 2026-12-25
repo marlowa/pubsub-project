@@ -204,7 +204,7 @@ void measure(benchmark::State& state, Method method, Load load) {
     std::vector<double> microseconds;
     microseconds.reserve(static_cast<size_t>(state.max_iterations));
     int32_t epoch = 1;
-    for (auto _ : state) {
+    for (auto _ : state) { // NOLINT(clang-analyzer-deadcode.DeadStores) -- Google Benchmark's timing loop
         const Clock::time_point began = Clock::now();
         const bool recorded = recorder.record(epoch++);
         const std::chrono::duration<double> took = Clock::now() - began;

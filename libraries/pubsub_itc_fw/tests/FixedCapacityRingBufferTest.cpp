@@ -181,7 +181,7 @@ TEST_F(FixedCapacityRingBufferTest, StaysCorrectAfterWrappingManyTimesAtEveryCap
     // The buffer is compared against std::deque through a long random run of additions and
     // removals at each capacity, so the positions cross the end of the storage many times, from
     // every starting point, with the buffer at every level of fullness.
-    std::mt19937 random_engine(20'261'002U);
+    std::mt19937 random_engine(20'261'002U); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
     for (size_t capacity = 1; capacity <= 17; ++capacity) {
         FixedCapacityRingBuffer<int> buffer(capacity);
         std::deque<int> expected;
@@ -365,7 +365,7 @@ TEST_F(FixedCapacityRingBufferTest, MovingPassesTheElementsAndTheStorageToTheNew
     EXPECT_EQ(destination.size(), 2U);
     EXPECT_EQ(destination.front().payload, 1);
     // The buffer moved from holds nothing, and refuses an element, having no storage to put it in.
-    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved)
+    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move)
     EXPECT_EQ(source.capacity(), 0U);
     EXPECT_TRUE(source.empty());
     EXPECT_FALSE(source.emplace_back(3));

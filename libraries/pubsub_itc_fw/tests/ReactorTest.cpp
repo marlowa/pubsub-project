@@ -105,7 +105,7 @@ class ReactorTestEnv : public ::testing::Environment {
 ::testing::Environment* const reactor_env = ::testing::AddGlobalTestEnvironment(new ReactorTestEnv());
 
 ReactorTestEnv* env() {
-    return static_cast<ReactorTestEnv*>(reactor_env);
+    return dynamic_cast<ReactorTestEnv*>(reactor_env);
 }
 
 class ReactorTest : public ::testing::Test {

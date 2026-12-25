@@ -68,8 +68,8 @@ class CpuRegistry {
     CpuRegistry(const CpuRegistry&) = delete;
     CpuRegistry& operator=(const CpuRegistry&) = delete;
 
-    CpuRegistry(CpuRegistry&&);
-    CpuRegistry& operator=(CpuRegistry&&);
+    CpuRegistry(CpuRegistry&& other);
+    CpuRegistry& operator=(CpuRegistry&& other);
 
     /**
      * @brief Record the cores this process was allocated, and report collisions.

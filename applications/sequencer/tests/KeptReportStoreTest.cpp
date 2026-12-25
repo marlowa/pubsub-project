@@ -162,7 +162,7 @@ TEST(KeptReportStoreTest, RandomSizesAgreeWithASimpleModel) {
         return false;
     };
 
-    std::mt19937 random(12'345);
+    std::mt19937 random(12'345); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
     std::uniform_int_distribution<size_t> sizes(1, 120);
     for (int64_t seq_no = 1; seq_no <= 20'000; ++seq_no) {
         const size_t size = sizes(random);

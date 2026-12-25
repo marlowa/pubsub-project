@@ -1233,7 +1233,7 @@ TEST(ReplicatedWalTest, TheLeaderTheFollowerAndARebuiltRecordFreeTheSameOrdersAf
     ASSERT_TRUE(pair.step_until_follower_holds_everything(0));
     ASSERT_TRUE(pair.step_until_follower_may_lead(0));
 
-    std::mt19937 random(20'261'213);
+    std::mt19937 random(20'261'213); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
     constexpr int orders = 12;
     // What each order's mark should be, and which refusals have freed an order, worked out here by the rule as documented.
     std::vector<bool> has_cancel(orders, false);

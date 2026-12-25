@@ -921,7 +921,7 @@ TEST_F(IncrementalRehashMapTest, ChurnLeavesNoSlotMarkedAndNeverCopiesTheTable) 
     IncrementalRehashMap<int, int, NarrowHash> map;
     map.reserve(4096);
     const size_t capacity = map.capacity();
-    std::mt19937 generator(7);
+    std::mt19937 generator(7); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
     std::uniform_int_distribution<int> keys(0, 3000);
     for (int step = 0; step < 200'000; ++step) {
         const int key = keys(generator);
@@ -941,7 +941,7 @@ TEST_F(IncrementalRehashMapTest, ChurnLeavesNoSlotMarkedAndNeverCopiesTheTable) 
 TEST_F(IncrementalRehashMapTest, InsertsAndErasesAgreeWithAReferenceMap) {
     IncrementalRehashMap<int, int, NarrowHash> map;
     std::unordered_map<int, int> reference;
-    std::mt19937 generator(11);
+    std::mt19937 generator(11); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
     std::uniform_int_distribution<int> keys(0, 5000);
     std::uniform_int_distribution<int> choice(0, 9);
     for (int step = 0; step < 100'000; ++step) {

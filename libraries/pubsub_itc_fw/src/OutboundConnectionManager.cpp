@@ -205,6 +205,8 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& connection)
     if (connection.is_tls()) {
         auto [ok, handshake_error] = connection.protocol_handler()->start_outbound_handshake();
         if (!ok) {
+            // A copy, not a reference: teardown_connection destroys the connection, and the name is used after it.
+            // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
             const std::string service_name = connection.service_name();
             const ThreadID requesting_thread_id = connection.requesting_thread_id();
             const ConnectionID connection_id = connection.id();
@@ -350,6 +352,8 @@ void OutboundConnectionManager::on_data_ready(OutboundConnection& connection) {
 void OutboundConnectionManager::handle_socket_error(OutboundConnection& connection) {
     // Snapshot before the teardown, which erases the OutboundConnection from connections_ and so
     // takes the service name and the thread the retry has to be issued for with it.
+    // A copy, not a reference: teardown_connection destroys the connection, and the name is used after it.
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
     const std::string service_name = connection.service_name();
     const ThreadID requesting_thread_id = connection.requesting_thread_id();
     const ConnectionID id = connection.id();
@@ -369,6 +373,8 @@ void OutboundConnectionManager::on_write_ready(OutboundConnection& connection) {
     if (connection.is_tls()) {
         auto [ok, error] = connection.protocol_handler()->continue_send();
         if (!ok) {
+            // A copy, not a reference: teardown_connection destroys the connection, and the name is used after it.
+            // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
             const std::string service_name = connection.service_name();
             const ThreadID requesting_thread_id = connection.requesting_thread_id();
             const ConnectionID id = connection.id();
@@ -412,6 +418,8 @@ void OutboundConnectionManager::on_write_ready(OutboundConnection& connection) {
     if (connection.has_pending_send()) {
         auto [ok, error] = connection.framer()->continue_send();
         if (!ok) {
+            // A copy, not a reference: teardown_connection destroys the connection, and the name is used after it.
+            // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
             const std::string service_name = connection.service_name();
             const ThreadID requesting_thread_id = connection.requesting_thread_id();
             const ConnectionID id = connection.id();
@@ -532,6 +540,8 @@ bool OutboundConnectionManager::after_gathered_write(OutboundConnection& connect
                    connection.id().get_value(), connection.service_name());
     }
     if (step.result == gathered_writing::Result::failed) {
+        // A copy, not a reference: teardown_connection destroys the connection, and the name is used after it.
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
         const std::string service_name = connection.service_name();
         const ThreadID requesting_thread_id = connection.requesting_thread_id();
         const std::string reason = fmt::format("send error to '{}': {}", service_name, step.error.empty() ? "the peer closed its end" : step.error);

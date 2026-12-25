@@ -497,7 +497,9 @@ void run_latency(QuillLogger& logger, int ping_count, int payload_size, int max_
 } // un-named namespace
 } // namespaces
 
-int main(int argc, char** argv) {
+namespace {
+
+int run_program(int argc, char** argv) {
     int throughput_count = argc > 1 ? std::atoi(argv[1]) : 100'000;
     int latency_pings = argc > 2 ? std::atoi(argv[2]) : 5000;
     int payload_size = argc > 3 ? std::atoi(argv[3]) : 64;
@@ -523,4 +525,18 @@ int main(int argc, char** argv) {
     std::cout << "\n";
     pubsub_itc_fw::run_latency(logger, latency_pings, payload_size, max_records_per_page);
     return 0;
+}
+
+} // namespaces
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << "TopicPubSubBench: fatal exception: " << error.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "TopicPubSubBench: unknown fatal exception\n";
+        return 1;
+    }
 }

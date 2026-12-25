@@ -918,7 +918,7 @@ TEST(LockFreeMessageQueueTest, ThroughputBenchmark) {
 
     auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
 
-    const double messages_per_sec = (total * 1000.0) / duration_ms;
+    const double messages_per_sec = (total * 1000.0) / static_cast<double>(duration_ms);
 
     // Assert a reasonable minimum throughput.
     // This threshold is intentionally conservative.
@@ -1008,7 +1008,7 @@ TEST(LockFreeMessageQueueTest, MixedRateJitterSoakTest) {
 
     // Consumer with realistic jitter
     std::thread consumer([&] {
-        std::mt19937 rng(999);
+        std::mt19937 rng(999); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
 
         std::uniform_int_distribution<int> tiny_stall(1, 3);
         std::uniform_int_distribution<int> medium_stall(10, 50);
@@ -1168,7 +1168,7 @@ TEST(LockFreeMessageQueueTest, QueueDepthHistogramTest) {
     // Producer: sends messages in bursts with randomised inter-burst pauses
     // to simulate realistic jitter from cache misses and allocator stalls.
     std::thread producer([&] {
-        std::mt19937 rng(42);
+        std::mt19937 rng(42); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
         std::uniform_int_distribution<int> burst_jitter(0, 5);
         int sent = 0;
         while (sent < total_messages) {
@@ -1205,7 +1205,7 @@ TEST(LockFreeMessageQueueTest, QueueDepthHistogramTest) {
     // Consumer: drains continuously with a small randomised per-message delay
     // to prevent it from always running ahead of the producer.
     {
-        std::mt19937 rng(99);
+        std::mt19937 rng(99); // NOLINT(cert-msc32-c,cert-msc51-cpp) -- a fixed seed, so that a failure repeats exactly
         std::uniform_int_distribution<int> consumer_jitter(0, 3);
         BackoffWithYield backoff;
         int local_consumed = 0;

@@ -1,19 +1,22 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-#include <cerrno>
-#include <cstdint>
-#include <tuple>
-#include <utility>
-#include <vector>
-
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <exception>
 #include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include <fmt/base.h>
 
 #include <pubsub_itc_fw/CpuPinning.hpp>
 #include <pubsub_itc_fw/CpuRegistry.hpp>
@@ -35,7 +38,7 @@ CpuRegistry::CpuRegistry(std::string shm_path, std::string lock_file_path)
         throw PreconditionAssertion("CpuRegistry: lock_file_path must not be empty", __FILE__, __LINE__);
     }
 
-    shm_fd_ = ::open(shm_path_.c_str(), O_CREAT | O_RDWR, 0666); // NOLINT(cppcoreguidelines-pro-type-vararg)
+    shm_fd_ = ::open(shm_path_.c_str(), O_CREAT | O_RDWR, 0666); // NOLINT(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
     if (shm_fd_ < 0) {
         throw PubSubItcException("CpuRegistry: open('" + shm_path_ + "') failed: " + StringUtils::get_errno_string());
     }
@@ -69,7 +72,14 @@ CpuRegistry::CpuRegistry(std::string shm_path, std::string lock_file_path)
 }
 
 CpuRegistry::~CpuRegistry() {
-    release_cpus();
+    // A destructor must not let an exception out, and must not use the logger.
+    try {
+        release_cpus();
+    } catch (const std::exception& error) {
+        // The cores stay recorded against this process until it exits. After that they count as free, because a
+        // process looking for free cores skips those recorded against a process that is no longer alive.
+        fmt::print(stderr, "CpuRegistry: could not release this process's cores as the registry is destroyed: {}\n", error.what());
+    }
     close_mapping();
 }
 
@@ -85,7 +95,13 @@ CpuRegistry::CpuRegistry(CpuRegistry&& other)
 
 CpuRegistry& CpuRegistry::operator=(CpuRegistry&& other) {
     if (this != &other) {
-        release_cpus();
+        try {
+            release_cpus();
+        } catch (const std::exception& error) {
+            // The cores stay recorded against this process until it exits. After that they count as free, because a
+            // process looking for free cores skips those recorded against a process that is no longer alive.
+            fmt::print(stderr, "CpuRegistry: could not release this process's cores as another registry replaces it: {}\n", error.what());
+        }
         close_mapping();
         shm_path_ = std::move(other.shm_path_);
         lock_file_path_ = std::move(other.lock_file_path_);

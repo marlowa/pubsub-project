@@ -499,7 +499,7 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // here. Starts small and grows when an order with large groups needs more, up to
     // max_command_decode_arena_size, as the FIX gateway's group arena does.
     static constexpr size_t initial_command_decode_arena_size = 4096;
-    static constexpr size_t max_command_decode_arena_size = 1u << 20;
+    static constexpr size_t max_command_decode_arena_size = 1U << 20;
     std::vector<uint8_t> command_decode_arena_;
 
     // Where the reason for refusing a command is written, so a refusal does not allocate.

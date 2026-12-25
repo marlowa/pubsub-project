@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <chrono>
+#include <exception>
+#include <iostream>
 
 #include <gtest/gtest.h>
 #include <quill/backend/BackendOptions.h>
@@ -19,7 +21,9 @@ int TestRunner::run_tests(int argc, char** argv) {
 
 } // namespaces
 
-int main(int argc, char** argv) {
+namespace {
+
+int run_program(int argc, char** argv) {
 #ifndef USING_VALGRIND
     // Start Quill backend with synchronous options for tests
     // The quill backend is started using std::call_once, hence it has to be started here.
@@ -31,4 +35,18 @@ int main(int argc, char** argv) {
 
     using namespace pubsub_itc_fw::tests_common;
     return TestRunner::run_tests(argc, argv);
+}
+
+} // namespaces
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << "TestRunner: fatal exception: " << error.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "TestRunner: unknown fatal exception\n";
+        return 1;
+    }
 }

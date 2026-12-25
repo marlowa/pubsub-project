@@ -73,8 +73,8 @@ std::tuple<std::unique_ptr<KafkaClient>, std::string> KafkaClient::create(Role r
     if (client == nullptr) {
         return {nullptr, fmt::format("librdkafka could not make a client: {}", error.data())};
     }
-    // The client has taken the configuration.
-    configuration.release();
+    // The client has taken the configuration. release() returns the pointer just handed to librdkafka, which is not needed.
+    configuration.release(); // NOLINT(bugprone-unused-return-value) -- librdkafka owns the configuration now
     return {std::unique_ptr<KafkaClient>(new KafkaClient(client, std::move(wake_up))), ""};
 }
 

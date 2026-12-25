@@ -95,7 +95,7 @@ order_events::OrderEvent smallest_event(order_events::EventKind kind) {
 template <typename VenueEnum, typename Convert> void expect_same_names(Convert convert, const std::vector<std::string_view>& event_names) {
     size_t known = 0;
     for (int code = 0; code < 128; ++code) {
-        const auto value = static_cast<VenueEnum>(code);
+        const auto value = static_cast<VenueEnum>(code); // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
         const auto converted = static_cast<size_t>(convert(value));
         if (!venue::validate(value)) {
             EXPECT_EQ(converted, 0U) << "code " << code;
