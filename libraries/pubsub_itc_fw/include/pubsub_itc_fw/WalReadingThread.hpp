@@ -163,7 +163,7 @@ class WalReadingThread : public ApplicationThread {
     // send_answer_batch returns, or false when it has asked to read the next segment.
     [[nodiscard]] bool gather_segment(Answer& answer);
     // Sends the next batch of the answer, or closes it and reports it once all are sent; erases a closed answer.
-    // Returns true when it closed the answer that was being answered, so that the next one waiting can start.
+    // Returns true when it closed the answer, so that the next one waiting can start.
     [[nodiscard]] bool send_answer_batch(Answer& answer);
     void send_batch(Follower& follower);
     [[nodiscard]] bool read_next_record(Follower& follower, WalPosition written);

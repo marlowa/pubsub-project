@@ -21,6 +21,8 @@
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
@@ -299,6 +301,12 @@ void WalReadingThread::answer(const WalReadingCommand& command) {
     if (command.answerer == nullptr || !command.answerer->select || !command.answerer->encode_record || !command.answerer->encode_close) {
         throw PreconditionAssertion("WalReadingThread: an answer needs an answerer with all three of its functions", __FILE__, __LINE__);
     }
+    // Answers are told apart by their numbers. A second answer with the number of one still open would replace the open one
+    // part of the way through, and its number would be in answer_order_ twice, so every answer behind it would wait for ever.
+    if (answers_.count(command.answer_id) != 0) {
+        throw PreconditionAssertion(fmt::format("WalReadingThread: answer {} was asked for while an answer with that number is still open", command.answer_id),
+                                    __FILE__, __LINE__);
+    }
     auto answer = std::make_unique<Answer>();
     answer->id = command.answer_id;
     answer->connection = command.connection;
@@ -443,11 +451,13 @@ bool WalReadingThread::send_answer_batch(Answer& answer) {
                answer.connection.get_value(), answer.records_sent, answer.last_seq_no);
     const uint64_t closed = answer.id;
     answers_.erase(closed);
-    if (!answer_order_.empty() && answer_order_.front() == closed) {
-        answer_order_.pop_front();
-        return true;
+    // Only the first answer in answer_order_ is ever being answered, so the one closed is always that one. Anything else means
+    // the answers have been mixed up, and carrying on would send a connection records meant for another.
+    if (answer_order_.empty() || answer_order_.front() != closed) {
+        throw PubSubItcException(fmt::format("WalReadingThread: answer {} was closed while it was not the one being answered", closed));
     }
-    return false;
+    answer_order_.pop_front();
+    return true;
 }
 
 int64_t WalReadingThread::read_application_value() {

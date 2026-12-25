@@ -837,9 +837,10 @@ class AnsweringOwnerThread : public ApplicationThread {
     std::atomic<int64_t> answered_records{-1};
 
     // A second answer, asked for at once after the first, for the records after second_after up to second_through; none
-    // when second_after is negative.
+    // when second_after is negative. The first answer is number 7 and the second is number second_answer_id.
     AnsweringOwnerThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, std::string directory, WalFollowingPositions& positions, int64_t after,
-                         int64_t through, int64_t keep_newest, int64_t skip_newest, int64_t second_after = -1, int64_t second_through = 0)
+                         int64_t through, int64_t keep_newest, int64_t skip_newest, int64_t second_after = -1, int64_t second_through = 0,
+                         uint64_t second_answer_id = 8)
         : ApplicationThread(token, logger, reactor, "OwnerThread", owner_thread_id, make_queue_config(), make_allocator_config("OwnerPool"),
                             ApplicationThreadConfiguration{})
         , directory_(std::move(directory))
@@ -849,7 +850,8 @@ class AnsweringOwnerThread : public ApplicationThread {
         , keep_newest_(keep_newest)
         , skip_newest_(skip_newest)
         , second_after_(second_after)
-        , second_through_(second_through) {}
+        , second_through_(second_through)
+        , second_answer_id_(second_answer_id) {}
 
   protected:
     void on_initial_event() override {
@@ -866,7 +868,7 @@ class AnsweringOwnerThread : public ApplicationThread {
     void on_connection_established(ConnectionID id) override {
         ask(id, 7, after_, through_, keep_newest_, skip_newest_);
         if (second_after_ >= 0) {
-            ask(id, 8, second_after_, second_through_, 0, 0);
+            ask(id, second_answer_id_, second_after_, second_through_, 0, 0);
         }
     }
 
@@ -913,6 +915,7 @@ class AnsweringOwnerThread : public ApplicationThread {
     int64_t skip_newest_;
     int64_t second_after_;
     int64_t second_through_;
+    uint64_t second_answer_id_;
     Wal wal_;
 };
 
@@ -1014,6 +1017,59 @@ void the_reading_thread_answers(int64_t after, int64_t through, int64_t keep_new
     tests_common::remove_scratch_directory(directory);
 }
 
+// Asks for two answers with the same number, and checks that the reading thread refuses the second by stopping the owner's
+// reactor for a failure. The first answer is the whole day, read across every segment, so it is still open when the second
+// arrives: the second is posted straight after it, and reading the first segment alone takes far longer than that.
+void the_reading_thread_refuses_a_repeated_answer_number() {
+    const std::chrono::milliseconds timeout{30'000};
+    LoggerWithSink logger(FwLogLevel::Info);
+    const std::string directory = tests_common::make_scratch_directory("wal_following_repeated_answer");
+    WalFollowingPositions positions;
+
+    const ServiceRegistry owner_registry;
+    auto owner_reactor = std::make_unique<Reactor>(reactor_configuration(), owner_registry, logger.logger);
+    owner_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, owner_thread_id);
+    // Both answers are for every record from the start of the day, with no fixed end, no limit on how many, and none left out.
+    constexpr int64_t after_none = 0;
+    constexpr int64_t through_the_newest = 0;
+    constexpr int64_t keep_every_one = 0;
+    constexpr int64_t skip_none = 0;
+    constexpr uint64_t first_answer_id = 7;
+    auto owner = ApplicationThread::create<AnsweringOwnerThread>(logger.logger, *owner_reactor, directory, positions, after_none, through_the_newest,
+                                                                 keep_every_one, skip_none, after_none, through_the_newest, first_answer_id);
+    auto reading = ApplicationThread::create<WalReadingThread>(logger.logger, *owner_reactor, "WalReadingThread", reading_thread_id, make_queue_config(),
+                                                               make_allocator_config("ReadingPool"), owner_thread_id, directory, positions,
+                                                               std::vector<WalRecordConverter>{record_converter()}, WalApplicationValueReader{});
+    owner_reactor->register_thread(owner);
+    owner_reactor->register_thread(reading);
+    std::atomic<int> owner_status{-1};
+    ThreadWithJoinTimeout owner_reactor_thread([&]() { owner_status.store(owner_reactor->run(), std::memory_order_release); });
+    ASSERT_TRUE(wait_for([&]() { return owner_reactor->is_initialized(); }, timeout));
+    ASSERT_TRUE(wait_for([&]() { return owner->ready.load(std::memory_order_acquire); }, timeout));
+    const uint16_t port = owner_reactor->get_inbound_listener_port(0);
+
+    ServiceRegistry requester_registry;
+    requester_registry.add("owner", NetworkEndpointConfiguration{"127.0.0.1", port}, NetworkEndpointConfiguration{});
+    auto requester_reactor = std::make_unique<Reactor>(reactor_configuration(), requester_registry, logger.logger);
+    auto requester = ApplicationThread::create<RequesterThread>(logger.logger, *requester_reactor, 2);
+    requester_reactor->register_thread(requester);
+    ThreadWithJoinTimeout requester_reactor_thread([&]() { requester_reactor->run(); });
+
+    EXPECT_TRUE(wait_for([&]() { return owner_status.load(std::memory_order_acquire) >= 0; }, timeout)) << "the owner's reactor never stopped";
+    EXPECT_EQ(owner_status.load(std::memory_order_acquire), Reactor::stopped_for_a_failure_status);
+    EXPECT_FALSE(requester->closed.load(std::memory_order_acquire)) << "both answers were closed, so the repeated number was not refused";
+
+    requester_reactor->shutdown("test complete");
+    owner_reactor->shutdown("test complete");
+    if (requester_reactor_thread.joinable()) {
+        requester_reactor_thread.join();
+    }
+    if (owner_reactor_thread.joinable()) {
+        owner_reactor_thread.join();
+    }
+    tests_common::remove_scratch_directory(directory);
+}
+
 // Every fifth record from @p first to @p last.
 std::vector<int64_t> fifths(int64_t first, int64_t last) {
     std::vector<int64_t> numbers;
@@ -1045,6 +1101,11 @@ TEST(WalFollowingIntegrationTest, TwoAnswersAreSentOneAfterTheOtherInTheOrderAsk
 // As a returning member's undelivered reports are: a fixed range in the middle of the day, with no limit on how many.
 TEST(WalFollowingIntegrationTest, AnAnswerForAFixedRangeSendsOnlyTheChosenRecordsInIt) {
     the_reading_thread_answers(30'000, 31'000, 0, 0, fifths(30'005, 31'000));
+}
+
+// Answers are told apart by their numbers, so the reading thread refuses one asked for with the number of an answer still open.
+TEST(WalFollowingIntegrationTest, AnAnswerWithTheNumberOfOneStillOpenIsRefused) {
+    the_reading_thread_refuses_a_repeated_answer_number();
 }
 
 } // namespaces
