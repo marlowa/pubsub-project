@@ -63,8 +63,12 @@ std::tuple<bool, std::string> CpuLayout::load(const std::string& layout_file_pat
         return {false, "CPU layout file '" + layout_file_path + "' declares an empty background pool"};
     }
 
-    // Reporting only; a layout file without it is still usable.
-    static_cast<void>(layout_file.get_required("machine.name", machine_name_));
+    // Used only in reports, but required like every other setting, so that the file always says which machine it
+    // was worked out for.
+    const auto [has_machine_name, machine_name_error] = layout_file.get_required("machine.name", machine_name_);
+    if (!has_machine_name) {
+        return {false, "CPU layout file '" + layout_file_path + "' has no machine.name: " + machine_name_error};
+    }
 
     const std::string component_key = "components." + component_name;
 
@@ -88,7 +92,10 @@ std::tuple<bool, std::string> CpuLayout::load(const std::string& layout_file_pat
             return {false, "component '" + component_name + "' is admitted in '" + layout_file_path + "' but its hot_path_cores list is empty"};
         }
     } else {
-        static_cast<void>(layout_file.get_required(component_key + ".demotion_reason", demotion_reason_));
+        const auto [has_reason, reason_error] = layout_file.get_required(component_key + ".demotion_reason", demotion_reason_);
+        if (!has_reason) {
+            return {false, "component '" + component_name + "' is not admitted in '" + layout_file_path + "' but has no demotion_reason: " + reason_error};
+        }
     }
 
     // Absent for the JVM components, which have no Quill backend at all.

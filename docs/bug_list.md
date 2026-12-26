@@ -2624,7 +2624,12 @@ made required.
 reads must be in its file, names the `test_events` section as the one exception, and says that a few fields of the
 files written by tools may still be left out.
 
-**Still to do.** Point 1 for the files written by tools, and point 3. The credentials file and the
+**Done for the CPU layout file.** `machine.name`, and a component's `demotion_reason` when it is not admitted, are
+required: `scripts/cpu_layout.py` always writes both, and a layout without one is refused with the field named. A
+component's `quill_backend_core` stays optional, since the Java components have none.
+
+**Still to do.** Point 1 for the credentials file and the file of firm shares, both written by
+`db/export_credentials.py`, and point 3. The credentials file and the
 script that writes it from the database are not to be read in the sessions that did the rest, so their optional fields
 wait for Andrew. Point 3 is waiting on a decision: `environments/test-1.toml` has no drop copy session, so a gateway
 that refuses a file of sessions with no `[[session]]` in it would not start there, and what such a file should say is

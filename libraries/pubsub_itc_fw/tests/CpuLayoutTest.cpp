@@ -153,6 +153,7 @@ hot_path_cores = "1-2"
 TEST_F(CpuLayoutTest, EmptyBackgroundPoolIsRejected) {
     const std::string path = write_layout(R"(
 [machine]
+name = "test_machine"
 background_cores = ""
 
 [components.fix_order_gateway_a]
@@ -178,6 +179,7 @@ TEST_F(CpuLayoutTest, ComponentAbsentFromLayoutIsRejected) {
 TEST_F(CpuLayoutTest, AdmittedWithoutHotPathCoresIsRejected) {
     const std::string path = write_layout(R"(
 [machine]
+name = "test_machine"
 background_cores = "6-8"
 
 [components.fix_order_gateway_a]
@@ -192,6 +194,7 @@ admitted = true
 TEST_F(CpuLayoutTest, AdmittedWithEmptyHotPathCoresIsRejected) {
     const std::string path = write_layout(R"(
 [machine]
+name = "test_machine"
 background_cores = "6-8"
 
 [components.fix_order_gateway_a]
@@ -232,11 +235,45 @@ TEST_F(CpuLayoutTest, DemotedComponentLoadsAndReportsWhy) {
     EXPECT_EQ(layout.demotion_reason(), "ranked below the cores this machine had left");
 }
 
-// machine.name is reporting only, and quill_backend_core is absent for the JVM components
-// which have no Quill backend at all. Neither may turn a usable layout into a failure.
-TEST_F(CpuLayoutTest, MachineNameAndQuillBackendCoreAreOptional) {
+// quill_backend_core is left out for the Java components, which have no Quill backend at all.
+TEST_F(CpuLayoutTest, AComponentWithNoQuillBackendCoreIsUsable) {
     const std::string path = write_layout(R"(
 [machine]
+name = "test_machine"
+background_cores = "6-8"
+
+[components.admin_service]
+admitted = false
+demotion_reason = "not ranked -- background by default"
+)");
+    CpuLayout layout;
+    const auto [loaded, error] = layout.load(path, "admin_service");
+    ASSERT_TRUE(loaded) << error;
+
+    EXPECT_EQ(layout.machine_name(), "test_machine");
+    EXPECT_FALSE(layout.quill_backend_core().has_value());
+    EXPECT_FALSE(layout.is_admitted());
+}
+
+TEST_F(CpuLayoutTest, ALayoutThatDoesNotNameItsMachineIsRefused) {
+    const std::string path = write_layout(R"(
+[machine]
+background_cores = "6-8"
+
+[components.admin_service]
+admitted = false
+demotion_reason = "not ranked -- background by default"
+)");
+    CpuLayout layout;
+    const auto [loaded, error] = layout.load(path, "admin_service");
+    EXPECT_FALSE(loaded);
+    EXPECT_NE(error.find("has no machine.name"), std::string::npos) << error;
+}
+
+TEST_F(CpuLayoutTest, AComponentNotAdmittedThatGivesNoReasonIsRefused) {
+    const std::string path = write_layout(R"(
+[machine]
+name = "test_machine"
 background_cores = "6-8"
 
 [components.admin_service]
@@ -244,18 +281,16 @@ admitted = false
 )");
     CpuLayout layout;
     const auto [loaded, error] = layout.load(path, "admin_service");
-    ASSERT_TRUE(loaded) << error;
-
-    EXPECT_TRUE(layout.machine_name().empty());
-    EXPECT_FALSE(layout.quill_backend_core().has_value());
-    EXPECT_FALSE(layout.is_admitted());
+    EXPECT_FALSE(loaded);
+    EXPECT_NE(error.find("has no demotion_reason"), std::string::npos) << error;
 }
 
 namespace {
 
 // A layout giving the named component the given cores, all of them in the background pool too.
 std::string layout_with_cores(const std::string& cores) {
-    return "[machine]\nbackground_cores = \"" + cores + "\"\n\n[components.sequencer_primary]\nadmitted = true\nhot_path_cores = \"" + cores + "\"\n";
+    return "[machine]\nname = \"test_machine\"\nbackground_cores = \"" + cores + "\"\n\n[components.sequencer_primary]\nadmitted = true\nhot_path_cores = \"" +
+           cores + "\"\n";
 }
 
 bool masks_equal(const cpu_set_t& first, const cpu_set_t& second) {

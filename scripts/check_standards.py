@@ -1625,7 +1625,6 @@ _REFUSED_SETTING = ('looked for only in order to refuse it: a file that sets it 
 _CREDENTIALS_TO_DO = ("in the authentication service's credentials file, which a script writes from the database export: "
                       'not yet required, BUG-0370 point 1')
 _FIRM_SHARES_TO_DO = "in the sequencer's file of firm shares: not yet required, BUG-0370 point 1"
-_CPU_LAYOUT_TO_DO = 'in the CPU layout file that deployment writes: not yet required, BUG-0370 point 1'
 _CPU_LAYOUT_JAVA = ('in the CPU layout file, left out on purpose for the Java components, which have no Quill backend; '
                     'whether the file should say so in another way is still to be decided, BUG-0370 point 1')
 
@@ -1641,8 +1640,6 @@ _PERMITTED_OPTIONAL_SETTINGS = [
      _CREDENTIALS_TO_DO),
     ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'gateway_types', _CREDENTIALS_TO_DO),
     ('applications/sequencer/FirmShares.cpp', 'share_key', _FIRM_SHARES_TO_DO),
-    ('libraries/pubsub_itc_fw/src/CpuLayout.cpp', 'machine.name', _CPU_LAYOUT_TO_DO),
-    ('libraries/pubsub_itc_fw/src/CpuLayout.cpp', '.demotion_reason', _CPU_LAYOUT_TO_DO),
     ('libraries/pubsub_itc_fw/src/CpuLayout.cpp', '.quill_backend_core', _CPU_LAYOUT_JAVA),
 ]
 
