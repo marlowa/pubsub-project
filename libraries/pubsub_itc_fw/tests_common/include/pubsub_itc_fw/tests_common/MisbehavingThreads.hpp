@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <thread>
@@ -130,22 +131,50 @@ class ThrowingTerminationThread : public ApplicationThread {
     void on_itc_message(const EventMessage& /*message*/) override {}
 };
 
-// Blocks forever in ITC message processing.
+/**
+ * @brief Stays in its handler for an ITC message, so that it misses the reactor's shutdown timeout and is abandoned.
+ *
+ * It stays there until the test calls finish_and_wait, and a test that abandons one calls that last. Otherwise the
+ * thread is still running, and still able to write to its logger, when the test program exits and the exit destroys
+ * the loggers. ThreadSanitizer reports that as a data race, rightly, because nothing orders the two: it is the hazard
+ * Reactor::abort_if_thread_abandoned exists to stop a component running into.
+ */
 class RogueITCThread : public ApplicationThread {
   public:
     RogueITCThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, const std::string& thread_name, ThreadID thread_id,
                    const QueueConfiguration& queue_config, const AllocatorConfiguration& allocator_config)
         : ApplicationThread(token, logger, reactor, thread_name, thread_id, queue_config, allocator_config, ApplicationThreadConfiguration{}) {}
 
+    /**
+     * @brief Lets the handler return, and waits up to five seconds for the thread to finish.
+     *
+     * The reactor has shut down and told the thread to stop, so once the handler returns the thread leaves its loop.
+     * has_exited is the thread's last act, so once it is true nothing the thread did can overlap what the test program
+     * does next.
+     *
+     * @return Whether the thread finished within the five seconds.
+     */
+    [[nodiscard]] bool finish_and_wait() {
+        may_finish_.store(true, std::memory_order_release);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!has_exited() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return has_exited();
+    }
+
   protected:
     void on_initial_event() override {}
     void on_app_ready_event() override {}
 
     void on_itc_message(const EventMessage& /*message*/) override {
-        for (;;) {
+        while (!may_finish_.load(std::memory_order_acquire)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
     }
+
+  private:
+    std::atomic<bool> may_finish_{false};
 };
 
 } // namespaces

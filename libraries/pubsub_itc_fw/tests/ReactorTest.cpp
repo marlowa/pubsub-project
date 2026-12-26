@@ -517,11 +517,14 @@ TEST_F(ReactorTest, RogueThreadBlocksInITCMessageReactorStillShutsDown) {
     // Give the rogue thread time to enter on_itc_message().
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
-    // Trigger shutdown. Rogue thread will never exit on its own.
+    // Trigger shutdown. The rogue thread will not exit on its own.
     reactor_->shutdown("test shutdown");
 
     EXPECT_TRUE(reactor_->is_finished());
     EXPECT_TRUE(rogue->is_running()); // Rogue thread never exited
+    // Last, so that the rogue is not still running, and able to write to its logger, when the test program exits and
+    // destroys the loggers. See RogueITCThread.
+    EXPECT_TRUE(rogue->finish_and_wait()) << "the rogue did not finish once its handler was let return";
 }
 
 // A thread that would not stop is recorded, and the process must not return past it.
@@ -572,6 +575,9 @@ TEST_F(ReactorTest, AbandonedRogueThreadIsRecordedAsStillRunning) {
     // The question a component actually asks. A timeout says how long a thread was given; this
     // says whether it is still running now, which is the only state that makes exiting unsafe.
     EXPECT_TRUE(reactor_->abandoned_thread_still_running());
+    // Last, so that the rogue is not still running, and able to write to its logger, when the test program exits and
+    // destroys the loggers. See RogueITCThread.
+    EXPECT_TRUE(rogue->finish_and_wait()) << "the rogue did not finish once its handler was let return";
 }
 
 // The case that must stay silent, and the one a profiling run depends on: an ordinary shutdown,
@@ -1380,6 +1386,9 @@ TEST_F(ReactorTest, AnAbandonedThreadStillRunningAbortsTheProcess) {
     }
     // NOLINTNEXTLINE(misc-include-cleaner)
     EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT) << "abort_if_thread_abandoned returned although the abandoned thread is still running";
+    // Last, so that the rogue is not still running, and able to write to its logger, when the test program exits and
+    // destroys the loggers. See RogueITCThread.
+    EXPECT_TRUE(rogue->finish_and_wait()) << "the rogue did not finish once its handler was let return";
 }
 
 // A thread that missed the shutdown timeout but has since finished leaves nothing running underneath, so
