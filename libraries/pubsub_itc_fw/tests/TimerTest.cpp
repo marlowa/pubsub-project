@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/timerfd.h>
 #include <unistd.h>
 
@@ -854,13 +855,20 @@ class FloodedThread : public ApplicationThread {
 
 namespace {
 
-// Starts the thread, then sends it every message at once, faster than it handles them, and waits until it has handled
-// them all.
+// Starts the thread, then sends it half the messages at once, faster than it handles them, and the other half three
+// timer intervals later, and waits until it has handled them all. The thread is still busy with the first half when the
+// second arrives, so a ring of the timer is put in the queue between the two halves, ahead of the second. A thread
+// that did not hold its timer events back would then run the timer in the middle of the flood; with every message
+// sent at once, every ring would be queued behind them all, and the order of the queue alone would hold it back.
 bool flood(const std::shared_ptr<FloodedThread>& thread, const std::function<bool(std::function<bool()>, int)>& wait_for) {
     if (!wait_for([&] { return thread->timer_started.load(std::memory_order_acquire); }, wait_milliseconds)) {
         return false;
     }
-    for (int index = 0; index < flood_messages; ++index) {
+    for (int index = 0; index < flood_messages / 2; ++index) {
+        thread->post_message(ThreadID{1}, EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0));
+    }
+    std::this_thread::sleep_for(3 * flood_timer_interval);
+    for (int index = flood_messages / 2; index < flood_messages; ++index) {
         thread->post_message(ThreadID{1}, EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0));
     }
     return wait_for([&] { return thread->messages_handled.load(std::memory_order_acquire) >= flood_messages; }, 10 * wait_milliseconds);
@@ -1548,6 +1556,61 @@ TEST_F(TimerTest, AThreadServingDataFirstHandlesAMessageQueuedBehindARingBeforeT
 
     const std::lock_guard lock(t->order_mutex);
     EXPECT_EQ(t->order, "12T") << "the timer event was dealt with before a data message that was waiting";
+}
+
+// AllTheTimersThread -- creates every timer its block of timer numbers allows, timers_in_a_block - 1 of them, while it
+// initialises, then asks for one more and keeps the text of the refusal.
+
+class AllTheTimersThread : public ApplicationThread {
+  public:
+    AllTheTimersThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "AllTheTimersThread", ThreadID{1}, make_queue_config(), make_allocator_config("AllTimersPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<int> created{0};
+    std::string one_more_refusal;
+
+  protected:
+    void on_app_ready_event() override {
+        for (int index = 0; index < timers_in_a_block - 1; ++index) {
+            static_cast<void>(create_timer(TimerType(TimerType::SingleShot)));
+            created.fetch_add(1, std::memory_order_relaxed);
+        }
+        try {
+            static_cast<void>(create_timer(TimerType(TimerType::SingleShot)));
+        } catch (const PreconditionAssertion& refusal) {
+            one_more_refusal = refusal.what();
+        }
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {}
+};
+
+// A thread's timers are numbered from its own block of timers_in_a_block numbers, the first of which is not used, so it
+// may create timers_in_a_block - 1 of them; one more would take a number from the next thread's block. Each timer has a
+// descriptor, so the test first raises its own limit on open descriptors to make room for them all. It fails, rather
+// than being skipped, on a machine whose hard limit is too low, so that the check is never silently left out. The limit
+// is not put back afterwards, because the timers' descriptors stay open until the reactor is destroyed in TearDown.
+TEST_F(TimerTest, AThreadCannotCreateMoreTimersThanItsBlockOfNumbersHolds) {
+    constexpr rlim_t descriptors_needed = timers_in_a_block + 1024;
+    rlimit limit{};
+    ASSERT_EQ(::getrlimit(RLIMIT_NOFILE, &limit), 0);
+    if (limit.rlim_cur < descriptors_needed) {
+        ASSERT_GE(limit.rlim_max, descriptors_needed) << "this test needs " << descriptors_needed << " open descriptors and the hard limit here is "
+                                                      << limit.rlim_max << "; raise it (ulimit -Hn) to run the test";
+        limit.rlim_cur = descriptors_needed;
+        ASSERT_EQ(::setrlimit(RLIMIT_NOFILE, &limit), 0);
+    }
+
+    make_reactor(std::chrono::milliseconds(20'000));
+    auto t = ApplicationThread::create<AllTheTimersThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return t->get_lifecycle_state().as_tag() == ThreadLifecycleState::Operational; }, 20'000))
+        << "the thread never became operational";
+
+    EXPECT_EQ(t->created.load(), timers_in_a_block - 1);
+    EXPECT_NE(t->one_more_refusal.find("the most one thread may"), std::string::npos) << "refusal: '" << t->one_more_refusal << "'";
 }
 
 } // namespaces

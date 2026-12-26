@@ -1158,16 +1158,10 @@ void Reactor::check_for_stuck_threads() {
                     }
                     PUBSUB_LOG(logger_, FwLogLevel::Debug, "Thread {} callback not finished yet, taken [{}] ms so far", thread->get_thread_name(), ms);
                 }
-            } else if (state == ThreadLifecycleState::Started) {
-                PUBSUB_LOG(logger_, FwLogLevel::Info, "Thread {} is started but init not complete, checking if stuck", thread->get_thread_name());
-                auto now = HighResolutionClock::now();
-                auto duration = now - thread->get_time_event_started();
-                if (duration > config_.init_phase_timeout_) {
-                    auto reason = fmt::format("Thread {} callback appears to be stuck during Init", thread->get_thread_name());
-                    shutdown(reason);
-                    return;
-                }
             }
+            // No thread is still initialising here: this runs from the housekeeping timer, which starts only once every
+            // thread is operational, and a thread slow to get there is dealt with by initialize_threads, which gives up
+            // after init_phase_timeout_.
         }
     }
 }

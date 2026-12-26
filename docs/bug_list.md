@@ -2120,21 +2120,31 @@ say: `AnOrdinaryTimerDoesNotRunWhileAThreadThatPrioritisesDataIsFlooded` passes 
 back, because every message of its flood is queued before the first ring; and `RouteMessageFromNonRunningOriginIsIgnored`
 sends to a thread that is not running, so the message is dropped before the origin is looked at.
 
-**What is left of batch 1a.** Six of the fourteen have no test, for these reasons:
+**The rest of batch 1a, agreed with Andrew on 26 December 2026.**
 
-- T6 (stopping a timer moves its arming number on) and R14 (a thread stuck while initialising shuts the reactor down)
-  change code that can make no difference. A ring left in the queue after a stop is dropped because the timer is marked
-  as not running, and starting the timer again moves the number on in any case. The check for a thread still
-  initialising runs only in the reactor's housekeeping, which starts only once every thread is operational, so no
-  thread is then still initialising.
-- R3 (`Reactor::run` returns the failure status when an exception escapes its event loop) makes a difference only when
-  an ordinary shutdown was already asked for before the exception, because the shutdown the exception asks for records
-  the failure otherwise.
-- T17 (a thread may create at most 65,535 timers) needs a test that opens 65,535 timer descriptors, which fails on a
-  machine whose limit on open descriptors is lower.
-- R18, R20 and R25 are parts of how a command wakes a sleeping reactor. With any of them broken, a command waits for the
-  next thing that wakes the reactor, at worst its housekeeping timer, and is delayed rather than lost. A test would have
-  to measure how long a command waits.
+- T6 (stopping a timer moved its arming number on) and R14 (a thread stuck while initialising shut the reactor down)
+  were code that could make no difference, and are removed. A ring left in the queue after a stop is dropped because
+  the timer is marked as not running, and the next start moves the number on. The check for a thread still
+  initialising ran only in the reactor's housekeeping, which starts only once every thread is operational; a thread
+  slow to get there is dealt with by `initialize_threads`, which gives up after `init_phase_timeout_`.
+- R3 (`Reactor::run` returns the failure status when an exception escapes its event loop) has no test. It makes a
+  difference only when an ordinary shutdown was already asked for before the exception, because otherwise the shutdown
+  the exception asks for records the failure.
+- T17 is tested by `TimerTest.AThreadCannotCreateMoreTimersThanItsBlockOfNumbersHolds`, which creates all 65,535
+  timers. It raises its own process's limit on open descriptors first, and fails, rather than being skipped, where the
+  hard limit is too low.
+- R18 is tested by `ReactorTest.SleepingReactorIsWokenByACommand`: with the housekeeping timer pushed to a minute, a
+  command to a sleeping reactor must take effect within 200 ms.
+- R20 and R25 are not caught by that test, and cannot be by any test of how long a command waits. R20 is the look at
+  the command queue as the reactor stops polling; the event loop looks at the queue again straight afterwards, after the
+  same barrier, and takes what it finds without waiting, so a command is never left behind. R25 is the share of
+  commands taken when the wake descriptor rings; without it, the next pass of the event loop takes them, microseconds
+  later, unless every pass finds another event waiting.
+- The two existing tests that showed less than their names say are corrected. The flood in
+  `AnOrdinaryTimerDoesNotRunWhileAThreadThatPrioritisesDataIsFlooded` and the two tests that share it is now sent in two
+  halves, 60 ms apart, so that a ring of the timer is queued ahead of the second half; the test now fails three times
+  out of three when timer events are not held back. `RouteMessageFromNonRunningOriginIsIgnored` now sends to a thread
+  that is running, and fails three times out of three when the reactor does not look at where a message came from.
 
 Batches 1b, the queues, and 1c, the allocators, follow.
 

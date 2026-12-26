@@ -44,7 +44,7 @@ holds that ring's arming number, so the thread leaves it alone; the ring of the 
 Only rings of the same start are combined, and they are the ones that mean the same thing.
 
 Zero cannot be confused with a start, because no start is given the arming number zero (`next_arming_number`). The
-arming number moves on by one at every start and every stop, so two starts share a number only four thousand million
+arming number moves on by one at every start, so two starts share a number only four thousand million
 starts apart, and a ring would have to wait in the queue that long for them to be confused.
 
 ## 4. Why no ring is lost

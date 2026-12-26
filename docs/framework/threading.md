@@ -388,13 +388,16 @@ For a thread in `Operational`:
 - If `time_event_started_ > time_event_finished_`, a callback is running now. If it has been
   running for longer than `itc_maximum_inactivity_interval_` (default 60 s), the reactor shuts
   down the whole process with the reason "callback appears to be stuck". Below that limit it
-  logs, at Info, how long the callback has taken so far.
+  logs, at Debug, how long the callback has taken so far.
 - Otherwise the most recent callback has finished. If it took longer than
   `itc_maximum_inactivity_interval_`, the reactor shuts down the process with the reason
   "callback took too long".
 
-For a thread still in `Started`, the reactor shuts down the process if more than
-`init_phase_timeout_` (default 10 s) has passed since `time_event_started_`.
+No thread is still initialising when this check runs. The housekeeping timer that runs it starts
+only once every thread is operational. Before that, `initialize_threads()` waits for each thread
+to start, to handle its `Initial` event and to become operational, and if any thread takes longer
+than `init_phase_timeout_` (default 10 s) at any of those steps, the start-up fails and the
+reactor shuts down.
 
 An idle thread (queue empty, blocked in `epoll_wait`) is never mistaken for a stuck one: it
 sits between messages with `time_event_started_ <= time_event_finished_`, and the gap between

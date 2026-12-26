@@ -351,9 +351,9 @@ void ApplicationThread::stop_timer(TimerID id) {
     if (!timer.running) {
         return;
     }
+    // A ring already in the queue is dropped when it is reached, because the timer is no longer running; the next
+    // start moves the arming number on, so that ring is not taken for the new start's.
     timer.running = false;
-    // Moved on so that a ring already in the queue is dropped when it is reached.
-    timer.arming_number = next_arming_number(timer.arming_number);
 
     ReactorControlCommand command(ReactorControlCommand::CommandTag::StopTimer);
     command.owner_thread_id_ = thread_id_;

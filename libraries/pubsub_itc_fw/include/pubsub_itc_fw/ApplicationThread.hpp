@@ -353,9 +353,9 @@ class ApplicationThread {
      * **A ring from an earlier start**
      * --------------------------------
      * A timer can ring just before it is stopped or started again, leaving its ring waiting in this thread's queue.
-     * Each timer keeps an arming number (TimerArmingNumber), moved on by every start and every stop, which each ring
-     * carries; a ring whose number is out of date is dropped before `on_timer_event` is called. So once `stop_timer` returns, `on_timer_event` is not called
-     * for that timer until it is started again, and once `start_timer` returns, it is called only for the new start.
+     * Each timer keeps an arming number (TimerArmingNumber), moved on by every start, which each ring carries. A ring
+     * whose number is out of date, or of a timer that is stopped, is dropped before `on_timer_event` is called. So once `stop_timer` returns, `on_timer_event`
+     * is not called for that timer until it is started again, and once `start_timer` returns, it is called only for the new start.
      *
      * **Safety Guarantees**
      * ---------------------

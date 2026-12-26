@@ -805,8 +805,10 @@ TEST_F(ReactorTest, RouteMessageFromNonRunningOriginIsIgnored) {
     const ReactorConfiguration configuration;
     Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
 
-    auto target_thread = ApplicationThread::create<NeverStartingThread>(logger_with_sink_.logger, reactor, "TargetThread", ThreadID(1), make_queue_config(),
-                                                                        make_allocator_config());
+    // A thread that is running and operational, so that the message is not dropped for the target's sake before the
+    // origin is looked at.
+    auto target_thread =
+        ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "TargetThread", ThreadID(1), make_queue_config(), make_allocator_config());
 
     reactor.register_thread(target_thread);
 
@@ -1408,4 +1410,34 @@ TEST_F(ReactorTest, AnAbandonedThreadThatHasSinceFinishedDoesNotAbortTheProcess)
 
     reactor_->abort_if_thread_abandoned();
     SUCCEED();
+}
+
+// The counterpart of PollingReactorFindsACommandWithoutBeingWoken: a reactor that does not poll sleeps in epoll_wait,
+// and a command must wake it. The housekeeping timer, which would otherwise wake it within a second, is pushed beyond
+// the length of the test, and nothing else can wake it, so a command that did not wake the reactor would wait a minute.
+// The timer is asked for when the thread is messaged, once the reactor has been asleep for 200 ms, so that the command
+// arrives at a sleeping reactor and not one still starting its threads. 200 ms is far longer than a woken reactor
+// takes, which is microseconds, and far shorter than the minute a reactor that was not woken would wait.
+TEST_F(ReactorTest, SleepingReactorIsWokenByACommand) {
+    ReactorConfiguration configuration;
+    configuration.init_phase_timeout_ = std::chrono::milliseconds(2000);
+    configuration.spin_before_block = std::chrono::microseconds{0};
+    configuration.inactivity_check_interval_ = std::chrono::seconds{60};
+    reactor_ = std::make_unique<Reactor>(configuration, service_registry_, logger_with_sink_.logger);
+
+    auto thread = ApplicationThread::create<TimerSchedulingThread>(logger_with_sink_.logger, *reactor_, "timers", ThreadID{1}, make_queue_config(),
+                                                                   make_allocator_config());
+    thread->timers_wanted = 1;
+    thread->schedule_when_messaged = true;
+    reactor_->register_thread(thread);
+    reactor_thread_ = std::make_unique<ThreadWithJoinTimeout>([this] { reactor_->run(); });
+
+    ASSERT_TRUE(became_true_within([this] { return reactor_->is_initialized(); }, std::chrono::milliseconds(2000)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    reactor_->route_message(ThreadID{1}, EventMessage::create_itc_message(ThreadID{1}, nullptr, 0));
+
+    EXPECT_TRUE(became_true_within([&] { return thread->distinct_timers_fired() == 1; }, std::chrono::milliseconds(200)))
+        << "the timer did not fire within 200 ms, so the command to start it did not wake the sleeping reactor";
+    EXPECT_EQ(thread->timers_scheduled(), 1U);
 }
