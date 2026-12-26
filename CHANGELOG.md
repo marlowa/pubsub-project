@@ -9,6 +9,86 @@ change in any release.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+This release adds two components: the drop copy gateway, which sends members' risk systems a copy of their execution
+reports, and the order activity recorder, which publishes what happens to every order to Kafka. Forty-five entries of the
+bug list were closed or dismissed in this release, and the list now holds 388 entries: 72 bugs are open, 4 of them high
+severity. `docs/history/releases/v0.8.0.md` gives the highlights and what to change when upgrading.
+
+### Added
+
+- **The drop copy gateway**, `applications/drop_copy_gateway`, runs as two instances, a and b, as the order gateways do.
+  A drop copy client logs on over FIX with a comp id that may log on to no order gateway, and is sent a copy of the
+  execution reports of the firms and comp ids its session is configured for, read from the matching engine
+  publishers' topic of execution reports. A session that falls too far behind is reported, and a client logged on at
+  the end of the trading day is sent a Logout before both gateways stop (BUG-0316, BUG-0341). The FIX session code it
+  shares with the FIX order gateway is in a library of its own (BUG-0315). The Java test client can log on to either
+  instance. Scenarios 140 to 144, 146 and 163 check it.
+- **The order activity recorder**, `applications/order_activity_recorder`, makes an event of each execution report,
+  written in Avro, and publishes it to Kafka through the new external messaging library,
+  `libraries/external_messaging`. Two instances run, of which the leader publishes; a leader that cannot reach Kafka
+  gives way to one that can. The venue never halts because the recorder cannot publish. The leading matching engine
+  publisher reports at Critical when the recorder falls behind, and the end of the trading day waits a limited time for
+  the recorder and never longer. A day that has ended can be published again with `scripts/trading_day.py replay`, to a
+  recovery topic of its own. The deployment sets up Kafka's topics and the schema registry, Apicurio, and the recorder
+  logs in to Kafka with a password, a client certificate or, in a build that has it, Kerberos. The order event checker, a
+  Java program, follows each order from the venue to a consumer, and a web page on port 8083 shows the orders
+  published (`docs/pubsub/oar_external_stream.md`). Scenarios 150 to 162 check it.
+- **The book has a configuration chapter**, which gives every setting each C++ component reads, what values it accepts,
+  and the environment file and trading schedule they come from.
+- **The release check runs every test program under ThreadSanitizer**, and a release check that passes every stage
+  writes a record for its commit; `scripts/release_notes_for_github.py` writes a release's text only for a commit with
+  such a record (BUG-0368).
+- **The Kafka producer, its clients and its report thread are tested against librdkafka's own Kafka cluster**, run
+  inside the test.
+- librdkafka 2.15.1 and Avro C++ 1.12.2 are third-party libraries of the build, named by `RDKAFKA_VERSION` and
+  `AVRO_CPP_VERSION`.
+
+### Changed
+
+- **Every setting a component reads must be in its file**, and a component whose file leaves one out does not start.
+  The few exceptions are listed in the configuration chapter, and `scripts/check_standards.py` refuses code that reads
+  a setting as optional (BUG-0370). A credential now always carries its cancel-on-disconnect setting, its throttle
+  limits and its gateway types, and the administration service sends them with each new password.
+- **The write-ahead log is never trimmed**: it is kept whole for its trading day, and the disk is sized for it
+  (R-0248).
+- **A WAL record's checksum is computed a word at a time**, and a record larger than 512 bytes is no longer copied
+  through a buffer from the heap (BUG-0357, BUG-0323). `ha_test.py` checks the checksums with the library's own code
+  (BUG-0358).
+- **A subscriber that has caught up is sent a new record in microseconds, not milliseconds**, and a subscription to a
+  topic with few records no longer reads the whole WAL in one go (BUG-0348, BUG-0350, BUG-0351).
+- **A timer start and cancel no longer create and destroy a timer** (BUG-0128), and a timer whose handler is slower
+  than its interval no longer runs the handler once for every ring it missed, back to back (BUG-0360).
+- **While the leader trades alone it syncs the WAL to disk at a set interval**, one second in the shipped files, so a
+  power failure on its machine loses at most about that much (BUG-0135). The follower sequencer keeps up with its leader under overload (BUG-0264).
+- **The FIX gateway behaves as a FIX session should**: it sends heartbeats and test requests to a member that goes
+  quiet, confirms a logon that resets both sides' numbering, and keeps numbers a resend still needs (BUG-0317 to
+  BUG-0319); scenario 145 checks a quiet session. It refuses text that is not valid UTF-8, a cancel whose Symbol or OrderQty is too long (BUG-0335), and an
+  order with too many repeating-group entries (BUG-0324), and sends every field an execution report has (BUG-0340).
+- **A request to cancel must name the order's own Symbol and Side** (BUG-0336), and a cancel that fails inside the
+  matching engine leaves the order shown as open (BUG-0337). The matching engine's report accepting an order carries
+  every field of the order (BUG-0339, R-0237).
+- **What each part of the venue does with a message it cannot decode is decided and built**, so a malformed message
+  from one member cannot stop the venue (BUG-0326, BUG-0327).
+- **Logons are matched to their exchanges**, so two gateways logging members on at once no longer cause a genuine
+  member to be refused (BUG-0203, BUG-0359). The administration and authentication services check each other's
+  certificates (BUG-0343), and the library's outgoing TLS connections check that a certificate names the server
+  (BUG-0342).
+- **clang-tidy runs through CMake on each file as it is built**, every file includes each header it uses, on Mint and
+  in the Rocky 8 image, and the warnings fell from 50 categories to 17 (BUG-0305).
+- **Names in the code are written out in full**, and `-Wshadow` is an error.
+
+### Fixed
+
+- A matching engine asking to lead while still catching up could never finish (BUG-0287), and a standby engine whose
+  connection was closed while it cancelled many orders stopped following the WAL (BUG-0349).
+- A member could fill the sequencer's record of commands with cancels that each named the one before (BUG-0338).
+- `LockFreeMessageQueue` never destroyed the object a message was moved out of (BUG-0382), and a component could
+  return from `main` past a thread it had abandoned (BUG-0380).
+- Doxygen stopped on the include graph of `Reactor.cpp` (BUG-0369), and the ThreadSanitizer build had not compiled
+  since November (BUG-0368).
+
 ## [0.7.0] - 2026-12-06
 
 New features are still frozen while the design is restored under `docs/history/recovery_plan.md`, and phase 12, returning

@@ -1,10 +1,10 @@
 # pubsub_itc_fw
 
-![version](https://img.shields.io/badge/version-v0.7.0-orange)
+![version](https://img.shields.io/badge/version-v0.8.0-orange)
 ![C++](https://img.shields.io/badge/C%2B%2B-17-blue)
 ![license](https://img.shields.io/badge/license-Apache--2.0-green)
 
-**Current version:** v0.7.0 — see [CHANGELOG.md](CHANGELOG.md). Development continues. [docs/project_status.md](docs/project_status.md) says what works, what is known to be wrong, and where to start.
+**Current version:** v0.8.0 — see [CHANGELOG.md](CHANGELOG.md). Development continues. [docs/project_status.md](docs/project_status.md) says what works, what is known to be wrong, and where to start.
 
 ---
 

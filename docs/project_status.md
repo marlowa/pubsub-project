@@ -1,6 +1,6 @@
 # Project status {#project_status}
 
-The version is 0.7.0. The design rests on the principles in [design_principles.md](design_principles.md),
+The version is 0.8.0. The design rests on the principles in [design_principles.md](design_principles.md),
 which the build enforces where it can. This page says what the project is, what has been shown to work,
 what is known to be wrong, and where anyone picking it up should start.
 
@@ -10,10 +10,15 @@ what is known to be wrong, and where anyone picking it up should start.
   allocators, TCP inter-process communication, timers, a memory-mapped write-ahead log, pub/sub
   over that WAL, and a serialisation code generator.
 - **A trading venue built on it**, in `applications/`: FIX and binary order gateways, a sequencer,
-  a matching engine, an authentication service, arbiters and a witness. The sequencer, matching
-  engine and arbiters each run as a pair of instances.
+  a matching engine, matching engine publishers, a drop copy gateway, an order activity recorder that
+  publishes every order's events to Kafka, an authentication service, arbiters and a witness. The
+  sequencer, matching engine, matching engine publisher, order activity recorder and arbiters each run
+  as a pair of instances, of which one leads.
+- **An external messaging library**, `libraries/external_messaging`, through which the order
+  activity recorder publishes to Kafka, or to an implementation that keeps the events in memory.
 - **A Java admin service and FIX test client**, in `java/`.
-- **A functional specification**, `docs/book`, stating 201 requirements.
+- **A functional specification**, `docs/book`, stating 240 requirements, with a chapter that
+  describes every setting each component reads.
 - **One list of design principles**, [design_principles.md](design_principles.md), agreed, with
   where each holds and where it is broken today.
 
