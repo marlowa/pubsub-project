@@ -189,7 +189,7 @@ R-0183     active    2026-11-22  An instrument expires after trading on its expi
 R-0184     active    2026-11-22  The rate of instrument updates is configurable and bounded
 R-0185     active    2026-12-06  A write-ahead log belongs to one trading day
 R-0186     active    2026-12-06  A write-ahead log is coupled to the software that wrote it
-R-0187     active    2026-12-06  WAL reclamation does not discard a record a legitimate reader still needs
+R-0187     retired   2026-12-06  WAL reclamation does not discard a record a legitimate reader still needs
 R-0188     active    2026-12-06  A component restarts only from state it can establish
 R-0189     active    2026-12-06  Invalid configuration is rejected before a component starts
 R-0190     active    2026-12-06  A process crash is distinguishable from an ordinary shutdown
@@ -250,3 +250,4 @@ R-0244     active    2026-12-23  No timer is created or destroyed during the tra
 R-0245     active    2026-12-23  An expiry from a start that has been replaced is never acted on
 R-0246     active    2026-12-23  A session's deadline is acted on no earlier than it falls due, and soon after
 R-0247     active    2026-12-23  Removing a deadline that has gone never removes another
+R-0248     active    2026-12-25  A write-ahead log is kept whole for its trading day

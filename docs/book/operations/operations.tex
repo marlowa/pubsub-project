@@ -81,21 +81,26 @@ together with the log. The matching software is an explicit part of that retaine
 artefact set. A log kept without it is not a replayable historical record under this
 design.
 
-\subsection{Truncation and reclamation}
+\subsection{The log is kept whole}
 \label{subsec:operations:wal_truncation}
 
-\begin{requirement}{R-0187}{WAL reclamation does not discard a record a legitimate reader still needs}
-  Any segment reclamation shall use the lowest position still held by a legitimate
-  reader, and shall delete only whole segments wholly behind that position. It shall
-  not reclaim history needed for restart, catch-up or an acknowledged subscriber.
-  \rationale{The WAL is a shared replay source. Deleting a record one reader still needs
-  can turn an ordinary restart or slow consumer into permanent loss.}
-  \uncovered{no scenario exercises WAL reclamation against every legitimate reader}
+\begin{requirement}{R-0248}{A write-ahead log is kept whole for its trading day}
+  No segment of a write-ahead log shall be deleted, truncated or reclaimed while the
+  venue runs. The whole of the day's log shall remain on disk until the end of the
+  trading day, when it is archived.
+  \rationale{The write-ahead log is the venue's record of the trading day, not only a
+  means of recovery. It is archived at the end of the day, a past day is replayed from
+  it, and a matching engine that cannot read its saved open orders rebuilds its book by
+  replaying the day's log from the start. Trimming it would turn that failure, from
+  which a full replay recovers, into one that halts the venue.}
+  \uncovered{no scenario checks that every segment of the day is still present at the end of the day}
 \end{requirement}
 
-Whether reclamation is done within a trading day is an operational policy decision.
-Nothing in ordinary operation requires it to reclaim a segment. At the start of a new
-trading day, the previous day's log is no longer needed for ordinary operation.
+The disk holding a write-ahead log must therefore be large enough for a whole trading
+day of it: about 1,153 bytes per order, measured, which is 46 GB for one sequencer in a
+day of 40 million orders. A disk too small for that cannot be made to work by software.
+At the start of a new trading day, the previous day's log is no longer needed for
+ordinary operation.
 
 \subsection{Relationship to schema evolution}
 \label{subsec:operations:wal_schema}
