@@ -2620,7 +2620,11 @@ is still to be done, with the reason; an entry is reported once nothing matches 
 place is fixed. Run on the loaders as they were before this entry's first change, it finds all 25 places that change
 made required.
 
-**Still to do.** Point 1 for the files written by tools, point 3 and point 5. The credentials file and the
+**Point 5 is done.** The book's library chapter, section "Configuration files", says that every setting a component
+reads must be in its file, names the `test_events` section as the one exception, and says that a few fields of the
+files written by tools may still be left out.
+
+**Still to do.** Point 1 for the files written by tools, and point 3. The credentials file and the
 script that writes it from the database are not to be read in the sessions that did the rest, so their optional fields
 wait for Andrew. Point 3 is waiting on a decision: `environments/test-1.toml` has no drop copy session, so a gateway
 that refuses a file of sessions with no `[[session]]` in it would not start there, and what such a file should say is

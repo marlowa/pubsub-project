@@ -961,12 +961,26 @@ Settings are looked up by their full, dotted names, such as
 case-sensitive. Shared settings, including logging and metrics settings, are
 read by shared framework loaders.
 
-The loaders check that required settings are present and have the expected
-type. They also validate values that have additional constraints, such as
-valid port numbers. If the TOML cannot be parsed, a required setting is
-missing, or a setting has an invalid type or value, configuration loading
-fails and the component does not start. Optional settings are read only when
-present and otherwise use their defined defaults.
+Every setting a component reads must be in its file. A setting that could be
+left out would be invisible: nothing in the file would show that it exists, or
+what value the component uses in its place. So the loaders have no defaults.
+They check that each setting is present and has the expected type, and they
+validate values that have additional constraints, such as valid port numbers.
+If the TOML cannot be parsed, a setting is missing, or a setting has an invalid
+type or value, configuration loading fails, with a message naming the setting,
+and the component does not start.
+
+The one part of a configuration that may be left out is the
+\texttt{test\_events} section, which switches on the hooks the high
+availability tests use. A production file never mentions test hooks, so leaving
+the section out is the way to say they are off. A check run with every build,
+\texttt{scripts/check\_standards.py}, refuses loader code that asks whether a
+setting is present, or carries on without one, anywhere else.
+
+Some files are written by tools rather than by hand: the authentication
+service's file of credentials, made from the database export; the sequencer's
+file of firm shares; and the file of processor assignments made at deployment.
+A few fields in these may still be left out.
 
 Configuration is read at start-up; components do not continue reading their
 TOML files while running.
