@@ -37,11 +37,14 @@ class TimerHandler : public EventHandler {
      * @brief Makes the timer's descriptor, unarmed.
      * @param [in] timer   The timer: whose it is, its number, and whether it is one-off or recurring.
      * @param [in] reactor The reactor that waits for the descriptor.
+     * @param [in,out] waiting_ring_arming_number Where the owning thread keeps the arming number of a ring of this timer
+     *                 waiting in its queue. Written here when a ring is sent, and read to send nothing while a ring of
+     *                 the current start waits. Null only for the reactor's own housekeeping timer.
      *
      * Throws PubSubItcException if the descriptor cannot be made, or if the owning thread is not registered with the
-     * reactor.
+     * reactor, and PreconditionAssertion if @p waiting_ring_arming_number is null for a timer that belongs to a thread.
      */
-    TimerHandler(const Timer& timer, Reactor& reactor);
+    TimerHandler(const Timer& timer, Reactor& reactor, WaitingRingArmingNumber* waiting_ring_arming_number);
 
     TimerHandler(const TimerHandler& other) = delete;
     TimerHandler& operator=(const TimerHandler& other) = delete;
@@ -65,7 +68,8 @@ class TimerHandler : public EventHandler {
     void disarm();
 
     /**
-     * @brief Handles a timer event detected by the Reactor.
+     * @brief Reads the descriptor's rings, and sends the owning thread one timer event for them, unless a ring of the
+     *        current start is already waiting in its queue (docs/framework/one_timer_ring_waiting.md).
      * @param [in] events The event types that occurred (e.g., EPOLLIN).
      * @return True if the handler successfully processed the event, false otherwise.
      */
@@ -89,6 +93,8 @@ class TimerHandler : public EventHandler {
     ApplicationThread* owner_thread_{nullptr}; // lock-free pointer to owner thread
     // The arming number the descriptor was last armed with, put on each ring.
     TimerArmingNumber arming_number_{};
+    // Owned by the owning thread, which outlives this handler; null for the reactor's housekeeping timer.
+    WaitingRingArmingNumber* waiting_ring_arming_number_{nullptr};
 };
 
 } // namespaces

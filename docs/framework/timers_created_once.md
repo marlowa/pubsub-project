@@ -111,6 +111,9 @@ framework compares its number with the timer's, and drops a ring whose number is
 not running, before `on_timer_event` is called, logging at Debug. The number is an integer kept with the timer, so the
 comparison costs nothing measurable.
 
+The arming number is also how a timer's rings are combined while its thread is busy: the reactor sends no ring of a
+start while one ring of that start is still waiting in the thread's queue ([one_timer_ring_waiting.md](one_timer_ring_waiting.md)).
+
 ## 7. Timers that belong to sessions
 
 Sessions arrive and leave during the day, so their timers cannot all be created at start-up. Instead each thread that

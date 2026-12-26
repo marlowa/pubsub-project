@@ -848,7 +848,8 @@ TEST_F(ReactorTest, StartingOrStoppingAnotherThreadsTimerThrows) {
 
     // The first timer of thread 1's block of timer numbers.
     const TimerID tid(1 * timers_in_a_block + 1);
-    reactor.create_timer_fd(tid, ThreadID(1), TimerType(TimerType::SingleShot));
+    WaitingRingArmingNumber waiting_ring_arming_number{0U};
+    reactor.create_timer_fd(tid, ThreadID(1), TimerType(TimerType::SingleShot), &waiting_ring_arming_number);
 
     EXPECT_THROW(reactor.start_timer_fd(ThreadID(2), tid, std::chrono::milliseconds(10), TimerArmingNumber(1)),
                  PreconditionAssertion);                                          // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)

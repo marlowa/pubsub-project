@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 377 |
-| Open | 65 (31 defects, 34 tasks) |
-| Closed | 312 |
-| Next id | BUG-0378 |
+| Bugs recorded | 379 |
+| Open | 66 (32 defects, 34 tasks) |
+| Closed | 313 |
+| Next id | BUG-0380 |
 
 ## Open bugs by severity
 
-4 high, 28 medium, 33 low.
+4 high, 29 medium, 33 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -35,7 +35,6 @@
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
-| [BUG-0360](#bug_0360) | medium | defect | A timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each, back to back |
 | [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
 | [BUG-0370](#bug_0370) | medium | defect | Some settings may be left out of a component's file, and the component then quietly uses a value written only in its code |
@@ -45,6 +44,8 @@
 | [BUG-0374](#bug_0374) | medium | task | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium | task | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0376](#bug_0376) | medium | task | No scenario withholds a record from a component catching up, to check that it refuses to act |
+| [BUG-0378](#bug_0378) | medium | defect | In one run of scenario 10, replaying the WAL produced an execution report the WAL does not hold, for an order in flight when the matching engine was killed |
+| [BUG-0379](#bug_0379) | medium | defect | In one run of scenario 132, a returning member was sent only 30,028 of the 100,000 reports owed to it |
 | [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -2059,38 +2060,6 @@ gateway relaying the same 100,000 reports. Neither has been measured.
 [latency_findings.md](operations/latency_findings.md) does for the order path; then, if it is the reactor's queue, the
 reading thread sending an answer at a pace the order path's sends are not held up by.
 
-### BUG-0360: A timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each, back to back {#bug_0360}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-23 |
-| Recorded | 2026-12-23 |
-| How | Andrew asked, while BUG-0128 was being fixed, whether the framework combines a timer's events when its handler takes longer than the timer's interval. Running `TimerTest.SlowHandlerCoalescesExpirations` with its Debug log showed that it does not: every read of the timer's descriptor found one expiration, and nothing was combined |
-| Impact | While an application thread is busy, each of its recurring timers adds one event to its queue every interval: a timer of 1 millisecond adds 1,000 during a stall of a second. When the thread catches up it runs the timer's handler once for each, back to back, which delays the messages behind them and repeats work, such as a snapshot or a heartbeat, that is wanted only once. The lease timers are not affected, because a timer checked between messages refuses to run twice within half its interval |
-| Description | The framework combines a timer's rings only when the reactor itself falls behind in reading the timer. It does not combine them when the application thread falls behind in handling them, which is the usual case, so a slow handler leaves a growing queue of timer events behind it |
-
-**What happens now.** When a timer's descriptor rings, the reactor reads from it the number of expirations since its
-last read, and sends the owning thread one event for them all (`TimerHandler::handle_event`). That combines expirations
-only if the reactor did not read the descriptor in time. The handler runs on the application thread, not the reactor
-thread, so a slow handler does not slow the reactor: it reads the descriptor at every ring, finds one expiration each
-time, and puts one event per ring in the thread's queue. A thread that prioritises data over timers holds its timer
-events back while data is waiting, so under load it collects them in the same way.
-
-`TimerTest.SlowHandlerCoalescesExpirations` (a 20 millisecond timer whose handler takes 40 milliseconds) is named and
-described as checking that expirations are combined, but checks only that the timer runs at least three times, which it
-does whether or not anything is combined. Run on 23 December 2026, its log shows every read finding one expiration.
-
-**What is wanted.** Agreed with Andrew, 23 December 2026: at most one event for each timer waits in a thread's queue.
-Each timer gets one atomic flag meaning "an event of this timer is waiting in the owning thread's queue". The reactor
-sets it when it sends an event; the application thread clears it when it takes the event. While the flag is set, the
-reactor reads the descriptor, so that it stops reporting itself ready, and sends nothing. That takes no lock and no
-allocation, and costs one atomic operation for each event on each thread. It is to be designed in a short note first,
-and given the tests a change to the reactor needs: unit and integration tests, including one that fails on today's
-code, and the fairness and soak tests. `SlowHandlerCoalescesExpirations` is to check what its name says.
-
-**Principle.** None is broken; the framework does more work than it needs to, at the moment a thread can least afford it.
-
 ### BUG-0361: No one has checked that each of the framework library's tests fails when the code it tests is broken {#bug_0361}
 
 | | |
@@ -2530,6 +2499,69 @@ The scenario must assert what the requirement states, not merely name it: a scen
 the cancel it expects. Then either correct its description and what it asserts, or record why a cancel is right in its
 case.
 
+### BUG-0378: In one run of scenario 10, replaying the WAL produced an execution report the WAL does not hold, for an order in flight when the matching engine was killed {#bug_0378}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-26 |
+| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360 |
+| Impact | If the matching engine's handling of a command can differ between the run that wrote the WAL and a replay of it, a matching engine that rebuilds its book from the WAL could hold a different book from the one members were told about. It is not known whether this is what happened |
+| Description | Scenario 10 kills the matching engine while orders are in flight and restarts it, then replays the WAL to check that the engine is deterministic. In one run the replay produced one execution report more than the WAL holds. It has not happened again in five runs of the scenario on its own |
+
+**What was seen, 25 December 2026, at 21:36.** The WAL replay check applied 12,132 commands; the replay produced 12,128
+execution reports, and the WAL holds 12,127. The check named the extra one: "command 2009: the replay produced report
+ExecID=EEBB87B2226F2770C (OEADE7FB274DA5A66 for ClOrdID=ord1004) and the WAL holds no report with that ExecID".
+`ord1004` was one of the 20,000 orders in flight when the engine was killed with SIGKILL.
+
+**What is known.**
+
+- Scenario 10 passed in the full suites of 22 and 23 December 2026, and five times on its own on 26 December, between
+  00:53 and 01:21, with the change of BUG-0360 built in.
+- The check applies void commands before it replays, so a report that a void command cancelled would not appear in the
+  replay either; that is not the explanation.
+- The venue's logs of the failing run are lost: each scenario writes its logs to the same place, and later scenarios
+  ran before the failure was looked at.
+- BUG-0360 changed how often a timer's handler runs. Nothing in the matching engine's handling of a command depends on
+  how many times a timer has run, and the engine's retry timers in `DiedApplyingCheck` and `EngineCatchUp` do not count
+  their runs, so no way has been found for that change to cause this.
+
+**What is wanted.** The failure caught with its logs. The suite could keep each scenario's logs when it fails, which
+would also serve [BUG-0379](#bug_0379). Then the command and the report compared, in the WAL and in the replay.
+
+### BUG-0379: In one run of scenario 132, a returning member was sent only 30,028 of the 100,000 reports owed to it {#bug_0379}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360 |
+| Impact | A member returning after a time away may not be sent every report produced while it was away. If the venue stopped sending, the member is not told what happened to the orders those reports were about. It is not known whether the venue or the test's own client was at fault |
+| Description | Scenario 132 has a member owed 100,000 cancel reports log on again while another member trades. In one run the returning member had received 30,028 of them when the test stopped waiting, two minutes later. It has not happened again in five runs of the scenario on its own |
+
+**What was seen, 26 December 2026, at 00:00.** The leading sequencer said it had read and sent the undelivered reports
+in about 724 milliseconds, and the trading member's orders were not held up. The returning member, which is the test
+harness itself reading as a FIX client, had received 30,028 of the 100,000 cancel reports when the test's limit of two
+minutes ran out.
+
+**What is known.**
+
+- Scenario 132 passed in the full suites of 21 December 2026 (twice) and 22 December 2026, and five times on its own on
+  26 December, between 00:57 and 01:24, with the change of BUG-0360 built in.
+- The venue's logs of the failing run are lost, as for [BUG-0378](#bug_0378), so neither how many reports the sequencer
+  sent nor whether the FIX gateway closed the member's connection is known.
+- The sequencer's reading thread sends an answer as fast as the connection takes it, not on a timer, so the change of
+  BUG-0360, to how often a timer's handler runs, is not on that path.
+- One explanation that fits: the returning member reads too slowly, the FIX gateway's queue of messages waiting for that
+  connection reaches its limit, and the gateway closes the connection, so the reports stop part way. That has not been
+  shown.
+
+**What is wanted.** The failure caught with its logs, then the sequencer's count of reports sent and the FIX gateway's
+log for the member's connection compared. If the gateway closed the connection, whether that is right for a member
+reading too slowly, and whether the scenario's client should read faster.
+
 ## Closed
 
 ### BUG-0068: The specification states behaviour that almost nothing tests {#bug_0068}
@@ -2652,6 +2684,46 @@ publishers, and the order activity recorder's external stream
 (`docs/pubsub/oar_external_stream.md`). Then decide whether recovering from such a copy
 is worth designing, and if so, what it must check before the record it rebuilds can be trusted. An
 investigation, not a change.
+
+### BUG-0360: A timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each, back to back {#bug_0360}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| How | Andrew asked, while BUG-0128 was being fixed, whether the framework combines a timer's events when its handler takes longer than the timer's interval. Running `TimerTest.SlowHandlerCoalescesExpirations` with its Debug log showed that it does not: every read of the timer's descriptor found one expiration, and nothing was combined |
+| Impact | While an application thread is busy, each of its recurring timers adds one event to its queue every interval: a timer of 1 millisecond adds 1,000 during a stall of a second. When the thread catches up it runs the timer's handler once for each, back to back, which delays the messages behind them and repeats work, such as a snapshot or a heartbeat, that is wanted only once. The lease timers are not affected, because a timer checked between messages refuses to run twice within half its interval |
+| Fixed | 2026-12-25 -- each timer has one atomic number, kept by its owning thread, holding the arming number of a ring of it waiting in the thread's queue, or zero (`WaitingRingArmingNumber`). The reactor sends no ring of a start while a ring of that start is waiting, and writes the number before it queues a ring; the thread puts zero back, when the number still holds the ring's arming number, before it runs the handler or drops the ring. No lock and no allocation. Design: [one_timer_ring_waiting.md](framework/one_timer_ring_waiting.md) |
+| Description | The framework combines a timer's rings only when the reactor itself falls behind in reading the timer. It does not combine them when the application thread falls behind in handling them, which is the usual case, so a slow handler leaves a growing queue of timer events behind it |
+
+**What happened before the fix.** When a timer's descriptor rang, the reactor read from it the number of expirations
+since its last read, and sent the owning thread one event for them all (`TimerHandler::handle_event`). That combined
+expirations only if the reactor did not read the descriptor in time. The handler runs on the application thread, not
+the reactor thread, so a slow handler did not slow the reactor: it read the descriptor at every ring, found one
+expiration each time, and put one event per ring in the thread's queue. A thread that prioritises data over timers
+held its timer events back while data was waiting, so under load it collected them in the same way.
+`TimerTest.SlowHandlerCoalescesExpirations` checked only that the timer ran at least three times, which it did whether
+or not anything was combined.
+
+**What happens now.** At most one ring of each start of a timer waits in its thread's queue, however long the thread
+is busy, and the handler runs once for all the rings that came meanwhile. The number holds an arming number rather
+than a plain flag, because a plain flag would hold back the ring of a new start behind a ring of an earlier one, and
+that ring is then dropped by the thread, so a one-off timer started again while its earlier ring waited would never
+ring. Measured by the new tests, with the old code and with the new: 55 runs at once after a slow handler run against
+at most ten in the same 10 milliseconds; 30 runs at once after a flood against one or two; and, with three timers of
+1, 5 and 20 milliseconds, 600, 120 and 30 runs against one or two each. `SlowHandlerCoalescesExpirations` now checks
+what its name says. The checks are in [one_timer_ring_waiting.md](framework/one_timer_ring_waiting.md), section 6.
+
+**What is wanted.** Agreed with Andrew, 23 December 2026: at most one event for each timer waits in a thread's queue.
+Each timer gets one atomic flag meaning "an event of this timer is waiting in the owning thread's queue". The reactor
+sets it when it sends an event; the application thread clears it when it takes the event. While the flag is set, the
+reactor reads the descriptor, so that it stops reporting itself ready, and sends nothing. That takes no lock and no
+allocation, and costs one atomic operation for each event on each thread. It is to be designed in a short note first,
+and given the tests a change to the reactor needs: unit and integration tests, including one that fails on today's
+code, and the fairness and soak tests. `SlowHandlerCoalescesExpirations` is to check what its name says.
+
+**Principle.** None is broken; the framework does more work than it needs to, at the moment a thread can least afford it.
 
 ### BUG-0369: Doxygen stops with an error on the include graph of Reactor.cpp, so every build that generates the documentation fails at its install step {#bug_0369}
 

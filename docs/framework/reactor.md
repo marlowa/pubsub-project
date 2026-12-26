@@ -81,11 +81,18 @@ On expiry (`EPOLLIN` on the timerfd), `TimerHandler::handle_event()`:
 3. Otherwise checks the owner thread's lifecycle state. If it is not `Operational`, the expirations are dropped. The
    reactor handles commands only once it is in its event loop, after every thread has initialised, so this happens only
    once the thread is shutting down.
-4. Coalesces multiple expirations into one `EventMessage` of type `Timer`, carrying the timer's id and arming number, and
-   delivers it to the owner thread's queue via `reactor_.route_message()`.
+4. If a ring of the timer's current start is already waiting in the owner thread's queue, sends nothing: the handler
+   that ring leads to has not started, so it covers these expirations too. Each timer has a number, kept by the owning
+   thread, holding the arming number of its waiting ring, or zero
+   ([one_timer_ring_waiting.md](one_timer_ring_waiting.md)).
+5. Otherwise writes the current arming number into that number, and then puts one `EventMessage` of type `Timer`,
+   carrying the timer's id and arming number, for all the expirations read, in the owner thread's queue via
+   `reactor_.route_message()`.
 
-The application thread compares the arming number on the ring with the timer's own, and drops a ring that belongs to an
-earlier start before `on_timer_event` is called.
+The application thread first puts the timer's waiting-ring number back to zero, if it still holds this ring's arming
+number. It then compares the arming number on the ring with the timer's own, and drops a ring that belongs to an
+earlier start before `on_timer_event` is called. So however long a thread is busy, at most one ring of each start of
+each of its timers waits for it, and its handler runs once for all the rings that came meanwhile.
 
 Timers are destroyed, and their descriptors closed, only when their thread shuts down
 (`cancel_all_timer_fds_for_thread`).

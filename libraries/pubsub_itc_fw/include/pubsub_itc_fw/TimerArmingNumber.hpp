@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <atomic>
 #include <cstdint>
 
 #include <pubsub_itc_fw/WrappedInteger.hpp>
@@ -37,6 +38,16 @@ struct TimerArmingNumberTag {};
  * it, so a timer never yet started has a number no ring can carry.
  */
 using TimerArmingNumber = WrappedInteger<TimerArmingNumberTag, uint32_t>;
+
+/**
+ * @brief The arming number of a ring of one timer that is waiting in its owning thread's queue, or zero when none is.
+ *
+ * Each timer has one, kept by the owning thread and written by two threads. The reactor writes the arming number of the
+ * ring it puts in the queue, and sends nothing while the number already holds the current start's arming number, so at
+ * most one ring of each start waits. The owning thread puts zero back when it takes that ring, by a compare-and-swap that
+ * expects the ring's own arming number, before it runs the handler (docs/framework/one_timer_ring_waiting.md).
+ */
+using WaitingRingArmingNumber = std::atomic<uint32_t>;
 
 /**
  * @brief The number a timer moves on to when it is next armed or disarmed.

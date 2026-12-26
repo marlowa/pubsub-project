@@ -171,7 +171,9 @@ Reactor::Reactor(const ReactorConfiguration& reactor_configuration, const Servic
 
     // The reactor's housekeeping timer is the first of thread 0's block of timer numbers.
     const TimerID housekeeping_timer_id(system_thread_id_value * timers_in_a_block + 1);
-    create_timer_fd(housekeeping_timer_id, ThreadID(system_thread_id_value), TimerType(TimerType::Recurring));
+    // The reactor handles this timer's rings itself, on its own thread, so no ring of it ever waits in a thread's queue.
+    WaitingRingArmingNumber* const no_queue_for_its_rings = nullptr;
+    create_timer_fd(housekeeping_timer_id, ThreadID(system_thread_id_value), TimerType(TimerType::Recurring), no_queue_for_its_rings);
     // The reactor handles this timer's rings itself, and no thread compares their arming number; it is given the first
     // one, as any timer's first start is.
     start_timer_fd(ThreadID(system_thread_id_value), housekeeping_timer_id, config_.inactivity_check_interval_, next_arming_number(TimerArmingNumber{}));
@@ -966,14 +968,14 @@ ServiceID Reactor::resolve_service(const std::string& name) const {
     return service_registry_.resolve(name);
 }
 
-void Reactor::create_timer_fd(TimerID timer_id, ThreadID owner_thread_id, TimerType type) {
+void Reactor::create_timer_fd(TimerID timer_id, ThreadID owner_thread_id, TimerType type, WaitingRingArmingNumber* waiting_ring_arming_number) {
     if (timers_by_id_.find(timer_id) != timers_by_id_.end()) {
         throw PreconditionAssertion(fmt::format("Thread {} asked for a timer with id {}, which exists", owner_thread_id.get_value(), timer_id.get_value()),
                                     __FILE__, __LINE__);
     }
 
     PUBSUB_LOG(logger_, FwLogLevel::Debug, "Reactor created timer id {}", timer_id.get_value());
-    auto timer_handler = std::make_unique<TimerHandler>(Timer(owner_thread_id, timer_id, type), *this);
+    auto timer_handler = std::make_unique<TimerHandler>(Timer(owner_thread_id, timer_id, type), *this, waiting_ring_arming_number);
     timers_by_id_[timer_id] = timer_handler.get();
     register_handler(std::move(timer_handler));
 }
@@ -1437,7 +1439,7 @@ size_t Reactor::process_control_commands(size_t max_commands) {
 
         switch (command.as_tag()) {
             case ReactorControlCommand::CreateTimer:
-                create_timer_fd(command.timer_id_, command.owner_thread_id_, command.timer_type_);
+                create_timer_fd(command.timer_id_, command.owner_thread_id_, command.timer_type_, command.waiting_ring_arming_number_);
                 break;
 
             case ReactorControlCommand::StartTimer:

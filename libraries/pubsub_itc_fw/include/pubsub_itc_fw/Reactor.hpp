@@ -309,12 +309,15 @@ class Reactor : public ThreadLookupInterface {
      * @param[in] timer_id        The timer's number, from the owning thread's block (timers_in_a_block).
      * @param[in] owner_thread_id The thread that created the timer, and is told when it rings.
      * @param[in] type            Whether the timer is one-off or recurring.
+     * @param[in] waiting_ring_arming_number Where the owning thread keeps the arming number of a ring of this timer
+     *                            waiting in its queue; it must outlive the timer. Null only for the reactor's own
+     *                            housekeeping timer, whose rings the reactor handles itself and never queues.
      *
      * Allocates and makes system calls, so it is done while the owning thread initialises
      * (ApplicationThread::create_timer), or when the reactor is made, for its housekeeping timer. Only the reactor thread
      * calls it once the reactor runs. Throws PreconditionAssertion if a timer of that number exists.
      */
-    void create_timer_fd(TimerID timer_id, ThreadID owner_thread_id, TimerType type);
+    void create_timer_fd(TimerID timer_id, ThreadID owner_thread_id, TimerType type, WaitingRingArmingNumber* waiting_ring_arming_number);
 
     /**
      * @brief Arms a timer's descriptor: one system call, no lock and no allocation.

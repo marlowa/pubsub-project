@@ -1154,6 +1154,11 @@ class ApplicationThread {
         // HighResolutionClock.
         int64_t interval_ns{0};
         int64_t last_ran_ns{0};
+        // The arming number of a ring of this timer waiting in this thread's queue, or zero. The reactor writes it when it
+        // sends a ring and this thread clears it when it takes one, so at most one ring of a start waits
+        // (docs/framework/one_timer_ring_waiting.md). On the heap so that it keeps its address, which the reactor holds,
+        // while created_timers_ grows.
+        std::unique_ptr<WaitingRingArmingNumber> waiting_ring_arming_number{std::make_unique<WaitingRingArmingNumber>(0U)};
     };
 
     // The timers this thread created, in the order it created them: timer number t * timers_in_a_block + 1 + i, for

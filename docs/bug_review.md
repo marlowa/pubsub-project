@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 65 open entries, and each is judged below. The figures:
+There are 66 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,9 +17,9 @@ There are 65 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0048, the check of the disk, and BUG-0113, the recovery service |
 | New requirement | 8 |
-| Investigation | 16 |
+| Investigation | 18 |
 | Test or tool | 20 |
-| Defect that breaks no principle | 10: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0360, BUG-0364, BUG-0365, BUG-0370 |
+| Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0370 |
 
 **The decisions that would unblock the most.**
 
@@ -91,7 +91,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | Entry | Why the venue can be released with it |
 |---|---|
 | [BUG-0229](bug_list.md#bug_0229) | The specification is being extended area by area; what it does not yet say is listed in `docs/book/functional_coverage_map.md` |
-| [BUG-0360](bug_list.md#bug_0360) | A slow handler runs again for each ring it missed; the work is repeated, not lost or wrong, and the lease timers are protected |
 | [BUG-0361](bug_list.md#bug_0361) | It is a review of the tests; any defect it finds is recorded and judged on its own |
 | [BUG-0363](bug_list.md#bug_0363) | About four small heap calls a second on each reactor thread, from housekeeping; the order round trip does not show them |
 | [BUG-0364](bug_list.md#bug_0364) | It is a message at the wrong level; nothing is lost or wrong |
@@ -190,26 +189,28 @@ BUG-0332 is an investigation to schedule, and BUG-0331 an experiment. BUG-0356 n
 
 ## 3. The matching engine
 
-Three entries.
+Four entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0209](bug_list.md#bug_0209): no scenario reaches the halt when an engine cannot account for the venue's orders | **Test or tool** | The case cannot be reached while the WAL keeps the whole day: a follower that loses its first segment file is sent every record again, and an instance running alone refuses a WAL with a gap | A scenario, possible once BUG-0048 is done |
 | [BUG-0216](bug_list.md#bug_0216): sending every record to the follower engine adds about 2 microseconds at the median | **Investigation** | One run of each build was compared; the spread between runs of one build is not measured | Measure that spread first; only then decide whether to reduce it |
 | [BUG-0352](bug_list.md#bug_0352): a standby engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second | **Investigation** | One run, on 21 Dec 2026; the Quill log was written over, so only the progress figures remain. The slow part follows the cancels of four sessions' orders, which is what BUG-0287, closed, produced | Make the run again, now with BUG-0287's change, and find what the catch-up waits on in any slow part left |
+| [BUG-0378](bug_list.md#bug_0378): in one run of scenario 10, replaying the WAL produced an execution report the WAL does not hold | **Investigation** | Once in the full suite of 25 December 2026; five runs on its own passed; the logs are lost | Catch it with its logs |
 
 **Recommended order in this area.** BUG-0352 first: the run made again shows whether BUG-0287's change was the whole
 of it. BUG-0209 waits on BUG-0048. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 
-Three entries.
+Four entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0291](bug_list.md#bug_0291): while the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
 | [BUG-0354](bug_list.md#bug_0354): looking in the WAL for the report answering a command sent again can read past the last committed record, on the sequencer's thread | **Defect that breaks no principle** | Found by reading the code; the case is a command sent again soon after a restart or a change of leader, with no report yet | Stop the loop at the last record it may read, with a test that counts the reads |
 | [BUG-0366](bug_list.md#bug_0366): three texts justify a store's size with 34,000 orders a second and with reasoning that no longer matches how the stores are emptied | **Investigation** | The venue now reaches about 115,000 orders a second; since BUG-0256 a full store of kept reports discards forwarded ones first, and since BUG-0251 a gateway stops reading at 16,384 unanswered commands | Work each size out again from what now bounds the store, and correct the texts |
+| [BUG-0379](bug_list.md#bug_0379): in one run of scenario 132, a returning member was sent only 30,028 of the 100,000 reports owed to it | **Investigation** | Once in the full suite of 25 December 2026; five runs on its own passed; the logs are lost | Catch it with its logs |
 
 
 ## 5. The gateways and what a member sees
@@ -234,7 +235,7 @@ with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
 
-Fourteen entries.
+Thirteen entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -242,7 +243,6 @@ Fourteen entries.
 | [BUG-0328](bug_list.md#bug_0328): the Java decoders make an array as long as whatever count a message says, before reading any entry | **Defect that breaks no principle** | By reading the Java generator; only the operator tools decode in Java, and only replies the venue sends | Refuse a count the bytes left could not hold before making the array, and a test with random input |
 | [BUG-0330](bug_list.md#bug_0330): `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates | **Test or tool** | Shown on 11 December 2026: 520,000 of 4,000,000 orders refused as duplicates, verdict PASS | ClOrdIDs that cannot repeat within a trading day, and a verdict that reports refusals |
 | [BUG-0283](bug_list.md#bug_0283): parts of the framework library that the venue runs every day are not reached by any test | **Partly done** | Groups 1 to 3 have tests, each made to fail by breaking the code it tests; the coverage baseline records 11,292 of 12,811 lines run | Group 1's reading of `/sys`, which needs a made-up `/sys` tree; then groups 4 and 5, the failures that change what the venue does |
-| [BUG-0360](bug_list.md#bug_0360): a timer whose handler is slower than its interval has one event queued for every ring, and its handler then runs once for each | **Defect that breaks no principle** | `TimerTest.SlowHandlerCoalescesExpirations`, run with its Debug log on 23 December 2026: every read of the timer found one expiration, and nothing was combined | At most one event of each timer waiting in a thread's queue, by an atomic flag the reactor sets and the thread clears, as the entry describes; a design note first |
 | [BUG-0361](bug_list.md#bug_0361): no one has checked that each of the framework library's tests fails when the code it tests is broken | **Test or tool** | BUG-0360 was found in a test that passes whether or not the property its name states holds | Break the code behind each of the framework's tests and confirm the test fails, in batches, starting with the reactor, timers, queues and allocators |
 | [BUG-0363](bug_list.md#bug_0363): every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads | **Breach** of F5 | `heap_allocation_count.py` on 22 and 23 December 2026: 240 to 481 calls a minute on each reactor thread, through `on_housekeeping_tick` | Find the step that allocates, make it reuse storage, and add the reactor threads to the check's expectations |
 | [BUG-0364](bug_list.md#bug_0364): the reactor writes a Warning each time a thread reports bytes used on a connection that has just closed | **Defect that breaks no principle** | FIX gateway a's log of the soak of 23 December 2026: 435 of its 446 Warnings | Count it, and log at Debug or once a housekeeping tick, as sends to a gone connection are |
@@ -253,8 +253,8 @@ Fourteen entries.
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
 | [BUG-0313](bug_list.md#bug_0313): the free list's 16-byte read of its head assumes an order of memory writes that no checker has checked | **Investigation** | `docs/framework/tla/findings.md` says the models assume one order of writes and names GenMC as the checker for C++ atomics | Run GenMC on the free list's code and record the result |
 
-**Recommended order in this area.** BUG-0360 first, agreed with Andrew on 23 December 2026, with a design note
-first; then BUG-0361, the review of the framework's tests, also agreed that day. BUG-0119 with the shutdown sequence.
+**Recommended order in this area.** BUG-0361 first, the review of the framework's tests, agreed with Andrew on 23
+December 2026. BUG-0119 with the shutdown sequence.
 BUG-0184 and BUG-0104 together. BUG-0283's remaining groups by its own rule, testing the failures that change
 what the venue does rather than every log line. BUG-0280 is a measurement.
 

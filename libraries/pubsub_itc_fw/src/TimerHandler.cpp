@@ -16,6 +16,7 @@
 
 #include <sys/timerfd.h>
 
+#include <atomic>
 #include <chrono>
 #include <utility>
 
@@ -24,6 +25,7 @@
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -41,7 +43,14 @@ TimerHandler::~TimerHandler() {
     }
 }
 
-TimerHandler::TimerHandler(const Timer& timer, Reactor& reactor) : timer_(timer), reactor_(reactor) {
+TimerHandler::TimerHandler(const Timer& timer, Reactor& reactor, WaitingRingArmingNumber* waiting_ring_arming_number)
+    : timer_(timer), reactor_(reactor), waiting_ring_arming_number_(waiting_ring_arming_number) {
+    if (waiting_ring_arming_number_ == nullptr && timer_.get_owner_thread_id().get_value() != 0) {
+        throw PreconditionAssertion(fmt::format("TimerHandler: timer id {} of thread {} was given nowhere to note a waiting ring",
+                                                timer_.get_timer_id().get_value(), timer_.get_owner_thread_id().get_value()),
+                                    __FILE__, __LINE__);
+    }
+
     // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer)
     fd_ = ::timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
     if (fd_ == -1) {
@@ -148,14 +157,20 @@ bool TimerHandler::handle_event(uint32_t events) {
     }
     // ---- END RACE-AVOIDANCE GUARD ----
 
-    // 5. Deliver one event, coalescing multiple expirations (only when Operational)
-    if (expirations == 1) {
-        PUBSUB_LOG(reactor_.get_logger(), FwLogLevel::Debug, "handle_event single expiration event, sending single timer event for timer id {}",
-                   timer_.get_timer_id().get_value());
-    } else {
-        PUBSUB_LOG(reactor_.get_logger(), FwLogLevel::Debug, "handle_event coalescing {} expiration events into single timer event for timer id {}",
-                   expirations, timer_.get_timer_id().get_value());
+    // 5. Send nothing while a ring of this start is waiting in the thread's queue: the handler that ring leads to has not
+    // started, so it runs after these expirations too. Only the owning thread changes the number between this read and
+    // the store below, and only to zero, when it takes the waiting ring.
+    if (waiting_ring_arming_number_->load(std::memory_order_acquire) == arming_number_.get_value()) {
+        PUBSUB_LOG(reactor_.get_logger(), FwLogLevel::Debug, "handle_event: a ring of timer id {} is waiting already, so {} expirations go with it",
+                   timer_.get_timer_id().get_value(), expirations);
+        return true;
     }
+
+    // 6. Send one event for all the expirations read. The number is written before the event is queued: written after,
+    // the thread could take the event first, find nothing to clear, and every later ring of this start would be held back.
+    PUBSUB_LOG(reactor_.get_logger(), FwLogLevel::Debug, "handle_event sending one timer event for {} expirations of timer id {}", expirations,
+               timer_.get_timer_id().get_value());
+    waiting_ring_arming_number_->store(arming_number_.get_value(), std::memory_order_release);
 
     auto message = EventMessage::create_timer_event(timer_.get_timer_id(), arming_number_);
     reactor_.route_message(owner, std::move(message));

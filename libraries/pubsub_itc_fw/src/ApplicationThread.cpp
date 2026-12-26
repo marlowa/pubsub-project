@@ -297,7 +297,8 @@ TimerID ApplicationThread::create_timer_that_runs(TimerType type, WhenATimerRuns
     CreatedTimer timer;
     timer.type = type;
     timer.when = when;
-    created_timers_.push_back(timer);
+    WaitingRingArmingNumber* const waiting_ring_arming_number = timer.waiting_ring_arming_number.get();
+    created_timers_.push_back(std::move(timer));
     if (when == WhenATimerRuns::AlsoCheckedBetweenMessages) {
         timers_checked_between_messages_.push_back(created_timers_.size() - 1);
     }
@@ -306,6 +307,7 @@ TimerID ApplicationThread::create_timer_that_runs(TimerType type, WhenATimerRuns
     command.owner_thread_id_ = thread_id_;
     command.timer_id_ = id;
     command.timer_type_ = type;
+    command.waiting_ring_arming_number_ = waiting_ring_arming_number;
     reactor_.enqueue_control_command(command);
     return id;
 }
@@ -382,6 +384,11 @@ bool ApplicationThread::run_timers_due_between_messages(int64_t now_ns) {
 
 void ApplicationThread::run_queued_timer(TimerID id, TimerArmingNumber arming_number) {
     CreatedTimer& timer = created_timer(id, "a timer's ring");
+    // Cleared before anything else, so that it is cleared whether the ring is run or dropped, and before the handler
+    // starts, so that a ring the reactor holds back from now on is followed by a run of the handler. Left alone when it
+    // holds a later start's number, whose ring is waiting behind this one.
+    uint32_t expected = arming_number.get_value();
+    timer.waiting_ring_arming_number->compare_exchange_strong(expected, 0U, std::memory_order_acq_rel);
     if (arming_number != timer.arming_number || !timer.running) {
         PUBSUB_LOG(logger_, FwLogLevel::Debug, "Thread {}: dropped a ring of timer id {} from an earlier start", thread_name_, id.get_value());
         return;

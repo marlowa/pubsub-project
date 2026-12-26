@@ -613,9 +613,14 @@ TEST_F(TimerTest, CancellingOneTimerLeavesTheOtherRunning) {
     EXPECT_EQ(t->drop_count.load(std::memory_order_acquire), drop_at_cancel) << "Cancelled timer kept firing";
 }
 
-// SlowHandlerThread -- a recurring timer whose handler is slower than the interval,
-// so the reactor reads multiple expirations at once. Exercises the coalescing
-// branch in TimerHandler (expirations > 1 delivered as a single event).
+// SlowHandlerThread -- a recurring timer of 2 ms whose handler takes 100 ms the first time it runs, so that about fifty
+// rings come while it runs. It counts how often the handler runs within 10 ms of the end of that slow run. If every ring
+// waited in the queue, the handler would run about fifty times at once there; with at most one ring of the timer waiting,
+// it runs once for all of them, and then at the timer's interval, about five times in the 10 ms.
+
+constexpr auto slow_handler_interval = std::chrono::milliseconds(2);
+constexpr auto slow_handler_first_run = std::chrono::milliseconds(100);
+constexpr auto slow_handler_window = std::chrono::milliseconds(10);
 
 class SlowHandlerThread : public ApplicationThread {
   public:
@@ -624,30 +629,78 @@ class SlowHandlerThread : public ApplicationThread {
                             ApplicationThreadConfiguration{}) {}
 
     std::atomic<int> fire_count{0};
-    std::atomic<bool> done{false};
-    TimerID recurring_id{};
+    std::atomic<int> runs_soon_after_the_slow_run{0};
+    std::atomic<int64_t> slow_run_ended_ns{0};
 
   protected:
     void on_app_ready_event() override {
-        recurring_id = create_timer(TimerType(TimerType::Recurring));
-        start_timer(recurring_id, std::chrono::milliseconds(20));
+        recurring_id_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(recurring_id_, slow_handler_interval);
     }
 
     void on_timer_event(TimerID id) override {
-        if (id != recurring_id || done.load(std::memory_order_acquire)) {
-            return; // once stopped, drain any queued backlog without sleeping
+        if (id != recurring_id_) {
+            return;
         }
-        const int n = fire_count.fetch_add(1, std::memory_order_acq_rel) + 1;
-        // Block long enough that several timerfd expirations accumulate before the
-        // next read, so the reactor coalesces them into one delivered event.
-        std::this_thread::sleep_for(std::chrono::milliseconds(40));
-        if (n >= 3) {
-            stop_timer(recurring_id);
-            done.store(true, std::memory_order_release);
+        const int64_t now_ns = std::chrono::steady_clock::now().time_since_epoch().count();
+        if (fire_count.fetch_add(1, std::memory_order_acq_rel) == 0) {
+            std::this_thread::sleep_for(slow_handler_first_run);
+            slow_run_ended_ns.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+            return;
+        }
+        if (now_ns - slow_run_ended_ns.load(std::memory_order_acquire) < std::chrono::nanoseconds(slow_handler_window).count()) {
+            runs_soon_after_the_slow_run.fetch_add(1, std::memory_order_acq_rel);
         }
     }
 
     void on_itc_message(const EventMessage& /*message*/) override {}
+
+  private:
+    TimerID recurring_id_{};
+};
+
+// RunsAgainAtOnceThread -- a recurring timer of 20 ms whose handler takes 110 ms the first time it runs. Several rings
+// come while it runs, and one of them waits in the queue, so the handler runs again as soon as the slow run returns,
+// not at the timer's next ring, about 10 ms later. That holds only if the thread clears the number saying a ring is
+// waiting before it runs the handler: cleared after, every ring during the slow run would be held back and lost.
+
+constexpr auto runs_again_interval = std::chrono::milliseconds(20);
+constexpr auto runs_again_first_run = std::chrono::milliseconds(110);
+
+class RunsAgainAtOnceThread : public ApplicationThread {
+  public:
+    RunsAgainAtOnceThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "RunsAgainThread", ThreadID{1}, make_queue_config(), make_allocator_config("RunsAgainPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<int64_t> slow_run_ended_ns{0};
+    std::atomic<int64_t> next_run_began_ns{0};
+
+  protected:
+    void on_app_ready_event() override {
+        recurring_id_ = create_timer(TimerType(TimerType::Recurring));
+        start_timer(recurring_id_, runs_again_interval);
+    }
+
+    void on_timer_event(TimerID id) override {
+        if (id != recurring_id_) {
+            return;
+        }
+        const int64_t now_ns = std::chrono::steady_clock::now().time_since_epoch().count();
+        if (slow_run_ended_ns.load(std::memory_order_acquire) == 0) {
+            std::this_thread::sleep_for(runs_again_first_run);
+            slow_run_ended_ns.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+            return;
+        }
+        if (next_run_began_ns.load(std::memory_order_acquire) == 0) {
+            next_run_began_ns.store(now_ns, std::memory_order_release);
+        }
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {}
+
+  private:
+    TimerID recurring_id_{};
 };
 
 // RearmingOneOffThread -- starts a one-off again from its own callback a fixed number of
@@ -751,6 +804,8 @@ class FloodedThread : public ApplicationThread {
     std::atomic<int> timer_runs_during_the_flood{0};
     std::atomic<int> timer_runs{0};
     std::atomic<bool> timer_started{false};
+    std::atomic<int64_t> flood_ended_ns{0};
+    std::atomic<int> timer_runs_soon_after_the_flood{0};
 
   protected:
     bool prioritise_data_over_timers() const override {
@@ -773,12 +828,19 @@ class FloodedThread : public ApplicationThread {
         if (handled > 0 && handled < flood_messages) {
             timer_runs_during_the_flood.fetch_add(1, std::memory_order_acq_rel);
         }
+        const int64_t ended_ns = flood_ended_ns.load(std::memory_order_acquire);
+        const int64_t now_ns = std::chrono::steady_clock::now().time_since_epoch().count();
+        if (ended_ns != 0 && now_ns - ended_ns < std::chrono::nanoseconds(flood_timer_interval / 2).count()) {
+            timer_runs_soon_after_the_flood.fetch_add(1, std::memory_order_acq_rel);
+        }
     }
 
     void on_itc_message(const EventMessage& /*message*/) override {
         const auto until = std::chrono::steady_clock::now() + flood_message_cost;
         while (std::chrono::steady_clock::now() < until) {}
-        messages_handled.fetch_add(1, std::memory_order_acq_rel);
+        if (messages_handled.fetch_add(1, std::memory_order_acq_rel) + 1 == flood_messages) {
+            flood_ended_ns.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+        }
     }
 
   private:
@@ -812,6 +874,96 @@ TEST_F(TimerTest, AnOrdinaryTimerDoesNotRunWhileAThreadThatPrioritisesDataIsFloo
     EXPECT_EQ(thread->timer_runs_during_the_flood.load(), 0);
 }
 
+// About 600 ms of work and a 20 ms timer: some thirty intervals pass while the thread serves its messages first. Within
+// half an interval of the last message, the timer runs once for all of them, not thirty times back to back. Exactly once
+// is not asked for, in case the timer's next ring falls in that half interval on a loaded machine.
+TEST_F(TimerTest, AThreadServingDataFirstRunsItsTimerOnceAfterAFlood) {
+    auto thread = ApplicationThread::create<FloodedThread>(logger_->logger, *reactor_, FloodedThreadTimer::Ordinary);
+    reactor_->register_thread(thread);
+    start_reactor();
+    ASSERT_TRUE(flood(thread, [this](const std::function<bool()>& pred, int timeout_ms) { return wait_for(pred, timeout_ms); }));
+    std::this_thread::sleep_for(flood_timer_interval);
+    const int runs = thread->timer_runs_soon_after_the_flood.load();
+    EXPECT_GE(runs, 1) << "the timer did not run after the flood";
+    EXPECT_LE(runs, 2) << "the rings of the timer that came during the flood each waited in the queue, and each ran";
+}
+
+// ThreeTimersFloodedThread -- a thread that serves data first, with three recurring timers of 1, 5 and 20 ms, flooded
+// with the same messages as FloodedThread. Each timer has its own number saying a ring of it is waiting, so a ring of
+// one held back must not hold back the others: after the flood, each runs, and none more than a few times at once.
+
+constexpr std::array<std::chrono::milliseconds, 3> three_timer_intervals{std::chrono::milliseconds(1), std::chrono::milliseconds(5),
+                                                                         std::chrono::milliseconds(20)};
+
+class ThreeTimersFloodedThread : public ApplicationThread {
+  public:
+    ThreeTimersFloodedThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "ThreeTimersThread", ThreadID{1}, make_queue_config(), make_allocator_config("ThreeTimersPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<int> messages_handled{0};
+    std::atomic<bool> timer_started{false};
+    std::atomic<int64_t> flood_ended_ns{0};
+    std::array<std::atomic<int>, 3> runs_soon_after_the_flood{};
+
+  protected:
+    bool prioritise_data_over_timers() const override {
+        return true;
+    }
+
+    void on_app_ready_event() override {
+        for (size_t index = 0; index < ids_.size(); ++index) {
+            ids_[index] = create_timer(TimerType(TimerType::Recurring));
+            start_timer(ids_[index], three_timer_intervals[index]);
+        }
+        timer_started.store(true, std::memory_order_release);
+    }
+
+    void on_timer_event(TimerID id) override {
+        const int64_t ended_ns = flood_ended_ns.load(std::memory_order_acquire);
+        const int64_t now_ns = std::chrono::steady_clock::now().time_since_epoch().count();
+        // Half a millisecond: within that, each timer can have run only for the rings that waited through the flood.
+        if (ended_ns == 0 || now_ns - ended_ns >= std::chrono::nanoseconds(std::chrono::microseconds(500)).count()) {
+            return;
+        }
+        for (size_t index = 0; index < ids_.size(); ++index) {
+            if (ids_[index] == id) {
+                runs_soon_after_the_flood[index].fetch_add(1, std::memory_order_acq_rel);
+            }
+        }
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {
+        const auto until = std::chrono::steady_clock::now() + flood_message_cost;
+        while (std::chrono::steady_clock::now() < until) {}
+        if (messages_handled.fetch_add(1, std::memory_order_acq_rel) + 1 == flood_messages) {
+            flood_ended_ns.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+        }
+    }
+
+  private:
+    std::array<TimerID, 3> ids_{};
+};
+
+// Some 600, 120 and 30 intervals of the three timers pass during the flood. Each timer runs once for all of them, and at
+// most twice, in case its own next ring falls in the half millisecond after the flood.
+TEST_F(TimerTest, EachOfABusyThreadsTimersRunsOnceAfterAFloodWhateverItsInterval) {
+    auto thread = ApplicationThread::create<ThreeTimersFloodedThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(thread);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return thread->timer_started.load(std::memory_order_acquire); }));
+    for (int index = 0; index < flood_messages; ++index) {
+        thread->post_message(ThreadID{1}, EventMessage::create_itc_message(thread->get_thread_id(), nullptr, 0));
+    }
+    ASSERT_TRUE(wait_for([&] { return thread->messages_handled.load(std::memory_order_acquire) >= flood_messages; }, 10 * wait_milliseconds));
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    for (size_t index = 0; index < three_timer_intervals.size(); ++index) {
+        const int runs = thread->runs_soon_after_the_flood[index].load();
+        EXPECT_GE(runs, 1) << "the timer of " << three_timer_intervals[index].count() << " ms did not run after the flood";
+        EXPECT_LE(runs, 2) << "the timer of " << three_timer_intervals[index].count() << " ms ran " << runs << " times at once after the flood";
+    }
+}
+
 // About 600 ms of work and a 20 ms timer: the timer checked between messages runs throughout, about 30 times. At
 // least 15 is asked for, so that a slow or loaded machine does not fail the test.
 TEST_F(TimerTest, ATimerCheckedBetweenMessagesRunsWhileTheThreadIsFlooded) {
@@ -836,12 +988,18 @@ TEST_F(TimerTest, AnIdleThreadRunsATimerCheckedBetweenMessagesAtItsInterval) {
     EXPECT_LE(runs, 30);
 }
 
+// At least one run soon after the slow one shows that the rings that came during it were not lost. At most ten allows for
+// the five or so at the timer's own interval, and is far below the fifty that would run if every ring had waited.
 TEST_F(TimerTest, SlowHandlerCoalescesExpirations) {
     auto t = ApplicationThread::create<SlowHandlerThread>(logger_->logger, *reactor_);
     reactor_->register_thread(t);
     start_reactor();
 
-    ASSERT_TRUE(wait_for([&] { return t->fire_count.load(std::memory_order_acquire) >= 3; })) << "Slow-handler recurring timer did not fire enough times";
+    ASSERT_TRUE(wait_for([&] { return t->slow_run_ended_ns.load(std::memory_order_acquire) != 0; })) << "the slow run never finished";
+    std::this_thread::sleep_for(slow_handler_window * 5);
+    const int runs = t->runs_soon_after_the_slow_run.load(std::memory_order_acquire);
+    EXPECT_GE(runs, 1) << "the rings that came during the slow run were lost";
+    EXPECT_LE(runs, 10) << "the rings that came during the slow run each waited in the queue, and each ran";
 }
 
 // StartedAgainBeforeItsRingIsTakenThread -- on a message, starts a one-off timer of 1 ms, waits long enough that its ring
@@ -948,6 +1106,67 @@ class RunningTimersThread : public ApplicationThread {
     TimerID one_off_{};
     TimerID recurring_{};
 };
+
+// The ring that waited during the slow run is taken at once: within 5 ms of the slow run's end, where the timer's next
+// ring of its own would be about 10 ms after it.
+TEST_F(TimerTest, ARingThatCameDuringASlowRunRunsTheHandlerAgainAsSoonAsItReturns) {
+    auto t = ApplicationThread::create<RunsAgainAtOnceThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+
+    ASSERT_TRUE(wait_for([&] { return t->next_run_began_ns.load(std::memory_order_acquire) != 0; })) << "the timer did not run after its slow run";
+    const auto gap = std::chrono::nanoseconds(t->next_run_began_ns.load() - t->slow_run_ended_ns.load());
+    EXPECT_LT(gap, std::chrono::milliseconds(5)) << "the handler ran again " << std::chrono::duration_cast<std::chrono::microseconds>(gap).count()
+                                                 << " us after its slow run, at the timer's next ring: the rings during the slow run were lost";
+}
+
+// RungTwiceBeforeEitherRingIsTakenThread -- on a message, starts a one-off timer of 1 ms and waits until its ring is in
+// the thread's queue, then starts it again for 1 ms and waits until that ring is in the queue too. The first ring is from
+// an earlier start and is dropped; the second is the ring of the timer's current start, and must not be held back by the
+// reactor because the first was still waiting. So the timer runs exactly once.
+
+class RungTwiceBeforeEitherRingIsTakenThread : public ApplicationThread {
+  public:
+    RungTwiceBeforeEitherRingIsTakenThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "RungTwiceThread", ThreadID{1}, make_queue_config(), make_allocator_config("RungTwicePool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<int> fire_count{0};
+
+  protected:
+    void on_app_ready_event() override {
+        id_ = create_timer(TimerType(TimerType::SingleShot));
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {
+        start_timer(id_, std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(ring_already_queued_wait);
+        start_timer(id_, std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(ring_already_queued_wait);
+    }
+
+    void on_timer_event(TimerID id) override {
+        if (id == id_) {
+            fire_count.fetch_add(1, std::memory_order_acq_rel);
+        }
+    }
+
+  private:
+    TimerID id_{};
+};
+
+TEST_F(TimerTest, AOneOffTimerStartedAgainWhileItsEarlierRingWaitsRingsForTheNewStart) {
+    auto t = ApplicationThread::create<RungTwiceBeforeEitherRingIsTakenThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return t->get_lifecycle_state().as_tag() == ThreadLifecycleState::Operational; })) << "the thread never became operational";
+    t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
+
+    ASSERT_TRUE(wait_for([&] { return t->fire_count.load(std::memory_order_acquire) >= 1; }))
+        << "the ring of the second start was held back because the ring of the first was still waiting";
+    std::this_thread::sleep_for(ring_already_queued_wait);
+    EXPECT_EQ(t->fire_count.load(std::memory_order_acquire), 1) << "the ring of the first start was not dropped";
+}
 
 TEST_F(TimerTest, TimerIsRunningSaysWhetherATimerWillRing) {
     auto t = ApplicationThread::create<RunningTimersThread>(logger_->logger, *reactor_);

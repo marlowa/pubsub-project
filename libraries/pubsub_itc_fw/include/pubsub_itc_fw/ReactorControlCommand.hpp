@@ -36,7 +36,7 @@ namespace pubsub_itc_fw {
  *
  * Tag / payload field mapping:
  *
- *   CreateTimer    -- owner_thread_id_, timer_id_, timer_type_
+ *   CreateTimer    -- owner_thread_id_, timer_id_, timer_type_, waiting_ring_arming_number_
  *   StartTimer     -- owner_thread_id_, timer_id_, interval_, timer_arming_number_
  *   StopTimer      -- owner_thread_id_, timer_id_
  *   Connect        -- requesting_thread_id_, service_id_
@@ -64,7 +64,7 @@ namespace pubsub_itc_fw {
 class ReactorControlCommand {
   public:
     enum CommandTag {
-        CreateTimer,                 ///< Make a timer's descriptor, unarmed (owner_thread_id_, timer_id_, timer_type_).
+        CreateTimer,                 ///< Make a timer's descriptor, unarmed (owner_thread_id_, timer_id_, timer_type_, waiting_ring_arming_number_).
         StartTimer,                  ///< Arm a timer's descriptor (owner_thread_id_, timer_id_, interval_, timer_arming_number_).
         StopTimer,                   ///< Disarm a timer's descriptor (owner_thread_id_, timer_id_).
         Connect,                     ///< Request the reactor to establish an outbound TCP connection.
@@ -217,6 +217,9 @@ class ReactorControlCommand {
     TimerType timer_type_{TimerType::SingleShot};
     // The owning thread's count of the timer's starts and stops, which the reactor puts on each ring of this start.
     TimerArmingNumber timer_arming_number_{};
+    // Where the owning thread keeps the arming number of a ring of the timer waiting in its queue. It lives as long as the
+    // thread, which made it when it created the timer.
+    WaitingRingArmingNumber* waiting_ring_arming_number_{nullptr};
 
     // Connect payload fields
 
