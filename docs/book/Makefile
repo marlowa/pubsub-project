@@ -69,7 +69,7 @@ $(JOB).pdf: $(shell find . -name '*.tex' -o -name '*.sty' -o -name '*.bib') | to
 # The EPUB is checked by reading it, not from what tex4ebook printed, which always includes the errors
 # described at $(JOB).epub below: check_epub.py requires a valid EPUB container and every page to parse as XML.
 check: $(JOB).pdf $(JOB).epub
-	@! grep -q 'Reference.*undefined\|Citation.*undefined' $(JOB)-pdf.log || \
+	@! grep -q 'Reference.*undefined\|Citation.*undefined\|There were undefined references' $(JOB)-pdf.log || \
 	  { echo "undefined cross-references:"; grep -o "Reference \`[^']*' on page [0-9]*" $(JOB)-pdf.log; exit 1; }
 	@! grep -q 'multiply defined' $(JOB)-pdf.log || \
 	  { echo "duplicate labels:"; grep -o "Label \`[^']*' multiply defined" $(JOB)-pdf.log; exit 1; }
@@ -78,7 +78,7 @@ check: $(JOB).pdf $(JOB).epub
 
 # The checks of the PDF alone: the same as "check" without building or checking the EPUB.
 check-pdf: $(JOB).pdf
-	@! grep -q 'Reference.*undefined\|Citation.*undefined' $(JOB)-pdf.log || \
+	@! grep -q 'Reference.*undefined\|Citation.*undefined\|There were undefined references' $(JOB)-pdf.log || \
 	  { echo "undefined cross-references:"; grep -o "Reference \`[^']*' on page [0-9]*" $(JOB)-pdf.log; exit 1; }
 	@! grep -q 'multiply defined' $(JOB)-pdf.log || \
 	  { echo "duplicate labels:"; grep -o "Label \`[^']*' multiply defined" $(JOB)-pdf.log; exit 1; }

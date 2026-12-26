@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 70 open entries, and each is judged below. The figures:
+There are 71 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 70 open entries, and each is judged below. The figures:
 | New requirement | 9 |
 | Investigation | 18 |
 | Test or tool | 21 |
-| Defect that breaks no principle | 11: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0381, BUG-0384, BUG-0386 |
+| Defect that breaks no principle | 12: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0381, BUG-0384, BUG-0386, BUG-0387 |
 
 **The decisions that would unblock the most.**
 
@@ -291,7 +291,7 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Ten entries.
+Eleven entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -305,6 +305,7 @@ Ten entries.
 | [BUG-0384](bug_list.md#bug_0384): the administration service would start with any of 21 settings left out of its properties file, using a value written in its code | **Defect that breaks no principle** | `Config.java` reads all 21 with a default; the shipped `application.properties` gives every one | Read each so that a missing one stops the service, and have `check_standards.py` refuse a Java default |
 | [BUG-0385](bug_list.md#bug_0385): the C++ components do not refuse a setting that nothing reads | **New requirement** | `TomlConfiguration` records what is read; only `[external_messaging]` refuses the rest. The design is in `framework/configuration_files.md` | Build it in the two steps that document sets out |
 | [BUG-0386](bug_list.md#bug_0386): the switch that turns high availability on has three names | **Defect that breaks no principle** | `ha.enabled` in five components, `ha.ha_enabled` in two, `sequencer.ha_enabled` in the two order gateways | One name for all |
+| [BUG-0387](bug_list.md#bug_0387): four components read their metrics settings only when processor pinning is on | **Defect that breaks no principle** | In the arbiter, the witness, the authentication service and the matching engine publisher, the call to `MetricsConfigurationLoader::load` is inside the block that runs only with pinning on | Move the call out in each, with a loader test for each |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
 exists. BUG-0245 needs one run. BUG-0353 needs a machine like the production ones; BUG-0355 is small, and so is BUG-0384.

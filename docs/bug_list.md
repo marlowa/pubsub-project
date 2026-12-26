@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 386 |
-| Open | 70 (34 defects, 36 tasks) |
+| Bugs recorded | 387 |
+| Open | 71 (35 defects, 36 tasks) |
 | Closed | 316 |
-| Next id | BUG-0387 |
+| Next id | BUG-0388 |
 
 ## Open bugs by severity
 
-4 high, 29 medium, 37 low.
+4 high, 29 medium, 38 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -83,6 +83,7 @@
 | [BUG-0384](#bug_0384) | low | defect | The administration service would start with any of 21 settings left out of its properties file, using a value written in its code |
 | [BUG-0385](#bug_0385) | low | task | The C++ components do not refuse a setting that nothing reads, so a misspelt setting goes unnoticed and the component uses the value of the setting it was meant to be |
 | [BUG-0386](#bug_0386) | low | defect | The switch that turns high availability on is called by three different names in the components' files |
+| [BUG-0387](#bug_0387) | low | defect | Four components read their metrics settings only when processor pinning is on, so with pinning off they serve no measurements and say nothing |
 
 ---
 
@@ -2820,6 +2821,19 @@ Each of the 21 should be read so that a missing one stops the service at start-u
 
 One name, `ha.enabled`, read the same way by every component, would remove the difference. For the two gateways the
 setting may be better described as whether a second sequencer is configured, since that is all it decides there.
+
+### BUG-0387: Four components read their metrics settings only when processor pinning is on, so with pinning off they serve no measurements and say nothing {#bug_0387}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| How | Writing the book's configuration chapter, by reading where each loader reads the `[metrics]` section |
+| Impact | An environment that turns processor pinning off, as a test machine or a small one might, loses every measurement the arbiters, the witness, the authentication services and the matching engine publishers serve, with no message to say so. Trading is not affected. The shipped files turn pinning on, so it does not happen today |
+| Description | The loaders of the arbiter, the witness, the authentication service and the matching engine publisher call `MetricsConfigurationLoader::load` inside the block that reads the processor registry's paths, which runs only when `reactor.cpu_pinning_enabled` is true. Otherwise the configuration keeps the metrics settings it was made with, which serve nothing. The other six loaders read their metrics outside that block, and the binary order gateway's says why |
+
+The fix is to move the one call out of the block in each of the four loaders, and to add a loader test for each that reads metrics with pinning off.
 
 ## Closed
 

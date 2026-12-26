@@ -1,0 +1,589 @@
+\chapter{Configuration}
+\label{ch:configuration}
+
+This chapter describes every setting the venue's C++ components read: what each one means, what
+values it accepts, and what a component does when a setting is missing or wrong. It is written from
+the code that reads the settings, the configuration loaders, so that it says what the components
+do rather than what their shipped files happen to contain.
+
+\section{How configuration works}
+\label{sec:configuration:how}
+
+\subsection{One file for each component}
+\label{subsec:configuration:files}
+
+Each running component reads one TOML file, named on its command line when it starts. A component
+that runs as two instances, such as the two sequencers or the two instances of a gateway, has a
+file for each instance. The component reads its file once, during start-up, and does not read it
+again while it runs: a change to a file takes effect the next time the component starts.
+
+A few components also read further files named in their own file. The authentication service reads
+a file of credentials, the sequencer a file of each member firm's share of the day's new orders,
+the drop copy gateway a file of sessions and a file of firms, and every component whose processor
+pinning is switched on reads the file of processor assignments made at deployment. Those files are
+described with the component that reads them.
+
+Settings are grouped into TOML tables, called sections in this chapter, such as \texttt{[logging]}
+or \texttt{[reactor]}. A setting is named here by its section and key together, such as
+\texttt{logging.applog\_level}. Names are case-sensitive.
+
+\subsection{Where the values come from}
+\label{subsec:configuration:values}
+
+The files shipped in the repository are templates. Many values in them are written as a name in
+the form \texttt{\$\{name\}}, which the deployment script, \texttt{scripts/deploy.py}, replaces with
+a value from the environment file of the environment being deployed, such as
+\texttt{environments/dev.toml}. The name is the environment file's section and key joined by an
+underscore: \texttt{\$\{sequencer\_primary\_metrics\_listen\_port\}} is the key
+\texttt{metrics\_listen\_port} in the environment file's section \texttt{[sequencer\_primary]}. A
+few names are filled in by the deployment script itself rather than from the environment file, such
+as the paths of the processor registry and the name of the component. A name that the environment
+file does not define stops the deployment, naming the file in which it was found. So a deployed file
+never holds an unfilled name.
+
+Values that differ from one environment to another, such as hosts, ports and the sizes of the
+memory pools, are written as names. Values that are the same everywhere are written in the
+template.
+
+\subsection{Every setting is required}
+\label{subsec:configuration:required}
+
+Every setting a component reads must be present in its file. A setting that could be left out
+would be invisible: nothing in the file would show that it exists, or what value the component uses
+in its place. So the loaders have no defaults written in their code. A component whose file leaves
+out a setting it reads, gives a setting a value of the wrong type, or gives it a value outside what
+the setting accepts, stops during start-up with a message that names the setting, and does not
+start.
+
+Some settings are read only when another setting switches on the feature they belong to. The paths
+of the processor registry, for example, are read only when processor pinning is on. Such a setting
+is required when its feature is on, and is not read when it is off; each one is marked in the tables
+below as required only in that case.
+
+There are three exceptions, each because leaving the setting out says something:
+\begin{itemize}
+  \item the section \texttt{[test\_events]}, which switches on the hooks the high availability
+        tests use; a production file never mentions test hooks, so leaving the section out is the
+        way to say they are off;
+  \item in the authentication service's file of credentials, a member's grace period before its
+        orders are cancelled on disconnection, which is left out when the member has no grace
+        period of its own (\cref{sec:configuration:authentication_service});
+  \item in the sequencer's file of firm shares, a firm's limit on new orders in a day, which is
+        left out when the firm has no limit of its own (\cref{sec:configuration:sequencer}).
+\end{itemize}
+In the file of processor assignments, a Java component has no core for the logging library's
+background thread, because it has no such thread.
+
+A check run with every build, \texttt{scripts/check\_standards.py}, refuses loader code that asks
+whether a setting is present, or carries on without one, other than for these exceptions.
+
+\subsection{Settings that nothing reads}
+\label{subsec:configuration:unread}
+
+A component does not refuse a setting in its file that it does not read. A setting with a mistyped
+name is therefore ignored. Because every setting is required, a mistyped name usually also leaves
+the real setting missing, which does stop the component; but a setting kept in a file after the
+component stopped reading it goes unnoticed. The one section that refuses keys nothing reads is
+\texttt{[external\_messaging]}. Refusing them in every component is designed and not built.
+
+\section{Settings that many components share}
+\label{sec:configuration:shared}
+
+The sections in this part have the same meaning in every component that reads them. Each
+component's loader reads them itself, so the tables say which components read each one. The
+components are named as they are in the rest of this chapter: the arbiter, the witness, the
+authentication service, the sequencer, the matching engine, the matching engine publisher, the
+FIX order gateway, the binary order gateway, the drop copy gateway, and the order activity
+recorder.
+
+\subsection{Logging: \texttt{[logging]}}
+\label{subsec:configuration:logging}
+
+Every component writes its own log, its application log, and sends its most serious messages to
+the operating system's system log as well.
+
+\begin{longtable}{@{}p{0.30\textwidth}p{0.64\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{applog\_level} & The least serious level of message written to the application log. One
+of \texttt{trace}, \texttt{debug}, \texttt{info}, \texttt{notice}, \texttt{warning}, \texttt{error}
+or \texttt{critical}. Read by every component. \\
+\texttt{syslog\_level} & The least serious level of message also sent to the system log, from the
+same list. Read by every component. \\
+\texttt{mode} & How the application log is divided into files: \texttt{size} starts a new file when
+the current one reaches \texttt{max\_file\_size}, \texttt{daily} starts one at
+\texttt{rotation\_time} each day, and \texttt{none} writes one file. Read only by the
+authentication service and the FIX and binary order gateways. \\
+\texttt{max\_file\_size} & The size in bytes at which a new file is started. Required only when
+\texttt{mode} is \texttt{size}. \\
+\texttt{max\_backup\_files} & How many earlier files are kept. Required only when \texttt{mode} is
+\texttt{size}. \\
+\texttt{rotation\_time} & The time of day at which a new file is started. Required only when
+\texttt{mode} is \texttt{daily}. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Metrics: \texttt{[metrics]}}
+\label{subsec:configuration:metrics}
+
+Each component can serve its measurements for Prometheus to collect, as described in
+\cref{ch:metrics}. Every component reads these five settings, whether metrics are on or off, with
+one exception: the arbiter, the witness, the authentication service and the matching engine
+publisher read them only when processor pinning is on, and otherwise serve no measurements, which
+is a defect recorded in the bug list as BUG-0387.
+
+\begin{longtable}{@{}p{0.30\textwidth}p{0.64\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{enabled} & Whether the component serves its measurements. The shipped files take it from
+one value in the environment file, so that the whole venue is switched on or off together. \\
+\texttt{application} & The first part of the name of every measurement the component serves. \\
+\texttt{component} & The second part: the name of this instance, such as
+\texttt{sequencer\_primary}, so that each measurement says which process it came from. \\
+\texttt{listen\_host} & The address on which the component serves its measurements. It must not be
+empty when \texttt{enabled} is true. \\
+\texttt{listen\_port} & The port on which it serves them, from 0 to 65535. Port 0 asks the
+operating system to choose one, and the component logs the port it was given. \\
+\bottomrule
+\end{longtable}
+
+Some components read further settings in this section that give the bounds of their histograms:
+each is a list of numbers, the upper bounds of the histogram's buckets, which must not be empty,
+must hold only finite numbers, and must rise strictly from each to the next. A bucket for
+everything above the last bound is added without being listed. A histogram's bounds are read only
+when metrics are on.
+
+One such setting is shared. \texttt{metrics.order\_path\_elapsed\_buckets}, in nanoseconds, is
+read by the sequencer, the matching engine and the FIX and binary order gateways. An order is timed
+at several points on its way through the venue, and at each the component records how long the
+order has been inside the venue, counting from the moment the gateway read it from the member's
+connection. The time an order spends between two points is found by subtracting one point's figure
+from the next, which means something only if every component uses the same bounds; the shipped
+files take them from one value in the environment file. The others are described with their
+components.
+
+\subsection{The reactor: \texttt{[reactor]}}
+\label{subsec:configuration:reactor}
+
+Every component runs on the framework's reactor, the loop that waits for network traffic, timers
+and messages between threads and hands each to the code that deals with it
+(\cref{ch:library}). These settings say how the reactor uses the machine's processors.
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{cpu\_pinning\_enabled} & Whether the component's threads are fixed to particular processor
+cores. Read by every component. \\
+\texttt{cpu\_pinning\_reserve\_cpu0} & Whether core 0 is kept free of the component's threads. Read
+by every component. \\
+\texttt{cpu\_registry\_shm\_path} & The shared memory through which the components on one machine
+record which cores they have taken. Required only when pinning is on. \\
+\texttt{cpu\_registry\_lock\_file} & The file locked while a component updates that record.
+Required only when pinning is on. \\
+\texttt{cpu\_layout\_file} & The file of processor assignments made at deployment. Required only
+when pinning is on. \\
+\texttt{cpu\_layout\_component} & The name under which this component appears in that file.
+Required only when pinning is on. \\
+\texttt{connect\_\allowbreak{}retry\_\allowbreak{}warning\_\allowbreak{}interval} & While a connection the component makes is down and
+being retried, how often a warning repeats that it is still down, written with its unit, such as
+\texttt{"15m"}. Zero means the first failure is logged and the retries are silent. Read by every
+component. \\
+\texttt{spin\_before\_block} & How long the reactor goes on looking for work before it sleeps,
+written with its unit; \texttt{"0s"} means it sleeps as soon as it has nothing to do. A reactor
+that keeps looking answers sooner, because a sleeping core runs slowly for tens of microseconds
+after it wakes, but it holds a whole core while it looks. It must not be negative. Read by the
+sequencer, the matching engine and the FIX and binary order gateways. \\
+\texttt{quiet\_spins\_between\_polls} & While the reactor is looking for work, how many short pauses
+it makes between one look and the next. A look costs about a microsecond; a pause about thirty
+nanoseconds, but work that arrives during one waits for it. Zero and one both mean look every time.
+Read by the same four components. \\
+\texttt{connection\_\allowbreak{}waiting\_\allowbreak{}sends\_\allowbreak{}maximum} & The most messages that may wait to be sent on one
+connection before the component treats the connection as stuck. Read by the matching engine and
+the FIX and binary order gateways. \\
+\texttt{connection\_\allowbreak{}waiting\_\allowbreak{}bytes\_\allowbreak{}maximum} & The most bytes that may wait to be sent on one
+connection, with the same meaning. Read by the FIX and binary order gateways. \\
+\texttt{socket\_send\_buffer\_size} & The size in bytes asked of the operating system for each
+connection's send buffer; 0 leaves the operating system's own size. Read by the FIX and binary
+order gateways. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Memory for messages between threads}
+\label{subsec:configuration:pools}
+
+The reactor passes events to the component's threads, and commands back to itself, as messages
+held in pools of memory set aside at start-up. Every component reads two sections,
+\texttt{[event\_queue\_pool]} for events and \texttt{[command\_queue\_pool]} for commands, which
+have the same two settings.
+
+\begin{longtable}{@{}p{0.30\textwidth}p{0.64\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{objects\_per\_slab} & How many messages one block of the pool, a slab, holds. At least 1. \\
+\texttt{initial\_slabs} & How many slabs are set aside at start-up. At least 1. The pool takes more
+slabs if these fill, so a pool sized too small costs time while it grows rather than refusing
+messages. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The listening address: \texttt{[network]}}
+\label{subsec:configuration:network}
+
+\texttt{network.listen\_host} and \texttt{network.listen\_port} are the address on which a
+component accepts connections from the components or members that connect to it. Every component
+reads \texttt{listen\_host} except the order activity recorder, which accepts no connections, and
+every one reads \texttt{listen\_port} except the recorder and the matching engine publisher, whose
+ports are set topic by topic. Other settings in this section belong to particular components and
+are described with them.
+
+\subsection{Technical events: \texttt{[technical\_events]}}
+\label{subsec:configuration:technical_events}
+
+The technical events are the venue's notices about its own state, such as the opening and the end
+of the trading day, published by the two matching engine publishers. The arbiter, the witness, the
+authentication service, the drop copy gateway and the order activity recorder subscribe to them
+with these settings.
+
+\begin{longtable}{@{}p{0.30\textwidth}p{0.64\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{primary\_host} & The host of the primary publisher, or empty for none. \\
+\texttt{primary\_port} & Its port, from 1 to 65535 when a host is given. \\
+\texttt{secondary\_host} & The host of the secondary publisher, or empty for none. \\
+\texttt{secondary\_port} & Its port, from 1 to 65535 when a host is given. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The state left at the end of the day: \texttt{end\_of\_day.last\_state\_file}}
+\label{subsec:configuration:last_state}
+
+Every component except the order activity recorder names a file in which it records its last
+trading state, a file that outlives the trading day. It records there that the day has ended, once
+it has, and reads the file first when it starts: a component that finds there the end of its own
+day has nothing to do, and exits at once. The other settings of \texttt{[end\_of\_day]} belong to
+particular components.
+
+\section{The timings of leases}
+\label{sec:configuration:lease}
+
+Which instance of a pair leads is decided by leases granted by voters, as
+\cref{ch:high_availability} describes. Every component that holds a lease or grants one reads the
+section \texttt{[lease]}: the arbiters always, and the sequencers, the matching engines and the
+matching engine publishers when their high availability is on. Every one of them must use the same values,
+so the shipped files take all three from the environment file's \texttt{[shared]} section.
+
+\begin{longtable}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{period\_milliseconds} & How long a grant lasts, and how long a voter that has just started
+grants nothing. Must be positive. \\
+\texttt{drift\_allowance\_milliseconds} & How much shorter than the period an instance takes a lease
+it holds to be, to allow for the clocks of two machines running at slightly different rates. An
+instance applies the lease rules every 100 milliseconds, so it may go on leading for up to that long
+after its own count of the lease runs out; the allowance must therefore be at least 200
+milliseconds, two of those intervals. \\
+\texttt{renewal\_\allowbreak{}interval\_\allowbreak{}milliseconds} & How often a leader asks for its lease to be renewed. Must
+be positive and at most half of the period less the drift allowance, so that a leader can renew
+twice within the part of the lease it relies on, and one lost renewal does not end its leadership. \\
+\bottomrule
+\end{longtable}
+
+\section{The sequencer}
+\label{sec:configuration:sequencer}
+
+The sequencer puts every command from the gateways into one order, writes it to its write-ahead
+log, and passes it to the matching engine; it passes the matching engine's execution reports back
+to the gateways. Its files are \texttt{sequencer\_primary.toml} and \texttt{sequencer\_secondary.toml}, one for
+each instance, in the directory \texttt{etc/sequencer}. Besides the shared sections
+(\cref{sec:configuration:shared}), it reads the following.
+
+\subsection{Its connections}
+\label{subsec:configuration:sequencer:connections}
+
+\begin{longtable}{@{}p{0.48\textwidth}p{0.46\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{network.listen\_host}, \texttt{network.listen\_port} & Where the gateways connect to send
+commands. \\
+\texttt{network.execution\_\allowbreak{}report\_\allowbreak{}listen\_\allowbreak{}host}, \texttt{network.execution\_\allowbreak{}report\_\allowbreak{}listen\_\allowbreak{}port} &
+Where the matching engine connects to send execution reports. \\
+\texttt{matching\_engine.host}, \texttt{matching\_engine.port} & The primary matching engine, to
+which the sequencer sends commands. \\
+\texttt{matching\_\allowbreak{}engine\_\allowbreak{}secondary.host}, \texttt{matching\_\allowbreak{}engine\_\allowbreak{}secondary.port} & The secondary
+matching engine, to which the sequencer keeps a connection open so that it can change to it at once.
+Required only when high availability is on. \\
+\texttt{wal\_subscriber.listen\_host}, \texttt{wal\_subscriber.listen\_port} & Where the matching
+engine publishers connect to receive the write-ahead log's records. \\
+\bottomrule
+\end{longtable}
+
+Every port must be from 1 to 65535.
+
+\paragraph{The gateways: \texttt{[[gateway]]}.} The sequencer delivers execution reports to each
+gateway process, and the file has one \texttt{[[gateway]]} table for each, with these settings:
+
+\begin{longtable}{@{}p{0.20\textwidth}p{0.74\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{enabled} & Whether the sequencer sends to this gateway. False leaves the table in the file
+without the gateway being contacted, which is how an environment runs without one of the gateways.
+When it is false, the other settings of the table are not read. \\
+\texttt{protocol} & Which kind of gateway it is, and so which format its reports are written in: 1
+for the FIX order gateway and 2 for the binary order gateway. \\
+\texttt{instance} & Which process of that kind, numbered from 1: instance 1 is the one whose name
+ends in \texttt{\_a}, instance 2 the one ending in \texttt{\_b}. \\
+\texttt{host}, \texttt{port} & Where the gateway listens for the reports. \\
+\bottomrule
+\end{longtable}
+
+Two tables may not name the same protocol and instance, and at least one table must be enabled,
+since a sequencer with no gateway would have nowhere to send execution reports.
+
+\paragraph{Operators: \texttt{[operator]}.} An operator halts trading, or lifts a halt, by connecting
+to the sequencer here. The listener accepts only connections over TLS from a client whose
+certificate is signed by the certificate authority named in \texttt{tls\_ca\_path}.
+
+\begin{longtable}{@{}p{0.30\textwidth}p{0.64\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{listen\_host}, \texttt{listen\_port} & Where operators connect. \\
+\texttt{tls\_certificate\_path} & The sequencer's own certificate. \\
+\texttt{tls\_private\_key\_path} & Its private key. \\
+\texttt{tls\_ca\_path} & The certificate authority that signs operators' certificates. Must not be
+empty, since without it any client could halt the venue. \\
+\bottomrule
+\end{longtable}
+
+\subsection{High availability}
+\label{subsec:configuration:sequencer:ha}
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{ha.ha\_enabled} & Whether the venue runs a second sequencer. \\
+\texttt{ha.instance\_id} & This instance's number. \\
+\texttt{ha.role} & \texttt{primary} or \texttt{secondary}. With high availability off, the secondary
+refuses to start. \\
+\texttt{ha.arbiter\_primary\_host}, \texttt{ha.arbiter\_primary\_port},
+\texttt{ha.arbiter\_secondary\_host}, \texttt{ha.arbiter\_secondary\_port} & The two arbiters, which
+grant the leases. Required only when high availability is on. \\
+\texttt{peer.listen\_host}, \texttt{peer.listen\_port} & Where the other sequencer connects to this
+one. Required only when high availability is on. \\
+\texttt{peer.host}, \texttt{peer.port} & Where this sequencer connects to the other. Required only
+when high availability is on. \\
+\texttt{[lease]} & The timings of leases (\cref{sec:configuration:lease}). Required only when high
+availability is on. \\
+\texttt{commands.orders\_held\_at\_most} & How many orders the leader holds at most while it waits
+for the follower to acknowledge them or a voter to confirm its lease. Orders that arrive while this
+many are held wait in the write-ahead log instead, and are sent to the matching engine from there
+once released. Must be positive. The space is set aside once, at start-up. Required only when high
+availability is on. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The record of commands, and each firm's share}
+\label{subsec:configuration:sequencer:commands}
+
+The leading sequencer checks every command against a record of the commands its write-ahead log
+holds, so that no command is passed on twice, and limits each member firm to its share of the day's
+new orders. These settings are read whether high availability is on or off.
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{commands.most\_\allowbreak{}new\_\allowbreak{}orders\_\allowbreak{}in\_\allowbreak{}a\_\allowbreak{}day} & The most new orders the venue takes in one trading
+day. The record has room for an entry for each new order and one for its first cancel, so it is set
+aside for twice this many, locked into memory; at 30 million orders it takes 1.5~GiB. Must be
+positive. \\
+\texttt{commands.default\_\allowbreak{}firm\_\allowbreak{}new\_\allowbreak{}orders\_\allowbreak{}in\_\allowbreak{}a\_\allowbreak{}day} & The most new orders a firm may place in a
+day, from all its comp ids together, when the file of firm shares gives the firm no limit of its
+own. Must be positive. \\
+\texttt{commands.open\_\allowbreak{}orders\_\allowbreak{}capacity} & The most orders that can be resting in the matching
+engine at once, for which the record keeps room for one cancel each. The shipped files take it from
+the matching engine's own setting for the same number. Must be positive and less than
+\texttt{most\_new\_orders\_in\_a\_day}. \\
+\texttt{commands.firm\_shares\_file} & The file of firm shares, described below. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{The file of firm shares.} This file is written at deployment by
+\texttt{db/export\_credentials.py}, from the database, and is not edited by hand. It holds a
+\texttt{[[firm]]} table for each enabled firm, and a \texttt{[[comp\_id]]} table for each comp id
+saying which firm it belongs to.
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{firm.firm\_id} & The firm. A firm may be named only once. \\
+\texttt{firm.most\_\allowbreak{}new\_\allowbreak{}orders\_\allowbreak{}in\_\allowbreak{}a\_\allowbreak{}day} & The most new orders this firm may place in a day,
+which must be positive. It is left out when the firm has no limit of its own, which is how a firm
+starts: the firm then has \texttt{commands.default\_\allowbreak{}firm\_\allowbreak{}new\_\allowbreak{}orders\_\allowbreak{}in\_\allowbreak{}a\_\allowbreak{}day}, and goes on
+having it when an operator changes that setting. \\
+\texttt{comp\_id.comp\_id}, \texttt{comp\_id.firm\_id} & A comp id and the firm it belongs to. A
+comp id the file does not name counts as a firm of its own, with the default share. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The write-ahead log}
+\label{subsec:configuration:sequencer:wal}
+
+\begin{longtable}{@{}p{0.44\textwidth}p{0.50\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{wal.directory} & The directory that holds the write-ahead log. \\
+\texttt{wal.segment\_size} & The size in bytes of each of the files the log is made of, its
+segments. Must be positive. \\
+\texttt{wal.segments\_kept\_ready} & How many empty segments a helper thread keeps made and ready
+ahead of the one being written, so that the thread writing the log has to make one itself only if
+the disk stalls for as long as filling this many takes. At least 1. \\
+\texttt{wal.sync\_\allowbreak{}interval\_\allowbreak{}while\_\allowbreak{}without\_\allowbreak{}follower\_\allowbreak{}milliseconds} & While this sequencer leads
+without a follower, its machine holds the only copy of the records the follower lacks, so the log is
+forced to disk this often, and a power failure loses at most about this much. At other times the
+log is not forced to disk, because the follower holds every record. At least 1. \\
+\texttt{wal.records\_\allowbreak{}kept\_\allowbreak{}for\_\allowbreak{}publishers}, \texttt{wal.bytes\_\allowbreak{}kept\_\allowbreak{}for\_\allowbreak{}publishers} & How many
+records, and how many bytes of records, the leader keeps in memory after writing them, until it has
+sent them to the matching engine publishers, so that it sends the copy rather than reading the
+record back from the log. A record that arrives with either limit reached is read back instead, as
+is every record when either is 0. Neither may be negative. \\
+\texttt{wal.check\_interval\_seconds} & How often the sequencer reports the size of the log as a
+measurement and checks whether it has grown large. Must be positive. \\
+\texttt{metrics.wal\_append\_buckets} & The bounds, in nanoseconds, of the histogram of how long
+writing one record to the log takes (\cref{subsec:configuration:metrics}). Required only when
+metrics are on. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Recovery, catching up and the end of the day}
+\label{subsec:configuration:sequencer:recovery}
+
+\begin{longtable}{@{}p{0.44\textwidth}p{0.50\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{catch\_up.send\_every\_report} & Whether a matching engine catching up is told to send every
+execution report again. When false, it sends only the reports of commands after the last one the
+log holds every report of, because the reports the log holds reach their members through the
+sequencers. The tests set it true for one check that compares every report two engines produce. \\
+\texttt{recovery.automatic\_\allowbreak{}recovery\_\allowbreak{}limit\_\allowbreak{}seconds} & The longest the venue recovers by itself
+while no matching engine can trade. When the time without one, added to how long the catch-up under
+way will still take, passes this, the leading sequencer halts trading, tells the gateways to refuse
+orders with the reason, and leaves an operator to decide when trading resumes. At least 1. \\
+\texttt{recovery.orders\_\allowbreak{}held\_\allowbreak{}at\_\allowbreak{}most\_\allowbreak{}seconds} & The longest orders are held while no matching
+engine leads; after that the gateways are told to refuse new orders until one leads. At least 1. \\
+\texttt{recovery.engine\_\allowbreak{}stall\_\allowbreak{}limit\_\allowbreak{}seconds} & How long the leading matching engine may go without
+progress, while it has work, before the leading sequencer judges that it has stopped working. The
+sequencer asks the engine for its progress once a second, so the limit must be at least 2 seconds,
+so that one late answer cannot make the engine seem stopped; and the limit plus one second must be
+no more than \texttt{orders\_held\_at\_most\_seconds}, so that a member waits no longer for the
+venue to act on a stopped engine than for any change of leading engine. \\
+\texttt{end\_of\_day.publishers} & How many matching engine publishers the leading sequencer waits
+for at the end of the day: it records the end of the day only once this many have said their copy
+of the log holds every record up to the start of the end of the day, or once the next setting's time
+has passed. The deployment script counts the publishers the environment starts. Must not be
+negative. \\
+\texttt{end\_\allowbreak{}of\_\allowbreak{}day.longest\_\allowbreak{}wait\_\allowbreak{}for\_\allowbreak{}copies\_\allowbreak{}seconds} & The longest the leading sequencer waits
+for the follower and the publishers to hold every record up to that point, before it records the end
+of the day with a copy still incomplete. At least 1. \\
+\bottomrule
+\end{longtable}
+
+\section{The authentication service}
+\label{sec:configuration:authentication_service}
+
+\begin{sloppypar}
+The authentication service checks each member's password when the member logs on to a gateway, and
+tells the gateway the member's session settings. It runs as two instances, whose files are
+\texttt{authentication\_service\_a.toml} and \texttt{authentication\_service\_b.toml} in the
+directory \texttt{etc/authentication\_service}. Besides the shared sections (\cref{sec:configuration:shared}), it reads
+the following.
+\end{sloppypar}
+
+\begin{longtable}{@{}p{0.38\textwidth}p{0.56\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{credentials\_file} & The file of credentials, described below. A relative path is taken
+from the directory holding this file. \\
+\texttt{network.listen\_host}, \texttt{network.listen\_port} & Where the gateways connect to check
+passwords. The host is also the address of the administration listener. \\
+\texttt{network.connection\_\allowbreak{}inactivity\_\allowbreak{}limit} & How long a gateway's connection may send nothing
+before the service closes it, written with its unit, such as \texttt{"600s"}. At least one second.
+Each gateway sends a heartbeat every \texttt{timeouts.authentication\_\allowbreak{}heartbeat\_\allowbreak{}interval}, so this
+must be well above that or working connections are closed. \\
+\texttt{admin.listen\_port} & Where the administration service connects to set a member's password
+and session settings, from 1 to 65535. The listener accepts only connections over TLS from a client
+whose certificate is signed by the authority named in \texttt{admin.tls\_ca\_path}. \\
+\texttt{admin.tls\_certificate\_path} & The service's own certificate for that listener. \\
+\texttt{admin.tls\_private\_key\_path} & Its private key. \\
+\texttt{admin.tls\_ca\_path} & The certificate authority that signs the administrators'
+certificates. Must not be empty, since without it anyone who could reach the port could set any
+member's password. \\
+\bottomrule
+\end{longtable}
+
+A client certificate is always required on the administration listener. A file that has the setting
+\texttt{admin.tls\_require\_client\_certificate} is refused, whatever its value, so that nobody can
+believe they have turned the requirement off.
+
+\paragraph{The file of credentials.} This file is written at deployment by
+\texttt{db/export\_credentials.py}, from the database, and is not edited by hand. It holds no
+passwords: only the values derived from each password that let the service check it without knowing
+it, as the SCRAM method of checking passwords requires (\cref{ch:security}). While the service runs,
+the administration service can set a member's credential, and the authentication service then writes
+the file again. It holds one \texttt{[[credential]]} table for each comp id, with these settings:
+
+\begin{longtable}{@{}p{0.42\textwidth}p{0.52\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{comp\_id} & The comp id. \\
+\texttt{stored\_key}, \texttt{server\_key} & The two keys derived from the password, each 32 bytes
+written as 64 hexadecimal digits. \\
+\texttt{salt} & The random value mixed into the password before the keys were derived, 16 bytes
+written as 32 hexadecimal digits. \\
+\texttt{iterations} & How many times the derivation was repeated. \\
+\texttt{cancel\_on\_disconnect\_enabled} & Whether this comp id's orders are cancelled when its
+session is lost. \\
+\texttt{cancel\_\allowbreak{}on\_\allowbreak{}disconnect\_\allowbreak{}grace\_\allowbreak{}period} & How long, written with its unit, a lost session has
+to come back before its orders are cancelled. Must not be negative. It is left out when the comp id
+has no grace period of its own, which is the usual case: the gateway's own
+\texttt{cancel\_\allowbreak{}on\_\allowbreak{}disconnect.grace\_\allowbreak{}period} then applies, and goes on applying when an operator
+changes it. \\
+\texttt{max\_place\_per\_second}, \texttt{max\_amend\_per\_second},
+\texttt{max\_cancel\_per\_second} & The most new orders, amendments and cancels this comp id may send
+in any one second, each from 0 to 100{,}000. Zero means no limit. A gateway has no limits of its
+own: these are the only ones. \\
+\texttt{gateway\_types} & The kinds of gateway this comp id may log on to, such as
+\texttt{"order"} and \texttt{"drop\_copy"}. An empty list means it may log on to none. No name in
+the list may be empty. \\
+\bottomrule
+\end{longtable}
