@@ -503,8 +503,9 @@ void Reactor::abort_if_thread_abandoned() const {
     // profiler a healthy thread can miss the deadline and finish moments later, and aborting on
     // the earlier timeout alone would kill a sound venue at the end of a profiling run. Only a
     // thread STILL running makes returning unsafe, because only then is there something to be
-    // destroyed underneath.
-    if (!abandoned_thread_->is_running()) {
+    // destroyed underneath. has_exited(), not is_running(): shutdown sets every thread's lifecycle state to Terminated
+    // whether or not it stopped, so is_running() is false here even for a thread still executing.
+    if (abandoned_thread_->has_exited()) {
         PUBSUB_LOG(logger_, FwLogLevel::Warning, "Thread {} missed shutdown_timeout but has since finished -- exiting normally",
                    abandoned_thread_->get_thread_name());
         return;

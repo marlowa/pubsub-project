@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <fcntl.h>
+#include <sys/timerfd.h>
 #include <unistd.h>
 
 #include <array>
@@ -33,6 +34,9 @@
 #include <pubsub_itc_fw/ServiceRegistry.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/ThreadLifecycleState.hpp>
+#include <pubsub_itc_fw/Timer.hpp>
+#include <pubsub_itc_fw/TimerArmingNumber.hpp>
+#include <pubsub_itc_fw/TimerHandler.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
 
@@ -1352,6 +1356,198 @@ TEST_F(TimerTest, ADeadlineIsActedOnNoEarlierThanItFallsDueAndWithinATickAfter) 
         EXPECT_GE(waited, due_ns) << "deadline " << round << " was acted on " << (due_ns - waited) / 1000 << " microseconds before it fell due";
         EXPECT_LE(waited, latest_ns) << "deadline " << round << " was acted on " << (waited - due_ns) / 1000 << " microseconds after it fell due";
     }
+}
+
+// TimerCreatedTwiceThread -- creates the timer of a table of deadlines while it initialises, then asks the table to
+// create it again, and keeps the text of the refusal.
+
+class TimerCreatedTwiceThread : public ApplicationThread {
+  public:
+    TimerCreatedTwiceThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "TimerCreatedTwiceThread", ThreadID{1}, make_queue_config(), make_allocator_config("TwicePool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::string second_creation_refusal;
+
+  protected:
+    void on_app_ready_event() override {
+        table_.create_timer(*this);
+        try {
+            table_.create_timer(*this);
+        } catch (const PreconditionAssertion& refusal) {
+            second_creation_refusal = refusal.what();
+        }
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {}
+
+  private:
+    DeadlineTable table_{get_logger(), "TimerCreatedTwiceThread", 4};
+};
+
+// A table of deadlines has one timer. Creating it a second time would leave the first timer running with nothing to
+// stop it, so the table refuses. The text is checked because every refusal throws the same exception.
+TEST_F(TimerTest, ATableOfDeadlinesRefusesToCreateItsTimerTwice) {
+    auto t = ApplicationThread::create<TimerCreatedTwiceThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return t->get_lifecycle_state().as_tag() == ThreadLifecycleState::Operational; })) << "the thread never became operational";
+    EXPECT_NE(t->second_creation_refusal.find("its timer is created once"), std::string::npos) << "refusal: '" << t->second_creation_refusal << "'";
+}
+
+// Stopping a timer disarms its descriptor, so that the reactor is not woken by rings that the owning thread would only
+// drop. The descriptor is read directly: once disarmed, timerfd_gettime reports no time left and no interval. The
+// reactor's own timer (owner thread 0) is used so that no thread has to be registered.
+TEST_F(TimerTest, DisarmingATimerLeavesItsDescriptorWithNoTimeLeft) {
+    const Timer timer(ThreadID{0}, TimerID{1}, TimerType(TimerType::Recurring));
+    TimerHandler handler(timer, *reactor_, nullptr);
+
+    handler.arm(long_interval, TimerArmingNumber(1));
+    itimerspec armed{};
+    ASSERT_EQ(::timerfd_gettime(handler.get_fd(), &armed), 0);
+    EXPECT_TRUE(armed.it_value.tv_sec != 0 || armed.it_value.tv_nsec != 0) << "arming left the descriptor with no time to run";
+    EXPECT_TRUE(armed.it_interval.tv_sec != 0 || armed.it_interval.tv_nsec != 0) << "a recurring timer was armed with no interval";
+
+    handler.disarm();
+    itimerspec disarmed{};
+    ASSERT_EQ(::timerfd_gettime(handler.get_fd(), &disarmed), 0);
+    EXPECT_EQ(disarmed.it_value.tv_sec, 0);
+    EXPECT_EQ(disarmed.it_value.tv_nsec, 0) << "the descriptor still has time to run, so it will ring";
+    EXPECT_EQ(disarmed.it_interval.tv_sec, 0);
+    EXPECT_EQ(disarmed.it_interval.tv_nsec, 0) << "the descriptor still has an interval, so it will ring again";
+}
+
+// CheckedAndQueuedThread -- a recurring timer of 20 ms that is also checked between messages, and a first message whose
+// handler takes 45 ms. While it runs, the timer's ring is put in the queue. The second message then finds the interval
+// passed and runs the timer before it, and the ring, reached straight after, comes within half an interval of that run.
+// The thread records the time of every run of the timer.
+
+constexpr auto checked_and_queued_interval = std::chrono::milliseconds(20);
+constexpr auto checked_and_queued_slow_message = std::chrono::milliseconds(45);
+
+class CheckedAndQueuedThread : public ApplicationThread {
+  public:
+    CheckedAndQueuedThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "CheckedAndQueuedThread", ThreadID{1}, make_queue_config(), make_allocator_config("CheckedPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<int> messages_handled{0};
+    mutable std::mutex runs_mutex;
+    std::vector<int64_t> run_times_ns;
+
+  protected:
+    void on_app_ready_event() override {
+        timer_id_ = create_recurring_timer_checked_between_messages();
+        start_timer(timer_id_, checked_and_queued_interval);
+    }
+
+    void on_timer_event(TimerID /*id*/) override {
+        const std::lock_guard lock(runs_mutex);
+        run_times_ns.push_back(std::chrono::steady_clock::now().time_since_epoch().count());
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {
+        if (messages_handled.load(std::memory_order_acquire) == 0) {
+            std::this_thread::sleep_for(checked_and_queued_slow_message);
+        }
+        messages_handled.fetch_add(1, std::memory_order_acq_rel);
+    }
+
+  private:
+    TimerID timer_id_{};
+};
+
+// A timer checked between messages also has its rings put in the queue. A ring that is reached within half an interval
+// of the timer's last run is dropped, so the handler never runs twice in quick succession. Without that, the second
+// message's check and the waiting ring run the handler back to back.
+TEST_F(TimerTest, ATimerCheckedBetweenMessagesDoesNotRunAgainForARingReachedJustAfterARun) {
+    auto t = ApplicationThread::create<CheckedAndQueuedThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return t->get_lifecycle_state().as_tag() == ThreadLifecycleState::Operational; })) << "the thread never became operational";
+
+    t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
+    t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
+    ASSERT_TRUE(wait_for([&] { return t->messages_handled.load(std::memory_order_acquire) == 2; })) << "the thread never handled both messages";
+    std::this_thread::sleep_for(checked_and_queued_interval);
+
+    const std::lock_guard lock(t->runs_mutex);
+    ASSERT_GE(t->run_times_ns.size(), 2U) << "the timer did not run often enough for the test to mean anything";
+    const int64_t half_interval_ns = std::chrono::nanoseconds(checked_and_queued_interval).count() / 2;
+    for (size_t index = 1; index < t->run_times_ns.size(); ++index) {
+        const int64_t gap_ns = t->run_times_ns[index] - t->run_times_ns[index - 1];
+        EXPECT_GE(gap_ns, half_interval_ns) << "runs " << index << " and " << index + 1 << " were only " << gap_ns / 1000 << " microseconds apart";
+    }
+}
+
+// DataFirstOrderThread -- serves its data first. Its first message starts a one-off timer of 5 ms and then takes
+// 100 ms, so the timer's ring is put in the queue while it runs. A second message is posted 30 ms into the first,
+// behind the ring. The thread records the order in which it dealt with the three.
+
+constexpr auto data_first_timer = std::chrono::milliseconds(5);
+constexpr auto data_first_slow_message = std::chrono::milliseconds(100);
+constexpr auto data_first_second_message_after = std::chrono::milliseconds(30);
+
+class DataFirstOrderThread : public ApplicationThread {
+  public:
+    DataFirstOrderThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "DataFirstOrderThread", ThreadID{1}, make_queue_config(), make_allocator_config("DataFirstPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<bool> first_message_started{false};
+    mutable std::mutex order_mutex;
+    std::string order; // "1" and "2" for the messages, "T" for the timer
+
+  protected:
+    bool prioritise_data_over_timers() const override {
+        return true;
+    }
+
+    void on_app_ready_event() override {
+        timer_id_ = create_timer(TimerType(TimerType::SingleShot));
+    }
+
+    void on_timer_event(TimerID /*id*/) override {
+        const std::lock_guard lock(order_mutex);
+        order += 'T';
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {
+        if (!first_message_started.load(std::memory_order_acquire)) {
+            start_timer(timer_id_, data_first_timer);
+            first_message_started.store(true, std::memory_order_release);
+            std::this_thread::sleep_for(data_first_slow_message);
+            const std::lock_guard lock(order_mutex);
+            order += '1';
+            return;
+        }
+        const std::lock_guard lock(order_mutex);
+        order += '2';
+    }
+
+  private:
+    TimerID timer_id_{};
+};
+
+// A thread that serves its data first deals with every data message it finds waiting before any timer event, even one
+// put in the queue ahead of them.
+TEST_F(TimerTest, AThreadServingDataFirstHandlesAMessageQueuedBehindARingBeforeTheRing) {
+    auto t = ApplicationThread::create<DataFirstOrderThread>(logger_->logger, *reactor_);
+    reactor_->register_thread(t);
+    start_reactor();
+    ASSERT_TRUE(wait_for([&] { return t->get_lifecycle_state().as_tag() == ThreadLifecycleState::Operational; })) << "the thread never became operational";
+
+    t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
+    ASSERT_TRUE(wait_for([&] { return t->first_message_started.load(std::memory_order_acquire); })) << "the thread never began the first message";
+    std::this_thread::sleep_for(data_first_second_message_after);
+    t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
+    ASSERT_TRUE(wait_for([&] {
+        const std::lock_guard lock(t->order_mutex);
+        return t->order.size() == 3;
+    })) << "the thread did not deal with both messages and the timer";
+
+    const std::lock_guard lock(t->order_mutex);
+    EXPECT_EQ(t->order, "12T") << "the timer event was dealt with before a data message that was waiting";
 }
 
 } // namespaces

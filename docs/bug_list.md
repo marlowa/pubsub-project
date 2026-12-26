@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 379 |
+| Bugs recorded | 380 |
 | Open | 66 (32 defects, 34 tasks) |
-| Closed | 313 |
-| Next id | BUG-0380 |
+| Closed | 314 |
+| Next id | BUG-0381 |
 
 ## Open bugs by severity
 
@@ -2112,8 +2112,31 @@ restored code and passed, and every file of the library was checked to be the sa
 | R25 | The reactor takes the commands its wake descriptor announces |
 | R26 | A thread that was abandoned but has since finished does not abort the program |
 
-What is left of batch 1a: a test for each of the 14, and for R18, each shown to fail with its fault in, or a bug
-recorded where the code does not do what is described. Batches 1b, the queues, and 1c, the allocators, follow.
+**Tests added for batch 1a.** Nine tests, each shown to fail in three runs out of three with its fault put back in:
+D13, T3, T10, T11, R11, R13, R24 and R26, and the abort itself. Writing the test for R26 found
+[BUG-0380](#bug_0380): the check every component makes before it returns from `main`, that no thread it abandoned at
+shutdown is still running, could never fire. It is fixed. Two existing tests were found to show less than their names
+say: `AnOrdinaryTimerDoesNotRunWhileAThreadThatPrioritisesDataIsFlooded` passes whether or not timer events are held
+back, because every message of its flood is queued before the first ring; and `RouteMessageFromNonRunningOriginIsIgnored`
+sends to a thread that is not running, so the message is dropped before the origin is looked at.
+
+**What is left of batch 1a.** Six of the fourteen have no test, for these reasons:
+
+- T6 (stopping a timer moves its arming number on) and R14 (a thread stuck while initialising shuts the reactor down)
+  change code that can make no difference. A ring left in the queue after a stop is dropped because the timer is marked
+  as not running, and starting the timer again moves the number on in any case. The check for a thread still
+  initialising runs only in the reactor's housekeeping, which starts only once every thread is operational, so no
+  thread is then still initialising.
+- R3 (`Reactor::run` returns the failure status when an exception escapes its event loop) makes a difference only when
+  an ordinary shutdown was already asked for before the exception, because the shutdown the exception asks for records
+  the failure otherwise.
+- T17 (a thread may create at most 65,535 timers) needs a test that opens 65,535 timer descriptors, which fails on a
+  machine whose limit on open descriptors is lower.
+- R18, R20 and R25 are parts of how a command wakes a sleeping reactor. With any of them broken, a command waits for the
+  next thing that wakes the reactor, at worst its housekeeping timer, and is delayed rather than lost. A test would have
+  to measure how long a command waits.
+
+Batches 1b, the queues, and 1c, the allocators, follow.
 
 **The lock-free structures need more than one run of each break.** A defect such as the ABA problem in the
 free list (a thread reads the head, another takes that node and the next and puts the first back, and the first
@@ -2598,6 +2621,21 @@ log for the member's connection compared. If the gateway closed the connection, 
 reading too slowly, and whether the scenario's client should read faster.
 
 ## Closed
+
+### BUG-0380: A component returns from main past a thread it abandoned at shutdown, because the check that should stop it never fires {#bug_0380}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| How | [BUG-0361](#bug_0361), batch 1a: a fault that made `Reactor::abort_if_thread_abandoned` abort even for a thread that had since finished was caught by no test. Reading the check to write one showed that it could never abort at all |
+| Impact | Every component calls `abort_if_thread_abandoned` as it leaves `main`, so that a thread the reactor gave up on at shutdown, and which is still running, ends the process instead of having the logger and other static state destroyed underneath it. With the check never firing, such a thread runs on while that state is destroyed, which is how a sequencer crashed at the end of a run in [BUG-0057](#bug_0057) |
+| Fixed | 2026-12-26 -- the check asks the thread whether its run has actually returned (`has_exited`). Two tests: `ReactorTest.AnAbandonedThreadStillRunningAbortsTheProcess`, which calls the check in a child process and expects the child to end with SIGABRT, and `ReactorTest.AnAbandonedThreadThatHasSinceFinishedDoesNotAbortTheProcess`. The first fails three times out of three with the check as it was |
+| Description | The check asked the abandoned thread `is_running()`, which reads its lifecycle state. Shutdown sets every thread's lifecycle state to Terminated whether or not the thread stopped, so `is_running()` was false for every abandoned thread, and the check always returned |
+
+The accessor beside it, `abandoned_thread_still_running()`, already asked `has_exited()`, and its comment describes
+this same mistake; the existing test checked that accessor, not the check the components call.
 
 ### BUG-0068: The specification states behaviour that almost nothing tests {#bug_0068}
 

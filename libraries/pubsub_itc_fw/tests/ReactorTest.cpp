@@ -17,7 +17,12 @@
 #include <utility>
 #include <vector>
 
+#include <fcntl.h>
+#include <signal.h>
 #include <sys/epoll.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <gtest/gtest.h>
 
@@ -1232,4 +1237,175 @@ TEST_F(ReactorTest, AThreadKeptOnTheBackgroundCoresNeedsNoHotPathCore) {
     EXPECT_FALSE(hot->stays_on_background_cores());
     EXPECT_TRUE(background->stays_on_background_cores());
     EXPECT_EQ(reactor_->hot_path_threads_needed(), 2U);
+}
+
+// A message from a registered thread that is no longer running is dropped, not delivered. The same message from the
+// same thread while it runs is delivered first, so that an empty queue at the end means the message was dropped, and
+// not that the target could never have received it.
+TEST_F(ReactorTest, AMessageFromARegisteredThreadNoLongerRunningIsDropped) {
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
+    auto target = ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "Target", ThreadID(1), make_queue_config(), make_allocator_config());
+    auto origin = ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "Origin", ThreadID(2), make_queue_config(), make_allocator_config());
+    reactor.register_thread(target);
+    reactor.register_thread(origin);
+    reactor.set_lifecycle_state(ReactorLifecycleState::Running);
+    reactor.set_initialization_complete(true);
+
+    reactor.route_message(ThreadID(1), EventMessage::create_itc_message(ThreadID(2), nullptr, 0));
+    ASSERT_FALSE(target->get_queue().empty()) << "a message from a running thread was not delivered, so this test can show nothing";
+    static_cast<void>(target->get_queue().dequeue());
+    ASSERT_TRUE(target->get_queue().empty());
+
+    origin->set_lifecycle_state(ThreadLifecycleState::Terminated);
+    reactor.route_message(ThreadID(1), EventMessage::create_itc_message(ThreadID(2), nullptr, 0));
+    EXPECT_TRUE(target->get_queue().empty()) << "a message from a thread no longer running was delivered";
+}
+
+// A thread whose callback has started and not finished, for longer than the reactor allows, is stuck, and the reactor
+// shuts down. Started later than it last finished is how the reactor tells a callback still running from one that
+// finished; StuckOperationalThreadTriggersShutdown covers a callback that finished but took too long.
+TEST_F(ReactorTest, AThreadStuckInACallbackThatHasNotFinishedShutsTheReactorDown) {
+    ReactorConfiguration configuration;
+    configuration.itc_maximum_inactivity_interval_ = std::chrono::milliseconds(1);
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
+    auto thread = ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "Stuck", ThreadID(1), make_queue_config(), make_allocator_config());
+    reactor.register_thread(thread);
+    reactor.set_lifecycle_state(ReactorLifecycleState::Running);
+
+    const auto started = HighResolutionClock::now() - std::chrono::seconds(10);
+    thread->set_time_event_finished(started - std::chrono::seconds(1));
+    thread->set_time_event_started(started);
+
+    reactor.check_for_stuck_threads();
+
+    EXPECT_TRUE(reactor.is_finished());
+    EXPECT_NE(reactor.get_shutdown_reason().find("appears to be stuck"), std::string::npos) << "reason: '" << reactor.get_shutdown_reason() << "'";
+}
+
+// Threads are registered before the reactor runs; its tables of threads are read without a lock from then on, so a
+// thread registered later is refused.
+TEST_F(ReactorTest, RegisteringAThreadOnceTheReactorRunsIsRefused) {
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
+    auto first = ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "First", ThreadID(1), make_queue_config(), make_allocator_config());
+    reactor.register_thread(first);
+    reactor.set_lifecycle_state(ReactorLifecycleState::Running);
+
+    auto late = ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "Late", ThreadID(2), make_queue_config(), make_allocator_config());
+    EXPECT_THROW(reactor.register_thread(late), PreconditionAssertion); // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)
+}
+
+namespace {
+
+// Waits until the reactor has initialised every thread, for up to two seconds.
+bool wait_until_initialised(const Reactor& reactor) {
+    const auto deadline = MillisecondClock::now() + MillisecondClock::duration{2000};
+    BackoffWithYield backoff;
+    while (!reactor.is_initialized()) {
+        if (MillisecondClock::now() > deadline) {
+            return false;
+        }
+        backoff.pause();
+    }
+    return true;
+}
+
+// SlowToStopThread -- its message handler takes 300 ms, far longer than the shutdown timeout of this file's reactor
+// (50 ms), so a shutdown during it abandons the thread, which then finishes on its own.
+class SlowToStopThread : public ApplicationThread {
+  public:
+    SlowToStopThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, const std::string& name, ThreadID id, const QueueConfiguration& qc,
+                     const AllocatorConfiguration& ac)
+        : ApplicationThread(token, logger, reactor, name, id, qc, ac, ApplicationThreadConfiguration{}) {}
+
+    std::atomic<bool> handling{false};
+
+  protected:
+    void on_itc_message(const EventMessage& /*message*/) override {
+        handling.store(true, std::memory_order_release);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+};
+
+} // namespaces
+
+// A thread abandoned at shutdown and still running makes returning unsafe, so abort_if_thread_abandoned ends the
+// process. Run in a child process, as a death test, with core files turned off in the child so that each run of the
+// suite does not leave a core behind.
+TEST_F(ReactorTest, AnAbandonedThreadStillRunningAbortsTheProcess) {
+    auto rogue = ApplicationThread::create<RogueITCThread>(logger_with_sink_.logger, *reactor_, "RogueThread", ThreadID{783}, make_queue_config(),
+                                                           make_allocator_config());
+    reactor_->register_thread(rogue);
+    keep_abandoned_thread_alive(rogue);
+    abandons_a_thread_ = true;
+    reactor_thread_ = std::make_unique<ThreadWithJoinTimeout>([this] { reactor_->run(); });
+    ASSERT_TRUE(wait_until_initialised(*reactor_)) << "Reactor did not complete initialization";
+
+    rogue->post_message(rogue->get_thread_id(), EventMessage::create_itc_message(rogue->get_thread_id(), nullptr, 0));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200)); // the rogue is certainly inside on_itc_message
+    reactor_->shutdown("test shutdown");
+    ASSERT_TRUE(reactor_thread_->join_with_timeout(std::chrono::seconds(10)));
+    ASSERT_FALSE(rogue->has_exited()) << "the rogue stopped on its own, so this run tests nothing";
+
+    // In a child process, so that the abort ends the child and not the suite. The child turns off core files, so that
+    // each run of the suite does not leave a core behind, and sends its standard error to /dev/null.
+    const auto child = ::fork();
+    ASSERT_NE(child, -1) << "fork failed";
+    if (child == 0) {
+        const rlimit no_core_files{0, 0};
+        static_cast<void>(::setrlimit(RLIMIT_CORE, &no_core_files));
+        const int null_fd = ::open("/dev/null", O_WRONLY);
+        if (null_fd != -1) {
+            static_cast<void>(::dup2(null_fd, STDERR_FILENO));
+        }
+        reactor_->abort_if_thread_abandoned();
+        ::_exit(0);
+    }
+    int status = 0;
+    const auto deadline = MillisecondClock::now() + MillisecondClock::duration{5000};
+    auto waited = child;
+    // glibc defines WNOHANG, WIFSIGNALED and WTERMSIG in its own internal headers, which are not to be included
+    // directly; sys/wait.h, included above, is the header that provides them.
+    // NOLINTNEXTLINE(misc-include-cleaner)
+    while ((waited = ::waitpid(child, &status, WNOHANG)) == 0 && MillisecondClock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (waited == 0) {
+        ::kill(child, SIGKILL);
+        static_cast<void>(::waitpid(child, &status, 0));
+        FAIL() << "the child process neither aborted nor returned within 5 seconds";
+    }
+    // NOLINTNEXTLINE(misc-include-cleaner)
+    EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT) << "abort_if_thread_abandoned returned although the abandoned thread is still running";
+}
+
+// A thread that missed the shutdown timeout but has since finished leaves nothing running underneath, so
+// abort_if_thread_abandoned returns. If it aborted, this test's process would end here.
+TEST_F(ReactorTest, AnAbandonedThreadThatHasSinceFinishedDoesNotAbortTheProcess) {
+    auto slow = ApplicationThread::create<SlowToStopThread>(logger_with_sink_.logger, *reactor_, "SlowToStop", ThreadID{785}, make_queue_config(),
+                                                            make_allocator_config());
+    reactor_->register_thread(slow);
+    keep_abandoned_thread_alive(slow);
+    abandons_a_thread_ = true;
+    reactor_thread_ = std::make_unique<ThreadWithJoinTimeout>([this] { reactor_->run(); });
+    ASSERT_TRUE(wait_until_initialised(*reactor_)) << "Reactor did not complete initialization";
+
+    slow->post_message(slow->get_thread_id(), EventMessage::create_itc_message(slow->get_thread_id(), nullptr, 0));
+    BackoffWithYield backoff;
+    while (!slow->handling.load(std::memory_order_acquire)) {
+        backoff.pause();
+    }
+    reactor_->shutdown("test shutdown");
+    ASSERT_TRUE(reactor_thread_->join_with_timeout(std::chrono::seconds(10)));
+    ASSERT_TRUE(reactor_->abandoned_a_thread()) << "the thread stopped within the timeout, so this run tests nothing";
+
+    const auto deadline = MillisecondClock::now() + MillisecondClock::duration{3000};
+    while (!slow->has_exited() && MillisecondClock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_TRUE(slow->has_exited()) << "the abandoned thread never finished";
+
+    reactor_->abort_if_thread_abandoned();
+    SUCCEED();
 }
