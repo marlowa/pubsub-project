@@ -587,3 +587,208 @@ own: these are the only ones. \\
 the list may be empty. \\
 \bottomrule
 \end{longtable}
+
+\section{The matching engine}
+\label{sec:configuration:matching_engine}
+
+The matching engine keeps the order book: it applies each command the sequencer sends it, matches
+orders, and sends the execution reports back to the sequencers. Its files are
+\texttt{matching\_engine\_primary.toml} and \texttt{matching\_engine\_secondary.toml}, one for each
+instance, in the directory \texttt{etc/matching\_engine}. Besides the shared sections
+(\cref{sec:configuration:shared}), it reads the following.
+
+\subsection{Its connections and high availability}
+\label{subsec:configuration:matching_engine:connections}
+
+\begin{longtable}{@{}p{0.44\textwidth}p{0.50\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{network.listen\_host}, \texttt{network.listen\_port} & Where the sequencers connect to send
+commands. \\
+\texttt{sequencer\_\allowbreak{}execution\_\allowbreak{}report.host}, \texttt{sequencer\_\allowbreak{}execution\_\allowbreak{}report.port} & The primary
+sequencer, to which the engine sends execution reports. \\
+\texttt{sequencer\_\allowbreak{}execution\_\allowbreak{}report\_\allowbreak{}secondary.host}, \texttt{sequencer\_\allowbreak{}execution\_\allowbreak{}report\_\allowbreak{}secondary.port}
+& The secondary sequencer, likewise. Both are read in either role and whether high availability is on
+or off, so that an engine that becomes the leader already has its connections. \\
+\texttt{ha.enabled} & Whether the venue runs a second matching engine. \\
+\texttt{ha.role} & \texttt{primary} or \texttt{secondary}. With high availability off, the secondary
+refuses to start. \\
+\texttt{peer.listen\_host}, \texttt{peer.listen\_port}, \texttt{peer.host}, \texttt{peer.port} &
+Where this engine listens for the other, and where it connects to the other. Both connections stand
+at all times, and whichever is up carries the requests for a lease and their answers, each engine's
+\texttt{order\_book.region\_capacity} and a fingerprint of its secret for identifiers, and, at
+start-up, the question of whether the other engine applied a command this one died applying. No book
+is sent between the engines: each applies every command itself. Required only when high
+availability is on. \\
+\texttt{ha\_instance.instance\_id} & This instance's number: 1 for the primary and 2 for the
+secondary. Required only when high availability is on. \\
+\texttt{ha\_instance.epoch\_state\_file} & The file that keeps the engine's count of leaderships,
+its epoch, across restarts, so that a restarted engine never uses an epoch the venue has already
+used. Required only when high availability is on. \\
+\texttt{arbiter\_primary.host}, \texttt{arbiter\_primary.port}, \texttt{arbiter\_secondary.host},
+\texttt{arbiter\_secondary.port} & The two arbiters. Required only when high availability is on. \\
+\texttt{ha\_\allowbreak{}timing.catch\_\allowbreak{}up\_\allowbreak{}retry\_\allowbreak{}seconds} & How long an engine catching up on the sequencer's
+write-ahead log waits, with nothing arriving, before asking again; a sequencer that is not leading
+does not answer. At least 1. Required only when high availability is on. \\
+\texttt{[lease]} & The timings of leases (\cref{sec:configuration:lease}). Required only when high
+availability is on. \\
+\bottomrule
+\end{longtable}
+
+Every port must be from 1 to 65535.
+
+\subsection{The order book}
+\label{subsec:configuration:matching_engine:book}
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{order\_book.region\_path} & The file that holds the open orders, as a mapped region of
+fixed-size records, one for each open order, so that an order placed before the engine restarts is
+still open, and can still be cancelled, after it. It survives the engine's process dying but not its
+machine failing, which is what the second engine is for. Must not be empty. \\
+\texttt{order\_book.region\_capacity} & The most orders that may be open at once, which fixes the
+size of the region. An order that arrives when every record is taken is refused, because the venue
+must not accept an order it could not account for after a restart. A filled or cancelled order frees
+its record, so size it to the most orders open at one time, not to the day's orders. From 1 to
+$2^{28}-1$, because a cancel of every order numbers its reports in 28 bits. Change it only between
+trading days, with the region deleted: an engine whose region was made with a different capacity
+refuses to start. Both engines must have the same value. \\
+\texttt{order\_book.initial\_capacity} & How many open orders the table that finds an order's record
+is sized for at start-up. Set to \texttt{region\_capacity}, the table never grows during the day. At
+least 1. \\
+\texttt{order\_\allowbreak{}book.growth\_\allowbreak{}report\_\allowbreak{}threshold\_\allowbreak{}bytes} & The size in bytes of a single allocation of
+the book's memory at which the engine logs a warning. The book grows by doubling, so this gives one
+line for each doubling past the threshold, never one for each order. \\
+\texttt{identifiers.secret\_file} & The file that holds the secret from which the keys of the
+engine's order identifiers and execution identifiers are derived, as 64 hexadecimal digits. Both
+engines must hold the same secret: each tells the other a fingerprint of it when they connect, and
+an engine whose secret differs from the leader's may not lead. The deployment script writes one
+where none exists; for a pair on two machines, the one file is copied to both. It must be readable
+by the engine's user alone. Must not be empty. \\
+\bottomrule
+\end{longtable}
+
+The engine also reads \texttt{metrics.order\_path\_elapsed\_buckets}
+(\cref{subsec:configuration:metrics}) and, of the reactor's settings,
+\texttt{connection\_waiting\_sends\_maximum}, which for the engine must be at least 16{,}384: the
+engine pauses the commands arriving once 4{,}096 reports wait on the leading sequencer's connection,
+and goes on sending reports while the pause takes effect, so the limit must leave room for them.
+
+\section{The matching engine publisher}
+\label{sec:configuration:matching_engine_publisher}
+
+The matching engine publisher keeps a copy of the sequencer's write-ahead log, and serves three
+topics from it to subscribers: the orders, the execution reports, and the technical events. Its
+files are \texttt{matching\_engine\_publisher\_primary.toml} and
+\texttt{matching\_engine\_publisher\_secondary.toml}, one for each instance, in the directory
+\texttt{etc/matching\_engine\_publisher}. Besides the shared sections
+(\cref{sec:configuration:shared}), it reads the following.
+
+\subsection{Its connections and topics}
+\label{subsec:configuration:matching_engine_publisher:connections}
+
+\begin{longtable}{@{}p{0.44\textwidth}p{0.50\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{network.listen\_host} & The address on which it serves its topics. \\
+\texttt{topics.orders.listen\_port} & The port of the topic of orders. \\
+\texttt{topics.execution\_\allowbreak{}reports.listen\_\allowbreak{}port} & The port of the topic of execution reports. \\
+\texttt{topics.technical\_\allowbreak{}events.listen\_\allowbreak{}port} & The port of the topic of technical events: the
+venue's trading phase, its trading day, and whether trading is halted. \\
+\texttt{sequencer\_wal.host}, \texttt{sequencer\_wal.port} & The primary sequencer, from which the
+publisher receives the write-ahead log's records. \\
+\texttt{sequencer\_wal\_secondary.host}, \texttt{sequencer\_wal\_secondary.port} & The secondary
+sequencer, likewise. \\
+\texttt{subscriber\_\allowbreak{}lag.default\_\allowbreak{}max\_\allowbreak{}lag\_\allowbreak{}records} & Required and checked to be positive, but not
+used: no subscriber is dropped for falling behind, however far. This is a defect recorded in the bug
+list as BUG-0388. \\
+\bottomrule
+\end{longtable}
+
+Every port must be from 1 to 65535.
+
+\subsection{Its copy of the write-ahead log}
+\label{subsec:configuration:matching_engine_publisher:wal}
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{wal.directory} & The directory that holds the publisher's copy of the log. \\
+\texttt{wal.segment\_size} & The size in bytes of each of the files the copy is made of. Must be
+positive. \\
+\texttt{wal.segments\_kept\_ready} & How many empty segments are kept made ahead of the one being
+written, as for the sequencer (\cref{subsec:configuration:sequencer:wal}). At least 1. \\
+\texttt{wal.snapshot\_\allowbreak{}interval\_\allowbreak{}seconds} & How often the publisher records in a small file, in the
+same directory, how far its copy has reached, so that when it restarts it reads its copy from that
+point rather than from the start. Nothing is deleted when it does. Must be positive. \\
+\bottomrule
+\end{longtable}
+
+\subsection{High availability}
+\label{subsec:configuration:matching_engine_publisher:ha}
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{ha.ha\_enabled} & Whether the venue runs a second publisher. \\
+\texttt{ha.instance\_id} & This instance's number. \\
+\texttt{ha.role} & \texttt{primary} or \texttt{secondary}. \\
+\texttt{ha.arbiter\_primary\_host}, \texttt{ha.arbiter\_primary\_port},
+\texttt{ha.arbiter\_secondary\_host}, \texttt{ha.arbiter\_secondary\_port} & The two arbiters.
+Required only when high availability is on. \\
+\texttt{ha.peer\_listen\_host}, \texttt{ha.peer\_listen\_port} & Where the other publisher connects
+to this one. Required only when high availability is on. \\
+\texttt{ha.peer\_host}, \texttt{ha.peer\_port} & Where this publisher connects to the other.
+Required only when high availability is on. \\
+\texttt{[lease]} & The timings of leases (\cref{sec:configuration:lease}). Required only when high
+availability is on. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The end of the day, and the order activity recorder}
+\label{subsec:configuration:matching_engine_publisher:end_of_day}
+
+The leading publisher watches how far behind the order activity recorder is. The recorder
+acknowledges each execution report once the external messaging system holds the event made from it.
+
+\begin{longtable}{@{}p{0.44\textwidth}p{0.50\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{end\_\allowbreak{}of\_\allowbreak{}day.stay\_\allowbreak{}up\_\allowbreak{}after\_\allowbreak{}the\_\allowbreak{}end\_\allowbreak{}seconds} & How long the publisher stays up after the
+end of the day reaches its copy of the log before it exits, so that a subscriber that reconnects in
+that time still receives the end of the day on the topic of technical events. A publisher cannot know
+whether a subscriber has received a message. Must not be negative. \\
+\texttt{recorder\_backlog.enabled} & Whether the environment runs the order activity recorder. The
+deployment script sets it from the environment file's \texttt{[oar]} section. \\
+\texttt{recorder\_backlog.alarm\_after} & Once a second, the leading publisher works out how long the
+oldest execution report the recorder has not acknowledged has been waiting. When that is longer than
+this, written with its unit, it logs at Critical, once, and at Info when the recorder has caught up.
+Trading goes on either way. It must be longer than the interruptions the venue is meant to ride
+through without anyone being told, such as a restart of the leading recorder. At least one second.
+Required only when \texttt{enabled} is true. \\
+\texttt{recorder\_\allowbreak{}backlog.end\_\allowbreak{}of\_\allowbreak{}day\_\allowbreak{}wait} & How long the recorder goes on after the end of the
+day, for the external messaging system to confirm every event of the day. The leading publisher
+stays up for that long and five seconds more, until the recorder has acknowledged the day's last
+execution report; if it has not by then, the publisher logs at Critical that the day's external
+record is incomplete, and stops. Must be more than nothing. Required only when \texttt{enabled} is
+true. \\
+\texttt{recorder\_\allowbreak{}backlog.replay\_\allowbreak{}execution\_\allowbreak{}reports\_\allowbreak{}per\_\allowbreak{}second} & Used only when the publisher is
+started with \texttt{--replay}, to give the recorder a day that has already ended: how many execution
+reports a second it gives it. Zero gives the whole day at once, as fast as the recorder reads it,
+which is how a day is published again to complete its record. Must not be negative. Required only
+when \texttt{enabled} is true. \\
+\bottomrule
+\end{longtable}

@@ -110,8 +110,7 @@ struct MatchingEngineConfiguration {
 
     /**
      * @brief How many sends may wait on one connection before the framework closes it as one whose peer is not
-     *        reading, from the optional `[reactor] connection_waiting_sends_maximum`; 0 when it is absent, which leaves
-     *        the framework's default.
+     *        reading, from the required `[reactor] connection_waiting_sends_maximum`.
      *
      * A test sets it low, so that a sequencer reading the engine's reports more slowly than the engine sends them
      * reaches the limit quickly. It must be at least four times EngineReportPacing::pause_at_reports, so that the
@@ -217,12 +216,14 @@ struct MatchingEngineConfiguration {
 
     /** @brief Report a single order-book storage allocation at or above this many bytes.
      *  The book is a growing hash map on the OS heap, not a pool or slab, so the
-     *  framework's handler_for_pool_exhausted never sees it -- it once reached 9.9 GB and
-     *  the process was OOM-killed having logged no memory warning at all.  The map
-     *  allocates its whole bucket array in one call and reallocates on each doubling, so a
-     *  report is emitted roughly two dozen times over a process lifetime, never per order.
-     *  64 MB by default: large enough to ignore ordinary sizing, small enough to give
-     *  many doublings of warning before memory becomes a problem. */
+     *  framework's handler_for_pool_exhausted never sees it, and without this report the
+     *  book could grow until the operating system killed the process for want of memory
+     *  with no warning logged.  The map allocates its whole bucket array in one call and
+     *  reallocates on each doubling, so a report is emitted roughly two dozen times over a
+     *  process lifetime, never per order.  From the required
+     *  `[order_book] growth_report_threshold_bytes`; the shipped files set 64 MB, large
+     *  enough to ignore ordinary sizing and small enough to give many doublings of warning
+     *  before memory becomes a problem. */
     int64_t order_book_growth_report_threshold_bytes{64L * 1024 * 1024};
 
     /** @brief File holding the open orders, so that they survive this process dying.

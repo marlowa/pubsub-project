@@ -392,8 +392,8 @@ struct ReactorConfiguration {
      * lifetime long enough for the metric handles it hands out, and it is what sequences
      * the start of the listener after the CPU layout has been applied.
      *
-     * Defaults to disabled, so a component that has not yet added a [metrics] section --
-     * or a test that builds a ReactorConfiguration directly -- gets no listener and no
+     * Disabled until a component's loader sets it from the required [metrics] section, so
+     * that a test that builds a ReactorConfiguration directly gets no listener and no
      * collection rather than an accidental open port.
      */
     MetricsConfiguration metrics_configuration;

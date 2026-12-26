@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 387 |
-| Open | 71 (35 defects, 36 tasks) |
+| Bugs recorded | 388 |
+| Open | 72 (36 defects, 36 tasks) |
 | Closed | 316 |
-| Next id | BUG-0388 |
+| Next id | BUG-0389 |
 
 ## Open bugs by severity
 
-4 high, 29 medium, 38 low.
+4 high, 29 medium, 39 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -84,6 +84,7 @@
 | [BUG-0385](#bug_0385) | low | task | The C++ components do not refuse a setting that nothing reads, so a misspelt setting goes unnoticed and the component uses the value of the setting it was meant to be |
 | [BUG-0386](#bug_0386) | low | defect | The switch that turns high availability on is called by three different names in the components' files |
 | [BUG-0387](#bug_0387) | low | defect | Four components read their metrics settings only when processor pinning is on, so with pinning off they serve no measurements and say nothing |
+| [BUG-0388](#bug_0388) | low | defect | The matching engine publisher requires subscriber_lag.default_max_lag_records and then never uses it |
 
 ---
 
@@ -2834,6 +2835,19 @@ setting may be better described as whether a second sequencer is configured, sin
 | Description | The loaders of the arbiter, the witness, the authentication service and the matching engine publisher call `MetricsConfigurationLoader::load` inside the block that reads the processor registry's paths, which runs only when `reactor.cpu_pinning_enabled` is true. Otherwise the configuration keeps the metrics settings it was made with, which serve nothing. The other six loaders read their metrics outside that block, and the binary order gateway's says why |
 
 The fix is to move the one call out of the block in each of the four loaders, and to add a loader test for each that reads metrics with pinning off.
+
+### BUG-0388: The matching engine publisher requires subscriber_lag.default_max_lag_records and then never uses it {#bug_0388}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| How | Writing the book's configuration chapter, by following each setting the publisher's loader reads to the code that uses it |
+| Impact | An operator who lowers the setting expecting a subscriber that falls far behind to be dropped gets no change: no subscriber is ever dropped for falling behind. The file says there is a limit of 100,000 records when there is none |
+| Description | `MatchingEnginePublisherConfigurationLoader.cpp` reads the setting, refuses a value that is not positive, and stores it in `max_lag_records`, which nothing reads. `MatchingEnginePublisherThread.cpp` builds each of its three topic publishers with 0 in that place, and `TopicPublisher` takes 0 to mean that it keeps serving a subscriber however far behind it falls |
+
+There are two ways to settle it, and the choice is Andrew's. One is to pass the setting to the three topic publishers, so that a subscriber more than that many records behind is dropped with a TopicLagged message. The other is to remove the setting, since the WAL is kept whole all day and a subscriber can always be served from it, so that the file no longer claims a limit that does not exist. Either way, the shipped files and the book's configuration chapter change with it.
 
 ## Closed
 
