@@ -5,7 +5,7 @@ JOB    := book
 CHECK  := ../../scripts/check_book_requirements.py
 CHECK_EPUB := ../../scripts/check_epub.py
 
-.PHONY: all check clean text epub tools-for-the-pdf tools-for-the-epub tools-for-the-text
+.PHONY: all pdf check check-pdf clean text epub tools-for-the-pdf tools-for-the-epub tools-for-the-text
 
 # Plain "make" builds the book. Named here because make otherwise builds the first target in the file, and the
 # checks of the tools below come before "all".
@@ -47,6 +47,10 @@ tools-for-the-text:
 # The PDF and the EPUB together: building the book builds both.
 all: $(JOB).pdf $(JOB).epub
 
+# The PDF alone. Converting the book to EPUB runs LaTeX many more times and takes far longer than the PDF, so while
+# a chapter is being written "make pdf" and "make check-pdf" build and check only the PDF.
+pdf: $(JOB).pdf
+
 # The last pass's log and list of requirements are kept as $(JOB)-pdf.log and $(JOB)-pdf.req,
 # because converting the book to EPUB or HTML runs LaTeX again under the same name and writes
 # $(JOB).log and $(JOB).req afresh. "make check" reads the copies, so it checks the PDF's pass
@@ -71,6 +75,14 @@ check: $(JOB).pdf $(JOB).epub
 	  { echo "duplicate labels:"; grep -o "Label \`[^']*' multiply defined" $(JOB)-pdf.log; exit 1; }
 	python3 $(CHECK) $(JOB)-pdf.req
 	python3 $(CHECK_EPUB) $(JOB).epub
+
+# The checks of the PDF alone: the same as "check" without building or checking the EPUB.
+check-pdf: $(JOB).pdf
+	@! grep -q 'Reference.*undefined\|Citation.*undefined' $(JOB)-pdf.log || \
+	  { echo "undefined cross-references:"; grep -o "Reference \`[^']*' on page [0-9]*" $(JOB)-pdf.log; exit 1; }
+	@! grep -q 'multiply defined' $(JOB)-pdf.log || \
+	  { echo "duplicate labels:"; grep -o "Label \`[^']*' multiply defined" $(JOB)-pdf.log; exit 1; }
+	python3 $(CHECK) $(JOB)-pdf.req
 
 # A plain-text copy, for tools that will not take a PDF.  Goes through HTML so
 # that no page headers, footers or contents leaders appear in the text.
