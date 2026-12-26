@@ -21,9 +21,10 @@ def test_each_session_is_written_with_its_firms_and_comp_ids():
                         {"comp_id": "DESK", "firms": [], "comp_ids": ["CLIENT"]}]
 
 
-def test_no_sessions_gives_a_file_with_none():
-    """An environment with no [[drop_copy_session]] entry gives a file the service reads as having no session."""
-    assert "session" not in tomllib.loads(deploy.drop_copy_sessions_text([]))
+def test_no_sessions_gives_a_file_that_says_it_has_none():
+    """An environment with no [[drop_copy_session]] entry gives a file that says, with an empty list, that it has no
+    session, since the service refuses a file that leaves the list out."""
+    assert tomllib.loads(deploy.drop_copy_sessions_text([]))["session"] == []
 
 
 @pytest.mark.parametrize("session", [{"firms": ["TEST"]}, {"comp_id": "DROPCOPY1"}, {"comp_id": "DROPCOPY1", "firms": [], "comp_ids": []}])

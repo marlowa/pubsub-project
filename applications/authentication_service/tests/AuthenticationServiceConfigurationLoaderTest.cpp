@@ -4,6 +4,7 @@
 #include <chrono>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -71,10 +72,26 @@ const std::string stored_key_hex(64, 'a');
 const std::string server_key_hex(64, 'b');
 const std::string salt_hex(32, 'c');
 
-/// One credential entry for comp_id, followed by any extra keys given.
-std::string credential(const std::string& comp_id, const std::string& extra_keys = "") {
+/// One credential entry for comp_id with only its SCRAM settings, followed by the keys given.
+std::string scram_only_credential(const std::string& comp_id, const std::string& keys) {
     return "[[credential]]\ncomp_id = \"" + comp_id + "\"\nstored_key = \"" + stored_key_hex + "\"\nserver_key = \"" + server_key_hex + "\"\nsalt = \"" +
-           salt_hex + "\"\niterations = 4096\n" + extra_keys + "\n";
+           salt_hex + "\"\niterations = 4096\n" + keys + "\n";
+}
+
+/// The settings every credential must give besides its SCRAM ones, each with the value meaning "nothing set": no limit,
+/// and no gateway the comp id may log on to.
+const std::vector<std::pair<std::string, std::string>> required_credential_settings = {
+    {"max_place_per_second", "0"}, {"max_amend_per_second", "0"}, {"max_cancel_per_second", "0"}, {"gateway_types", "[]"}};
+
+/// One complete credential entry for comp_id: the extra keys given, then each required setting they do not give.
+std::string credential(const std::string& comp_id, const std::string& extra_keys = "") {
+    std::string keys = extra_keys;
+    for (const auto& [name, value] : required_credential_settings) {
+        if (extra_keys.find(name + " =") == std::string::npos) {
+            keys += name + " = " + value + "\n";
+        }
+    }
+    return scram_only_credential(comp_id, keys);
 }
 
 // The administrators' authority line of remaining_sections replaced by replacement, which may be empty to leave it out.
@@ -192,9 +209,21 @@ TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsACredentialsProvisioni
     EXPECT_EQ(policy.gateway_types, (std::vector<std::string>{"order", "drop_copy"}));
 }
 
-TEST_F(AuthenticationServiceConfigurationLoaderTest, ACredentialWithNoGatewayTypesMayLogOnNowhere) {
+TEST_F(AuthenticationServiceConfigurationLoaderTest, ACredentialWithAnEmptyListOfGatewayTypesMayLogOnNowhere) {
     const AuthenticationServiceConfiguration config = load(credential("MEMBER1", "max_place_per_second = 10\n"));
     EXPECT_TRUE(config.session_policies.at("MEMBER1").gateway_types.empty());
+}
+
+TEST_F(AuthenticationServiceConfigurationLoaderTest, ACredentialThatLeavesOutARequiredSettingIsRefused) {
+    for (const auto& [left_out, unused_value] : required_credential_settings) {
+        std::string keys;
+        for (const auto& [name, value] : required_credential_settings) {
+            if (name != left_out) {
+                keys += name + " = " + value + "\n";
+            }
+        }
+        EXPECT_THROW(load(scram_only_credential("MEMBER1", keys)), pubsub_itc_fw::ConfigurationException) << "accepted without " << left_out;
+    }
 }
 
 TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesAnEmptyGatewayTypeName) {

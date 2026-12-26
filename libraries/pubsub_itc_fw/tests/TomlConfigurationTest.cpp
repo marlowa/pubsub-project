@@ -543,6 +543,33 @@ TEST_F(TomlConfigurationTest, ArraySizeTwoEntries) {
     EXPECT_EQ(config.array_size("credential"), size_t{2});
 }
 
+TEST_F(TomlConfigurationTest, RequiredArraySizeRefusesAMissingKey) {
+    EXPECT_THROW(static_cast<void>(config.required_array_size("session")), ConfigurationException);
+}
+
+TEST_F(TomlConfigurationTest, RequiredArraySizeRefusesAKeyThatIsNotAnArray) {
+    config.set("session", std::string{"not_an_array"});
+    EXPECT_THROW(static_cast<void>(config.required_array_size("session")), ConfigurationException);
+}
+
+TEST_F(TomlConfigurationTest, RequiredArraySizeAcceptsAnEmptyArray) {
+    auto [ok, error] = config.load_string("session = []\n");
+    ASSERT_TRUE(ok) << error;
+    EXPECT_EQ(config.required_array_size("session"), size_t{0});
+}
+
+TEST_F(TomlConfigurationTest, RequiredArraySizeCountsTheTablesOfAnArray) {
+    auto [ok, error] = config.load_string(R"(
+        [[session]]
+        comp_id = "DROPCOPY_A"
+
+        [[session]]
+        comp_id = "DROPCOPY_B"
+    )");
+    ASSERT_TRUE(ok) << error;
+    EXPECT_EQ(config.required_array_size("session"), size_t{2});
+}
+
 TEST_F(TomlConfigurationTest, ArrayOfTablesFieldAccess) {
     auto [ok, error] = config.load_string(R"(
         [[credential]]

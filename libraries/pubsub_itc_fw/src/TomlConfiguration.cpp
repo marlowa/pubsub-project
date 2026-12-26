@@ -394,6 +394,18 @@ size_t TomlConfiguration::array_size(std::string_view key) const {
     return array->size();
 }
 
+size_t TomlConfiguration::required_array_size(std::string_view key) const {
+    const auto* node = impl_->find_node(key);
+    if (node == nullptr) {
+        throw ConfigurationException(fmt::format("required key '{}' not found in configuration: write \"{} = []\" if there are none", key, key));
+    }
+    const auto* array = node->as_array();
+    if (array == nullptr) {
+        throw ConfigurationException(fmt::format("key '{}' is not an array", key));
+    }
+    return array->size();
+}
+
 bool TomlConfiguration::has_key(std::string_view key) const {
     return impl_->find_node(key) != nullptr;
 }

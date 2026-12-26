@@ -57,7 +57,7 @@ std::vector<std::string> required_list(const pubsub_itc_fw::TomlConfiguration& t
 std::vector<DropCopySessionConfiguration> sessions_from(const pubsub_itc_fw::TomlConfiguration& toml) {
     std::vector<DropCopySessionConfiguration> sessions;
     std::set<std::string> comp_ids_seen;
-    const size_t entries = toml.array_size("session");
+    const size_t entries = toml.required_array_size("session");
     for (size_t entry = 0; entry < entries; ++entry) {
         DropCopySessionConfiguration session;
         toml.get_required_except(fmt::format("session[{}].comp_id", entry), session.comp_id);

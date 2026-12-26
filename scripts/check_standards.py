@@ -1633,12 +1633,10 @@ _PERMITTED_OPTIONAL_SETTINGS = [
     ('libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventsConfiguration.hpp', 'test_events.', _TEST_EVENTS),
     ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'admin.tls_require_client_certificate',
      _REFUSED_SETTING),
-    ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'credential[{}].{}', _CREDENTIALS_TO_DO),
     ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'cancel_on_disconnect_enabled',
      _CREDENTIALS_TO_DO),
     ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'cancel_on_disconnect_grace_period',
      _CREDENTIALS_TO_DO),
-    ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'gateway_types', _CREDENTIALS_TO_DO),
     ('applications/sequencer/FirmShares.cpp', 'share_key', _FIRM_SHARES_TO_DO),
     ('libraries/pubsub_itc_fw/src/CpuLayout.cpp', '.quill_backend_core', _CPU_LAYOUT_JAVA),
 ]

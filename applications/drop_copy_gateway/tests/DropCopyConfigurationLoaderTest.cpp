@@ -183,9 +183,14 @@ TEST(DropCopyConfigurationLoaderTest, AMissingFileOfSessionsIsRefused) {
     EXPECT_NE(refusal.find("failed to load the file of drop copy sessions"), std::string::npos) << refusal;
 }
 
-TEST(DropCopyConfigurationLoaderTest, AnEmptyFileOfSessionsGivesNoSessions) {
-    const DropCopyConfiguration config = load_with_sessions("# no drop copy session is enabled\n");
+TEST(DropCopyConfigurationLoaderTest, AFileThatSaysItHasNoSessionsGivesNoSessions) {
+    const DropCopyConfiguration config = load_with_sessions("# no drop copy session is enabled\nsession = []\n");
     EXPECT_TRUE(config.sessions.empty());
+}
+
+TEST(DropCopyConfigurationLoaderTest, AFileOfSessionsThatDoesNotSayWhetherItHasAnyIsRefused) {
+    const std::string refusal = refusal_for("# no drop copy session is enabled\n");
+    EXPECT_NE(refusal.find("'session' not found"), std::string::npos) << refusal;
 }
 
 TEST(DropCopyConfigurationLoaderTest, ASessionNamingNothingIsRefused) {

@@ -61,17 +61,14 @@ std::vector<uint8_t> hex_decode(std::string_view hex, std::string_view field_nam
 /**
  * @brief Reads one of a credential's throttle limits.
  *
- * The export always writes all three. A credentials file written by hand may leave one out, and
- * an absent limit is read as zero, no limit, which is also the database column's default. A
- * present value outside 0 to ThrottleLimits::max_permitted_per_second is refused here, rather
- * than travelling to a gateway that would refuse the logon it arrived with.
+ * Every credential must give all three limits; zero means no limit. The export writes all three for every comp id,
+ * and so does the service when it rewrites the file. A credential that leaves one out is refused. A value outside 0 to
+ * ThrottleLimits::max_permitted_per_second is refused here too, rather than travelling to a gateway that would refuse
+ * the logon it arrived with.
  */
 int32_t load_throttle_limit(const pubsub_itc_fw::TomlConfiguration& cred_toml, size_t index, const char* key) {
     int32_t limit = 0;
-    const auto [present, error] = cred_toml.get_required(fmt::format("credential[{}].{}", index, key), limit);
-    if (!present) {
-        return 0;
-    }
+    cred_toml.get_required_except(fmt::format("credential[{}].{}", index, key), limit);
     if (limit < 0 || limit > fix_common::ThrottleLimits::max_permitted_per_second) {
         throw pubsub_itc_fw::ConfigurationException(fmt::format("credentials: credential[{}].{} must be between 0 and {}, got {}", index, key,
                                                                 fix_common::ThrottleLimits::max_permitted_per_second, limit));
@@ -151,12 +148,9 @@ void load_credentials(const std::string& credentials_file, std::unordered_map<st
         policy.max_amend_per_second = load_throttle_limit(cred_toml, i, "max_amend_per_second");
         policy.max_cancel_per_second = load_throttle_limit(cred_toml, i, "max_cancel_per_second");
 
-        // The kinds of gateway the comp id may log on to. Absent is read as none, so the comp id may log on nowhere: the
-        // export always writes the list, and a credential without one has not come from the database.
-        const auto [has_gateway_types, gateway_types_error] = cred_toml.get_required(fmt::format("credential[{}].gateway_types", i), policy.gateway_types);
-        if (!has_gateway_types) {
-            policy.gateway_types.clear();
-        }
+        // The kinds of gateway the comp id may log on to. Every credential must give the list; an empty list means the
+        // comp id may log on nowhere.
+        cred_toml.get_required_except(fmt::format("credential[{}].gateway_types", i), policy.gateway_types);
         for (const std::string& gateway_type : policy.gateway_types) {
             if (gateway_type.empty()) {
                 throw pubsub_itc_fw::ConfigurationException(fmt::format("credentials: credential[{}].gateway_types holds an empty name", i));

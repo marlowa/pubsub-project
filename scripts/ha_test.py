@@ -7785,9 +7785,9 @@ def set_installed_drop_copy_session(prefix: Path, *, trading_comp_id_as_a_sessio
     if not config.is_file():
         die(f"{config} is not deployed")
     sessions_file = Path(read_toml(config)["scope"]["sessions_file"])
-    sessions = f'[[session]]\ncomp_id = "{DROP_COPY_COMP_ID}"\ncomp_ids = ["{MEMBER_COMP_ID}"]\n'
+    sessions = f'[[session]]\ncomp_id = "{DROP_COPY_COMP_ID}"\nfirms = []\ncomp_ids = ["{MEMBER_COMP_ID}"]\n'
     if trading_comp_id_as_a_session:
-        sessions += f'\n[[session]]\ncomp_id = "{RECOVERY_COMP_ID}"\ncomp_ids = ["{MEMBER_COMP_ID}"]\n'
+        sessions += f'\n[[session]]\ncomp_id = "{RECOVERY_COMP_ID}"\nfirms = []\ncomp_ids = ["{MEMBER_COMP_ID}"]\n'
     sessions_file.write_text(sessions, encoding="utf-8")
     for path in devenv.drop_copy_numbers_files(devenv.load_env(devenv.DEFAULT_ENV_FILE), prefix):
         path.unlink()

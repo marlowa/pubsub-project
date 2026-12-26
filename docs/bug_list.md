@@ -2628,13 +2628,21 @@ files written by tools may still be left out.
 required: `scripts/cpu_layout.py` always writes both, and a layout without one is refused with the field named. A
 component's `quill_backend_core` stays optional, since the Java components have none.
 
-**Still to do.** Point 1 for the credentials file and the file of firm shares, both written by
-`db/export_credentials.py`, and point 3. The credentials file and the
-script that writes it from the database are not to be read in the sessions that did the rest, so their optional fields
-wait for Andrew. Point 3 is waiting on a decision: `environments/test-1.toml` has no drop copy session, so a gateway
-that refuses a file of sessions with no `[[session]]` in it would not start there, and what such a file should say is
-not settled. In the CPU layout file, `quill_backend_core` is left out on purpose for the Java components, which have no
-Quill backend.
+**Done for the throttles and gateway types of each credential.** Every credential must give `max_place_per_second`,
+`max_amend_per_second`, `max_cancel_per_second` and `gateway_types`. The export and the service, when it rewrites the
+file, always wrote all four; `scripts/scram_credentials.py` and `scripts/standalone_component_configuration.py` now do
+too, and so does the committed `applications/authentication_service/credentials.toml`.
+
+**Point 3 is done.** The drop copy gateway refuses a file of sessions that does not say whether it has any: it reads the
+list with `TomlConfiguration::required_array_size`, which refuses a missing key and accepts an empty list. `deploy.py`
+writes `session = []` for an environment with no drop copy sessions, such as `environments/test-1.toml`.
+
+**Still to do.** In the credentials file, `cancel_on_disconnect_enabled` and `cancel_on_disconnect_grace_period`; in
+the file of firm shares, `most_new_orders_in_a_day`. Each is left out when the database column is empty, and an empty
+column means "use the component's own setting": the gateway's `[cancel_on_disconnect]` settings, or the sequencer's
+`[commands] default_firm_new_orders_in_a_day`. Writing a value in their place would turn "said nothing" into "asked for
+today's setting", and the two differ as soon as an operator changes the component's setting. How the file should say
+"use the component's setting" is not decided.
 
 The Java tools' configuration has not been examined.
 

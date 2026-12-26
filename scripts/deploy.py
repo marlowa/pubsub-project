@@ -175,7 +175,8 @@ def drop_copy_sessions_text(sessions: list[dict]) -> str:
     reports it receives (docs/venue/drop_copy.md, section 6.3).
 
     Each entry needs a comp_id, and a list of firms, a list of comp_ids, or both: the service refuses a session that
-    would receive nothing, so the deployment stops here instead.
+    would receive nothing, so the deployment stops here instead. An environment with no drop copy sessions gets a file
+    that says so, "session = []", because the service refuses a file that does not say either way.
     """
     tables = ["# Written by scripts/deploy.py from the environment's [[drop_copy_session]] entries -- do not edit by hand."]
     for session in sessions:
@@ -188,6 +189,8 @@ def drop_copy_sessions_text(sessions: list[dict]) -> str:
         lines.append(f"firms    = {_render_toml_array(session.get('firms', []))}")
         lines.append(f"comp_ids = {_render_toml_array(session.get('comp_ids', []))}")
         tables.append("\n".join(lines))
+    if not sessions:
+        tables.append("# This environment has no drop copy sessions.\nsession = []")
     return "\n\n".join(tables) + "\n"
 
 

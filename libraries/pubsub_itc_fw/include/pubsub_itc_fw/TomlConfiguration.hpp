@@ -187,6 +187,18 @@ class TomlConfiguration {
     [[nodiscard]] size_t array_size(std::string_view key) const;
 
     /**
+     * @brief Returns the number of entries in a TOML array that the configuration must hold.
+     *
+     * Unlike array_size(), a missing key is refused, so a file must say that it has no entries rather than say nothing.
+     * An array of tables, written as [[section]] blocks, and an empty array, written as "section = []", are both
+     * accepted. A key that does not exist, or is not an array, is refused with a ConfigurationException.
+     *
+     * @param[in] key Top-level key naming the array (e.g. "session").
+     * @return Number of entries in the array, which may be 0.
+     */
+    [[nodiscard]] size_t required_array_size(std::string_view key) const;
+
+    /**
      * @brief Whether the configuration holds @p key, whatever its type.
      *
      * For an optional key: a loader asks this first, and reads the key with get_required_except only when it is

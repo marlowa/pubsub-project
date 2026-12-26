@@ -27,6 +27,9 @@ SCRAM_ITERATIONS = 4096
 # test that checks the setting would then report a fault in the venue that is really in the script.
 _SCRAM_SETTINGS = ("comp_id", "stored_key", "server_key", "salt", "iterations")
 
+# The throttle limits every credential must give: the most commands of each kind one session may send in a second.
+_THROTTLE_LIMITS = ("max_place_per_second", "max_amend_per_second", "max_cancel_per_second")
+
 
 def _settings_to_keep(credential: str) -> list[str]:
     """The lines of the existing credential @p credential that set something other than the SCRAM settings."""
@@ -68,9 +71,10 @@ def write_scram_credential(credentials_file: Path, comp_id: str, password: str, 
     """Writes into @p credentials_file a SCRAM-SHA-256 credential for @p comp_id with @p password, with a new random salt.
 
     A credential the file already holds for @p comp_id is replaced, keeping its settings other than the SCRAM ones,
-    including the kinds of gateway it may log on to, which the database export wrote. A comp id the file does not hold
-    yet is given @p gateway_types, by default only the order gateways; without a list it could log on nowhere. The
-    credentials of every other comp id are left as they are. The file is created if it does not exist.
+    including its throttle limits and the kinds of gateway it may log on to, which the database export wrote. A comp id
+    the file does not hold yet is given @p gateway_types, by default only the order gateways, and throttle limits of 0,
+    meaning no limit, since the authentication service refuses a credential that leaves out any of them. The credentials
+    of every other comp id are left as they are. The file is created if it does not exist.
     """
     new_credential = _scram_settings(comp_id, password)
 
@@ -82,6 +86,9 @@ def write_scram_credential(credentials_file: Path, comp_id: str, password: str, 
         if _is_credential_for(credential, comp_id):
             kept = _settings_to_keep(credential)
             break
+    for name in _THROTTLE_LIMITS:
+        if not any(line.strip().split("=", 1)[0].strip() == name for line in kept):
+            kept.append(f"{name} = 0\n")
     if not any(line.strip().startswith("gateway_types") for line in kept):
         kept.append("gateway_types = [" + ", ".join(f'"{name}"' for name in gateway_types) + "]\n")
     new_credential += "".join(kept)
