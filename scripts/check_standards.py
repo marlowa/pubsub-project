@@ -40,9 +40,12 @@ Checks implemented:
   30. A read of the WAL in the sequencer that is not in the table of permitted WAL reads (principle F4)
   31. A decimal integer literal of five or more digits without digit separators (123'456'789), or with them misplaced
   32. A logging macro (PUBSUB_LOG, PUBSUB_LOG_STR, or one of Quill's LOG_ macros) called in the body of a destructor
+  33. A configuration setting that may be left out of its file: a call to has_key, a get_required whose result is thrown
+      away, or one whose result decides whether the setting is read or a missing setting is replaced, except where the
+      table of permitted optional settings lists it with its reason (BUG-0370)
 
 And, for every file of the project rather than C++ alone, when the whole tree is checked:
-  33. A file or directory name containing a space or any other white space character, among the files git tracks and the
+  34. A file or directory name containing a space or any other white space character, among the files git tracks and the
       new files it would add
 """
 
@@ -1594,6 +1597,127 @@ def check_logging_in_destructor(path: Path, _lines: list[str], stripped: list[st
     return violations
 
 
+# ── Check 33: configuration settings that may be left out ────────────────────
+# Every setting a component reads must be in its file, so that anyone reading the file sees every value the component
+# runs on; a setting that may be left out is invisible, because nothing in the file shows that it exists or what value
+# is used instead. A loader reads a setting with get_required_except, which throws when it is missing. Three forms make
+# a setting optional, and each is refused here:
+#
+#   - asking has_key whether the setting is there, and reading it only if it is;
+#   - calling get_required and throwing its result away with static_cast<void>, so that a missing setting leaves the
+#     value as it was;
+#   - calling get_required, keeping whether the setting was found, and then reading it only when it was found
+#     ("if (found) ..."), or, when it was not, doing something other than refusing ("if (!found) value = ...").
+#
+# A loader may still call get_required and keep its result, so long as a missing setting then stops it: the next test
+# of the result must be of its being missing, followed by a throw, a refusal, a problem recorded, or a return of a
+# failure ("return {false, ...}"). The test that a setting is missing may be shared with others, as in
+# "if (!has_comp_id || !has_firm)".
+#
+# The table lists the places where a setting may still be left out, each with its reason. It is matched by the setting's
+# name, or a fragment of it, on the line that reads it; an entry whose place has gone is reported, so that the table
+# never permits what no longer exists.
+
+_TEST_EVENTS = ('the test_events section, the one part of a configuration that is optional on purpose: a production file '
+                'should never mention test hooks, so leaving the section out is the way to say they are off (BUG-0370)')
+_REFUSED_SETTING = ('looked for only in order to refuse it: a file that sets it is stopped at start-up with a message '
+                    'saying the setting no longer exists')
+_CREDENTIALS_TO_DO = ("in the authentication service's credentials file, which a script writes from the database export: "
+                      'not yet required, BUG-0370 point 1')
+_FIRM_SHARES_TO_DO = "in the sequencer's file of firm shares: not yet required, BUG-0370 point 1"
+_CPU_LAYOUT_TO_DO = 'in the CPU layout file that deployment writes: not yet required, BUG-0370 point 1'
+_CPU_LAYOUT_JAVA = ('in the CPU layout file, left out on purpose for the Java components, which have no Quill backend; '
+                    'whether the file should say so in another way is still to be decided, BUG-0370 point 1')
+
+# Each entry: (path relative to the project root, a fragment of the line that is permitted, why).
+_PERMITTED_OPTIONAL_SETTINGS = [
+    ('libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventsConfiguration.hpp', 'test_events.', _TEST_EVENTS),
+    ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'admin.tls_require_client_certificate',
+     _REFUSED_SETTING),
+    ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'credential[{}].{}', _CREDENTIALS_TO_DO),
+    ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'cancel_on_disconnect_enabled',
+     _CREDENTIALS_TO_DO),
+    ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'cancel_on_disconnect_grace_period',
+     _CREDENTIALS_TO_DO),
+    ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'gateway_types', _CREDENTIALS_TO_DO),
+    ('applications/sequencer/FirmShares.cpp', 'share_key', _FIRM_SHARES_TO_DO),
+    ('libraries/pubsub_itc_fw/src/CpuLayout.cpp', 'machine.name', _CPU_LAYOUT_TO_DO),
+    ('libraries/pubsub_itc_fw/src/CpuLayout.cpp', '.demotion_reason', _CPU_LAYOUT_TO_DO),
+    ('libraries/pubsub_itc_fw/src/CpuLayout.cpp', '.quill_backend_core', _CPU_LAYOUT_JAVA),
+]
+
+# Entries of _PERMITTED_OPTIONAL_SETTINGS that matched at least one line in this run.
+_USED_PERMITTED_OPTIONAL_SETTINGS: set = set()
+
+# has_key is declared and defined in TomlConfiguration itself; those are not uses.
+_HAS_KEY_DEFINITIONS = ('libraries/pubsub_itc_fw/include/pubsub_itc_fw/TomlConfiguration.hpp',
+                        'libraries/pubsub_itc_fw/src/TomlConfiguration.cpp')
+_HAS_KEY_RE = re.compile(r'\bhas_key\s*\(')
+_DISCARDED_GET_REQUIRED_RE = re.compile(r'static_cast\s*<\s*void\s*>\s*\(\s*[\w.]+\s*(?:\.|->)\s*get_required\s*\(')
+_KEPT_GET_REQUIRED_RE = re.compile(r'\bauto\s*\[\s*(\w+)\s*,\s*\w+\s*\]\s*=\s*[\w.]+\s*(?:\.|->)\s*get_required\s*\(')
+# What may follow "if (!found ...) {": the loader stops, refuses, or records the setting as a problem.
+_REFUSAL_RE = re.compile(r'\bthrow\b|\brefuse\s*\(|\bproblems_\s*\.\s*push_back\s*\(|\breturn\s*\{\s*false\b')
+
+
+def _missing_setting_is_refused(found: str, stripped: list[str], start: int) -> bool:
+    """Whether the first test of @p found after line @p start is of its being missing, followed on the next line that
+    is not blank by a refusal. Lines that do not mention @p found, such as a second read whose result is tested with
+    this one, are passed over; the search stops after a few lines, as the test always follows the read closely."""
+    mention = re.compile(r'\b' + re.escape(found) + r'\b')
+    for i in range(start + 1, min(start + 6, len(stripped))):
+        line = stripped[i]
+        if not mention.search(line):
+            continue
+        if not re.search(r'\bif\s*\(.*!\s*' + re.escape(found) + r'\b', line):
+            return False
+        # A comment's words are blanked in the stripped text but its markers are kept, so a line that is only a comment
+        # is passed over, as is a blank one.
+        following = next((later for later in stripped[i + 1:] if later.strip() and not later.lstrip().startswith(('//', '/*', '*'))), '')
+        return _REFUSAL_RE.search(line) is not None or _REFUSAL_RE.search(following) is not None
+    return False
+
+
+def check_optional_settings(path: Path, lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Flag a configuration setting that may be left out of its file, unless _PERMITTED_OPTIONAL_SETTINGS lists it."""
+    relative = _relative_to_project(path)
+    if not _is_venue_code(path) or relative in _HAS_KEY_DEFINITIONS:
+        return []
+    entries = [(fragment, why) for entry_path, fragment, why in _PERMITTED_OPTIONAL_SETTINGS if entry_path == relative]
+    violations: list[Violation] = []
+    for i, line in enumerate(stripped):
+        problem = None
+        if _HAS_KEY_RE.search(line):
+            problem = 'has_key asks whether a setting is in the file, so that it can be left out'
+        elif _DISCARDED_GET_REQUIRED_RE.search(line):
+            problem = "the result of get_required is thrown away, so a missing setting leaves the value as it was"
+        else:
+            kept = _KEPT_GET_REQUIRED_RE.search(line)
+            if kept and not _missing_setting_is_refused(kept.group(1), stripped, i):
+                problem = (f"whether the setting was found ({kept.group(1)}) is used to read it only when present, or to "
+                           "carry on without it, rather than to refuse the file")
+        if problem is None:
+            continue
+        # The setting's name is in a string, which the stripped text has emptied, so the table is matched on the line
+        # as written.
+        permitted = next((fragment for fragment, _why in entries if fragment in lines[i]), None)
+        if permitted is not None:
+            _USED_PERMITTED_OPTIONAL_SETTINGS.add((relative, permitted))
+            continue
+        violations.append(Violation(path, i + 1,
+            f"{problem}. Every setting a component reads must be in its file: read it with get_required_except, and add "
+            "it to every file that leaves it out (BUG-0370). If it truly must be optional, list it with its reason in "
+            "_PERMITTED_OPTIONAL_SETTINGS in scripts/check_standards.py"))
+    return violations
+
+
+def report_unused_permitted_optional_settings() -> list[str]:
+    """Entries of _PERMITTED_OPTIONAL_SETTINGS that matched nothing. Run only on the whole tree: an entry whose setting is
+    now required must be deleted."""
+    return [f"scripts/check_standards.py: _PERMITTED_OPTIONAL_SETTINGS lists '{fragment}' in {entry_path} ({why}), and "
+            "nothing there makes a setting optional any more; delete the entry"
+            for entry_path, fragment, why in _PERMITTED_OPTIONAL_SETTINGS
+            if (entry_path, fragment) not in _USED_PERMITTED_OPTIONAL_SETTINGS]
+
 _CHECKS = [
     check_copyright_and_licence,
     check_defines,
@@ -1631,6 +1755,7 @@ _CHECKS = [
     check_wal_reads,
     check_digit_separators,
     check_logging_in_destructor,
+    check_optional_settings,
 ]
 
 
@@ -1752,7 +1877,8 @@ def main() -> int:
             total += 1
 
     if not args.paths:
-        for message in report_unused_permitted_locks() + report_unused_permitted_wal_reads() + report_names_with_white_space(args.root):
+        for message in (report_unused_permitted_locks() + report_unused_permitted_wal_reads()
+                        + report_unused_permitted_optional_settings() + report_names_with_white_space(args.root)):
             print(message)
             total += 1
 

@@ -2612,7 +2612,15 @@ shipped file are in each of them, with the value the code used: `quiet_spins_bet
 `socket_send_buffer_size = 0` (the size the operating system gives) in `[reactor]`, and `raw_buffer_capacity = 1048576`
 in the drop copy gateway's `[network]`. Every component starts from its deployed file, and the trading day opens.
 
-**Still to do.** Point 1 for the files written by tools, point 3, point 4 and point 5. The credentials file and the
+**Point 4 is done.** Check 33 of `scripts/check_standards.py` refuses a call to `has_key`, a `get_required` whose
+result is thrown away, and a `get_required` whose result is used to read a setting only when it is there or to carry on
+without it, in any of the venue's C++ outside its tests. Its table of permitted places lists the `test_events` section,
+the authentication service's `admin.tls_require_client_certificate`, and each place in the files written by tools that
+is still to be done, with the reason; an entry is reported once nothing matches it, so each must be deleted as its
+place is fixed. Run on the loaders as they were before this entry's first change, it finds all 25 places that change
+made required.
+
+**Still to do.** Point 1 for the files written by tools, point 3 and point 5. The credentials file and the
 script that writes it from the database are not to be read in the sessions that did the rest, so their optional fields
 wait for Andrew. Point 3 is waiting on a decision: `environments/test-1.toml` has no drop copy session, so a gateway
 that refuses a file of sessions with no `[[session]]` in it would not start there, and what such a file should say is
