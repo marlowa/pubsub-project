@@ -35,18 +35,6 @@ TEST_F(SlabAllocatorTest, AllocationFailsWhenFull) {
     EXPECT_EQ(ptr2, nullptr);
 }
 
-TEST_F(SlabAllocatorTest, ContainsReturnsTrueForAllocatedPtr) {
-    SlabAllocator slab(slab_size, 0, queue_);
-    void* ptr = slab.allocate(64);
-    EXPECT_TRUE(slab.contains(ptr));
-}
-
-TEST_F(SlabAllocatorTest, ContainsReturnsFalseForForeignPtr) {
-    const SlabAllocator slab(slab_size, 0, queue_);
-    int local = 0;
-    EXPECT_FALSE(slab.contains(&local));
-}
-
 TEST_F(SlabAllocatorTest, IsEmptyAfterDeallocatingSingleChunk) {
     SlabAllocator slab(slab_size, 0, queue_);
     void* ptr = slab.allocate(64);

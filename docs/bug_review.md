@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 67 open entries, and each is judged below. The figures:
+There are 68 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 67 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048, the check of the disk, and BUG-0113, the recovery service |
 | New requirement | 8 |
 | Investigation | 18 |
-| Test or tool | 20 |
+| Test or tool | 21 |
 | Defect that breaks no principle | 10: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0370, BUG-0381 |
 
 **The decisions that would unblock the most.**
@@ -235,7 +235,7 @@ with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
 
-Fourteen entries.
+Fifteen entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -253,6 +253,7 @@ Fourteen entries.
 | [BUG-0367](bug_list.md#bug_0367): a polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine | **Investigation** | One failure on 24 December 2026, beside 13 other test processes, at about 360 messages a second against about 330,000 alone | Measure how the rate falls as a known load rises, to tell a wait that is too short from threads waiting on each other |
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
 | [BUG-0313](bug_list.md#bug_0313): the free list's 16-byte read of its head assumes an order of memory writes that no checker has checked | **Investigation** | `docs/framework/tla/findings.md` says the models assume one order of writes and names GenMC as the checker for C++ atomics | Run GenMC on the free list's code and record the result |
+| [BUG-0383](bug_list.md#bug_0383): no test makes the race happen in which `ExpandableSlabAllocator::allocate` itself must put the slab it switches away from on the queue of empty slabs | **Test or tool** | BUG-0361 batch 1c-ii, 26 December 2026: removing the step was caught by no test; reading the code shows it present and correct | A point in `allocate` at which a test can pause it, compiled only into test builds, and a test that makes the race happen there |
 
 **Recommended order in this area.** BUG-0361 first, the review of the framework's tests, agreed with Andrew on 23
 December 2026. BUG-0119 with the shutdown sequence.

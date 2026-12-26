@@ -114,13 +114,6 @@ class SlabAllocator {
     void deallocate(void* ptr);
 
     /**
-     * @brief Returns true if ptr points into this slab's memory region.
-     *
-     * @param[in] ptr Pointer to test.
-     */
-    [[nodiscard]] bool contains(const void* ptr) const;
-
-    /**
      * @brief Returns true if no chunks are currently outstanding.
      */
     [[nodiscard]] bool is_empty() const;

@@ -74,13 +74,6 @@ void SlabAllocator::deallocate(void* ptr) {
     notify_queue_.enqueue(&queue_node_);
 }
 
-bool SlabAllocator::contains(const void* ptr) const {
-    const auto* byte_ptr = static_cast<const uint8_t*>(ptr);
-    const auto* start = static_cast<const uint8_t*>(memory_);
-    const auto* end = start + slab_size_;
-    return byte_ptr >= start && byte_ptr < end;
-}
-
 bool SlabAllocator::is_empty() const {
     return outstanding_count() == 0;
 }

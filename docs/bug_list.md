@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 382 |
-| Open | 67 (33 defects, 34 tasks) |
+| Bugs recorded | 383 |
+| Open | 68 (33 defects, 35 tasks) |
 | Closed | 315 |
-| Next id | BUG-0383 |
+| Next id | BUG-0384 |
 
 ## Open bugs by severity
 
-4 high, 30 medium, 33 low.
+4 high, 30 medium, 34 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -80,6 +80,7 @@
 | [BUG-0366](#bug_0366) | low | task | Three texts justify the size of a store with a rate of 34,000 orders a second, a third of what is now measured, and with reasoning that no longer matches how the stores are emptied |
 | [BUG-0367](#bug_0367) | low | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
 | [BUG-0377](#bug_0377) | low | task | Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does |
+| [BUG-0383](#bug_0383) | low | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
 
 ---
 
@@ -2257,8 +2258,8 @@ did.
   `StoppingBeingCurrentTwiceIsRefused` checks. A slab whose last chunk is given back never going on the queue was
   caught only because the whole run passed the time allowed; run one test at a time, nine tests fail with an assertion.
   One was caught by no test, and now is.
-- **`SlabAllocator::contains` is called by nothing but two of its own tests.** A fault that made it accept the address
-  one past the end was caught by neither. Whether to remove it or to test its boundary is for Andrew to decide.
+- **`SlabAllocator::contains` was called by nothing but two of its own tests.** A fault that made it accept the address
+  one past the end was caught by neither. Andrew decided to remove it, and it and its two tests are gone.
 - **In `ExpandableSlabAllocator`, 13 of 19 were caught.** The rule that matters most, that the slab whose node the queue
   still uses as its placeholder is not deleted until a later drain has moved past it, was caught in ten runs out of
   ten. Three make no difference, because a later check refuses the same thing with the same exception: a chunk of no
@@ -2271,7 +2272,8 @@ did.
   it happens only when another thread gives back the slab's last chunk between the owner finding the slab full and the
   owner switching away, a window inside a single call to `allocate`. A fault that never puts such a slab on the queue,
   which would leave it unreclaimed, was caught by no test, and the ordering of the owner's exchange matters only in the
-  same window. A test of it needs a way to pause `allocate` inside that window, which the code does not have.
+  same window. A test of it needs a way to pause `allocate` inside that window, which the code does not have; that is
+  [BUG-0383](#bug_0383).
 - **Of the 6 faults in memory ordering, 1 was caught.** ThreadSanitizer reported a race in every run when the exchange
   that lowers a slab's count as a chunk is given back was relaxed: it makes the writes of the thread giving the chunk
   back visible to the owner before the owner deletes the slab. The four in the registry make no difference relaxed,
@@ -2792,6 +2794,36 @@ in 0.6 seconds. With buffers of 64 MiB it did not stop at all.
 as sends to a connection that has gone are reported (`sends_to_gone_connections_`), with Debug for each one. A Warning
 is kept for a connection that stays stopped for longer than some limit, which is what would mean a stuck application.
 A test that keeps a connection's buffer filling and checks how many lines are logged.
+
+### BUG-0383: No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs {#bug_0383}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| How | [BUG-0361](#bug_0361), batch 1c-ii: a fault that removed the step was caught by no test in three runs, and a fault that relaxed the memory ordering of the same step by none in five under ThreadSanitizer |
+| Impact | None is known: reading the code shows the step is there and correct. Were it lost, each time the race happened one slab, 64 KiB by default, would never be reclaimed; nothing would be corrupted and no message lost |
+| Description | The code that handles this race is believed right, but no test can make the race happen, so a change that broke it would not be noticed |
+
+**What happens now.** Each slab counts one reference for every chunk handed out and not yet given back, and one more
+while it is the slab new chunks come from. Whoever takes the count to zero puts the slab on the queue of empty slabs,
+from which a later allocation reclaims it. When `ExpandableSlabAllocator::allocate` finds the current slab full, it
+makes a new slab current and calls `stop_being_current` on the old one, giving up the old slab's extra reference. On
+the allocating thread alone, the old slab always still has chunks outstanding at that point, because a slab with
+none is started again in place rather than switched away from; so the count does not reach zero and the last thread
+to give a chunk back queues the slab. If another thread gives back the old slab's last chunk after `allocate` has
+found the slab full but before it calls `stop_being_current`, that thread's decrement does not reach zero, and it is
+`stop_being_current` that does: then `allocate` must put the slab on the queue itself, and its exchange must be an
+acquire so that it sees that thread's writes. The window lies inside one call to `allocate`, and no test can make
+another thread act within it on demand; the stress tests have not been seen to do so.
+
+**What is wanted.** A test that makes the race happen every time: a point inside `allocate`, between finding the slab
+full and calling `stop_being_current`, at which a test can pause the allocating thread, compiled only into test
+builds, so that the real build is unchanged. The test pauses there, gives back the old slab's last chunk from another
+thread, lets `allocate` continue, and checks that the slab is reclaimed. It should be shown to fail with the step
+removed, and to give a ThreadSanitizer report with the exchange relaxed.
 
 ## Closed
 
