@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 380 |
-| Open | 66 (32 defects, 34 tasks) |
+| Bugs recorded | 381 |
+| Open | 67 (33 defects, 34 tasks) |
 | Closed | 314 |
-| Next id | BUG-0381 |
+| Next id | BUG-0382 |
 
 ## Open bugs by severity
 
-4 high, 29 medium, 33 low.
+4 high, 30 medium, 33 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -46,6 +46,7 @@
 | [BUG-0376](#bug_0376) | medium | task | No scenario withholds a record from a component catching up, to check that it refuses to act |
 | [BUG-0378](#bug_0378) | medium | defect | In one run of scenario 10, replaying the WAL produced an execution report the WAL does not hold, for an order in flight when the matching engine was killed |
 | [BUG-0379](#bug_0379) | medium | defect | In one run of scenario 132, a returning member was sent only 30,028 of the 100,000 reports owed to it |
+| [BUG-0381](#bug_0381) | medium | defect | Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second |
 | [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -2135,11 +2136,16 @@ sends to a thread that is not running, so the message is dropped before the orig
   hard limit is too low.
 - R18 is tested by `ReactorTest.SleepingReactorIsWokenByACommand`: with the housekeeping timer pushed to a minute, a
   command to a sleeping reactor must take effect within 200 ms.
-- R20 and R25 are not caught by that test, and cannot be by any test of how long a command waits. R20 is the look at
-  the command queue as the reactor stops polling; the event loop looks at the queue again straight afterwards, after the
-  same barrier, and takes what it finds without waiting, so a command is never left behind. R25 is the share of
-  commands taken when the wake descriptor rings; without it, the next pass of the event loop takes them, microseconds
-  later, unless every pass finds another event waiting.
+- R20, the look at the command queue as the reactor stopped polling, could make no difference, and is removed, agreed
+  with Andrew on 26 December 2026. The event loop looks at the queue after that point, after the same barrier, and
+  before it can next sleep, and takes what it finds without waiting.
+- R25, the share of commands taken when the wake descriptor rings, has no test. Without it, the next look that finds
+  nothing to do takes the commands, so they wait only if every look finds a descriptor ready. A test was written that
+  kept six raw-bytes connections busy, from six peers sending as fast as the sockets took them, with buffers large
+  enough that reading never stopped, and asked for twenty timers meanwhile. With R25 put back the runs took about
+  1,050 ms against 660 ms, but no timer waited near the 200 ms allowed: the reactor empties the sockets faster than the
+  peers fill them, so its looks still find nothing to do often enough. The test caught no fault, so it was not kept.
+  With smaller buffers it found [BUG-0381](#bug_0381).
 - The two existing tests that showed less than their names say are corrected. The flood in
   `AnOrdinaryTimerDoesNotRunWhileAThreadThatPrioritisesDataIsFlooded` and the two tests that share it is now sent in two
   halves, 60 ms apart, so that a ring of the timer is queued ahead of the second half; the test now fails three times
@@ -2629,6 +2635,30 @@ minutes ran out.
 **What is wanted.** The failure caught with its logs, then the sequencer's count of reports sent and the FIX gateway's
 log for the member's connection compared. If the gateway closed the connection, whether that is right for a member
 reading too slowly, and whether the scenario's client should read faster.
+
+### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| How | [BUG-0361](#bug_0361), batch 1a: a test that kept six raw-bytes connections busy, to see whether the reactor still takes its commands, wrote 23,632 Warnings in 0.6 seconds |
+| Impact | The FIX order gateway and the drop copy gateway take their members' connections as raw bytes. Whenever a gateway's thread falls behind the bytes arriving, the reactor stops and restarts reading the connection over and over, and writes a Warning each time it stops and an Info line each time it restarts. The Quill log then grows by tens of thousands of lines a second, real Warnings are lost among them, and an operator learns to ignore Warnings |
+| Description | Stopping reading a connection whose buffer is three quarters full, and starting again once the application has used enough of it, is how the framework slows a fast sender. It is routine under load, and is logged as if it were a fault, once for every stop |
+
+**What happens now.** `InboundConnectionManager::on_data_ready` stops reading a connection when its buffer is three
+quarters full, and logs "read backpressure engaged on connection N ... EPOLLIN deregistered" at Warning for a
+raw-bytes connection (at Debug for a connection whose limit is on the number of messages waiting).
+`process_commit_raw_bytes` starts reading again once the application has used enough of the buffer, and logs "read
+backpressure released" at Info. In the test, six peers sent 64 KiB at a time as fast as the sockets took them, to a
+thread that used every byte at once, with buffers of 256 KiB: reading stopped 23,632 times and restarted 23,626 times
+in 0.6 seconds. With buffers of 64 MiB it did not stop at all.
+
+**What is wanted.** Count the stops and starts for each connection, and report them at most once a housekeeping tick,
+as sends to a connection that has gone are reported (`sends_to_gone_connections_`), with Debug for each one. A Warning
+is kept for a connection that stays stopped for longer than some limit, which is what would mean a stuck application.
+A test that keeps a connection's buffer filling and checks how many lines are logged.
 
 ## Closed
 

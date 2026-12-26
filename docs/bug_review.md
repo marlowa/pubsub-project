@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 66 open entries, and each is judged below. The figures:
+There are 67 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 66 open entries, and each is judged below. The figures:
 | New requirement | 8 |
 | Investigation | 18 |
 | Test or tool | 20 |
-| Defect that breaks no principle | 9: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0370 |
+| Defect that breaks no principle | 10: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0370, BUG-0381 |
 
 **The decisions that would unblock the most.**
 
@@ -235,7 +235,7 @@ with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
 
-Thirteen entries.
+Fourteen entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -246,6 +246,7 @@ Thirteen entries.
 | [BUG-0361](bug_list.md#bug_0361): no one has checked that each of the framework library's tests fails when the code it tests is broken | **Test or tool** | BUG-0360 was found in a test that passes whether or not the property its name states holds | Break the code behind each of the framework's tests and confirm the test fails, in batches, starting with the reactor, timers, queues and allocators |
 | [BUG-0363](bug_list.md#bug_0363): every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads | **Breach** of F5 | `heap_allocation_count.py` on 22 and 23 December 2026: 240 to 481 calls a minute on each reactor thread, through `on_housekeeping_tick` | Find the step that allocates, make it reuse storage, and add the reactor threads to the check's expectations |
 | [BUG-0364](bug_list.md#bug_0364): the reactor writes a Warning each time a thread reports bytes used on a connection that has just closed | **Defect that breaks no principle** | FIX gateway a's log of the soak of 23 December 2026: 435 of its 446 Warnings | Count it, and log at Debug or once a housekeeping tick, as sends to a gone connection are |
+| [BUG-0381](bug_list.md#bug_0381): each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second | **Defect that breaks no principle** | A test of BUG-0361 batch 1a with six busy connections: 23,632 Warnings in 0.6 seconds | Count the stops and starts, and report them once a housekeeping tick, as sends to a gone connection are; keep a Warning for a connection that stays stopped |
 | [BUG-0119](bug_list.md#bug_0119): a thread still in a handler when its reactor shuts down uses the destroyed reactor | **Breach** of F8, shutdown is deterministic | Shutdown does not wait for a thread still in a handler, nor refuse to destroy the reactor while one may still run | Decide whether a reactor may ever be destroyed while one of its threads may still run, and make shutdown wait or refuse accordingly |
 | [BUG-0184](bug_list.md#bug_0184): a paused connection sometimes went on delivering | **Investigation**, a **Breach** if the fault is in the reactor | The test fails about one run in four of the coverage build, as the entry records | Find whether pausing fails or the test's timing does, under load |
 | [BUG-0104](bug_list.md#bug_0104): a connection whose reads were paused can stay stalled after they resume | **Investigation** | The kernel's rule for this case is not established | As the entry describes; best done with BUG-0184 |

@@ -1213,15 +1213,10 @@ void Reactor::observe_send_path(int64_t started_ns, SendLatencyClass::SendLatenc
 
 void Reactor::stop_polling_for_work() {
     // A sequentially consistent store, which on this processor carries a full barrier, so that
-    // the look at the queue below cannot be run before other threads can see the flag go false.
+    // no later look at the queue can be run before other threads can see the flag go false. A
+    // sender that saw "polling" a moment ago sent no wakeup; its command is found by the event
+    // loop, which looks at the queue after this and before it can next sleep.
     polling_for_work_.store(false, std::memory_order_seq_cst);
-
-    // A sender that saw "polling" a moment ago sent no wakeup, so nothing but this look will
-    // find its command. A bounded share, as everywhere: the event loop takes the rest, without
-    // waiting, on its next pass.
-    if (!command_queue_.empty()) {
-        process_control_commands(commands_per_pass);
-    }
 }
 
 int Reactor::poll_for_work(std::array<epoll_event, 64>& events, int64_t spin_ns, int32_t quiet_spins) {

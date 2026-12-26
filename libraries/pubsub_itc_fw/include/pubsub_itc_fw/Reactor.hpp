@@ -575,12 +575,11 @@ class Reactor : public ThreadLookupInterface {
     void register_command_latency_metrics();
 
     /**
-     * @brief Leaves the polling state, and picks up anything that arrived on the way out.
+     * @brief Leaves the polling state.
      *
-     * Called on every path out of poll_for_work. Clearing the flag and then looking at the queue
-     * is the reactor's half of the handshake described on polling_for_work_, and the look is not
-     * optional: it is what catches a command whose sender decided against a wakeup a moment
-     * before the flag was cleared.
+     * Called on every path out of poll_for_work. Clearing the flag is the first part of the
+     * reactor's half of the handshake described on polling_for_work_; the second, looking at the
+     * queue, is done by event_loop before it can next sleep.
      */
     void stop_polling_for_work();
 
@@ -784,10 +783,14 @@ class Reactor : public ThreadLookupInterface {
      * sides therefore do two things in a fixed order with a full barrier between them.
      *
      *   The sender  puts the command on the queue, then reads this flag.
-     *   The reactor clears this flag, then looks at the queue.
+     *   The reactor clears this flag, then looks at the queue before it can next sleep.
      *
      * If the sender reads "polling", its read came before the reactor's clear, so its enqueue
-     * came before it too, and the reactor's look afterwards finds the command. If the sender
+     * came before it too, and the reactor's look afterwards finds the command. That look is made
+     * by event_loop. When the polling loop found nothing, the event loop reads the queue before
+     * deciding whether epoll_wait may wait, and takes the command without waiting. When the
+     * polling loop found events, the next pass looks at the queue first: in the polling loop if
+     * the reactor still polls, or in the same way as above if it no longer does. If the sender
      * reads "not polling" it writes the wakeup as it always did. There is no third case. The
      * barriers are what rule out the processor reordering either pair, and a plain acquire and
      * release pair would not: what has to be prevented is a store followed by a load moving past
