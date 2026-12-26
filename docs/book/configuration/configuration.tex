@@ -1220,3 +1220,83 @@ writes; a different version means the file came from another release's deploymen
 \texttt{registry\_id} & The number the registry gave the schema, which every event carries. \\
 \bottomrule
 \end{longtable}
+
+\section{The arbiters}
+\label{sec:configuration:arbiter}
+
+An arbiter is the third voter for each pair of instances that decide by lease which of them leads:
+the sequencers, the matching engines, the matching engine publishers and the order activity
+recorders (\cref{ch:high_availability}). There are two arbiters, and they in turn form a pair, with
+the witness as their third voter, to decide which of them is active. An arbiter refuses to start when
+high availability is off. Its files are \texttt{arbiter\_primary.toml} and
+\texttt{arbiter\_secondary.toml} in the directory \texttt{etc/arbiter}. Besides the shared sections
+(\cref{sec:configuration:shared}), including \texttt{[technical\_events]}, it reads the following.
+
+\begin{longtable}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{network.listen\_host}, \texttt{network.listen\_port} & Where the instances that ask for
+leases connect. \\
+\texttt{ha.enabled} & The venue's high availability switch; it must be true. \\
+\texttt{ha.instance\_id} & This arbiter's number. \\
+\texttt{peer.instance\_id} & The other arbiter's number, which must be positive and differ from this
+one's. \\
+\texttt{peer.listen\_host}, \texttt{peer.listen\_port} & Where the other arbiter connects to this
+one. \\
+\texttt{peer.host}, \texttt{peer.port} & Where this arbiter connects to the other. \\
+\texttt{witness.host}, \texttt{witness.port} & The witness. \\
+\texttt{[lease]} & The timings of leases (\cref{sec:configuration:lease}). \\
+\texttt{lease.promise\_file} & The file in which the arbiter records each promise its votes make,
+that it will grant no other instance a lease until a given moment, so that an arbiter restarted by
+its supervisor does not forget it. A record written before the machine last started is not believed,
+and the arbiter then waits out one lease period, as any voter that has forgotten must. \\
+\bottomrule
+\end{longtable}
+
+Every port must be from 1 to 65535.
+
+\paragraph{The pairs: \texttt{[[voting\_pair]]} and \texttt{[own\_pair]}.} Each pair the arbiter
+votes in has a \texttt{[[voting\_pair]]} table, and there must be at least one. The pair the two
+arbiters form is \texttt{[own\_pair]}, which may not also be a voting pair, since the arbiters' own
+pair is decided by the arbiters and the witness. Each table has two settings:
+
+\begin{longtable}{@{}p{0.20\textwidth}p{0.74\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{name} & The pair's name, used in the log. Must not be empty, and no two pairs may have the
+same one. \\
+\texttt{pair\_id} & The number the pair's instances put on every lease message they send. The
+components' numbers are fixed in their code: 1 for the sequencers, 2 for the matching engines, 3 for
+the matching engine publishers, 4 for the arbiters and 5 for the order activity recorders. Must be
+positive, and no two pairs may have the same one. \\
+\bottomrule
+\end{longtable}
+
+\section{The witness}
+\label{sec:configuration:witness}
+
+The witness is the third voter for the two arbiters, and votes in no other pair. It runs on a
+machine of its own, so that the two arbiters can decide which of them is active when either of their
+machines fails. It refuses to start when high availability is off. Its file is
+\texttt{witness.toml} in the directory \texttt{etc/witness}. Besides the shared sections
+(\cref{sec:configuration:shared}), including \texttt{[technical\_events]}, it reads the following.
+
+\begin{longtable}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{network.listen\_host}, \texttt{network.listen\_port} & Where the arbiters connect. The port
+must be from 1 to 65535. \\
+\texttt{ha.enabled} & The venue's high availability switch; it must be true. \\
+\texttt{voting\_pair.name}, \texttt{voting\_pair.pair\_id} & The pair the witness votes in, which
+must be the arbiters' own pair, with the same number as their \texttt{[own\_pair]}. A request for a
+lease in any other pair is dropped. \\
+\texttt{[lease]} & The timings of leases (\cref{sec:configuration:lease}). The witness holds no
+lease itself, but grants them, and must agree with every other voter. \\
+\bottomrule
+\end{longtable}
