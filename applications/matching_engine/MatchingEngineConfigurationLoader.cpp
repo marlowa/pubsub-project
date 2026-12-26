@@ -163,48 +163,41 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
         }
         toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
 
-        // Optional: absent means the reactor sleeps as soon as it has nothing to do, which is
-        // what it has always done. A component is opted in by its deployed file naming a
-        // duration, written with its unit -- "50ms" -- as every other duration here is.
-        const auto [has_spin, spin_error] = toml.get_required("reactor.spin_before_block", config.reactor_spin_before_block);
-        if (!has_spin) {
-            config.reactor_spin_before_block = std::chrono::microseconds{0};
-        }
+        // How long the reactor goes on looking for work before it sleeps, written with its unit -- "50ms" -- as
+        // every other duration here is. "0s" means it sleeps as soon as it has nothing to do.
+        toml.get_required_except("reactor.spin_before_block", config.reactor_spin_before_block);
         if (config.reactor_spin_before_block.count() < 0) {
             throw pubsub_itc_fw::ConfigurationException("reactor.spin_before_block must not be negative");
         }
 
-        // Optional: how many quiet spins the reactor puts between one look for work and the
+        // How many quiet spins the reactor puts between one look for work and the
         // next while it is looking rather than sleeping. Asking the kernel costs about a
         // microsecond and disturbs whatever shares the physical core; a quiet spin costs about
         // thirty nanoseconds and disturbs nothing, but the reactor cannot notice work during
         // one. The number therefore sets how late work is noticed: at thirty nanoseconds a
         // spin, sixty-four of them is roughly two microseconds between looks.
         //
-        // Absent means the framework's default. Zero and one both mean look every time round.
+        // The framework's own value is 64. Zero and one both mean look every time round.
         int32_t quiet_spins_from_file{0};
-        const auto [has_quiet_spins, quiet_spins_error] = toml.get_required("reactor.quiet_spins_between_polls", quiet_spins_from_file);
-        if (has_quiet_spins) {
-            if (quiet_spins_from_file < 0) {
-                throw pubsub_itc_fw::ConfigurationException("reactor.quiet_spins_between_polls must not be negative");
-            }
-            config.reactor_quiet_spins_between_polls = quiet_spins_from_file;
+        toml.get_required_except("reactor.quiet_spins_between_polls", quiet_spins_from_file);
+        if (quiet_spins_from_file < 0) {
+            throw pubsub_itc_fw::ConfigurationException("reactor.quiet_spins_between_polls must not be negative");
         }
+        config.reactor_quiet_spins_between_polls = quiet_spins_from_file;
 
-        // Optional: absent means the framework's default. A test sets it low.
+        // How many sends may wait for one connection before the connection is closed because its peer is not reading.
+        // The framework's own value is 65,536. A test sets it low.
         int64_t waiting_sends_from_file{0};
-        const auto [has_waiting_sends, waiting_sends_error] = toml.get_required("reactor.connection_waiting_sends_maximum", waiting_sends_from_file);
-        if (has_waiting_sends) {
-            // The engine pauses the commands arriving once EngineReportPacing::pause_at_reports reports wait on the leading
-            // sequencer's connection; reports go on being sent while the pause takes effect, so the limit must leave room
-            // for them.
-            if (waiting_sends_from_file < 4 * EngineReportPacing::pause_at_reports) {
-                throw pubsub_itc_fw::ConfigurationException("reactor.connection_waiting_sends_maximum must be at least " +
-                                                            std::to_string(4 * EngineReportPacing::pause_at_reports) +
-                                                            ", four times the reports the engine lets wait before it pauses the commands arriving");
-            }
-            config.reactor_connection_waiting_sends_maximum = waiting_sends_from_file;
+        toml.get_required_except("reactor.connection_waiting_sends_maximum", waiting_sends_from_file);
+        // The engine pauses the commands arriving once EngineReportPacing::pause_at_reports reports wait on the leading
+        // sequencer's connection; reports go on being sent while the pause takes effect, so the limit must leave room
+        // for them.
+        if (waiting_sends_from_file < 4 * EngineReportPacing::pause_at_reports) {
+            throw pubsub_itc_fw::ConfigurationException("reactor.connection_waiting_sends_maximum must be at least " +
+                                                        std::to_string(4 * EngineReportPacing::pause_at_reports) +
+                                                        ", four times the reports the engine lets wait before it pauses the commands arriving");
         }
+        config.reactor_connection_waiting_sends_maximum = waiting_sends_from_file;
 
         toml.get_required_except("event_queue_pool.objects_per_slab", config.event_queue_pool_objects_per_slab);
         toml.get_required_except("event_queue_pool.initial_slabs", config.event_queue_pool_initial_slabs);
@@ -229,9 +222,9 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
         }
 
         toml.get_required_except("order_book.initial_capacity", config.order_book_initial_capacity);
-        // Optional: an existing deployment that predates this keeps the default rather
-        // than failing to start, and the default is a useful value rather than "off".
-        static_cast<void>(toml.get_required("order_book.growth_report_threshold_bytes", config.order_book_growth_report_threshold_bytes));
+        // The size of one allocation by the order book's table at or above which the engine logs it; see
+        // MatchingEngineConfiguration::order_book_growth_report_threshold_bytes.
+        toml.get_required_except("order_book.growth_report_threshold_bytes", config.order_book_growth_report_threshold_bytes);
         toml.get_required_except("order_book.region_path", config.order_book_region_path);
         toml.get_required_except("order_book.region_capacity", config.order_book_region_capacity);
         if (config.order_book_region_path.empty()) {

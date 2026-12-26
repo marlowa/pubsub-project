@@ -84,9 +84,13 @@ def generate_administration_certificates(directory: Path) -> AdministrationCerti
     return certificates
 
 
-def common_sections(directory: Path) -> str:
-    """The sections every component's configuration has: its logging, its reactor and its two queue pools, for a
-    component started by a test in @p directory."""
+def common_sections(directory: Path, *, more_reactor_settings: str) -> str:
+    """The sections every component's configuration has: its logging, its reactor, its two queue pools and its
+    metrics, switched off, for a component started by a test in @p directory.
+
+    @p more_reactor_settings holds the lines of the reactor settings that only some components read, such as the FIX
+    order gateway's limits on what may wait to be sent, so that each component's file holds what it reads and no
+    more; an empty string for a component that reads none of them."""
     return (f'[logging]\n'
             f'applog_level     = "debug"\n'
             f'syslog_level     = "critical"\n'
@@ -102,6 +106,7 @@ def common_sections(directory: Path) -> str:
             f'cpu_registry_shm_path = "{directory / "cpu_registry"}"\n'
             f'cpu_registry_lock_file = "{directory / "cpu_registry.lock"}"\n'
             f'connect_retry_warning_interval = "15m"\n'
+            f'{more_reactor_settings}'
             f'\n'
             f'[event_queue_pool]\n'
             f'objects_per_slab = 64\n'
@@ -109,7 +114,14 @@ def common_sections(directory: Path) -> str:
             f'\n'
             f'[command_queue_pool]\n'
             f'objects_per_slab = 64\n'
-            f'initial_slabs    = 1\n')
+            f'initial_slabs    = 1\n'
+            f'\n'
+            f'[metrics]\n'
+            f'enabled     = false\n'
+            f'application = "venue"\n'
+            f'component   = "standalone_test"\n'
+            f'listen_host = "127.0.0.1"\n'
+            f'listen_port = 0\n')
 
 
 def end_of_day_section(directory: Path, component: str) -> str:
@@ -154,6 +166,6 @@ def write_authentication_service_toml(path: Path, listen_port: int, admin_port: 
                     f'tls_private_key_path           = "{certificates.service_key}"\n'
                     f'tls_ca_path                    = "{certificates.authority}"\n'
                     f'\n'
-                    + common_sections(path.parent)
+                    + common_sections(path.parent, more_reactor_settings="")
                     + '\n' + no_technical_events_section()
                     + '\n' + end_of_day_section(path.parent, "authentication_service"))

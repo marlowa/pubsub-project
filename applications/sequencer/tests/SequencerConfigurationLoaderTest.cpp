@@ -14,8 +14,6 @@
 
 namespace {
 
-// Everything the loader requires apart from the gateway entries, so each test below
-// varies only the [[gateway]] tables and nothing else can be the reason it fails.
 // Everything the loader requires apart from the gateway tables, so each test varies only
 // those and nothing else can be why it fails. Derived from the real
 // applications/sequencer/sequencer_primary.toml with the dev environment values
@@ -77,6 +75,8 @@ tls_ca_path          = "operator_ca.crt"
 [wal]
 directory                 = "var/sequencer_wal"
 segment_size              = 4194304
+segments_kept_ready       = 4
+sync_interval_while_without_follower_milliseconds = 1000
 check_interval_seconds = 30
 records_kept_for_publishers = 100
 bytes_kept_for_publishers   = 40000
@@ -106,6 +106,8 @@ cpu_registry_lock_file = "var/run/pubsub_cpu_registry_test.lock"
 cpu_layout_file = "var/run/cpu_layout_test.toml"
 cpu_layout_component = "sequencer_primary"
 connect_retry_warning_interval = "15m"
+spin_before_block = "0s"
+quiet_spins_between_polls = 64
 
 [event_queue_pool]
 objects_per_slab = 81920
@@ -114,6 +116,13 @@ initial_slabs    = 1
 [command_queue_pool]
 objects_per_slab = 1500000
 initial_slabs    = 1
+
+[metrics]
+enabled     = false
+application = "venue"
+component   = "sequencer"
+listen_host = "127.0.0.1"
+listen_port = 0
 )";
 
 sequencer::SequencerConfiguration load_with_gateways(const std::string& gateway_tables) {
@@ -130,12 +139,14 @@ TEST(SequencerConfigurationLoaderTest, ReadsEveryGatewayEntry) {
 [[gateway]]
 protocol = 1
 instance = 1
+enabled  = true
 host     = "10.0.0.1"
 port     = 7010
 
 [[gateway]]
 protocol = 2
 instance = 1
+enabled  = true
 host     = "10.0.0.2"
 port     = 7110
 )");
@@ -155,12 +166,14 @@ TEST(SequencerConfigurationLoaderTest, ReadsTwoInstancesOfOneProtocol) {
 [[gateway]]
 protocol = 1
 instance = 1
+enabled  = true
 host     = "10.0.0.1"
 port     = 7010
 
 [[gateway]]
 protocol = 1
 instance = 2
+enabled  = true
 host     = "10.0.0.2"
 port     = 7011
 )");
@@ -180,24 +193,28 @@ TEST(SequencerConfigurationLoaderTest, ReadsTwoInstancesOfEachOfTwoProtocols) {
 [[gateway]]
 protocol = 1
 instance = 1
+enabled  = true
 host     = "10.0.0.1"
 port     = 7010
 
 [[gateway]]
 protocol = 1
 instance = 2
+enabled  = true
 host     = "10.0.0.2"
 port     = 7011
 
 [[gateway]]
 protocol = 2
 instance = 1
+enabled  = true
 host     = "10.0.0.3"
 port     = 7110
 
 [[gateway]]
 protocol = 2
 instance = 2
+enabled  = true
 host     = "10.0.0.4"
 port     = 7111
 )");
@@ -222,12 +239,14 @@ TEST(SequencerConfigurationLoaderTest, ServiceNamesSeparateTheTwoAxes) {
 [[gateway]]
 protocol = 1
 instance = 1
+enabled  = true
 host     = "10.0.0.1"
 port     = 7010
 
 [[gateway]]
 protocol = 2
 instance = 1
+enabled  = true
 host     = "10.0.0.2"
 port     = 7110
 )");
@@ -243,12 +262,14 @@ TEST(SequencerConfigurationLoaderTest, RejectsDuplicateProtocolAndInstance) {
 [[gateway]]
 protocol = 1
 instance = 1
+enabled  = true
 host     = "10.0.0.1"
 port     = 7010
 
 [[gateway]]
 protocol = 1
 instance = 1
+enabled  = true
 host     = "10.0.0.9"
 port     = 7019
 )"),
@@ -278,16 +299,17 @@ port     = 7110
     EXPECT_EQ(config.gateway_endpoints[0].protocol, 1);
 }
 
-TEST(SequencerConfigurationLoaderTest, AbsentEnabledMeansDeployed) {
-    const auto config = load_with_gateways(R"(
+// A gateway table must say whether the gateway is deployed: a missing enabled would leave nothing in the file to show
+// whether the sequencer reports to that gateway.
+TEST(SequencerConfigurationLoaderTest, AGatewayThatDoesNotSayWhetherItIsEnabledIsRefused) {
+    EXPECT_THROW(load_with_gateways(R"(
 [[gateway]]
 protocol = 1
 instance = 1
 host     = "10.0.0.1"
 port     = 7010
-)");
-
-    ASSERT_EQ(config.gateway_endpoints.size(), 1U);
+)"),
+                 pubsub_itc_fw::ConfigurationException);
 }
 
 // Checked after filtering rather than on the raw table count. A config whose every gateway
@@ -315,6 +337,7 @@ TEST(SequencerConfigurationLoaderTest, RejectsInstanceBelowOne) {
 [[gateway]]
 protocol = 1
 instance = 0
+enabled  = true
 host     = "10.0.0.1"
 port     = 7010
 )"),
@@ -326,19 +349,21 @@ TEST(SequencerConfigurationLoaderTest, RejectsAPortOutOfRange) {
 [[gateway]]
 protocol = 1
 instance = 1
+enabled  = true
 host     = "10.0.0.1"
 port     = 70000
 )"),
                  pubsub_itc_fw::ConfigurationException);
 }
 
-// Every field but enabled is required. Defaulting a host or port would give a sequencer
+// Every field is required. Defaulting a host or port would give a sequencer
 // that quietly dials the wrong place, which is worse than one that refuses to start.
 TEST(SequencerConfigurationLoaderTest, RejectsAnEntryMissingItsPort) {
     EXPECT_THROW(load_with_gateways(R"(
 [[gateway]]
 protocol = 1
 instance = 1
+enabled  = true
 host     = "10.0.0.1"
 )"),
                  pubsub_itc_fw::ConfigurationException);
@@ -350,6 +375,7 @@ const char* const one_gateway = R"(
 [[gateway]]
 protocol = 1
 instance = 1
+enabled  = true
 host     = "10.0.0.1"
 port     = 7010
 )";

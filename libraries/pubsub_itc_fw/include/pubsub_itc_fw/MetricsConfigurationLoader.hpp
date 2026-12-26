@@ -36,15 +36,10 @@ class MetricsConfigurationLoader {
     static MetricsConfiguration load(const TomlConfiguration& toml) {
         MetricsConfiguration configuration;
 
-        // The section is optional as a whole: a component that has not yet been given one
-        // runs with metrics off rather than failing to start. Once present, though, every
-        // key in it is required -- a half-filled section is a mistake, and defaulting the
-        // missing half would hide it.
+        // Every key is required, whether metrics are on or off: a setting left out of a file is one that nobody
+        // reading the file can see.
         bool enabled = false;
-        const auto [has_enabled, enabled_error] = toml.get_required("metrics.enabled", enabled);
-        if (!has_enabled) {
-            return configuration;
-        }
+        toml.get_required_except("metrics.enabled", enabled);
         configuration.enabled = enabled;
 
         toml.get_required_except("metrics.application", configuration.application);

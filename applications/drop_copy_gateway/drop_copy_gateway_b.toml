@@ -5,6 +5,9 @@
 listen_host = "${drop_copy_gateway_b_network_listen_host}"
 listen_port = ${drop_copy_gateway_b_network_listen_port}
 
+# The size of the buffer each client connection's incoming bytes are read into, in bytes: 1 MiB.
+raw_buffer_capacity = 1048576
+
 [ha]
 # With high availability on, the service reads the topic from both matching engine publishers, and logs on through
 # either authentication service.

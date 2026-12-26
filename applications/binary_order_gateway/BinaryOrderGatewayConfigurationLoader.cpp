@@ -62,15 +62,10 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
 
     toml.get_required_except("network.listen_host", config.listen_host);
 
-    // Optional, defaulting to 1: a deployment running a single instance of this
-    // protocol needs no such line, and that is every deployment until step 3. The
-    // sequencer reports a mismatch loudly, so a wrong value fails visibly rather
-    // than by reports quietly going missing.
-    int32_t instance_id = 1;
-    const auto [has_instance_id, instance_id_error] = toml.get_required("gateway.instance_id", instance_id);
-    if (!has_instance_id) {
-        instance_id = 1;
-    }
+    // Which instance of this protocol's gateway this is, numbered from 1. The sequencer reports a
+    // mismatch loudly, so a wrong value fails visibly rather than by reports quietly going missing.
+    int32_t instance_id = 0;
+    toml.get_required_except("gateway.instance_id", instance_id);
     if (instance_id < 1 || instance_id > INT16_MAX) {
         throw pubsub_itc_fw::ConfigurationException("BinaryOrderGatewayConfigurationLoader: gateway.instance_id must be 1 or greater "
                                                     "(instances are numbered from 1)");
@@ -142,64 +137,54 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
     }
     toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
 
-    // Optional: absent means the reactor sleeps as soon as it has nothing to do.
-    const auto [has_spin, spin_error] = toml.get_required("reactor.spin_before_block", config.reactor_spin_before_block);
-    if (!has_spin) {
-        config.reactor_spin_before_block = std::chrono::microseconds{0};
-    }
+    // How long the reactor goes on looking for work before it sleeps. "0s" means it sleeps as soon as it has nothing to do.
+    toml.get_required_except("reactor.spin_before_block", config.reactor_spin_before_block);
     if (config.reactor_spin_before_block.count() < 0) {
         throw pubsub_itc_fw::ConfigurationException("reactor.spin_before_block must not be negative");
     }
 
-    // Optional: how many quiet spins the reactor puts between one look for work and the
+    // How many quiet spins the reactor puts between one look for work and the
     // next while it is looking rather than sleeping. Asking the kernel costs about a
     // microsecond and disturbs whatever shares the physical core; a quiet spin costs about
     // thirty nanoseconds and disturbs nothing, but the reactor cannot notice work during
     // one. The number therefore sets how late work is noticed: at thirty nanoseconds a
     // spin, sixty-four of them is roughly two microseconds between looks.
     //
-    // Absent means the framework's default. Zero and one both mean look every time round.
+    // The framework's own value is 64. Zero and one both mean look every time round.
     int32_t quiet_spins_from_file{0};
-    const auto [has_quiet_spins, quiet_spins_error] = toml.get_required("reactor.quiet_spins_between_polls", quiet_spins_from_file);
-    if (has_quiet_spins) {
-        if (quiet_spins_from_file < 0) {
-            throw pubsub_itc_fw::ConfigurationException("reactor.quiet_spins_between_polls must not be negative");
-        }
-        config.reactor_quiet_spins_between_polls = quiet_spins_from_file;
+    toml.get_required_except("reactor.quiet_spins_between_polls", quiet_spins_from_file);
+    if (quiet_spins_from_file < 0) {
+        throw pubsub_itc_fw::ConfigurationException("reactor.quiet_spins_between_polls must not be negative");
     }
+    config.reactor_quiet_spins_between_polls = quiet_spins_from_file;
 
     // How many sends may wait for one connection, and how many bytes they may add up to, before the
     // connection is closed because its peer is not reading; and the size of each socket's send buffer.
-    // All three are optional: absent means the framework's defaults. A test sets them low, so that a
+    // The framework's own values are 65,536 sends, 32 MiB, and 0 for the send buffer, which leaves the size the
+    // operating system gives. A test sets them low, so that a
     // peer that stops reading fills a connection's queue quickly.
     int64_t waiting_sends_from_file{0};
-    const auto [has_waiting_sends, waiting_sends_error] = toml.get_required("reactor.connection_waiting_sends_maximum", waiting_sends_from_file);
-    if (has_waiting_sends) {
-        // A resend of unanswered commands puts a batch at a time on a connection, so the queue must hold
-        // several batches, or the first batch of a resend would fill it and close the connection again.
-        if (waiting_sends_from_file < 4 * static_cast<int64_t>(pubsub_itc_fw::PacedResend::batch_size)) {
-            throw pubsub_itc_fw::ConfigurationException("reactor.connection_waiting_sends_maximum must be at least " +
-                                                        std::to_string(4 * pubsub_itc_fw::PacedResend::batch_size) +
-                                                        ", four batches of a resend of unanswered commands");
-        }
-        config.reactor_connection_waiting_sends_maximum = waiting_sends_from_file;
+    toml.get_required_except("reactor.connection_waiting_sends_maximum", waiting_sends_from_file);
+    // A resend of unanswered commands puts a batch at a time on a connection, so the queue must hold
+    // several batches, or the first batch of a resend would fill it and close the connection again.
+    if (waiting_sends_from_file < 4 * static_cast<int64_t>(pubsub_itc_fw::PacedResend::batch_size)) {
+        throw pubsub_itc_fw::ConfigurationException("reactor.connection_waiting_sends_maximum must be at least " +
+                                                    std::to_string(4 * pubsub_itc_fw::PacedResend::batch_size) +
+                                                    ", four batches of a resend of unanswered commands");
     }
+    config.reactor_connection_waiting_sends_maximum = waiting_sends_from_file;
     int64_t waiting_bytes_from_file{0};
-    const auto [has_waiting_bytes, waiting_bytes_error] = toml.get_required("reactor.connection_waiting_bytes_maximum", waiting_bytes_from_file);
-    if (has_waiting_bytes) {
-        if (waiting_bytes_from_file < 1) {
-            throw pubsub_itc_fw::ConfigurationException("reactor.connection_waiting_bytes_maximum must be at least 1");
-        }
-        config.reactor_connection_waiting_bytes_maximum = waiting_bytes_from_file;
+    toml.get_required_except("reactor.connection_waiting_bytes_maximum", waiting_bytes_from_file);
+    if (waiting_bytes_from_file < 1) {
+        throw pubsub_itc_fw::ConfigurationException("reactor.connection_waiting_bytes_maximum must be at least 1");
     }
+    config.reactor_connection_waiting_bytes_maximum = waiting_bytes_from_file;
     int32_t send_buffer_from_file{0};
-    const auto [has_send_buffer, send_buffer_error] = toml.get_required("reactor.socket_send_buffer_size", send_buffer_from_file);
-    if (has_send_buffer) {
-        if (send_buffer_from_file < 0) {
-            throw pubsub_itc_fw::ConfigurationException("reactor.socket_send_buffer_size must not be negative");
-        }
-        config.reactor_socket_send_buffer_size = send_buffer_from_file;
+    toml.get_required_except("reactor.socket_send_buffer_size", send_buffer_from_file);
+    if (send_buffer_from_file < 0) {
+        throw pubsub_itc_fw::ConfigurationException("reactor.socket_send_buffer_size must not be negative");
     }
+    config.reactor_socket_send_buffer_size = send_buffer_from_file;
 
     toml.get_required_except("event_queue_pool.objects_per_slab", config.event_queue_pool_objects_per_slab);
     toml.get_required_except("event_queue_pool.initial_slabs", config.event_queue_pool_initial_slabs);

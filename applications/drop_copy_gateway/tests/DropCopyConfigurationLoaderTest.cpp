@@ -25,6 +25,7 @@ constexpr const char* required_sections = R"(
 [network]
 listen_host = "127.0.0.1"
 listen_port = 11300
+raw_buffer_capacity = 1048576
 
 [ha]
 enabled = true
@@ -83,6 +84,13 @@ initial_slabs    = 1
 [command_queue_pool]
 objects_per_slab = 64
 initial_slabs    = 1
+
+[metrics]
+enabled     = false
+application = "venue"
+component   = "drop_copy_gateway"
+listen_host = "127.0.0.1"
+listen_port = 0
 )";
 
 struct Remover {
@@ -135,11 +143,13 @@ std::string refusal_for(const std::string& session_tables, WriteSessions write_s
 TEST(DropCopyConfigurationLoaderTest, ReadsEverySessionWithItsFirmsAndCompIds) {
     const DropCopyConfiguration config = load_with_sessions(R"(
 [[session]]
-comp_id = "DROPCOPY_A"
-firms   = ["FIRM_A"]
+comp_id  = "DROPCOPY_A"
+firms    = ["FIRM_A"]
+comp_ids = []
 
 [[session]]
 comp_id  = "DROPCOPY_B"
+firms    = []
 comp_ids = ["MEMBER3", "MEMBER4"]
 )");
     ASSERT_EQ(config.sessions.size(), 2U);
@@ -156,12 +166,14 @@ comp_ids = ["MEMBER3", "MEMBER4"]
 TEST(DropCopyConfigurationLoaderTest, ASessionConfiguredTwiceIsRefused) {
     const std::string refusal = refusal_for(R"(
 [[session]]
-comp_id = "DROPCOPY_A"
-firms   = ["FIRM_A"]
+comp_id  = "DROPCOPY_A"
+firms    = ["FIRM_A"]
+comp_ids = []
 
 [[session]]
-comp_id = "DROPCOPY_A"
-firms   = ["FIRM_B"]
+comp_id  = "DROPCOPY_A"
+firms    = ["FIRM_B"]
+comp_ids = []
 )");
     EXPECT_NE(refusal.find("configured twice"), std::string::npos) << refusal;
 }
@@ -179,9 +191,22 @@ TEST(DropCopyConfigurationLoaderTest, AnEmptyFileOfSessionsGivesNoSessions) {
 TEST(DropCopyConfigurationLoaderTest, ASessionNamingNothingIsRefused) {
     const std::string refusal = refusal_for(R"(
 [[session]]
-comp_id = "DROPCOPY_A"
+comp_id  = "DROPCOPY_A"
+firms    = []
+comp_ids = []
 )");
     EXPECT_NE(refusal.find("names no firm and no comp id"), std::string::npos) << refusal;
+}
+
+// Both lists are required, empty or not: a list left out would leave nothing in the file to show that the session
+// receives no reports by that means.
+TEST(DropCopyConfigurationLoaderTest, ASessionThatLeavesOutAListIsRefused) {
+    const std::string refusal = refusal_for(R"(
+[[session]]
+comp_id = "DROPCOPY_A"
+firms   = ["FIRM_A"]
+)");
+    EXPECT_NE(refusal.find("session[0].comp_ids"), std::string::npos) << refusal;
 }
 
 } // namespaces

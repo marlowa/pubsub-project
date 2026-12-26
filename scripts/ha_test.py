@@ -8612,40 +8612,27 @@ def run_wal_replay_check(prefix: Path, launched_configs: dict[str, Path]) -> tup
     return sequencer, region_capacity, secret_file, int(produced.group(1))
 
 
-def config_with_values(config: Path, values: dict[tuple[str, str], str], copy: Path,
-                       added: dict[tuple[str, str], str] | None = None) -> Path:
-    """A copy of a configuration, written to copy, with each (section, key) in values set to the text given, and each
-    (section, key) in added inserted at the start of its section.
+def config_with_values(config: Path, values: dict[tuple[str, str], str], copy: Path) -> Path:
+    """A copy of a configuration, written to copy, with each (section, key) in values set to the text given.
 
     Only a key already in its section is changed, and every one must be found, so that a renamed setting fails here
-    rather than leaving the copy as the original. A key in added is for an optional setting the file leaves out: its
-    section must be in the file and the key must not be, so that a setting already there is never set twice."""
-    added = added or {}
+    rather than leaving the copy as the original. Every setting a component reads is in its file, so there is never a
+    key to add."""
     lines = config.read_text().splitlines()
     section = ""
     found: set[tuple[str, str]] = set()
-    sections: set[str] = set()
     for index, line in enumerate(lines):
         header = re.match(r"^\[([^\]]+)\]\s*$", line)
         if header:
             section = header.group(1)
-            sections.add(section)
             continue
         assignment = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=", line)
-        if assignment and (section, assignment.group(1)) in added:
-            die(f"config_with_values: {config} already has [{section}] {assignment.group(1)}, which was to be added")
         if assignment and (section, assignment.group(1)) in values:
             lines[index] = f"{assignment.group(1)} = {values[(section, assignment.group(1))]}"
             found.add((section, assignment.group(1)))
     missing = set(values) - found
     if missing:
         die(f"config_with_values: {config} has no {', '.join(f'[{s}] {k}' for s, k in sorted(missing))} to change")
-    no_section = {s for s, _ in added} - sections
-    if no_section:
-        die(f"config_with_values: {config} has no section {', '.join(sorted(no_section))} to add a setting to")
-    for (section_name, key), text in added.items():
-        position = next(index for index, line in enumerate(lines) if re.match(rf"^\[{re.escape(section_name)}\]\s*$", line))
-        lines.insert(position + 1, f"{key} = {text}")
     copy.write_text("\n".join(lines) + "\n")
     return copy
 
@@ -8774,9 +8761,9 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
                                          # Its own last-state file, so that it neither reads nor overwrites the venue's; a
                                          # copy of a WAL holding the end-of-day end has it stop for the end of day once
                                          # caught up, with status 3 (start_and_end_of_day.md, section 4.2, decision 5).
-                                         ("end_of_day", "last_state_file"): f'"{work / f"run_{run}_{engine}.last_state"}"'},
-                                        work / f"run_{run}_{engine}.toml",
-                                        added={("reactor", "connection_waiting_sends_maximum"): "16384"})
+                                         ("end_of_day", "last_state_file"): f'"{work / f"run_{run}_{engine}.last_state"}"',
+                                         ("reactor", "connection_waiting_sends_maximum"): "16384"},
+                                        work / f"run_{run}_{engine}.toml")
             since = _TEST_EVENTS.mark()
             process = launch_app(engine, "matching_engine", config, bin_dir, log_dir)
             processes.append((engine, process))
@@ -8891,15 +8878,9 @@ def config_with_small_send_queue(config: Path) -> Path:
     Written beside the original, so that paths in it relative to its directory still resolve, and used
     instead of it for one scenario. The original is not touched, so nothing has to be put back if the
     scenario fails part-way."""
-    text = config.read_text()
-    if "\n[reactor]\n" not in text:
-        die(f"config_with_small_send_queue: {config} has no [reactor] section to add the limits to")
-    text = text.replace("\n[reactor]\n", "\n[reactor]\n"
-                        f"connection_waiting_sends_maximum = {_SMALL_SEND_QUEUE}\n"
-                        f"socket_send_buffer_size = {_SMALL_SEND_BUFFER}\n", 1)
-    copy = config.with_name(config.stem + "_small_send_queue.toml")
-    copy.write_text(text)
-    return copy
+    return config_with_values(config, {("reactor", "connection_waiting_sends_maximum"): str(_SMALL_SEND_QUEUE),
+                                       ("reactor", "socket_send_buffer_size"): str(_SMALL_SEND_BUFFER)},
+                              config.with_name(config.stem + "_small_send_queue.toml"))
 
 
 # Scenario 75: how many orders each sequencer holds at most, so few that a burst fills the storage.

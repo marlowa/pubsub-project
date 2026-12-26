@@ -111,14 +111,10 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
             SequencerConfiguration::GatewayEndpoint endpoint;
             const std::string prefix = "gateway[" + std::to_string(index) + "].";
 
-            // enabled is the one optional field: absent means deployed. It lets an
-            // environment switch a gateway off without deleting its table, which is how
+            // enabled lets an environment switch a gateway off without deleting its table, which is how
             // preprod, prod and test-1 run without the binary gateway.
-            bool enabled = true;
-            const auto [has_enabled, enabled_error] = toml.get_required(prefix + "enabled", enabled);
-            if (!has_enabled) {
-                enabled = true;
-            }
+            bool enabled = false;
+            toml.get_required_except(prefix + "enabled", enabled);
             if (!enabled) {
                 continue;
             }
@@ -249,23 +245,19 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
             throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: wal.segment_size must be positive");
         }
         config.wal_segment_size = static_cast<size_t>(segment_size_bytes);
-        if (toml.has_key("wal.segments_kept_ready")) {
-            int64_t segments_kept_ready = 0;
-            toml.get_required_except("wal.segments_kept_ready", segments_kept_ready);
-            if (segments_kept_ready < 1) {
-                throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: wal.segments_kept_ready must be at least 1");
-            }
-            config.wal_segments_kept_ready = static_cast<size_t>(segments_kept_ready);
+        int64_t segments_kept_ready = 0;
+        toml.get_required_except("wal.segments_kept_ready", segments_kept_ready);
+        if (segments_kept_ready < 1) {
+            throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: wal.segments_kept_ready must be at least 1");
         }
-        if (toml.has_key("wal.sync_interval_while_without_follower_milliseconds")) {
-            int64_t sync_interval = 0;
-            toml.get_required_except("wal.sync_interval_while_without_follower_milliseconds", sync_interval);
-            if (sync_interval < 1) {
-                throw pubsub_itc_fw::ConfigurationException(
-                    "SequencerConfigurationLoader: wal.sync_interval_while_without_follower_milliseconds must be at least 1");
-            }
-            config.wal_sync_interval_without_follower = std::chrono::milliseconds{sync_interval};
+        config.wal_segments_kept_ready = static_cast<size_t>(segments_kept_ready);
+        int64_t sync_interval = 0;
+        toml.get_required_except("wal.sync_interval_while_without_follower_milliseconds", sync_interval);
+        if (sync_interval < 1) {
+            throw pubsub_itc_fw::ConfigurationException(
+                "SequencerConfigurationLoader: wal.sync_interval_while_without_follower_milliseconds must be at least 1");
         }
+        config.wal_sync_interval_without_follower = std::chrono::milliseconds{sync_interval};
 
         // Zero is allowed for either: nothing is kept, and every record is read back from the WAL.
         int64_t records_kept_for_publishers = 0;
@@ -369,33 +361,27 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
         }
         toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
 
-        // Optional: absent means the reactor sleeps as soon as it has nothing to do, which is
-        // what it has always done. A component is opted in by its deployed file naming a
-        // duration, written with its unit -- "50ms" -- as every other duration here is.
-        const auto [has_spin, spin_error] = toml.get_required("reactor.spin_before_block", config.reactor_spin_before_block);
-        if (!has_spin) {
-            config.reactor_spin_before_block = std::chrono::microseconds{0};
-        }
+        // How long the reactor goes on looking for work before it sleeps, written with its unit -- "50ms" -- as
+        // every other duration here is. "0s" means it sleeps as soon as it has nothing to do.
+        toml.get_required_except("reactor.spin_before_block", config.reactor_spin_before_block);
         if (config.reactor_spin_before_block.count() < 0) {
             throw pubsub_itc_fw::ConfigurationException("reactor.spin_before_block must not be negative");
         }
 
-        // Optional: how many quiet spins the reactor puts between one look for work and the
+        // How many quiet spins the reactor puts between one look for work and the
         // next while it is looking rather than sleeping. Asking the kernel costs about a
         // microsecond and disturbs whatever shares the physical core; a quiet spin costs about
         // thirty nanoseconds and disturbs nothing, but the reactor cannot notice work during
         // one. The number therefore sets how late work is noticed: at thirty nanoseconds a
         // spin, sixty-four of them is roughly two microseconds between looks.
         //
-        // Absent means the framework's default. Zero and one both mean look every time round.
+        // The framework's own value is 64. Zero and one both mean look every time round.
         int32_t quiet_spins_from_file{0};
-        const auto [has_quiet_spins, quiet_spins_error] = toml.get_required("reactor.quiet_spins_between_polls", quiet_spins_from_file);
-        if (has_quiet_spins) {
-            if (quiet_spins_from_file < 0) {
-                throw pubsub_itc_fw::ConfigurationException("reactor.quiet_spins_between_polls must not be negative");
-            }
-            config.reactor_quiet_spins_between_polls = quiet_spins_from_file;
+        toml.get_required_except("reactor.quiet_spins_between_polls", quiet_spins_from_file);
+        if (quiet_spins_from_file < 0) {
+            throw pubsub_itc_fw::ConfigurationException("reactor.quiet_spins_between_polls must not be negative");
         }
+        config.reactor_quiet_spins_between_polls = quiet_spins_from_file;
 
         toml.get_required_except("event_queue_pool.objects_per_slab", config.event_queue_pool_objects_per_slab);
         toml.get_required_except("event_queue_pool.initial_slabs", config.event_queue_pool_initial_slabs);

@@ -2604,6 +2604,21 @@ right way to say "off".
    `admin.tls_require_client_certificate`, which looks for that setting only in order to refuse it.
 5. The book's library chapter is corrected to say that every setting is required.
 
+**Done for the components' own files.** Every setting in the two tables above is now required by its loader, and so
+is the drop copy gateway's `firms` and `comp_ids` list in each `[[session]]` of its file of sessions, which the loader
+also read only when present: a session must give both, either of them empty. The five settings left out of every
+shipped file are in each of them, with the value the code used: `quiet_spins_between_polls = 64`,
+`connection_waiting_sends_maximum = 65536`, `connection_waiting_bytes_maximum = 33554432` and
+`socket_send_buffer_size = 0` (the size the operating system gives) in `[reactor]`, and `raw_buffer_capacity = 1048576`
+in the drop copy gateway's `[network]`. Every component starts from its deployed file, and the trading day opens.
+
+**Still to do.** Point 1 for the files written by tools, point 3, point 4 and point 5. The credentials file and the
+script that writes it from the database are not to be read in the sessions that did the rest, so their optional fields
+wait for Andrew. Point 3 is waiting on a decision: `environments/test-1.toml` has no drop copy session, so a gateway
+that refuses a file of sessions with no `[[session]]` in it would not start there, and what such a file should say is
+not settled. In the CPU layout file, `quill_backend_core` is left out on purpose for the Java components, which have no
+Quill backend.
+
 The Java tools' configuration has not been examined.
 
 Related: the configuration chapter of the book, which is to state the rule that every setting is required.

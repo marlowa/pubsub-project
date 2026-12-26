@@ -47,11 +47,9 @@ pubsub_itc_fw::FwLogLevel log_level_from(const pubsub_itc_fw::TomlConfiguration&
     return level;
 }
 
-std::vector<std::string> optional_list(const pubsub_itc_fw::TomlConfiguration& toml, const std::string& key) {
+std::vector<std::string> required_list(const pubsub_itc_fw::TomlConfiguration& toml, const std::string& key) {
     std::vector<std::string> values;
-    if (toml.has_key(key)) {
-        toml.get_required_except(key, values);
-    }
+    toml.get_required_except(key, values);
     return values;
 }
 
@@ -69,8 +67,8 @@ std::vector<DropCopySessionConfiguration> sessions_from(const pubsub_itc_fw::Tom
         if (!comp_ids_seen.insert(session.comp_id).second) {
             refuse(fmt::format("the drop copy session {} is configured twice", session.comp_id));
         }
-        session.firms = optional_list(toml, fmt::format("session[{}].firms", entry));
-        session.comp_ids = optional_list(toml, fmt::format("session[{}].comp_ids", entry));
+        session.firms = required_list(toml, fmt::format("session[{}].firms", entry));
+        session.comp_ids = required_list(toml, fmt::format("session[{}].comp_ids", entry));
         if (session.firms.empty() && session.comp_ids.empty()) {
             refuse(fmt::format("the drop copy session {} names no firm and no comp id, so it would receive nothing", session.comp_id));
         }
@@ -92,11 +90,9 @@ DropCopyConfiguration DropCopyConfigurationLoader::load(const std::string& file_
 
     toml.get_required_except("network.listen_host", config.listen_host);
     config.listen_port = port_from(toml, "network.listen_port");
-    if (toml.has_key("network.raw_buffer_capacity")) {
-        toml.get_required_except("network.raw_buffer_capacity", config.raw_buffer_capacity);
-        if (config.raw_buffer_capacity <= 0) {
-            refuse("network.raw_buffer_capacity must be positive");
-        }
+    toml.get_required_except("network.raw_buffer_capacity", config.raw_buffer_capacity);
+    if (config.raw_buffer_capacity <= 0) {
+        refuse("network.raw_buffer_capacity must be positive");
     }
 
     toml.get_required_except("ha.enabled", config.ha_enabled);

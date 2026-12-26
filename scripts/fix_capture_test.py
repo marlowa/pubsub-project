@@ -281,7 +281,11 @@ def _write_gateway_toml(path: Path, fix_port: int, er_port: int,
         f'scram_auth_timeout = "10s"\n'
         f'authentication_heartbeat_interval = "30s"\n'
         f'\n'
-        + common_sections(path.parent) +
+        + common_sections(path.parent, more_reactor_settings=('spin_before_block = "0s"\n'
+                                                              'quiet_spins_between_polls = 64\n'
+                                                              'connection_waiting_sends_maximum = 65536\n'
+                                                              'connection_waiting_bytes_maximum = 33554432\n'
+                                                              'socket_send_buffer_size = 0\n')) +
         f'\n'
         f'[fix_capture]\n'
         f'enabled    = true\n'

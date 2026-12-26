@@ -106,6 +106,16 @@ connect_retry_warning_interval = "15m"
 # standby, or anything not on the order round trip, should not take one. See the note near the
 # top of the environment file for what it buys and what it costs.
 spin_before_block = "${matching_engine_secondary_reactor_spin_before_block}"
+
+# How many quiet spins the reactor puts between one look for work and the next while it is looking rather than
+# sleeping. A look costs about a microsecond and disturbs whatever shares the physical core; a quiet spin costs about
+# thirty nanoseconds, but work arriving during one waits for it. Sixty-four is roughly two microseconds between looks.
+# Zero and one both mean look every time round.
+quiet_spins_between_polls = 64
+
+# How many sends may wait for one connection before the connection is closed because its peer is not reading.
+connection_waiting_sends_maximum = 65536
+
 [event_queue_pool]
 objects_per_slab = ${matching_engine_secondary_event_queue_pool_objects_per_slab}
 initial_slabs    = ${matching_engine_secondary_event_queue_pool_initial_slabs}
