@@ -234,4 +234,48 @@ TEST_F(EmptySlabQueueTest, InterleavedEnqueueDequeue) {
     EXPECT_EQ(consumed.load(), num_items);
 }
 
+// Each producer writes a node's slab number on its own thread just before putting the node in, while the consumer is
+// already taking. The slab number reaches the consumer only through the queue's own link between nodes, so the store
+// that links a node in must be a release and the load that reads the link must be an acquire. Under ThreadSanitizer
+// either one weakened is reported as a data race on the slab number; in any build a number taken twice, out of range
+// or never taken fails the test.
+TEST_F(EmptySlabQueueTest, ASlabNumberWrittenByAProducerReachesTheConsumerThroughTheQueue) {
+    constexpr int num_producers = 4;
+    constexpr int nodes_per_producer = 256;
+    constexpr int num_nodes = num_producers * nodes_per_producer;
+    EmptySlabQueue queue;
+    std::vector<EmptySlabQueueNode> nodes(num_nodes);
+
+    std::vector<std::thread> producers;
+    producers.reserve(num_producers);
+    for (int producer = 0; producer < num_producers; ++producer) {
+        producers.emplace_back([&queue, &nodes, producer]() {
+            for (int i = 0; i < nodes_per_producer; ++i) {
+                const int slab_id = (producer * nodes_per_producer) + i;
+                nodes[slab_id].slab_id = slab_id;
+                queue.enqueue(&nodes[slab_id]);
+            }
+        });
+    }
+
+    std::vector<bool> seen(num_nodes, false);
+    int taken = 0;
+    while (taken < num_nodes) {
+        int slab_id = -1;
+        if (queue.try_dequeue(slab_id) == DequeueResult::GotItem) {
+            ++taken;
+            // Not ASSERT: returning here would leave the producer threads running and unjoined.
+            if (slab_id < 0 || slab_id >= num_nodes) {
+                ADD_FAILURE() << "slab number " << slab_id << " is out of range";
+                continue;
+            }
+            EXPECT_FALSE(seen[slab_id]) << "slab number " << slab_id << " taken twice";
+            seen[slab_id] = true;
+        }
+    }
+    for (auto& producer : producers) {
+        producer.join();
+    }
+}
+
 } // namespaces

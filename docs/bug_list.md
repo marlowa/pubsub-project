@@ -2152,7 +2152,47 @@ sends to a thread that is not running, so the message is dropped before the orig
   out of three when timer events are not held back. `RouteMessageFromNonRunningOriginIsIgnored` now sends to a thread
   that is running, and fails three times out of three when the reactor does not look at where a message came from.
 
-Batches 1b, the queues, and 1c, the allocators, follow.
+**Batch 1b, 26 December 2026: the queues.** 37 faults were put into `LockFreeMessageQueue`, `EmptySlabQueue`,
+`WaitingSendQueue` and `FixedCapacityRingBuffer`, one at a time. The 31 faults in the logic were run against the
+ordinary build, three times each, or ten times for the two that show only when threads interleave in one particular
+way, with the tests of all four queues. The 6 faults that weaken an acquire or a release to relaxed were run against
+the ThreadSanitizer build, five times each, because on x86 such a fault shows only as a data race that ThreadSanitizer
+reports. Before the first fault and after each group the queue tests passed on the restored code, and every file of the
+library was the same as the commit.
+
+- **26 faults were caught** in every run. 22 faults in the logic made a test fail. Three of those were caught only
+  because the tests stopped making progress and ran past the time allowed: the consumer not stepping past the queue's
+  stub node, the stub never being put back, and a taken node never being given back to the pool. Two were caught by
+  the test program crashing: a null node accepted by `EmptySlabQueue`, and a moved ring buffer leaving the original
+  still owning its storage. One more, `FixedCapacityRingBuffer::at` not wrapping a position past the end of the
+  storage, is refused by the compiler's check on array bounds in the test that uses it. ThreadSanitizer reported a race
+  for each of three weakened orderings in `LockFreeMessageQueue`: the store that links a producer's node in, the
+  exchange that makes it the head, and the consumer's load of the next node.
+- **Three faults change code that can make no difference.** `LockFreeMessageQueue` clears the link of a node it has
+  just taken from the pool, and `EmptySlabQueue` clears the link of a node being put in; in both cases the link is
+  already clear, because the pool constructs every node it hands out and each slab's node is put in once. The store
+  that links the stub back into `LockFreeMessageQueue` is a release, but only the consumer that makes it ever reads it
+  and no message travels with the stub, so relaxed is equally correct; ThreadSanitizer reported nothing in five runs.
+- **One fault only delays things.** If `EmptySlabQueue::try_dequeue` answers that the queue is empty when a producer is
+  still linking its node in, `ExpandableSlabAllocator` stops draining and reclaims that slab at its next drain.
+- **One is a question for Andrew, not decided.** When `LockFreeMessageQueue` hands out a message it moves it out of its
+  node and marks the node empty, so the pool, when it destroys the node, does not destroy the moved-from message left
+  in it. That is harmless for any message type whose moved-from object owns nothing, which is every type the queue
+  carries, but a constructed object is never destroyed. Destroying the moved-from message straight after the move
+  would make it strictly correct, and a test with a type that counts its constructions and destructions would check it.
+- **Six faults were caught by no test, and each now has one**, shown to fail in every run with its fault put back,
+  three runs against the ordinary build or five under ThreadSanitizer:
+
+| What the code does | The test |
+|---|---|
+| A message put on `LockFreeMessageQueue` after `shutdown` is dropped | `LockFreeMessageQueueTest.EnqueueAfterShutdownIsDropped`, corrected: it asserted nothing, and now takes what is left in the queue and checks that the late message is not among it |
+| `WaitingSendQueue::add` refuses a limit of zero sends | `WaitingSendQueueTest.ALimitOfZeroSendsIsRefused`, corrected: it tried the zero only on an empty queue, where the ring buffer underneath refuses to be made with no room and throws the same exception; it now tries it on a queue that already holds a send |
+| `FixedCapacityRingBuffer::at` refuses the place one past the last element | `FixedCapacityRingBufferTest.AtGivesEachElementByItsPlaceAfterTheOldestAndRefusesAPlacePastTheLast`, new: no test called `at` before |
+| Ring buffer storage of exactly the reporter's threshold is reported | `FixedCapacityRingBufferTest.StorageOfExactlyTheReportersThresholdIsReported`, new |
+| `EmptySlabQueue` links a node in with a release store | `EmptySlabQueueTest.ASlabNumberWrittenByAProducerReachesTheConsumerThroughTheQueue`, new: each producer thread writes its node's slab number just before putting the node in, while the consumer is taking. The existing tests write every slab number before their threads start, which makes the numbers visible to every thread whatever the queue does |
+| `EmptySlabQueue` reads the next node with an acquire load | The same test |
+
+Batch 1c, the allocators, follows.
 
 **The lock-free structures need more than one run of each break.** A defect such as the ABA problem in the
 free list (a thread reads the head, another takes that node and the next and puts the first back, and the first

@@ -332,6 +332,41 @@ TEST_F(FixedCapacityRingBufferTest, StorageBelowTheReportersThresholdIsNotReport
     EXPECT_EQ(reports, 1);
 }
 
+TEST_F(FixedCapacityRingBufferTest, StorageOfExactlyTheReportersThresholdIsReported) {
+    AllocationGrowthReporter reporter;
+    reporter.report_threshold_bytes = 100 * sizeof(int64_t);
+    int reports = 0;
+    reporter.on_large_allocation = [&reports](size_t, size_t) { ++reports; };
+
+    const FixedCapacityRingBuffer<int64_t> buffer_one_element_under(99, &reporter);
+    EXPECT_EQ(reports, 0);
+    const FixedCapacityRingBuffer<int64_t> buffer_exactly_at(100, &reporter);
+    EXPECT_EQ(reports, 1) << "storage of exactly the threshold was not reported";
+}
+
+TEST_F(FixedCapacityRingBufferTest, AtGivesEachElementByItsPlaceAfterTheOldestAndRefusesAPlacePastTheLast) {
+    FixedCapacityRingBuffer<int> buffer(4);
+    EXPECT_THROW((void)buffer.at(0), PreconditionAssertion);
+
+    // Fill, then take two and add two, so that the elements wrap round the end of the storage.
+    for (int value = 1; value <= 4; ++value) {
+        ASSERT_TRUE(buffer.push_back(value));
+    }
+    buffer.pop_front();
+    buffer.pop_front();
+    ASSERT_TRUE(buffer.push_back(5));
+    ASSERT_TRUE(buffer.push_back(6));
+
+    EXPECT_EQ(buffer.at(0), 3);
+    EXPECT_EQ(buffer.at(1), 4);
+    EXPECT_EQ(buffer.at(2), 5);
+    EXPECT_EQ(buffer.at(3), 6);
+    EXPECT_THROW((void)buffer.at(4), PreconditionAssertion);
+
+    buffer.pop_front();
+    EXPECT_THROW((void)buffer.at(3), PreconditionAssertion) << "the place one past the last element was accepted";
+}
+
 TEST_F(FixedCapacityRingBufferTest, AskingForTheFrontOfAnEmptyBufferIsRefused) {
     FixedCapacityRingBuffer<int> buffer(2);
     EXPECT_THROW((void)buffer.front(), PreconditionAssertion);

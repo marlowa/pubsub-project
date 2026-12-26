@@ -365,10 +365,8 @@ TEST(LockFreeMessageQueueTest, WatermarkHandlersFireOnce) {
     EXPECT_EQ(low_calls.load(), 1);
 }
 
-// Shutdown behavior: verifies that enqueue() after shutdown()
-// does not crash, corrupt memory, or accept new messages.
-// Ensures shutdown flag is respected and the queue enters a
-// safe, inert state.
+// Shutdown behavior: verifies that enqueue() after shutdown() does not crash or corrupt memory, and that the message
+// it was given is dropped: whatever the consumer takes from the queue afterwards, that message is not among it.
 TEST(LockFreeMessageQueueTest, EnqueueAfterShutdownIsDropped) {
     const QueueConfiguration queue_config = make_default_queue_config();
     const AllocatorConfiguration allocator_config = make_default_allocator_config();
@@ -385,9 +383,15 @@ TEST(LockFreeMessageQueueTest, EnqueueAfterShutdownIsDropped) {
     // Enqueue after shutdown should be ignored
     queue->enqueue(TestMessage{999});
 
-    delete queue;
+    // Messages put on before shutdown may still be taken (the lock-free queue keeps them for the consumer; the
+    // version built for Valgrind clears them at shutdown), but the one put on after shutdown must never appear.
+    std::vector<int> taken;
+    while (auto message = queue->dequeue()) {
+        taken.push_back(message->value);
+    }
+    EXPECT_EQ(std::count(taken.begin(), taken.end(), 999), 0) << "a message put on the queue after shutdown was kept";
 
-    SUCCEED();
+    delete queue;
 }
 
 // Destructor behavior: ensures that destroying the queue drains

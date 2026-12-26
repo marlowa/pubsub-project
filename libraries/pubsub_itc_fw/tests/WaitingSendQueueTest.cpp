@@ -92,6 +92,12 @@ TEST(WaitingSendQueueTest, AnEmptyQueueAcceptsOneSendLargerThanTheByteLimit) {
 TEST(WaitingSendQueueTest, ALimitOfZeroSendsIsRefused) {
     WaitingSendQueue queue;
     EXPECT_THROW(static_cast<void>(queue.add(fake_send(1, 1), 0, plenty_of_bytes)), PreconditionAssertion);
+
+    // On an empty queue the ring underneath would also refuse to be made with no room. On a queue that already holds
+    // a send no ring is made, so only the queue's own check can refuse the limit of zero.
+    ASSERT_TRUE(queue.add(fake_send(1, 1), 65'536, plenty_of_bytes));
+    EXPECT_THROW(static_cast<void>(queue.add(fake_send(2, 1), 0, plenty_of_bytes)), PreconditionAssertion);
+    EXPECT_EQ(queue.size(), 1U);
 }
 
 TEST(WaitingSendQueueTest, FrontAndPopFrontOfAnEmptyQueueAreRefused) {
