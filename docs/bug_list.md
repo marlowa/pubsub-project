@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 384 |
-| Open | 68 (33 defects, 35 tasks) |
+| Bugs recorded | 386 |
+| Open | 70 (34 defects, 36 tasks) |
 | Closed | 316 |
-| Next id | BUG-0385 |
+| Next id | BUG-0387 |
 
 ## Open bugs by severity
 
-4 high, 29 medium, 35 low.
+4 high, 29 medium, 37 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -81,6 +81,8 @@
 | [BUG-0377](#bug_0377) | low | task | Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does |
 | [BUG-0383](#bug_0383) | low | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
 | [BUG-0384](#bug_0384) | low | defect | The administration service would start with any of 21 settings left out of its properties file, using a value written in its code |
+| [BUG-0385](#bug_0385) | low | task | The C++ components do not refuse a setting that nothing reads, so a misspelt setting goes unnoticed and the component uses the value of the setting it was meant to be |
+| [BUG-0386](#bug_0386) | low | defect | The switch that turns high availability on is called by three different names in the components' files |
 
 ---
 
@@ -2792,6 +2794,32 @@ removed, and to give a ThreadSanitizer report with the exchange relaxed.
 
 Each of the 21 should be read so that a missing one stops the service at start-up with the setting named, and
 `scripts/check_standards.py` could refuse `getProperty` with a default in Java as it refuses an optional setting in C++.
+
+### BUG-0385: The C++ components do not refuse a setting that nothing reads, so a misspelt setting goes unnoticed and the component uses the value of the setting it was meant to be {#bug_0385}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| Kind | task: the design exists and is not built |
+| How | Writing the book's configuration chapter, which has to say what happens to a setting that no loader reads |
+| Impact | A setting typed with a wrong name, or left in a file after the component stopped reading it, is ignored without a word. Because every setting is required ([BUG-0370](#bug_0370)), a misspelt name usually also leaves the real setting missing, which stops the component; but a setting kept after it stopped being read, or one misspelt in a file that also has the right name, goes unnoticed |
+| Description | `TomlConfiguration` records every key a loader looks up and can list the keys in a section that nobody looked up (`unread_keys`), and a section can declare keys present on purpose. Only the `[external_messaging]` section uses this. The design for every component, and how to introduce it without breaking the existing files, is in [Configuration files, and refusing unknown keys](framework/configuration_files.md), sections 3 and 7, and is not built |
+
+### BUG-0386: The switch that turns high availability on is called by three different names in the components' files {#bug_0386}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| How | Listing every setting each component's loader reads, for the book's configuration chapter |
+| Impact | An operator setting up a component has to know which of three names its file uses. Nothing is switched wrongly today, since each loader requires its own name and the shipped files use them |
+| Description | The arbiter, the witness, the matching engine, the drop copy gateway and the order activity recorder read `ha.enabled`. The sequencer and the matching engine publisher read `ha.ha_enabled`. The FIX and binary order gateways read `sequencer.ha_enabled`, which says whether there is a second sequencer to send to |
+
+One name, `ha.enabled`, read the same way by every component, would remove the difference. For the two gateways the
+setting may be better described as whether a second sequencer is configured, since that is all it decides there.
 
 ## Closed
 
