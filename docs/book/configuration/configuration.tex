@@ -278,8 +278,8 @@ particular components.
 
 Which instance of a pair leads is decided by leases granted by voters, as
 \cref{ch:high_availability} describes. Every component that holds a lease or grants one reads the
-section \texttt{[lease]}: the arbiters always, and the sequencers, the matching engines and the
-matching engine publishers when their high availability is on. Every one of them must use the same values,
+section \texttt{[lease]}: the arbiters always, and the sequencers, the matching engines, the
+matching engine publishers and the order activity recorders when their high availability is on. Every one of them must use the same values,
 so the shipped files take all three from the environment file's \texttt{[shared]} section.
 
 \begin{longtable}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
@@ -985,5 +985,238 @@ logon names a different venue is refused. \\
 \texttt{members.messages\_\allowbreak{}waiting\_\allowbreak{}each} & The most messages from one member's connection that may
 wait in the gateway's queue; while that many wait, the connection is not read. At least 1. With the
 limit on unanswered commands, this bounds what the gateway can have read and not yet sent. \\
+\bottomrule
+\end{longtable}
+
+\section{The drop copy gateway}
+\label{sec:configuration:drop_copy_gateway}
+
+The drop copy gateway sends a copy of execution reports, over FIX, to clients that log on to receive
+them, such as a member firm's risk system: each drop copy session receives the reports of the firms
+and comp ids it is configured for. It reads the reports from the matching engine publishers' topic of
+execution reports. Its files are \texttt{drop\_copy\_gateway\_a.toml} and
+\texttt{drop\_copy\_gateway\_b.toml} in the directory \texttt{etc/drop\_copy\_gateway}. Besides the
+shared sections (\cref{sec:configuration:shared}), including \texttt{[technical\_events]}, it reads
+the following.
+
+\begin{longtable}{@{}p{0.44\textwidth}p{0.50\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{network.listen\_host}, \texttt{network.listen\_port} & Where drop copy clients connect. \\
+\texttt{network.raw\_buffer\_capacity} & The size in bytes of the buffer each client's connection is
+read into. Must be positive. \\
+\texttt{ha.enabled} & Whether the venue runs two authentication services and two matching engine
+publishers. \\
+\texttt{authentication\_service.host}, \texttt{authentication\_service.port} & The first
+authentication service, which checks each client's password as it does a member's. \\
+\texttt{authentication\_\allowbreak{}service.secondary\_\allowbreak{}host}, \texttt{authentication\_\allowbreak{}service.secondary\_\allowbreak{}port} &
+The second. Required only when high availability is on. \\
+\texttt{publishers.primary\_host}, \texttt{publishers.primary\_port} & The topic of execution
+reports of the primary matching engine publisher. \\
+\texttt{publishers.secondary\_host}, \texttt{publishers.secondary\_port} & That of the secondary.
+Required only when high availability is on. The leading publisher sends the records; the other
+answers that it does not lead, until it does. \\
+\texttt{fix\_session.sender\_comp\_id} & The SenderCompID of every message the gateway sends. \\
+\texttt{timeouts.logon\_timeout}, \texttt{timeouts.scram\_auth\_timeout},
+\texttt{timeouts.authentication\_\allowbreak{}heartbeat\_\allowbreak{}interval} & As for the order gateways
+(\cref{subsec:configuration:gateways:shared,subsec:configuration:fix_order_gateway}). Each must be
+positive. \\
+\texttt{numbering.directory} & Where each session's file of message numbers for the day is kept,
+with the file that says the day has started. \\
+\texttt{scope.firm\_file} & The file that says which firm each comp id belongs to: the file of firm
+shares the sequencer reads (\cref{subsec:configuration:sequencer:commands}), of which the gateway
+reads the \texttt{[[comp\_id]]} tables. \\
+\texttt{scope.sessions\_file} & The file of drop copy sessions, described below. The gateway refuses
+to start without it. \\
+\texttt{falling\_behind.limit\_records} & How many records of the publishers' write-ahead log a
+logged-on session may be behind before the gateway logs a warning naming it. It logs once at Info
+when the session is back within the limit, and nothing in between. Each session's distance behind is
+also offered as a measurement. Must be positive. \\
+\bottomrule
+\end{longtable}
+
+Every port must be from 1 to 65535. Of \texttt{[logging]}, the gateway reads only
+\texttt{applog\_level} and \texttt{syslog\_level}; the shipped files also have \texttt{mode},
+\texttt{max\_file\_size} and \texttt{max\_backup\_files}, which it does not read
+(\cref{subsec:configuration:unread}).
+
+\paragraph{The file of drop copy sessions.} This file is written at deployment by
+\texttt{scripts/deploy.py}, from the environment file's \texttt{[[drop\_copy\_session]]} entries, and
+is not edited by hand. It holds a \texttt{[[session]]} table for each session; an environment with no
+sessions has \texttt{session = []}, since the gateway refuses a file that does not say either way.
+
+\begin{longtable}{@{}p{0.30\textwidth}p{0.64\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{comp\_id} & The comp id the session's client logs on with. Must not be empty, and no two
+sessions may have the same one. \\
+\texttt{firms} & The firms whose execution reports the session receives. \\
+\texttt{comp\_ids} & Further comp ids whose execution reports the session receives. Both lists are
+required, either may be empty, but not both, since the session would receive nothing. \\
+\bottomrule
+\end{longtable}
+
+\section{The order activity recorder}
+\label{sec:configuration:order_activity_recorder}
+
+The order activity recorder makes an event of each execution report and publishes it to an external
+messaging system, such as Kafka, so that systems outside the venue have a record of every order's
+life. It reads the reports from the matching engine publishers' topic of execution reports, and
+acknowledges each to the publisher once the external system has confirmed it holds the event. Its
+files are \texttt{order\_activity\_recorder\_primary.toml} and
+\texttt{order\_activity\_recorder\_secondary.toml} in the directory
+\texttt{etc/order\_activity\_recorder}. It accepts no connections, so it reads nothing in
+\texttt{[network]}, and it keeps no file of its last trading state. Besides the other shared sections
+(\cref{sec:configuration:shared}), it reads the following.
+
+\subsection{Its connections and high availability}
+\label{subsec:configuration:order_activity_recorder:connections}
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{ha.enabled} & Whether the venue runs two recorders, of which the leader publishes. \\
+\texttt{ha.instance\_id} & This instance's number, 1 or 2. \\
+\texttt{ha.role} & \texttt{primary} or \texttt{secondary}. With high availability off, the secondary
+refuses to start. \\
+\texttt{ha.arbiter\_primary\_host}, \texttt{ha.arbiter\_primary\_port},
+\texttt{ha.arbiter\_secondary\_host}, \texttt{ha.arbiter\_secondary\_port} & The two arbiters.
+Required only when high availability is on. \\
+\texttt{ha.peer\_listen\_host}, \texttt{ha.peer\_listen\_port}, \texttt{ha.peer\_host},
+\texttt{ha.peer\_port} & Where this recorder listens for the other, and where it connects to the
+other. Required only when high availability is on. \\
+\texttt{[lease]} & The timings of leases (\cref{sec:configuration:lease}). Required only when high
+availability is on. \\
+\texttt{publishers.primary\_host}, \texttt{publishers.primary\_port} & The topic of execution
+reports of the primary matching engine publisher. \\
+\texttt{publishers.secondary\_host}, \texttt{publishers.secondary\_port} & That of the secondary.
+Required only when high availability is on. \\
+\texttt{end\_of\_day.wait} & How long the leading recorder goes on after the end of the day for the
+external system to confirm every event of the day. It stops as soon as every execution report of the
+day is confirmed; if this time passes first, it logs at Critical that the day's external record is
+incomplete, naming the trading day and the last event confirmed, and stops, and the rest is published
+later from the day's write-ahead logs. The end of the day never waits for it. Must be more than
+nothing. The matching engine publisher's \texttt{recorder\_\allowbreak{}backlog.end\_\allowbreak{}of\_\allowbreak{}day\_\allowbreak{}wait} is set from the
+same value in the environment file. \\
+\texttt{metrics.event\_\allowbreak{}confirmation\_\allowbreak{}buckets} & The bounds, in nanoseconds, of the histogram of how
+long the external system takes to confirm an event. Both instances must use the same bounds. Required
+only when metrics are on. \\
+\bottomrule
+\end{longtable}
+
+Every port must be from 1 to 65535. \texttt{[technical\_events]} must name at least one publisher,
+since otherwise the recorder could never learn the trading day and would publish nothing.
+
+\subsection{The external messaging system: \texttt{[external\_messaging]}}
+\label{subsec:configuration:order_activity_recorder:external_messaging}
+
+This section, unlike every other, refuses any setting it does not read, naming each one. Which
+settings belong in it depends on the system chosen, and a subsection for a system not chosen is
+allowed and ignored. Where a setting names a file, the file must exist and be readable by the
+recorder. Where it names an environment variable that holds a password, the variable must be set when
+the recorder starts, so that no password is written in the file. A text setting must not be empty.
+
+\begin{longtable}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{system} & Which system to publish to: \texttt{kafka}, or \texttt{test}, which keeps the
+events in memory and is for tests. A system not built into the program is refused before anything
+else is checked. \\
+\texttt{producer\_identity} & A name every event carries. Consumers use it, with the trading day and
+the event's number, to recognise an event they have seen before, so both instances of the recorder
+must have the same one. \\
+\texttt{producer\_topics} & The topics the recorder publishes to, by the names the program declares:
+\texttt{["order\_events"]}. Every topic the program publishes to must be listed, once. \\
+\texttt{confirmation\_timeout} & How long an event may wait to be confirmed before the recorder
+starts again from the last event the system holds, written with its unit. It must be comfortably
+shorter than the publisher's \texttt{recorder\_backlog.alarm\_after}, so that an event never
+confirmed is sent again before the publisher reports that the recorder is behind. More than zero. \\
+\texttt{retry\_delay} & How long the recorder waits after a failure before it tries again. More than
+zero. \\
+\texttt{cannot\_store\_alarm\_after} & How long the recorder may be unable to store events before it
+says so at Critical. A recorder that does not lead has none to store, and says so when it has had no
+connection to the system for this long. More than zero. \\
+\texttt{unconfirmed\_high\_watermark} & While this many events are unconfirmed, the recorder stops
+reading from the publisher. More than zero, and for Kafka less than 100{,}000, the most the Kafka
+client library may hold. \\
+\texttt{unconfirmed\_low\_watermark} & It reads again once no more than this many are unconfirmed.
+More than zero, and less than the high watermark. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Kafka: \texttt{[external\_messaging.kafka]}.} Read only when \texttt{system} is
+\texttt{kafka}.
+
+\begin{longtable}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{bootstrap\_servers} & The Kafka servers to make the first connection to, as a list of
+\texttt{host:port}, with an IPv6 address in square brackets. Must not be empty. \\
+\texttt{topic\_prefix} & What comes before each topic's declared name to make its full name in
+Kafka: with \texttt{dev.venue.}, the topic \texttt{order\_events} is
+\texttt{dev.venue.order\_events}. \\
+\texttt{trusted\_certificates\_file} & The certificate authorities trusted to sign the servers'
+certificates. \\
+\texttt{authentication} & How the recorder logs in to Kafka: \texttt{scram\_sha\_512}, with a user
+name and password; \texttt{tls\_certificate}, with a client certificate; or \texttt{kerberos}, in a
+program built with Kerberos. \\
+\texttt{username}, \texttt{password\_\allowbreak{}environment\_\allowbreak{}variable} & The user name, and the variable that
+holds its password. Required only for \texttt{scram\_sha\_512}. \\
+\texttt{client\_certificate\_file}, \texttt{client\_key\_file} & The recorder's certificate and
+private key. Required only for \texttt{tls\_certificate}. \\
+\texttt{kerberos\_principal} & The name the recorder logs in to Kerberos with. It may hold only
+letters, digits and \texttt{. \_ - / @}, and may not begin with \texttt{-}, because it is passed to
+a command. Required only for \texttt{kerberos}. \\
+\texttt{kerberos\_keytab\_file} & The file of the principal's keys. It may hold no character with a
+meaning to the shell. Required only for \texttt{kerberos}. \\
+\texttt{kerberos\_renewal\_interval} & How often the recorder renews its Kerberos tickets, more than
+zero and at most 24 hours. Required only for \texttt{kerberos}, which also needs the environment
+variable \texttt{KRB5CCNAME} to name the file the recorder keeps its tickets in. \\
+\texttt{compress\_events} & Whether events are compressed, with lz4. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{The schema registry: \texttt{[external\_messaging.kafka.registry]}.} Every event is
+written in Avro, and its schema is held by a schema registry, which consumers ask for the schema of
+the events they read.
+
+\begin{longtable}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{url} & The registry's address, which must begin with \texttt{https://}. \\
+\texttt{trusted\_certificates\_file} & The certificate authorities trusted to sign the registry's
+certificate. \\
+\texttt{username}, \texttt{password\_\allowbreak{}environment\_\allowbreak{}variable} & The user name the recorder gives the
+registry, and the variable that holds its password. \\
+\texttt{startup\_check\_timeout} & How long the recorder waits, as it starts, for the registry to
+answer with the schema, before it carries on without that check. More than zero. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{The schemas: \texttt{[[external\_messaging.kafka.schemas]]}.} These tables are added to
+the recorder's file at deployment, after the deployment script has registered the schemas, and are
+not written by hand. There is one for each kind of message the recorder writes, and no more.
+
+\begin{longtable}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{message} & The kind of message, which must be one the recorder writes. \\
+\texttt{version} & The version of its schema, which must be the one this build of the recorder
+writes; a different version means the file came from another release's deployment. \\
+\texttt{registry\_id} & The number the registry gave the schema, which every event carries. \\
 \bottomrule
 \end{longtable}
