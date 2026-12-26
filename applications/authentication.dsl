@@ -245,10 +245,24 @@ message SetCredentialRequest (id=510, version=1)
     string       comp_id       # identity to create or update
     string       password      # plaintext password, protected by TLS
     i32          iterations    # PBKDF2 iteration count; 0 = server default (4096)
-    # The kinds of gateway the comp id may log on to, as the database holds them
-    # (see AuthenticationResult.gateway_types). They replace what the service held
-    # for the comp id, so a comp id created in the administration service can log on
-    # at once, and the administration service sends them with every password change.
+    # The comp id's session settings, as the database holds them. They replace what
+    # the service held for the comp id, so that a comp id created in the administration
+    # service can log on at once with the settings it was given, and the service's
+    # credentials file always holds them. The administration service sends them with
+    # every password change.
+    #
+    # cancel_on_disconnect_enabled: whether a lost session's resting orders are cancelled.
+    # cancel_on_disconnect_grace_period_seconds: how long they wait for a reconnect first;
+    #   absent when the comp id has no grace period of its own, and so takes the gateway's.
+    # max_*_per_second: the most commands of each kind one session may send in a second,
+    #   0 for no limit, at most 100000.
+    # gateway_types: the kinds of gateway the comp id may log on to
+    #   (see AuthenticationResult.gateway_types).
+    bool         cancel_on_disconnect_enabled
+    optional i32 cancel_on_disconnect_grace_period_seconds
+    i32          max_place_per_second
+    i32          max_amend_per_second
+    i32          max_cancel_per_second
     list<string> gateway_types
 end
 

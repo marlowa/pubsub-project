@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <AuthenticationThread.hpp>
+#include <ThrottleLimits.hpp>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
@@ -335,6 +336,22 @@ void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::Co
         send_result(pubsub_itc_fw_app::SetCredentialOutcome::InvalidInput);
         return;
     }
+    if (view.has_cancel_on_disconnect_grace_period_seconds && view.cancel_on_disconnect_grace_period_seconds < 0) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "AuthenticationThread: SetCredentialRequest negative grace period {}s comp_id={} -- InvalidInput",
+                   view.cancel_on_disconnect_grace_period_seconds, comp_id);
+        send_result(pubsub_itc_fw_app::SetCredentialOutcome::InvalidInput);
+        return;
+    }
+    for (const int32_t limit : {view.max_place_per_second, view.max_amend_per_second, view.max_cancel_per_second}) {
+        if (limit < 0 || limit > fix_common::ThrottleLimits::max_permitted_per_second) {
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                       "AuthenticationThread: SetCredentialRequest throttle limit {} outside 0 to {} comp_id={} -- InvalidInput", limit,
+                       fix_common::ThrottleLimits::max_permitted_per_second, comp_id);
+            send_result(pubsub_itc_fw_app::SetCredentialOutcome::InvalidInput);
+            return;
+        }
+    }
 
     try {
         uint8_t salt_bytes[16];
@@ -345,12 +362,21 @@ void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::Co
         }
 
         credentials_[comp_id] = scram_crypto::make_scram_credential(password, salt_bytes, sizeof(salt_bytes), iterations);
-        // The kinds of gateway the comp id may log on to replace what was held for it, so that a comp id created in the
-        // administration service can log on at once. The comp id's other settings reach this service at its next start.
-        std::vector<std::string>& gateway_types = session_policies_[comp_id].gateway_types;
-        gateway_types.clear();
+        // The comp id's session settings replace what was held for it, so that a comp id created in the administration
+        // service can log on at once with the settings it was given, and the credentials file written below holds them.
+        AuthenticationServiceConfiguration::SessionPolicy& policy = session_policies_[comp_id];
+        policy.cancel_on_disconnect_enabled = view.cancel_on_disconnect_enabled;
+        if (view.has_cancel_on_disconnect_grace_period_seconds) {
+            policy.cancel_on_disconnect_grace_period_seconds = view.cancel_on_disconnect_grace_period_seconds;
+        } else {
+            policy.cancel_on_disconnect_grace_period_seconds.reset();
+        }
+        policy.max_place_per_second = view.max_place_per_second;
+        policy.max_amend_per_second = view.max_amend_per_second;
+        policy.max_cancel_per_second = view.max_cancel_per_second;
+        policy.gateway_types.clear();
         for (const std::string_view gateway_type : view.gateway_types) {
-            gateway_types.emplace_back(gateway_type);
+            policy.gateway_types.emplace_back(gateway_type);
         }
 
         persist_credentials();
@@ -586,10 +612,10 @@ void AuthenticationThread::persist_credentials() {
             // file is rewritten in full every time an admin sets, removes or restores a
             // credential, so without this the next password change would silently strip
             // every member's cancel-on-disconnect settings, throttle limits and gateway
-            // types, with nothing to say it had happened. Only cancel-on-disconnect keys
-            // that were actually provisioned are written, so silence stays silence rather
-            // than being frozen into today's default. The throttle limits and the gateway
-            // types are always written, as the export writes them.
+            // types, with nothing to say it had happened. Every setting is written, as the
+            // export writes it, except a grace period the comp id has none of its own for:
+            // that is left out, so that the comp id goes on taking the gateway's grace
+            // period rather than being frozen at today's value of it.
             const auto policy_it = session_policies_.find(comp_id);
             const AuthenticationServiceConfiguration::SessionPolicy no_policy;
             const auto& written_policy = policy_it != session_policies_.end() ? policy_it->second : no_policy;
@@ -603,9 +629,7 @@ void AuthenticationThread::persist_credentials() {
             out << "]\n";
             if (policy_it != session_policies_.end()) {
                 const auto& policy = policy_it->second;
-                if (policy.cancel_on_disconnect_enabled.has_value()) {
-                    out << "cancel_on_disconnect_enabled = " << (*policy.cancel_on_disconnect_enabled ? "true" : "false") << "\n";
-                }
+                out << "cancel_on_disconnect_enabled = " << (policy.cancel_on_disconnect_enabled ? "true" : "false") << "\n";
                 if (policy.cancel_on_disconnect_grace_period_seconds.has_value()) {
                     out << "cancel_on_disconnect_grace_period = \"" << *policy.cancel_on_disconnect_grace_period_seconds << "s\"\n";
                 }

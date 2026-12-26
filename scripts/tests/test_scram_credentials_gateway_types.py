@@ -54,3 +54,12 @@ def test_a_comp_id_the_export_wrote_keeps_its_throttle_limits(tmp_path):
                     'gateway_types = ["order"]\n', encoding="utf-8")
     write_scram_credential(path, "TRADER", "secret")
     assert throttle_limits_in(path) == {"TRADER": (10, 20, 30)}
+
+
+def test_a_new_comp_id_has_its_orders_cancelled_when_a_session_is_lost(tmp_path):
+    """A comp id the file does not hold is given cancel_on_disconnect_enabled = true, as the database gives a new comp id,
+    because the authentication service refuses a credential that leaves it out."""
+    path = tmp_path / "credentials.toml"
+    write_scram_credential(path, "TRADER", "secret")
+    with open(path, "rb") as handle:
+        assert tomllib.load(handle)["credential"][0]["cancel_on_disconnect_enabled"] is True

@@ -10,6 +10,7 @@ import com.pubsub.admin.exception.ConflictException;
 import com.pubsub.admin.exception.NotFoundException;
 import com.pubsub.admin.model.CompIdRow;
 import com.pubsub.admin.model.GatewayType;
+import com.pubsub.admin.model.SessionSettings;
 import com.pubsub.admin.model.ThrottleLimits;
 import com.pubsub.admin.service.AuthServiceClient;
 import com.pubsub.admin.service.ScramCredential;
@@ -81,7 +82,11 @@ public class CompIdHandler {
         }
         log.debug("create: DB insert done for compId={}", compId);
         if (authServiceClient != null) {
-            authServiceClient.setCredential(compId, password, SCRAM_ITERATIONS, gatewayTypes);
+            // The settings are read back from the database, so that what the service is sent is what the database holds,
+            // including the values the database gives a new comp id itself.
+            CompIdRow created = compIdDao.findById(compId)
+                    .orElseThrow(() -> new IllegalStateException("CompID '" + compId + "' is not in the database straight after being added"));
+            authServiceClient.setCredential(compId, password, SCRAM_ITERATIONS, SessionSettings.of(created, gatewayTypes));
         } else {
             log.warn("create: authServiceClient is null -- skipping auth service notification for compId={}", compId);
         }
@@ -163,9 +168,9 @@ public class CompIdHandler {
         ScramCredential cred = ScramDerivation.derive(password, SCRAM_ITERATIONS);
         compIdDao.updateCredentials(compId, cred);
         if (authServiceClient != null) {
-            // The gateway types go with the password, because the authentication service replaces
+            // The session settings go with the password, because the authentication service replaces
             // what it held for the comp id with what it is sent.
-            authServiceClient.setCredential(compId, password, SCRAM_ITERATIONS, gatewayPermissionDao.enabledTypes(compId));
+            authServiceClient.setCredential(compId, password, SCRAM_ITERATIONS, SessionSettings.of(existing, gatewayPermissionDao.enabledTypes(compId)));
         }
         ctx.redirect("/comp-ids?firmId=" + existing.firmId());
     }

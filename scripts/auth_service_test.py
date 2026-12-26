@@ -280,6 +280,15 @@ class AuthenticationChallenge:
     iterations:   int
 
 @dataclass
+class GrantedSessionSettings:
+    """The member's session settings that a grant carries: None for a setting the member has no value of its own for."""
+
+    cancel_on_disconnect_enabled:              bool | None
+    cancel_on_disconnect_grace_period_seconds: int | None
+    throttle_limits:                           tuple[int, int, int]  # new orders, amends and cancels a second
+
+
+@dataclass
 class AuthenticationResult:
     """The service's verdict on a member's logon, with the server's signature that proves it holds the member's key."""
 
@@ -287,6 +296,7 @@ class AuthenticationResult:
     outcome:               int
     server_signature:      bytes
     force_password_change: bool
+    session_settings:      GrantedSessionSettings
 
 
 def _decode_authentication_challenge(payload: bytes) -> AuthenticationChallenge:
@@ -303,7 +313,20 @@ def _decode_authentication_result(payload: bytes) -> AuthenticationResult:
     outcome,               offset = _decode_i32(payload, offset)
     server_signature,      offset = _decode_bytes_field(payload, offset)
     force_password_change, offset = _decode_bool(payload, offset)
-    return AuthenticationResult(request_id, outcome, server_signature, force_password_change)
+    # An optional field is a byte saying whether it is present, then the value when it is.
+    has_enabled, offset = _decode_bool(payload, offset)
+    enabled = None
+    if has_enabled:
+        enabled, offset = _decode_bool(payload, offset)
+    has_grace_period, offset = _decode_bool(payload, offset)
+    grace_period = None
+    if has_grace_period:
+        grace_period, offset = _decode_i32(payload, offset)
+    max_place, offset = _decode_i32(payload, offset)
+    max_amend, offset = _decode_i32(payload, offset)
+    max_cancel, offset = _decode_i32(payload, offset)
+    return AuthenticationResult(request_id, outcome, server_signature, force_password_change,
+                                GrantedSessionSettings(enabled, grace_period, (max_place, max_amend, max_cancel)))
 
 
 # ── PDU send / receive ─────────────────────────────────────────────────────────
@@ -376,17 +399,27 @@ def _connect_tls(host: str, administration: AdministrationListener, identity: Cl
 
 # ── admin channel encode/decode ───────────────────────────────────────────────
 
+# The session settings every SetCredentialRequest in this test sends: cancel-on-disconnect on, no grace period of the comp
+# id's own, throttle limits that differ from one another and from 0 so that a grant carrying them shows they arrived, and
+# the order gateways, as the administration service gives a new trading comp id.
+SENT_CANCEL_ON_DISCONNECT_ENABLED = True
+SENT_THROTTLE_LIMITS = (10, 20, 30)
+SENT_GATEWAY_TYPES = ("order",)
+
+
 def _encode_set_credential_request(request_id: int, comp_id: str,
                                     password: str, iterations: int) -> bytes:
-    # The comp id is given the order gateways, as the administration service gives a new trading comp id. A list is its
-    # number of entries, then each entry.
-    gateway_types = ("order",)
+    # A bool is one byte. An optional field is a byte saying whether it is present, then the value when it is: the grace
+    # period is sent absent. A list is its number of entries, then each entry.
     return (
         _encode_i64(request_id) +
         _encode_string(comp_id) +
         _encode_string(password) +
         _encode_i32(iterations) +
-        struct.pack("<I", len(gateway_types)) + b"".join(_encode_string(name) for name in gateway_types)
+        struct.pack("<?", SENT_CANCEL_ON_DISCONNECT_ENABLED) +
+        struct.pack("<?", False) +
+        b"".join(_encode_i32(limit) for limit in SENT_THROTTLE_LIMITS) +
+        struct.pack("<I", len(SENT_GATEWAY_TYPES)) + b"".join(_encode_string(name) for name in SENT_GATEWAY_TYPES)
     )
 
 
@@ -903,6 +936,19 @@ def _run_scenario_5(_service_log: Path, port: int, args, administration: Adminis
         die(f"expected Granted for new comp_id, got outcome={good_result.outcome}")
     log("  correct password: Granted — OK")
 
+    # The grant carries the session settings sent with the password, so a gateway would apply the new comp id's throttle
+    # limits and cancel-on-disconnect from its first logon, not only after the service next starts.
+    granted = good_result.session_settings
+    if granted.throttle_limits != SENT_THROTTLE_LIMITS:
+        die(f"the grant carried throttle limits {granted.throttle_limits}, not the {SENT_THROTTLE_LIMITS} sent with the password")
+    if granted.cancel_on_disconnect_enabled != SENT_CANCEL_ON_DISCONNECT_ENABLED:
+        die(f"the grant carried cancel_on_disconnect_enabled={granted.cancel_on_disconnect_enabled}, "
+            f"not the {SENT_CANCEL_ON_DISCONNECT_ENABLED} sent with the password")
+    if granted.cancel_on_disconnect_grace_period_seconds is not None:
+        die(f"the grant carried a grace period of {granted.cancel_on_disconnect_grace_period_seconds}s, but none was sent")
+    log(f"  the grant carries the settings sent with the password: throttle limits {granted.throttle_limits}, "
+        "cancel-on-disconnect on, no grace period of its own — OK")
+
     return True
 
 
@@ -1117,7 +1163,7 @@ _SCENARIOS = [
      _run_scenario_4),
     (5, "set_credential_new_comp_id",
      "Create new comp_id via TLS admin channel; authenticate with it",
-     "SetCredential Success; wrong password rejected; correct password: Granted",
+     "SetCredential Success; wrong password rejected; correct password: Granted, with the session settings sent",
      _run_scenario_5),
     (6, "restore_credential_revoke_and_restore",
      "Revoke credential via PDU 512, restore via PDU 514, re-authenticate",

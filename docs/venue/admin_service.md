@@ -85,7 +85,7 @@ service via PDU:
 
 | PDU | ID | Trigger |
 |-----|----|---------|
-| `SetCredentialRequest` | 510 | Password set — carries the plaintext password, protected by TLS; the auth service derives the SCRAM credential |
+| `SetCredentialRequest` | 510 | Comp id created, or password set — carries the plaintext password, protected by TLS, from which the auth service derives the SCRAM credential, and the comp id's session settings read from the database: cancel-on-disconnect, the three throttle limits and the gateway types |
 | `SetCredentialResult` | 511 | Auth service confirms credential installed |
 | `RemoveCredentialRequest` | 512 | Firm or comp_id disabled, locked, or deleted |
 | `RemoveCredentialResult` | 513 | Auth service confirms credential removed |

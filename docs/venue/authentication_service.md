@@ -40,7 +40,7 @@ see **Keeping the connection open** below.
 
 | ID | Message | Purpose |
 |----|---------|---------|
-| 510 / 511 | `SetCredentialRequest` / `Result` | Add or replace a compID's credential (from a plaintext password), with `gateway_types`, which replace the kinds of gateway the comp id may log on to |
+| 510 / 511 | `SetCredentialRequest` / `Result` | Add or replace a compID's credential (from a plaintext password), with the comp id's session settings, which replace what the service held for it: cancel-on-disconnect, the three throttle limits and `gateway_types` |
 | 512 / 513 | `RemoveCredentialRequest` / `Result` | Remove a compID's credential |
 | 514 / 515 | `RestoreCredentialRequest` / `Result` | Install a pre-derived SCRAM credential (stored/server keys, salt, iterations) |
 
@@ -127,9 +127,22 @@ export.
 The export also carries each comp id's provisioning: cancel-on-disconnect, throttle limits and
 gateway types. The service loads them with the credential, sends them on `AuthenticationResult`
 when a logon is granted, and writes them back out whenever it rewrites `credentials.toml` after a
-credential change; a field it did not write back would be lost at the next restart. A throttle
-limit absent from the file is read as 0, no limit, and one outside 0 to 100,000 stops the service
-from starting, naming the credential.
+credential change; a field it did not write back would be lost at the next restart.
+
+Every credential must give `cancel_on_disconnect_enabled`, the three throttle limits and
+`gateway_types`; one that leaves any of them out stops the service from starting, naming the
+credential, and so does a throttle limit outside 0 to 100,000. Only
+`cancel_on_disconnect_grace_period` may be left out, and is when the comp id has no grace period of
+its own, which is how a comp id starts: the gateway's own `[cancel_on_disconnect] grace_period` then
+applies, and goes on applying when an operator changes it.
+
+**Settings sent with a password.** A `SetCredentialRequest` carries the comp id's session settings as
+the database holds them: whether its orders are cancelled when a session is lost, its grace period
+when it has one of its own, its three throttle limits and its gateway types. The service replaces
+what it held for the comp id with these and writes them to `credentials.toml`, so a comp id created
+in the administration service logs on at once with the settings it was given. The administration
+service reads them back from the database after creating the comp id, and sends them with every
+password change.
 
 **Gateway types.** `gateway_types` lists the kinds of gateway the comp id may log on to, from the
 database's `comp_id_gateway_permission` table: `order` for the FIX and binary order gateways, and
@@ -137,8 +150,7 @@ database's `comp_id_gateway_permission` table: `order` for the FIX and binary or
 Each gateway refuses a logon whose list does not hold its own kind, whichever instance of the gateway
 it is, after checking the service's signature, so the list can be trusted. A credential with no list
 has none, and its comp id may log on nowhere. A `SetCredentialRequest` replaces the comp id's list
-with the one it carries, so a comp id created in the administration service can log on at once; the
-administration service sends the comp id's list with every password change for the same reason.
+with the one it carries.
 
 ## HA and Failover
 

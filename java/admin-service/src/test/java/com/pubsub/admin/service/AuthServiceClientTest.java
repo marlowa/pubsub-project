@@ -3,6 +3,8 @@
 
 package com.pubsub.admin.service;
 
+import com.pubsub.admin.model.SessionSettings;
+import com.pubsub.admin.model.ThrottleLimits;
 import com.pubsub.admin.protocol.Authentication;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -26,7 +28,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -91,6 +95,9 @@ class AuthServiceClientTest {
         });
     }
 
+    /** A comp id's session settings in which each value differs from what an unset field would decode as. */
+    private static final SessionSettings SETTINGS = new SessionSettings(true, 45, new ThrottleLimits(100, 50, 200), List.of("order", "drop_copy"));
+
     private AuthServiceClient client(int port, String certificate, String key) throws Exception {
         SSLContext tls = SequencerOperatorClient.operatorTls(resource(certificate), resource(key), resource("authority.crt"));
         return new AuthServiceClient(List.of(new AuthServiceClient.Endpoint("127.0.0.1", port)), tls);
@@ -100,7 +107,7 @@ class AuthServiceClientTest {
     void thePasswordReachesTheServiceAndTheOperatorsCertificateIsPresented() throws Exception {
         try (SSLServerSocket server = listener("service.crt")) {
             Future<Seen> seen = answerOnce(server);
-            client(server.getLocalPort(), "operator.crt", "operator.key").setCredential("MEMBER1", "a password", 4096, List.of("fix"));
+            client(server.getLocalPort(), "operator.crt", "operator.key").setCredential("MEMBER1", "a password", 4096, SETTINGS);
             Seen what = seen.get(10, TimeUnit.SECONDS);
             assertEquals("MEMBER1", what.request().comp_id);
             assertEquals("a password", what.request().password);
@@ -109,11 +116,39 @@ class AuthServiceClientTest {
     }
 
     @Test
+    void theSessionSettingsGoWithThePassword() throws Exception {
+        try (SSLServerSocket server = listener("service.crt")) {
+            Future<Seen> seen = answerOnce(server);
+            client(server.getLocalPort(), "operator.crt", "operator.key").setCredential("MEMBER1", "a password", 4096, SETTINGS);
+            Authentication.SetCredentialRequest request = seen.get(10, TimeUnit.SECONDS).request();
+            assertTrue(request.cancel_on_disconnect_enabled);
+            assertTrue(request.has_cancel_on_disconnect_grace_period_seconds);
+            assertEquals(45, request.cancel_on_disconnect_grace_period_seconds);
+            assertEquals(100, request.max_place_per_second);
+            assertEquals(50, request.max_amend_per_second);
+            assertEquals(200, request.max_cancel_per_second);
+            assertArrayEquals(new String[] {"order", "drop_copy"}, request.gateway_types);
+        }
+    }
+
+    @Test
+    void aCompIdWithNoGracePeriodOfItsOwnIsSentNone() throws Exception {
+        try (SSLServerSocket server = listener("service.crt")) {
+            Future<Seen> seen = answerOnce(server);
+            SessionSettings noGracePeriod = new SessionSettings(false, null, ThrottleLimits.NONE, List.of("order"));
+            client(server.getLocalPort(), "operator.crt", "operator.key").setCredential("MEMBER1", "a password", 4096, noGracePeriod);
+            Authentication.SetCredentialRequest request = seen.get(10, TimeUnit.SECONDS).request();
+            assertFalse(request.cancel_on_disconnect_enabled);
+            assertFalse(request.has_cancel_on_disconnect_grace_period_seconds);
+        }
+    }
+
+    @Test
     void aServiceWhoseCertificateNamesAnotherHostIsRefused() throws Exception {
         try (SSLServerSocket server = listener("service_named_elsewhere.crt")) {
             Future<Seen> seen = answerOnce(server);
             AuthServiceClient client = client(server.getLocalPort(), "operator.crt", "operator.key");
-            IOException refused = assertThrows(IOException.class, () -> client.setCredential("MEMBER1", "a password", 4096, List.of("fix")));
+            IOException refused = assertThrows(IOException.class, () -> client.setCredential("MEMBER1", "a password", 4096, SETTINGS));
             assertTrue(refused.getMessage().contains("127.0.0.1"), refused.getMessage());
             assertThrows(ExecutionException.class, () -> seen.get(10, TimeUnit.SECONDS),
                     "the password must not be sent to a service whose certificate names elsewhere.example");
@@ -126,7 +161,7 @@ class AuthServiceClientTest {
         try (SSLServerSocket server = (SSLServerSocket) strangerTls.getServerSocketFactory().createServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             Future<Seen> seen = answerOnce(server);
             AuthServiceClient client = client(server.getLocalPort(), "operator.crt", "operator.key");
-            assertThrows(IOException.class, () -> client.setCredential("MEMBER1", "a password", 4096, List.of("fix")));
+            assertThrows(IOException.class, () -> client.setCredential("MEMBER1", "a password", 4096, SETTINGS));
             assertThrows(ExecutionException.class, () -> seen.get(10, TimeUnit.SECONDS),
                     "the password must not be sent to a service whose certificate the operator's authority did not sign");
         }
@@ -137,7 +172,7 @@ class AuthServiceClientTest {
         try (SSLServerSocket server = listener("service.crt")) {
             Future<Seen> seen = answerOnce(server);
             AuthServiceClient client = client(server.getLocalPort(), "stranger.crt", "stranger.key");
-            assertThrows(IOException.class, () -> client.setCredential("MEMBER1", "a password", 4096, List.of("fix")));
+            assertThrows(IOException.class, () -> client.setCredential("MEMBER1", "a password", 4096, SETTINGS));
             assertThrows(ExecutionException.class, () -> seen.get(10, TimeUnit.SECONDS));
         }
     }

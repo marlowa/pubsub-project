@@ -120,19 +120,17 @@ void load_credentials(const std::string& credentials_file, std::unordered_map<st
 
         credentials[comp_id] = std::move(cred);
 
-        // Cancel-on-disconnect, per comp id. Both keys are optional and an absent one means
-        // this member expressed no preference, so the gateway's own default applies --
-        // which is why get_required's success flag is read rather than letting it throw.
-        // Writing a default in here would erase the distinction between "said nothing" and
-        // "asked for today's default value", and the two diverge the moment an operator
-        // changes the gateway setting.
+        // Cancel-on-disconnect, per comp id. Whether a lost session's orders are cancelled is
+        // required: the database always holds it. The grace period may be left out, and is
+        // when the comp id has no grace period of its own, which is the usual case: the
+        // gateway's [cancel_on_disconnect] grace_period then applies, and goes on applying
+        // when an operator changes it. Writing the gateway's value in here would freeze the
+        // comp id at today's value.
         AuthenticationServiceConfiguration::SessionPolicy policy;
 
-        bool cancel_enabled = true;
-        const auto [has_enabled, enabled_error] = cred_toml.get_required(fmt::format("credential[{}].cancel_on_disconnect_enabled", i), cancel_enabled);
-        if (has_enabled) {
-            policy.cancel_on_disconnect_enabled = cancel_enabled;
-        }
+        bool cancel_enabled = false;
+        cred_toml.get_required_except(fmt::format("credential[{}].cancel_on_disconnect_enabled", i), cancel_enabled);
+        policy.cancel_on_disconnect_enabled = cancel_enabled;
 
         std::chrono::seconds grace_period{0};
         const auto [has_grace, grace_error] = cred_toml.get_required(fmt::format("credential[{}].cancel_on_disconnect_grace_period", i), grace_period);
@@ -157,10 +155,7 @@ void load_credentials(const std::string& credentials_file, std::unordered_map<st
             }
         }
 
-        if (policy.cancel_on_disconnect_enabled.has_value() || policy.cancel_on_disconnect_grace_period_seconds.has_value() ||
-            policy.max_place_per_second != 0 || policy.max_amend_per_second != 0 || policy.max_cancel_per_second != 0 || !policy.gateway_types.empty()) {
-            session_policies[comp_id] = policy;
-        }
+        session_policies[comp_id] = policy;
     }
 }
 

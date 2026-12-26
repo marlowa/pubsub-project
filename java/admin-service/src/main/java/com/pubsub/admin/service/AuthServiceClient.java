@@ -3,6 +3,7 @@
 
 package com.pubsub.admin.service;
 
+import com.pubsub.admin.model.SessionSettings;
 import com.pubsub.admin.protocol.Authentication;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -95,21 +96,28 @@ public class AuthServiceClient {
     }
 
     /**
-     * Sets a comp id's password at every authentication service, with the kinds of gateway it
-     * may log on to, which replace what the service held for it. Sending them here lets a comp id
-     * created on the comp id page log on at once, rather than after the authentication service
-     * next starts.
+     * Sets a comp id's password at every authentication service, with its session settings, which
+     * replace what the service held for it. Sending them here lets a comp id created on the comp id
+     * page log on at once with the settings it was given, rather than after the authentication
+     * service next starts, and keeps the service's credentials file holding what the database holds.
      *
-     * @param gatewayTypes the names of the kinds of gateway the comp id may log on to, as the
-     *                     database holds them
+     * @param settings the comp id's session settings, as the database holds them
      */
-    public void setCredential(String compId, String password, int iterations, List<String> gatewayTypes) throws IOException {
+    public void setCredential(String compId, String password, int iterations, SessionSettings settings) throws IOException {
         Authentication.SetCredentialRequest req = new Authentication.SetCredentialRequest();
         req.request_id = requestIdCounter.getAndIncrement();
         req.comp_id = compId;
         req.password = password;
         req.iterations = iterations;
-        req.gateway_types = gatewayTypes.toArray(new String[0]);
+        req.cancel_on_disconnect_enabled = settings.cancelOnDisconnectEnabled();
+        req.has_cancel_on_disconnect_grace_period_seconds = settings.cancelOnDisconnectGracePeriodSeconds() != null;
+        if (req.has_cancel_on_disconnect_grace_period_seconds) {
+            req.cancel_on_disconnect_grace_period_seconds = settings.cancelOnDisconnectGracePeriodSeconds();
+        }
+        req.max_place_per_second = settings.throttleLimits().maxPlacePerSecond();
+        req.max_amend_per_second = settings.throttleLimits().maxAmendPerSecond();
+        req.max_cancel_per_second = settings.throttleLimits().maxCancelPerSecond();
+        req.gateway_types = settings.gatewayTypes().toArray(new String[0]);
 
         ByteBuffer buf = ByteBuffer.allocate(Authentication.SetCredentialRequest.encodedSize(req));
         Authentication.SetCredentialRequest.encode(req, buf);

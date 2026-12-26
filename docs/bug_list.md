@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 383 |
+| Bugs recorded | 384 |
 | Open | 68 (33 defects, 35 tasks) |
-| Closed | 315 |
-| Next id | BUG-0384 |
+| Closed | 316 |
+| Next id | BUG-0385 |
 
 ## Open bugs by severity
 
-4 high, 30 medium, 34 low.
+4 high, 29 medium, 35 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -37,7 +37,6 @@
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
 | [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
-| [BUG-0370](#bug_0370) | medium | defect | Some settings may be left out of a component's file, and the component then quietly uses a value written only in its code |
 | [BUG-0371](#bug_0371) | medium | task | No scenario restarts every instance of a pair together |
 | [BUG-0372](#bug_0372) | medium | task | No scenario checks that a leader whose lease runs out while it stays connected stops acting at once |
 | [BUG-0373](#bug_0373) | medium | task | No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter |
@@ -81,6 +80,7 @@
 | [BUG-0367](#bug_0367) | low | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
 | [BUG-0377](#bug_0377) | low | task | Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does |
 | [BUG-0383](#bug_0383) | low | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
+| [BUG-0384](#bug_0384) | low | defect | The administration service would start with any of 21 settings left out of its properties file, using a value written in its code |
 
 ---
 
@@ -2533,121 +2533,6 @@ spin, and measure how its rate falls as the load rises. If the rate falls in pro
 processor the reactor's threads get, the 60-second wait is simply too short for a loaded machine, and the fix is in
 the test. If it falls much faster, find what the polling threads are waiting for.
 
-### BUG-0370: Some settings may be left out of a component's file, and the component then quietly uses a value written only in its code {#bug_0370}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-25 |
-| Recorded | 2026-12-25 |
-| How | Surveying the configuration loaders to plan a chapter of the book that documents every setting |
-| Impact | A value the venue runs on in production can be one that no configuration file shows. An operator reading a component's file cannot see it, cannot tell that it exists, and cannot tell what it is set to. Six settings are left out of every shipped file today, so every deployment runs on values that appear only in the C++ code |
-| Description | Every setting is meant to be required, so that a missing one stops the component at start-up with the setting named. Some loaders instead check whether a setting is present and use a default written in the code when it is not, so those settings can be left out without anyone noticing |
-
-**The rule.** Every setting a component reads must be present in its file. A setting that may be left out is invisible:
-nothing in the file shows that it exists or what value the component is using. The book's library chapter, section
-"Configuration files", says the opposite ("Optional settings are read only when present and otherwise use their
-defined defaults"), and is to be corrected with this entry.
-
-**How the settings became optional.** `TomlConfiguration` offers only `get_required` and `get_required_except` for reading
-a value. A loader makes a setting optional in one of three ways: by calling `has_key` and reading the setting only when
-it is there; by calling `get_required`, finding that the setting is missing, and putting a default in its place; or by
-throwing away the result of `get_required` with `static_cast<void>`.
-
-**Optional, and left out of every shipped file**, so that every deployment runs on the value in the code:
-
-| Setting | Components | What the code uses when it is missing |
-|---|---|---|
-| `reactor.quiet_spins_between_polls` | sequencer, matching engine, FIX order gateway, binary order gateway | a value set in the code |
-| `reactor.connection_waiting_sends_maximum` | matching engine, FIX order gateway, binary order gateway | a value set in the code |
-| `reactor.connection_waiting_bytes_maximum` | FIX order gateway, binary order gateway | a value set in the code |
-| `reactor.socket_send_buffer_size` | FIX order gateway, binary order gateway | a value set in the code |
-| `network.raw_buffer_capacity` | drop copy gateway | a value set in the code |
-| `enabled` in each `[[gateway]]` entry | sequencer | the gateway counts as enabled |
-
-**Optional, but set in every shipped file**, so nothing is hidden today, though nothing stops a file leaving them out:
-
-| Setting | Components | What the code uses when it is missing |
-|---|---|---|
-| `reactor.spin_before_block` | sequencer, matching engine, FIX order gateway, binary order gateway | 0, no spinning |
-| `gateway.instance_id` | FIX order gateway, binary order gateway | 1 |
-| `wal.segments_kept_ready` | sequencer, matching engine publisher | a value set in the code |
-| `wal.sync_interval_while_without_follower_milliseconds` | sequencer | a value set in the code |
-| `order_book.growth_report_threshold_bytes` | matching engine | a value set in the code; the result of reading it is thrown away |
-| `metrics.enabled` | every component | metrics are switched off |
-
-**A list of tables left out completely is read as an empty list.** `TomlConfiguration::array_size` returns 0 for a key
-that is not there. The sequencer refuses an empty `[[gateway]]` list and the arbiter an empty `[[voting_pair]]` list,
-but the drop copy gateway accepts a file with no `[[session]]` list at all, and starts with no drop copy sessions.
-
-**Files written by tools rather than by hand** have optional fields too:
-
-- The authentication service's credentials file, made from the database export: a member's throttle limits (0 when
-  missing), `cancel_on_disconnect_enabled`, `cancel_on_disconnect_grace_period` and `gateway_types`.
-- The sequencer's file of firm shares: a firm with no `most_new_orders_in_a_day` is given a default share.
-- The CPU layout file made at deployment: `machine.name`, a component's `demotion_reason` and its `quill_backend_core`.
-
-**The one setting that stays optional, on purpose: the `test_events` section.** When it is left out, the test hooks
-are switched off. A production file should never mention test hooks at all, so here leaving the section out is the
-right way to say "off".
-
-**What is wanted.** Decided by Andrew on 25 December 2026:
-
-1. Every setting above becomes required, including those in the files written by tools, with the `test_events` section
-   as the one exception. A missing setting stops the component at start-up, with an error naming the setting.
-2. Each setting that is left out of the shipped files today is added to every one of them, with the value the code
-   uses now, so that nothing behaves differently.
-3. The drop copy gateway refuses a file with no `[[session]]` list.
-4. `scripts/check_standards.py` refuses `has_key`, and a `get_required` whose result is thrown away or replaced by a
-   default, in a configuration loader, except for a short list of named exceptions, each with its reason. Two exceptions
-   are known: the `test_events` section, and the authentication service's check of
-   `admin.tls_require_client_certificate`, which looks for that setting only in order to refuse it.
-5. The book's library chapter is corrected to say that every setting is required.
-
-**Done for the components' own files.** Every setting in the two tables above is now required by its loader, and so
-is the drop copy gateway's `firms` and `comp_ids` list in each `[[session]]` of its file of sessions, which the loader
-also read only when present: a session must give both, either of them empty. The five settings left out of every
-shipped file are in each of them, with the value the code used: `quiet_spins_between_polls = 64`,
-`connection_waiting_sends_maximum = 65536`, `connection_waiting_bytes_maximum = 33554432` and
-`socket_send_buffer_size = 0` (the size the operating system gives) in `[reactor]`, and `raw_buffer_capacity = 1048576`
-in the drop copy gateway's `[network]`. Every component starts from its deployed file, and the trading day opens.
-
-**Point 4 is done.** Check 33 of `scripts/check_standards.py` refuses a call to `has_key`, a `get_required` whose
-result is thrown away, and a `get_required` whose result is used to read a setting only when it is there or to carry on
-without it, in any of the venue's C++ outside its tests. Its table of permitted places lists the `test_events` section,
-the authentication service's `admin.tls_require_client_certificate`, and each place in the files written by tools that
-is still to be done, with the reason; an entry is reported once nothing matches it, so each must be deleted as its
-place is fixed. Run on the loaders as they were before this entry's first change, it finds all 25 places that change
-made required.
-
-**Point 5 is done.** The book's library chapter, section "Configuration files", says that every setting a component
-reads must be in its file, names the `test_events` section as the one exception, and says that a few fields of the
-files written by tools may still be left out.
-
-**Done for the CPU layout file.** `machine.name`, and a component's `demotion_reason` when it is not admitted, are
-required: `scripts/cpu_layout.py` always writes both, and a layout without one is refused with the field named. A
-component's `quill_backend_core` stays optional, since the Java components have none.
-
-**Done for the throttles and gateway types of each credential.** Every credential must give `max_place_per_second`,
-`max_amend_per_second`, `max_cancel_per_second` and `gateway_types`. The export and the service, when it rewrites the
-file, always wrote all four; `scripts/scram_credentials.py` and `scripts/standalone_component_configuration.py` now do
-too, and so does the committed `applications/authentication_service/credentials.toml`.
-
-**Point 3 is done.** The drop copy gateway refuses a file of sessions that does not say whether it has any: it reads the
-list with `TomlConfiguration::required_array_size`, which refuses a missing key and accepts an empty list. `deploy.py`
-writes `session = []` for an environment with no drop copy sessions, such as `environments/test-1.toml`.
-
-**Still to do.** In the credentials file, `cancel_on_disconnect_enabled` and `cancel_on_disconnect_grace_period`; in
-the file of firm shares, `most_new_orders_in_a_day`. Each is left out when the database column is empty, and an empty
-column means "use the component's own setting": the gateway's `[cancel_on_disconnect]` settings, or the sequencer's
-`[commands] default_firm_new_orders_in_a_day`. Writing a value in their place would turn "said nothing" into "asked for
-today's setting", and the two differ as soon as an operator changes the component's setting. How the file should say
-"use the component's setting" is not decided.
-
-The Java tools' configuration has not been examined.
-
-Related: the configuration chapter of the book, which is to state the rule that every setting is required.
-
 ### BUG-0371: No scenario restarts every instance of a pair together {#bug_0371}
 
 | | |
@@ -2894,7 +2779,151 @@ builds, so that the real build is unchanged. The test pauses there, gives back t
 thread, lets `allocate` continue, and checks that the slab is reclaimed. It should be shown to fail with the step
 removed, and to give a ThreadSanitizer report with the exchange relaxed.
 
+### BUG-0384: The administration service would start with any of 21 settings left out of its properties file, using a value written in its code {#bug_0384}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| How | Closing [BUG-0370](#bug_0370), which made every setting of the C++ components required, by looking at how the Java components read theirs |
+| Impact | None today: the shipped `application.properties` gives all 21. A file that left one out would go unnoticed, and the service would run on a value no file shows, which is what BUG-0370 removed from the C++ components |
+| Description | `java/admin-service/src/main/java/com/pubsub/admin/Config.java` reads 21 settings with `Properties.getProperty(name, default)`, among them the authentication services' hosts and ports, the web server's port, and the sequencers' operator ports, so each falls back to a value in the code when the file leaves it out. The other Java components' settings were looked at and have no such defaults |
+
+Each of the 21 should be read so that a missing one stops the service at start-up with the setting named, and
+`scripts/check_standards.py` could refuse `getProperty` with a default in Java as it refuses an optional setting in C++.
+
 ## Closed
+
+### BUG-0370: Some settings may be left out of a component's file, and the component then quietly uses a value written only in its code {#bug_0370}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| How | Surveying the configuration loaders to plan a chapter of the book that documents every setting |
+| Impact | A value the venue runs on in production can be one that no configuration file shows. An operator reading a component's file cannot see it, cannot tell that it exists, and cannot tell what it is set to. Six settings are left out of every shipped file today, so every deployment runs on values that appear only in the C++ code |
+| Fixed | 2026-12-26 -- every setting the C++ components read is required, except the three left out on purpose described below; `scripts/check_standards.py` refuses a new optional setting; the book's library chapter states the rule |
+| Description | Every setting is meant to be required, so that a missing one stops the component at start-up with the setting named. Some loaders instead check whether a setting is present and use a default written in the code when it is not, so those settings can be left out without anyone noticing |
+
+**The rule.** Every setting a component reads must be present in its file. A setting that may be left out is invisible:
+nothing in the file shows that it exists or what value the component is using. The book's library chapter, section
+"Configuration files", says the opposite ("Optional settings are read only when present and otherwise use their
+defined defaults"), and is to be corrected with this entry.
+
+**How the settings became optional.** `TomlConfiguration` offers only `get_required` and `get_required_except` for reading
+a value. A loader makes a setting optional in one of three ways: by calling `has_key` and reading the setting only when
+it is there; by calling `get_required`, finding that the setting is missing, and putting a default in its place; or by
+throwing away the result of `get_required` with `static_cast<void>`.
+
+**Optional, and left out of every shipped file**, so that every deployment runs on the value in the code:
+
+| Setting | Components | What the code uses when it is missing |
+|---|---|---|
+| `reactor.quiet_spins_between_polls` | sequencer, matching engine, FIX order gateway, binary order gateway | a value set in the code |
+| `reactor.connection_waiting_sends_maximum` | matching engine, FIX order gateway, binary order gateway | a value set in the code |
+| `reactor.connection_waiting_bytes_maximum` | FIX order gateway, binary order gateway | a value set in the code |
+| `reactor.socket_send_buffer_size` | FIX order gateway, binary order gateway | a value set in the code |
+| `network.raw_buffer_capacity` | drop copy gateway | a value set in the code |
+| `enabled` in each `[[gateway]]` entry | sequencer | the gateway counts as enabled |
+
+**Optional, but set in every shipped file**, so nothing is hidden today, though nothing stops a file leaving them out:
+
+| Setting | Components | What the code uses when it is missing |
+|---|---|---|
+| `reactor.spin_before_block` | sequencer, matching engine, FIX order gateway, binary order gateway | 0, no spinning |
+| `gateway.instance_id` | FIX order gateway, binary order gateway | 1 |
+| `wal.segments_kept_ready` | sequencer, matching engine publisher | a value set in the code |
+| `wal.sync_interval_while_without_follower_milliseconds` | sequencer | a value set in the code |
+| `order_book.growth_report_threshold_bytes` | matching engine | a value set in the code; the result of reading it is thrown away |
+| `metrics.enabled` | every component | metrics are switched off |
+
+**A list of tables left out completely is read as an empty list.** `TomlConfiguration::array_size` returns 0 for a key
+that is not there. The sequencer refuses an empty `[[gateway]]` list and the arbiter an empty `[[voting_pair]]` list,
+but the drop copy gateway accepts a file with no `[[session]]` list at all, and starts with no drop copy sessions.
+
+**Files written by tools rather than by hand** have optional fields too:
+
+- The authentication service's credentials file, made from the database export: a member's throttle limits (0 when
+  missing), `cancel_on_disconnect_enabled`, `cancel_on_disconnect_grace_period` and `gateway_types`.
+- The sequencer's file of firm shares: a firm with no `most_new_orders_in_a_day` is given a default share.
+- The CPU layout file made at deployment: `machine.name`, a component's `demotion_reason` and its `quill_backend_core`.
+
+**The one setting that stays optional, on purpose: the `test_events` section.** When it is left out, the test hooks
+are switched off. A production file should never mention test hooks at all, so here leaving the section out is the
+right way to say "off".
+
+**What is wanted.** Decided by Andrew on 25 December 2026:
+
+1. Every setting above becomes required, including those in the files written by tools, with the `test_events` section
+   as the one exception. A missing setting stops the component at start-up, with an error naming the setting.
+2. Each setting that is left out of the shipped files today is added to every one of them, with the value the code
+   uses now, so that nothing behaves differently.
+3. The drop copy gateway refuses a file with no `[[session]]` list.
+4. `scripts/check_standards.py` refuses `has_key`, and a `get_required` whose result is thrown away or replaced by a
+   default, in a configuration loader, except for a short list of named exceptions, each with its reason. Two exceptions
+   are known: the `test_events` section, and the authentication service's check of
+   `admin.tls_require_client_certificate`, which looks for that setting only in order to refuse it.
+5. The book's library chapter is corrected to say that every setting is required.
+
+**Done for the components' own files.** Every setting in the two tables above is now required by its loader, and so
+is the drop copy gateway's `firms` and `comp_ids` list in each `[[session]]` of its file of sessions, which the loader
+also read only when present: a session must give both, either of them empty. The five settings left out of every
+shipped file are in each of them, with the value the code used: `quiet_spins_between_polls = 64`,
+`connection_waiting_sends_maximum = 65536`, `connection_waiting_bytes_maximum = 33554432` and
+`socket_send_buffer_size = 0` (the size the operating system gives) in `[reactor]`, and `raw_buffer_capacity = 1048576`
+in the drop copy gateway's `[network]`. Every component starts from its deployed file, and the trading day opens.
+
+**Point 4 is done.** Check 33 of `scripts/check_standards.py` refuses a call to `has_key`, a `get_required` whose
+result is thrown away, and a `get_required` whose result is used to read a setting only when it is there or to carry on
+without it, in any of the venue's C++ outside its tests. Its table of permitted places lists the `test_events` section,
+the authentication service's `admin.tls_require_client_certificate`, and each place in the files written by tools that
+is still to be done, with the reason; an entry is reported once nothing matches it, so each must be deleted as its
+place is fixed. Run on the loaders as they were before this entry's first change, it finds all 25 places that change
+made required.
+
+**Point 5 is done.** The book's library chapter, section "Configuration files", says that every setting a component
+reads must be in its file, names the `test_events` section as the one exception, and says that a few fields of the
+files written by tools may still be left out.
+
+**Done for the CPU layout file.** `machine.name`, and a component's `demotion_reason` when it is not admitted, are
+required: `scripts/cpu_layout.py` always writes both, and a layout without one is refused with the field named. A
+component's `quill_backend_core` stays optional, since the Java components have none.
+
+**Done for the throttles and gateway types of each credential.** Every credential must give `max_place_per_second`,
+`max_amend_per_second`, `max_cancel_per_second` and `gateway_types`. The export and the service, when it rewrites the
+file, always wrote all four; `scripts/scram_credentials.py` and `scripts/standalone_component_configuration.py` now do
+too, and so does the committed `applications/authentication_service/credentials.toml`.
+
+**Point 3 is done.** The drop copy gateway refuses a file of sessions that does not say whether it has any: it reads the
+list with `TomlConfiguration::required_array_size`, which refuses a missing key and accepts an empty list. `deploy.py`
+writes `session = []` for an environment with no drop copy sessions, such as `environments/test-1.toml`.
+
+**Done for whether a lost session's orders are cancelled.** `cancel_on_disconnect_enabled` is required in every
+credential: the database column is NOT NULL, so the export always writes it. A comp id created, or given a new password,
+in the administration service while the authentication service runs reaches it in a `SetCredentialRequest`, which now
+carries the comp id's session settings from the database: whether its orders are cancelled, its grace period when it has
+one of its own, its three throttle limits and its gateway types. The service replaces what it held for the comp id with
+these, and writes them to the credentials file. Before, the message carried only the password and the gateway types, so
+a comp id created during the day was given no throttle limits, which means no limit, until the service next started.
+
+**Left out on purpose.** Two settings may still be left out, because leaving them out says something an operator chose:
+
+- A credential's `cancel_on_disconnect_grace_period` is left out when the comp id has no grace period of its own. That is
+  how a comp id starts, and the usual case: the order gateway's `[cancel_on_disconnect] grace_period` then applies, and
+  goes on applying when an operator changes it.
+- A firm's `most_new_orders_in_a_day`, in the sequencer's file of firm shares, is left out when the firm has no limit of
+  its own. That is how a firm starts: the sequencer's `[commands] default_firm_new_orders_in_a_day` then applies, and goes
+  on applying when an operator changes it.
+
+Writing a value in either place would freeze the comp id or the firm at today's value of the component's setting. The
+value that does apply is in the component's own file, where it is required. Both are listed, with these reasons, in
+`scripts/check_standards.py`, as is the CPU layout file's `quill_backend_core`, which the Java components have none of.
+
+The Java administration service's settings are [BUG-0384](#bug_0384).
+
+Related: the configuration chapter of the book, which is to state the rule that every setting is required.
 
 ### BUG-0382: LockFreeMessageQueue never destroys the object a message was moved out of when the message is taken {#bug_0382}
 

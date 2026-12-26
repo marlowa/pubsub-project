@@ -30,7 +30,8 @@ STUB_ITERATIONS = 4096
 
 
 def credential_block(comp_id: str) -> str:
-    """The credentials file's entry for @p comp_id, with the stored credential for STUB_PASSWORD, no throttle limits,
+    """The credentials file's entry for @p comp_id, with the stored credential for STUB_PASSWORD, its orders cancelled
+    when a session is lost, no throttle limits,
     and permitted to log on to the order gateways and the drop copy service, so that a test of any one component can log
     on to it."""
     return (f'[[credential]]\n'
@@ -39,6 +40,7 @@ def credential_block(comp_id: str) -> str:
             f'server_key = "{STUB_SERVER_KEY}"\n'
             f'salt       = "{STUB_SALT}"\n'
             f'iterations = {STUB_ITERATIONS}\n'
+            f'cancel_on_disconnect_enabled = true\n'
             f'max_place_per_second = 0\n'
             f'max_amend_per_second = 0\n'
             f'max_cancel_per_second = 0\n'

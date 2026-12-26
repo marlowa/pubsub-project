@@ -136,16 +136,19 @@ struct AuthenticationServiceConfiguration {
      * to be provisioned alongside a credential, and putting them there would make a crypto
      * type depend on trading semantics.
      *
-     * Every member is optional and means "this comp id said nothing". For
-     * cancel-on-disconnect that means the gateway's own default applies, which is not the
-     * same as false or zero: an operator who raises the venue-wide window should not have
-     * to revisit every member. Silence has to stay distinguishable from a deliberate value
-     * all the way from the database column to the gateway.
+     * cancel_on_disconnect_enabled says whether a lost session's resting orders are
+     * cancelled; the database always holds it for every comp id.
      *
-     * The three throttle limits are the exception to "optional means said nothing": each is
-     * the most commands of its kind one session may send in a second, zero means no limit,
-     * and the gateway has no default of its own, so there is no silence to preserve. A comp
-     * id with no entry in session_policies has all three at zero.
+     * cancel_on_disconnect_grace_period_seconds is how long they wait for a reconnect
+     * first. It is empty when the comp id has no grace period of its own, which is the
+     * usual case: the gateway's own [cancel_on_disconnect] grace_period then applies, and
+     * goes on applying when an operator changes it, without every comp id being revisited.
+     * Empty is therefore not the same as zero, which means cancel immediately, and stays
+     * distinguishable all the way from the database column to the gateway.
+     *
+     * The three throttle limits are each the most commands of its kind one session may send
+     * in a second; zero means no limit. A comp id with no entry in session_policies has all
+     * three at zero.
      *
      * gateway_types names the kinds of gateway the comp id may log on to, such as "order"
      * and "drop_copy", from the database's comp_id_gateway_permission table. This service
@@ -154,7 +157,7 @@ struct AuthenticationServiceConfiguration {
      * has none, and may log on nowhere.
      */
     struct SessionPolicy {
-        std::optional<bool> cancel_on_disconnect_enabled;
+        bool cancel_on_disconnect_enabled{false};
         std::optional<int32_t> cancel_on_disconnect_grace_period_seconds;
         int32_t max_place_per_second{0};
         int32_t max_amend_per_second{0};

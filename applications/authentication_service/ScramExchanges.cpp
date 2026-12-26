@@ -115,13 +115,11 @@ pubsub_itc_fw_app::AuthenticationResult ScramExchanges::result_message(int64_t r
         return result;
     }
     const SessionPolicy& policy = *answer.session_policy;
-    // Each optional field is sent only when the comp id has a value for it: absent tells the gateway the member said
-    // nothing, which is not the same as the value that happens to be the default (see the note on the message in
+    // The grace period is sent only when the comp id has one of its own: absent tells the gateway to use its own, which
+    // is not the same as the value that happens to be the gateway's today (see the note on the message in
     // authentication.dsl).
-    if (policy.cancel_on_disconnect_enabled.has_value()) {
-        result.has_cancel_on_disconnect_enabled = true;
-        result.cancel_on_disconnect_enabled = *policy.cancel_on_disconnect_enabled;
-    }
+    result.has_cancel_on_disconnect_enabled = true;
+    result.cancel_on_disconnect_enabled = policy.cancel_on_disconnect_enabled;
     if (policy.cancel_on_disconnect_grace_period_seconds.has_value()) {
         result.has_cancel_on_disconnect_grace_period_seconds = true;
         result.cancel_on_disconnect_grace_period_seconds = *policy.cancel_on_disconnect_grace_period_seconds;

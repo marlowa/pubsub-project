@@ -27,8 +27,10 @@ SCRAM_ITERATIONS = 4096
 # test that checks the setting would then report a fault in the venue that is really in the script.
 _SCRAM_SETTINGS = ("comp_id", "stored_key", "server_key", "salt", "iterations")
 
-# The throttle limits every credential must give: the most commands of each kind one session may send in a second.
-_THROTTLE_LIMITS = ("max_place_per_second", "max_amend_per_second", "max_cancel_per_second")
+# The settings every credential must give besides its SCRAM ones and its gateway types, with what the database gives a new
+# comp id: its orders cancelled when a session is lost, and no limit on the commands of each kind one session may send.
+_REQUIRED_SETTINGS = (("cancel_on_disconnect_enabled", "true"), ("max_place_per_second", "0"), ("max_amend_per_second", "0"),
+                      ("max_cancel_per_second", "0"))
 
 
 def _settings_to_keep(credential: str) -> list[str]:
@@ -72,8 +74,9 @@ def write_scram_credential(credentials_file: Path, comp_id: str, password: str, 
 
     A credential the file already holds for @p comp_id is replaced, keeping its settings other than the SCRAM ones,
     including its throttle limits and the kinds of gateway it may log on to, which the database export wrote. A comp id
-    the file does not hold yet is given @p gateway_types, by default only the order gateways, and throttle limits of 0,
-    meaning no limit, since the authentication service refuses a credential that leaves out any of them. The credentials
+    the file does not hold yet is given @p gateway_types, by default only the order gateways, and what the database gives a
+    new comp id for the other required settings: cancel-on-disconnect on, and throttle limits of 0, meaning no limit. The
+    authentication service refuses a credential that leaves out any of them. The credentials
     of every other comp id are left as they are. The file is created if it does not exist.
     """
     new_credential = _scram_settings(comp_id, password)
@@ -86,9 +89,9 @@ def write_scram_credential(credentials_file: Path, comp_id: str, password: str, 
         if _is_credential_for(credential, comp_id):
             kept = _settings_to_keep(credential)
             break
-    for name in _THROTTLE_LIMITS:
+    for name, value in _REQUIRED_SETTINGS:
         if not any(line.strip().split("=", 1)[0].strip() == name for line in kept):
-            kept.append(f"{name} = 0\n")
+            kept.append(f"{name} = {value}\n")
     if not any(line.strip().startswith("gateway_types") for line in kept):
         kept.append("gateway_types = [" + ", ".join(f'"{name}"' for name in gateway_types) + "]\n")
     new_credential += "".join(kept)

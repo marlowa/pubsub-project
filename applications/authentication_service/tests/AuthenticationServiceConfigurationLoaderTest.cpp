@@ -78,10 +78,13 @@ std::string scram_only_credential(const std::string& comp_id, const std::string&
            salt_hex + "\"\niterations = 4096\n" + keys + "\n";
 }
 
-/// The settings every credential must give besides its SCRAM ones, each with the value meaning "nothing set": no limit,
-/// and no gateway the comp id may log on to.
-const std::vector<std::pair<std::string, std::string>> required_credential_settings = {
-    {"max_place_per_second", "0"}, {"max_amend_per_second", "0"}, {"max_cancel_per_second", "0"}, {"gateway_types", "[]"}};
+/// The settings every credential must give besides its SCRAM ones: orders cancelled when a session is lost, no throttle
+/// limit, and no gateway the comp id may log on to.
+const std::vector<std::pair<std::string, std::string>> required_credential_settings = {{"cancel_on_disconnect_enabled", "true"},
+                                                                                       {"max_place_per_second", "0"},
+                                                                                       {"max_amend_per_second", "0"},
+                                                                                       {"max_cancel_per_second", "0"},
+                                                                                       {"gateway_types", "[]"}};
 
 /// One complete credential entry for comp_id: the extra keys given, then each required setting they do not give.
 std::string credential(const std::string& comp_id, const std::string& extra_keys = "") {
@@ -190,9 +193,11 @@ TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsEachCredential) {
     EXPECT_EQ(member.salt.size(), 16U);
 }
 
-TEST_F(AuthenticationServiceConfigurationLoaderTest, ACredentialWithNoProvisioningHasNoSessionPolicy) {
+TEST_F(AuthenticationServiceConfigurationLoaderTest, ACredentialWithNoGracePeriodOfItsOwnHasNone) {
     const AuthenticationServiceConfiguration config = load(credential("MEMBER1"));
-    EXPECT_EQ(config.session_policies.count("MEMBER1"), 0U);
+    const AuthenticationServiceConfiguration::SessionPolicy& policy = config.session_policies.at("MEMBER1");
+    EXPECT_EQ(policy.cancel_on_disconnect_enabled, true);
+    EXPECT_FALSE(policy.cancel_on_disconnect_grace_period_seconds.has_value());
 }
 
 TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsACredentialsProvisioning) {

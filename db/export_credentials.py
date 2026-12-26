@@ -174,13 +174,14 @@ def write_credentials_toml(path: Path, rows: list[dict]) -> None:
         "#   salt       -- hex random salt used during PBKDF2 derivation\n",
         "#   iterations -- PBKDF2 iteration count\n",
         "#\n",
-        "# Cancel-on-disconnect, per comp id. Both are optional: a credential that omits\n",
-        "# them takes the gateway's own [cancel_on_disconnect] defaults.\n",
+        "# Cancel-on-disconnect, per comp id.\n",
         "#\n",
-        "#   cancel_on_disconnect_enabled       -- false leaves resting orders alone on a drop\n",
-        "#   cancel_on_disconnect_grace_period  -- seconds to hold them for a reconnect;\n",
-        "#                                         omitted means the gateway default, 0 means\n",
-        "#                                         cancel immediately\n",
+        "#   cancel_on_disconnect_enabled       -- always written; false leaves resting orders\n",
+        "#                                         alone when a session is lost\n",
+        "#   cancel_on_disconnect_grace_period  -- how long they wait for a reconnect first;\n",
+        "#                                         left out when the comp id has no grace period\n",
+        "#                                         of its own, so that the gateway's own grace\n",
+        "#                                         period applies; 0 means cancel immediately\n",
         "#\n",
         "# The kinds of gateway the comp id may log on to, from the comp_id_gateway_permission\n",
         "# table: \"order\" for the FIX and binary order gateways, \"drop_copy\" for the drop\n",
@@ -204,13 +205,10 @@ def write_credentials_toml(path: Path, rows: list[dict]) -> None:
         lines.append(f'server_key = "{row["server_key"]}"\n')
         lines.append(f'salt       = "{row["salt"]}"\n')
         lines.append(f'iterations = {row["iterations"]}\n')
-        # COPY renders a SQL NULL as the empty string, which is how "no per-comp-id
-        # value, use the gateway default" arrives here. Only a row that actually set
-        # one gets a key written, so an absent key means the default rather than zero.
-        enabled = row.get("cancel_on_disconnect_enabled", "")
-        if enabled != "":
-            toml_bool = "true" if enabled == "t" else "false"
-            lines.append(f"cancel_on_disconnect_enabled = {toml_bool}\n")
+        # The column is NOT NULL, so every row has it, and the authentication service refuses a credential without it.
+        lines.append(f"cancel_on_disconnect_enabled = {'true' if row['cancel_on_disconnect_enabled'] == 't' else 'false'}\n")
+        # COPY renders a SQL NULL as the empty string, which is how "this comp id has no grace period of its own" arrives
+        # here. Only a row that set one gets a key written, so an absent key means the gateway's grace period, not zero.
         grace = row.get("cancel_on_disconnect_grace_period_seconds", "")
         if grace != "":
             lines.append(f'cancel_on_disconnect_grace_period = "{int(grace)}s"\n')

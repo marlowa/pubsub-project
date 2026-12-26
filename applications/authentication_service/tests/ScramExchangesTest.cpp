@@ -272,8 +272,9 @@ TEST_F(ScramExchangesTest, AGrantCarriesTheMembersSessionPolicy) {
     EXPECT_EQ(result.gateway_types[1], "order");
 }
 
-TEST_F(ScramExchangesTest, APolicyFieldTheMemberLeftUnsetIsNotSent) {
+TEST_F(ScramExchangesTest, AMemberWithNoGracePeriodOfItsOwnIsSentNone) {
     ScramExchanges::SessionPolicy policy;
+    policy.cancel_on_disconnect_enabled = true;
     policy.max_place_per_second = 10;
     session_policies_[member] = policy;
 
@@ -281,7 +282,8 @@ TEST_F(ScramExchangesTest, APolicyFieldTheMemberLeftUnsetIsNotSent) {
     const GatewaySide gateway = gateway_answers(member, password, challenge);
     ScramExchanges::ProofAnswer answer = exchanges_.on_proof(gateway_connection, 1, gateway.client_proof.data(), gateway.client_proof.size());
     const pubsub_itc_fw_app::AuthenticationResult result = ScramExchanges::result_message(1, answer);
-    EXPECT_FALSE(result.has_cancel_on_disconnect_enabled);
+    EXPECT_TRUE(result.has_cancel_on_disconnect_enabled);
+    EXPECT_TRUE(result.cancel_on_disconnect_enabled);
     EXPECT_FALSE(result.has_cancel_on_disconnect_grace_period_seconds);
     EXPECT_EQ(result.max_place_per_second, 10);
 }

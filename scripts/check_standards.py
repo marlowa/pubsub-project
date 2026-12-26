@@ -1622,22 +1622,22 @@ _TEST_EVENTS = ('the test_events section, the one part of a configuration that i
                 'should never mention test hooks, so leaving the section out is the way to say they are off (BUG-0370)')
 _REFUSED_SETTING = ('looked for only in order to refuse it: a file that sets it is stopped at start-up with a message '
                     'saying the setting no longer exists')
-_CREDENTIALS_TO_DO = ("in the authentication service's credentials file, which a script writes from the database export: "
-                      'not yet required, BUG-0370 point 1')
-_FIRM_SHARES_TO_DO = "in the sequencer's file of firm shares: not yet required, BUG-0370 point 1"
-_CPU_LAYOUT_JAVA = ('in the CPU layout file, left out on purpose for the Java components, which have no Quill backend; '
-                    'whether the file should say so in another way is still to be decided, BUG-0370 point 1')
+_GRACE_PERIOD_OF_ITS_OWN = ("a comp id's cancel-on-disconnect grace period, left out when the comp id has none of its own, which is the "
+                            "usual case: the order gateway's [cancel_on_disconnect] grace_period then applies, and goes on applying "
+                            "when an operator changes it (BUG-0370)")
+_SHARE_OF_ITS_OWN = ("a firm's most new orders in a day, left out when the firm has no limit of its own, which is how a new firm "
+                     "starts: the sequencer's [commands] default_firm_new_orders_in_a_day then applies, and goes on applying "
+                     "when an operator changes it (BUG-0370)")
+_CPU_LAYOUT_JAVA = 'in the CPU layout file, left out for the Java components, which have no Quill backend (BUG-0370)'
 
 # Each entry: (path relative to the project root, a fragment of the line that is permitted, why).
 _PERMITTED_OPTIONAL_SETTINGS = [
     ('libraries/pubsub_itc_fw/include/pubsub_itc_fw/TestEventsConfiguration.hpp', 'test_events.', _TEST_EVENTS),
     ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'admin.tls_require_client_certificate',
      _REFUSED_SETTING),
-    ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'cancel_on_disconnect_enabled',
-     _CREDENTIALS_TO_DO),
     ('applications/authentication_service/AuthenticationServiceConfigurationLoader.cpp', 'cancel_on_disconnect_grace_period',
-     _CREDENTIALS_TO_DO),
-    ('applications/sequencer/FirmShares.cpp', 'share_key', _FIRM_SHARES_TO_DO),
+     _GRACE_PERIOD_OF_ITS_OWN),
+    ('applications/sequencer/FirmShares.cpp', 'share_key', _SHARE_OF_ITS_OWN),
     ('libraries/pubsub_itc_fw/src/CpuLayout.cpp', '.quill_backend_core', _CPU_LAYOUT_JAVA),
 ]
 
