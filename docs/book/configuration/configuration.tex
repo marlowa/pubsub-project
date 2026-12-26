@@ -792,3 +792,198 @@ which is how a day is published again to complete its record. Must not be negati
 when \texttt{enabled} is true. \\
 \bottomrule
 \end{longtable}
+
+\section{The order gateways}
+\label{sec:configuration:gateways}
+
+Members send orders to the venue through an order gateway, which checks each order, sends it to the
+sequencers, and sends the execution reports back to the member. There are two kinds: the FIX order
+gateway, for members using the FIX protocol, and the binary order gateway, for members using the
+venue's own binary protocol. Each runs as two instances, \texttt{\_a} and \texttt{\_b}, and members
+choose which to connect to. Their files are in the directories \texttt{etc/fix\_order\_gateway} and
+\texttt{etc/binary\_order\_gateway}. The two kinds share most of their settings, which are described
+first.
+
+\subsection{Settings both gateways read}
+\label{subsec:configuration:gateways:shared}
+
+Besides the shared sections (\cref{sec:configuration:shared}), including the reactor's settings
+that only the gateways read, both gateways read the following.
+
+\paragraph{Connections.}
+
+\begin{longtable}{@{}p{0.44\textwidth}p{0.50\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{network.listen\_host}, \texttt{network.listen\_port} & Where members connect. \\
+\texttt{network.execution\_\allowbreak{}report\_\allowbreak{}listen\_\allowbreak{}host}, \texttt{network.execution\_\allowbreak{}report\_\allowbreak{}listen\_\allowbreak{}port} &
+Where the sequencers connect to deliver execution reports. \\
+\texttt{gateway.instance\_id} & Which instance of its kind this gateway is, numbered from 1: instance
+1 is \texttt{\_a} and instance 2 is \texttt{\_b}. It goes with every order to the sequencer, so that
+the sequencer sends the order's reports back to this process, and it must match one of the
+sequencer's \texttt{[[gateway]]} tables (\cref{subsec:configuration:sequencer:connections}). \\
+\texttt{sequencer.ha\_enabled} & Whether the venue runs two sequencers and two authentication
+services. \\
+\texttt{sequencer.primary\_host}, \texttt{sequencer.primary\_port} & The primary sequencer. \\
+\texttt{sequencer.secondary\_host}, \texttt{sequencer.secondary\_port} & The secondary sequencer.
+Required only when high availability is on. The gateway sends every command to both. \\
+\texttt{authentication\_service.host}, \texttt{authentication\_service.port} & The first
+authentication service. \\
+\texttt{authentication\_\allowbreak{}service.secondary\_\allowbreak{}host}, \texttt{authentication\_\allowbreak{}service.secondary\_\allowbreak{}port} &
+The second. Required only when high availability is on. \\
+\bottomrule
+\end{longtable}
+
+Every port must be from 1 to 65535.
+
+\paragraph{Logging on and cancelling on disconnection.}
+
+\begin{longtable}{@{}p{0.44\textwidth}p{0.50\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{timeouts.scram\_auth\_timeout} & The longest the exchange that checks a member's password may
+take, once the member has asked to log on, written with its unit. \\
+\texttt{timeouts.authentication\_\allowbreak{}heartbeat\_\allowbreak{}interval} & How often the gateway sends a heartbeat on
+each of its connections to the authentication services, written with its unit. The heartbeat keeps
+the connection open, since the service closes one that is silent for its
+\texttt{connection\_inactivity\_limit}; and a connection on which nothing arrives for three of these
+intervals is taken to be dead, closed and made again, with logons going to the other service
+meanwhile. Must be more than zero. \\
+\texttt{cancel\_on\_disconnect.enabled} & Whether a member's resting orders are cancelled when its
+session is lost. This is the venue's setting; each comp id's credential also says whether it
+applies to that comp id (\cref{sec:configuration:authentication_service}). \\
+\texttt{cancel\_\allowbreak{}on\_\allowbreak{}disconnect.grace\_\allowbreak{}period} & How long, written with its unit, a lost session has
+to log on again before its orders are cancelled, for a comp id that has no grace period of its own.
+A member that logs on again within it keeps its orders. It is what lets a member move to the other
+gateway instance when one fails without losing its book, so it should be comfortably longer than a
+member takes to notice a failed gateway and connect to the other. A member's clean logout cancels at
+once, and orders placed as good till cancelled or good till a date are never cancelled on
+disconnection. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Limits on what a gateway holds.} These settings bound how much a gateway can have read
+from its members and not yet passed on, so that a member sending faster than the venue answers waits
+in its own connection rather than filling the gateway's memory.
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{members.most\_connected} & The most member connections this instance serves at once. A logon
+beyond it is refused, with a reply naming the limit. At least 1. \\
+\texttt{unanswered\_commands.commands}, \texttt{unanswered\_commands.bytes} & How many commands, and
+how many bytes of them, the gateway keeps of those it has sent to the sequencers and not yet seen
+answered, so that it can send them again to a new leading sequencer. A command is normally answered
+in a tenth of a millisecond, so this store fills only while answers stop arriving, chiefly while the
+sequencers change leader; when it is full, new commands are refused with a reply. Each at least 1.
+The space is set aside once, at start-up. \\
+\texttt{unanswered\_commands.limit} & While this many commands are unanswered, the gateway stops
+reading its members' connections, and starts again once answers bring the number down to half. From
+2 to \texttt{unanswered\_commands.commands}. \\
+\bottomrule
+\end{longtable}
+
+The three settings of \texttt{[unanswered\_commands]} are read whether high availability is on or
+off, but used only when it is on: with one sequencer there is no change of leader and nothing is sent
+again, so the gateway keeps no store, and does not stop reading on account of unanswered commands.
+
+\begin{sloppypar}
+Because a resend puts commands on the sequencer's connection 256 at a time, the gateways require
+\texttt{reactor.connection\_waiting\_sends\_maximum} to be at least 1{,}024, four of those batches;
+\texttt{reactor.connection\_waiting\_bytes\_maximum} must be at least 1, and
+\texttt{reactor.socket\_send\_buffer\_size} must not be negative.
+\end{sloppypar}
+
+\paragraph{Limits on the fields of an order.} An order or cancel that breaks one of these limits is
+refused with a reply naming the field. The FIX gateway reads them from \texttt{[fix\_limits]} and the
+binary gateway from \texttt{[order\_limits]}, with the same names in both.
+
+\begin{longtable}{@{}p{0.44\textwidth}p{0.50\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{max\_symbol\_length} & The longest Symbol accepted, in bytes, from 1 to 35. \\
+\texttt{max\_order\_qty\_length} & The longest OrderQty accepted, written as text, in bytes, from 1
+to 24. \\
+\texttt{max\_security\_id\_length}, \texttt{max\_\allowbreak{}security\_\allowbreak{}id\_\allowbreak{}source\_\allowbreak{}length},
+\texttt{max\_account\_length}, \texttt{max\_ex\_destination\_length},
+\texttt{max\_exec\_inst\_length}, \texttt{max\_text\_length}, \texttt{max\_party\_id\_length},
+\texttt{max\_party\_sub\_id\_length}, \texttt{max\_\allowbreak{}underlying\_\allowbreak{}security\_\allowbreak{}id\_\allowbreak{}length} & The longest
+value accepted in each of those fields, in bytes. Each at least 1. \\
+\texttt{max\_party\_entries}, \texttt{max\_party\_sub\_id\_entries},
+\texttt{max\_underlying\_entries} & The most entries accepted in each of an order's repeating groups.
+Each may be 0, which refuses any order that has the group. \\
+\bottomrule
+\end{longtable}
+
+The gateway refuses to start with limits that together would let through an order, or its execution
+report, larger than 32~KiB, the most the venue carries. The longest ClOrdID, 64 bytes, and the limits
+on the fields not listed here, such as Price, are fixed in the code and not configured.
+
+\begin{sloppypar}
+\paragraph{Measurements.} When metrics are on, both gateways read, besides
+\texttt{metrics.order\_path\_elapsed\_buckets} (\cref{subsec:configuration:metrics}), the bounds of
+two histograms of their own, in nanoseconds. \texttt{metrics.order\_round\_trip\_buckets} is for the
+time from reading an order to sending its execution report, and
+\texttt{metrics.order\_ingress\_to\_forward\_buckets} for the part of it from reading the order to
+sending it to the sequencers. These histograms exist to compare the two kinds of gateway, so the
+shipped files take each from one value in the environment file, shared by both.
+\end{sloppypar}
+
+\subsection{The FIX order gateway}
+\label{subsec:configuration:fix_order_gateway}
+
+The FIX order gateway also reads these settings.
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{network.raw\_buffer\_capacity} & The size in bytes of the buffer each member's connection is
+read into. The gateway stops reading a connection while its buffer is three-quarters full. Must be
+positive. \\
+\texttt{fix\_session.sender\_comp\_id} & The SenderCompID of every message the gateway sends. \\
+\texttt{fix\_\allowbreak{}session.default\_\allowbreak{}target\_\allowbreak{}comp\_\allowbreak{}id} & The TargetCompID the gateway uses before a member's
+Logon has said who it is. \\
+\texttt{timeouts.logon\_timeout} & The longest a member that has just connected may take to send its
+Logon, written with its unit. \\
+\texttt{fix\_tls.enabled} & Whether the gateway also accepts members over TLS. \\
+\texttt{fix\_tls.cert}, \texttt{fix\_tls.key} & The gateway's certificate and private key for TLS.
+Read whether TLS is on or off, and must not be empty when it is on. \\
+\texttt{network.tls\_listen\_port} & The port on which members connect over TLS. Required only when
+TLS is on. \\
+\texttt{fix\_capture.enabled} & Whether the gateway writes every FIX message it receives or sends to
+a file, for investigation. \\
+\texttt{fix\_capture.file} & That file, emptied each time the gateway starts. Must not be empty when
+capture is on. \\
+\texttt{fix\_capture.ring\_bytes} & The size in bytes of the memory the messages pass through on
+their way to the file. If the file cannot be written as fast as messages arrive and this fills,
+messages are left out of the file, with a warning. At least 4{,}096. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The binary order gateway}
+\label{subsec:configuration:binary_order_gateway}
+
+The binary order gateway also reads these settings.
+
+\begin{longtable}{@{}p{0.40\textwidth}p{0.54\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{binary\_\allowbreak{}session.sender\_\allowbreak{}comp\_\allowbreak{}id} & The venue's name as members must give it: a member whose
+logon names a different venue is refused. \\
+\texttt{members.messages\_\allowbreak{}waiting\_\allowbreak{}each} & The most messages from one member's connection that may
+wait in the gateway's queue; while that many wait, the connection is not read. At least 1. With the
+limit on unanswered commands, this bounds what the gateway can have read and not yet sent. \\
+\bottomrule
+\end{longtable}

@@ -150,7 +150,8 @@ initial_slabs    = ${binary_order_gateway_a_command_queue_pool_initial_slabs}
 # millisecond, so the store fills only while answers stop arriving, chiefly during a change of
 # sequencer leader. When it is full, new commands are refused with a reply. 262,144 commands of
 # about 200 bytes hold about eight seconds of the venue's highest measured rate through one gateway.
-# Used only with high availability on.
+# Read always, used only with high availability on: with one sequencer nothing is sent again, so no
+# store is kept and the limit below does not apply.
 [unanswered_commands]
 commands = 262144
 bytes    = 67108864
@@ -173,7 +174,7 @@ messages_waiting_each = 64
 
 # The longest Symbol and OrderQty a member's command may carry, in bytes. A command with a longer
 # value is refused with the limit in its text. The same limits as the FIX gateway's [fix_limits],
-# and at most symbol=64 and order_qty=32, the sizes the open-order record holds. ClOrdID's limit,
+# and at most 35 for Symbol and 24 for OrderQty, the ceilings in applications/fix_common/FixOrderLimits.hpp. ClOrdID's limit,
 # 64, is the matching engine's book key, shared with the FIX gateway, and is not configurable.
 [order_limits]
 max_symbol_length = ${binary_order_gateway_a_order_limits_max_symbol_length}

@@ -2,15 +2,10 @@
 listen_host         = "${fix_order_gateway_a_network_listen_host}"
 listen_port         = ${fix_order_gateway_a_network_listen_port}
 tls_listen_port     = ${fix_order_gateway_a_network_tls_listen_port}
-raw_buffer_capacity = 16777216 # for TCP buffering; 16 MiB per FIX session.
-                              # At ~175 bytes/NOS, 16 MiB holds ~71,900 messages at the 75%
-                              # high-water mark — above the 50,000 NOS per session sent by the
-                              # standard 20-client × 50-burst perf test.  The previous 4 MiB
-                              # value (~24,000 messages at 75%) triggered read backpressure on
-                              # all sessions under that load, causing the FIX client to reset connections
-                              # when the burst was higher (5×200 = 200K NOS/session).
-                              # Note: 5×200 still exceeds this buffer (200K > 71K); that
-                              # configuration is beyond the supported per-session burst size.
+# The buffer each member's connection is read into, 16 MiB. The gateway stops reading a connection while its
+# buffer is three-quarters full. At about 175 bytes a new order, three-quarters of 16 MiB holds about 71,900,
+# above the 50,000 new orders a session sends in the standard test of 20 clients sending bursts of 50.
+raw_buffer_capacity = 16777216
 execution_report_listen_host      = "${fix_order_gateway_a_network_execution_report_listen_host}"
 execution_report_listen_port      = ${fix_order_gateway_a_network_execution_report_listen_port}
 
@@ -54,7 +49,7 @@ authentication_heartbeat_interval = "30s"
 # goes away.
 #
 # enabled = false leaves every order resting and makes the member wholly responsible for
-# its own book across a disconnect. On is the safer default -- an unmanaged book behind a
+# its own book across a disconnect. On is the safer choice: an unmanaged book behind a
 # session nobody is watching is the worse failure.
 #
 # grace_period is the delay before those orders are cancelled, and it is what makes
@@ -70,8 +65,8 @@ authentication_heartbeat_interval = "30s"
 # orders are never cancelled on disconnect at all, because they were placed to outlive the
 # session.
 #
-# Venue-wide for now. Per comp id belongs with the rest of comp-id provisioning, in the
-# admin service and the database.
+# Each comp id's credential says whether its orders are cancelled, and may give it a grace
+# period of its own; a comp id without one has the grace period below.
 [cancel_on_disconnect]
 enabled      = ${fix_order_gateway_a_cancel_on_disconnect_enabled}
 grace_period = "${fix_order_gateway_a_cancel_on_disconnect_grace_period}"
@@ -220,7 +215,8 @@ max_underlying_entries = ${fix_order_gateway_a_fix_limits_max_underlying_entries
 # millisecond, so the store fills only while answers stop arriving, chiefly during a change of
 # sequencer leader. When it is full, new commands are refused with a reply. 262,144 commands of
 # about 200 bytes hold about eight seconds of the venue's highest measured rate through one gateway.
-# Used only with high availability on.
+# Read always, used only with high availability on: with one sequencer nothing is sent again, so no
+# store is kept and the limit below does not apply.
 commands = 262144
 bytes    = 67108864
 # While this many are unanswered, the gateway stops reading its members' connections, so that orders
