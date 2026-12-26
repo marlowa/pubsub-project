@@ -2080,6 +2080,41 @@ does not do what the test's name says, record a bug. Work in batches of related 
 timers, the queues and the allocators, and report each batch: which tests were checked, what was broken, and what
 was found.
 
+**Batch 1a, 26 December 2026: the deadline tables, the timers and the reactor.** 56 faults were put into
+`DeadlineTable`, `TimerHandler`, `TimerArmingNumber`, `ApplicationThread`'s handling of timers and `Reactor`, one at a
+time, each a single change to the code. With each, the tests of the part changed (`DeadlineTableTest`, `TimerTest`,
+`TimerArmingNumberTest` and `ReactorTest`, 67 tests) were run three times; a fault no test caught was then run once more
+against the whole unit suite of 1,516 tests. Before the first fault and after each group, the 67 tests were run on the
+restored code and passed, and every file of the library was checked to be the same as the commit.
+
+- **41 faults were caught** in every run: 39 by the tests of the part changed, one more (D2, removing a deadline
+  ignores the generation of its slot) once it was written so as to compile, and one (T8, a recurring timer of no
+  interval is accepted) by `ApplicationThreadTest.ARecurringTimerOfNoIntervalIsRefused`, outside the tests first run.
+- **One was caught only by a test about something else:** a command that never wakes a sleeping reactor (R18) makes
+  `TimerTest.RepeatedlyRearmedOneOffTimerLeaksNoDescriptors` fail, by delaying it, not because any test checks that a
+  command wakes the reactor.
+- **14 faults were caught by no test**, so the code each changes is not protected by any test:
+
+| Fault | What the code does that no test checks |
+|---|---|
+| D13 | A table of deadlines refuses to create its timer a second time |
+| T3 | Stopping a timer disarms its descriptor |
+| T6 | Stopping a timer moves its arming number on, so that a ring of it already in the queue is dropped |
+| T10 | A timer that is also checked between messages does not run again when its queued ring arrives within half an interval of its last run |
+| T11 | A thread that serves its data first holds its timer events back until its data messages are dealt with |
+| T17 | A thread refuses to create more timers than its block of descriptors holds |
+| R3 | `Reactor::run` returns the failure status when an exception escapes its event loop |
+| R11 | The reactor drops a message from a thread that is no longer running |
+| R13 | A thread that stays in one callback too long, once operational, shuts the reactor down |
+| R14 | A thread that stays in one callback too long while initialising shuts the reactor down |
+| R20 | When the reactor leaves its loop of polling for work, it looks at its queue of commands once more |
+| R24 | Registering a thread once the reactor runs is refused |
+| R25 | The reactor takes the commands its wake descriptor announces |
+| R26 | A thread that was abandoned but has since finished does not abort the program |
+
+What is left of batch 1a: a test for each of the 14, and for R18, each shown to fail with its fault in, or a bug
+recorded where the code does not do what is described. Batches 1b, the queues, and 1c, the allocators, follow.
+
 **The lock-free structures need more than one run of each break.** A defect such as the ABA problem in the
 free list (a thread reads the head, another takes that node and the next and puts the first back, and the first
 thread's compare-and-swap then succeeds when it should not) shows only when threads interleave in one particular way,
