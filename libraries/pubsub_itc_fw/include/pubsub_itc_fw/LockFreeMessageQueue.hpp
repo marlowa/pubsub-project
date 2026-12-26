@@ -247,6 +247,9 @@ template <typename T> class LockFreeMessageQueue {
 
         if (next != nullptr) {
             std::optional<T> result{std::move(tail->data())};
+            // The message was moved out, but the object it was moved from still lives in the node and must be
+            // destroyed: the node's own destructor skips it once has_data_ is false.
+            tail->data().~T();
             tail->has_data_ = false;
             tail_ = next;
             node_allocator_.deallocate(tail);
@@ -269,6 +272,9 @@ template <typename T> class LockFreeMessageQueue {
 
         if (next != nullptr) {
             std::optional<T> result{std::move(tail->data())};
+            // The message was moved out, but the object it was moved from still lives in the node and must be
+            // destroyed: the node's own destructor skips it once has_data_ is false.
+            tail->data().~T();
             tail->has_data_ = false;
             tail_ = next;
             node_allocator_.deallocate(tail);

@@ -65,6 +65,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <thread>
 #include <vector>
@@ -392,6 +393,51 @@ TEST(LockFreeMessageQueueTest, EnqueueAfterShutdownIsDropped) {
     EXPECT_EQ(std::count(taken.begin(), taken.end(), 999), 0) << "a message put on the queue after shutdown was kept";
 
     delete queue;
+}
+
+// Every message object the queue constructs must be destroyed exactly once: the one in a node when the message is taken
+// (it is moved out first, and the object it was moved from must still be destroyed), and the one in a node still in the
+// queue when the queue is destroyed. CountedMessage counts every construction, copies and moves included, and every
+// destruction, so that the number alive must come back to zero.
+struct CountedMessage {
+    inline static int alive = 0;
+    int value{0};
+    ~CountedMessage() {
+        --alive;
+    }
+    explicit CountedMessage(int message_value) : value(message_value) {
+        ++alive;
+    }
+    CountedMessage(const CountedMessage& other) : value(other.value) {
+        ++alive;
+    }
+    CountedMessage(CountedMessage&& other) : value(other.value) { // NOLINT(performance-noexcept-move-constructor) -- the project bans noexcept
+        ++alive;
+    }
+    CountedMessage& operator=(const CountedMessage&) = default;
+    CountedMessage& operator=(CountedMessage&&) = default; // NOLINT(performance-noexcept-move-constructor) -- the project bans noexcept
+};
+
+TEST(LockFreeMessageQueueTest, EveryMessageObjectTheQueueConstructsIsDestroyedOnce) {
+    CountedMessage::alive = 0;
+    {
+        LockFreeMessageQueue<CountedMessage> queue(make_default_queue_config(), make_default_allocator_config());
+        for (int value = 1; value <= 5; ++value) {
+            queue.enqueue(value);
+        }
+        EXPECT_EQ(CountedMessage::alive, 5);
+
+        for (int value = 1; value <= 3; ++value) {
+            const std::optional<CountedMessage> message = queue.dequeue();
+            if (message.has_value()) {
+                EXPECT_EQ(message->value, value);
+            } else {
+                ADD_FAILURE() << "message " << value << " was not in the queue";
+            }
+        }
+        EXPECT_EQ(CountedMessage::alive, 2) << "a message taken from the queue left an object in its node that was never destroyed";
+    }
+    EXPECT_EQ(CountedMessage::alive, 0) << "a message still in the queue was not destroyed with the queue";
 }
 
 // Destructor behavior: ensures that destroying the queue drains

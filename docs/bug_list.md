@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 381 |
+| Bugs recorded | 382 |
 | Open | 67 (33 defects, 34 tasks) |
-| Closed | 314 |
-| Next id | BUG-0382 |
+| Closed | 315 |
+| Next id | BUG-0383 |
 
 ## Open bugs by severity
 
@@ -2175,11 +2175,9 @@ library was the same as the commit.
   and no message travels with the stub, so relaxed is equally correct; ThreadSanitizer reported nothing in five runs.
 - **One fault only delays things.** If `EmptySlabQueue::try_dequeue` answers that the queue is empty when a producer is
   still linking its node in, `ExpandableSlabAllocator` stops draining and reclaims that slab at its next drain.
-- **One is a question for Andrew, not decided.** When `LockFreeMessageQueue` hands out a message it moves it out of its
-  node and marks the node empty, so the pool, when it destroys the node, does not destroy the moved-from message left
-  in it. That is harmless for any message type whose moved-from object owns nothing, which is every type the queue
-  carries, but a constructed object is never destroyed. Destroying the moved-from message straight after the move
-  would make it strictly correct, and a test with a type that counts its constructions and destructions would check it.
+- **One found a defect, [BUG-0382](#bug_0382), now fixed.** Leaving a taken node marked as holding a message made no
+  difference to any test, because the mark was the mistake: clearing it stopped the node's destructor from destroying
+  the object the message had been moved out of, so that object was never destroyed.
 - **Six faults were caught by no test, and each now has one**, shown to fail in every run with its fault put back,
   three runs against the ordinary build or five under ThreadSanitizer:
 
@@ -2701,6 +2699,21 @@ is kept for a connection that stays stopped for longer than some limit, which is
 A test that keeps a connection's buffer filling and checks how many lines are logged.
 
 ## Closed
+
+### BUG-0382: LockFreeMessageQueue never destroys the object a message was moved out of when the message is taken {#bug_0382}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| How | [BUG-0361](#bug_0361), batch 1b: a fault that left a taken node still marked as holding a message was caught by no test. Working out why showed that the line the fault removed was itself the mistake |
+| Impact | Every message between threads in the framework passes through this queue. A constructed object is never destroyed, which C++ does not allow to go unnoticed for long: a message type whose moved-from object still owns something, such as a type whose move copies, would leak it, and a type whose destructor gives back a resource or lowers a count would never do so. The two message types the framework sends today, `EventMessage` and `ReactorControlCommand`, hold plain values and `shared_ptr`s, and a moved-from `shared_ptr` is empty, so no memory has been lost |
+| Fixed | 2026-12-26 -- `dequeue` destroys the object straight after moving the message out of it, before marking the node empty. The test `LockFreeMessageQueueTest.EveryMessageObjectTheQueueConstructsIsDestroyedOnce` uses a message type that counts every construction, copies and moves included, and every destruction; with the fix taken out it finds 5 objects alive where 2 should be after three of five messages are taken, and 3 never destroyed when the queue is destroyed |
+| Description | Each node holds a message in storage of its own and a flag saying whether the storage holds one; the node's destructor destroys the message only when the flag is set. `dequeue` moved the message into the result it returns and then cleared the flag. A move leaves the object it moved from alive in the storage, so clearing the flag told the node's destructor to skip an object that still had to be destroyed |
+
+Valgrind and AddressSanitizer's leak checker report memory that is never freed, not a destructor that is never called,
+so with today's message types there was nothing for them to find.
 
 ### BUG-0380: A component returns from main past a thread it abandoned at shutdown, because the check that should stop it never fires {#bug_0380}
 
