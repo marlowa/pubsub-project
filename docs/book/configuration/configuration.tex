@@ -1119,7 +1119,9 @@ since otherwise the recorder could never learn the trading day and would publish
 This section, unlike every other, refuses any setting it does not read, naming each one. Which
 settings belong in it depends on the system chosen, and a subsection for a system not chosen is
 allowed and ignored. Where a setting names a file, the file must exist and be readable by the
-recorder. Where it names an environment variable that holds a password, the variable must be set when
+recorder. The section also has settings for a program that reads events from the external system:
+\texttt{consumer\_topics}, \texttt{consumer\_name} and \texttt{start\_when\_no\_saved\_position}.
+The recorder only publishes, so it does not read them. Where it names an environment variable that holds a password, the variable must be set when
 the recorder starts, so that no password is written in the file. A text setting must not be empty.
 
 \begin{longtable}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
@@ -1300,3 +1302,116 @@ lease in any other pair is dropped. \\
 lease itself, but grants them, and must agree with every other voter. \\
 \bottomrule
 \end{longtable}
+
+\section{The environment file}
+\label{sec:configuration:environment}
+
+An environment is one place the venue is deployed: a developer's machine, a test system, or
+production. Each has a file in the directory \texttt{environments}, such as \texttt{dev.toml}, which
+the deployment script reads (\cref{subsec:configuration:values}). The file has two kinds of section.
+
+\paragraph{Sections of values for the components' files.} A section named after a component
+instance, such as \texttt{[sequencer\_primary]} or \texttt{[fix\_order\_gateway\_a]}, holds the
+values of that instance's placeholders: its hosts, ports, directories, the sizes of its pools, and
+the settings that differ between environments. The section \texttt{[shared]} holds the values every
+component must agree on: the lease timings, the recovery limits, the switch and name for metrics, and
+the bounds of the histograms that are compared between components. Each value means what the setting
+it fills in means, as the sections above describe. A few placeholders use values from the other
+sections, such as \texttt{\$\{ha\_enabled\}} from \texttt{[ha]}.
+
+\begin{sloppypar}
+\paragraph{Sections the scripts read themselves.} The deployment script, the script that starts and
+stops the venue on a developer's machine (\texttt{scripts/devenv.py}), and the trading day procedure
+(\texttt{scripts/trading\_day.py}) read these sections directly.
+\end{sloppypar}
+
+\begin{longtable}{@{}p{0.34\textwidth}p{0.60\textwidth}@{}}
+\toprule
+Section & What it holds \\
+\midrule
+\endhead
+\texttt{[env]} & The environment's \texttt{name} and a one-line \texttt{description}. \\
+\texttt{[paths]} & The installation directory (\texttt{install\_dir}), the directory of the
+components' logs (\texttt{log\_dir}), the directory of their process files (\texttt{run\_dir}), and
+the directory into which the end of the trading day moves every file the venue wrote that day
+(\texttt{archive\_dir}). A relative path is taken from the project's directory; on Rocky Linux 8 or
+Red Hat Enterprise Linux 8 its first directory is given the platform's suffix, so that a build for
+one platform never writes over the other's. \\
+\texttt{[db]} & The database of members and their credentials: \texttt{host}, \texttt{port},
+\texttt{name} and \texttt{user}. Its password is taken from the environment variable
+\texttt{PUBSUB\_APP\_DB\_PASSWORD}. \\
+\texttt{[ha]} & \texttt{enabled}, the venue's one switch for high availability. Every component's
+setting for it is filled in from this value, and the components marked as needed only with high
+availability are started only when it is true. \\
+\texttt{[components.<name>]} & One for each process: its program (\texttt{binary}), its file
+(\texttt{config}), the directory it is started in (\texttt{workdir}), whether it runs only with high
+availability on (\texttt{ha\_only}), and, for those on the order's path, \texttt{hot\_path\_rank}, the
+order in which processes give up a processor core of their own when a machine has too few for all.
+A process with no rank runs on the cores shared by the rest. \\
+\texttt{[machines.<host>]} & Which processes run on each machine (\texttt{components}), from which
+the deployment script assigns processor cores using the machine's own layout, and
+\texttt{minimum\_background\_cores}, the fewest cores left for the processes without cores of their
+own. \\
+\texttt{[startup\_order]} & The order in which the processes are started, each waited for until it
+is ready; they are stopped in the reverse order. \\
+\texttt{[[fix\_credentials]]} & Members' comp ids and passwords, which the deployment script puts
+into the database, for environments with test members. \\
+\texttt{[tls.<name>]} & For each gateway that accepts members over TLS, the names of its certificate
+and key files, which the deployment script makes in a development environment. \\
+\texttt{[operator\_certificates]} & The certificate authority, the operator's certificate, and the
+components whose listeners accept only clients with a certificate the authority signed: the
+sequencers' listeners for operators, and the authentication services' listeners for administration.
+The deployment script makes any that do not exist. \\
+\texttt{[[drop\_copy\_session]]} & The drop copy sessions, from which the deployment script writes
+the drop copy gateway's file of sessions
+(\cref{sec:configuration:drop_copy_gateway}). \\
+\texttt{[oar]} & Whether the environment runs the order activity recorder (\texttt{enabled}), the
+external messaging system it publishes to, the identity its events carry, and the two times that both
+the recorder and the matching engine publishers use, \texttt{backlog\_alarm\_after} and
+\texttt{end\_of\_day\_wait} (\cref{sec:configuration:order_activity_recorder}). Its subsections give
+the Kafka servers and schema registry the recorder uses. \\
+\texttt{[external\_messaging]} & The prefix of the names of the venue's Kafka topics. \\
+\texttt{[kafka\_server]}, \texttt{[kafka\_administrator]}, \texttt{[schema\_registry]},
+\texttt{[schema\_\allowbreak{}registry\_\allowbreak{}administrator]} & In an environment that runs its own Kafka server and
+schema registry, as a developer's machine does, their ports, directories and accounts. The passwords
+are always taken from environment variables. \\
+\texttt{[development\_passwords]} & On a developer's machine, the values given to the environment
+variables of passwords that are not already set. \\
+\texttt{[prometheus]} & How often Prometheus collects the venue's measurements, and any further
+targets on the machine. \\
+\texttt{[admin\_service]}, \texttt{[fix\_test\_client]}, \texttt{[order\_viewer]},
+\texttt{[order\_event\_checker]} & The settings of the Java and Python tools that run beside the venue:
+the administration service, the test client, the web page of orders and the checker of published
+events. \\
+\bottomrule
+\end{longtable}
+
+\section{The trading schedule}
+\label{sec:configuration:schedule}
+
+The trading schedule gives the times at which the venue enters each phase of a normal trading day.
+The procedure that starts the day, \texttt{scripts/trading\_day.py start}, reads it, turns each time
+into a moment in UTC on the trading day it is given, and sends the result to the sequencers with the
+request to start the day. The leading sequencer writes the schedule into its write-ahead log, and
+enters each phase once its time has come and its conditions hold. The shipped schedule is
+\texttt{environments/schedules/trading\_schedule.toml}.
+
+\begin{longtable}{@{}p{0.30\textwidth}p{0.64\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{time\_zone} & The zone the times are written in, as the IANA time zone database names it,
+such as \texttt{Europe/London}. Daylight saving is the zone's: 07:50 in London is 07:50 UTC in
+winter and 06:50 UTC in summer. Required, and must be a zone the machine knows. \\
+\texttt{phases.pre\_open}, \texttt{phases.open}, \texttt{phases.closed},
+\texttt{phases.end\_of\_day} & The time each phase is entered, written \texttt{HH:MM} or
+\texttt{HH:MM:SS}, or \texttt{"when ready"} for as soon as its conditions hold. \\
+\bottomrule
+\end{longtable}
+
+The start of the day is not scheduled: the request to start the day enters it. The schedule stops at
+the first phase left out, and that phase and every one after it are entered only when an operator
+asks; so a file may not give a phase a time while leaving out one before it. A phase the procedure
+does not know is refused. To change the times during a day, for an early close, an operator sends a
+new schedule with \texttt{scripts/trading\_phase.py schedule}.
