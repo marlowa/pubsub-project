@@ -214,6 +214,33 @@ def stage_tsan(args) -> tuple[bool, str]:
     return code == 0, tail(out, 30)
 
 
+def clang_tidy_regressions(comparison: str) -> list[str]:
+    """The lines of scripts/sca_diff.py's report that say something got worse.
+
+    sca_diff.py reports each worsening on a line of its own that starts "Error:": a check whose count went up in a file,
+    a check a file did not have before, or a file that had no warnings before. It exits with status 0 whatever it
+    finds, because it is a report and not a check, so the stage reads its lines instead of its status.
+    """
+    return [line for line in comparison.splitlines() if line.startswith("Error:")]
+
+
+def stage_clang_tidy(args) -> tuple[bool, str]:
+    """The full clang-tidy analysis, compared file by file and check by check with the committed baseline.
+
+    scripts/clang_tidy_baseline.sh builds every file with clang-tidy, in build-clang-tidy-clang/, apart from the
+    ordinary build, and compares the warnings with sca-results/clang-summary-byfile.txt. The stage fails if any file
+    has more warnings of any check than the baseline gives it, or a check the baseline does not give it. Fewer warnings
+    pass: an improvement is made permanent by copying the new summaries into sca-results/ and committing them.
+    """
+    code, out = run(["bash", "scripts/clang_tidy_baseline.sh"], timeout=args.build_timeout)
+    if code != 0:
+        return False, tail(out, 30)
+    regressions = clang_tidy_regressions(out)
+    if regressions:
+        return False, "\n".join(regressions[:40])
+    return True, tail(out, 10)
+
+
 def previous_release_tag() -> str | None:
     """The most recent tag reachable from HEAD, or None if there is none."""
     code, out = run(["git", "describe", "--tags", "--abbrev=0", "HEAD"])
@@ -514,6 +541,7 @@ STAGES = [
     ("standards", stage_standards, "scripts/check_standards.py"),
     ("build-local", stage_build_local, "full clean build, nothing skipped"),
     ("tsan", stage_tsan, "the ThreadSanitizer build, every unit, application and integration test program run in it"),
+    ("clang-tidy", stage_clang_tidy, "the full clang-tidy analysis; fails on any warning the committed baseline does not have"),
     ("coverage", stage_coverage, "coverage analysis; fails only if the baseline is stale"),
     ("rocky", stage_rocky, "build and test under RHEL8's gcc 8.5 in the Rocky container"),
     ("deploy", stage_deploy, "deployment scripts present and runnable"),
@@ -527,9 +555,10 @@ STAGES = [
 # mid-work sanity run, and a release is expected to run everything.
 _NEEDS_ENVIRONMENT = {"ha", "perf"}
 
-# The stages --quick leaves out: those that need a deployed environment, and the ThreadSanitizer stage, which takes about
-# 25 minutes. A run that leaves out any stage writes no record, so a release cannot be made from it.
-_DROPPED_BY_QUICK = _NEEDS_ENVIRONMENT | {"tsan"}
+# The stages --quick leaves out: those that need a deployed environment, the ThreadSanitizer stage, which takes about
+# 15 minutes, and the clang-tidy stage, which takes about 35. A run that leaves out any stage writes no record, so a
+# release cannot be made from it.
+_DROPPED_BY_QUICK = _NEEDS_ENVIRONMENT | {"tsan", "clang-tidy"}
 
 
 def select_stages(args) -> list:

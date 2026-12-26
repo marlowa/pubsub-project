@@ -118,6 +118,13 @@ names has such a record, listing every stage. A run with `--quick`, `--skip` or 
 does a run during which the commit checked out changed. So the release is tagged on the commit the release check
 checked, and the release check is run again after any further commit.
 
+**Every release has a clang-tidy comparison.** `release_check.py` has a `clang-tidy` stage, which runs
+`scripts/clang_tidy_baseline.sh`. That script builds every file with clang-tidy, in its own build directory, and
+compares the warnings, file by file and check by check, with the committed baseline in `sca-results/`. The stage fails
+if any file has more warnings of a check than the baseline gives it, a check the baseline does not give it, or warnings
+when the baseline gives it none. Fewer warnings pass. To keep an improvement, copy the new `clang-summary.txt`,
+`clang-summary-byfile.txt` and `clang-output.txt` from the repository root into `sca-results/` and commit them.
+
 
 A release is when coverage gets *considered* — deliberately, once, by a person. That is a
 different activity from the day-to-day check, and it is still not a gate.

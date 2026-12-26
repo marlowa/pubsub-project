@@ -4,6 +4,9 @@
 one commit, because release_notes_for_github.py will not write a release's text without it."""
 
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -55,3 +58,43 @@ def test_a_release_check_during_which_the_commit_changed_writes_no_record(record
     monkeypatch.setattr(release_check, "head_commit", lambda: "f" * 40)
     assert release_check.report(results(), COMMIT) == 0
     assert not list(records.iterdir())
+
+
+def test_the_clang_tidy_stage_is_one_of_the_release_checks_stages():
+    """The comparison with the clang-tidy baseline is a stage of every release check."""
+    assert "clang-tidy" in [name for name, _, _ in release_check.STAGES]
+
+
+def sca_diff_report(tmp_path, previous: str, current: str) -> str:
+    """What scripts/sca_diff.py prints comparing a by-file summary holding @p previous with one holding @p current."""
+    previous_file = tmp_path / "previous.txt"
+    current_file = tmp_path / "current.txt"
+    previous_file.write_text(previous, encoding="utf-8")
+    current_file.write_text(current, encoding="utf-8")
+    script = Path(__file__).resolve().parent.parent / "sca_diff.py"
+    completed = subprocess.run([sys.executable, str(script), f"--previous={previous_file}", f"--current={current_file}"],
+                               capture_output=True, text=True, check=True)
+    return completed.stdout
+
+
+BASELINE = "a.cpp|[readability-x]:2:2\nb.cpp|[readability-y]:1:1\n"
+
+
+@pytest.mark.parametrize("current", [
+    "a.cpp|[readability-x]:3:3\nb.cpp|[readability-y]:1:1\n",
+    "a.cpp|[readability-x]:2;[readability-z]:1:3\nb.cpp|[readability-y]:1:1\n",
+    "a.cpp|[readability-x]:2:2\nb.cpp|[readability-y]:1:1\nc.cpp|[readability-x]:1:1\n",
+], ids=["a count went up", "a check is new in a file", "a file is new"])
+def test_a_clang_tidy_warning_the_baseline_does_not_have_is_a_regression(tmp_path, current):
+    """Each kind of worsening sca_diff.py reports is found by the stage."""
+    assert release_check.clang_tidy_regressions(sca_diff_report(tmp_path, BASELINE, current))
+
+
+@pytest.mark.parametrize("current", [
+    BASELINE,
+    "a.cpp|[readability-x]:1:1\nb.cpp|[readability-y]:1:1\n",
+    "a.cpp|[readability-x]:2:2\n",
+], ids=["unchanged", "a count went down", "a file is clean"])
+def test_the_same_or_fewer_clang_tidy_warnings_are_no_regression(tmp_path, current):
+    """The baseline or better passes."""
+    assert not release_check.clang_tidy_regressions(sca_diff_report(tmp_path, BASELINE, current))

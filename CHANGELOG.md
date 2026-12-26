@@ -40,6 +40,8 @@ severity. `docs/history/releases/v0.8.0.md` gives the highlights and what to cha
 - **The release check runs every test program under ThreadSanitizer**, and a release check that passes every stage
   writes a record for its commit; `scripts/release_notes_for_github.py` writes a release's text only for a commit with
   such a record (BUG-0368).
+- **The release check compares the full clang-tidy analysis with the committed baseline**, and fails if any file has
+  a warning the baseline does not give it.
 - **The Kafka producer, its clients and its report thread are tested against librdkafka's own Kafka cluster**, run
   inside the test.
 - librdkafka 2.15.1 and Avro C++ 1.12.2 are third-party libraries of the build, named by `RDKAFKA_VERSION` and
