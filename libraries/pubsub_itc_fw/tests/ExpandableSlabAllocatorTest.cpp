@@ -1154,6 +1154,27 @@ TEST_F(ExpandableSlabAllocatorTest, CrossThreadDeallocationsWithExpansion) {
 //     live simultaneously;
 //   - consumption does NOT scale with the number of messages, which is what says there is no
 //     lifetime bound left to reach.
+// The free slots are some of the slots ever used, so there can never be more of them than slab_count(). Every chunk here
+// fills a slab, and one is kept in flight, so that slabs are emptied, reclaimed and their slots reused thousands of
+// times; a count of free slots that is not lowered when a slot is reused would end far above the number of slots.
+TEST_F(ExpandableSlabAllocatorTest, TheCountOfFreeSlotsNeverExceedsTheSlotsEverUsed) {
+    constexpr size_t slab_and_chunk_size = 1024;
+    ExpandableSlabAllocator allocator(slab_and_chunk_size);
+    auto [held_handle, held_ptr] = allocator.allocate(slab_and_chunk_size);
+    for (int i = 0; i < 10'000; ++i) {
+        auto [handle, ptr] = allocator.allocate(slab_and_chunk_size);
+        allocator.deallocate(held_handle, held_ptr);
+        held_handle = handle;
+        held_ptr = ptr;
+        ASSERT_LE(allocator.free_slot_count(), allocator.slab_count()) << "after " << i + 1 << " allocations";
+    }
+    // Each slot freed is reused at once, so the count of free slots ends near zero; what shows that slots were
+    // reclaimed and reused, and so that the check above was made on a count that moved, is that 10,000 slabs' worth of
+    // chunks used only a handful of slots.
+    EXPECT_LT(allocator.slab_count(), 10) << "slots were not reused, so this test checked nothing";
+    allocator.deallocate(held_handle, held_ptr);
+}
+
 TEST_F(ExpandableSlabAllocatorTest, SlabSlotsAreRecycledSoConsumptionIsBoundedByInFlightDepth) {
     constexpr size_t reactor_default_slab_size = 65'536;
     constexpr size_t typical_pdu_size = 1024;

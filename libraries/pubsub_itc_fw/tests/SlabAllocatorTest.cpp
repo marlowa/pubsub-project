@@ -157,6 +157,12 @@ TEST_F(SlabAllocatorTest, AllocateZeroSizeThrows) {
     EXPECT_THROW({ [[maybe_unused]] void* p = slab.allocate(0); }, PreconditionAssertion);
 }
 
+// ExpandableSlabAllocator refuses a slab size of zero before it makes any slab, so its tests never reach this check.
+// Without it, the operating system refuses to map zero bytes, and the slab throws std::bad_alloc instead.
+TEST_F(SlabAllocatorTest, ASlabOfNoSizeIsRefused) {
+    EXPECT_THROW(SlabAllocator(0, 0, queue_), PreconditionAssertion);
+}
+
 TEST_F(SlabAllocatorTest, DeallocateNullptrThrows) {
     SlabAllocator slab(slab_size, 0, queue_);
     EXPECT_THROW(slab.deallocate(nullptr), PreconditionAssertion);

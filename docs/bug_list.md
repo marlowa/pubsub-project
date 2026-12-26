@@ -2242,8 +2242,50 @@ pool. The 7 that weaken an acquire or a release to relaxed were run under Thread
 
 Each test was shown to fail in three runs out of three with its fault put back.
 
-Batch 1c-ii, `SlabAllocator` and `ExpandableSlabAllocator`, and batch 1c-iii, `BumpAllocator`,
-`GrowthReportingAllocator` and `MemoryLockingAllocator`, follow.
+**Batch 1c-ii, 26 December 2026: the slab allocators.** 39 faults were put into `SlabAllocator`, one slab of memory
+handed out in chunks from its start, which goes on the queue of empty slabs when its count of references reaches zero,
+and `ExpandableSlabAllocator`, a registry of slabs that adds a slab when the current one is full and reclaims those on
+the queue. The 33 faults in the logic were run three times each against the ordinary build, ten times for deleting at
+once the slab whose node the queue still uses as its placeholder, five for putting a slab on the queue with a chunk
+outstanding. The 6 in memory ordering were run five times each under ThreadSanitizer; unlike the pools' free list,
+all of this code is compiled in that build. Two faults that did not compile at first were written again so that they
+did.
+
+- **In `SlabAllocator`, 13 of 14 were caught.** Among them is the guard against a slab's node going on the queue
+  twice: the node is put on the queue only by whichever of the last chunk given back and `stop_being_current` takes the
+  count to zero, a count reaches zero only once, and `stop_being_current` refuses a second call, which
+  `StoppingBeingCurrentTwiceIsRefused` checks. A slab whose last chunk is given back never going on the queue was
+  caught only because the whole run passed the time allowed; run one test at a time, nine tests fail with an assertion.
+  One was caught by no test, and now is.
+- **`SlabAllocator::contains` is called by nothing but two of its own tests.** A fault that made it accept the address
+  one past the end was caught by neither. Whether to remove it or to test its boundary is for Andrew to decide.
+- **In `ExpandableSlabAllocator`, 13 of 19 were caught.** The rule that matters most, that the slab whose node the queue
+  still uses as its placeholder is not deleted until a later drain has moved past it, was caught in ten runs out of
+  ten. Three make no difference, because a later check refuses the same thing with the same exception: a chunk of no
+  size and a null pointer are refused again by the slab, and a handle to a slab already destroyed is also stale, so the
+  check for a stale handle refuses it before the missing slab is touched; each of those later checks was shown to be
+  caught. One cannot be reached by correct code: the check that reports a current slab found on the queue guards a
+  rule of the design, that a current slab's node is never put on the queue. One was caught by no test, and now is.
+- **One gap is left untested.** A slab switched away from with nothing outstanding must be put on the queue by its
+  owner. On the owner's thread that never happens, because a slab with nothing outstanding is started again in place;
+  it happens only when another thread gives back the slab's last chunk between the owner finding the slab full and the
+  owner switching away, a window inside a single call to `allocate`. A fault that never puts such a slab on the queue,
+  which would leave it unreclaimed, was caught by no test, and the ordering of the owner's exchange matters only in the
+  same window. A test of it needs a way to pause `allocate` inside that window, which the code does not have.
+- **Of the 6 faults in memory ordering, 1 was caught.** ThreadSanitizer reported a race in every run when the exchange
+  that lowers a slab's count as a chunk is given back was relaxed: it makes the writes of the thread giving the chunk
+  back visible to the owner before the owner deletes the slab. The four in the registry make no difference relaxed,
+  because a chunk's handle reaches another thread only through something that synchronises, such as a message queue.
+  The owner's own exchange as it gives up its hold matters only in the window above.
+
+| What the code does | The test |
+|---|---|
+| `SlabAllocator` refuses a slab of no size | `SlabAllocatorTest.ASlabOfNoSizeIsRefused`, new. `ExpandableSlabAllocator` refuses a size of zero before it makes a slab, so its tests never reached this check; without it the operating system refuses to map zero bytes and the slab throws `std::bad_alloc` |
+| The count of free slots is lowered when a free slot is reused | `ExpandableSlabAllocatorTest.TheCountOfFreeSlotsNeverExceedsTheSlotsEverUsed`, new: the free slots are some of the slots ever used, so there can never be more of them than `slab_count()`, and 10,000 allocations that each fill a slab reuse a handful of slots thousands of times |
+
+Each test was shown to fail in three runs out of three with its fault put back.
+
+Batch 1c-iii, `BumpAllocator`, `GrowthReportingAllocator` and `MemoryLockingAllocator`, follows.
 
 **The lock-free structures need more than one run of each break.** A defect such as the ABA problem in the
 free list (a thread reads the head, another takes that node and the next and puts the first back, and the first
