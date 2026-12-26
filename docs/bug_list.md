@@ -2190,7 +2190,60 @@ library was the same as the commit.
 | `EmptySlabQueue` links a node in with a release store | `EmptySlabQueueTest.ASlabNumberWrittenByAProducerReachesTheConsumerThroughTheQueue`, new: each producer thread writes its node's slab number just before putting the node in, while the consumer is taking. The existing tests write every slab number before their threads start, which makes the numbers visible to every thread whatever the queue does |
 | `EmptySlabQueue` reads the next node with an acquire load | The same test |
 
-Batch 1c, the allocators, follows.
+**Batch 1c-i, 26 December 2026: the two pools.** 45 faults were put into `FixedSizeMemoryPool`, which holds a fixed
+block of slots and a lock-free list of the free ones, and `ExpandablePoolAllocator`, which keeps a chain of such pools
+and adds one when all are full. The 38 faults in the logic were run against the ordinary build with the tests of both
+pools, three times each, or more where the fault shows only when threads interleave in one particular way: 20 times
+for the free list's counter, 10 for a pool lost in a race and for a pop that does not look again, 5 for linking a
+pool. The 7 that weaken an acquire or a release to relaxed were run under ThreadSanitizer, five times each.
+
+- **In `FixedSizeMemoryPool`, 10 of 17 were caught.** The one that matters most, the free list's counter never moving
+  on, so that nothing prevents the ABA problem, was caught in 20 runs out of 20 by the ABA stress tests. Three can make
+  no difference: the counter not moved on by a push alone, or by a pop alone, because either step is enough to make a
+  stale compare-and-swap fail; and a pop that finds the list empty not pausing and looking again, which at worst makes
+  `ExpandablePoolAllocator` add a pool a moment sooner. One cannot be tested on a machine with no huge pages reserved:
+  `get_huge_page_size` answering zero for a pool on huge pages, because no pool there is on huge pages. Three were caught
+  by no test, and now are; see the table below.
+- **In `ExpandablePoolAllocator`, 16 of 21 were caught.** Two, an object handed out not marked as constructed, were
+  caught only because the whole run passed the time allowed. Run one test at a time, 18 tests fail with an assertion
+  and 6 stop making progress; run together, the 6 hold the program up and hide the 18. Four were caught by no test,
+  and now are.
+- **The canaries are protected at both places they are checked.** Each slot holds a known value just before its
+  object, so that an object written before its own start is detected. Removing the check made when an object is given
+  back, destroying instead of reporting an object whose canary is damaged when the allocator is destroyed, and reporting
+  every canary as intact in that same clear-up, were each caught in every run, by
+  `CanaryCorruptionDeallocateCallsHandler`, `CanaryCorruptionDeallocateDoesNotDestruct` and
+  `CanaryCorruptionDestructorCallsHandlerAndSkipsDestructor`. These tests skip themselves under Valgrind, ThreadSanitizer
+  and AddressSanitizer, because each damages memory on purpose, which those tools would report; they run in the
+  ordinary build.
+- **Of the 7 faults in memory ordering, 3 were caught and 2 make no difference.** ThreadSanitizer reported a race in
+  every run when the load of the pool to allocate from first, the exchange that links a new pool onto the chain, or the
+  load that follows the chain were relaxed: each of those is what makes a pool built by one thread fully visible to
+  another before it is used. The store that marks an object as constructed and the exchange that clears the mark when
+  it is given back make no difference relaxed: the pointer to an object reaches another thread only through something
+  that synchronises, such as a message queue, and a compare-and-swap always reads the latest value, so two threads
+  giving back the same object are still told apart.
+- **ThreadSanitizer never checks the lock-free free list.** The ThreadSanitizer build defines `USING_VALGRIND`, which
+  makes `FixedSizeMemoryPool` compile its version with a mutex, because ThreadSanitizer cannot model the 16-byte
+  compare-and-swap. The two faults in the free list's own ordering, the store that links a slot in and the load of
+  the next free slot, therefore changed code that build does not contain, and their result says nothing. Both
+  orderings appear to be redundant, because the compare-and-swap that follows each is a full barrier, but that rests
+  on reading the code, not on any check. What checks the free list is the ABA stress tests in the ordinary build and
+  the TLA+ models of its design; checking its memory ordering is the work GenMC would do, as proposed below.
+
+| What the code does | The test |
+|---|---|
+| `FixedSizeMemoryPool::deallocate` refuses a null pointer | `FixedSizeMemoryPoolTest.GivingBackANullPointerIsRefused`, new. `ExpandablePoolAllocator` refuses a null itself, so its tests never reached the pool's own check |
+| A pool refused huge pages tells its handler, and says it does not use them | `FixedSizeMemoryPoolTest.APoolAskedForHugePagesSaysWhetherItGotThemAndTellsItsHandlerIfNot`, which replaces `HugePagesHandlerIsCallable`: that test checked only that the number of calls to the handler was at least zero, which cannot fail |
+| Every initial pool is made when the allocator is | `ExpandablePoolAllocatorTest.EveryInitialPoolIsMadeAtTheStartAndAFullPoolIsCounted`, new |
+| A pool with no free object is counted as full | The same test |
+| After taking from a later pool, the next allocation starts from it | `ExpandablePoolAllocatorTest.AfterTakingFromALaterPoolTheNextAllocationStartsThere`, new: without it every allocation walks the chain from its start, which the statistics show as allocations by the slow path |
+| An allocation refused memory for a new pool throws and is counted as failed | `ExpandablePoolAllocatorTest.AnAllocationRefusedMemoryForANewPoolThrowsAndIsCounted`, new: a child process lowers its limit on address space until a pool cannot be made. It skips itself under ThreadSanitizer, which needs address space of its own as the program runs |
+
+Each test was shown to fail in three runs out of three with its fault put back.
+
+Batch 1c-ii, `SlabAllocator` and `ExpandableSlabAllocator`, and batch 1c-iii, `BumpAllocator`,
+`GrowthReportingAllocator` and `MemoryLockingAllocator`, follow.
 
 **The lock-free structures need more than one run of each break.** A defect such as the ABA problem in the
 free list (a thread reads the head, another takes that node and the next and puts the first back, and the first

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <algorithm> // For std::find
-#include <atomic>    // For std::atomic
+#include <array>
+#include <atomic> // For std::atomic
 
 #include <chrono>
 #include <functional> // For std::function
@@ -19,9 +20,15 @@
 
 #include <cstddef> // for size_t
 #include <cstdint>
+#include <fstream>
+
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <gtest/gtest.h> // Google Test framework
 
+#include <pubsub_itc_fw/AllocatorBehaviourStatistics.hpp>
 #include <pubsub_itc_fw/ExpandablePoolAllocator.hpp>
 #include <pubsub_itc_fw/FixedSizeMemoryPool.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
@@ -30,6 +37,7 @@
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/UseHugePagesFlag.hpp>
 #include <pubsub_itc_fw/tests_common/LatencyRecorder.hpp>
+#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 
 using pubsub_itc_fw::tests_common::LatencyRecorder;
 namespace pubsub_itc_fw::tests {
@@ -351,6 +359,107 @@ TEST_F(ExpandablePoolAllocatorTest, ThunderingHerdExpansionRace) {
 
 TEST_F(ExpandablePoolAllocatorTest, NoInitialPoolIsRefused) {
     EXPECT_THROW(make_allocator("NoInitialPool", 4, 0), PreconditionAssertion);
+}
+
+// Every initial pool is made when the allocator is, so that none has to be added in the middle of real work; and a pool
+// with no free object is counted as full.
+TEST_F(ExpandablePoolAllocatorTest, EveryInitialPoolIsMadeAtTheStartAndAFullPoolIsCounted) {
+    auto allocator = make_allocator("InitialPools", 4, 3);
+    const PoolStatistics at_start = allocator.get_pool_statistics();
+    EXPECT_EQ(at_start.number_of_pools_, 3) << "the initial pools were not all made when the allocator was";
+    EXPECT_EQ(at_start.number_of_full_pools_, 0);
+
+    std::vector<TestObject*> objects;
+    objects.reserve(4);
+    for (int i = 0; i < 4; ++i) {
+        objects.push_back(allocator.allocate());
+    }
+    const PoolStatistics first_pool_full = allocator.get_pool_statistics();
+    EXPECT_EQ(first_pool_full.number_of_pools_, 3);
+    EXPECT_EQ(first_pool_full.number_of_full_pools_, 1) << "the first pool has no free object, but is not counted as full";
+    EXPECT_EQ(pool_exhausted_callback_count_.load(), 0);
+
+    for (TestObject* object : objects) {
+        allocator.deallocate(object);
+    }
+}
+
+// Once the allocator has had to look past a full pool and take from a later one, it starts from that later pool next
+// time, instead of walking the chain from its start again for every allocation. Its statistics show the difference:
+// an allocation from the pool it starts from is counted as a fast-path allocation, a walk along the chain as slow.
+TEST_F(ExpandablePoolAllocatorTest, AfterTakingFromALaterPoolTheNextAllocationStartsThere) {
+    auto allocator = make_allocator("StartsFromLastPool", 4, 1);
+    std::vector<TestObject*> objects;
+    objects.reserve(6);
+    for (int i = 0; i < 4; ++i) {
+        objects.push_back(allocator.allocate());
+    }
+    objects.push_back(allocator.allocate()); // the first pool is full: a pool is added, by the slow path
+    const AllocatorBehaviourStatistics before = allocator.get_behaviour_statistics();
+    ASSERT_EQ(before.expansion_events, 1U);
+
+    objects.push_back(allocator.allocate());
+    const AllocatorBehaviourStatistics after = allocator.get_behaviour_statistics();
+    EXPECT_EQ(after.fast_path_allocations, before.fast_path_allocations + 1) << "the allocation did not start from the pool last taken from";
+    EXPECT_EQ(after.slow_path_allocations, before.slow_path_allocations);
+
+    for (TestObject* object : objects) {
+        allocator.deallocate(object);
+    }
+}
+
+namespace {
+struct LargeObject {
+    std::array<std::byte, 4096> bytes{};
+};
+} // un-named namespace
+
+// When the operating system refuses the memory for a new pool, the allocation throws and is counted as failed. The
+// refusal is made to happen in a child process, whose limit on address space is set a little above what it already
+// uses, so that pools of about a megabyte can be added only a few dozen times. The child reports by its exit status.
+TEST_F(ExpandablePoolAllocatorTest, AnAllocationRefusedMemoryForANewPoolThrowsAndIsCounted) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << "ThreadSanitizer reserves address space of its own as the program runs, so a lowered limit on address space fails ThreadSanitizer "
+                        "before the allocator";
+    }
+    constexpr int exit_counted = 0;
+    constexpr int exit_limit_not_set = 2;
+    constexpr int exit_never_refused = 3;
+    constexpr int exit_not_counted = 4;
+
+    const auto child = ::fork();
+    ASSERT_NE(child, -1) << "fork failed";
+    if (child == 0) {
+        std::int64_t pages_in_use = 0;
+        std::ifstream("/proc/self/statm") >> pages_in_use;
+        const auto limit = (static_cast<rlim_t>(pages_in_use) * static_cast<rlim_t>(::sysconf(_SC_PAGESIZE))) + (static_cast<rlim_t>(64) * 1024 * 1024);
+        const rlimit address_space{limit, limit};
+        if (pages_in_use == 0 || ::setrlimit(RLIMIT_AS, &address_space) != 0) {
+            ::_exit(exit_limit_not_set);
+        }
+        ExpandablePoolAllocator<LargeObject> allocator("RefusedMemory", 256, 1, 1, nullptr, nullptr, nullptr,
+                                                       UseHugePagesFlag(UseHugePagesFlag::DoNotUseHugePages));
+        try {
+            for (int i = 0; i < 1'000'000; ++i) {
+                static_cast<void>(allocator.allocate());
+            }
+        } catch (const PreconditionAssertion&) {
+            ::_exit(allocator.get_behaviour_statistics().failed_allocations == 1U ? exit_counted : exit_not_counted);
+        }
+        ::_exit(exit_never_refused);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    // glibc defines WIFEXITED and WEXITSTATUS in its own internal headers, which are not to be included directly;
+    // sys/wait.h, included above, is the header that provides them.
+    // NOLINTNEXTLINE(misc-include-cleaner)
+    ASSERT_TRUE(WIFEXITED(status)) << "the child process did not exit normally";
+    // NOLINTNEXTLINE(misc-include-cleaner)
+    const int child_result = WEXITSTATUS(status);
+    EXPECT_NE(child_result, exit_limit_not_set) << "the child could not lower its limit on address space";
+    EXPECT_NE(child_result, exit_never_refused) << "a million allocations were made without the memory for a pool being refused";
+    EXPECT_NE(child_result, exit_not_counted) << "the allocation was refused but not counted as failed";
+    EXPECT_EQ(child_result, exit_counted);
 }
 
 // Many threads arriving at a full chain at once, again and again: each round makes a fresh allocator with pools of one

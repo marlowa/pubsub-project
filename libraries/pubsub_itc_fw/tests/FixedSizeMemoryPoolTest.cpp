@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/FixedSizeMemoryPool.hpp>
+#include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/UseHugePagesFlag.hpp>
 
 using namespace pubsub_itc_fw;
@@ -311,14 +312,23 @@ TEST_F(FixedSizeMemoryPoolTest, DirectAbaStress) {
 
 // Huge pages behaviour: handler is called on fallback (best-effort)
 
-TEST_F(FixedSizeMemoryPoolTest, HugePagesHandlerIsCallable) {
+// A pool asked for huge pages either gets them, or is refused and falls back to ordinary pages. Whichever happens, what
+// the pool says about itself must agree with it: on huge pages, the handler was not told and the huge page size is
+// 2 MiB; refused, the handler was told exactly once, the pool says it does not use huge pages, and the size is zero.
+// A machine with no huge pages reserved, such as the development machine, takes the second branch.
+TEST_F(FixedSizeMemoryPoolTest, APoolAskedForHugePagesSaysWhetherItGotThemAndTellsItsHandlerIfNot) {
     const int capacity = 4;
 
     FixedSizeMemoryPool<TestObject> pool(capacity, UseHugePagesFlag(UseHugePagesFlag::DoUseHugePages), huge_page_handler());
 
-    // We can't force the OS to fail huge pages, but we can at least assert
-    // that the pool is usable and the handler counter is >= 0.
-    EXPECT_GE(huge_pages_error_calls_.load(std::memory_order_relaxed), 0);
+    if (pool.uses_huge_pages()) {
+        EXPECT_EQ(huge_pages_error_calls_.load(std::memory_order_relaxed), 0)
+            << "the pool says it is on huge pages, but its handler was told they were refused";
+        EXPECT_EQ(pool.get_huge_page_size(), static_cast<size_t>(2048U) * 1024U);
+    } else {
+        EXPECT_EQ(huge_pages_error_calls_.load(std::memory_order_relaxed), 1) << "huge pages were refused, but the handler was not told once";
+        EXPECT_EQ(pool.get_huge_page_size(), 0U);
+    }
 
     std::vector<TestObject*> ptrs;
     for (int i = 0; i < capacity; ++i) {
@@ -329,6 +339,12 @@ TEST_F(FixedSizeMemoryPoolTest, HugePagesHandlerIsCallable) {
     for (auto* p : ptrs) {
         pool.deallocate(p);
     }
+}
+
+TEST_F(FixedSizeMemoryPoolTest, GivingBackANullPointerIsRefused) {
+    FixedSizeMemoryPool<TestObject> pool(4, UseHugePagesFlag(UseHugePagesFlag::DoNotUseHugePages), huge_page_handler());
+    EXPECT_THROW(pool.deallocate(nullptr), PreconditionAssertion);
+    EXPECT_EQ(pool.get_number_of_available_objects(), 4);
 }
 
 TEST_F(FixedSizeMemoryPoolTest, DirectAbaStressWithMidDrain) {
