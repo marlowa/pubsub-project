@@ -49,6 +49,15 @@ TEST_F(GrowthReportingAllocatorTest, AllocationAboveTheThresholdIsReported) {
     allocator.deallocate(block, small_threshold_bytes);
 }
 
+TEST_F(GrowthReportingAllocatorTest, AnAllocationOfExactlyTheThresholdIsReported) {
+    GrowthReportingAllocator<std::byte> allocator(&reporter_);
+    std::byte* block = allocator.allocate(small_threshold_bytes);
+    ASSERT_NE(block, nullptr);
+    EXPECT_EQ(reports_, 1U);
+    EXPECT_EQ(last_reported_bytes_, small_threshold_bytes);
+    allocator.deallocate(block, small_threshold_bytes);
+}
+
 TEST_F(GrowthReportingAllocatorTest, AllocationBelowTheThresholdIsNotReported) {
     GrowthReportingAllocator<int> allocator(&reporter_);
     int* block = allocator.allocate(1);

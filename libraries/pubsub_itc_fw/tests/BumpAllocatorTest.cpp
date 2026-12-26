@@ -58,6 +58,30 @@ TEST_F(BumpAllocatorTest, MeasuringModeAllocateStillAdvancesBytesUsed) {
     EXPECT_GT(arena.bytes_used(), sizeof(int32_t) * 4);
 }
 
+// An allocator with no storage measures, and hands out no pointer, whatever capacity it was given. Measuring allocators
+// are made with a capacity of zero, where every request exceeds the capacity anyway; this is the case where the
+// capacity alone would let a request through, as when a caller passes the size it means to use later. Without the
+// check for no storage, it would hand out the start of no storage plus an offset, a small address that is not
+// nullptr after the first allocation, and an encoder that wrote through it would crash.
+TEST_F(BumpAllocatorTest, AnAllocatorWithNoStorageNeverHandsOutAPointerWhateverItsCapacity) {
+    BumpAllocator arena(nullptr, small_buffer_size);
+    EXPECT_TRUE(arena.is_measuring());
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(arena.allocate<int64_t>(2), nullptr) << "allocation " << i + 1;
+    }
+    EXPECT_EQ(arena.bytes_used(), sizeof(int64_t) * 4 * 2);
+}
+
+// A failed allocation still adds to bytes_used(), so that a measuring pass learns the size wanted, and so bytes_used()
+// can exceed the capacity. bytes_remaining() must then be zero: a subtraction would wrap round to an enormous number,
+// and the matching engine reads bytes_remaining() to decide whether a reply fits.
+TEST_F(BumpAllocatorTest, NoBytesRemainOnceAnAllocationHasNotFitted) {
+    BumpAllocator arena(small_buffer_.data(), small_buffer_.size());
+    EXPECT_EQ(arena.allocate<uint8_t>(small_buffer_size + 1), nullptr);
+    ASSERT_GT(arena.bytes_used(), arena.bytes_capacity());
+    EXPECT_EQ(arena.bytes_remaining(), 0U);
+}
+
 TEST_F(BumpAllocatorTest, TwoPassPatternMeasureThenAllocate) {
     // Pass 1: measure with nullptr to discover bytes needed.
     BumpAllocator measuring_arena(nullptr, 0);

@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <gtest/gtest.h>
@@ -70,6 +71,26 @@ TEST(MemoryLockingAllocatorTest, ABlockThatCannotBeLockedIsStillGivenAndTheFailu
     EXPECT_EQ(record.locked_bytes, 0U);
     EXPECT_EQ(block[one_mebibyte - 1], 7) << "the block must be usable although it is not locked";
     EXPECT_NE(why_locking_failed(record.error).find("ENOMEM"), std::string::npos);
+}
+
+// A block that could not be locked was never counted in locked_bytes, so giving it back must not lower the count: a
+// subtraction of its size from zero would wrap round to an enormous number of bytes said to be locked.
+TEST(MemoryLockingAllocatorTest, GivingBackABlockThatWasNeverLockedLeavesTheCountAtZero) {
+    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    }
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root may lock memory whatever its limit, so a lowered limit cannot make locking fail";
+    }
+    MemoryLockRecord record;
+    const LockedMemoryLimitLowered limit(static_cast<rlim_t>(64) * 1024);
+    {
+        std::vector<uint8_t, MemoryLockingAllocator<uint8_t>> block(MemoryLockingAllocator<uint8_t>(nullptr, &record));
+        block.resize(one_mebibyte, 7);
+        ASSERT_EQ(record.error, ENOMEM) << "locking did not fail, so this test checks nothing";
+        ASSERT_EQ(record.locked_bytes, 0U);
+    }
+    EXPECT_EQ(record.locked_bytes, 0U);
 }
 
 TEST(MemoryLockingAllocatorTest, OnlyTheFirstFailureIsKept) {

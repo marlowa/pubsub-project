@@ -2287,7 +2287,36 @@ did.
 
 Each test was shown to fail in three runs out of three with its fault put back.
 
-Batch 1c-iii, `BumpAllocator`, `GrowthReportingAllocator` and `MemoryLockingAllocator`, follows.
+**Batch 1c-iii, 26 December 2026: the three small allocators.** 31 faults were put into `BumpAllocator`, which hands
+out blocks one after another from a buffer it is given and is used to encode and decode messages, with no buffer at
+all to measure the size a message needs; `GrowthReportingAllocator`, an allocator for standard containers that tells
+a handler of each allocation at or above a threshold and remembers the largest; and `MemoryLockingAllocator`, which
+also locks what it allocates into memory and counts the bytes locked. Each was run three times against the
+ordinary build, with the three allocators' tests and those of the framework's code that uses them: 216 tests. None of
+the three has a memory ordering whose weakening would mean anything, so there is no ThreadSanitizer group. Each fault
+that no chosen test caught was then run once against all of the framework's unit tests, which caught none of them.
+
+- **In `BumpAllocator`, 10 of 12 were caught.** The two not caught are below.
+- **In `GrowthReportingAllocator`, 8 of 9 were caught.** An allocation of exactly the threshold not being reported was
+  not; the boundary was checked only from below.
+- **In `MemoryLockingAllocator`, 9 of 10 were caught,** including memory given back not being unlocked, which the
+  tests see by reading the process's locked memory from the operating system. A block that could not be locked and is
+  given back lowering the count of locked bytes below zero was not.
+
+| What the code does | The test |
+|---|---|
+| An allocator with no storage hands out no pointer, whatever capacity it was given | `BumpAllocatorTest.AnAllocatorWithNoStorageNeverHandsOutAPointerWhateverItsCapacity`, new. Every measuring allocator in the code is made with a capacity of zero, where every request exceeds the capacity anyway, so the check for no storage protects only an allocator given a capacity as well; without it, every allocation after the first would be a small address that is not `nullptr` |
+| `bytes_remaining()` is zero once an allocation has not fitted | `BumpAllocatorTest.NoBytesRemainOnceAnAllocationHasNotFitted`, new. A failed allocation still adds to the bytes used, so they can exceed the capacity, and a subtraction would wrap round to an enormous number; the matching engine reads `bytes_remaining()` |
+| An allocation of exactly the threshold is reported | `GrowthReportingAllocatorTest.AnAllocationOfExactlyTheThresholdIsReported`, new |
+| Giving back a block that was never locked leaves the count of locked bytes at zero | `MemoryLockingAllocatorTest.GivingBackABlockThatWasNeverLockedLeavesTheCountAtZero`, new; it lowers the limit on locked memory so that locking fails, as the test of a failure to lock does |
+
+Each test was shown to fail in three runs out of three with its fault put back. All 1,539 of the framework's unit
+tests pass, and the three allocators' tests are clean under ThreadSanitizer.
+
+**Batch 1 is finished.** The reactor, timers, deadline tables, queues and allocators have been checked: 208 faults in five
+batches, each fault caught by no test now either caught by a new or stronger test or recorded above with the reason
+it is not. What is left of this
+entry is the rest of the framework library's tests, in batches of the same kind.
 
 **The lock-free structures need more than one run of each break.** A defect such as the ABA problem in the
 free list (a thread reads the head, another takes that node and the next and puts the first back, and the first
