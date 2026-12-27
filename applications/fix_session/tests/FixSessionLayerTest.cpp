@@ -393,7 +393,9 @@ TEST_F(FixSessionLayerTest, AResendGapFillsWhatCannotBeSentAgainAndHoldsNewMessa
     owner_.sent_again = {3, 5};
 
     EXPECT_EQ(receive(MsgType::ResendRequest, "2", {{Tag::BeginSeqNo, "2"}, {Tag::EndSeqNo, "0"}}), FixSessionLayer::Disposition::Handled);
-    ASSERT_TRUE(owner_.fetched.has_value());
+    if (!owner_.fetched.has_value()) {
+        FAIL() << "owner_.fetched has no value";
+    }
     EXPECT_EQ(owner_.fetched->first, 2);
     EXPECT_EQ(owner_.fetched->second, 0);
     EXPECT_TRUE(session_.resending());
@@ -424,7 +426,9 @@ TEST_F(FixSessionLayerTest, AResendGapFillsWhatCannotBeSentAgainAndHoldsNewMessa
     EXPECT_EQ(owner_.sent[5].seq_num(), 7) << "the held answer takes the first new number";
     EXPECT_EQ(owner_.sent[5].field(Tag::TestReqID), "DURING");
     EXPECT_EQ(owner_.gap_fills, 3);
-    ASSERT_TRUE(owner_.resend_ended.has_value());
+    if (!owner_.resend_ended.has_value()) {
+        FAIL() << "owner_.resend_ended has no value";
+    }
     EXPECT_EQ(owner_.resend_ended->messages_sent_again, 2);
     EXPECT_EQ(owner_.resend_ended->gap_filled_from, 6);
     EXPECT_EQ(owner_.resend_ended->gap_filled_to, 7);

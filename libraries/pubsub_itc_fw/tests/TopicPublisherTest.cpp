@@ -6,6 +6,7 @@
 #include <fstream>
 #include <ios>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -76,7 +77,7 @@ class TopicPublisherTest : public ::testing::Test {
         const std::vector<uint8_t> payload(32, 0x5a);
         for (int i = 0; i < count; ++i) {
             ++last_seq_no_;
-            wal_->append(last_seq_no_, record_type, payload.data(), static_cast<int>(payload.size()), last_seq_no_, 1);
+            wal().append(last_seq_no_, record_type, payload.data(), static_cast<int>(payload.size()), last_seq_no_, 1);
         }
     }
 
@@ -84,7 +85,7 @@ class TopicPublisherTest : public ::testing::Test {
     void append_and_tell(int count, int16_t record_type) {
         for (int i = 0; i < count; ++i) {
             append(1, record_type);
-            publisher_->notify_record_appended(last_seq_no_, record_type);
+            publisher().notify_record_appended(last_seq_no_, record_type);
         }
     }
 
@@ -94,12 +95,12 @@ class TopicPublisherTest : public ::testing::Test {
         request.subscriber_id = "subscriber";
         request.role = TopicChannelRole::Data;
         request.from_seq_no = from_seq_no;
-        publisher_->on_subscribe_request(connection_, request);
+        publisher().on_subscribe_request(connection_, request);
     }
 
     // Every record these tests append has the same size, so the first entry ends a third of the way through three.
     void copy_first_entry_to_the_write_position() {
-        const WalPosition end = wal_->write_position();
+        const WalPosition end = wal().write_position();
         ASSERT_EQ(end.segment, 0U);
         ASSERT_EQ(last_seq_no_, 3);
         std::vector<char> entry(end.offset / 3);
@@ -122,7 +123,7 @@ class TopicPublisherTest : public ::testing::Test {
     // Tells the publisher its connection can be written to, as the reactor does once each time it is asked.
     void tell_writable() {
         ++writable_notifications_given_;
-        publisher_->on_connection_writable(connection_);
+        publisher().on_connection_writable(connection_);
     }
 
     // Tells the publisher its connection can be written to, once for each time it has asked to be told and not yet been, until it
@@ -145,6 +146,31 @@ class TopicPublisherTest : public ::testing::Test {
     int64_t last_seq_no_{0};
     RecordingHost host_;
     std::optional<TopicPublisher> publisher_;
+    // The WAL and the publisher, which SetUp makes; a test that reaches either without it is broken.
+    [[nodiscard]] Wal& wal() {
+        if (!wal_.has_value()) {
+            throw std::runtime_error("TopicPublisherTest: the WAL has not been made");
+        }
+        return *wal_;
+    }
+    [[nodiscard]] const Wal& wal() const {
+        if (!wal_.has_value()) {
+            throw std::runtime_error("TopicPublisherTest: the WAL has not been made");
+        }
+        return *wal_;
+    }
+    [[nodiscard]] TopicPublisher& publisher() {
+        if (!publisher_.has_value()) {
+            throw std::runtime_error("TopicPublisherTest: the publisher has not been made");
+        }
+        return *publisher_;
+    }
+    [[nodiscard]] const TopicPublisher& publisher() const {
+        if (!publisher_.has_value()) {
+            throw std::runtime_error("TopicPublisherTest: the publisher has not been made");
+        }
+        return *publisher_;
+    }
     // How many times the tests have told the publisher its connection can be written to.
     int writable_notifications_given_{0};
     const ConnectionID connection_{1};
@@ -174,7 +200,7 @@ TEST_F(TopicPublisherTest, ARecordAppendedWhileTheWalIsStillBeingReadIsSentOnceA
     subscribe(0);
 
     append(1, topic_record_type);
-    publisher_->notify_record_appended(last_seq_no_, topic_record_type);
+    publisher().notify_record_appended(last_seq_no_, topic_record_type);
     EXPECT_TRUE(host_.seq_nos_sent.empty()) << "being told of a record must not start another read while one is under way";
     EXPECT_EQ(host_.writable_notifications_requested, 1);
 
@@ -192,7 +218,7 @@ TEST_F(TopicPublisherTest, ASubscriberIsReadForInBoundedTurnsThroughRecordsThePu
     const int requested_before = host_.writable_notifications_requested;
     append(2 * TopicPublisher::max_records_read_per_turn, other_record_type);
     append(1, topic_record_type);
-    publisher_->notify_record_appended(last_seq_no_, topic_record_type);
+    publisher().notify_record_appended(last_seq_no_, topic_record_type);
     EXPECT_EQ(host_.seq_nos_sent, std::vector<int64_t>{1});
     EXPECT_EQ(host_.writable_notifications_requested, requested_before + 1);
 
@@ -218,11 +244,11 @@ TEST_F(TopicPublisherTest, ARecordOfTheTopicWrittenWhileThePublisherDidNotLeadIs
     subscribe(0);
     write_until_caught_up();
 
-    publisher_->set_leader(false);
+    publisher().set_leader(false);
     append_and_tell(10, other_record_type);
     append_and_tell(1, topic_record_type);
     const int64_t written_while_not_leading = last_seq_no_;
-    publisher_->set_leader(true);
+    publisher().set_leader(true);
     append_and_tell(10, other_record_type);
     append_and_tell(1, topic_record_type);
     write_until_caught_up();
@@ -284,9 +310,9 @@ TEST_F(TopicPublisherTest, CarriesOnInTheNextSegmentAfterCatchingUpAtTheEndOfOne
     append(1, topic_record_type);
     subscribe(0);
     std::vector<int64_t> expected{1};
-    while (wal_->write_position().segment < 3) {
+    while (wal().write_position().segment < 3) {
         append(1, topic_record_type);
-        publisher_->notify_record_appended(last_seq_no_, topic_record_type);
+        publisher().notify_record_appended(last_seq_no_, topic_record_type);
         write_until_caught_up();
         expected.push_back(last_seq_no_);
     }
@@ -295,7 +321,7 @@ TEST_F(TopicPublisherTest, CarriesOnInTheNextSegmentAfterCatchingUpAtTheEndOfOne
 
 TEST_F(TopicPublisherTest, RefusesToReadPastADamagedRecord) {
     append(5, topic_record_type);
-    change_a_byte_of_the_first_segment(2 * (wal_->write_position().offset / 5) + 40);
+    change_a_byte_of_the_first_segment(2 * (wal().write_position().offset / 5) + 40);
 
     EXPECT_THROW(subscribe(0), PubSubItcException);
 }

@@ -297,7 +297,9 @@ TEST_F(ReplicatedWalCommandTest, TheRecordHoldingACommandIsNamed) {
     EXPECT_EQ(record_of(wal_->find_command("MEMBER/order-3", the_whole_wal)), std::optional<int64_t>{3});
     EXPECT_EQ(record_of(wal_->find_command("MEMBER/order-4", the_whole_wal)), std::nullopt);
     EXPECT_EQ(wal_->command_check_counts().searched, 0);
-    ASSERT_TRUE(second.has_value() && second->position.has_value());
+    if (!second.has_value() || !second->position.has_value()) {
+        FAIL() << "the command found holds no position";
+    }
     EXPECT_EQ(record_at(dir_, *second->position), 2) << "the position given is where the command's record starts";
 }
 

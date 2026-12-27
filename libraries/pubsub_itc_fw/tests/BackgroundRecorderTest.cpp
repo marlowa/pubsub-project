@@ -63,7 +63,9 @@ TEST(BackgroundRecorderTest, AWriteIsStartedAndItsOutcomeReadLater) {
     record.count = 1;
     ASSERT_TRUE(recorder.start(record));
     const std::optional<bool> outcome = wait_for_result(recorder);
-    ASSERT_TRUE(outcome.has_value());
+    if (!outcome.has_value()) {
+        FAIL() << "outcome has no value";
+    }
     EXPECT_TRUE(*outcome);
     EXPECT_EQ(disk->last_first_value.load(), 42);
     EXPECT_FALSE(recorder.result().has_value()) << "an outcome is reported once";
@@ -99,7 +101,9 @@ TEST(BackgroundRecorderTest, AFailedWriteIsReportedAsFailed) {
     BackgroundRecorder<Numbers> recorder(writes_to(disk), "TestRecorder");
     ASSERT_TRUE(recorder.start(Numbers{}));
     const std::optional<bool> outcome = wait_for_result(recorder);
-    ASSERT_TRUE(outcome.has_value());
+    if (!outcome.has_value()) {
+        FAIL() << "outcome has no value";
+    }
     EXPECT_FALSE(*outcome);
 }
 

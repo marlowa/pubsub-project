@@ -499,7 +499,11 @@ TEST_F(TradingPhaseRequestsTest, AHaltIsCarriedIntoTheNextPhase) {
     ASSERT_EQ(links_.written.size(), 2U);
     EXPECT_TRUE(links_.written[1].halted);
     EXPECT_TRUE(links_.halt.halted());
-    EXPECT_EQ(links_.halt.latest()->reason, EventReason::DeclaredByOperator);
+    const std::optional<TradingHaltState::TechnicalEventRecord> halt = links_.halt.latest();
+    if (!halt.has_value()) {
+        FAIL() << "the state holds no halt although trading is halted";
+    }
+    EXPECT_EQ(halt->reason, EventReason::DeclaredByOperator);
 }
 
 TEST_F(TradingPhaseRequestsTest, AHaltBecauseTheOrdersCannotBeAccountedForHoldsThePhase) {

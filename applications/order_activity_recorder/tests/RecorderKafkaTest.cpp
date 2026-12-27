@@ -22,6 +22,7 @@
 #include <iostream> // IWYU pragma: keep
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -215,7 +216,7 @@ class RecorderKafkaTest : public RecorderWithPublisherTest {
     // Clang refuses.
     void store_message(rd_kafka_headers_t* headers) const {
         const std::unique_ptr<rd_kafka_t, KafkaClientDeleter> client =
-            make_client(RD_KAFKA_PRODUCER, external_messaging::make_producer_properties(*messaging_.kafka, "test"));
+            make_client(RD_KAFKA_PRODUCER, external_messaging::make_producer_properties(kafka(), "test"));
         ASSERT_NE(client, nullptr);
         std::array<rd_kafka_vu_t, 2> arguments{};
         arguments[0].vtype = RD_KAFKA_VTYPE_TOPIC;
@@ -234,7 +235,7 @@ class RecorderKafkaTest : public RecorderWithPublisherTest {
     // Everything on the topic, read as a consumer does.
     std::vector<StoredMessage> stored() const {
         std::vector<StoredMessage> messages;
-        const external_messaging::KafkaProperties properties = external_messaging::make_reader_properties(*messaging_.kafka, "test");
+        const external_messaging::KafkaProperties properties = external_messaging::make_reader_properties(kafka(), "test");
         const std::unique_ptr<rd_kafka_t, KafkaClientDeleter> client = make_client(RD_KAFKA_CONSUMER, properties);
         EXPECT_NE(client, nullptr);
         rd_kafka_topic_t* topic = rd_kafka_topic_new(client.get(), topic_.c_str(), nullptr);
@@ -292,6 +293,19 @@ class RecorderKafkaTest : public RecorderWithPublisherTest {
     }
 
     external_messaging::ExternalMessagingConfiguration messaging_;
+    // The Kafka settings, which SetUp fills in; a test that reaches them without them is broken.
+    [[nodiscard]] external_messaging::KafkaConnectionConfiguration& kafka() {
+        if (!messaging_.kafka.has_value()) {
+            throw std::runtime_error("RecorderKafkaTest: the Kafka settings have not been filled in");
+        }
+        return *messaging_.kafka;
+    }
+    [[nodiscard]] const external_messaging::KafkaConnectionConfiguration& kafka() const {
+        if (!messaging_.kafka.has_value()) {
+            throw std::runtime_error("RecorderKafkaTest: the Kafka settings have not been filled in");
+        }
+        return *messaging_.kafka;
+    }
     std::string topic_;
     int64_t last_record_{0};
 
@@ -358,7 +372,7 @@ TEST_F(RecorderKafkaTest, EveryEventIsPublishedInOrderAndOnlyOnce) {
 
 TEST_F(RecorderKafkaTest, CompressionCanBeTurnedOff) {
     create_topic();
-    messaging_.kafka->compress_events = false;
+    kafka().compress_events = false;
     publish_day(1000);
     start_recorder();
     ASSERT_TRUE(wait_until_everything_is_finished_with());
@@ -368,12 +382,12 @@ TEST_F(RecorderKafkaTest, CompressionCanBeTurnedOff) {
 
 TEST_F(RecorderKafkaTest, ItCanProveWhoItIsWithACertificate) {
     create_topic();
-    messaging_.kafka->authentication = external_messaging::KafkaAuthentication::TlsCertificate;
-    messaging_.kafka->bootstrap_servers = {setting("PUBSUB_KAFKA_TEST_CERTIFICATE_SERVER")};
-    messaging_.kafka->client_certificate_file = setting("PUBSUB_KAFKA_TEST_CLIENT_CERTIFICATE");
-    messaging_.kafka->client_key_file = setting("PUBSUB_KAFKA_TEST_CLIENT_KEY");
-    messaging_.kafka->username.clear();
-    messaging_.kafka->password.clear();
+    kafka().authentication = external_messaging::KafkaAuthentication::TlsCertificate;
+    kafka().bootstrap_servers = {setting("PUBSUB_KAFKA_TEST_CERTIFICATE_SERVER")};
+    kafka().client_certificate_file = setting("PUBSUB_KAFKA_TEST_CLIENT_CERTIFICATE");
+    kafka().client_key_file = setting("PUBSUB_KAFKA_TEST_CLIENT_KEY");
+    kafka().username.clear();
+    kafka().password.clear();
     publish_day(1000);
     start_recorder();
     ASSERT_TRUE(wait_until_everything_is_finished_with());
@@ -441,7 +455,7 @@ TEST_F(RecorderKerberosTest, AKeyThatHasBeenReplacedIsReportedAndNothingIsPublis
 // The server's certificate is not signed by an authority the recorder trusts. The recorder's own certificate stands in for another authority's.
 TEST_F(RecorderKafkaTest, AServerWhoseCertificateIsNotTrustedIsSentNothing) {
     create_topic();
-    messaging_.kafka->trusted_certificates_file = setting("PUBSUB_KAFKA_TEST_CLIENT_CERTIFICATE");
+    kafka().trusted_certificates_file = setting("PUBSUB_KAFKA_TEST_CLIENT_CERTIFICATE");
     publish_day(1000);
     start_recorder();
     // The reason reaches the person reading the log.
@@ -704,7 +718,7 @@ TEST_F(RecorderKafkaTest, KafkaIsNotRunningWhenTheRecorderStarts) {
 
 TEST_F(RecorderKafkaTest, AWrongPasswordIsReported) {
     create_topic();
-    messaging_.kafka->password = "not the password";
+    kafka().password = "not the password";
     publish_day(1000);
     producer_.cannot_store_alarm_after = std::chrono::seconds(3);
     start_recorder();

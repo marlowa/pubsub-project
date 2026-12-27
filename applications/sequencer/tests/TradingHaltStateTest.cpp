@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstdint>
+#include <optional>
 
 #include <gtest/gtest.h>
 
@@ -30,16 +31,23 @@ TEST(TradingHaltStateTest, TheLatestTechnicalEventSaysWhetherTradingIsHalted) {
     state.note_members_command(5);
     EXPECT_TRUE(state.note_technical_event(8, true, Reason::RecoveryTooLong)) << "halting changes the state";
     EXPECT_TRUE(state.halted());
-    ASSERT_TRUE(state.latest().has_value());
-    EXPECT_EQ(state.latest()->seq_no, 8);
-    EXPECT_EQ(state.latest()->reason, Reason::RecoveryTooLong);
-    EXPECT_EQ(state.latest()->last_members_command_before, 5);
+    const std::optional<TradingHaltState::TechnicalEventRecord> halt = state.latest();
+    if (!halt.has_value()) {
+        FAIL() << "the state holds no TechnicalEvent after one was noted";
+    }
+    EXPECT_EQ(halt->seq_no, 8);
+    EXPECT_EQ(halt->reason, Reason::RecoveryTooLong);
+    EXPECT_EQ(halt->last_members_command_before, 5);
 
     EXPECT_FALSE(state.note_technical_event(9, true, Reason::DeclaredByOperator)) << "a second halt changes nothing";
     state.note_members_command(10);
     EXPECT_TRUE(state.note_technical_event(12, false, Reason::LiftedByOperator)) << "lifting changes the state";
     EXPECT_FALSE(state.halted());
-    EXPECT_EQ(state.latest()->last_members_command_before, 10);
+    const std::optional<TradingHaltState::TechnicalEventRecord> lift = state.latest();
+    if (!lift.has_value()) {
+        FAIL() << "the state holds no TechnicalEvent after the lift was noted";
+    }
+    EXPECT_EQ(lift->last_members_command_before, 10);
 }
 
 // A discard that removes a lift leaves trading halted again; one that removes the halt leaves it not halted.
@@ -64,7 +72,11 @@ TEST(TradingHaltStateTest, ADiscardFindsTheLastMembersCommandLeft) {
     static_cast<void>(state.discard_after(25));
     EXPECT_EQ(state.last_members_command(), 20);
     static_cast<void>(state.note_technical_event(26, true, Reason::DeclaredByOperator));
-    EXPECT_EQ(state.latest()->last_members_command_before, 20);
+    const std::optional<TradingHaltState::TechnicalEventRecord> halt = state.latest();
+    if (!halt.has_value()) {
+        FAIL() << "the state holds no TechnicalEvent after the halt was noted";
+    }
+    EXPECT_EQ(halt->last_members_command_before, 20);
 }
 
 // More members' commands than are kept: the oldest are forgotten, and the latest of those is still known exactly.

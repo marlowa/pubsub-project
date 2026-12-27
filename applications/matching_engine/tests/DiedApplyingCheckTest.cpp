@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -115,8 +116,11 @@ TEST_F(DiedApplyingCheckTest, APeerThatAppliedTheCommandSettlesIt) {
     EXPECT_EQ(links_.outcomes, (std::vector<Outcome>{Outcome::PeerAppliedIt}));
     EXPECT_EQ(links_.settled_command, 7);
     EXPECT_FALSE(links_.peer_timer_running);
-    ASSERT_TRUE(check_->outcome().has_value());
-    EXPECT_EQ(*check_->outcome(), Outcome::PeerAppliedIt);
+    const std::optional<Outcome>& outcome = check_->outcome();
+    if (!outcome.has_value()) {
+        FAIL() << "the check settled with no outcome";
+    }
+    EXPECT_EQ(*outcome, Outcome::PeerAppliedIt);
 }
 
 TEST_F(DiedApplyingCheckTest, APeerThatDidNotApplyItSendsTheQuestionToTheSequencers) {

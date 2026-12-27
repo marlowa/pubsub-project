@@ -49,7 +49,9 @@ TEST_F(LeasePromiseStoreTest, AStoredPromiseIsReadBackDuringTheSameBoot) {
     const Clock::time_point until = Clock::time_point{} + milliseconds{123'456};
     ASSERT_TRUE(store.record(pubsub_itc_fw::LeasePromiseRecord{2, until, {}}));
     const auto record = store.load();
-    ASSERT_TRUE(record.has_value());
+    if (!record.has_value()) {
+        FAIL() << "record has no value";
+    }
     EXPECT_EQ(record->promised_to, 2);
     EXPECT_EQ(record->until, until);
 }
@@ -58,7 +60,9 @@ TEST_F(LeasePromiseStoreTest, NoPromiseIsRecordedAsZero) {
     pubsub_itc_fw::LeasePromiseStore store(path_, "boot-a", 20'261'116);
     ASSERT_TRUE(store.record(pubsub_itc_fw::LeasePromiseRecord{0, Clock::time_point{} + milliseconds{5}, {}}));
     const auto record = store.load();
-    ASSERT_TRUE(record.has_value());
+    if (!record.has_value()) {
+        FAIL() << "record has no value";
+    }
     EXPECT_EQ(record->promised_to, 0);
 }
 
@@ -92,7 +96,9 @@ TEST_F(LeasePromiseStoreTest, AStatementIsKeptWithThePromise) {
     const pubsub_itc_fw::LeaderStatement statement{1, 5, 2, false};
     ASSERT_TRUE(store.record(pubsub_itc_fw::LeasePromiseRecord{2, Clock::time_point{} + milliseconds{5}, statement}));
     const auto record = store.load();
-    ASSERT_TRUE(record.has_value());
+    if (!record.has_value()) {
+        FAIL() << "record has no value";
+    }
     EXPECT_TRUE(record->statement.same_as(statement));
     EXPECT_FALSE(record->statement.peer_may_lead);
     EXPECT_TRUE(store.load_statement().same_as(statement));
@@ -113,7 +119,9 @@ TEST_F(LeasePromiseStoreTest, AStatementIsBelievedAfterAReboot) {
 TEST_F(LeasePromiseStoreTest, ARecordWithoutAStatementReadsAsHoldingNone) {
     std::ofstream(path_) << "boot-a 2 5\n";
     const auto record = pubsub_itc_fw::LeasePromiseStore(path_, "boot-a", 20'261'116).load();
-    ASSERT_TRUE(record.has_value());
+    if (!record.has_value()) {
+        FAIL() << "record has no value";
+    }
     EXPECT_EQ(record->promised_to, 2);
     EXPECT_EQ(record->statement.leader_id, 0);
 }

@@ -41,6 +41,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -123,8 +124,8 @@ class PairSimulation {
                 act(i);
             }
             if (acting(0) && acting(1)) {
-                return fmt::format("step {}: instances 1 and 2 are both acting as leader, at epochs {} and {}", step, instances_[0]->epoch(),
-                                   instances_[1]->epoch());
+                return fmt::format("step {}: instances 1 and 2 are both acting as leader, at epochs {} and {}", step, instance_at(0).epoch(),
+                                   instance_at(1).epoch());
             }
             check_the_leader_holds_every_acted_command(step);
             if (!violation_.empty()) {
@@ -195,7 +196,7 @@ class PairSimulation {
     };
 
     [[nodiscard]] bool acting(int i) const {
-        return instances_[i].has_value() && instances_[i]->acting(now_);
+        return instances_[i].has_value() && instance_at(i).acting(now_);
     }
 
     // The arbiter's clock, which may run ahead of the instances' clocks.
@@ -217,7 +218,7 @@ class PairSimulation {
     void start_instance(int i) {
         instances_[i].emplace(i + 1, lease_period, drift_allowance, now_, stored_epoch_[i], statements);
         if (options_.instances_keep_their_statement) {
-            instances_[i]->restore_recorded_statement(stored_statement_[i]);
+            instance_at(i).restore_recorded_statement(stored_statement_[i]);
         } else {
             stored_statement_[i] = pubsub_itc_fw::LeaderStatement{};
         }
@@ -347,7 +348,7 @@ class PairSimulation {
             answer_request(message);
             return;
         }
-        pubsub_itc_fw::LeaseParticipant& instance = *instances_[message.to - 1];
+        pubsub_itc_fw::LeaseParticipant& instance = instance_at(message.to - 1);
         const int i = static_cast<int>(message.to - 1);
         if (message.kind == Kind::Grant) {
             if (instance.on_grant(message.from, message.request_id, message.epoch, now_) == pubsub_itc_fw::LeaseHolder::Event::BecameLeader) {
@@ -383,15 +384,15 @@ class PairSimulation {
         bool refused_while_recording = false;
         const bool carries_statement = message.statement.leader_id != 0;
         if (message.to == arbiter_id) {
-            answer = arbiter_->consider(message.from, message.epoch, arbiter_now());
+            answer = arbiter().consider(message.from, message.epoch, arbiter_now());
             if (answer.verdict == pubsub_itc_fw::LeaseVoter::Verdict::Granted && carries_statement) {
-                arbiter_->record_statement(message.statement);
-                arbiter_statement_on_disk_ = arbiter_->recorded_statement();
-                echoed = arbiter_->holds_statement(message.statement) ? message.statement.number : 0;
+                arbiter().record_statement(message.statement);
+                arbiter_statement_on_disk_ = arbiter().recorded_statement();
+                echoed = arbiter().holds_statement(message.statement) ? message.statement.number : 0;
             }
         } else {
             const int i = static_cast<int>(message.to - 1);
-            pubsub_itc_fw::LeaseParticipant& voter = *instances_[i];
+            pubsub_itc_fw::LeaseParticipant& voter = instance_at(i);
             answer = voter.on_peer_request(message.from, message.epoch, now_).answer;
             stored_epoch_[i] = voter.highest_epoch();
             if (answer.verdict == pubsub_itc_fw::LeaseVoter::Verdict::Granted && carries_statement) {
@@ -419,7 +420,7 @@ class PairSimulation {
     }
 
     void ask_each_voter(int i, int32_t epoch) {
-        pubsub_itc_fw::LeaseParticipant& instance = *instances_[i];
+        pubsub_itc_fw::LeaseParticipant& instance = instance_at(i);
         const int64_t self = i + 1;
         const int64_t peer = self == 1 ? 2 : 1;
         for (const int64_t voter : {peer, arbiter_id}) {
@@ -438,7 +439,7 @@ class PairSimulation {
 
     // The acting leader writes commands, copies its log to its peer, and has the engine act on them.
     void handle_commands(int i) {
-        pubsub_itc_fw::LeaseParticipant& instance = *instances_[i];
+        pubsub_itc_fw::LeaseParticipant& instance = instance_at(i);
         const int peer = 1 - i;
         Log& log = logs_[i];
         if (chance(0.05)) {
@@ -499,7 +500,7 @@ class PairSimulation {
         if (!instances_[i].has_value()) {
             return;
         }
-        pubsub_itc_fw::LeaseParticipant& instance = *instances_[i];
+        pubsub_itc_fw::LeaseParticipant& instance = instance_at(i);
         static_cast<void>(instance.stop_if_lease_ran_out(now_));
         if (instance.acting(now_) && now_ - last_renewal_[i] >= renewal_interval) {
             last_renewal_[i] = now_;
@@ -529,6 +530,34 @@ class PairSimulation {
     Clock::time_point last_renewal_[2]{};
     Clock::time_point asked_at_[2]{};
     std::optional<pubsub_itc_fw::LeaseVoter> arbiter_;
+    // Instance @p index of the pair, and the arbiter, which the simulation makes before it sends them anything; reaching
+    // either while it is down is a fault in the simulation.
+    [[nodiscard]] pubsub_itc_fw::LeaseParticipant& instance_at(size_t index) {
+        std::optional<pubsub_itc_fw::LeaseParticipant>& instance = instances_[index];
+        if (!instance.has_value()) {
+            throw std::runtime_error("PairSimulation: the instance is down");
+        }
+        return *instance;
+    }
+    [[nodiscard]] const pubsub_itc_fw::LeaseParticipant& instance_at(size_t index) const {
+        const std::optional<pubsub_itc_fw::LeaseParticipant>& instance = instances_[index];
+        if (!instance.has_value()) {
+            throw std::runtime_error("PairSimulation: the instance is down");
+        }
+        return *instance;
+    }
+    [[nodiscard]] pubsub_itc_fw::LeaseVoter& arbiter() {
+        if (!arbiter_.has_value()) {
+            throw std::runtime_error("PairSimulation: the arbiter has not been made");
+        }
+        return *arbiter_;
+    }
+    [[nodiscard]] const pubsub_itc_fw::LeaseVoter& arbiter() const {
+        if (!arbiter_.has_value()) {
+            throw std::runtime_error("PairSimulation: the arbiter has not been made");
+        }
+        return *arbiter_;
+    }
     pubsub_itc_fw::LeaderStatement stored_statement_[2]{};
     pubsub_itc_fw::LeaderStatement arbiter_statement_on_disk_{};
     Log logs_[2];

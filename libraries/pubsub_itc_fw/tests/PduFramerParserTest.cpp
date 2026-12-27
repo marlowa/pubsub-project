@@ -487,7 +487,9 @@ TEST_F(PduFramerParserTest, ParseSingleCompletePdu) {
 
     // One FrameworkPdu message should be in the queue.
     auto message = thread_->get_queue().dequeue();
-    ASSERT_TRUE(message.has_value());
+    if (!message.has_value()) {
+        FAIL() << "message has no value";
+    }
     EXPECT_EQ(message->type().as_tag(), EventType::FrameworkPdu);
     EXPECT_EQ(message->payload_size(), static_cast<int>(sizeof(payload)));
     EXPECT_EQ(std::memcmp(message->payload(), payload, sizeof(payload)), 0);
@@ -511,8 +513,12 @@ TEST_F(PduFramerParserTest, ParseTwoConsecutivePdus) {
     auto message1 = thread_->get_queue().dequeue();
     auto message2 = thread_->get_queue().dequeue();
 
-    ASSERT_TRUE(message1.has_value());
-    ASSERT_TRUE(message2.has_value());
+    if (!message1.has_value()) {
+        FAIL() << "message1 has no value";
+    }
+    if (!message2.has_value()) {
+        FAIL() << "message2 has no value";
+    }
     EXPECT_EQ(message1->payload_size(), static_cast<int>(sizeof(p1)));
     EXPECT_EQ(message2->payload_size(), static_cast<int>(sizeof(p2)));
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
@@ -617,7 +623,9 @@ TEST_F(PduFramerParserTest, RoundTripFramerToParser) {
     ASSERT_TRUE(recv_ok);
 
     auto message = thread_->get_queue().dequeue();
-    ASSERT_TRUE(message.has_value());
+    if (!message.has_value()) {
+        FAIL() << "message has no value";
+    }
     EXPECT_EQ(message->type().as_tag(), EventType::FrameworkPdu);
     EXPECT_EQ(message->payload_size(), static_cast<int>(sizeof(payload)));
     EXPECT_EQ(std::memcmp(message->payload(), payload, sizeof(payload)), 0);

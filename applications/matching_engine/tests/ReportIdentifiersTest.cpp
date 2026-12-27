@@ -99,14 +99,18 @@ TEST(ReportIdentifiersTest, IdentifiersOfDifferentPositionsDifferAndTurnBackInto
             const std::string exec_id(identifiers.exec_id(buffer, sequence_number, place));
             EXPECT_TRUE(seen.insert(exec_id).second) << exec_id << " was made twice";
             const auto position = identifiers.position_of(exec_id);
-            ASSERT_TRUE(position.has_value());
+            if (!position.has_value()) {
+                FAIL() << "position has no value";
+            }
             EXPECT_EQ(position->kind, ReportIdentifiers::Kind::report);
             EXPECT_EQ(position->sequence_number, sequence_number);
             EXPECT_EQ(position->place, place);
         }
         const std::string order_id(identifiers.order_id(buffer, sequence_number));
         const auto position = identifiers.position_of(order_id);
-        ASSERT_TRUE(position.has_value());
+        if (!position.has_value()) {
+            FAIL() << "position has no value";
+        }
         EXPECT_EQ(position->kind, ReportIdentifiers::Kind::order);
         EXPECT_EQ(position->sequence_number, sequence_number);
         EXPECT_EQ(position->place, 0);

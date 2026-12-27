@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -141,6 +142,16 @@ class ReportForwardingTest : public ::testing::Test {
     pubsub_itc_fw::QuillLogger logger_{pubsub_itc_fw::FwLogLevel::Info, [this](const std::string& line) { log_.push_back(line); }};
     RecordingLinks links_;
     std::unique_ptr<ReportForwarding> forwarding_;
+
+    // The number of the last report forwarded. A test calls it only once a report has been forwarded, so if none has, the
+    // test is broken, and it is stopped with an exception.
+    [[nodiscard]] int64_t forwarded_through_number() const {
+        const std::optional<EngineReportPosition> through = forwarding_->forwarded_through();
+        if (!through.has_value()) {
+            throw std::runtime_error("ReportForwardingTest: no report has been forwarded");
+        }
+        return through->number;
+    }
 };
 
 } // namespaces
@@ -301,11 +312,11 @@ TEST_F(ReportForwardingTest, HowFarReportsAreForwardedStopsBeforeTheOldestWaitin
     EXPECT_FALSE(forwarding_->forwarded_through().has_value());
     forwarding_->report_seen(EngineReportPosition{3, 10});
     ASSERT_TRUE(forwarding_->forwarded_through().has_value());
-    EXPECT_EQ(forwarding_->forwarded_through()->number, 10);
+    EXPECT_EQ(forwarded_through_number(), 10);
     forwarding_->wait_for_commit(20, pending("MEMBER", 20, "r", EngineReportPosition{3, 8}));
-    EXPECT_EQ(forwarding_->forwarded_through()->number, 7);
+    EXPECT_EQ(forwarded_through_number(), 7);
     EXPECT_TRUE(forwarding_->hold_for_unannounced_session(pending("AWAY", 21, "r", EngineReportPosition{3, 6})));
-    EXPECT_EQ(forwarding_->forwarded_through()->number, 5);
+    EXPECT_EQ(forwarded_through_number(), 5);
 }
 
 TEST_F(ReportForwardingTest, AReportHeldForAGatewayHoldsBackHowFarReportsAreForwardedUntilItIsSent) {
@@ -315,10 +326,10 @@ TEST_F(ReportForwardingTest, AReportHeldForAGatewayHoldsBackHowFarReportsAreForw
     forwarding_->send_to_gateway(fix, 1, 5, envelope, false, EngineReportPosition{3, 8});
     forwarding_->send_to_gateway(fix, 1, 6, envelope, false, EngineReportPosition{3, 9});
     ASSERT_EQ(forwarding_->held_for_gateway(fix, 1), 2U);
-    EXPECT_EQ(forwarding_->forwarded_through()->number, 7);
+    EXPECT_EQ(forwarded_through_number(), 7);
     forwarding_->gateway_connected(fix, 1, pubsub_itc_fw::ConnectionID{31});
     EXPECT_EQ(links_.sent.size(), 2U);
-    EXPECT_EQ(forwarding_->forwarded_through()->number, 10) << "sent, so forwarded";
+    EXPECT_EQ(forwarded_through_number(), 10) << "sent, so forwarded";
 }
 
 TEST_F(ReportForwardingTest, AReportSentAgainFromTheWalAndHeldForAGatewayHoldsNothingBack) {
@@ -326,7 +337,7 @@ TEST_F(ReportForwardingTest, AReportSentAgainFromTheWalAndHeldForAGatewayHoldsNo
     const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 1, 0, envelope, false, std::nullopt);
     ASSERT_EQ(forwarding_->held_for_gateway(fix, 1), 1U);
-    EXPECT_EQ(forwarding_->forwarded_through()->number, 10);
+    EXPECT_EQ(forwarded_through_number(), 10);
 }
 
 TEST_F(ReportForwardingTest, StoppingLeadingForgetsTheOldestReportHeldForAGateway) {
@@ -334,7 +345,7 @@ TEST_F(ReportForwardingTest, StoppingLeadingForgetsTheOldestReportHeldForAGatewa
     const pubsub_itc_fw_app::WalRecord envelope{};
     forwarding_->send_to_gateway(fix, 1, 5, envelope, false, EngineReportPosition{3, 8});
     forwarding_->stopped_leading();
-    EXPECT_EQ(forwarding_->forwarded_through()->number, 10);
+    EXPECT_EQ(forwarded_through_number(), 10);
 }
 
 TEST_F(ReportForwardingTest, StoppingLeadingDiscardsEveryHeldReport) {
@@ -355,7 +366,9 @@ TEST_F(ReportForwardingTest, ALostLinkMakesItsGatewayUnannouncedAndALostConnecti
     EXPECT_TRUE(forwarding_->hold_for_unannounced_session(pending("AWAY", 6, "r6"))) << "the gateway must announce again";
     forwarding_->gateway_connected(fix, 2, pubsub_itc_fw::ConnectionID{32});
     const auto lost = forwarding_->connection_lost(pubsub_itc_fw::ConnectionID{32});
-    ASSERT_TRUE(lost.has_value());
+    if (!lost.has_value()) {
+        FAIL() << "lost has no value";
+    }
     EXPECT_EQ(*lost, ReportForwarding::gateway_key(fix, 2));
 }
 

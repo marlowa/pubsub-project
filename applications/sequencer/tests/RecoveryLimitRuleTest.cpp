@@ -37,8 +37,11 @@ TEST(RecoveryLimitRuleTest, ACatchUpThatWillNotFinishWithinTheLimitIsHaltedASeco
     // 1,000,000 records to send, at 50,000 a second: 20 seconds.
     EXPECT_FALSE(rule.halt_due(start + 1 * second, start, leads, wal_has_records, Progress{0, 1'000'000}));
     EXPECT_TRUE(rule.halt_due(start + 2 * second, start, leads, wal_has_records, Progress{50'000, 1'000'000}));
-    ASSERT_TRUE(rule.estimate_ns().has_value());
-    EXPECT_EQ(*rule.estimate_ns(), 19 * second);
+    const std::optional<int64_t> estimate_ns = rule.estimate_ns();
+    if (!estimate_ns.has_value()) {
+        FAIL() << "the rule made no estimate of the time to recover";
+    }
+    EXPECT_EQ(*estimate_ns, 19 * second);
 }
 
 // One that will finish within the limit is left to finish.

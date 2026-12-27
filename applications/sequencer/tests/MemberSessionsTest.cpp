@@ -103,7 +103,9 @@ TEST_F(MemberSessionsTest, AnInstructionNeverStatedIsEmptyNotNo) {
 TEST_F(MemberSessionsTest, AnInstructionOfNoIsKeptAsNo) {
     sessions_->instruction_stated(member_, stated(false, std::nullopt));
     const MemberSessions::CancelOnDisconnect held = sessions_->instruction(member_);
-    ASSERT_TRUE(held.enabled.has_value());
+    if (!held.enabled.has_value()) {
+        FAIL() << "held.enabled has no value";
+    }
     EXPECT_FALSE(*held.enabled);
     EXPECT_FALSE(held.grace_period_seconds.has_value());
 }
@@ -177,7 +179,9 @@ TEST_F(MemberSessionsTest, AnInstructionBelongsToOneSession) {
 
 TEST_F(MemberSessionsTest, ANewSessionIsBoundAndStartsItsNumberingAtOne) {
     const auto resumed = log_on(at(1, 11));
-    ASSERT_TRUE(resumed.has_value());
+    if (!resumed.has_value()) {
+        FAIL() << "resumed has no value";
+    }
     EXPECT_FALSE(resumed->known);
     EXPECT_EQ(resumed->outbound_seq_num, 1);
     ASSERT_NE(sessions_->destination(member_), nullptr);
@@ -197,7 +201,9 @@ TEST_F(MemberSessionsTest, AfterACleanUnbindTheReportedNumbersAreHandedBackExact
     EXPECT_EQ(sessions_->destination(member_), nullptr);
     EXPECT_EQ(links_.unbound_events, 1);
     const auto resumed = log_on(at(2, 22));
-    ASSERT_TRUE(resumed.has_value());
+    if (!resumed.has_value()) {
+        FAIL() << "resumed has no value";
+    }
     EXPECT_TRUE(resumed->known);
     EXPECT_EQ(resumed->outbound_seq_num, 40);
     EXPECT_EQ(resumed->inbound_seq_num, 25);
@@ -209,7 +215,9 @@ TEST_F(MemberSessionsTest, AfterAGatewayDiedTheOutboundNumberIsRaisedAndTheInbou
     sessions_->report_forwarded(member_);
     sessions_->report_forwarded(member_);
     const auto resumed = log_on(at(2, 22)); // bound still: the first gateway died without unbinding
-    ASSERT_TRUE(resumed.has_value());
+    if (!resumed.has_value()) {
+        FAIL() << "resumed has no value";
+    }
     EXPECT_EQ(resumed->outbound_seq_num, 40 + 2 + MemberSessions::unclean_resume_admin_allowance);
     EXPECT_EQ(resumed->inbound_seq_num, 25);
     EXPECT_TRUE(sessions_->sequence_state(member_)->delivered_figure_may_be_behind);
@@ -238,7 +246,9 @@ TEST_F(MemberSessionsTest, SequenceUpdatesNeverLowerTheNumbers) {
 TEST_F(MemberSessionsTest, ALogonThatResetsDiscardsWhatIsRemembered) {
     sessions_->sequence_update(member_, reported(40, 25));
     const auto resumed = log_on(at(1, 11), 100, true);
-    ASSERT_TRUE(resumed.has_value());
+    if (!resumed.has_value()) {
+        FAIL() << "resumed has no value";
+    }
     EXPECT_FALSE(resumed->known);
     EXPECT_EQ(resumed->outbound_seq_num, 1);
 }
@@ -257,7 +267,9 @@ TEST_F(MemberSessionsTest, TheReportsMissedWhileAwayAreAskedForOncePerBinding) {
     sessions_->unbind(member_, 1, 11, reported(40, 25, 500));
     static_cast<void>(log_on(at(2, 22), 900));
     const auto undelivered = sessions_->take_undelivered(member_);
-    ASSERT_TRUE(undelivered.has_value());
+    if (!undelivered.has_value()) {
+        FAIL() << "undelivered has no value";
+    }
     EXPECT_EQ(undelivered->after, 500);
     EXPECT_EQ(undelivered->through, 900);
     EXPECT_FALSE(undelivered->possible_repeat);

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -44,7 +45,7 @@ class WalCommandSearchTest : public ::testing::Test {
     void append_command(const std::string& identity, int64_t wall_time_ns, int16_t pdu_id = test_command_pdu_id) {
         const std::vector<uint8_t> bytes = test_command_bytes(identity);
         ++last_seq_no_;
-        wal_->append(last_seq_no_, pdu_id, bytes.data(), static_cast<int>(bytes.size()), wall_time_ns, 0);
+        wal().append(last_seq_no_, pdu_id, bytes.data(), static_cast<int>(bytes.size()), wall_time_ns, 0);
     }
 
     // One command a second, numbered from 1, so that the WAL spans many segments.
@@ -56,6 +57,19 @@ class WalCommandSearchTest : public ::testing::Test {
 
     std::string dir_;
     std::optional<Wal> wal_;
+    // The WAL, which SetUp makes; a test that reaches it without one is broken.
+    [[nodiscard]] Wal& wal() {
+        if (!wal_.has_value()) {
+            throw std::runtime_error("WalCommandSearchTest: the WAL has not been made");
+        }
+        return *wal_;
+    }
+    [[nodiscard]] const Wal& wal() const {
+        if (!wal_.has_value()) {
+            throw std::runtime_error("WalCommandSearchTest: the WAL has not been made");
+        }
+        return *wal_;
+    }
     int64_t last_seq_no_{0};
     TestCommandIdentity identity_;
 };

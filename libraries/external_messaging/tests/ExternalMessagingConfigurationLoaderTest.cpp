@@ -148,7 +148,9 @@ TEST_F(ExternalMessagingConfigurationLoaderTest, EverySettingOfAKafkaProducerIsR
     const ExternalMessagingConfiguration configuration = load();
     EXPECT_EQ(configuration.system, ExternalMessagingSystem::Kafka);
     EXPECT_FALSE(configuration.consumer.has_value());
-    ASSERT_TRUE(configuration.producer.has_value());
+    if (!configuration.producer.has_value()) {
+        FAIL() << "configuration.producer has no value";
+    }
     EXPECT_EQ(configuration.producer->producer_identity, "oar");
     EXPECT_EQ(configuration.producer->topics, (std::vector<std::string>{"order_events"}));
     EXPECT_EQ(configuration.producer->confirmation_timeout, std::chrono::seconds(30));
@@ -156,7 +158,9 @@ TEST_F(ExternalMessagingConfigurationLoaderTest, EverySettingOfAKafkaProducerIsR
     EXPECT_EQ(configuration.producer->cannot_store_alarm_after, std::chrono::seconds(60));
     EXPECT_EQ(configuration.producer->unconfirmed_high_watermark, 50'000);
     EXPECT_EQ(configuration.producer->unconfirmed_low_watermark, 25'000);
-    ASSERT_TRUE(configuration.kafka.has_value());
+    if (!configuration.kafka.has_value()) {
+        FAIL() << "configuration.kafka has no value";
+    }
     EXPECT_EQ(configuration.kafka->bootstrap_servers, (std::vector<std::string>{"kafka1:9093", "[::1]:9094"}));
     EXPECT_EQ(configuration.kafka->topic_prefix, "prod.venue.");
     EXPECT_EQ(configuration.kafka->trusted_certificates_file, certificates_);
@@ -258,6 +262,9 @@ TEST_F(ExternalMessagingConfigurationLoaderTest, ACertificateCanBeUsedInsteadOfA
     replace("authentication = \"scram_sha_512\"\nusername = \"oar_user\"\npassword_environment_variable = \"EXTERNAL_MESSAGING_TEST_PASSWORD\"",
             "authentication = \"tls_certificate\"\nclient_certificate_file = \"" + certificates_ + "\"\nclient_key_file = \"" + certificates_ + "\"");
     const ExternalMessagingConfiguration configuration = load();
+    if (!configuration.kafka.has_value()) {
+        FAIL() << "the configuration holds no Kafka settings";
+    }
     EXPECT_EQ(configuration.kafka->authentication, KafkaAuthentication::TlsCertificate);
     EXPECT_EQ(configuration.kafka->client_certificate_file, certificates_);
     EXPECT_EQ(configuration.kafka->client_key_file, certificates_);
@@ -300,7 +307,9 @@ TEST_F(ExternalMessagingConfigurationLoaderTest, AProgramThatConsumesHasSettings
             "start_when_no_saved_position = \"newest\"\n";
     const ExternalMessagingConfiguration configuration = load(no_topics, order_events);
     EXPECT_FALSE(configuration.producer.has_value());
-    ASSERT_TRUE(configuration.consumer.has_value());
+    if (!configuration.consumer.has_value()) {
+        FAIL() << "configuration.consumer has no value";
+    }
     EXPECT_EQ(configuration.consumer->topics, (std::vector<std::string>{"order_events"}));
     EXPECT_EQ(configuration.consumer->consumer_name, "checker");
     EXPECT_EQ(configuration.consumer->start_when_no_saved_position, ConsumerStart::Newest);

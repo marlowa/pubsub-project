@@ -147,7 +147,9 @@ TEST_F(OrderActivityRecorderConfigurationLoaderTest, EverySettingIsRead) {
     EXPECT_EQ(config.technical_events.primary_port, 11'305);
     EXPECT_EQ(config.technical_events.secondary_port, 11'306);
     EXPECT_EQ(config.external_messaging.system, external_messaging::ExternalMessagingSystem::Test);
-    ASSERT_TRUE(config.external_messaging.producer.has_value());
+    if (!config.external_messaging.producer.has_value()) {
+        FAIL() << "config.external_messaging.producer has no value";
+    }
     EXPECT_EQ(config.external_messaging.producer->producer_identity, "venue-oar");
     EXPECT_EQ(config.external_messaging.producer->unconfirmed_high_watermark, 50'000);
     EXPECT_EQ(config.connect_retry_warning_interval, std::chrono::minutes(15));

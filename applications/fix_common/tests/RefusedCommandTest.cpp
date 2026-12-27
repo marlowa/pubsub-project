@@ -75,7 +75,9 @@ TEST_F(RefusedCommandTest, ANewOrderIsDecodedWithTheFieldsARejectionEchoes) {
     EXPECT_EQ(view.first_seq_no, 42);
 
     const auto [refused, why_not] = decode_refused_command(view, arena_);
-    ASSERT_TRUE(refused.has_value()) << why_not;
+    if (!refused.has_value()) {
+        FAIL() << why_not;
+    }
     EXPECT_EQ(refused->kind, RefusedCommand::Kind::NewOrder);
     EXPECT_EQ(refused->order.cl_ord_id, "ORDER-1");
     EXPECT_EQ(refused->order.symbol, "BHP");
@@ -93,7 +95,9 @@ TEST_F(RefusedCommandTest, ARequestToCancelIsDecodedWithTheOrderItNames) {
     const pubsub_itc_fw_app::CommandRefusedView view = refusal_carrying(pubsub_itc_fw_app::OrderCancelRequest::message_pdu_id, command);
 
     const auto [refused, why_not] = decode_refused_command(view, arena_);
-    ASSERT_TRUE(refused.has_value()) << why_not;
+    if (!refused.has_value()) {
+        FAIL() << why_not;
+    }
     EXPECT_EQ(refused->kind, RefusedCommand::Kind::Cancel);
     EXPECT_EQ(refused->cancel.cl_ord_id, "CANCEL-1");
     EXPECT_EQ(refused->cancel.orig_cl_ord_id, "ORDER-1");

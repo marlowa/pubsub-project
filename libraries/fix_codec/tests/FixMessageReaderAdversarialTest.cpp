@@ -45,7 +45,9 @@ TEST(FixMessageReaderAdversarialTest, NonNumericBodyLengthIsMalformed) {
     EXPECT_EQ(reader.status(), FixMessageReader::Status::Malformed);
     EXPECT_EQ(reader.message_size(), 0U);
     const std::optional<std::string> error = reader.error();
-    ASSERT_TRUE(error.has_value());
+    if (!error.has_value()) {
+        FAIL() << "error has no value";
+    }
     EXPECT_NE(error->find("BodyLength"), std::string::npos);
     EXPECT_NE(error->find("not a number"), std::string::npos);
 }
@@ -55,7 +57,9 @@ TEST(FixMessageReaderAdversarialTest, NegativeBodyLengthIsMalformed) {
     const FixMessageReader reader(negative_body_length);
     EXPECT_EQ(reader.status(), FixMessageReader::Status::Malformed);
     const std::optional<std::string> error = reader.error();
-    ASSERT_TRUE(error.has_value());
+    if (!error.has_value()) {
+        FAIL() << "error has no value";
+    }
     EXPECT_NE(error->find("positive"), std::string::npos);
 }
 
@@ -65,7 +69,9 @@ TEST(FixMessageReaderAdversarialTest, UnderstatedBodyLengthMisalignsChecksumTag)
     const FixMessageReader reader(understated_body_length);
     EXPECT_EQ(reader.status(), FixMessageReader::Status::Malformed);
     const std::optional<std::string> error = reader.error();
-    ASSERT_TRUE(error.has_value());
+    if (!error.has_value()) {
+        FAIL() << "error has no value";
+    }
     EXPECT_NE(error->find("Checksum"), std::string::npos);
 }
 
@@ -75,7 +81,9 @@ TEST(FixMessageReaderAdversarialTest, DistinctFaultsGiveDistinctErrorText) {
     const std::optional<std::string> non_numeric = FixMessageReader(non_numeric_body_length).error();
     const std::optional<std::string> negative = FixMessageReader(negative_body_length).error();
     const std::optional<std::string> understated = FixMessageReader(understated_body_length).error();
-    ASSERT_TRUE(non_numeric.has_value() && negative.has_value() && understated.has_value());
+    if (!non_numeric.has_value() || !negative.has_value() || !understated.has_value()) {
+        FAIL() << "a framing fault was not reported as an error";
+    }
     EXPECT_NE(*non_numeric, *negative);
     EXPECT_NE(*non_numeric, *understated);
     EXPECT_NE(*negative, *understated);

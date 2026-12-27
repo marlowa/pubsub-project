@@ -27,6 +27,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -218,8 +219,11 @@ TEST_F(CpuLayoutTest, AdmittedComponentReadsItsCoresAndExpandsRanges) {
     // a component silently masked to core 6 alone would look entirely plausible.
     EXPECT_EQ(core_values(layout.background_cores()), (std::vector<int>{6, 7, 8}));
     EXPECT_EQ(core_values(layout.hot_path_cores()), (std::vector<int>{1, 2}));
-    ASSERT_TRUE(layout.quill_backend_core().has_value());
-    EXPECT_EQ(layout.quill_backend_core().value().get_value(), 7);
+    const std::optional<CpuId>& quill_backend_core = layout.quill_backend_core();
+    if (!quill_backend_core.has_value()) {
+        FAIL() << "the layout names no core for the Quill backend thread";
+    }
+    EXPECT_EQ(quill_backend_core->get_value(), 7);
 }
 
 // Not being admitted is a normal outcome, not a failure: the component runs entirely in

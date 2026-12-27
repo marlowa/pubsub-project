@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <chrono>
+#include <optional>
 
 #include <gtest/gtest.h>
 
@@ -42,8 +43,11 @@ TEST_F(CannotStoreAlarmTest, ItSaysSinceWhenThereHasBeenNoConnection) {
     EXPECT_FALSE(alarm_.disconnected_since().has_value());
     alarm_.disconnected(at(10), "all brokers down");
     alarm_.disconnected(at(20), "still down");
-    ASSERT_TRUE(alarm_.disconnected_since().has_value());
-    EXPECT_EQ(*alarm_.disconnected_since(), at(10)) << "a connection still lost keeps the time it was first lost";
+    const std::optional<TimePoint> lost_since = alarm_.disconnected_since();
+    if (!lost_since.has_value()) {
+        FAIL() << "the alarm holds no time at which the connection was lost";
+    }
+    EXPECT_EQ(*lost_since, at(10)) << "a connection still lost keeps the time it was first lost";
     alarm_.connected();
     EXPECT_FALSE(alarm_.disconnected_since().has_value());
 }

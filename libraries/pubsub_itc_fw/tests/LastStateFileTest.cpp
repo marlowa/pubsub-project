@@ -36,7 +36,9 @@ TEST_F(LastStateFileTest, ThePhaseRecordedIsReadBackWithItsTradingDay) {
     const LastStateFile file(path_, 20'261'119);
     file.record("Open");
     const std::optional<LastStateFile::Recorded> recorded = LastStateFile::read(path_);
-    ASSERT_TRUE(recorded.has_value());
+    if (!recorded.has_value()) {
+        FAIL() << "recorded has no value";
+    }
     EXPECT_EQ(recorded->trading_day, 20'261'119);
     EXPECT_EQ(recorded->phase, "Open");
     std::ifstream text(path_);
@@ -49,7 +51,11 @@ TEST_F(LastStateFileTest, EachPhaseReplacesTheLastAndLeavesNoTemporaryFile) {
     const LastStateFile file(path_, 20'261'119);
     file.record("EndOfDayBegin");
     file.record("EndOfDayEnd");
-    EXPECT_EQ(LastStateFile::read(path_)->phase, "EndOfDayEnd");
+    const std::optional<LastStateFile::Recorded> recorded = LastStateFile::read(path_);
+    if (!recorded.has_value()) {
+        FAIL() << "the last state file could not be read back";
+    }
+    EXPECT_EQ(recorded->phase, "EndOfDayEnd");
     EXPECT_FALSE(std::filesystem::exists(path_ + ".tmp"));
 }
 

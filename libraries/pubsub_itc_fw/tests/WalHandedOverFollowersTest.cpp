@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -90,7 +91,7 @@ class WalHandedOverFollowersTest : public ::testing::Test {
         const std::vector<uint8_t> payload(200, wal_fill);
         while (last_seq_no_ < last) {
             ++last_seq_no_;
-            wal_->append(last_seq_no_, record_type, payload.data(), static_cast<int>(payload.size()), last_seq_no_, 1);
+            wal().append(last_seq_no_, record_type, payload.data(), static_cast<int>(payload.size()), last_seq_no_, 1);
         }
     }
 
@@ -153,6 +154,19 @@ class WalHandedOverFollowersTest : public ::testing::Test {
 
     std::string directory_;
     std::optional<Wal> wal_;
+    // The WAL, which SetUp makes; a test that reaches it without one is broken.
+    [[nodiscard]] Wal& wal() {
+        if (!wal_.has_value()) {
+            throw std::runtime_error("WalHandedOverFollowersTest: the WAL has not been made");
+        }
+        return *wal_;
+    }
+    [[nodiscard]] const Wal& wal() const {
+        if (!wal_.has_value()) {
+            throw std::runtime_error("WalHandedOverFollowersTest: the WAL has not been made");
+        }
+        return *wal_;
+    }
     int64_t last_seq_no_{0};
     RecordingLinks links_;
     std::vector<int64_t> converted_;
@@ -165,8 +179,8 @@ class WalHandedOverFollowersTest : public ::testing::Test {
 
 TEST_F(WalHandedOverFollowersTest, SendsEachRecordAboveTheLastHeldUpToTheLimitAndNoFurther) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 4, wal_->scan_start_for(5));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 4, wal().scan_start_for(5));
 
     EXPECT_EQ(followers.send_to(first_, 7).records_sent, 3);
     EXPECT_EQ(links_.sent_to(1), (std::vector<int64_t>{5, 6, 7}));
@@ -180,8 +194,8 @@ TEST_F(WalHandedOverFollowersTest, SendsEachRecordAboveTheLastHeldUpToTheLimitAn
 
 TEST_F(WalHandedOverFollowersTest, ALimitBeyondWhatIsWrittenSendsWhatIsWrittenAndTheRestLater) {
     append_through(6);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 3, wal_->scan_start_for(4));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 3, wal().scan_start_for(4));
 
     EXPECT_EQ(followers.send_to(first_, 9).records_sent, 3);
     append_through(9);
@@ -193,8 +207,8 @@ TEST_F(WalHandedOverFollowersTest, ARecordAboveTheLimitIsHeldWhenTheNumbersJumpA
     append_through(5);
     last_seq_no_ = 7; // the next record written is 8: numbers 6 and 7 are never written
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 4, wal_->scan_start_for(5));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 4, wal().scan_start_for(5));
 
     static_cast<void>(followers.send_to(first_, 6));
     EXPECT_EQ(links_.sent_to(1), (std::vector<int64_t>{5})) << "record 8 is above the limit of 6, and must not be sent";
@@ -204,7 +218,7 @@ TEST_F(WalHandedOverFollowersTest, ARecordAboveTheLimitIsHeldWhenTheNumbersJumpA
 
 TEST_F(WalHandedOverFollowersTest, ReadingStartsAtTheResumePositionSoRecordsBeforeItAreNotSent) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
     // The follower was handed over at record 4 but the reading thread had already read it records 5 and 6,
     // which it holds: reading starts after record 6.
     followers.add(first_, 4, position_after(6));
@@ -218,22 +232,22 @@ TEST_F(WalHandedOverFollowersTest, RecordsWrittenOneAtATimeAcrossSegmentsAreEach
     // and again, including the unwritten end of a segment and the first record of a segment created after it
     // was opened. Neither may be skipped.
     append_through(1);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 0, wal_->scan_start_for(1));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 0, wal().scan_start_for(1));
     std::vector<int64_t> expected;
     for (int64_t seq_no = 1; seq_no <= 100; ++seq_no) {
         append_through(seq_no);
         static_cast<void>(followers.send_to(first_, seq_no));
         expected.push_back(seq_no);
     }
-    ASSERT_GT(wal_->segments_on_disk().size(), 3U) << "the records must cross several segments for this test to mean anything";
+    ASSERT_GT(wal().segments_on_disk().size(), 3U) << "the records must cross several segments for this test to mean anything";
     EXPECT_EQ(links_.sent_to(1), expected);
 }
 
 TEST_F(WalHandedOverFollowersTest, ARecordPassedOverIsNotSentButTheFollowerMovesPastIt) {
     append_through(6);
-    WalHandedOverFollowers followers(*wal_, directory_, converter({}, {4}), links_);
-    followers.add(first_, 2, wal_->scan_start_for(3));
+    WalHandedOverFollowers followers(wal(), directory_, converter({}, {4}), links_);
+    followers.add(first_, 2, wal().scan_start_for(3));
 
     const WalHandedOverFollowers::Outcome outcome = followers.send_to(first_, 6);
     EXPECT_EQ(outcome.records_sent, 3);
@@ -243,8 +257,8 @@ TEST_F(WalHandedOverFollowersTest, ARecordPassedOverIsNotSentButTheFollowerMoves
 
 TEST_F(WalHandedOverFollowersTest, ADamagedRecordStopsTheFollowerAndIsReported) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter({6}), links_);
-    followers.add(first_, 4, wal_->scan_start_for(5));
+    WalHandedOverFollowers followers(wal(), directory_, converter({6}), links_);
+    followers.add(first_, 4, wal().scan_start_for(5));
 
     const WalHandedOverFollowers::Outcome outcome = followers.send_to(first_, 10);
     EXPECT_EQ(outcome.damaged_seq_no, 6);
@@ -255,9 +269,9 @@ TEST_F(WalHandedOverFollowersTest, ADamagedRecordStopsTheFollowerAndIsReported) 
 
 TEST_F(WalHandedOverFollowersTest, EachFollowerIsSentFromItsOwnPositionAndADamagedOneDoesNotStopTheOther) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter({3}), links_);
-    followers.add(first_, 2, wal_->scan_start_for(3));
-    followers.add(second_, 5, wal_->scan_start_for(6));
+    WalHandedOverFollowers followers(wal(), directory_, converter({3}), links_);
+    followers.add(first_, 2, wal().scan_start_for(3));
+    followers.add(second_, 5, wal().scan_start_for(6));
 
     const std::vector<std::pair<ConnectionID, int64_t>> damaged = followers.send_to_all(8);
     ASSERT_EQ(damaged.size(), 1U);
@@ -269,14 +283,14 @@ TEST_F(WalHandedOverFollowersTest, EachFollowerIsSentFromItsOwnPositionAndADamag
 
 TEST_F(WalHandedOverFollowersTest, ARemovedFollowerIsSentNothingAndOneAddedAgainStartsAfresh) {
     append_through(8);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 2, wal_->scan_start_for(3));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 2, wal().scan_start_for(3));
     static_cast<void>(followers.send_to(first_, 4));
     followers.remove(first_);
     EXPECT_FALSE(followers.contains(first_));
     EXPECT_EQ(followers.send_to(first_, 8).records_sent, 0);
 
-    followers.add(first_, 6, wal_->scan_start_for(7));
+    followers.add(first_, 6, wal().scan_start_for(7));
     static_cast<void>(followers.send_to(first_, 8));
     EXPECT_EQ(links_.sent_to(1), (std::vector<int64_t>{3, 4, 7, 8}));
     followers.remove_all();
@@ -285,9 +299,9 @@ TEST_F(WalHandedOverFollowersTest, ARemovedFollowerIsSentNothingAndOneAddedAgain
 
 TEST_F(WalHandedOverFollowersTest, FollowersInStepHaveEachRecordReadAndConvertedOnce) {
     append_through(4);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 4, wal_->scan_start_for(5));
-    followers.add(second_, 4, wal_->scan_start_for(5));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 4, wal().scan_start_for(5));
+    followers.add(second_, 4, wal().scan_start_for(5));
     static_cast<void>(followers.send_to_all(4)); // both join the shared reading
     converted_.clear();
 
@@ -299,7 +313,7 @@ TEST_F(WalHandedOverFollowersTest, FollowersInStepHaveEachRecordReadAndConverted
     for (int64_t seq_no = 5; seq_no <= 60; ++seq_no) {
         expected.push_back(seq_no);
     }
-    ASSERT_GT(wal_->segments_on_disk().size(), 3U) << "the records must cross several segments for this test to mean anything";
+    ASSERT_GT(wal().segments_on_disk().size(), 3U) << "the records must cross several segments for this test to mean anything";
     EXPECT_EQ(converted_, expected) << "each record is read and converted once, not once for each follower";
     EXPECT_EQ(links_.sent_to(1), expected);
     EXPECT_EQ(links_.sent_to(2), expected);
@@ -307,13 +321,13 @@ TEST_F(WalHandedOverFollowersTest, FollowersInStepHaveEachRecordReadAndConverted
 
 TEST_F(WalHandedOverFollowersTest, AFollowerAddedBehindCatchesUpOnItsOwnCursorAndThenJoinsTheSharedReading) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
     append_through(12);
     static_cast<void>(followers.send_to_all(12));
 
-    followers.add(second_, 3, wal_->scan_start_for(4));
+    followers.add(second_, 3, wal().scan_start_for(4));
     append_through(14);
     static_cast<void>(followers.send_to_all(14));
     converted_.clear();
@@ -327,12 +341,12 @@ TEST_F(WalHandedOverFollowersTest, AFollowerAddedBehindCatchesUpOnItsOwnCursorAn
 
 TEST_F(WalHandedOverFollowersTest, ADamagedRecordOnTheSharedReadingStopsOnlyTheFollowersThatLackIt) {
     append_through(9);
-    WalHandedOverFollowers followers(*wal_, directory_, converter({6}), links_);
-    followers.add(first_, 2, wal_->scan_start_for(3));
-    followers.add(second_, 2, wal_->scan_start_for(3));
+    WalHandedOverFollowers followers(wal(), directory_, converter({6}), links_);
+    followers.add(first_, 2, wal().scan_start_for(3));
+    followers.add(second_, 2, wal().scan_start_for(3));
     static_cast<void>(followers.send_to_all(4)); // both in step at 4
     // The third holds records through 7, past the damaged record, and joins ahead of the shared reading.
-    followers.add(third_, 7, wal_->scan_start_for(8));
+    followers.add(third_, 7, wal().scan_start_for(8));
 
     std::vector<std::pair<ConnectionID, int64_t>> damaged = followers.send_to_all(9);
     ASSERT_EQ(damaged.size(), 2U);
@@ -351,13 +365,13 @@ TEST_F(WalHandedOverFollowersTest, ADamagedRecordOnTheSharedReadingStopsOnlyTheF
 
 TEST_F(WalHandedOverFollowersTest, WhenNoFollowerIsLeftInStepTheNextOneToCatchUpBecomesTheSharedReading) {
     append_through(6);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 2, wal_->scan_start_for(3));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 2, wal().scan_start_for(3));
     static_cast<void>(followers.send_to_all(6));
     followers.remove(first_);
 
-    followers.add(second_, 1, wal_->scan_start_for(2));
-    followers.add(third_, 4, wal_->scan_start_for(5));
+    followers.add(second_, 1, wal().scan_start_for(2));
+    followers.add(third_, 4, wal().scan_start_for(5));
     append_through(9);
     static_cast<void>(followers.send_to_all(9));
     converted_.clear();
@@ -371,8 +385,8 @@ TEST_F(WalHandedOverFollowersTest, WhenNoFollowerIsLeftInStepTheNextOneToCatchUp
 
 TEST_F(WalHandedOverFollowersTest, SendToSendsNothingToAFollowerInStepWithTheSharedReading) {
     append_through(6);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 2, wal_->scan_start_for(3));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 2, wal().scan_start_for(3));
     static_cast<void>(followers.send_to_all(4));
     append_through(8);
     EXPECT_EQ(followers.send_to(first_, 8).records_sent, 0) << "send_to_all serves a follower in step";
@@ -384,9 +398,9 @@ TEST_F(WalHandedOverFollowersTest, SendToSendsNothingToAFollowerInStepWithTheSha
 
 TEST_F(WalHandedOverFollowersTest, AKeptRecordIsSentFromMemoryAndTheWalIsNotRead) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {16, 64 * 1024});
-    followers.add(first_, 10, wal_->scan_start_for(11));
-    followers.add(second_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {16, 64 * 1024});
+    followers.add(first_, 10, wal().scan_start_for(11));
+    followers.add(second_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10)); // both join the shared reading
     converted_.clear();
 
@@ -407,8 +421,8 @@ TEST_F(WalHandedOverFollowersTest, AKeptRecordIsSentFromMemoryAndTheWalIsNotRead
 
 TEST_F(WalHandedOverFollowersTest, AKeptRecordIsSentOnlyOnceTheLimitPassesIt) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {16, 64 * 1024});
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {16, 64 * 1024});
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
 
     for (int64_t seq_no = 11; seq_no <= 14; ++seq_no) {
@@ -423,8 +437,8 @@ TEST_F(WalHandedOverFollowersTest, AKeptRecordIsSentOnlyOnceTheLimitPassesIt) {
 
 TEST_F(WalHandedOverFollowersTest, WhenTheRoomForRecordsIsFullLaterRecordsAreReadFromTheWalInOrderAndNoneTwice) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {3, 64 * 1024});
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {3, 64 * 1024});
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
     converted_.clear();
 
@@ -451,8 +465,8 @@ TEST_F(WalHandedOverFollowersTest, WhenTheRoomForRecordsIsFullLaterRecordsAreRea
 // day's WAL took seconds (docs/bug_list.md, BUG-0252).
 TEST_F(WalHandedOverFollowersTest, ARecordReadFromTheWalAfterManySentFromMemoryIsReadWithoutReadingThemAgain) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {3, 64 * 1024});
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {3, 64 * 1024});
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
     for (int64_t seq_no = 11; seq_no <= 1000; ++seq_no) {
         write_and_keep(followers, seq_no);
@@ -481,8 +495,8 @@ TEST_F(WalHandedOverFollowersTest, ARecordReadFromTheWalAfterManySentFromMemoryI
 // segment is read, not the run of records before it.
 TEST_F(WalHandedOverFollowersTest, WhereThePositionAfterTheLastRecordSentFromMemoryIsNotKnownOneSegmentAtMostIsRead) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {3, 64 * 1024});
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {3, 64 * 1024});
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
     for (int64_t seq_no = 11; seq_no <= 500; ++seq_no) {
         write_and_keep(followers, seq_no);
@@ -507,8 +521,8 @@ TEST_F(WalHandedOverFollowersTest, WhereThePositionAfterTheLastRecordSentFromMem
 TEST_F(WalHandedOverFollowersTest, ARecordRefusedForLackOfRoomStopsLaterRecordsBeingKeptUntilTheRoomEmpties) {
     append_through(10);
     // Room for two records of 200 bytes, not three.
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {16, 450});
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {16, 450});
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
 
     write_and_keep(followers, 11);
@@ -527,8 +541,8 @@ TEST_F(WalHandedOverFollowersTest, RecordsKeptAfterTheRoomContinuesFromItsStartA
     append_through(10);
     // Room for 500 bytes: two records of 200 fit at 0 and 200; the third goes back to the start once the first has
     // been sent, and a fourth then has no room, because it would reach the second's bytes.
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {16, 500});
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {16, 500});
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
 
     write_and_keep(followers, 11);
@@ -547,11 +561,11 @@ TEST_F(WalHandedOverFollowersTest, RecordsKeptAfterTheRoomContinuesFromItsStartA
 
 TEST_F(WalHandedOverFollowersTest, AFollowerOnItsOwnCursorIsNeverSentFromMemory) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {16, 64 * 1024});
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {16, 64 * 1024});
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
     // The second holds only up to 5, so it reads on its own cursor while it catches up.
-    followers.add(second_, 5, wal_->scan_start_for(6));
+    followers.add(second_, 5, wal().scan_start_for(6));
 
     for (int64_t seq_no = 11; seq_no <= 13; ++seq_no) {
         write_and_keep(followers, seq_no);
@@ -569,19 +583,19 @@ TEST_F(WalHandedOverFollowersTest, AFollowerOnItsOwnCursorIsNeverSentFromMemory)
 
 TEST_F(WalHandedOverFollowersTest, NothingIsKeptWhileNoFollowerIsInStepWithTheSharedReading) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {16, 64 * 1024});
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {16, 64 * 1024});
     write_and_keep(followers, 11);
     EXPECT_EQ(followers.records_kept(), 0U) << "no follower at all";
 
-    followers.add(first_, 11, wal_->scan_start_for(12));
+    followers.add(first_, 11, wal().scan_start_for(12));
     write_and_keep(followers, 12);
     EXPECT_EQ(followers.records_kept(), 0U) << "a follower on its own cursor only";
 }
 
 TEST_F(WalHandedOverFollowersTest, LosingEveryFollowerInStepDiscardsTheKeptRecords) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_, {16, 64 * 1024});
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_, {16, 64 * 1024});
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
     write_and_keep(followers, 11);
     write_and_keep(followers, 12);
@@ -589,7 +603,7 @@ TEST_F(WalHandedOverFollowersTest, LosingEveryFollowerInStepDiscardsTheKeptRecor
     followers.remove(first_);
     EXPECT_EQ(followers.records_kept(), 0U);
 
-    followers.add(first_, 12, wal_->scan_start_for(13));
+    followers.add(first_, 12, wal().scan_start_for(13));
     static_cast<void>(followers.send_to_all(12));
     write_and_keep(followers, 13);
     ASSERT_EQ(followers.records_kept(), 1U);
@@ -599,8 +613,8 @@ TEST_F(WalHandedOverFollowersTest, LosingEveryFollowerInStepDiscardsTheKeptRecor
 
 TEST_F(WalHandedOverFollowersTest, WithoutRoomEveryRecordIsReadFromTheWal) {
     append_through(10);
-    WalHandedOverFollowers followers(*wal_, directory_, converter(), links_);
-    followers.add(first_, 10, wal_->scan_start_for(11));
+    WalHandedOverFollowers followers(wal(), directory_, converter(), links_);
+    followers.add(first_, 10, wal().scan_start_for(11));
     static_cast<void>(followers.send_to_all(10));
     write_and_keep(followers, 11);
     EXPECT_EQ(followers.records_kept(), 0U);

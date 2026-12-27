@@ -120,8 +120,11 @@ TEST_F(TradingDayOfFileTest, TheLeasePromiseIsWrittenWithItsDayAndReadBack) {
     const auto until = std::chrono::steady_clock::time_point{} + std::chrono::milliseconds{5};
     ASSERT_TRUE(store.record(pubsub_itc_fw::LeasePromiseRecord{2, until, {}}));
     EXPECT_EQ(read_raw().rfind("trading_day=20261116 boot-a 2 ", 0), 0U) << read_raw();
-    ASSERT_TRUE(store.load().has_value());
-    EXPECT_EQ(store.load()->promised_to, 2);
+    const std::optional<pubsub_itc_fw::LeasePromiseStore::Record> loaded = store.load();
+    if (!loaded.has_value()) {
+        FAIL() << "the promise written could not be read back";
+    }
+    EXPECT_EQ(loaded->promised_to, 2);
     EXPECT_EQ(store.recorded_trading_day(), std::optional<int32_t>{today});
 }
 
@@ -139,7 +142,9 @@ TEST_F(TradingDayOfFileTest, AComponentIsGivenItsTradingDayOnItsCommandLine) {
     const char* const good[] = {"arbiter", "arbiter.log", "arbiter.toml", "--trading-day", "20261116"};
     std::ostringstream errors;
     const std::optional<pubsub_itc_fw::ComponentArguments> arguments = pubsub_itc_fw::parse_component_arguments(5, good, "arbiter", errors);
-    ASSERT_TRUE(arguments.has_value());
+    if (!arguments.has_value()) {
+        FAIL() << "arguments has no value";
+    }
     EXPECT_EQ(arguments->trading_day, today);
     EXPECT_EQ(arguments->config_file, "arbiter.toml");
     const char* const missing[] = {"arbiter", "arbiter.log", "arbiter.toml"};
@@ -161,7 +166,9 @@ TEST_F(TradingDayOfFileTest, AComponentThatCanReplayIsNotReplayingWithoutTheOpti
     std::ostringstream errors;
     const std::optional<pubsub_itc_fw::ComponentArguments> arguments =
         pubsub_itc_fw::parse_replayable_component_arguments(5, everyday, "recorder", "topic prefix", errors);
-    ASSERT_TRUE(arguments.has_value());
+    if (!arguments.has_value()) {
+        FAIL() << "arguments has no value";
+    }
     EXPECT_EQ(arguments->trading_day, today);
     EXPECT_FALSE(arguments->replay.has_value());
 }
@@ -171,7 +178,9 @@ TEST_F(TradingDayOfFileTest, AComponentThatCanReplayIsGivenWhatFollowsTheOption)
     std::ostringstream errors;
     const std::optional<pubsub_itc_fw::ComponentArguments> arguments =
         pubsub_itc_fw::parse_replayable_component_arguments(7, replay, "recorder", "topic prefix", errors);
-    ASSERT_TRUE(arguments.has_value());
+    if (!arguments.has_value()) {
+        FAIL() << "arguments has no value";
+    }
     EXPECT_EQ(arguments->trading_day, today);
     EXPECT_EQ(arguments->replay, std::optional<std::string>("recovery."));
 }

@@ -520,7 +520,9 @@ TEST_F(MatchingEngineStateMachineTest, AReportsExecIdTurnsBackIntoItsCommandsSeq
     const auto accepted = support.position_of(outputs_.reports[0].exec_id);
     const auto cancelled = support.position_of(outputs_.reports[1].exec_id);
     const auto order = support.position_of(outputs_.reports[1].order_id);
-    ASSERT_TRUE(accepted.has_value() && cancelled.has_value() && order.has_value());
+    if (!accepted.has_value() || !cancelled.has_value() || !order.has_value()) {
+        FAIL() << "an identifier in the reports did not turn back into a position";
+    }
     EXPECT_EQ(accepted->sequence_number, 41);
     EXPECT_EQ(cancelled->sequence_number, 42);
     EXPECT_EQ(order->sequence_number, 41) << "the cancel's report names the order by the new order that placed it";

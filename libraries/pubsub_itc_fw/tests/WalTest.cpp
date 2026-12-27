@@ -981,7 +981,9 @@ TEST(WalEntryContentsTest, WhatIsWrittenIsReadBack) {
     write_wal_entry_header(entry.data(), 123'456'789, 42, 1000);
     entry[wal_entry_header_size] = 0xAA;
     const std::optional<WalEntryContents> contents = read_wal_entry_contents(entry.data(), entry.size());
-    ASSERT_TRUE(contents.has_value());
+    if (!contents.has_value()) {
+        FAIL() << "contents has no value";
+    }
     EXPECT_EQ(contents->wall_time_ns, 123'456'789);
     EXPECT_EQ(contents->leader_epoch, 42);
     EXPECT_EQ(contents->pdu_id, 1000);

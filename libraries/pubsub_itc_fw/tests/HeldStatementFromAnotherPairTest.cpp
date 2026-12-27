@@ -1,6 +1,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <optional>
+
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/HeldStatementFromAnotherPair.hpp>
@@ -41,8 +43,11 @@ TEST(HeldStatementFromAnotherPairTest, ALateCopyOfAnOlderStatementDoesNotUndoANe
     HeldStatementFromAnotherPair statements;
     // Kept, though no instance was barred before or after, so the barred instances did not change.
     EXPECT_FALSE(statements.offer(Statement{5, 2, none_barred}));
-    ASSERT_TRUE(statements.held().has_value());
-    EXPECT_EQ(statements.held()->number, 2);
+    const std::optional<Statement>& held = statements.held();
+    if (!held.has_value()) {
+        FAIL() << "no statement is held after one was offered";
+    }
+    EXPECT_EQ(held->number, 2);
     EXPECT_FALSE(statements.offer(Statement{5, 1, second_barred}));
     EXPECT_TRUE(statements.barred_instances().empty());
     EXPECT_FALSE(statements.offer(Statement{5, 2, second_barred})) << "the same number again is not newer";

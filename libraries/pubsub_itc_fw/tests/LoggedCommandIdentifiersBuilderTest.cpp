@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -48,13 +49,13 @@ class LoggedCommandIdentifiersBuilderTest : public ::testing::Test {
     void append(const std::string& identity, int16_t pdu_id = test_command_pdu_id) {
         const std::vector<uint8_t> bytes = test_command_bytes(identity);
         ++last_seq_no_;
-        wal_->append(last_seq_no_, pdu_id, bytes.data(), static_cast<int>(bytes.size()), last_seq_no_, 0);
+        wal().append(last_seq_no_, pdu_id, bytes.data(), static_cast<int>(bytes.size()), last_seq_no_, 0);
     }
 
     [[nodiscard]] std::vector<LoggedCommandIdentifiersBuilder::Segment> segments() const {
         std::vector<LoggedCommandIdentifiersBuilder::Segment> result;
-        for (const uint64_t segment : wal_->segments_on_disk()) {
-            result.push_back(LoggedCommandIdentifiersBuilder::Segment{segment, wal_->segment_path(segment)});
+        for (const uint64_t segment : wal().segments_on_disk()) {
+            result.push_back(LoggedCommandIdentifiersBuilder::Segment{segment, wal().segment_path(segment)});
         }
         return result;
     }
@@ -86,6 +87,19 @@ class LoggedCommandIdentifiersBuilderTest : public ::testing::Test {
 
     std::string dir_;
     std::optional<Wal> wal_;
+    // The WAL, which SetUp makes; a test that reaches it without one is broken.
+    [[nodiscard]] Wal& wal() {
+        if (!wal_.has_value()) {
+            throw std::runtime_error("LoggedCommandIdentifiersBuilderTest: the WAL has not been made");
+        }
+        return *wal_;
+    }
+    [[nodiscard]] const Wal& wal() const {
+        if (!wal_.has_value()) {
+            throw std::runtime_error("LoggedCommandIdentifiersBuilderTest: the WAL has not been made");
+        }
+        return *wal_;
+    }
     int64_t last_seq_no_{0};
     TestCommandIdentity identity_;
 };
@@ -96,7 +110,7 @@ TEST_F(LoggedCommandIdentifiersBuilderTest, TheBuiltRecordHoldsEveryCommandInThe
     for (int number = 1; number <= 300; ++number) {
         append("order-" + std::to_string(number));
     }
-    ASSERT_GT(wal_->segments_on_disk().size(), 3U) << "the WAL should span several segments for this to test anything";
+    ASSERT_GT(wal().segments_on_disk().size(), 3U) << "the WAL should span several segments for this to test anything";
 
     LoggedCommandIdentifiersBuilder builder;
     builder.start(10'000, segments(), identity_);
@@ -180,7 +194,7 @@ TEST_F(LoggedCommandIdentifiersBuilderTest, SegmentsDeletedByCuttingTheWalBackAr
     const std::vector<LoggedCommandIdentifiersBuilder::Segment> listed = segments();
     ASSERT_GT(listed.size(), 3U) << "the WAL should span several segments for this to test anything";
     constexpr int kept = 20;
-    wal_->truncate_after(kept);
+    wal().truncate_after(kept);
     // The WAL's helper thread makes segments ready ahead of the one being written, so after the cut it creates again some of the
     // segments the cut deleted, at a time of its own. The WAL is closed, and the helper with it, so that which segments are missing no
     // longer changes between counting them here and the build reading them.

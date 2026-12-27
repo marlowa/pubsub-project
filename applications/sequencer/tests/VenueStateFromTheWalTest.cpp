@@ -19,6 +19,9 @@
 #include "FirmShares.hpp"
 #include "GatewayIds.hpp"
 #include "SessionIdentity.hpp"
+#include "TradingHaltState.hpp"
+#include "TradingPhaseState.hpp"
+#include "TradingScheduleState.hpp"
 #include "VenueStateFromTheWal.hpp"
 #include "VoidedCommandList.hpp"
 
@@ -122,7 +125,11 @@ TEST_F(VenueStateFromTheWalTest, TheStartOfDayFixesTheTradingDayHoweverTheRecord
         EXPECT_TRUE(state.note_record(1, phase_change(start), how).phase_changed);
         EXPECT_TRUE(state.trading_day_started());
         EXPECT_EQ(state.trading_day(), 20'261'116);
-        EXPECT_EQ(state.trading_phase().latest()->phase, pubsub_itc_fw_app::TradingPhase::StartOfDay);
+        const std::optional<TradingPhaseState::PhaseRecord> phase = state.trading_phase().latest();
+        if (!phase.has_value()) {
+            FAIL() << "the state holds no trading phase after the start of day";
+        }
+        EXPECT_EQ(phase->phase, pubsub_itc_fw_app::TradingPhase::StartOfDay);
     }
 }
 
@@ -133,10 +140,18 @@ TEST_F(VenueStateFromTheWalTest, EachTechnicalEventGivesThePhaseAndDiscardingOne
     static_cast<void>(state_->note_record(1, phase_change(start), How::written_as_follower));
     static_cast<void>(state_->note_record(2, phase_change(pre_open), How::written_as_follower));
     static_cast<void>(state_->note_record(3, phase_change(open), How::written_as_follower));
-    EXPECT_EQ(state_->trading_phase().latest()->phase, pubsub_itc_fw_app::TradingPhase::Open);
+    const std::optional<TradingPhaseState::PhaseRecord> after_open = state_->trading_phase().latest();
+    if (!after_open.has_value()) {
+        FAIL() << "the state holds no trading phase after three phase changes";
+    }
+    EXPECT_EQ(after_open->phase, pubsub_itc_fw_app::TradingPhase::Open);
     EXPECT_EQ(state_->trading_phase().entered_at(pubsub_itc_fw_app::TradingPhase::PreOpen), 2);
     static_cast<void>(state_->discard_after(2));
-    EXPECT_EQ(state_->trading_phase().latest()->phase, pubsub_itc_fw_app::TradingPhase::PreOpen);
+    const std::optional<TradingPhaseState::PhaseRecord> after_discard = state_->trading_phase().latest();
+    if (!after_discard.has_value()) {
+        FAIL() << "the state holds no trading phase after the open was discarded";
+    }
+    EXPECT_EQ(after_discard->phase, pubsub_itc_fw_app::TradingPhase::PreOpen);
     static_cast<void>(state_->discard_after(0));
     EXPECT_FALSE(state_->trading_day_started()) << "a discarded start of day leaves no trading day";
 }
@@ -152,8 +167,11 @@ TEST_F(VenueStateFromTheWalTest, AChangeOfPhaseWhileHaltedCarriesTheHaltOn) {
     EXPECT_TRUE(noted.phase_changed);
     EXPECT_FALSE(noted.halt_changed);
     EXPECT_TRUE(state_->trading_halt().halted());
-    EXPECT_EQ(state_->trading_halt().latest()->reason, pubsub_itc_fw_app::TechnicalEventReason::DeclaredByOperator)
-        << "the halt keeps the reason it was declared with";
+    const std::optional<TradingHaltState::TechnicalEventRecord> recorded_halt = state_->trading_halt().latest();
+    if (!recorded_halt.has_value()) {
+        FAIL() << "the state holds no halt although trading is halted";
+    }
+    EXPECT_EQ(recorded_halt->reason, pubsub_itc_fw_app::TechnicalEventReason::DeclaredByOperator) << "the halt keeps the reason it was declared with";
 }
 
 TEST_F(VenueStateFromTheWalTest, TheHighestCommandAnsweredRisesWithReportsAndNeverFalls) {
@@ -217,7 +235,11 @@ TEST_F(VenueStateFromTheWalTest, ATechnicalEventHaltsTradingAfterTheLastMembersC
     static_cast<void>(state_->note_record(1, members_order(), How::written_by_this_leader));
     EXPECT_TRUE(state_->note_record(2, halt(), How::written_by_this_leader).halt_changed);
     EXPECT_TRUE(state_->trading_halt().halted());
-    EXPECT_EQ(state_->trading_halt().latest()->last_members_command_before, 1);
+    const std::optional<TradingHaltState::TechnicalEventRecord> recorded_halt = state_->trading_halt().latest();
+    if (!recorded_halt.has_value()) {
+        FAIL() << "the state holds no halt although trading is halted";
+    }
+    EXPECT_EQ(recorded_halt->last_members_command_before, 1);
     EXPECT_FALSE(state_->note_record(3, halt(), How::written_as_follower).halt_changed) << "halted already";
     EXPECT_TRUE(state_->note_record(4, lift(), How::written_as_follower).halt_changed);
     EXPECT_FALSE(state_->trading_halt().halted());
@@ -293,12 +315,20 @@ TEST_F(VenueStateFromTheWalTest, TheLatestTradingScheduleIsTheScheduleAndDiscard
     ASSERT_TRUE(state_->trading_schedule().recorded());
     EXPECT_EQ(state_->trading_schedule().latest()->seq_no, 7);
     EXPECT_EQ(state_->trading_schedule().latest()->operator_name, "bob");
-    EXPECT_EQ(state_->trading_schedule().entry_for(pubsub_itc_fw_app::TradingPhase::PreOpen)->earliest_utc_ns, 500);
+    const std::optional<ScheduledPhase> pre_open = state_->trading_schedule().entry_for(pubsub_itc_fw_app::TradingPhase::PreOpen);
+    if (!pre_open.has_value()) {
+        FAIL() << "the later schedule has no entry for the pre-open";
+    }
+    EXPECT_EQ(pre_open->earliest_utc_ns, 500);
     EXPECT_FALSE(state_->trading_schedule().entry_for(pubsub_itc_fw_app::TradingPhase::Open).has_value()) << "the later schedule replaces the earlier";
 
     static_cast<void>(state_->discard_after(6));
     EXPECT_EQ(state_->trading_schedule().latest()->seq_no, 2);
-    EXPECT_EQ(state_->trading_schedule().entry_for(pubsub_itc_fw_app::TradingPhase::Open)->earliest_utc_ns, 2000);
+    const std::optional<ScheduledPhase> open_again = state_->trading_schedule().entry_for(pubsub_itc_fw_app::TradingPhase::Open);
+    if (!open_again.has_value()) {
+        FAIL() << "after the later schedule was discarded, the earlier one has no entry for the open";
+    }
+    EXPECT_EQ(open_again->earliest_utc_ns, 2000);
 }
 
 // docs/availability/the_record_of_commands_never_stops_trading.md, section 5: each member's new order is counted against

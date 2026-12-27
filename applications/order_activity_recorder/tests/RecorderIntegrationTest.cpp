@@ -194,7 +194,11 @@ class RecorderIntegrationTest : public RecorderWithPublisherTest {
     void expect_stopped_for_the_end_of_day(int instance, Leading leading, DayReportedIncomplete incomplete, int64_t last_report) const {
         ASSERT_TRUE(wait_for([this, instance]() { return stopped_for_the_end_of_day(instance).has_value(); }))
             << "recorder " << instance << " did not say that it stopped for the end of the day";
-        const pubsub_itc_fw_app::RecorderStoppedForTheEndOfDayView stopped = *stopped_for_the_end_of_day(instance);
+        const std::optional<pubsub_itc_fw_app::RecorderStoppedForTheEndOfDayView> stopped_event = stopped_for_the_end_of_day(instance);
+        if (!stopped_event.has_value()) {
+            FAIL() << "recorder " << instance << " said that it stopped for the end of the day, and then the event was not there";
+        }
+        const pubsub_itc_fw_app::RecorderStoppedForTheEndOfDayView stopped = *stopped_event;
         EXPECT_EQ(stopped.leading, leading == Leading::Yes) << "recorder " << instance;
         EXPECT_EQ(stopped.reported_incomplete, incomplete == DayReportedIncomplete::Yes) << "recorder " << instance;
         EXPECT_EQ(stopped.last_execution_report, DayOfRecords::last_execution_report_up_to(last_report)) << "recorder " << instance;
@@ -707,7 +711,9 @@ TEST_F(RecorderIntegrationTest, TheLeaderFinishesTheDayAfterItsLeaseHasRunOut) {
     expect_every_event_once_repeats_are_discarded();
     expect_stopped_for_the_end_of_day(primary, Leading::Yes, DayReportedIncomplete::No, 2000);
     const std::optional<pubsub_itc_fw_app::RecorderStoppedForTheEndOfDayView> stopped = stopped_for_the_end_of_day(primary);
-    ASSERT_TRUE(stopped.has_value());
+    if (!stopped.has_value()) {
+        FAIL() << "stopped has no value";
+    }
     EXPECT_TRUE(stopped->lease_ran_out) << "the lease did not run out, so the test did not test what it is for";
     EXPECT_EQ(times_stopped_leading(), 0U);
 }

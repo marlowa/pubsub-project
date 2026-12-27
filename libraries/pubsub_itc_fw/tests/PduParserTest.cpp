@@ -332,7 +332,9 @@ TEST_F(PduParserErrorTest, EagainDuringPayloadResumesOnNextCall) {
     EXPECT_TRUE(error2.empty());
 
     auto message = thread_->get_queue().dequeue();
-    ASSERT_TRUE(message.has_value());
+    if (!message.has_value()) {
+        FAIL() << "message has no value";
+    }
     EXPECT_EQ(message->type().as_tag(), EventType::FrameworkPdu);
     EXPECT_EQ(message->payload_size(), static_cast<int>(sizeof(payload)));
     EXPECT_EQ(std::memcmp(message->payload(), payload, sizeof(payload)), 0);

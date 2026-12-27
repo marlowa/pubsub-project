@@ -122,7 +122,9 @@ TEST(EngineRoleTest, APeerAgreedToLeadWhileCatchingUpIsActedOnOnce) {
     EXPECT_FALSE(role.take_peer_leader_note().has_value());
     role.note_peer_leader(2, 41);
     const auto noted = role.take_peer_leader_note();
-    ASSERT_TRUE(noted.has_value());
+    if (!noted.has_value()) {
+        FAIL() << "noted has no value";
+    }
     EXPECT_EQ(noted->instance_id, 2);
     EXPECT_EQ(noted->epoch, 41);
     EXPECT_FALSE(role.take_peer_leader_note().has_value());

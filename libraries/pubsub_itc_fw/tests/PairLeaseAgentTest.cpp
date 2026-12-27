@@ -572,7 +572,9 @@ TEST_F(PairLeaseAgentTest, ALeaderThatGivesUpTheLeadIsTakenOverByItsPeer) {
     EXPECT_FALSE(both_acting);
     EXPECT_FALSE(agents_[0]->acting(now_));
     EXPECT_FALSE(agents_[0]->giving_up_lead()) << "the lead was given up, so nothing is left to give up";
-    ASSERT_TRUE(peer_acting_at.has_value()) << "the peer never took over";
+    if (!peer_acting_at.has_value()) {
+        FAIL() << "the peer never took over";
+    }
     // The peer can lead only once the lease runs out, and then takes over at once.
     EXPECT_GE(*peer_acting_at - gave_up_at, timing_.period - timing_.renewal_interval);
     EXPECT_LE(*peer_acting_at - gave_up_at, timing_.period + timing_.renewal_interval + std::chrono::milliseconds{500});
@@ -716,10 +718,16 @@ TEST_F(PairLeaseAgentTest, AnInstanceRefusedByBothVotersBecauseThePeerLeadsGives
             agreed_at = now_;
         }
     }
-    ASSERT_TRUE(asked_at.has_value()) << "the restarted instance never asked to lead, so nothing here was tested";
-    ASSERT_TRUE(agreed_at.has_value()) << "the restarted instance never agreed that the leader leads";
+    if (!asked_at.has_value()) {
+        FAIL() << "the restarted instance never asked to lead, so nothing here was tested";
+    }
+    if (!agreed_at.has_value()) {
+        FAIL() << "the restarted instance never agreed that the leader leads";
+    }
     EXPECT_FALSE(primary_stopped) << "the leader stopped leading";
-    EXPECT_LE(*agreed_at - *asked_at, timing_.renewal_interval + pubsub_itc_fw::LeaseTiming::tick_interval)
+    // Both are known to be set by the checks above; value_or is used because clang-tidy cannot follow the loop that sets them.
+    EXPECT_LE(agreed_at.value_or(Clock::time_point{}) - asked_at.value_or(Clock::time_point{}),
+              timing_.renewal_interval + pubsub_itc_fw::LeaseTiming::tick_interval)
         << "the restarted instance went on asking, refusing the leader's renewals, after both voters had refused it";
     EXPECT_EQ(reported(1, pubsub_itc_fw::LeaseChange::AskingToLead), 1) << "the restarted instance asked to lead more than once";
 }
@@ -1316,7 +1324,9 @@ TEST(BackgroundPromiseRecorderTest, NothingTheLeaseThreadCallsWaitsForTheStore) 
     EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::milliseconds{500}) << "a call from the lease thread waited for the store";
 
     const std::optional<bool> outcome = wait_for_outcome(recorder, slow_store_delay * 2);
-    ASSERT_TRUE(outcome.has_value());
+    if (!outcome.has_value()) {
+        FAIL() << "outcome has no value";
+    }
     EXPECT_TRUE(*outcome);
     EXPECT_GE(std::chrono::steady_clock::now() - started, slow_store_delay) << "the outcome was reported before the store had finished";
     EXPECT_FALSE(recorder.background_result().has_value()) << "the outcome was reported twice";
@@ -1364,7 +1374,9 @@ TEST(BackgroundPromiseRecorderTest, AFailedBackgroundWriteIsReportedOnce) {
         outcome = recorder.background_result();
         std::this_thread::sleep_for(std::chrono::milliseconds{5});
     }
-    ASSERT_TRUE(outcome.has_value());
+    if (!outcome.has_value()) {
+        FAIL() << "outcome has no value";
+    }
     EXPECT_FALSE(*outcome);
     EXPECT_FALSE(recorder.background_result().has_value());
 }
