@@ -892,6 +892,9 @@ reading its members' connections, and starts again once answers bring the number
 The three settings of \texttt{[unanswered\_commands]} are read whether high availability is on or
 off, but used only when it is on: with one sequencer there is no change of leader and nothing is sent
 again, so the gateway keeps no store, and does not stop reading on account of unanswered commands.
+So with high availability off, nothing bounds the commands a gateway has sent and not yet seen
+answered, and the sizes of its command queue worked out from these settings do not hold. That is
+accepted because high availability is off only on a development machine, never in a venue that trades.
 
 \begin{sloppypar}
 Because a resend puts commands on the sequencer's connection 256 at a time, the gateways require
@@ -1343,7 +1346,10 @@ one platform never writes over the other's. \\
 \texttt{PUBSUB\_APP\_DB\_PASSWORD}. \\
 \texttt{[ha]} & \texttt{enabled}, the venue's one switch for high availability. Every component's
 setting for it is filled in from this value, and the components marked as needed only with high
-availability are started only when it is true. \\
+availability are started only when it is true. A venue that trades always has it true. False is for
+running the venue on one development machine, while working on what it does rather than on how it
+survives a failure; some limits the venue keeps hold only when it is true, such as the order gateways'
+limit on unanswered commands, below. \\
 \texttt{[components.<name>]} & One for each process: its program (\texttt{binary}), its file
 (\texttt{config}), the directory it is started in (\texttt{workdir}), whether it runs only with high
 availability on (\texttt{ha\_only}), and, for those on the order's path, \texttt{hot\_path\_rank}, the
