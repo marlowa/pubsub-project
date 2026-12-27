@@ -17,6 +17,7 @@
 
 #include <sys/types.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -236,13 +237,24 @@ void store_message_of_another_program(const std::string& bootstrap_servers, cons
         rd_kafka_header_add(kafka_headers, name.c_str(), static_cast<ssize_t>(name.size()), value.data(), static_cast<ssize_t>(value.size()));
     }
     const std::string payload = "not an event of this program's";
-    // rd_kafka_producev takes its arguments in pairs, each made by one of these macros.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg,cppcoreguidelines-pro-type-const-cast)
-    const rd_kafka_resp_err_t error_code =
-        rd_kafka_producev(producer, RD_KAFKA_V_TOPIC(full_topic_name), RD_KAFKA_V_MSGFLAGS(RD_KAFKA_MSG_F_COPY),
-                          RD_KAFKA_V_VALUE(const_cast<char*>(payload.data()), payload.size()), RD_KAFKA_V_HEADERS(kafka_headers), RD_KAFKA_V_END);
-    EXPECT_EQ(error_code, RD_KAFKA_RESP_ERR_NO_ERROR);
-    if (error_code != RD_KAFKA_RESP_ERR_NO_ERROR) {
+    // Given as an array, as KafkaProducer gives them. librdkafka's macros for rd_kafka_producev expand to GNU statement
+    // expressions, which the clang build refuses.
+    std::array<rd_kafka_vu_t, 4> arguments{};
+    arguments[0].vtype = RD_KAFKA_VTYPE_TOPIC;
+    arguments[0].u.cstr = full_topic_name;
+    arguments[1].vtype = RD_KAFKA_VTYPE_MSGFLAGS;
+    arguments[1].u.i = RD_KAFKA_MSG_F_COPY;
+    arguments[2].vtype = RD_KAFKA_VTYPE_VALUE;
+    // librdkafka copies the payload and does not change it.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the pointer librdkafka takes is not const
+    arguments[2].u.mem.ptr = const_cast<char*>(payload.data());
+    arguments[2].u.mem.size = payload.size();
+    arguments[3].vtype = RD_KAFKA_VTYPE_HEADERS;
+    arguments[3].u.headers = kafka_headers;
+    rd_kafka_error_t* const error_result = rd_kafka_produceva(producer, arguments.data(), arguments.size());
+    EXPECT_EQ(error_result, nullptr) << rd_kafka_error_string(error_result);
+    if (error_result != nullptr) {
+        rd_kafka_error_destroy(error_result);
         rd_kafka_headers_destroy(kafka_headers);
     }
     constexpr int flush_milliseconds = 10'000;
