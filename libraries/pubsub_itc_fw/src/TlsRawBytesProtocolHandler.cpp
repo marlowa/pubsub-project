@@ -145,8 +145,10 @@ TlsRawBytesProtocolHandler::TlsRawBytesProtocolHandler(ConnectionID connection_i
 }
 
 std::tuple<bool, std::string, bool> TlsRawBytesProtocolHandler::on_data_ready() {
-    uint8_t encrypted_buffer[encrypted_read_buffer_size];
-    const ssize_t bytes_read = ::recv(socket_.get_file_descriptor(), encrypted_buffer, sizeof(encrypted_buffer), MSG_DONTWAIT);
+    // Not cleared first: recv writes the bytes that are then read, and clearing 16 KB for every read would cost time.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init,hicpp-member-init) -- only the bytes recv writes are read
+    std::array<uint8_t, encrypted_read_buffer_size> encrypted_buffer;
+    const ssize_t bytes_read = ::recv(socket_.get_file_descriptor(), encrypted_buffer.data(), encrypted_buffer.size(), MSG_DONTWAIT);
 
     if (bytes_read == 0) {
         return {false, "", false};
@@ -159,7 +161,7 @@ std::tuple<bool, std::string, bool> TlsRawBytesProtocolHandler::on_data_ready() 
         return {false, fmt::format("TlsRawBytesProtocolHandler::on_data_ready: recv failed: {}", StringUtils::get_errno_string()), false};
     }
 
-    BIO_write(tls_state_.rbio, encrypted_buffer, static_cast<int>(bytes_read));
+    BIO_write(tls_state_.rbio, encrypted_buffer.data(), static_cast<int>(bytes_read));
 
     if (tls_state_.handshake_phase == TlsState::HandshakePhase::Pending) {
         auto [ok, error] = drive_handshake();
@@ -248,11 +250,13 @@ std::tuple<bool, std::string, bool> TlsRawBytesProtocolHandler::drain_plaintext(
 
 std::tuple<bool, std::string> TlsRawBytesProtocolHandler::flush_wbio() {
     // Drain all bytes from the write BIO into the outbound buffer.
-    uint8_t temp_buffer[encrypted_read_buffer_size];
+    // Not cleared first, for the same reason: BIO_read writes the bytes that are then read.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init,hicpp-member-init) -- only the bytes BIO_read writes are read
+    std::array<uint8_t, encrypted_read_buffer_size> temp_buffer;
     int bytes_drained = 0;
     size_t total_drained = 0;
-    while ((bytes_drained = BIO_read(tls_state_.wbio, temp_buffer, sizeof(temp_buffer))) > 0) {
-        tls_state_.pending_outbound.insert(tls_state_.pending_outbound.end(), temp_buffer, temp_buffer + bytes_drained);
+    while ((bytes_drained = BIO_read(tls_state_.wbio, temp_buffer.data(), static_cast<int>(temp_buffer.size()))) > 0) {
+        tls_state_.pending_outbound.insert(tls_state_.pending_outbound.end(), temp_buffer.begin(), temp_buffer.begin() + bytes_drained);
         total_drained += static_cast<size_t>(bytes_drained);
     }
 

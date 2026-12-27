@@ -3,6 +3,7 @@
 
 #include "FixCapture.hpp"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -23,17 +24,17 @@ namespace {
 
 // Returns true when all four bytes were written.
 [[nodiscard]] bool write_uint32_le(FILE* file, uint32_t value) {
-    uint8_t buffer[4];
+    std::array<uint8_t, 4> buffer{};
     buffer[0] = static_cast<uint8_t>(value & 0xFFU);
     buffer[1] = static_cast<uint8_t>((value >> 8) & 0xFFU);
     buffer[2] = static_cast<uint8_t>((value >> 16) & 0xFFU);
     buffer[3] = static_cast<uint8_t>((value >> 24) & 0xFFU);
-    return std::fwrite(buffer, 1, sizeof(buffer), file) == sizeof(buffer);
+    return std::fwrite(buffer.data(), 1, buffer.size(), file) == buffer.size();
 }
 
 // Returns true when all eight bytes were written.
 [[nodiscard]] bool write_int64_le(FILE* file, int64_t value) {
-    uint8_t buffer[8];
+    std::array<uint8_t, 8> buffer{};
     const auto u = static_cast<uint64_t>(value);
     buffer[0] = static_cast<uint8_t>(u & 0xFFU);
     buffer[1] = static_cast<uint8_t>((u >> 8) & 0xFFU);
@@ -43,7 +44,7 @@ namespace {
     buffer[5] = static_cast<uint8_t>((u >> 40) & 0xFFU);
     buffer[6] = static_cast<uint8_t>((u >> 48) & 0xFFU);
     buffer[7] = static_cast<uint8_t>((u >> 56) & 0xFFU);
-    return std::fwrite(buffer, 1, sizeof(buffer), file) == sizeof(buffer);
+    return std::fwrite(buffer.data(), 1, buffer.size(), file) == buffer.size();
 }
 
 } // un-named namespace

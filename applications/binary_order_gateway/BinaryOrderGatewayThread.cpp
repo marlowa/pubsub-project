@@ -595,14 +595,14 @@ void BinaryOrderGatewayThread::begin_scram_authentication(BinarySession& session
         return;
     }
 
-    uint8_t nonce_bytes[scram_client_nonce_size];
-    if (RAND_bytes(nonce_bytes, static_cast<int>(sizeof(nonce_bytes))) != 1) {
+    std::array<uint8_t, scram_client_nonce_size> nonce_bytes{};
+    if (RAND_bytes(nonce_bytes.data(), static_cast<int>(nonce_bytes.size())) != 1) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: connection {} RAND_bytes failed -- disconnecting",
                    session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::AuthenticationFailed, "failed to generate a client nonce");
         return;
     }
-    session.scram_client_nonce.assign(nonce_bytes, nonce_bytes + sizeof(nonce_bytes));
+    session.scram_client_nonce.assign(nonce_bytes.begin(), nonce_bytes.end());
     session.auth_pending = true;
 
     pubsub_itc_fw_app::AuthenticationRequest auth_request{};
@@ -1618,14 +1618,14 @@ void BinaryOrderGatewayThread::log_throttling_ended_by_disconnection(const Binar
 void BinaryOrderGatewayThread::refuse_new_order(BinarySession& session, const pubsub_itc_fw_app::NewOrderSingleView& order, std::string_view reason,
                                                 pubsub_itc_fw_app::OrdRejReason ord_rej_reason) {
     // Twenty digits is enough for any int64_t, so these never truncate.
-    char order_id_buffer[32];
-    char exec_id_buffer[32];
-    const auto order_id_written = fmt::format_to_n(order_id_buffer, sizeof(order_id_buffer), "GW-ORD-{}", session.order_id_counter++);
-    const auto exec_id_written = fmt::format_to_n(exec_id_buffer, sizeof(exec_id_buffer), "GW-EXEC-{}", session.exec_id_counter++);
+    std::array<char, 32> order_id_buffer{};
+    std::array<char, 32> exec_id_buffer{};
+    const auto order_id_written = fmt::format_to_n(order_id_buffer.data(), order_id_buffer.size(), "GW-ORD-{}", session.order_id_counter++);
+    const auto exec_id_written = fmt::format_to_n(exec_id_buffer.data(), exec_id_buffer.size(), "GW-EXEC-{}", session.exec_id_counter++);
 
-    const pubsub_itc_fw_app::ExecutionReport report = make_reject_report(std::string_view(order_id_buffer, static_cast<size_t>(order_id_written.size)),
-                                                                         std::string_view(exec_id_buffer, static_cast<size_t>(exec_id_written.size)), order,
-                                                                         reason, ord_rej_reason, config_.wall_clock->now_ns());
+    const pubsub_itc_fw_app::ExecutionReport report = make_reject_report(std::string_view(order_id_buffer.data(), static_cast<size_t>(order_id_written.size)),
+                                                                         std::string_view(exec_id_buffer.data(), static_cast<size_t>(exec_id_written.size)),
+                                                                         order, reason, ord_rej_reason, config_.wall_clock->now_ns());
     send_pdu(session.connection_id, pubsub_itc_fw_app::ExecutionReport::message_pdu_id, 0, report);
 }
 

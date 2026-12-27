@@ -342,6 +342,35 @@ TEST_F(PduParserErrorTest, EagainDuringPayloadResumesOnNextCall) {
     slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
 }
 
+// TCP may deliver a header in more than one piece. Each piece must go after the bytes already held, so the header is
+// whole when its last byte arrives.
+TEST_F(PduParserErrorTest, AHeaderThatArrivesInTwoPiecesIsPutTogether) {
+    PduParser parser(stream_, *thread_, slab_, logger_->logger, nullptr, ConnectionID{});
+    const std::vector<uint8_t> payload{0x11, 0x22, 0x33};
+    PduParserTestStream whole;
+    whole.feed_message(10, payload);
+    const std::vector<uint8_t> frame(whole.receive_bytes.begin(), whole.receive_bytes.end());
+    constexpr size_t first_piece = 10;
+
+    stream_.receive_bytes.assign(frame.begin(), frame.begin() + first_piece);
+    auto [ok1, error1] = parser.receive();
+    EXPECT_TRUE(ok1) << error1;
+    EXPECT_TRUE(thread_->get_queue().empty()) << "nothing is dispatched before the header is whole";
+
+    stream_.receive_bytes.assign(frame.begin() + first_piece, frame.end());
+    auto [ok2, error2] = parser.receive();
+    EXPECT_TRUE(ok2) << error2;
+
+    auto message = thread_->get_queue().dequeue();
+    if (!message.has_value()) {
+        FAIL() << "the message was not dispatched once the rest of its header and its payload arrived";
+    }
+    EXPECT_EQ(message->payload_size(), static_cast<int>(payload.size()));
+    EXPECT_EQ(std::memcmp(message->payload(), payload.data(), payload.size()), 0);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the message only reads its payload; the allocator that owns the memory takes it back
+    slab_.deallocate(message->slab_id(), const_cast<uint8_t*>(message->payload()));
+}
+
 TEST_F(PduParserErrorTest, ReadErrorDuringHeaderReturnsError) {
     PduParser parser(stream_, *thread_, slab_, logger_->logger, nullptr, ConnectionID{});
 

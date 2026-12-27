@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
@@ -74,16 +75,16 @@ class ComponentStatementStore {
             return statements;
         }
         std::string contents;
-        char buffer[512];
+        std::array<char, 512> buffer{};
         for (;;) {
-            const ssize_t bytes_read = ::read(fd, buffer, sizeof(buffer));
+            const ssize_t bytes_read = ::read(fd, buffer.data(), buffer.size());
             if (bytes_read < 0 && errno == EINTR) {
                 continue;
             }
             if (bytes_read <= 0) {
                 break;
             }
-            contents.append(buffer, static_cast<size_t>(bytes_read));
+            contents.append(buffer.data(), static_cast<size_t>(bytes_read));
         }
         ::close(fd);
         size_t start = 0;

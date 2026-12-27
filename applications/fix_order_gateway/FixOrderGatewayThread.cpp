@@ -20,6 +20,7 @@
 #include <time.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for timegm, which <ctime> does not declare
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -1286,14 +1287,14 @@ void FixOrderGatewayThread::handle_logon(FixSession& session, const ParsedFixMes
         return;
     }
 
-    uint8_t nonce_bytes[scram_client_nonce_size];
-    if (RAND_bytes(nonce_bytes, static_cast<int>(sizeof(nonce_bytes))) != 1) {
+    std::array<uint8_t, scram_client_nonce_size> nonce_bytes{};
+    if (RAND_bytes(nonce_bytes.data(), static_cast<int>(nonce_bytes.size())) != 1) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "FixOrderGatewayThread: connection {} RAND_bytes failed -- disconnecting",
                    session.connection_id.get_value());
         disconnect_session(session, "failed to generate client nonce");
         return;
     }
-    session.scram_client_nonce.assign(nonce_bytes, nonce_bytes + sizeof(nonce_bytes));
+    session.scram_client_nonce.assign(nonce_bytes.begin(), nonce_bytes.end());
     session.auth_pending = true;
 
     pubsub_itc_fw_app::AuthenticationRequest auth_request{};

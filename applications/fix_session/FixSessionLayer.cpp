@@ -10,6 +10,7 @@
 #include "SessionLayerSettings.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -145,10 +146,10 @@ void FixSessionLayer::on_rejected_message(const ParsedFixMessage& message, const
         return;
     }
     if (message.msg_type() == MsgType::Logon || state_ != State::Open) {
-        char text[128];
+        std::array<char, 128> text{};
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                    "{}: connection {} MsgType='{}' failed FIX validation ({}) before session established -- disconnecting", settings_.log_name,
-                   connection_id_.get_value(), message.msg_type(), reject.describe(text, sizeof(text)));
+                   connection_id_.get_value(), message.msg_type(), reject.describe(text.data(), text.size()));
         close("message failed FIX validation");
         return;
     }
@@ -448,8 +449,8 @@ bool FixSessionLayer::send_encoded(std::string_view wire, int64_t record) {
 }
 
 void FixSessionLayer::send_reject(const ParsedFixMessage& message, const fix_codec::FixReject& reject) {
-    char text[128];
-    const std::string_view description = reject.describe(text, sizeof(text));
+    std::array<char, 128> text{};
+    const std::string_view description = reject.describe(text.data(), text.size());
     FixMessage response;
     response.set(Tag::MsgType, MsgType::Reject);
     response.set(Tag::RefSeqNum, message.get(Tag::MsgSeqNum).empty() ? std::string_view("0") : message.get(Tag::MsgSeqNum));

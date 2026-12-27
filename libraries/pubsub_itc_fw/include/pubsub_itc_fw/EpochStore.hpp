@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
@@ -85,14 +86,14 @@ class EpochStore {
         if (fd < 0) {
             return 0;
         }
-        char file_text[32] = {};
-        const ssize_t bytes_read = ::read(fd, file_text, sizeof(file_text) - 1);
+        std::array<char, 32> file_text{};
+        const ssize_t bytes_read = ::read(fd, file_text.data(), file_text.size() - 1);
         ::close(fd);
         if (bytes_read <= 0) {
             return 0;
         }
-        file_text[bytes_read] = '\0';
-        std::string_view text(file_text, static_cast<size_t>(bytes_read));
+        file_text.at(static_cast<size_t>(bytes_read)) = '\0';
+        std::string_view text(file_text.data(), static_cast<size_t>(bytes_read));
         static_cast<void>(take_trading_day(text));
         const char* number = text.data();
 
@@ -114,10 +115,10 @@ class EpochStore {
     [[nodiscard]] bool store(int32_t epoch) const {
         // fmt::format_to_n rather than snprintf: bounded write into a buffer this
         // function owns, with no allocation on the path.
-        char file_text[48];
-        const auto formatted = trading_day_ != 0 ? fmt::format_to_n(file_text, sizeof(file_text), "{}{} {}\n", trading_day_field, trading_day_, epoch)
-                                                 : fmt::format_to_n(file_text, sizeof(file_text), "{}\n", epoch);
-        if (formatted.size == 0 || formatted.size > sizeof(file_text)) {
+        std::array<char, 48> file_text{};
+        const auto formatted = trading_day_ != 0 ? fmt::format_to_n(file_text.data(), file_text.size(), "{}{} {}\n", trading_day_field, trading_day_, epoch)
+                                                 : fmt::format_to_n(file_text.data(), file_text.size(), "{}\n", epoch);
+        if (formatted.size == 0 || formatted.size > file_text.size()) {
             return false;
         }
         const int length = static_cast<int>(formatted.size);
@@ -129,7 +130,7 @@ class EpochStore {
 
         int written = 0;
         while (written < length) {
-            const ssize_t n = ::write(fd, file_text + written, static_cast<size_t>(length - written));
+            const ssize_t n = ::write(fd, file_text.data() + written, static_cast<size_t>(length - written));
             if (n < 0) {
                 if (errno == EINTR) {
                     continue;

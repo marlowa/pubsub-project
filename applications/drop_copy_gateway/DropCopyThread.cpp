@@ -11,6 +11,7 @@
 #include <openssl/rand.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
@@ -522,12 +523,12 @@ void DropCopyThread::handle_logon(Client& client, const ParsedFixMessage& messag
         refuse_logon(client, "Authentication service unavailable", "no authentication service is connected and answering");
         return;
     }
-    uint8_t nonce[scram_client_nonce_size];
-    if (RAND_bytes(nonce, static_cast<int>(sizeof(nonce))) != 1) {
+    std::array<uint8_t, scram_client_nonce_size> nonce{};
+    if (RAND_bytes(nonce.data(), static_cast<int>(nonce.size())) != 1) {
         refuse_logon(client, "Logon could not be processed", "a client nonce could not be generated");
         return;
     }
-    client.client_nonce.assign(nonce, nonce + sizeof(nonce));
+    client.client_nonce.assign(nonce.begin(), nonce.end());
     client.authenticating = true;
     client.authentication_started = Clock::now();
 

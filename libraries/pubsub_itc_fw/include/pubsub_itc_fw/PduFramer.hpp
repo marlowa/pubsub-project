@@ -40,6 +40,7 @@
  *   buffer. The caller is responsible for their lifetimes.
  */
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -193,7 +194,7 @@ class PduFramer {
     ByteStreamInterface& stream_;
 
     // Internal buffer used by built mode (send()).
-    uint8_t frame_buffer_[frame_buffer_size];
+    std::array<uint8_t, frame_buffer_size> frame_buffer_;
 
     // Points to the active frame being sent.
     // In built mode: points into frame_buffer_.

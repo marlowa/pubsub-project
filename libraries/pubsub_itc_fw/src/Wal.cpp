@@ -4,6 +4,7 @@
 #include <pubsub_itc_fw/Wal.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -273,14 +274,14 @@ WalPosition Wal::scan_start_for(int64_t seq_no) const {
             return true;
         }
         // The first entry's header: magic (4 bytes), payload size (4), record id (8), reserved (8).
-        uint8_t header[24] = {};
-        const ssize_t got = ::pread(fd, header, sizeof(header), 0);
+        std::array<uint8_t, 24> header{};
+        const ssize_t got = ::pread(fd, header.data(), header.size(), 0);
         ::close(fd);
         uint32_t magic = 0;
         int64_t record_id = 0;
-        std::memcpy(&magic, header, sizeof(magic));
-        std::memcpy(&record_id, header + 8, sizeof(record_id));
-        return got == static_cast<ssize_t>(sizeof(header)) && magic == WalWriter::entry_magic && record_id <= seq_no;
+        std::memcpy(&magic, header.data(), sizeof(magic));
+        std::memcpy(&record_id, header.data() + 8, sizeof(record_id));
+        return got == static_cast<ssize_t>(header.size()) && magic == WalWriter::entry_magic && record_id <= seq_no;
     };
     const uint64_t last = writer_.current_position().segment;
     if (!comes_before(0)) {
@@ -312,14 +313,14 @@ int64_t Wal::first_seq_no() const {
             continue;
         }
         // The first entry's header: magic (4 bytes), payload size (4), record id (8), reserved (8).
-        uint8_t header[24] = {};
-        const ssize_t got = ::pread(fd, header, sizeof(header), 0);
+        std::array<uint8_t, 24> header{};
+        const ssize_t got = ::pread(fd, header.data(), header.size(), 0);
         ::close(fd);
         uint32_t magic = 0;
         int64_t record_id = 0;
-        std::memcpy(&magic, header, sizeof(magic));
-        std::memcpy(&record_id, header + 8, sizeof(record_id));
-        if (got == static_cast<ssize_t>(sizeof(header)) && magic == WalWriter::entry_magic) {
+        std::memcpy(&magic, header.data(), sizeof(magic));
+        std::memcpy(&record_id, header.data() + 8, sizeof(record_id));
+        if (got == static_cast<ssize_t>(header.size()) && magic == WalWriter::entry_magic) {
             return record_id;
         }
     }
@@ -334,16 +335,16 @@ std::optional<int64_t> Wal::first_wall_time_ns() const {
         }
         // The first entry's header, as first_seq_no reads it, followed by the start of its payload, where Wal::append
         // stores the wall time (WalEntryContents).
-        uint8_t header[24 + sizeof(int64_t)] = {};
-        const ssize_t got = ::pread(fd, header, sizeof(header), 0);
+        std::array<uint8_t, 24 + sizeof(int64_t)> header{};
+        const ssize_t got = ::pread(fd, header.data(), header.size(), 0);
         ::close(fd);
         uint32_t magic = 0;
         uint32_t payload_size = 0;
         int64_t wall_time_ns = 0;
-        std::memcpy(&magic, header, sizeof(magic));
-        std::memcpy(&payload_size, header + 4, sizeof(payload_size));
-        std::memcpy(&wall_time_ns, header + 24, sizeof(wall_time_ns));
-        if (got == static_cast<ssize_t>(sizeof(header)) && magic == WalWriter::entry_magic && payload_size >= wal_entry_header_size) {
+        std::memcpy(&magic, header.data(), sizeof(magic));
+        std::memcpy(&payload_size, header.data() + 4, sizeof(payload_size));
+        std::memcpy(&wall_time_ns, header.data() + 24, sizeof(wall_time_ns));
+        if (got == static_cast<ssize_t>(header.size()) && magic == WalWriter::entry_magic && payload_size >= wal_entry_header_size) {
             return wall_time_ns;
         }
     }
@@ -357,12 +358,12 @@ std::optional<std::vector<uint8_t>> Wal::first_entry() const {
             continue;
         }
         // The entry's header, as first_seq_no reads it: its magic and the size of what follows the header.
-        uint8_t header[24] = {};
+        std::array<uint8_t, 24> header{};
         uint32_t magic = 0;
         uint32_t payload_size = 0;
-        const bool header_read = ::pread(fd, header, sizeof(header), 0) == static_cast<ssize_t>(sizeof(header));
-        std::memcpy(&magic, header, sizeof(magic));
-        std::memcpy(&payload_size, header + 4, sizeof(payload_size));
+        const bool header_read = ::pread(fd, header.data(), header.size(), 0) == static_cast<ssize_t>(header.size());
+        std::memcpy(&magic, header.data(), sizeof(magic));
+        std::memcpy(&payload_size, header.data() + 4, sizeof(payload_size));
         if (!header_read || magic != WalWriter::entry_magic || payload_size < wal_entry_header_size) {
             ::close(fd);
             continue;

@@ -49,7 +49,7 @@ std::tuple<bool, std::string> PduParser::receive() {
             const size_t header_space = sizeof(PduHeader) - header_bytes_;
 
             if (header_space > 0) {
-                auto [bytes_read, error] = stream_.receive(SimpleSpan<uint8_t>(header_buffer_ + header_bytes_, header_space));
+                auto [bytes_read, error] = stream_.receive(SimpleSpan<uint8_t>(header_buffer_.data() + header_bytes_, header_space));
 
                 if (bytes_read == 0 && error.empty()) {
                     if (disconnect_handler_ != nullptr) {
@@ -73,7 +73,7 @@ std::tuple<bool, std::string> PduParser::receive() {
             }
 
             // Full header received -- validate canary.
-            const auto* header = reinterpret_cast<const PduHeader*>(header_buffer_);
+            const auto* header = reinterpret_cast<const PduHeader*>(header_buffer_.data());
             if (ntohl(header->canary) != pdu_canary_value) {
                 return {false, "PduParser: canary mismatch -- wire corruption or framing error"};
             }

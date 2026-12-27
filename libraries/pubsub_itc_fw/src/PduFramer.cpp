@@ -36,7 +36,7 @@ std::tuple<bool, std::string> PduFramer::send(int16_t pdu_id, int8_t version, in
     }
 
     // Build the frame into the internal buffer.
-    auto* header = reinterpret_cast<PduHeader*>(frame_buffer_);
+    auto* header = reinterpret_cast<PduHeader*>(frame_buffer_.data());
     header->byte_count = htonl(size);
     header->pdu_id = htons(static_cast<uint16_t>(pdu_id));
     header->version = version;
@@ -44,9 +44,9 @@ std::tuple<bool, std::string> PduFramer::send(int16_t pdu_id, int8_t version, in
     header->seq_no = static_cast<int64_t>(htobe64(static_cast<uint64_t>(seq_no)));
     header->canary = htonl(pdu_canary_value);
     header->filler_b = 0;
-    std::memcpy(frame_buffer_ + sizeof(PduHeader), payload, size);
+    std::memcpy(frame_buffer_.data() + sizeof(PduHeader), payload, size);
 
-    active_frame_ptr_ = frame_buffer_;
+    active_frame_ptr_ = frame_buffer_.data();
     frame_size_ = sizeof(PduHeader) + size;
     send_offset_ = 0;
 

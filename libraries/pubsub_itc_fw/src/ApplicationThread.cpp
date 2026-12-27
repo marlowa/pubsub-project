@@ -788,8 +788,8 @@ void ApplicationThread::run_internal() {
             waits_blocked_.fetch_add(1, std::memory_order_relaxed);
             // Queue empty: block until a producer signals notify_fd_.  The 1-second
             // timeout is a safety net for shutdown races; normal wakeup is immediate.
-            struct epoll_event fired[1];
-            const int nfds = ::epoll_wait(ep, fired, 1, 1000);
+            struct epoll_event fired {};
+            const int nfds = ::epoll_wait(ep, &fired, 1, 1000);
             if (nfds > 0) {
                 uint64_t count = 0;
                 if (::read(notify_fd_, &count, sizeof(count)) == -1 && errno != EAGAIN) {

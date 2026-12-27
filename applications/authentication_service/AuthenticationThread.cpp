@@ -4,6 +4,7 @@
 #include <fmt/format.h>
 #include <openssl/rand.h>
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -354,14 +355,14 @@ void AuthenticationThread::handle_set_credential_request(const pubsub_itc_fw::Co
     }
 
     try {
-        uint8_t salt_bytes[16];
-        if (RAND_bytes(salt_bytes, static_cast<int>(sizeof(salt_bytes))) != 1) {
+        std::array<uint8_t, 16> salt_bytes{};
+        if (RAND_bytes(salt_bytes.data(), static_cast<int>(salt_bytes.size())) != 1) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "AuthenticationThread: RAND_bytes failed for SetCredentialRequest comp_id={}", comp_id);
             send_result(pubsub_itc_fw_app::SetCredentialOutcome::InternalError);
             return;
         }
 
-        credentials_[comp_id] = scram_crypto::make_scram_credential(password, salt_bytes, sizeof(salt_bytes), iterations);
+        credentials_[comp_id] = scram_crypto::make_scram_credential(password, salt_bytes.data(), salt_bytes.size(), iterations);
         // The comp id's session settings replace what was held for it, so that a comp id created in the administration
         // service can log on at once with the settings it was given, and the credentials file written below holds them.
         AuthenticationServiceConfiguration::SessionPolicy& policy = session_policies_[comp_id];

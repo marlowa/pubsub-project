@@ -15,7 +15,7 @@
  *   PduParser reads in two phases to avoid copying payload bytes:
  *
  *   Phase 1 -- header:
- *     Bytes are accumulated into a small fixed header_buffer_[sizeof(PduHeader)]
+ *     Bytes are accumulated into a small fixed header_buffer_ of sizeof(PduHeader) bytes
  *     until a complete 24-byte PduHeader has arrived. The canary is validated.
  *
  *   Phase 2 -- payload:
@@ -47,6 +47,7 @@
  *   ExpandableSlabAllocator. The caller is responsible for their lifetimes.
  */
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -155,7 +156,7 @@ class PduParser {
     ConnectionID connection_id_;
 
     // Fixed small buffer for the 24-byte frame header only.
-    uint8_t header_buffer_[sizeof(PduHeader)];
+    std::array<uint8_t, sizeof(PduHeader)> header_buffer_;
     size_t header_bytes_{0};
     bool header_validated_{false};
     uint32_t current_payload_size_{0};

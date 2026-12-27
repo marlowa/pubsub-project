@@ -4,6 +4,7 @@
 #include "FixSerialiser.hpp"
 #include "FixMessage.hpp"
 
+#include <array>
 #include <cstddef>
 #include <ctime>
 #include <string>
@@ -85,10 +86,10 @@ std::string FixSerialiser::current_utc_timestamp() const {
     const auto t = static_cast<std::time_t>(wall_clock_.now_ns() / 1'000'000'000LL);
     struct tm utc_tm {};
     gmtime_r(&t, &utc_tm);
-    char timestamp_buffer[20];
+    std::array<char, 20> timestamp_buffer{};
     // strftime returns 0, and the buffer's contents are then undefined, only for a year of more than four digits.
-    const size_t length = std::strftime(timestamp_buffer, sizeof(timestamp_buffer), "%Y%m%d-%H:%M:%S", &utc_tm);
-    return {timestamp_buffer, length};
+    const size_t length = std::strftime(timestamp_buffer.data(), timestamp_buffer.size(), "%Y%m%d-%H:%M:%S", &utc_tm);
+    return {timestamp_buffer.data(), length};
 }
 
 } // namespaces

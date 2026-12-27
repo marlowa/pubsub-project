@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -77,13 +78,13 @@ class LeasePromiseStore : public LeasePromiseRecorderInterface {
         if (fd < 0) {
             return {};
         }
-        char buffer[64] = {};
-        const ssize_t bytes_read = ::read(fd, buffer, sizeof(buffer) - 1);
+        std::array<char, 64> buffer{};
+        const ssize_t bytes_read = ::read(fd, buffer.data(), buffer.size() - 1);
         ::close(fd);
         if (bytes_read <= 0) {
             return {};
         }
-        std::string id(buffer, static_cast<size_t>(bytes_read));
+        std::string id(buffer.data(), static_cast<size_t>(bytes_read));
         while (!id.empty() && (id.back() == '\n' || id.back() == ' ')) {
             id.pop_back();
         }
@@ -159,13 +160,13 @@ class LeasePromiseStore : public LeasePromiseRecorderInterface {
         if (fd < 0) {
             return std::nullopt;
         }
-        char buffer[256] = {};
-        const ssize_t bytes_read = ::read(fd, buffer, sizeof(buffer) - 1);
+        std::array<char, 256> buffer{};
+        const ssize_t bytes_read = ::read(fd, buffer.data(), buffer.size() - 1);
         ::close(fd);
         if (bytes_read <= 0) {
             return std::nullopt;
         }
-        std::string_view text(buffer, static_cast<size_t>(bytes_read));
+        std::string_view text(buffer.data(), static_cast<size_t>(bytes_read));
         static_cast<void>(take_trading_day(text));
         const std::string line(text);
         const size_t first_space = line.find(' ');

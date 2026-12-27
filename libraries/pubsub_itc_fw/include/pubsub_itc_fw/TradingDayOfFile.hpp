@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -72,13 +73,13 @@ inline std::optional<int32_t> recorded_trading_day(const std::string& path) {
     if (fd < 0) {
         return std::nullopt;
     }
-    char buffer[64] = {};
-    const ssize_t bytes_read = ::read(fd, buffer, sizeof(buffer) - 1);
+    std::array<char, 64> buffer{};
+    const ssize_t bytes_read = ::read(fd, buffer.data(), buffer.size() - 1);
     ::close(fd);
     if (bytes_read <= 0) {
         return std::nullopt;
     }
-    std::string_view text(buffer, static_cast<size_t>(bytes_read));
+    std::string_view text(buffer.data(), static_cast<size_t>(bytes_read));
     return take_trading_day(text);
 }
 
