@@ -94,3 +94,154 @@ The exact commands, options, and configuration keys are maintained in the
 project's build, deployment, and framework documentation. This chapter
 describes the workflow and its inputs; it does not specify guarantees for
 installation rollback, release promotion, or unattended process recovery.
+
+\section{Kafka and the schema registry}
+\label{sec:build_release_deployment:kafka}
+
+This section is about the two systems outside the venue that the order activity
+recorder (\cref{sec:order_activity_recorder}) needs: Apache Kafka, which stores
+the events the recorder publishes, and the schema registry, which holds the
+descriptions that programs reading the events need in order to decode them. It
+says what each is for, how the two depend on each other, what the deployment
+does with them, and what happens when either fails. The step-by-step operation
+of the registry, installing it, checking it, backing it up, restoring it and
+upgrading it, is in \texttt{docs/operations/schema\_registry.md}; the design
+behind all of this is in \texttt{docs/pubsub/oar\_external\_stream.md}, sections
+8.2 and 10.
+
+Only an environment whose file says \texttt{enabled = true} in its
+\texttt{[oar]} section runs the recorder. In any other, the deployment does
+nothing to Kafka or the schema registry, and \texttt{devenv.py} starts neither.
+
+\subsection{What each is for}
+
+\textbf{Kafka} stores the recorder's events, one topic for the venue's events,
+and keeps them for as long as whoever runs it decides, so that programs outside
+the venue can read them at their own pace. Each event is stored on more than one
+machine before the recorder is told it is stored, so that the failure of one
+machine loses nothing the recorder was told was stored (\reqref{R-0049}).
+
+\textbf{The schema registry} holds the schema of the events: the description of
+their fields, written in Avro's schema language. Each event is written in Avro's
+binary encoding, which carries no field names, and cannot be decoded without the
+schema it was written with. So each event starts with a number, given by the
+registry, that says which version of the schema it was written with, and a
+program reading the event asks the registry for the schema with that number
+(\cref{sec:oar:schema}). The registry is Apicurio Registry, and programs use only
+the interface that Confluent defined for its own registry, which Apicurio also
+serves, so nothing in them depends on which registry runs.
+
+\subsection{How they depend on each other}
+
+\begin{itemize}
+  \item \textbf{Apicurio keeps its data in Kafka}, in topics of its own, and
+    reads it back when it starts. So Kafka has to be running before Apicurio
+    can start, and Apicurio's topics have to be stored on as many machines as
+    the recorder's events, because the events cannot be decoded without them.
+  \item \textbf{Apicurio is reached only through a web server}, Apache httpd,
+    on the same machine. httpd encrypts the connections and checks each user's
+    password, and tells Apicurio who the user is. Apicurio accepts connections
+    only from its own machine, because it believes whatever httpd tells it, so
+    only administrators may have access to that machine.
+  \item \textbf{Only a deployment changes the registry} (\reqref{R-0214}). Its
+    user has Apicurio's administrator role; the recorder and every program that
+    reads the events can only read schemas.
+  \item \textbf{The numbers the registry gives are part of the events.} If the
+    registry lost its data and the schemas were registered again, they could be
+    given different numbers, and the events already in Kafka could then not be
+    decoded, or would be decoded with the wrong schema. That is why every
+    deployment saves an export of the registry, below.
+\end{itemize}
+
+\subsection{Where they run}
+
+\textbf{In the development environment} everything runs on the one machine, as
+three components that \texttt{devenv.py} starts and stops with the venue:
+\texttt{kafka}, \texttt{schema\_registry} and
+\texttt{schema\_registry\_web\_server}. The deployment makes their
+configuration, certificates and users from the environment file's
+\texttt{[kafka\_server]} and \texttt{[schema\_registry]} sections. Kafka's events
+and Apicurio's data are kept when they stop. A single machine stores one copy of
+each event, which the environment file states with
+\texttt{single\_machine = true} in \texttt{[kafka\_administrator]}; it is the only
+case in which the deployment accepts that.
+
+\textbf{In production} Kafka and the registry are run by whoever runs the site's
+messaging systems, not by the venue's deployment, and the environment file has
+no \texttt{[kafka\_server]} section. Kafka runs on three machines at each site.
+Each event is stored on all three and confirmed once two hold it, so the death
+of any one machine neither loses a confirmed event nor stops publishing.
+Retention, disks and the number of copies are that administrator's settings;
+the deployment checks them, and does not set them.
+
+\subsection{What the deployment does}
+
+When the environment runs the recorder, the deployment does the following, in
+this order, and stops with an error naming what is wrong at the first thing it
+cannot do. In the development environment it starts Kafka before the first
+step and the registry before the third, if they are not already running, and
+stops whichever it started once it has finished.
+
+\begin{enumerate}
+  \item \textbf{It sets up the topics.} It creates each topic the recorder writes
+    to that does not exist, with one partition, so that events stay in the order
+    the venue sequenced them (\reqref{R-0232}). It reads the settings of every
+    topic, new or existing, and refuses one that could lose a confirmed event,
+    stop publishing when one machine fails, or refuse the recorder's batches
+    (\reqref{R-0219}). It never changes a topic it finds; it says what the
+    administrator must change. It connects as the Kafka user named in
+    \texttt{[kafka\_administrator]}, with the command-line tools of the Kafka
+    release named by the environment variable \texttt{PUBSUB\_KAFKA\_DIRECTORY}.
+  \item \textbf{It gives each program its permissions:} the recorder may write
+    to its topic and read it, which it does to find where to carry on after a
+    failure; each program that reads the events may read the topic, keep a note
+    of how far it has read, and write to a topic of its own for events it cannot
+    process, and nothing more.
+  \item \textbf{It registers the schema.} It waits until Apicurio reports that
+    it has read all its data back from Kafka, sets the rule that every version
+    must be compatible with every other (\reqref{R-0212}), registers each
+    released version in order, leaving alone those already registered, and
+    checks that the registry holds this release's text under each. It refuses
+    to register anything in a registry that has lost its data while an export
+    exists, below.
+  \item \textbf{It saves an export of the whole registry}, as a zip file with
+    the date and time in its name, in the directory named by
+    \texttt{export\_directory} in \texttt{[schema\_registry\_administrator]}.
+    Only a deployment registers schemas, so the latest export is always
+    complete. That directory has to survive the loss of the Kafka machines;
+    whoever runs the site arranges that.
+  \item \textbf{It writes the registry's number for each version} into the
+    recorder's configuration, so that the recorder never publishes under the
+    number of a different schema (\reqref{R-0215}).
+\end{enumerate}
+
+\subsection{When Kafka or the registry fails}
+
+\textbf{Trading never depends on either.} The venue does not halt because the
+recorder cannot publish.
+
+\begin{itemize}
+  \item \textbf{Kafka unreachable.} The recorder goes on trying, and when it
+    can publish again it asks Kafka for the last event stored and carries on
+    from the one after it, so nothing is lost. Of the two recorders, a leader that cannot
+    reach Kafka gives way to one that can. When the recorder falls behind for
+    longer than the environment allows, the leading matching engine publisher
+    reports it at Critical, and at the end of the trading day the venue waits a
+    limited time for the recorder, never longer. What is required when the
+    recorder fails or falls behind is stated in \cref{sec:ha:disabled:oar} and
+    \cref{sec:ha:enabled:publishing}.
+  \item \textbf{The registry unreachable.} The recorder asks the registry only
+    when it starts. If it gets no answer in time, it logs a warning and publishes
+    (\reqref{R-0216}). A program reading the events that already has the schema
+    is not affected; one that does not have it yet cannot decode the events until
+    the registry is back, and the events wait in Kafka meanwhile. A deployment
+    cannot proceed, because it cannot register or check the schema.
+  \item \textbf{The registry has lost its data,} for example because its Kafka
+    topics were lost. The recorder logs an error when it starts and publishes
+    all the same. An administrator loads the latest export into the empty
+    registry, with the request headers that keep every number as it was
+    (\reqref{R-0217}); neither the venue nor the recorder needs restarting. Until
+    then, every deployment refuses to register anything, because registering
+    afresh could give the schemas new numbers.
+    \texttt{docs/operations/schema\_registry.md} gives the commands.
+\end{itemize}
