@@ -111,12 +111,22 @@ Both are honest positions, and both are stated in the source where a reader will
 
 **Every release has a race check.** `release_check.py` has a `tsan` stage, which builds with ThreadSanitizer and runs
 every unit, application and integration test program in that build. The race check is required for every release,
-not for every change. To make sure it cannot be left out, a release check that ran every one of its stages and passed
-them all writes a record of the commit it checked, in `tmp/release_checks/`. `release_notes_for_github.py`, which
+not for every change. To make sure it cannot be left out, the release check writes a record of a commit, in
+`tmp/release_checks/`, once every one of its stages has passed on that commit. `release_notes_for_github.py`, which
 writes the text for the GitHub release after the tag is made, refuses to write anything unless the commit the tag
-names has such a record, listing every stage. A run with `--quick`, `--skip` or `--only` writes no record, and neither
-does a run during which the commit checked out changed. So the release is tagged on the commit the release check
-checked, and the release check is run again after any further commit.
+names has such a record, listing every stage.
+
+The stages need not all pass in one run. Each stage that passes is noted for the commit it ran on, in
+`tmp/release_checks/passes/`, so when a stage fails for a reason outside the code, such as the time limit, only that
+stage and the ones after it are run again, with `--only`, on the same commit. A stage that fails on a commit removes
+its earlier pass there, so a stage that fails only some of the time is never counted as passed. A pass is not noted if
+any tracked file differs from the commit before or after the stage, or if the commit checked out changed while it ran.
+So the release is tagged on the commit the release check checked, and any further commit needs every stage again.
+
+Each stage's commands write everything they print to `tmp/release_checks/output/<stage>.log` as they print it, so a
+long stage, such as the three and a half hours of the `ha` stage, can be followed while it runs. Each stage may take
+at most `--test-timeout` seconds, five hours unless given; a command that runs past it is stopped together with every
+program it started, so a stage cut off leaves none of the venue's components running.
 
 **Every release has a clang-tidy comparison.** `release_check.py` has a `clang-tidy` stage, which runs
 `scripts/clang_tidy_baseline.sh`. That script builds every file with clang-tidy, in its own build directory, and

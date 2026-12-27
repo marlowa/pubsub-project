@@ -52,8 +52,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,11 +73,18 @@ CONTAINER_DEPS = "/opt/deps"
 # Where the Rocky image looks for the Kafka and Apicurio Registry releases the deployment uses.
 CONTAINER_THIRDPARTY_RELEASES = "/development/3rdparty"
 
-# Where a release check that ran every stage and passed them all writes its record, one file for each commit it checked.
+# Where the release check writes its record once every stage has passed on one commit, one file for each such commit.
 # scripts/release_notes_for_github.py will not write the text of a GitHub release unless the commit its tag names has
 # a record here that lists every stage. It is in the project's tmp/ directory, which git ignores, so writing it changes
 # nothing in the repository, and no build's --clean removes it.
 RECORD_DIRECTORY = PROJECT_ROOT / "tmp" / "release_checks"
+
+# Where each stage that passes on a commit is noted, one directory for each commit and one file for each stage. The
+# stages need not pass in one run: a stage that passed on a commit has nothing more to say about that commit, so a run
+# with --only can add the stages an earlier run did not pass, and the record is written once every stage has passed.
+# A stage that fails on a commit removes its earlier pass there, so a stage that fails only some of the time cannot
+# count as passed. A pass is noted only when no tracked file differs from the commit, before and after the stage.
+PASSES_DIRECTORY = RECORD_DIRECTORY / "passes"
 
 # Where each stage's full output is kept, one file for each stage, written again by every run of that stage. A stage
 # reports only the last lines of what its commands print, and a failure that happens only some of the time cannot be
@@ -91,6 +100,11 @@ def record_path(commit: str) -> Path:
     return RECORD_DIRECTORY / f"{commit}.json"
 
 
+def pass_path(commit: str, stage: str) -> Path:
+    """The file that notes that the stage @p stage passed on the commit @p commit."""
+    return PASSES_DIRECTORY / commit / f"{stage}.json"
+
+
 @dataclass
 class StageResult:
     """The outcome of one stage."""
@@ -101,28 +115,53 @@ class StageResult:
 
 
 def run(command: list[str], cwd: Path | None = None, timeout: int = 3600) -> tuple[int, str]:
-    """Run a command, returning its exit code and combined output."""
-    try:
-        completed = subprocess.run(
-            command, cwd=str(cwd or PROJECT_ROOT),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, timeout=timeout, check=False,
-        )
-        keep_output(command, completed.stdout)
-        return completed.returncode, completed.stdout
-    except subprocess.TimeoutExpired:
-        return 124, f"timed out after {timeout}s"
-    except FileNotFoundError as exc:
-        return 127, str(exc)
+    """Run a command, returning its exit code and combined output.
 
-
-def keep_output(command: list[str], output: str) -> None:
-    """Add a command's full output to the output file of the stage now running, if there is one."""
+    The output is written to the output file of the stage now running as the command prints it, so a long stage can be
+    followed while it runs; outside a stage it goes to a temporary file. The command runs in a process group of its own.
+    If it runs past @p timeout seconds, the whole group is stopped, so that the programs it started, such as the venue's
+    components started by ha_test.py, do not go on running after it."""
     output_file = STAGE_OUTPUT["file"]
-    if output_file is None:
+    with (output_file.open("a+", encoding="utf-8") if output_file is not None
+          else tempfile.TemporaryFile("w+", encoding="utf-8")) as kept:
+        kept.write(f"$ {' '.join(command)}\n")
+        kept.flush()
+        start = kept.tell()
+        try:
+            with subprocess.Popen(command, cwd=str(cwd or PROJECT_ROOT), stdout=kept, stderr=subprocess.STDOUT,
+                                  start_new_session=True) as process:
+                try:
+                    code = process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    stop_process_group(process)
+                    kept.write(f"\ntimed out after {timeout}s; the command and everything it started were stopped\n")
+                    return 124, f"timed out after {timeout}s; the command and everything it started were stopped"
+        except FileNotFoundError as exc:
+            return 127, str(exc)
+        kept.seek(start)
+        output = kept.read()
+        kept.write("\n")
+        return code, output
+
+
+def stop_process_group(process: subprocess.Popen) -> None:
+    """Stop every process in the process group that @p process leads: asks them to end, and after ten seconds makes
+    any still running end."""
+    for stop_signal in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, stop_signal)
+        except ProcessLookupError:
+            return
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            continue
+        # The leader has ended; the others it started may not have yet, so they are told to stop again.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
         return
-    with output_file.open("a", encoding="utf-8") as kept:
-        kept.write(f"$ {' '.join(command)}\n{output}\n")
 
 
 def tail(text: str, lines: int = 25) -> str:
@@ -613,14 +652,44 @@ def head_commit() -> str:
     return out.strip() if code == 0 else ""
 
 
-def write_record(commit: str, results: list[StageResult]) -> Path:
-    """Write the record that every stage of the release check ran and passed on the commit @p commit, and return where
-    it was written."""
+def tracked_files_unchanged() -> bool:
+    """True if no tracked file differs from the commit checked out."""
+    code, out = run(["git", "status", "--porcelain", "--untracked-files=no"])
+    return code == 0 and out.strip() == ""
+
+
+def note_result(commit: str, result: StageResult) -> None:
+    """Note that the stage of @p result passed on the commit @p commit, or remove an earlier pass of it there if it
+    failed."""
+    path = pass_path(commit, result.name)
+    if not result.ok:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    passed = {
+        "commit": commit,
+        "name": result.name,
+        "seconds": round(result.seconds, 1),
+        "passed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+    }
+    path.write_text(json.dumps(passed, indent=2) + "\n", encoding="utf-8")
+
+
+def stages_not_passed(commit: str) -> list[str]:
+    """The stages that have no pass noted on the commit @p commit."""
+    return [name for name, _, _ in STAGES if not pass_path(commit, name).exists()]
+
+
+def write_record(commit: str) -> Path:
+    """Write the record that every stage of the release check passed on the commit @p commit, from the pass noted for
+    each, and return where it was written."""
     RECORD_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    passes = [json.loads(pass_path(commit, name).read_text(encoding="utf-8")) for name, _, _ in STAGES]
     record = {
         "commit": commit,
         "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "stages": [{"name": result.name, "seconds": round(result.seconds, 1)} for result in results],
+        "stages": [{"name": passed["name"], "seconds": passed["seconds"], "passed_at": passed["passed_at"]}
+                   for passed in passes],
     }
     path = record_path(commit)
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -628,8 +697,8 @@ def write_record(commit: str, results: list[StageResult]) -> Path:
 
 
 def report(results: list[StageResult], commit_at_start: str) -> int:
-    """Print the summary table, write the record if every stage ran and passed on one commit, and return the process
-    exit code."""
+    """Print the summary table, write the record if every stage has now passed on the commit checked, in this run or
+    earlier ones, and return the process exit code."""
     print("\n" + "=" * 78)
     print("Summary")
     print("=" * 78)
@@ -643,21 +712,18 @@ def report(results: list[StageResult], commit_at_start: str) -> int:
         return 1
 
     print("\nAll selected stages passed.")
-    ran = {r.name for r in results}
-    if "rocky" not in ran:
-        print("NOTE: the rocky stage did not run, so the RHEL8 toolchain is unverified.")
-    missing = [name for name, _, _ in STAGES if name not in ran]
-    if missing:
-        print("NOTE: this was not a full release check. Stages not run: "
-              + ", ".join(missing))
-        print("      Do not tag a GitHub release on a partial run. No record was written, so")
-        print("      release_notes_for_github.py will not write the release's text for this commit.")
-    elif not commit_at_start or head_commit() != commit_at_start:
+    not_passed = stages_not_passed(commit_at_start) if commit_at_start else [name for name, _, _ in STAGES]
+    if not commit_at_start or head_commit() != commit_at_start:
         print("NOTE: the commit checked out changed while the release check ran, so it is not known which commit was")
         print("      checked. No record was written. Run the release check again.")
+    elif not_passed:
+        print(f"NOTE: these stages have not passed on commit {commit_at_start}, in this run or an earlier one: "
+              + ", ".join(not_passed))
+        print("      Do not tag a GitHub release until they have. Run them with --only. No record was written, so")
+        print("      release_notes_for_github.py will not write the release's text for this commit.")
     else:
-        path = write_record(commit_at_start, results)
-        print(f"Every stage ran and passed on commit {commit_at_start}. The record is in {path};")
+        path = write_record(commit_at_start)
+        print(f"Every stage has passed on commit {commit_at_start}. The record is in {path};")
         print("release_notes_for_github.py checks it before it writes the release's text. Tag that commit.")
     print("Remember: the Rocky image has RHEL8's gcc and Python 3.12, but it is not the RHEL8 host;")
     print("build on the host itself before a release is trusted.")
@@ -693,14 +759,18 @@ def build_parser() -> argparse.ArgumentParser:
                         help=argparse.SUPPRESS)
     parser.add_argument("--jobs", "-j", type=int, default=8, help="Parallel build jobs.")
     parser.add_argument("--build-timeout", type=int, default=5400, help="Seconds per build stage.")
-    parser.add_argument("--test-timeout", type=int, default=3600, help="Seconds per test stage.")
+    # Long enough for the ha stage, every ha_test scenario one after another, which takes about three and a half hours.
+    parser.add_argument("--test-timeout", type=int, default=18000, help="Seconds per test stage (default: five hours).")
     parser.add_argument("--list", action="store_true", help="List the stages and exit.")
     return parser
 
 
-def run_stage(name: str, function, desc: str, args) -> StageResult:
-    """Run one stage, printing its heading and outcome."""
+def run_stage(name: str, function, desc: str, args, commit: str) -> StageResult:
+    """Run one stage on the commit @p commit, print its heading and outcome, and note whether it passed there. A pass
+    is noted only if no tracked file differed from the commit before the stage and after it, and the commit checked
+    out is still @p commit."""
     print(f"\n--- {name}: {desc}")
+    unchanged_before = tracked_files_unchanged()
     OUTPUT_DIRECTORY.mkdir(parents=True, exist_ok=True)
     kept_in = OUTPUT_DIRECTORY / f"{name}.log"
     kept_in.write_text("", encoding="utf-8")
@@ -719,7 +789,13 @@ def run_stage(name: str, function, desc: str, args) -> StageResult:
     for line in detail.splitlines():
         print(f"      {line}")
     print(f"      the stage's full output is in {kept_in.relative_to(PROJECT_ROOT)}")
-    return StageResult(name, ok, detail, elapsed)
+    result = StageResult(name, ok, detail, elapsed)
+    if commit and head_commit() == commit:
+        if not ok or (unchanged_before and tracked_files_unchanged()):
+            note_result(commit, result)
+        else:
+            print(f"      tracked files differ from commit {commit}, so this pass is not noted for it")
+    return result
 
 
 def main() -> int:
@@ -747,7 +823,8 @@ def main() -> int:
     print("=" * 78)
 
     commit_at_start = head_commit()
-    results = [run_stage(name, function, desc, args) for name, function, desc in selected]
+    print(f"Checking commit {commit_at_start or '(git cannot say which)'}")
+    results = [run_stage(name, function, desc, args, commit_at_start) for name, function, desc in selected]
     return report(results, commit_at_start)
 
 
