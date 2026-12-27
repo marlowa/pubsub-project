@@ -9,11 +9,11 @@
 #                 python3 coverage_baseline.py --update
 # Commit the result alongside the change that moved it.
 
-COMMIT ab6e2e53
+COMMIT ad2042ea
 PLATFORM linuxmint22.2-gcc13.3.0
-GENERATED 2026-12-25T13:16:22Z
+GENERATED 2026-12-27T01:53:06Z
 TRACEFILE build-coverage/coverage.info
-TOTALS lines 13339/14997 functions 3176/3467
+TOTALS lines 13372/15005 functions 3226/3539
 
 FILE libraries/external_messaging/AvroBinaryWriter.hpp lines 15/15 functions 4/4
 FILE libraries/external_messaging/BorrowedAffinity.hpp lines 10/10 functions 2/2
@@ -64,7 +64,7 @@ FILE libraries/fix_codec/FixReject.hpp lines 31/31 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/AllocatorBehaviourStatistics.hpp lines 1/1 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/AllocatorConfiguration.hpp lines 1/1 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationAnnouncer.hpp lines 5/6 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp lines 101/108 functions 226/279
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ApplicationThread.hpp lines 101/108 functions 237/290
   UNCOVERED bool pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw::ArbiterHeartbeat>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw::ArbiterHeartbeat const&, pubsub_itc_fw::SendLatencyClass)
   UNCOVERED bool pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw::ArbiterStateRecord>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw::ArbiterStateRecord const&, pubsub_itc_fw::SendLatencyClass)
   UNCOVERED bool pubsub_itc_fw::ApplicationThread::send_pdu<pubsub_itc_fw::LogPositionReply>(pubsub_itc_fw::ConnectionID const&, short, long, pubsub_itc_fw::LogPositionReply const&, pubsub_itc_fw::SendLatencyClass)
@@ -170,7 +170,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/EpochStore.hpp lines 55/68 fu
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/EventHandler.hpp lines 2/2 functions 2/2
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/EventMessage.hpp lines 17/17 functions 8/8
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/EventType.hpp lines 21/37 functions 6/6
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ExpandablePoolAllocator.hpp lines 153/166 functions 61/78
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ExpandablePoolAllocator.hpp lines 154/166 functions 67/92
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::CoverageDummy>::ExpandablePoolAllocator(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, int, int, int, std::function<void (void*, int)>, std::function<void (void*, void*)>, std::function<void (void*)>, pubsub_itc_fw::UseHugePagesFlag)
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::CoverageDummy>::allocate()
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::CoverageDummy>::deallocate(pubsub_itc_fw::CoverageDummy*)
@@ -184,17 +184,25 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ExpandablePoolAllocator.hpp l
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::CoverageDummy>::~ExpandablePoolAllocator()
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::CoverageDummy>::~ExpandablePoolAllocator()::{lambda(pubsub_itc_fw::CoverageDummy*, bool)#1}::operator()(pubsub_itc_fw::CoverageDummy*, bool) const
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::LockFreeMessageQueue<(anonymous namespace)::TestOrder>::Node>::link_at_end(pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::LockFreeMessageQueue<(anonymous namespace)::TestOrder>::Node>*, pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::LockFreeMessageQueue<(anonymous namespace)::TestOrder>::Node>*)
+  UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::LockFreeMessageQueue<CountedMessage>::Node>::link_at_end(pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::LockFreeMessageQueue<CountedMessage>::Node>*, pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::LockFreeMessageQueue<CountedMessage>::Node>*)
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::LockFreeMessageQueue<pubsub_itc_fw::EventMessage>::Node>::make_pool()::{lambda(void*, unsigned long)#1}::operator()(void*, unsigned long) const
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::LockFreeMessageQueue<pubsub_itc_fw::ReactorControlCommand>::Node>::make_pool()::{lambda(void*, unsigned long)#1}::operator()(void*, unsigned long) const
+  UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::ExpandablePoolAllocator(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, int, int, int, std::function<void (void*, int)>, std::function<void (void*, void*)>, std::function<void (void*)>, pubsub_itc_fw::UseHugePagesFlag)
+  UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::allocate()
+  UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::get_behaviour_statistics() const
+  UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::get_is_constructed_for_object(pubsub_itc_fw::tests::(anonymous namespace)::LargeObject*)
+  UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::link_at_end(pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>*, pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>*)
+  UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::make_pool()
+  UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::~ExpandablePoolAllocator()
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::tests::NumaAwarePoolAllocatorTest::TestObject>::make_pool()::{lambda(void*, unsigned long)#1}::operator()(void*, unsigned long) const
   UNCOVERED pubsub_itc_fw::ExpandablePoolAllocator<pubsub_itc_fw::tests::NumaAwarePoolAllocatorTest::TestObject>::~ExpandablePoolAllocator()::{lambda(pubsub_itc_fw::tests::NumaAwarePoolAllocatorTest::TestObject*, bool)#1}::operator()(pubsub_itc_fw::tests::NumaAwarePoolAllocatorTest::TestObject*, bool) const
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ExpandableSlabAllocator.hpp lines 8/8 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ExternalWalSubscriberRegistry.hpp lines 31/31 functions 5/5
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/FileLock.hpp lines 25/27 functions 5/5
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/FileOpenMode.hpp lines 5/5 functions 3/3
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/FixedCapacityRingBuffer.hpp lines 93/94 functions 158/159
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/FixedCapacityRingBuffer.hpp lines 94/94 functions 159/160
   UNCOVERED pubsub_itc_fw::FixedCapacityRingBuffer<std::chrono::time_point<std::chrono::_V2::steady_clock, std::chrono::duration<long, std::ratio<1l, 1000000000l> > > >::operator=(pubsub_itc_fw::FixedCapacityRingBuffer<std::chrono::time_point<std::chrono::_V2::steady_clock, std::chrono::duration<long, std::ratio<1l, 1000000000l> > > >&&)
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/FixedSizeMemoryPool.hpp lines 124/133 functions 122/143
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/FixedSizeMemoryPool.hpp lines 130/133 functions 137/171
   UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::CoverageDummy>::FixedSizeMemoryPool(int, pubsub_itc_fw::UseHugePagesFlag, std::function<void (void*, unsigned long)> const&)
   UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::CoverageDummy>::allocate()
   UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::CoverageDummy>::compare_exchange_weak(pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::CoverageDummy>::HeadPtr&, pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::CoverageDummy>::HeadPtr)
@@ -215,12 +223,25 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/FixedSizeMemoryPool.hpp lines
   UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::CoverageDummy>::uses_huge_pages() const
   UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::CoverageDummy>::~FixedSizeMemoryPool()
   UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::LockFreeMessageQueue<(anonymous namespace)::TestOrder>::Node>::link_next_pool(pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::LockFreeMessageQueue<(anonymous namespace)::TestOrder>::Node>*)
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::LockFreeMessageQueue<CountedMessage>::Node>::link_next_pool(pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::LockFreeMessageQueue<CountedMessage>::Node>*)
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::FixedSizeMemoryPool(int, pubsub_itc_fw::UseHugePagesFlag, std::function<void (void*, unsigned long)> const&)
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::allocate()
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::compare_exchange_weak(pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::HeadPtr&, pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::HeadPtr)
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::get_allocation_count() const
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::link_next_pool(pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>*)
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::load_head() const
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::object_from_slot(pubsub_itc_fw::Slot<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>*)
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::pop_slot_from_free_list()
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::push_slot_to_free_list(pubsub_itc_fw::Slot<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>*)
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::sweep_constructed_slots(std::function<void (pubsub_itc_fw::tests::(anonymous namespace)::LargeObject*, bool)>)
+  UNCOVERED pubsub_itc_fw::FixedSizeMemoryPool<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::~FixedSizeMemoryPool()
   UNCOVERED pubsub_itc_fw::SlotStorage<pubsub_itc_fw::CoverageDummy>::object_ptr()
+  UNCOVERED pubsub_itc_fw::SlotStorage<pubsub_itc_fw::tests::(anonymous namespace)::LargeObject>::object_ptr()
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/FwLogLevel.hpp lines 62/62 functions 11/11
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/GatheredSends.hpp lines 29/30 functions 9/9
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/GatheredWriting.hpp lines 44/49 functions 6/6
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/GaugeHandle.hpp lines 8/8 functions 4/4
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/GrowthReportingAllocator.hpp lines 19/19 functions 33/33
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/GrowthReportingAllocator.hpp lines 19/19 functions 36/36
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/HeldStatementFromAnotherPair.hpp lines 22/23 functions 4/4
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/HistogramHandle.hpp lines 6/6 functions 3/3
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/HotPathThreadCount.hpp lines 7/7 functions 1/1
@@ -282,7 +303,8 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeasePromiseStore.hpp lines 9
   UNCOVERED pubsub_itc_fw::LeasePromiseStore::abandon_temp(int) const
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaseTiming.hpp lines 19/23 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LeaseVoter.hpp lines 65/66 functions 18/18
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LockFreeMessageQueue.hpp lines 92/92 functions 43/43
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LockFreeMessageQueue.hpp lines 94/94 functions 51/52
+  UNCOVERED pubsub_itc_fw::LockFreeMessageQueue<CountedMessage>::enqueue_stub_()
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LogEpochTable.hpp lines 54/60 functions 10/10
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LoggedCommandIdentifiers.hpp lines 79/80 functions 17/17
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/LoggedCommandIdentifiersBuilder.hpp lines 84/85 functions 19/19
@@ -294,7 +316,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/MemoryLockingAllocator.hpp li
   UNCOVERED bool pubsub_itc_fw::MemoryLockingAllocator<tsl::detail_robin_hash::bucket_entry<std::pair<unsigned long, unsigned long>, true> >::operator==<tsl::detail_robin_hash::bucket_entry<std::pair<unsigned long, unsigned long>, true> >(pubsub_itc_fw::MemoryLockingAllocator<tsl::detail_robin_hash::bucket_entry<std::pair<unsigned long, unsigned long>, true> > const&) const
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/MessagesWaitingLimit.hpp lines 37/37 functions 8/8
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/MetricKey.hpp lines 12/12 functions 6/6
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/MetricsConfigurationLoader.hpp lines 17/19 functions 1/1
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/MetricsConfigurationLoader.hpp lines 14/17 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/MirroredBuffer.hpp lines 2/2 functions 1/1
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/OutboundConnection.hpp lines 66/66 functions 29/29
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/OutboundConnectionManager.hpp lines 12/12 functions 6/6
@@ -422,7 +444,7 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadConfinementCheck.hpp li
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadLifecycleState.hpp lines 18/21 functions 3/4
   UNCOVERED pubsub_itc_fw::ThreadLifecycleState::as_string[abi:cxx11]() const
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadLookupInterface.hpp lines 1/1 functions 1/1
-FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadWithJoinTimeout.hpp lines 60/64 functions 267/268
+FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/ThreadWithJoinTimeout.hpp lines 60/64 functions 273/274
   UNCOVERED void pubsub_itc_fw::ThreadWithJoinTimeout::start<pubsub_itc_fw::BackgroundRecorder<arbiter::ArbiterThread::StatementsRecord>::BackgroundRecorder(std::function<bool (arbiter::ArbiterThread::StatementsRecord const&)>, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1}>(pubsub_itc_fw::BackgroundRecorder<arbiter::ArbiterThread::StatementsRecord>::BackgroundRecorder(std::function<bool (arbiter::ArbiterThread::StatementsRecord const&)>, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1}&&)
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/Timer.hpp lines 7/7 functions 4/4
 FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/TimerArmingNumber.hpp lines 3/3 functions 1/1
@@ -473,13 +495,13 @@ FILE libraries/pubsub_itc_fw/include/pubsub_itc_fw/WrappedInteger.hpp lines 14/1
   UNCOVERED std::ostream& pubsub_itc_fw::operator<< <pubsub_itc_fw::ServiceIDTag, int>(std::ostream&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::ServiceIDTag, int> const&)
   UNCOVERED std::ostream& pubsub_itc_fw::operator<< <pubsub_itc_fw::TimerArmingNumberTag, unsigned int>(std::ostream&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::TimerArmingNumberTag, unsigned int> const&)
   UNCOVERED std::ostream& pubsub_itc_fw::operator<< <pubsub_itc_fw::TimerIDTag, int>(std::ostream&, pubsub_itc_fw::WrappedInteger<pubsub_itc_fw::TimerIDTag, int> const&)
-FILE libraries/pubsub_itc_fw/src/ApplicationThread.cpp lines 469/553 functions 48/49
+FILE libraries/pubsub_itc_fw/src/ApplicationThread.cpp lines 475/556 functions 48/49
   UNCOVERED pubsub_itc_fw::ApplicationThread::release_pdu_payload(pubsub_itc_fw::SlabHandle, unsigned char const*) const
-FILE libraries/pubsub_itc_fw/src/CpuLayout.cpp lines 73/86 functions 6/6
+FILE libraries/pubsub_itc_fw/src/CpuLayout.cpp lines 78/91 functions 6/6
 FILE libraries/pubsub_itc_fw/src/CpuRegistry.cpp lines 81/110 functions 6/7
   UNCOVERED pubsub_itc_fw::CpuRegistry::operator=(pubsub_itc_fw::CpuRegistry&&)
 FILE libraries/pubsub_itc_fw/src/Crc32c.cpp lines 24/24 functions 3/3
-FILE libraries/pubsub_itc_fw/src/DeadlineTable.cpp lines 62/65 functions 7/7
+FILE libraries/pubsub_itc_fw/src/DeadlineTable.cpp lines 63/65 functions 7/7
 FILE libraries/pubsub_itc_fw/src/EmptySlabQueue.cpp lines 20/20 functions 3/3
 FILE libraries/pubsub_itc_fw/src/EventMessage.cpp lines 71/74 functions 21/21
 FILE libraries/pubsub_itc_fw/src/ExpandableSlabAllocator.cpp lines 139/145 functions 13/13
@@ -503,7 +525,7 @@ FILE libraries/pubsub_itc_fw/src/PduProtocolHandler.cpp lines 65/73 functions 11
 FILE libraries/pubsub_itc_fw/src/PrometheusEndpoint.cpp lines 97/101 functions 13/13
 FILE libraries/pubsub_itc_fw/src/QuillLogger.cpp lines 115/120 functions 18/18
 FILE libraries/pubsub_itc_fw/src/RawBytesProtocolHandler.cpp lines 88/104 functions 10/10
-FILE libraries/pubsub_itc_fw/src/Reactor.cpp lines 682/909 functions 60/61
+FILE libraries/pubsub_itc_fw/src/Reactor.cpp lines 689/899 functions 60/61
   UNCOVERED pubsub_itc_fw::Reactor::verify_hot_path_thread_count[abi:cxx11](unsigned long) const
 FILE libraries/pubsub_itc_fw/src/ReplicatedWal.cpp lines 664/769 functions 56/59
   UNCOVERED pubsub_itc_fw::ReplicatedWal::dispatch_message(pubsub_itc_fw::ConnectionID const&, short, unsigned char const*, unsigned long, std::chrono::time_point<std::chrono::_V2::steady_clock, std::chrono::duration<long, std::ratio<1l, 1000000000l> > >)::{lambda(char const*)#1}::operator()(char const*) const
@@ -511,7 +533,7 @@ FILE libraries/pubsub_itc_fw/src/ReplicatedWal.cpp lines 664/769 functions 56/59
   UNCOVERED pubsub_itc_fw::to_string(pubsub_itc_fw::ReplicaRole)
 FILE libraries/pubsub_itc_fw/src/SingleWriterHistogram.cpp lines 25/26 functions 4/4
 FILE libraries/pubsub_itc_fw/src/SingleWriterHistogramRegistry.cpp lines 41/41 functions 2/2
-FILE libraries/pubsub_itc_fw/src/SlabAllocator.cpp lines 64/66 functions 15/15
+FILE libraries/pubsub_itc_fw/src/SlabAllocator.cpp lines 60/61 functions 14/14
 FILE libraries/pubsub_itc_fw/src/StringUtils.cpp lines 43/45 functions 7/7
 FILE libraries/pubsub_itc_fw/src/TcpAcceptor.cpp lines 36/41 functions 12/12
 FILE libraries/pubsub_itc_fw/src/TcpConnector.cpp lines 63/70 functions 18/18
@@ -520,12 +542,12 @@ FILE libraries/pubsub_itc_fw/src/TechnicalEventsSubscription.cpp lines 45/53 fun
   UNCOVERED pubsub_itc_fw::TechnicalEventsSubscription::already_ended(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int)
   UNCOVERED pubsub_itc_fw::TechnicalEventsSubscription::record_the_end(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int)
 FILE libraries/pubsub_itc_fw/src/TestEventChannel.cpp lines 89/92 functions 8/8
-FILE libraries/pubsub_itc_fw/src/TimerHandler.cpp lines 50/66 functions 6/6
+FILE libraries/pubsub_itc_fw/src/TimerHandler.cpp lines 53/73 functions 6/6
 FILE libraries/pubsub_itc_fw/src/TlsContext.cpp lines 60/68 functions 6/6
 FILE libraries/pubsub_itc_fw/src/TlsRawBytesProtocolHandler.cpp lines 142/191 functions 15/16
   UNCOVERED pubsub_itc_fw::TlsRawBytesProtocolHandler::deliver_uncommitted_bytes_again()
 FILE libraries/pubsub_itc_fw/src/TlsState.cpp lines 44/44 functions 3/3
-FILE libraries/pubsub_itc_fw/src/TomlConfiguration.cpp lines 405/431 functions 63/63
+FILE libraries/pubsub_itc_fw/src/TomlConfiguration.cpp lines 413/439 functions 64/64
 FILE libraries/pubsub_itc_fw/src/UnansweredCommands.cpp lines 115/127 functions 17/17
 FILE libraries/pubsub_itc_fw/src/Wal.cpp lines 198/254 functions 17/19
   UNCOVERED pubsub_itc_fw::Wal::first_entry() const
