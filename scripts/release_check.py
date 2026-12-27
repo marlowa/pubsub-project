@@ -68,6 +68,8 @@ CONTAINER_WORKSPACE = "/workspace"
 ROCKY_IMAGE = "pubsub-rhel8"
 # Where the gcc-8.5-built compiled deps volume is mounted inside the container.
 CONTAINER_DEPS = "/opt/deps"
+# Where the Rocky image looks for the Kafka and Apicurio Registry releases the deployment uses.
+CONTAINER_THIRDPARTY_RELEASES = "/development/3rdparty"
 
 # Where a release check that ran every stage and passed them all writes its record, one file for each commit it checked.
 # scripts/release_notes_for_github.py will not write the text of a GitHub release unless the commit its tag names has
@@ -427,6 +429,10 @@ def stage_rocky(args) -> tuple[bool, str]:
         "-e", "HOME=/tmp",
         "-v", f"{PROJECT_ROOT}:{CONTAINER_WORKSPACE}",
         "-v", f"{host_tree}:{CONTAINER_WORKSPACE}/thirdparty",
+        # The same tree again, where the image expects the Kafka and Apicurio Registry releases: its Dockerfile points
+        # PUBSUB_KAFKA_DIRECTORY and PUBSUB_APICURIO_DIRECTORY under CONTAINER_THIRDPARTY_RELEASES. The deployment sets up
+        # Kafka's topics with Kafka's own tools, so without this mount the deploy step stops at Kafka.
+        "-v", f"{host_tree}:{CONTAINER_THIRDPARTY_RELEASES}",
         "-v", f"{args.deps_volume}:{CONTAINER_DEPS}",
         ROCKY_IMAGE,
         "-lc",
