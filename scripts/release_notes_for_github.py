@@ -19,9 +19,9 @@ Each file a link names must exist at the tag, or the script writes nothing and s
 The copy is what is pasted into the release's description, or given to gh release create or gh release edit with
 --notes-file. The notes in the repository are not changed.
 
-Before it writes anything, the script checks that scripts/release_check.py ran every one of its stages on the commit the
-tag names, and passed them all: a release check that does so writes a record for that commit, and without the record
-the script stops and says why. So a release cannot be made from a commit that was not fully checked. In particular, the
+Before it writes anything, the script checks that every stage of scripts/release_check.py has passed on the commit the
+tag names, in one run or several: the release check writes a record for that commit once they have, and without the
+record the script stops and says why. So a release cannot be made from a commit that was not fully checked. In particular, the
 ThreadSanitizer stage, the race check, cannot be forgotten.
 """
 
@@ -95,8 +95,8 @@ def release_check_faults(record_text: str | None, commit: str, required_stages: 
     if there is no record; an empty list if the record shows that every stage in @p required_stages ran and passed on
     that commit."""
     if record_text is None:
-        return [f"no release check ran every stage and passed on commit {commit}: run scripts/release_check.py on that "
-                "commit, with no --skip, --only or --quick, before making the release"]
+        return [f"not every stage of the release check has passed on commit {commit}: run scripts/release_check.py on "
+                "that commit, with --only for the stages that have not passed, before making the release"]
     try:
         record = json.loads(record_text)
         recorded_commit = record["commit"]
