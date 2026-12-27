@@ -32,7 +32,7 @@ namespace fix_session {
 class FixSessionLayer {
   public:
     /// What the program is to do with a message after the class has looked at it.
-    enum class Disposition {
+    enum class Disposition : uint8_t {
         Handled,       ///< The session layer has dealt with it, or discarded it. Nothing for the program to do.
         LogonReceived, ///< A Logon: the program authenticates it, then calls open or refuse_logon.
         ForProgram,    ///< An application message, in sequence: the program acts on it.
@@ -195,15 +195,15 @@ class FixSessionLayer {
     }
 
   private:
-    enum class State {
+    enum class State : uint8_t {
         AwaitingLogon, ///< Connected; no Logon yet.
         LogonReceived, ///< The program is authenticating the Logon.
         Open,          ///< The Logon reply has been sent.
         Closed,        ///< Ended, refused, or unable to keep its numbers; nothing more is done.
     };
-    enum class LogonSequence { Proceed, ProceedThenAskForGap, EndSession };
+    enum class LogonSequence : uint8_t { Proceed, ProceedThenAskForGap, EndSession };
     /// What kind of inbound message is being placed, which decides what is done with it when a gap is open.
-    enum class InboundKind {
+    enum class InboundKind : uint8_t {
         SessionLevel, ///< Heartbeat, TestRequest, ResendRequest or SequenceReset: acted on even during a gap.
         Application,  ///< Anything else the parser accepted: waits while a gap is open.
         Rejected,     ///< A message the parser refused: answered with a Reject once placed.

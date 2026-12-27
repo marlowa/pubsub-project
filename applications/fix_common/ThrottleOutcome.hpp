@@ -3,6 +3,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
+
 namespace fix_common {
 
 /**
@@ -12,7 +14,7 @@ namespace fix_common {
  * gateway logs those two moments rather than every refused command: a member sending far too fast
  * would otherwise fill the log, and what an operator needs is that it happened and for how long.
  */
-enum class ThrottleOutcome {
+enum class ThrottleOutcome : uint8_t {
     /// Accepted, and the previous command of this kind was accepted too, or there was none.
     Accepted,
     /// Accepted after one or more refusals of this kind. The run of refusals has ended.

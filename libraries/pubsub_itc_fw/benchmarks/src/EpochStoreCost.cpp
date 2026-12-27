@@ -134,10 +134,10 @@ class LoadWriter {
 };
 
 // The three ways of recording an epoch.
-enum class Method { epoch_store, fdatasync_in_place, o_dsync_in_place };
+enum class Method : uint8_t { epoch_store, fdatasync_in_place, o_dsync_in_place };
 
 // Where the background writer writes, if anywhere.
-enum class Load { idle, same_filesystem, other_filesystem };
+enum class Load : uint8_t { idle, same_filesystem, other_filesystem };
 
 // Records one epoch by @p method. @return false if it failed.
 class EpochRecorder {

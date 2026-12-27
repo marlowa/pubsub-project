@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <string>
 
 namespace pubsub_itc_fw {
@@ -17,7 +18,7 @@ class TimerType {
     /**
      * @brief C-style enumeration of timer types.
      */
-    enum TimerTypeTag {
+    enum TimerTypeTag : uint8_t {
         SingleShot, /**< The timer fires once and is then disabled. */
         Recurring   /**< The timer fires repeatedly at a fixed interval. */
     };

@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <chrono>
+#include <cstdint>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
@@ -56,17 +57,17 @@ class AuthenticationServiceLink {
     static constexpr int heartbeat_intervals_before_silent = 3;
 
     /// The state of the connection, as described in the class comment.
-    enum class State { NotConnected, WaitingForFirstAnswer, Answering, BeingClosed };
+    enum class State : uint8_t { NotConnected, WaitingForFirstAnswer, Answering, BeingClosed };
 
     /// What the gateway is to do with this connection when the heartbeat timer fires.
-    enum class HeartbeatAction {
+    enum class HeartbeatAction : uint8_t {
         Nothing,       ///< There is no connection, or it is already being closed.
         SendHeartbeat, ///< Send an AuthenticationHeartbeat on the connection.
         CloseAsSilent  ///< Nothing has arrived for longer than the silence limit: close the connection and connect again.
     };
 
     /// How a connection came to be lost, so that the gateway can say so at the right level.
-    enum class LossCause {
+    enum class LossCause : uint8_t {
         NotThisConnection, ///< The connection lost is not this one.
         ClosedByPeer,      ///< Closed by the service or by the network, which needs looking into.
         ClosedForSilence   ///< Closed by the gateway because the service had stopped answering, which was already reported.

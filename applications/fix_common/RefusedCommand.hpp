@@ -29,7 +29,7 @@ namespace fix_common {
  * while both are.
  */
 struct RefusedCommand {
-    enum class Kind { NewOrder, Cancel };
+    enum class Kind : uint8_t { NewOrder, Cancel };
     Kind kind{Kind::NewOrder};
     pubsub_itc_fw_app::NewOrderSingleView order{};      ///< the refused new order, when kind is NewOrder
     pubsub_itc_fw_app::OrderCancelRequestView cancel{}; ///< the refused request to cancel, when kind is Cancel

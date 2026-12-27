@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <string_view>
 
 #include <fix_orders.hpp>
@@ -18,7 +19,7 @@ namespace fix_common {
  * Both gateways keep a copy of every command they send until it is answered (`pubsub_itc_fw::UnansweredCommands`). Keeping the
  * copy can fail in two ways, and each is answered to the member with a rejection rather than by sending the command.
  */
-enum class GatewayRefusal {
+enum class GatewayRefusal : uint8_t {
     /// The command was sent, or the caller has nothing to refuse.
     None,
     /// The store of unanswered commands is full: so many commands wait for an answer that the venue is not answering

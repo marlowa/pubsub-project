@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 
 namespace pubsub_itc_fw {
 
@@ -38,7 +39,7 @@ struct EmptySlabQueueNode {
 /**
  * @brief Dequeue result returned by EmptySlabQueue::try_dequeue().
  */
-enum class DequeueResult {
+enum class DequeueResult : uint8_t {
     GotItem, ///< A slab ID was returned.
     Empty,   ///< Queue is empty.
     Retry    ///< Producer is mid-enqueue; caller should retry.

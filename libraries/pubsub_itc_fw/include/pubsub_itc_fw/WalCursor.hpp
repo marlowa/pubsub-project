@@ -41,7 +41,7 @@ namespace pubsub_itc_fw {
 class WalCursor {
   public:
     /// How much of a segment the kernel is asked to read from the disk when the cursor maps it.
-    enum class ReadAhead {
+    enum class ReadAhead : uint8_t {
         /// The whole segment, for a reader that goes on through many records, such as one catching up.
         whole_segment,
         /// Only the pages the cursor reads, for a reader that reads a few records at a known position. Reading the

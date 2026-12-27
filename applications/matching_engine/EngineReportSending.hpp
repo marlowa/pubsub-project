@@ -76,7 +76,7 @@ class EngineReportSendingLinksInterface {
 class EngineReportSending {
   public:
     /// Which sequencer a connection for reports goes to.
-    enum class Sequencer { primary, secondary };
+    enum class Sequencer : uint8_t { primary, secondary };
 
     /// The most reports held at once.
     static constexpr size_t max_held_reports = 50'000;

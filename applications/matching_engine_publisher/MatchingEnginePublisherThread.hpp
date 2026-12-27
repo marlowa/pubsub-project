@@ -165,7 +165,7 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // Whether a recorder was subscribed to the execution_reports topic when the end-of-day end was written.
     bool recorder_subscribed_at_the_end_{false};
     // Whether a person was told at Critical that the day's external record is incomplete.
-    enum class IncompleteDay { NotReported, Reported };
+    enum class IncompleteDay : uint8_t { NotReported, Reported };
     // Sends the test event PublisherStoppedForTheEndOfDay, when a test asked for test events.
     void report_stopping_for_the_end_of_day_to_test(IncompleteDay incomplete_day, int64_t acknowledged_through, int64_t last_report);
     // Opens the copy of an archived WAL that a replay publishes again, reading every record, so that the day's last execution

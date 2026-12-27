@@ -49,7 +49,7 @@ class EndOfDayStop {
     static constexpr std::chrono::seconds margin_beyond_the_recorder{5};
 
     /// What the publisher should do now.
-    enum class Decision {
+    enum class Decision : uint8_t {
         NothingYet,                 ///< The day has not ended, or the publisher is still waiting, or it has already been told to stop.
         Stop,                       ///< Stop for the end of the day. Nothing is missing from the day's external record.
         StopWithTheRecordIncomplete ///< Report at Critical that the day's external record is incomplete, then stop.

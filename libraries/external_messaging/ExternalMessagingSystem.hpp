@@ -3,12 +3,13 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <string_view>
 
 namespace external_messaging {
 
 /// The messaging systems outside the venue that this library can be built to use.
-enum class ExternalMessagingSystem {
+enum class ExternalMessagingSystem : uint8_t {
     Test, ///< The implementation for tests (TestMessagingSystem). Always built.
     Kafka ///< Apache Kafka, through librdkafka.
 };

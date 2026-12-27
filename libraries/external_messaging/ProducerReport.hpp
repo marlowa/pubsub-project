@@ -16,7 +16,7 @@ struct ProducerReport {
     /// Identifies an inter-thread message as carrying a ProducerReport (pubsub_itc_fw::take_carried()).
     static constexpr uint32_t marker = 0x584D'5052;
 
-    enum class Kind {
+    enum class Kind : uint8_t {
         ConfirmedThrough,       ///< The message named, and every one given to the producer before it, is stored.
         Failed,                 ///< The message named will not be stored, and nor will any given after it.
         LastStoredEvent,        ///< The answer to a request: the event named is the last on the topic.

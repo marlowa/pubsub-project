@@ -3,13 +3,14 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <string>
 
 namespace pubsub_itc_fw {
 
 class ReactorLifecycleState {
   public:
-    enum Tag { NotStarted, Running, ShutdownRequested, FinalizingThreads, Finished };
+    enum Tag : uint8_t { NotStarted, Running, ShutdownRequested, FinalizingThreads, Finished };
 
     constexpr explicit ReactorLifecycleState(Tag tag) : tag_(tag) {}
 

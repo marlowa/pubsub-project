@@ -47,7 +47,7 @@ class LeaseVoter {
     using Clock = std::chrono::steady_clock;
 
     /// What a voter did with a request.
-    enum class Verdict {
+    enum class Verdict : uint8_t {
         Granted,
         RefusedWhileRestarting,   ///< it started less than one lease period ago
         RefusedPromisedElsewhere, ///< its vote is promised to another instance, or to its own

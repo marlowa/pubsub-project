@@ -35,7 +35,7 @@ struct WaitingSend {
 /**
  * @brief What became of a send the reactor was asked for.
  */
-enum class SendDisposition {
+enum class SendDisposition : uint8_t {
     /// No connection of that manager has the id. The chunk has not been touched.
     NoSuchConnection,
     /// The bytes were handed to the connection, or the attempt failed and the connection was closed.

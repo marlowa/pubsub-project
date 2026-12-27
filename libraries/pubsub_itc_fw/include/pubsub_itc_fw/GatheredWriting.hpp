@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include <pubsub_itc_fw/ByteStreamInterface.hpp>
@@ -32,7 +33,7 @@ namespace pubsub_itc_fw::gathered_writing {
  */
 
 /// How far writing got.
-enum class Result {
+enum class Result : uint8_t {
     /// Everything given was written whole; nothing is in progress or waiting because of it.
     all_written,
     /// Some is still to be written, in progress or waiting: the connection must be watched for room to write.

@@ -16,7 +16,7 @@ namespace matching_engine {
  * Reconciling-- catching up from the WAL, to become current, to lead, or to follow again.
  * Leader     -- active: processes orders and sends its reports.
  */
-enum class MeRole { Unknown, Follower, Reconciling, Leader };
+enum class MeRole : uint8_t { Unknown, Follower, Reconciling, Leader };
 
 /**
  * @brief What a matching engine instance is doing: starting, catching up, leading, or following, and why

@@ -91,7 +91,7 @@ class EngineCatchUp {
     };
 
     /// What became of a WalFollowCaughtUp.
-    enum class Answer {
+    enum class Answer : uint8_t {
         other_request, ///< it answers an earlier request, and is ignored
         incomplete,    ///< the tally does not account for every record sent; asked for again on the next tick
         complete       ///< the catch-up is complete

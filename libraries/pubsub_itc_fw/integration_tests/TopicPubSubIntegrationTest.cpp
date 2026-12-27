@@ -71,7 +71,7 @@ namespace pubsub_itc_fw {
 // state instead of a bare true/false argument (following the UseHugePagesFlag pattern).
 class DisconnectWhenDoneFlag {
   public:
-    enum DisconnectWhenDoneFlagTag { DoNotDisconnectWhenDone = 0, DoDisconnectWhenDone = 1 };
+    enum DisconnectWhenDoneFlagTag : uint8_t { DoNotDisconnectWhenDone = 0, DoDisconnectWhenDone = 1 };
 
     explicit DisconnectWhenDoneFlag(DisconnectWhenDoneFlagTag value) : value_{value} {}
 
@@ -89,7 +89,7 @@ inline bool operator==(const DisconnectWhenDoneFlag& lhs, const DisconnectWhenDo
 
 class DisconnectDataWhenDoneFlag {
   public:
-    enum DisconnectDataWhenDoneFlagTag { DoNotDisconnectDataWhenDone = 0, DoDisconnectDataWhenDone = 1 };
+    enum DisconnectDataWhenDoneFlagTag : uint8_t { DoNotDisconnectDataWhenDone = 0, DoDisconnectDataWhenDone = 1 };
 
     explicit DisconnectDataWhenDoneFlag(DisconnectDataWhenDoneFlagTag value) : value_{value} {}
 
@@ -107,7 +107,7 @@ inline bool operator==(const DisconnectDataWhenDoneFlag& lhs, const DisconnectDa
 
 class SuppressAckFlag {
   public:
-    enum SuppressAckFlagTag { DoNotSuppressAck = 0, DoSuppressAck = 1 };
+    enum SuppressAckFlagTag : uint8_t { DoNotSuppressAck = 0, DoSuppressAck = 1 };
 
     explicit SuppressAckFlag(SuppressAckFlagTag value) : value_{value} {}
 
@@ -125,7 +125,7 @@ inline bool operator==(const SuppressAckFlag& lhs, const SuppressAckFlag::Suppre
 
 class LagOnControlSubscribeFlag {
   public:
-    enum LagOnControlSubscribeFlagTag { DoNotLagOnControlSubscribe = 0, DoLagOnControlSubscribe = 1 };
+    enum LagOnControlSubscribeFlagTag : uint8_t { DoNotLagOnControlSubscribe = 0, DoLagOnControlSubscribe = 1 };
 
     explicit LagOnControlSubscribeFlag(LagOnControlSubscribeFlagTag value) : value_{value} {}
 

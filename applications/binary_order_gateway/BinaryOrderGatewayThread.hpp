@@ -274,7 +274,7 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // too.
     bool members_paused_{false};
     // Whether the members' connections are read.
-    enum class MemberReading { stopped, reading };
+    enum class MemberReading : uint8_t { stopped, reading };
     // Pauses, or resumes, reading every member's connection, and tells the test.
     void set_member_reading(MemberReading reading);
     // The sequencers, in the order they are named to the store of unanswered commands.

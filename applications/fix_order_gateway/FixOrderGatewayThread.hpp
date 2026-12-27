@@ -5,6 +5,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -491,7 +492,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // (docs/availability/a_gateway_limits_its_unanswered_commands.md). A member connection made meanwhile is paused too.
     bool members_paused_{false};
     // Whether the members' connections are read.
-    enum class MemberReading { stopped, reading };
+    enum class MemberReading : uint8_t { stopped, reading };
     // Pauses, or resumes, reading every member's connection, and tells the test.
     void set_member_reading(MemberReading reading);
     // The sequencers, in the order they are named to the store of unanswered commands.
@@ -681,7 +682,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void handle_trading_session_status_request(FixSession& session, const ParsedFixMessage& message);
 
     /// Whether the sequencer reported a session's numbering before the gateway opened the session.
-    enum class SessionNumbering {
+    enum class SessionNumbering : uint8_t {
         ConfirmedBySequencer, ///< the sequencer reported where the session's numbering stands
         NotReportedInTime     ///< the sequencer did not report it in time, and the session was opened without it
     };

@@ -186,8 +186,8 @@ class RecorderIntegrationTest : public RecorderWithPublisherTest {
         EXPECT_EQ(refused.front().seq_no, 2);
     }
 
-    enum class Leading { No, Yes };
-    enum class DayReportedIncomplete { No, Yes };
+    enum class Leading : uint8_t { No, Yes };
+    enum class DayReportedIncomplete : uint8_t { No, Yes };
 
     // Waits for the recorder's RecorderStoppedForTheEndOfDay, which arrives a moment after the recorder has stopped, and checks it. Every
     // day in these tests ends with the begin naming the execution report last_report as the day's last.

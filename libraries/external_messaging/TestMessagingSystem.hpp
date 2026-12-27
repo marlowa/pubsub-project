@@ -29,7 +29,7 @@ class TestProducer;
 class TestMessagingSystem {
   public:
     /// What is done with the messages that producers give.
-    enum class Handling {
+    enum class Handling : uint8_t {
         StoreAndConfirm,        ///< Each is stored, and its producer told.
         StoreWithoutConfirming, ///< Each is stored, and its producer is told nothing until the handling changes.
         StoreNothing            ///< Each is kept waiting until the handling changes.

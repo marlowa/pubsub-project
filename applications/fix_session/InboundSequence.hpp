@@ -3,6 +3,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
+
 #include "FixMessage.hpp"
 
 namespace fix_session {
@@ -12,7 +14,7 @@ namespace fix_session {
  *
  * The FIX session layer's whole answer to "may this message be processed". See docs/fix/inbound_sequence_checking.md.
  */
-enum class InboundSequence {
+enum class InboundSequence : uint8_t {
     InSequence, ///< the number expected: process it, and the number expected advances
     Duplicate,  ///< below expected but marked PossDupFlag: already processed, discard
     Gap,        ///< above expected: messages are missing, ask for them and process nothing

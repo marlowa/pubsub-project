@@ -14,7 +14,7 @@ namespace external_messaging {
 
 /// What a KafkaProducer asks of the KafkaReportThread.
 struct KafkaRequest {
-    enum class Kind {
+    enum class Kind : uint8_t {
         CollectReports,     ///< Collect the reports of this client from now on, and let go of the one before it.
         FindLastStoredEvent ///< Find the last event stored on the topic, and report it.
     };

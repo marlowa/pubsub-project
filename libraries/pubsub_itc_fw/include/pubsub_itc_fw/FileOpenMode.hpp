@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <string>
 
 namespace pubsub_itc_fw {
@@ -17,7 +18,7 @@ class FileOpenMode {
     /**
      * @brief C-style enumeration of file open modes.
      */
-    enum FileOpenModeTag { Append, Truncate };
+    enum FileOpenModeTag : uint8_t { Append, Truncate };
 
     /**
      * @brief Constructs FileOpenMode from a tag value.

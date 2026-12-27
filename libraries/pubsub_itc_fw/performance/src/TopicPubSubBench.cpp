@@ -89,7 +89,7 @@ namespace {
 constexpr size_t wal_segment_size = 64UL * 1024UL * 1024UL; // one large segment: keep rollover out of the measurement
 constexpr int never_ack = 1 << 30;                          // ack interval so large the subscriber never acks
 
-enum class BenchMode { Throughput, Latency };
+enum class BenchMode : uint8_t { Throughput, Latency };
 
 int64_t steady_now_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();

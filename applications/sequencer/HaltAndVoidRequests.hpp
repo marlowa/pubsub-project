@@ -139,7 +139,7 @@ class HaltAndVoidRequests {
                  const char* why);
     void void_held_orders_at_the_halt();
     // Whether a TechnicalEvent halts trading or lifts the halt.
-    enum class Trading { halts, lifts };
+    enum class Trading : uint8_t { halts, lifts };
     // A TechnicalEvent that halts trading or lifts the halt, in the phase and on the trading day the venue is in. Only built
     // once the trading day has started.
     [[nodiscard]] pubsub_itc_fw_app::TechnicalEvent technical_event(Trading trading, pubsub_itc_fw_app::TechnicalEventReason reason);

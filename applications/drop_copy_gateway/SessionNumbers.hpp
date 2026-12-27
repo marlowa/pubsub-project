@@ -40,7 +40,7 @@ namespace drop_copy_gateway {
 class SessionNumbers {
   public:
     /// What open() does when the file is not there.
-    enum class WhenMissing {
+    enum class WhenMissing : uint8_t {
         Create, ///< The trading day is starting: the file is created, empty.
         Refuse  ///< The trading day has already started, so the file was there and has been lost: it is an error.
     };

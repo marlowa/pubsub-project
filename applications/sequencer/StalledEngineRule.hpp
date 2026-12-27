@@ -95,7 +95,7 @@ class StalledEngineRule {
     };
 
     /// The judgement made at the start of a round.
-    enum class Verdict { working, stopped_applying, stopped_sending };
+    enum class Verdict : uint8_t { working, stopped_applying, stopped_sending };
 
     /// How often the sequencer asks the engine for its position, and so how long a round lasts.
     static constexpr std::chrono::seconds query_interval{1};

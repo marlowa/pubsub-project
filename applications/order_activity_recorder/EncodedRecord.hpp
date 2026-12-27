@@ -12,7 +12,7 @@ namespace order_activity_recorder {
 /// A record of the execution_reports topic after OrderEventEncoder has read it. It owns what it holds, so it can be kept after
 /// the record has gone.
 struct EncodedRecord {
-    enum class Contents {
+    enum class Contents : uint8_t {
         Event,        ///< There is an event to publish.
         NothingToSay, ///< The report changed no order, so no event is published for it.
         Unreadable    ///< The record does not decode as an execution report.

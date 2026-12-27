@@ -23,7 +23,7 @@ struct VoidedRange {
 
 /// Whether a command asked about is a new order, which every void voids, or a cancel, which only a void without
 /// new_orders_only does.
-enum class VoidedKind { new_order, cancel };
+enum class VoidedKind : uint8_t { new_order, cancel };
 
 /**
  * @brief The voids in one trading day's WAL: which commands are answered with a rejection instead of being applied.

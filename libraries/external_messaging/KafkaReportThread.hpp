@@ -76,7 +76,7 @@ class KafkaReportThread : public pubsub_itc_fw::ApplicationThread {
     using Clock = std::chrono::steady_clock;
 
     // What has been reported about the present client's connection.
-    enum class ConnectionReported { Nothing, Connected, Disconnected };
+    enum class ConnectionReported : uint8_t { Nothing, Connected, Disconnected };
 
     void collect();
     void take_requests();

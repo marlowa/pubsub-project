@@ -99,7 +99,7 @@ struct Options {
 /**
  * @brief What the command line asks for: a run, the usage alone, or nothing it can do.
  */
-enum class CommandLine {
+enum class CommandLine : uint8_t {
     Run,      ///< The options are valid: connect and send orders.
     HelpOnly, ///< --help was given: the usage has been printed, and nothing else is to be done.
     Invalid   ///< An option was not recognised or is out of range: the usage or the reason has been printed.

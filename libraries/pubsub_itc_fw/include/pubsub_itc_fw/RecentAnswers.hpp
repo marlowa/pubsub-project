@@ -40,7 +40,7 @@ namespace pubsub_itc_fw {
 class RecentAnswers {
   public:
     /// What the table says about a command.
-    enum class Kind { found, none_yet, not_known };
+    enum class Kind : uint8_t { found, none_yet, not_known };
 
     struct Lookup {
         Kind kind{Kind::not_known};

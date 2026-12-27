@@ -3,13 +3,14 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <string>
 
 namespace pubsub_itc_fw {
 
 class ThreadLifecycleState {
   public:
-    enum Tag { NotCreated, Created, Started, InitialProcessed, Operational, ShuttingDown, Terminated };
+    enum Tag : uint8_t { NotCreated, Created, Started, InitialProcessed, Operational, ShuttingDown, Terminated };
 
     constexpr explicit ThreadLifecycleState(Tag tag) : tag_(tag) {}
 

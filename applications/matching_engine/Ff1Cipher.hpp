@@ -68,7 +68,7 @@ class Ff1Cipher {
 
   private:
     // Which way run() goes.
-    enum class Direction { encrypt, decrypt };
+    enum class Direction : uint8_t { encrypt, decrypt };
 
     // Both directions are the same Feistel rounds with the arithmetic reversed.
     void run(const uint16_t* numerals, size_t count, std::string_view tweak, uint16_t* result, Direction direction);

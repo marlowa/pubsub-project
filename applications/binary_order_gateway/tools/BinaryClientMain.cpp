@@ -79,7 +79,7 @@ struct Options {
 /**
  * @brief What the command line asks for: a run, the usage alone, or nothing it can do.
  */
-enum class CommandLine {
+enum class CommandLine : uint8_t {
     Run,      ///< The options are valid: connect and do what they ask.
     HelpOnly, ///< --help was given: the usage has been printed, and nothing else is to be done.
     Invalid   ///< An option was not recognised: the usage has been printed.
@@ -258,7 +258,7 @@ bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, std::vector<ui
 }
 
 /// What came back for one cancel.
-enum class CancelOutcome { Cancelled, Refused, Failed };
+enum class CancelOutcome : uint8_t { Cancelled, Refused, Failed };
 
 /**
  * @brief Decodes and prints one reply to a cancel: an ExecutionReport, an OrderCancelReject from the matching engine, or a

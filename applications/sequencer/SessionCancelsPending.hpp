@@ -15,7 +15,7 @@ namespace sequencer {
 /// its gateway was lost.
 class LoggedOutFlag {
   public:
-    enum LoggedOutFlagTag {
+    enum LoggedOutFlagTag : uint8_t {
         ConnectionLost = 0, ///< the connection dropped, or the gateway holding it was lost: the grace period applies
         LoggedOut = 1       ///< the member logged out cleanly: no grace period
     };

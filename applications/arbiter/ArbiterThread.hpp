@@ -42,7 +42,7 @@ namespace arbiter {
  *
  * to_string() gives these three names, which the Quill log prints on every change of role.
  */
-enum class ArbiterRole { unknown, leader, follower };
+enum class ArbiterRole : uint8_t { unknown, leader, follower };
 
 /// The name of @p role as the Quill log prints it: "unknown", "leader" or "follower".
 [[nodiscard]] std::string_view to_string(ArbiterRole role);

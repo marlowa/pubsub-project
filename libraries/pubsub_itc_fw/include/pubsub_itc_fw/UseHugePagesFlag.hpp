@@ -3,13 +3,15 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
+
 namespace pubsub_itc_fw {
 
 /** @ingroup allocator_subsystem */
 
 class UseHugePagesFlag {
   public:
-    enum UseHugePagesFlagTag { DoNotUseHugePages = 0, DoUseHugePages = 1 };
+    enum UseHugePagesFlagTag : uint8_t { DoNotUseHugePages = 0, DoUseHugePages = 1 };
 
     explicit UseHugePagesFlag(UseHugePagesFlagTag value) : value_{value} {}
 

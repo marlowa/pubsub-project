@@ -104,7 +104,7 @@ class EnginePresence {
     using Clock = std::chrono::steady_clock;
 
     /// Whether an engine takes orders, while this instance leads.
-    enum class EngineForOrders { not_noted, an_engine_takes_orders, no_engine_yet, no_engine_since_one_did };
+    enum class EngineForOrders : uint8_t { not_noted, an_engine_takes_orders, no_engine_yet, no_engine_since_one_did };
 
     /// How often the venue says out loud that no matching engine takes orders. Once per order would bury the condition
     /// in the Quill log rather than report it (docs/availability/order_acceptance.md).

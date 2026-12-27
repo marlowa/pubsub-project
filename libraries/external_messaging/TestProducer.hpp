@@ -48,7 +48,7 @@ class TestProducer : public ExternalMessagingProducerInterface {
   private:
     using Reports = std::vector<std::unique_ptr<ProducerReport>>;
 
-    enum class Use {
+    enum class Use : uint8_t {
         Nothing, // Neither start_producer() nor only_read() has been called.
         Publishing,
         OnlyReading

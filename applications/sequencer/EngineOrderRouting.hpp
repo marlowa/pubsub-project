@@ -17,7 +17,7 @@ namespace sequencer {
 /** @brief Whether an engine connection that has just opened carries orders when nothing carries them yet. */
 class ClaimIfNothingRoutedFlag {
   public:
-    enum ClaimIfNothingRoutedFlagTag {
+    enum ClaimIfNothingRoutedFlagTag : uint8_t {
         DoNotClaimIfNothingRouted = 0, ///< The secondary: it carries orders only once it announces that it leads.
         ClaimIfNothingRouted = 1       ///< The primary: it carries orders until something says otherwise.
     };
@@ -59,7 +59,7 @@ class ClaimIfNothingRoutedFlag {
 class EngineOrderRouting {
   public:
     /// What an engine's announcement of its role did to the routing, so that the owner can say so.
-    enum class AnnouncementOutcome {
+    enum class AnnouncementOutcome : uint8_t {
         RefusedAsBehind,           ///< Its epoch is behind one already accepted, so it is an instance whose leadership has been superseded.
         NoOrderConnection,         ///< Accepted, but this sequencer holds no order connection to that instance.
         RoutedToLeader,            ///< The instance leads, and orders now go to it.

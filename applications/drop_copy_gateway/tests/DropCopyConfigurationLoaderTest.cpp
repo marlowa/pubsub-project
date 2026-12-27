@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -104,7 +105,7 @@ const std::string sessions_path = std::string(::testing::TempDir()) + "drop_copy
 
 // Loads a configuration whose [scope] names a file of sessions holding @p session_tables, or, when @p write_sessions is
 // WriteSessions::No, a file of sessions that does not exist.
-enum class WriteSessions { Yes, No };
+enum class WriteSessions : uint8_t { Yes, No };
 DropCopyConfiguration load_with_sessions(const std::string& session_tables, WriteSessions write_sessions = WriteSessions::Yes) {
     const std::string path = std::string(::testing::TempDir()) + "drop_copy_configuration_loader_test.toml";
     {

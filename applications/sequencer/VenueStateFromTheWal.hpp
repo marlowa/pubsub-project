@@ -50,7 +50,7 @@ namespace sequencer {
 class VenueStateFromTheWal {
   public:
     /// How the instance came to hold a record.
-    enum class How { read_at_open, written_as_follower, written_by_this_leader };
+    enum class How : uint8_t { read_at_open, written_as_follower, written_by_this_leader };
 
     /// What a record says that this part reads: its command or report, and two fields of its envelope.
     struct Record {

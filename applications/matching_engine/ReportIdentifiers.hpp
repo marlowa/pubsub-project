@@ -48,7 +48,7 @@ class ReportIdentifiers {
     using Buffer = std::array<char, identifier_length>;
 
     /// What an identifier names.
-    enum class Kind { order, report };
+    enum class Kind : uint8_t { order, report };
 
     /// What an identifier was made from.
     struct Position {

@@ -3,6 +3,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
+
 namespace pubsub_itc_fw {
 
 /**
@@ -21,7 +23,7 @@ namespace pubsub_itc_fw {
  */
 class PeerStatementsFlag {
   public:
-    enum PeerStatementsFlagTag { PeerAlwaysMayLead = 0, SayWhetherPeerMayLead = 1, SayWhenPeerMayNotLead = 2 };
+    enum PeerStatementsFlagTag : uint8_t { PeerAlwaysMayLead = 0, SayWhetherPeerMayLead = 1, SayWhenPeerMayNotLead = 2 };
 
     explicit PeerStatementsFlag(PeerStatementsFlagTag value) : value_{value} {}
 

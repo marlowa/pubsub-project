@@ -21,7 +21,7 @@ namespace pubsub_itc_fw {
  */
 class WalOpenMode {
   public:
-    enum WalOpenModeTag {
+    enum WalOpenModeTag : uint8_t {
         UseSnapshot = 0,   ///< Normal crash-recovery open; starts from the snapshot anchor.
         IgnoreSnapshot = 1 ///< Full replay; reads every record from segment 0 regardless of snapshot.
     };

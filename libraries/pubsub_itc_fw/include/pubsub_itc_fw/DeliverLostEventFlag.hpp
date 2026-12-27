@@ -3,6 +3,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
+
 namespace pubsub_itc_fw {
 
 /** @ingroup utilities_subsystem */
@@ -30,7 +32,7 @@ namespace pubsub_itc_fw {
  */
 class DeliverLostEventFlag {
   public:
-    enum DeliverLostEventFlagTag { SuppressLostEvent = 0, DeliverLostEvent = 1 };
+    enum DeliverLostEventFlagTag : uint8_t { SuppressLostEvent = 0, DeliverLostEvent = 1 };
 
     explicit DeliverLostEventFlag(DeliverLostEventFlagTag value) : value_{value} {}
 

@@ -24,7 +24,7 @@ class DayOfRecords {
 
     /// What the record with this number is. The first is the start of the day. Of every ten after it, one is an order, which is not in
     /// the topic, two are rejections, for which there is no event, two are cancellations, and five are new orders.
-    enum class RecordKind { StartOfDay, NewOrder, Rejection, Cancellation, Acceptance };
+    enum class RecordKind : uint8_t { StartOfDay, NewOrder, Rejection, Cancellation, Acceptance };
 
     static RecordKind kind_of(int64_t seq_no) {
         if (seq_no == 1) {

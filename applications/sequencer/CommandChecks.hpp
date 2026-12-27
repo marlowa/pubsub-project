@@ -96,7 +96,7 @@ class CommandChecks {
     using Clock = std::chrono::steady_clock;
 
     /// What the thread does with a command once it has been checked.
-    enum class Outcome { sequence_it, not_sequenced };
+    enum class Outcome : uint8_t { sequence_it, not_sequenced };
 
     /// How long after the last command sent again or refused the summary is logged.
     static constexpr std::chrono::seconds summary_idle_limit{60};

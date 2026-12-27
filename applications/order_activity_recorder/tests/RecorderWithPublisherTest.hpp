@@ -121,7 +121,7 @@ class RecorderWithPublisherTest : public ::testing::Test {
     }
 
   private:
-    enum class DayEnds { No, Yes };
+    enum class DayEnds : uint8_t { No, Yes };
 
     void write_day(int64_t last, int64_t unreadable, DayEnds ends) {
         // Closed at the end of this function, because the publisher opens the WAL when it starts, and then writes it itself.
@@ -254,7 +254,7 @@ class RecorderWithPublisherTest : public ::testing::Test {
             [able](const pubsub_itc_fw_app::StoringChangedView& change) { return change.able == able; }, instance);
     }
 
-    enum class Role { Leading, NotLeading };
+    enum class Role : uint8_t { Leading, NotLeading };
 
     // How many times a recorder, or either when instance is 0, told a person, while it had the role given, that it cannot store events.
     size_t cannot_store_said(Role role, int instance = 0) const {

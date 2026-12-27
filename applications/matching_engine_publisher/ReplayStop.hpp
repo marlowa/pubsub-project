@@ -34,7 +34,7 @@ namespace matching_engine_publisher {
 class ReplayStop {
   public:
     /// What the publisher should do now.
-    enum class Decision {
+    enum class Decision : uint8_t {
         NothingYet,                 ///< The recorder has not yet subscribed, or is still subscribed, or the decision has been made already.
         Stop,                       ///< The recorder acknowledged every execution report of the day before it stopped.
         StopWithTheRecordIncomplete ///< The recorder stopped first. Report at Critical that the day is still incomplete, then stop.

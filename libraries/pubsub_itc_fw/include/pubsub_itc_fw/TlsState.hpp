@@ -23,7 +23,7 @@ namespace pubsub_itc_fw {
  * records and application-data ciphertext share this buffer.
  */
 struct TlsState {
-    enum class HandshakePhase { Pending, Complete, Failed };
+    enum class HandshakePhase : uint8_t { Pending, Complete, Failed };
 
     ~TlsState();
 

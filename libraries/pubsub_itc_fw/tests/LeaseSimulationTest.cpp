@@ -182,7 +182,7 @@ class PairSimulation {
     }
 
   private:
-    enum class Kind { Request, Grant, Refusal };
+    enum class Kind : uint8_t { Request, Grant, Refusal };
 
     struct Message {
         Kind kind{Kind::Request};

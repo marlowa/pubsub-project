@@ -91,9 +91,9 @@ namespace drop_copy_gateway {
 class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_itc_fw::TopicSubscriberChannelHost {
   public:
     /// A session's two subscriptions: the ordinary one, and the one opened to answer a resend request.
-    enum class FeedKind { Live, Resend };
+    enum class FeedKind : uint8_t { Live, Resend };
     /// The publisher of the pair a connection goes to.
-    enum class Publisher { Primary, Secondary };
+    enum class Publisher : uint8_t { Primary, Secondary };
 
     /// The service a session's subscription of @p kind connects to @p publisher on.
     [[nodiscard]] static std::string publisher_service_name(FeedKind kind, size_t session_index, Publisher publisher) {
@@ -216,7 +216,7 @@ class DropCopyThread : public pubsub_itc_fw::ApplicationThread, public pubsub_it
     // Whether a copy is sent for the first time; for the first time by this instance, of a report published before the
     // client logged on, which the other instance may have sent, and so marked PossResend = Y; or sent again in answer to a
     // resend request, and so marked PossDupFlag = Y.
-    enum class CopyKind { New, PossiblySentBefore, SentAgain };
+    enum class CopyKind : uint8_t { New, PossiblySentBefore, SentAgain };
     // Sends a copy of the report in @p record on the session's next number, as @p kind says, which is New or
     // PossiblySentBefore.
     bool send_copy(Session& session, fix_session::FixSessionLayer& layer, const pubsub_itc_fw::TopicRecordView& record, CopyKind kind);

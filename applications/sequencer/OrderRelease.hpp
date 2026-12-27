@@ -110,7 +110,7 @@ class OrderReleaseLinksInterface {
 class OrderRelease {
   public:
     /// The reading situation.
-    enum class Reading { reading, paused_for_held_orders, paused_for_hand_over };
+    enum class Reading : uint8_t { reading, paused_for_held_orders, paused_for_hand_over };
 
     static constexpr std::chrono::milliseconds engine_position_ask_interval{1000};
     static constexpr int engine_position_asks_before_warning = 5;

@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <chrono>
+#include <cstdint>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -25,7 +26,7 @@ class CannotStoreAlarm {
   public:
     using Clock = std::chrono::steady_clock;
 
-    enum class Change {
+    enum class Change : uint8_t {
         None,
         Raised, ///< Tell a person that events cannot be stored, and why().
         Cleared ///< Tell a person that they can be stored again.

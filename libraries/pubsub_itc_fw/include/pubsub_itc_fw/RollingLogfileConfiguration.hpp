@@ -11,7 +11,7 @@
 namespace pubsub_itc_fw {
 
 struct RollingLogfileConfiguration {
-    enum class Mode { None, Size, Daily };
+    enum class Mode : uint8_t { None, Size, Daily };
     Mode mode = Mode::None;
 
     // Size-based params

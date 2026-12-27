@@ -190,7 +190,7 @@ class TlsRawBytesProtocolHandler : public ProtocolHandlerInterface {
 
   private:
     /** Which side of the TLS handshake this end takes. */
-    enum class HandshakeSide { AcceptingServer, ConnectingClient };
+    enum class HandshakeSide : uint8_t { AcceptingServer, ConnectingClient };
 
     TlsRawBytesProtocolHandler(ConnectionID connection_id, TcpSocket& socket, ApplicationThread& target_thread, int64_t buffer_capacity,
                                TlsContext& tls_context, HandshakeSide side, QuillLogger& logger);

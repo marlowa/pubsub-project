@@ -60,7 +60,7 @@ class RecorderBacklogAlarm {
   public:
     using Clock = std::chrono::steady_clock;
 
-    enum class Change {
+    enum class Change : uint8_t {
         None,   ///< Nothing has changed: tell nobody anything.
         Raised, ///< The recorder has just been found to be behind. Tell a person, giving the age from waiting_age().
         Cleared ///< The recorder has just caught up after being behind. Tell a person.

@@ -57,7 +57,7 @@ class UnansweredCommandStore {
     UnansweredCommandStore(size_t capacity_bytes, size_t capacity_commands)
         : bytes_(capacity_bytes), entries_(capacity_commands), index_(make_index(capacity_bytes, capacity_commands)) {}
 
-    enum class Kept {
+    enum class Kept : uint8_t {
         // A copy is kept until the command is answered.
         kept,
         // The store has no room. The caller refuses the command.

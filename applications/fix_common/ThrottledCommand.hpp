@@ -3,6 +3,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
+
 namespace fix_common {
 
 /**
@@ -11,7 +13,7 @@ namespace fix_common {
  * Each kind has its own limit and is counted separately: a new order counts only towards the limit
  * on new orders, and so on. See docs/venue/gateway_throttles.md.
  */
-enum class ThrottledCommand {
+enum class ThrottledCommand : uint8_t {
     /// Placing a new order: FIX NewOrderSingle (35=D), or the binary NewOrderSingle.
     Place,
     /// Amending an open order: FIX OrderCancelReplaceRequest (35=G). The venue does not yet amend.

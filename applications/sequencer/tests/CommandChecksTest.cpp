@@ -108,7 +108,7 @@ class CommandChecksTest : public ::testing::Test {
     }
 
     // Whether a command is sent for the first time, or sent again by its gateway after a change of leader.
-    enum class Sending { first_time, sent_again };
+    enum class Sending : uint8_t { first_time, sent_again };
 
     static pubsub_itc_fw_app::WalRecordView command(std::string_view comp_id, std::string_view cl_ord_id, Sending sending) {
         pubsub_itc_fw_app::WalRecordView view{};

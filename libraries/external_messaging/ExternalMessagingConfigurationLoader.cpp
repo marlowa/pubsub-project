@@ -5,6 +5,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <string_view>
@@ -68,7 +69,7 @@ template <typename Choice> bool read_choice(ConfigurationSectionReader& reader, 
 }
 
 // Which of the topics the program was built for its configuration has to list.
-enum class TopicsListed { Every, AtLeastOne };
+enum class TopicsListed : uint8_t { Every, AtLeastOne };
 
 // Reads a list of declared topic names, each of which must be one the program was built for.
 void read_topics(ConfigurationSectionReader& reader, std::string_view key, const std::vector<ProgramTopic>& built_for, TopicsListed required,

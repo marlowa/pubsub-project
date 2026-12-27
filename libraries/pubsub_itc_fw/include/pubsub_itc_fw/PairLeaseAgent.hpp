@@ -89,7 +89,7 @@ class PairLeaseAgent {
     using Clock = std::chrono::steady_clock;
 
     /// A change in what this instance may do, which the owner must act on.
-    enum class Change {
+    enum class Change : uint8_t {
         Nothing,        ///< nothing the owner needs to act on
         BecameLeader,   ///< this instance now leads and may act as leader
         StoppedLeading, ///< this instance led and no longer does: it must stop acting as leader at once

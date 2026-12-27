@@ -154,7 +154,7 @@ class LoggedCommandIdentifiers {
         return WalPosition{position >> offset_bits, position & ((uint64_t{1} << offset_bits) - 1)};
     }
 
-    enum class Added { added, already_present, full };
+    enum class Added : uint8_t { added, already_present, full };
 
     /// Adds the number @p id, with the position of the command that gave it, unless the number is already
     /// present, when its first position is kept, or the record holds as many as it was reserved for.
@@ -165,7 +165,7 @@ class LoggedCommandIdentifiers {
         return map_.try_emplace(id, pack(position)).second ? Added::added : Added::already_present;
     }
 
-    enum class CancelAdded {
+    enum class CancelAdded : uint8_t {
         /// The cancel has an entry, and its order's entry is marked as having a cancel.
         added,
         /// The record holds no order with that number, so the cancel takes no entry. A cancel's number is not an order's.
@@ -210,7 +210,7 @@ class LoggedCommandIdentifiers {
         return CancelAdded::added;
     }
 
-    enum class OrderFreed {
+    enum class OrderFreed : uint8_t {
         /// The order's mark is removed, so it can be sent another cancel.
         freed,
         /// This cancel's refusal freed the order before, so nothing is done: the order's mark, if it has one, is for a

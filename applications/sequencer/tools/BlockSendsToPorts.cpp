@@ -198,7 +198,7 @@ bool connections_are_broken(const Configuration& config) {
 }
 
 // What happens to one send on a connection, by the rules described at the top of this file.
-enum class SendOutcome { PassThrough, Discard, Fail };
+enum class SendOutcome : uint8_t { PassThrough, Discard, Fail };
 
 SendOutcome outcome_of_send(const Configuration& config, int file_descriptor) {
     if (config.blocked_ports.empty() || config.flag_path.empty()) {

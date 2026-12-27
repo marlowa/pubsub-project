@@ -19,7 +19,7 @@ namespace drop_copy_gateway {
 class FallingBehind {
   public:
     /// What the latest figure changed.
-    enum class Change {
+    enum class Change : uint8_t {
         /// Nothing to report: the session is on the same side of the limit as before.
         None,
         /// The session has gone over the limit.

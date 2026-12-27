@@ -153,7 +153,7 @@ constexpr auto never_reached = std::chrono::seconds(60);
 int* allocated_on_purpose = nullptr;
 
 // What a TimerChurnThread does once counting is switched on.
-enum class AllocationOnPurpose {
+enum class AllocationOnPurpose : uint8_t {
     None,                  // the measurement itself: start, stop, add and remove, and nothing else
     OnTheApplicationThread // one allocation on the application thread, to show the counter counts there
 };

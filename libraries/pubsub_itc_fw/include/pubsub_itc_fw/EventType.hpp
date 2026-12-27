@@ -3,8 +3,10 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-#include <fmt/format.h>
+#include <cstdint>
 #include <string>
+
+#include <fmt/format.h>
 
 namespace pubsub_itc_fw {
 
@@ -18,7 +20,7 @@ class EventType {
     /**
      * @brief C-style enumeration of event types.
      */
-    enum EventTypeTag {
+    enum EventTypeTag : uint8_t {
         None,
         Initial,
         AppReady,

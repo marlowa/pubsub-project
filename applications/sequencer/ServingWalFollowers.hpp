@@ -100,7 +100,7 @@ class ServingWalFollowers : public pubsub_itc_fw::PeerCatchUpInterface, public p
     };
 
     /// The kinds of matching engine being served.
-    enum class EngineKind { sent_the_orders_it_lacks, caught_up_to_lead, caught_up_to_follow };
+    enum class EngineKind : uint8_t { sent_the_orders_it_lacks, caught_up_to_lead, caught_up_to_follow };
 
     /// A matching engine being served, and why.
     struct EngineServing {

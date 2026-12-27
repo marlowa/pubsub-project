@@ -63,7 +63,7 @@ namespace pubsub_itc_fw {
  */
 class ReactorControlCommand {
   public:
-    enum CommandTag {
+    enum CommandTag : uint8_t {
         CreateTimer,                 ///< Make a timer's descriptor, unarmed (owner_thread_id_, timer_id_, timer_type_, waiting_ring_arming_number_).
         StartTimer,                  ///< Arm a timer's descriptor (owner_thread_id_, timer_id_, interval_, timer_arming_number_).
         StopTimer,                   ///< Disarm a timer's descriptor (owner_thread_id_, timer_id_).

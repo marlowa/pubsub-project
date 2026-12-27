@@ -793,7 +793,7 @@ constexpr auto flood_message_cost = std::chrono::milliseconds(1);
 constexpr auto flood_timer_interval = std::chrono::milliseconds(20);
 
 // Which kind of recurring timer a FloodedThread creates.
-enum class FloodedThreadTimer {
+enum class FloodedThreadTimer : uint8_t {
     Ordinary,              // created by create_timer: it runs only when its ring is taken from the queue
     CheckedBetweenMessages // created by create_recurring_timer_checked_between_messages
 };

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -38,7 +39,7 @@ using CpuId = WrappedInteger<struct CpuIdTag, int>;
  *   < 1024 => E-core (lower relative capacity, e.g. 355 on Alder Lake)
  *   absent => Unknown (treat as P-core; safe fallback for uniform architectures)
  */
-enum class CoreType {
+enum class CoreType : uint8_t {
     P_core, ///< Performance core
     E_core, ///< Efficiency core -- latency-sensitive threads should avoid these
     Unknown ///< Not detectable; treated as P-core for scheduling purposes

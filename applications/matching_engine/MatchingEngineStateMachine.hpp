@@ -32,7 +32,7 @@ namespace matching_engine {
  * report produced by a catch-up is marked as a possible repeat, because nothing in the record says
  * whether an earlier engine reported it already. See R-0122.
  */
-enum class ReportIsRepeat { no, yes };
+enum class ReportIsRepeat : uint8_t { no, yes };
 
 /**
  * @brief Whether a command is being applied as it arrives or as part of catching up from the sequencer's WAL.
@@ -46,7 +46,7 @@ enum class ReportIsRepeat { no, yes };
  * halt is set by a command at a position in the WAL, and an engine catching up meets it at the same
  * position as the engine that applied it live.
  */
-enum class CommandSource { live, catch_up };
+enum class CommandSource : uint8_t { live, catch_up };
 
 /**
  * @brief Where the state machine's results go: the reports it produces, and what became of each command.
@@ -312,7 +312,7 @@ class MatchingEngineStateMachine {
                                                 int32_t trading_date, CommandSource source);
 
     /// What learning of a void meant for this engine. See learn_void.
-    enum class VoidLearned {
+    enum class VoidLearned : uint8_t {
         already_known,       ///< it was in the list already, or an earlier process with this region was told of it
         before_its_commands, ///< new, and this engine has applied none of the commands it names
         after_applying_some  ///< new, and this engine has applied commands at or beyond the first it names
@@ -398,7 +398,7 @@ class MatchingEngineStateMachine {
     /// What a command that cancels many orders did, once continue_cancel() has carried out its last piece. Only the
     /// result for the command it was is filled in.
     struct CancelFinished {
-        enum class Command { cancel_book, cancel_session_orders, close };
+        enum class Command : uint8_t { cancel_book, cancel_session_orders, close };
         Command command{Command::cancel_book};
         int64_t sequence_number{0};
         fix_common::SessionIdentity session_cancelled; ///< for a cancel of a session's orders, the session
@@ -421,7 +421,7 @@ class MatchingEngineStateMachine {
 
   private:
     // Whether a report of a cancel made by a command of the sequencer's own names that command as the one it answers.
-    enum class AnswersTheCommand { no, yes };
+    enum class AnswersTheCommand : uint8_t { no, yes };
     // Reports an order cancelled by a command of the sequencer's own (CancelBook, CancelSessionOrders, the close): its
     // ExecID from the command's sequence number and the report's place, from 0. Sent with sequence number 0 unless
     // @p answers says the report answers the command, when it is sent with the command's sequence number; either way the

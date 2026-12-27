@@ -68,7 +68,7 @@ class DiedApplyingCheckLinksInterface {
  */
 class DiedApplyingCheck {
   public:
-    enum class Question {
+    enum class Question : uint8_t {
         none,             ///< the previous process did not die applying a command, or the question is settled
         asking_peer,      ///< waiting, for at most a lease period, for the peer to say the highest command it has applied
         asking_sequencers ///< asking the leading sequencer, every second, to void the command

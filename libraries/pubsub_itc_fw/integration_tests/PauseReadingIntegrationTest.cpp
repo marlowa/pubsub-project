@@ -66,7 +66,7 @@ const std::string receiver_service = "receiver";
 const std::string sender_service = "sender";
 
 // Which side of a connection opens it.
-enum class Opener { ThisThread, ThePeer };
+enum class Opener : uint8_t { ThisThread, ThePeer };
 
 // Large enough that the kernel's buffers and the reactor's reads cannot take it all before the pause
 // takes effect, so a pause that works must hold some of it back.

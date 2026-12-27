@@ -44,7 +44,7 @@
 namespace pubsub_itc_fw {
 
 /// What an instance of a pair is doing: not yet decided, leading, or following its peer.
-enum class ReplicaRole { unknown, leader, follower };
+enum class ReplicaRole : uint8_t { unknown, leader, follower };
 
 /// The word the Quill log uses for a role: "unknown", "leader" or "follower".
 [[nodiscard]] const char* to_string(ReplicaRole role);

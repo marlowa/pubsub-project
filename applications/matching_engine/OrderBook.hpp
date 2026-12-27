@@ -21,7 +21,7 @@
 namespace matching_engine {
 
 /// Whether trading is halted. See OrderBook::set_halted.
-enum class TradingHalted { no, yes };
+enum class TradingHalted : uint8_t { no, yes };
 
 /**
  * @brief The orders the venue is holding, in a form that outlives the process holding them.

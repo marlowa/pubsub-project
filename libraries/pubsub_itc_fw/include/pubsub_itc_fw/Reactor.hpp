@@ -928,7 +928,7 @@ class Reactor : public ThreadLookupInterface {
     // Wakes the reactor's thread if it is waiting for work.
     void wake_reactor_thread(const char* why);
     // Why the reactor is asked to stop: for the end of the trading day, or for anything else.
-    enum class ShutdownKind { ordinary, end_of_day, failure };
+    enum class ShutdownKind : uint8_t { ordinary, end_of_day, failure };
     // Claims the shutdown, if no one has, and asks the event loop to finish.
     void request_shutdown(const std::string& reason, ShutdownKind kind);
     std::atomic<bool> shutdown_claimed_{false};

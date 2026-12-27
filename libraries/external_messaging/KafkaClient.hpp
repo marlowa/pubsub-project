@@ -27,7 +27,7 @@ namespace external_messaging {
 class KafkaClient {
   public:
     /// What the client does.
-    enum class Role { Producer, Reader };
+    enum class Role : uint8_t { Producer, Reader };
 
     /// One thing the client has to say. Null when there is nothing.
     using Event = std::unique_ptr<rd_kafka_event_t, KafkaDeleter>;

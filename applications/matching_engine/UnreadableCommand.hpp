@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 #include <fix_orders.hpp>
@@ -34,10 +35,10 @@ namespace matching_engine {
  */
 struct UnreadableCommand {
     /// Which of a member's commands it is.
-    enum class Kind { new_order, cancel };
+    enum class Kind : uint8_t { new_order, cancel };
 
     /// Why it could not be decoded.
-    enum class Cause {
+    enum class Cause : uint8_t {
         too_many_group_entries, ///< its repeating groups need more space than the engine decodes them into
         damaged                 ///< its bytes do not make a command of its kind
     };

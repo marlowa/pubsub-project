@@ -3,6 +3,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
+
 namespace pubsub_itc_fw {
 
 /**
@@ -23,7 +25,7 @@ namespace pubsub_itc_fw {
  */
 class SendLatencyClass {
   public:
-    enum SendLatencyClassTag {
+    enum SendLatencyClassTag : uint8_t {
         Routine = 0, ///< Nothing waits for it: replication, subscriber streams, heartbeats, acknowledgements.
         Waited = 1   ///< Something waits for it: a request on its way to be answered, or the answer on its way back.
     };

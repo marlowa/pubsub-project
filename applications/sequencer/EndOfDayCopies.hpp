@@ -34,7 +34,7 @@ namespace sequencer {
 class EndOfDayCopies {
   public:
     /// Whether the end-of-day end may be written.
-    enum class Verdict {
+    enum class Verdict : uint8_t {
         Waiting,           ///< a copy does not yet hold the begin, and the limit has not passed
         EveryCopyComplete, ///< the follower sequencer, if there is one, and every publisher waited for hold the begin
         LimitPassed        ///< a copy does not yet hold the begin, and the limit has passed

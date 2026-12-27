@@ -42,14 +42,14 @@ class LeaseHolder {
   public:
     using Clock = std::chrono::steady_clock;
 
-    enum class State {
+    enum class State : uint8_t {
         Idle,      ///< neither leading nor asking to lead
         Candidate, ///< asking to lead
         Leading    ///< has been granted a lease; acts as leader only while one is unexpired
     };
 
     /// What a reply changed.
-    enum class Event {
+    enum class Event : uint8_t {
         Nothing,        ///< the reply was out of date, or changed nothing that matters
         BecameLeader,   ///< a candidate received its first grant, and now leads
         LeaseExtended,  ///< a leader's lease was renewed

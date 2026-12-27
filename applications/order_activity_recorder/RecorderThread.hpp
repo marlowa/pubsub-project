@@ -111,7 +111,7 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
   private:
     using Clock = std::chrono::steady_clock;
 
-    enum class State {
+    enum class State : uint8_t {
         NotLeading,      ///< Nothing is read or published.
         FindingPosition, ///< It is not yet known where to start. Nothing is read.
         Publishing,
@@ -120,7 +120,7 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     };
 
     // What became of a record that was to be handed over.
-    enum class HandOver {
+    enum class HandOver : uint8_t {
         Finished,    // The event was accepted, or there was none.
         KeepIt,      // It has to be offered again, or can never be accepted. Nothing after it may be handed over.
         StartedAgain // The producer had to be replaced, and everything held was forgotten.
@@ -186,7 +186,7 @@ class RecorderThread : public pubsub_itc_fw::TopicSubscriberThread {
     // reporting the day's external record incomplete at Critical in the second case (docs/pubsub/oar_external_stream.md, 13.6).
     void finish_the_day_if_done(Clock::time_point now);
     // Whether a person was told at Critical that the day's external record is incomplete.
-    enum class IncompleteDay { NotReported, Reported };
+    enum class IncompleteDay : uint8_t { NotReported, Reported };
     // Sends the test event RecorderStoppedForTheEndOfDay, when a test asked for test events.
     void report_stopping_for_the_end_of_day_to_test(IncompleteDay incomplete_day);
 

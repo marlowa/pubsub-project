@@ -804,7 +804,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     void stamp_reports_forwarded_through(pubsub_itc_fw_app::WalRecord& envelope) const;
 
     // Where a report about to be forwarded came from.
-    enum class ReportSource {
+    enum class ReportSource : uint8_t {
         // The matching engine has just sent it to this instance, which is leading.
         matching_engine,
         // It was kept while this instance was not leading, and the leader then may or may not have forwarded it.

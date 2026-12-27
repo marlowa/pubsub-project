@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -1138,7 +1139,7 @@ class ApplicationThread {
 
     // When a timer runs: when its ring is taken from this thread's queue, or also, for a recurring timer created by
     // create_recurring_timer_checked_between_messages, before any message once its interval has passed.
-    enum class WhenATimerRuns { WhenItsRingIsTaken, AlsoCheckedBetweenMessages };
+    enum class WhenATimerRuns : uint8_t { WhenItsRingIsTaken, AlsoCheckedBetweenMessages };
 
     // A timer this thread created. Only this thread reads or writes these.
     struct CreatedTimer {

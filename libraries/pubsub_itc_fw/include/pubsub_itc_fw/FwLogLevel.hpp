@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <string>
 
 #include <quill/core/LogLevel.h>
@@ -20,7 +21,7 @@ namespace pubsub_itc_fw {
 
 class FwLogLevel {
   public:
-    enum LogLevelTag { Trace = 0, Debug = 1, Info = 2, Notice = 3, Warning = 4, Error = 5, Critical = 6, Alert = 7 };
+    enum LogLevelTag : uint8_t { Trace = 0, Debug = 1, Info = 2, Notice = 3, Warning = 4, Error = 5, Critical = 6, Alert = 7 };
 
     // implicit-ctor-ok -- a value wrapper that converts from its tag; NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions)
     FwLogLevel(LogLevelTag log_level) : log_level_(log_level) {}

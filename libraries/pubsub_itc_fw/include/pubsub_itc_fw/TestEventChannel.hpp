@@ -148,7 +148,7 @@ class TestEventChannel {
         }
         links_.send_test_event(connection_, pdu_id, buffer_.data(), written);
     }
-    enum class ConnectionChange { Made, Lost };
+    enum class ConnectionChange : uint8_t { Made, Lost };
     void connection_changed(const ConnectionID& connection, ConnectionChange change, std::string_view reason);
 
     // The connections made before the connection to the test, and still open, to report when it is made. Connections

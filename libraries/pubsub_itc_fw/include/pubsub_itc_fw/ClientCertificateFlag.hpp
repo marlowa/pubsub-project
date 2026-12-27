@@ -3,6 +3,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
+
 namespace pubsub_itc_fw {
 
 /** @ingroup utilities_subsystem */
@@ -23,7 +25,7 @@ namespace pubsub_itc_fw {
  */
 class ClientCertificateFlag {
   public:
-    enum ClientCertificateFlagTag { ClientCertificateOptional = 0, ClientCertificateRequired = 1 };
+    enum ClientCertificateFlagTag : uint8_t { ClientCertificateOptional = 0, ClientCertificateRequired = 1 };
 
     explicit ClientCertificateFlag(ClientCertificateFlagTag value) : value_{value} {}
 

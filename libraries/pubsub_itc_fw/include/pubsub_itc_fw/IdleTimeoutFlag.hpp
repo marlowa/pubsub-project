@@ -3,6 +3,8 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
+
 namespace pubsub_itc_fw {
 
 /** @ingroup utilities_subsystem */
@@ -22,7 +24,7 @@ namespace pubsub_itc_fw {
  */
 class IdleTimeoutFlag {
   public:
-    enum IdleTimeoutFlagTag { UseIdleTimeout = 0, BypassIdleTimeout = 1 };
+    enum IdleTimeoutFlagTag : uint8_t { UseIdleTimeout = 0, BypassIdleTimeout = 1 };
 
     explicit IdleTimeoutFlag(IdleTimeoutFlagTag value) : value_{value} {}
 
