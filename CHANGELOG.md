@@ -9,7 +9,14 @@ change in any release.
 
 ## [Unreleased]
 
-Nothing yet.
+### Removed
+
+- **The halt a matching engine asked for when it could not account for the orders the venue holds.** The WAL is never
+  trimmed, so an engine rebuilding its book from the WAL always reaches the first command of the day, and the halt
+  could never be asked for. The `HaltRequest` message, the sequencer's handling of it and the reason
+  `CannotAccountForBook` are removed, and the phase of the trading day now moves on during any halt (R-0169). An engine
+  sent a WAL that starts after the first command of the day says at Critical that the sequencer has lost records of the
+  day, and stops with a failure status (R-0123; BUG-0209, dismissed).
 
 ## [0.8.0] - 2026-12-27
 

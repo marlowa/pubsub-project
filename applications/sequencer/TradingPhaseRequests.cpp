@@ -348,17 +348,7 @@ TradingPhaseRequests::Attempt TradingPhaseRequests::move_on(pubsub_itc_fw_app::T
                                    "nothing was written",
                                    pubsub_itc_fw_app::to_string(current), pubsub_itc_fw_app::to_string(phase))};
     }
-    // The phase moves on while trading is halted, except while halted because a matching engine cannot account for the
-    // orders the venue holds: nobody then knows which orders are open, so none can be cancelled at the close, and a person
-    // resolves the halt first (docs/venue/trading_day_plan.md, section 2.6).
-    const TradingHaltState& halt = links_.trading_halt();
-    if (halt.halted() && pubsub_itc_fw::required_value(halt.latest(), "TradingPhaseRequests: the latest trading halt").reason ==
-                             pubsub_itc_fw_app::TechnicalEventReason::CannotAccountForBook) {
-        return Attempt{pubsub_itc_fw_app::TradingPhaseOutcome::NotReady, 0, 0,
-                       fmt::format("trading is halted by the TechnicalEvent at seq={} because a matching engine cannot account for the orders the venue "
-                                   "holds; a person resolves that halt before the venue moves on, and nothing was written",
-                                   pubsub_itc_fw::required_value(halt.latest(), "TradingPhaseRequests: the latest trading halt").seq_no)};
-    }
+    // The phase moves on while trading is halted (docs/venue/trading_day_plan.md, section 2.6).
     // Pre-open waits until the leading engine has acted on the start of day: every record before pre-open is one this
     // sequencer wrote for the start of the day, and the start of day is the last of them that the engine is sent. The end
     // of day waits until the leading engine has acted on the close, so that every report the close produced is in the WAL

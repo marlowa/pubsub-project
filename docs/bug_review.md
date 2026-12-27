@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 73 open entries, and each is judged below. The figures:
+There are 72 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 73 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 2: BUG-0048, the check of the disk, and BUG-0113, the recovery service |
 | New requirement | 9 |
 | Investigation | 18 |
-| Test or tool | 21 |
+| Test or tool | 20 |
 | Defect that breaks no principle | 14: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389 |
 
 **The decisions that would unblock the most.**
@@ -29,8 +29,8 @@ There are 73 open entries, and each is judged below. The figures:
    fill. That settles resends, which ask again for messages already sent. It does not settle reports produced
    while a member had no connection, which were never sent and cannot be answered with a gap fill. **Decided on 22
    November 2026: the recovery service keeps every report not yet delivered to a session, however many**, its room
-   sized from the open-order capacity. This decides the recovery service's design, and through it BUG-0048 (reclaiming the WAL during the day), BUG-0121's
-   start-up time, and BUG-0209's scenario.
+   sized from the open-order capacity. This decides the recovery service's design, and through it BUG-0048 (reclaiming the WAL during the day) and
+   BUG-0121's start-up time.
 2. **What happens to members' orders when the venue's own gateways are down** (BUG-0281). **Decided on 22 November
    2026: the cancel-on-disconnect grace period runs on whatever the cause,** as it does now.
 3. **How long the leading sequencer holds a report for a session connected nowhere** while a configured gateway
@@ -107,7 +107,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0356](bug_list.md#bug_0356) | No component has been seen to miss the end of the day; in the one run that came closest, it arrived 24 seconds after it was written |
 | [BUG-0314](bug_list.md#bug_0314) | It is a property no model checks yet; no run has shown the leading engine stop acting on commands |
 | [BUG-0113](bug_list.md#bug_0113), [BUG-0048](bug_list.md#bug_0048) | The WAL is kept whole for the day and archived at the end of it, so its size is bounded by one day's trading, and the disk is sized to hold it. The recovery service that serves resends from its own store is decided, and is the largest piece of work after the plan |
-| [BUG-0209](bug_list.md#bug_0209) | A missing scenario, possible once BUG-0048 is done |
 | [BUG-0216](bug_list.md#bug_0216) | A cost of a few microseconds at the median, within the venue's measured latency |
 | [BUG-0291](bug_list.md#bug_0291) | About one order in a thousand is delayed while another member is sent 100,000 reports at once; nothing is lost |
 | [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
@@ -189,17 +188,16 @@ BUG-0332 is an investigation to schedule, and BUG-0331 an experiment. BUG-0356 n
 
 ## 3. The matching engine
 
-Four entries.
+Three entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0209](bug_list.md#bug_0209): no scenario reaches the halt when an engine cannot account for the venue's orders | **Test or tool** | The case cannot be reached while the WAL keeps the whole day: a follower that loses its first segment file is sent every record again, and an instance running alone refuses a WAL with a gap | A scenario, possible once BUG-0048 is done |
 | [BUG-0216](bug_list.md#bug_0216): sending every record to the follower engine adds about 2 microseconds at the median | **Investigation** | One run of each build was compared; the spread between runs of one build is not measured | Measure that spread first; only then decide whether to reduce it |
 | [BUG-0352](bug_list.md#bug_0352): a standby engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second | **Investigation** | One run, on 21 Dec 2026; the Quill log was written over, so only the progress figures remain. The slow part follows the cancels of four sessions' orders, which is what BUG-0287, closed, produced | Make the run again, now with BUG-0287's change, and find what the catch-up waits on in any slow part left |
 | [BUG-0378](bug_list.md#bug_0378): in one run of scenario 10, replaying the WAL produced an execution report the WAL does not hold | **Investigation** | Once in the full suite of 25 December 2026; five runs on its own passed; the logs are lost | Catch it with its logs |
 
 **Recommended order in this area.** BUG-0352 first: the run made again shows whether BUG-0287's change was the whole
-of it. BUG-0209 waits on BUG-0048. BUG-0216 is a measurement.
+of it. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 

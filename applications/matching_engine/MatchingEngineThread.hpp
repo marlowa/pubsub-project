@@ -434,11 +434,6 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // Stops this instance for the end of day, the end-of-day end having been applied at @p sequence_number.
     void stop_for_end_of_day_at(int64_t sequence_number);
 
-    // While this instance waits for the TechnicalEvent halting trading that it asked for (EngineCatchUp::halt_awaited),
-    // the timer that asks again.
-    pubsub_itc_fw::TimerID halt_request_timer_id_{};
-    static constexpr std::chrono::seconds halt_request_interval{1};
-
     void report_order_outcome(const fix_common::SessionIdentity& session, std::string_view cl_ord_id, pubsub_itc_fw_app::OrderOutcomeKind outcome,
                               ReportIsRepeat repeat, int64_t sequence_number, std::string_view orig_cl_ord_id = {});
 
@@ -504,9 +499,6 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
         void send_follow_request(const pubsub_itc_fw::ConnectionID& connection, const pubsub_itc_fw::WalFollowRequest& request) override;
         void start_retry_timer() override;
         void stop_retry_timer() override;
-        void request_halt() override;
-        void start_halt_timer() override;
-        void stop_halt_timer() override;
         void region_rebuilt(int64_t through) override;
 
       private:
@@ -684,15 +676,11 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
      * @brief Whether the engine can say what it is holding.
      *
      * The region vouches for the book. Where the one this process inherited could not be used, the
-     * engine asks for every record from the first, and holds what that replay rebuilt: the venue's
-     * book, if the WAL reached the first command of the trading day, and otherwise an incomplete one
-     * (R-0102, R-0123). See account_for_unusable_region.
+     * engine asks for every record from the first, and holds what that replay rebuilt, which is the
+     * venue's book once the catch-up shows that the WAL reached the first command of the trading day
+     * (R-0102, R-0123). See EngineCatchUp::account_for_unusable_region.
      */
     [[nodiscard]] bool book_can_be_vouched_for() const;
-
-    // Asks every sequencer for a TechnicalEvent halting trading because this instance cannot account for the book; the
-    // leading one writes it. Asked again every halt_request_interval until trading is halted.
-    void request_halt();
 
     // Applies one command from the WAL: a new order, a cancel, a CancelBook, a TechnicalEvent or a VoidCommands. Records in
     // the region that the command is being applied before it applies it, and that none is once it has applied it and

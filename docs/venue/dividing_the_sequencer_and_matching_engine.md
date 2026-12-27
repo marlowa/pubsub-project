@@ -116,8 +116,8 @@ Each entry names the part, says what its job is, and lists the members it takes 
    refusing a reused `ClOrdID`, or answering a command sent again from the WAL
    ([one_check_against_sequencing_twice.md](../availability/one_check_against_sequencing_twice.md)). It holds the
    counts and the summary of checks.
-8. **`HaltAndVoidRequests`**: the requests to halt trading or void commands, from an operator, from a matching engine
-   that cannot account for the book, and from a matching engine that died applying a command, and the halt the leader
+8. **`HaltAndVoidRequests`**: the requests to halt trading or void commands, from an operator and from a matching engine
+   that died applying a command, and the halt the leader
    writes when no engine could be trading within the limit on automatic recovery. It decides; the commands it writes
    go into the WAL through the thread, as now.
 9. **`ServingWalFollowers`**: what this instance does for those that follow its WAL: the follower sequencer's
@@ -572,7 +572,6 @@ an engine takes orders, and from what the WAL holds, and writes commands into th
 |---------|----------|------|
 | an operator asks to halt (`OperatorHaltRequest`, halt) | the leader | a `TechnicalEvent` that halts, reason DeclaredByOperator, cancelling nothing |
 | an operator asks to lift the halt | the leader | a `TechnicalEvent` that does not halt, reason LiftedByOperator, only if an engine takes orders and the WAL holds a report answering the last member's command before the halt; otherwise declined, saying why |
-| a matching engine that cannot account for the book asks to halt (`HaltRequest`) | the leader, and only for the engine orders are routed to | a `TechnicalEvent` that halts, with the reason the engine gave |
 | a matching engine that died applying a command asks for it to be voided (`VoidRequest`) | the leader | if it is voided already, the voids are sent; otherwise `VoidDeclined`, saying why, if another engine has announced that it leads, if a report in the WAL answers it or a later command, if the WAL does not hold it, or if it is not a member's new order or cancel; otherwise a `VoidCommands` naming it |
 | no engine could be trading within the limit on automatic recovery (section 6.9) | the leader, on the engine absence timer | a `VoidCommands` naming every order held, a `CancelBook`, and a `TechnicalEvent` that halts, in that order; then the gateways are told |
 

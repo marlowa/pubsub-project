@@ -166,28 +166,6 @@ int64_t HaltAndVoidRequests::command_record_halt() {
     return seq_no;
 }
 
-// ---- A matching engine's request to halt ----------------------------------------------------------------------------
-
-void HaltAndVoidRequests::engine_halt_request(const pubsub_itc_fw::ConnectionID& connection, int64_t instance_id, int32_t epoch,
-                                              pubsub_itc_fw_app::TechnicalEventReason reason) {
-    // As for a cancel of the book: only the leader writes commands, and only for the engine orders are routed to.
-    const bool leading = links_.leading();
-    if (!leading || !links_.orders_routed_to(connection) || !links_.trading_phase().started()) {
-        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
-                   "HaltAndVoidRequests: HaltRequest from matching engine instance {} on connection {} -- not written: {}", instance_id, connection.get_value(),
-                   !leading                               ? "this instance does not lead"
-                   : !links_.orders_routed_to(connection) ? "orders are not routed to that engine"
-                                                          : "the WAL holds no start of day yet, so the venue holds no order to account for");
-        return;
-    }
-    const pubsub_itc_fw_app::TechnicalEvent event = technical_event(Trading::halts, reason);
-    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
-               "HaltAndVoidRequests: matching engine instance {} at epoch {} cannot account for the orders the venue holds -- writing a TechnicalEvent that "
-               "halts trading on trading day {} ({}); a person must lift it (R-0123, R-0023)",
-               instance_id, epoch, event.trading_day, pubsub_itc_fw_app::to_string(reason));
-    static_cast<void>(links_.write_technical_event(event));
-}
-
 // ---- A matching engine's request to void a command ------------------------------------------------------------------
 
 void HaltAndVoidRequests::void_request(const pubsub_itc_fw::ConnectionID& connection, int64_t instance_id, int64_t seq_no) {

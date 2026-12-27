@@ -313,29 +313,17 @@ trading day, the book the replay builds is exactly the venue's: the engine keeps
 it, cancels nothing, and carries on, and says at Error that it rebuilt its record.
 That is R-0123.
 
-**That record is not truncated.** The sequencer discards nothing, so a replay
-from the beginning starts at the start of the trading day. The engine therefore
-reaches the first of the two cases below, and the replay costs a whole day's
-volume — at forty million orders and a microsecond an order, tens of seconds.
+**That record is not truncated.** The WAL is never trimmed: the sequencer keeps
+every record of the trading day, so a replay from the beginning starts at the
+first command of the day, and the replay costs a whole day's volume — at forty
+million orders and a microsecond an order, tens of seconds.
 
-The second case becomes reachable once retention is anchored to the oldest
-position anything may still present, which is R-0022 and what closes
-[BUG-0048](../bug_list.md#bug_0048). The two cases have to be told apart either
-way, and `WalFollowCaughtUp` carries the earliest record the sequencer still holds so
-that they can be:
-
-| What the sequencer still holds | What the engine does |
-|---|---|
-| The first record the venue took | Keep the rebuilt book and carry on, cancelling nothing |
-| Only a later part of the day | If it is about to lead, ask the leading sequencer to halt trading, by a `TechnicalEvent` in the WAL, cancelling nothing; if it follows, the engine that leads goes on trading |
-
-The second is the last resort and is still better than falling silent. **It does
-not cancel**, and that is deliberate: cancelling only the orders it can name would
-leave every earlier one unmentioned, which is the outcome R-0020 exists to
-prevent, arrived at while appearing to have done something about it. The halt is a
-command in the WAL, so that every engine halts at the same point. No scenario
-reaches this case while the sequencer keeps every record of the day
-([BUG-0209](../bug_list.md#bug_0209)).
+`WalFollowCaughtUp` carries the earliest record the sequencer holds, and the engine
+checks it. A WAL that starts after the first command would mean the sequencer had
+lost records of the day, and the orders taken before its first record could not be
+named. That should never happen, so the engine does not try to carry on: it says
+so at Critical and stops with a failure status, rather than trade on, or lead
+with, a book that is not the venue's.
 
 **The region itself is kept.** It is moved aside rather than overwritten, so that
 whatever made it unreadable can still be looked at.

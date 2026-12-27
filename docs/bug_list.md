@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 389 |
-| Open | 73 (37 defects, 36 tasks) |
-| Closed | 316 |
+| Open | 72 (37 defects, 35 tasks) |
+| Closed | 317 |
 | Next id | BUG-0390 |
 
 ## Open bugs by severity
 
-4 high, 29 medium, 40 low.
+4 high, 28 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -28,7 +28,6 @@
 | [BUG-0134](#bug_0134) | medium | defect | A venue running without a standby says so once, and not at all when no follower is connected |
 | [BUG-0173](#bug_0173) | medium | task | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
 | [BUG-0184](#bug_0184) | medium | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
-| [BUG-0209](#bug_0209) | medium | task | No scenario reaches the halt when a matching engine cannot account for the orders the venue holds |
 | [BUG-0242](#bug_0242) | medium | task | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
@@ -931,40 +930,6 @@ the 99th percentile are not firmly established.
 3. Then reduce it. One candidate is to send the follower the records committed together in one send instead of one
    send each, since a commit usually covers several records at the rates measured; another is to move the sending to
    a thread other than the one that sequences orders. Neither has been designed or measured.
-
-### BUG-0209: No scenario reaches the halt when a matching engine cannot account for the orders the venue holds {#bug_0209}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-10-26 |
-| Recorded | 2026-10-26 |
-| How | Writing the scenario for it, for step 4 of phase 7 |
-| Impact | The second case of R-0123 is built and not tested end to end: a defect in it would first be met in production, on the day a region is lost after the WAL has been reclaimed |
-| Description | When a matching engine has lost its store of open orders and the WAL no longer reaches back to the start of the day, the engine cannot rebuild its book, and the venue is meant to halt trading. That is built, but no test scenario creates the situation, so the halt has never been seen to work from end to end |
-
-**What there is.** An engine whose region cannot be used rebuilds its book from the WAL. Where the WAL does not reach
-the first command of the trading day, an engine about to lead asks the leading sequencer for a halt, and the
-sequencer writes a `TechnicalEvent` that halts trading
-([deterministic_matching_engine.md](availability/deterministic_matching_engine.md), section 4.2). The state machine's
-handling of the event has unit tests. The engine's decision, the request and the sequencer's answer are not tested:
-the sequencer keeps every record of the day, so its WAL always reaches the first command. Deleting the first segment
-does not make it not: a follower that has lost it is sent every record again, and an instance running without high
-availability refuses to start ([BUG-0210](#bug_0210)).
-
-It was exercised once, on 26 October 2026, with the engine's decision forced to the second case in a build made for
-the purpose and scenario 52 run against it: the engine asked for the halt, the following sequencer logged that it does
-not lead and wrote nothing, the leading sequencer wrote a `TechnicalEvent` at seq 3001, and the engine applied it and
-halted. That build is not the venue's, and the check is not repeated.
-
-**Decided (25 December 2026): the halt is removed, and this entry is dismissed with it.** The WAL is never trimmed
-(see [BUG-0048](#bug_0048)), so it always reaches the first command of the day and the second case of R-0123 cannot
-arise: a follower that has lost its first segment is sent every record again, and an instance running without high
-availability refuses to start ([BUG-0210](#bug_0210)). Andrew decided to remove the second case from R-0123 in the book,
-the matching engine's decision to ask for the halt, and the sequencer's handling of the request, rather than keep code
-for a case that cannot arise and can be tested only in a build altered for the purpose. That is a code change, to be
-made after BUG-0360, BUG-0361 and BUG-0370; this entry is dismissed when it is made.
 
 ### BUG-0134: A venue running without a standby says so once, and not at all when no follower is connected {#bug_0134}
 
@@ -2866,6 +2831,46 @@ settings, a segment size that cannot hold its largest record and the WAL entry's
 far larger than the largest message, so no shipped file is affected.
 
 ## Closed
+
+### BUG-0209: No scenario reaches the halt when a matching engine cannot account for the orders the venue holds {#bug_0209}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-10-26 |
+| Recorded | 2026-10-26 |
+| Dismissed | 2026-12-27 -- the halt it would test is removed, by Andrew's decision of 2026-12-25: the WAL is never trimmed, so it always reaches the first command of the day and the halt could never be asked for. R-0123 keeps only the rebuild, and an engine sent a WAL that starts later says so at Critical and stops |
+| How | Writing the scenario for it, for step 4 of phase 7 |
+| Impact | The second case of R-0123 is built and not tested end to end: a defect in it would first be met in production, on the day a region is lost after the WAL has been reclaimed |
+| Description | When a matching engine has lost its store of open orders and the WAL no longer reaches back to the start of the day, the engine cannot rebuild its book, and the venue is meant to halt trading. That is built, but no test scenario creates the situation, so the halt has never been seen to work from end to end |
+
+**What there is.** An engine whose region cannot be used rebuilds its book from the WAL. Where the WAL does not reach
+the first command of the trading day, an engine about to lead asks the leading sequencer for a halt, and the
+sequencer writes a `TechnicalEvent` that halts trading
+([deterministic_matching_engine.md](availability/deterministic_matching_engine.md), section 4.2). The state machine's
+handling of the event has unit tests. The engine's decision, the request and the sequencer's answer are not tested:
+the sequencer keeps every record of the day, so its WAL always reaches the first command. Deleting the first segment
+does not make it not: a follower that has lost it is sent every record again, and an instance running without high
+availability refuses to start ([BUG-0210](#bug_0210)).
+
+It was exercised once, on 26 October 2026, with the engine's decision forced to the second case in a build made for
+the purpose and scenario 52 run against it: the engine asked for the halt, the following sequencer logged that it does
+not lead and wrote nothing, the leading sequencer wrote a `TechnicalEvent` at seq 3001, and the engine applied it and
+halted. That build is not the venue's, and the check is not repeated.
+
+**Decided (25 December 2026): the halt is removed, and this entry is dismissed with it.** The WAL is never trimmed
+(see [BUG-0048](#bug_0048)), so it always reaches the first command of the day and the second case of R-0123 cannot
+arise: a follower that has lost its first segment is sent every record again, and an instance running without high
+availability refuses to start ([BUG-0210](#bug_0210)). Andrew decided to remove the second case from R-0123 in the book,
+the matching engine's decision to ask for the halt, and the sequencer's handling of the request, rather than keep code
+for a case that cannot arise and can be tested only in a build altered for the purpose.
+
+**Done (27 December 2026).** The `HaltRequest` message, the engine's request and its timer, the sequencer's handling of
+it, and the reason `CannotAccountForBook` are removed, and R-0169 no longer holds the phase back for that halt. An engine
+whose catch-up shows a WAL that starts after the first command of the day logs at Critical that the sequencer has lost
+records of the day, and stops with a failure status (`EngineCatchUp::account_for_unusable_region`,
+`EngineCatchUpTest.AWalThatStartsAfterTheFirstCommandOfTheDayLeavesTheBookUnaccountedFor`).
 
 ### BUG-0370: Some settings may be left out of a component's file, and the component then quietly uses a value written only in its code {#bug_0370}
 

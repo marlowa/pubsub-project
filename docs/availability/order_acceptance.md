@@ -167,8 +167,8 @@ and the failure this design answers is one in which nobody noticed for seven min
 Resuming without a person is right **while nothing has been lost.** Once orders have been lost, a
 venue that reopens quietly hides the damage rather than recovering from it; that case belongs to a
 declared halt, which does not lift by itself ([design notes, section 15](design_notes.md#ha_recovery_ends_at_loss)).
-A halt, whether for a recovery that took too long, for an engine that cannot account for the orders the venue holds,
-or declared by an operator, stays until an operator lifts it with `scripts/operator_halt.py`, and the leading
+A halt, whether for a recovery that took too long, for a record of command identifiers that is nearly full, or
+declared by an operator, stays until an operator lifts it with `scripts/operator_halt.py`, and the leading
 sequencer lifts it only once an engine leads and every order and cancel written before the halt has been answered
 ([voided_commands.md](voided_commands.md), section 6.2).
 

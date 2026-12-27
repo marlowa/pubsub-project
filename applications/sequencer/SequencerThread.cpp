@@ -762,12 +762,6 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         return;
     }
 
-    if (message.pdu_id() == pubsub_itc_fw_app::HaltRequest::message_pdu_id && engine_routing_.is_engine_connection(connection_id)) {
-        handle_halt_request(connection_id, message);
-        release_pdu_payload(message);
-        return;
-    }
-
     if (message.pdu_id() == pubsub_itc_fw_app::VoidRequest::message_pdu_id && engine_routing_.is_engine_connection(connection_id)) {
         handle_void_request(connection_id, message);
         release_pdu_payload(message);
@@ -2282,10 +2276,6 @@ bool SequencerThread::HaltLinks::leading() const {
     return owner_.role_ == pubsub_itc_fw_app::Role::leader && owner_.replicated_wal_.has_value();
 }
 
-bool SequencerThread::HaltLinks::orders_routed_to(const pubsub_itc_fw::ConnectionID& connection) const {
-    return owner_.engine_routing_.active() == connection;
-}
-
 bool SequencerThread::HaltLinks::an_engine_takes_orders() const {
     return owner_.an_engine_takes_orders();
 }
@@ -2610,19 +2600,6 @@ void SequencerThread::carry_out_due_phase_change() {
 void SequencerThread::write_recovery_halt() {
     halts_.recovery_halt();
     presence_.refresh_order_acceptance(std::chrono::steady_clock::now());
-}
-
-void SequencerThread::handle_halt_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
-    auto& arena_buffer = decode_arena_buffer();
-    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
-    size_t arena_bytes_needed = 0;
-    size_t bytes_consumed = 0;
-    pubsub_itc_fw_app::HaltRequestView request{};
-    if (!pubsub_itc_fw_app::decode(request, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
-        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode HaltRequest -- dropping");
-        return;
-    }
-    halts_.engine_halt_request(connection_id, request.instance_id, request.epoch, request.reason);
 }
 
 void SequencerThread::on_raw_socket_message(const pubsub_itc_fw::EventMessage& message) {

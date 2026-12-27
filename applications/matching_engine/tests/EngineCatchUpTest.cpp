@@ -41,24 +41,12 @@ struct RecordingLinks : public EngineCatchUpLinksInterface {
     void stop_retry_timer() override {
         retry_timer_running = false;
     }
-    void request_halt() override {
-        ++halt_requests;
-    }
-    void start_halt_timer() override {
-        ++halt_timer_starts;
-    }
-    void stop_halt_timer() override {
-        ++halt_timer_stops;
-    }
     void region_rebuilt(int64_t through) override {
         rebuilt.push_back(through);
     }
     std::vector<Request> requests;
     int retry_timer_starts{0};
     bool retry_timer_running{false};
-    int halt_requests{0};
-    int halt_timer_starts{0};
-    int halt_timer_stops{0};
     std::vector<int64_t> rebuilt;
 };
 
@@ -272,38 +260,16 @@ TEST_F(EngineCatchUpTest, AnUnusableRegionAsksForEveryRecordFromTheFirst) {
 
 TEST_F(EngineCatchUpTest, ARebuiltBookIsTheVenuesWhenTheWalReachesTheFirstCommandOfTheDay) {
     catch_up_->region_found_unusable();
-    catch_up_->account_for_unusable_region(caught_up(1, 10, 10, 1), true, 4);
+    EXPECT_EQ(catch_up_->account_for_unusable_region(caught_up(1, 10, 10, 1), 4), EngineCatchUp::RebuiltBook::whole_day);
     EXPECT_FALSE(catch_up_->region_was_unusable());
     EXPECT_EQ(links_.rebuilt, (std::vector<int64_t>{10}));
-    EXPECT_EQ(links_.halt_requests, 0);
 }
 
-TEST_F(EngineCatchUpTest, AFollowerThatCannotAccountForTheBookDoesNotAskForAHalt) {
+TEST_F(EngineCatchUpTest, AWalThatStartsAfterTheFirstCommandOfTheDayLeavesTheBookUnaccountedFor) {
     catch_up_->region_found_unusable();
-    catch_up_->account_for_unusable_region(caught_up(1, 10, 110, 100), false, 4);
-    EXPECT_TRUE(catch_up_->region_was_unusable());
-    EXPECT_EQ(links_.halt_requests, 0);
-    EXPECT_FALSE(catch_up_->halt_awaited());
-}
-
-TEST_F(EngineCatchUpTest, AnEngineToLeadThatCannotAccountForTheBookAsksForAHaltUntilOneComes) {
-    catch_up_->region_found_unusable();
-    catch_up_->account_for_unusable_region(caught_up(1, 10, 110, 100), true, 4);
-    EXPECT_TRUE(catch_up_->halt_awaited());
-    EXPECT_EQ(links_.halt_requests, 1);
-    EXPECT_EQ(links_.halt_timer_starts, 1);
-    catch_up_->account_for_unusable_region(caught_up(2, 10, 110, 100), true, 4);
-    EXPECT_EQ(links_.halt_timer_starts, 1) << "the timer is already running";
-    catch_up_->on_halt_tick(false);
-    EXPECT_EQ(links_.halt_requests, 3);
-    catch_up_->on_halt_tick(true);
-    EXPECT_EQ(links_.halt_requests, 3) << "trading is halted";
-    catch_up_->stop_awaiting_halt();
-    catch_up_->stop_awaiting_halt();
-    EXPECT_EQ(links_.halt_timer_stops, 1);
-    EXPECT_FALSE(catch_up_->halt_awaited());
-    catch_up_->on_halt_tick(false);
-    EXPECT_EQ(links_.halt_requests, 3);
+    EXPECT_EQ(catch_up_->account_for_unusable_region(caught_up(1, 10, 110, 100), 4), EngineCatchUp::RebuiltBook::start_of_the_day_missing);
+    EXPECT_TRUE(catch_up_->region_was_unusable()) << "the book is still not one the engine can vouch for";
+    EXPECT_TRUE(links_.rebuilt.empty()) << "RegionRebuilt is sent only for a book that is the venue's";
 }
 
 } // namespaces

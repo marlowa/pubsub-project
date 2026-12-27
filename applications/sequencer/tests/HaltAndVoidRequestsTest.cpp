@@ -32,9 +32,6 @@ struct RecordingLinks : public HaltAndVoidRequestsLinksInterface {
     [[nodiscard]] bool leading() const override {
         return is_leading;
     }
-    [[nodiscard]] bool orders_routed_to(const pubsub_itc_fw::ConnectionID& connection) const override {
-        return connection == routed;
-    }
     [[nodiscard]] bool an_engine_takes_orders() const override {
         return engine_takes_orders;
     }
@@ -105,7 +102,6 @@ struct RecordingLinks : public HaltAndVoidRequestsLinksInterface {
     }
 
     bool is_leading{true};
-    pubsub_itc_fw::ConnectionID routed{31};
     bool engine_takes_orders{true};
     int64_t leading_instance{0};
     TradingHaltState halt;
@@ -202,20 +198,6 @@ TEST_F(HaltAndVoidRequestsTest, TheHaltIsLiftedOnlyOnceAnEngineLeadsAndHasAnswer
     EXPECT_FALSE(links_.halt.halted());
 }
 
-// ---- A matching engine's request to halt ----------------------------------------------------------------------------
-
-TEST_F(HaltAndVoidRequestsTest, AnEngineOrdersAreRoutedToHaltsTradingWithItsReason) {
-    requests_->engine_halt_request(engine_connection_, 2, 3, EventReason::CannotAccountForBook);
-    EXPECT_EQ(links_.written, (std::vector<std::string>{"TechnicalEvent halts CannotAccountForBook"}));
-}
-
-TEST_F(HaltAndVoidRequestsTest, AnEngineOrdersAreNotRoutedToCannotHaltTrading) {
-    requests_->engine_halt_request(pubsub_itc_fw::ConnectionID{32}, 2, 3, EventReason::CannotAccountForBook);
-    links_.is_leading = false;
-    requests_->engine_halt_request(engine_connection_, 2, 3, EventReason::CannotAccountForBook);
-    EXPECT_TRUE(links_.written.empty());
-}
-
 // ---- A matching engine's request to void a command ------------------------------------------------------------------
 
 TEST_F(HaltAndVoidRequestsTest, ACommandAnEngineDiedApplyingIsVoided) {
@@ -297,7 +279,6 @@ namespace sequencer::tests {
 TEST_F(HaltAndVoidRequestsTest, NothingIsWrittenBeforeTheStartOfDay) {
     links_.phase = TradingPhaseState{};
     operator_asks(true);
-    requests_->engine_halt_request(engine_connection_, 2, 3, EventReason::CannotAccountForBook);
     requests_->recovery_halt();
     EXPECT_TRUE(links_.written.empty()) << "the start of day is the WAL's first record, and there is no trading to halt";
     EXPECT_EQ(links_.answers, (std::vector<Outcome>{Outcome::TradingDayNotStarted}));

@@ -241,8 +241,7 @@ time no engine has led exceeds the limit with no estimate, for instance because 
    matching engine is available. The FIX and binary gateways refuse a new order with "Venue is halted: no matching
    engine could be trading within the time the venue recovers by itself", and a cancel with "Venue is halted while it
    recovers and cannot process cancels now. The order is unchanged".
-2. It writes a `TechnicalEvent` that halts trading, with a new reason `RecoveryTooLong`, as the sequencer already does
-   for `CannotAccountForBook`. Every engine applies it at its position, so when the engine has caught up it does not
+2. It writes a `TechnicalEvent` that halts trading, with the reason `RecoveryTooLong`. Every engine applies it at its position, so when the engine has caught up it does not
    resume trading by itself, and an engine that replays the WAL later meets the halt at the same place.
    Before the halt it writes a `VoidCommands` naming the orders it holds, which the engine that next leads rejects, and
    a `CancelBook` that cancels every order on the book, each reported to its member (R-0117;

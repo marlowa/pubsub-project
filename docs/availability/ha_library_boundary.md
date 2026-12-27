@@ -168,8 +168,7 @@ changes the state may depend on anything but the WAL.
 recorded, carried in the WAL, and uses its own clock only when that is missing. Cancelling every order
 and halting when no engine could trade for longer than allowed is a command in the WAL, written by the
 leading sequencer, and whether trading is halted is state those commands set, kept with the book
-([deterministic_matching_engine.md](deterministic_matching_engine.md), section 4). So is the halt when
-an engine about to lead cannot account for the orders the venue holds (R-0123). Nothing that changes
+([deterministic_matching_engine.md](deterministic_matching_engine.md), section 4). Nothing that changes
 the engine's book is decided by one engine alone.
 
 **What the design requires.** A decision that changes the state of a replicated application is made

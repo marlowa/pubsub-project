@@ -224,7 +224,7 @@ bool EngineCatchUp::next_followed_record(int64_t seq_no) {
     return false;
 }
 
-void EngineCatchUp::account_for_unusable_region(const pubsub_itc_fw::WalFollowCaughtUpView& ack, bool to_lead_or_alone, size_t book_size) {
+EngineCatchUp::RebuiltBook EngineCatchUp::account_for_unusable_region(const pubsub_itc_fw::WalFollowCaughtUpView& ack, size_t book_size) {
     // The catch-up was asked for from the first record, so the book holds every order the WAL holds. Whether that is
     // every order the venue holds is whether the WAL begins with the first command of the trading day.
     if (ack.first_seq_no_held <= 1) {
@@ -235,43 +235,16 @@ void EngineCatchUp::account_for_unusable_region(const pubsub_itc_fw::WalFollowCa
                    "(R-0123)",
                    book_size, ack.last_seq_no);
         links_.region_rebuilt(ack.last_seq_no);
-        return;
+        return RebuiltBook::whole_day;
     }
-    // Orders taken before the WAL's first record cannot be named, so this book is not the venue's. Cancelling the orders
-    // it can name would leave every other one unmentioned, which is the silence R-0020 exists to prevent, reached while
-    // appearing to have dealt with it; so nothing is cancelled.
-    if (!to_lead_or_alone) {
-        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
-                   "EngineCatchUp: the order book region could not be used, and the WAL starts at seq_no={}, so the orders taken before it cannot be named "
-                   "-- this instance follows, so the engine that leads goes on trading; if this instance is to lead, it halts trading first (R-0123)",
-                   ack.first_seq_no_held);
-        return;
-    }
-    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
-               "EngineCatchUp: cannot account for what the venue is holding -- the order book region could not be used, and the WAL starts at seq_no={}, "
-               "so the orders taken before it cannot be named. Asking the leading sequencer to halt trading, cancelling nothing (R-0123)",
-               ack.first_seq_no_held);
-    const bool timer_running = halt_awaited_;
-    halt_awaited_ = true;
-    links_.request_halt();
-    if (!timer_running) {
-        links_.start_halt_timer();
-    }
-}
-
-void EngineCatchUp::stop_awaiting_halt() {
-    if (!halt_awaited_) {
-        return;
-    }
-    halt_awaited_ = false;
-    links_.stop_halt_timer();
-}
-
-void EngineCatchUp::on_halt_tick(bool halted) {
-    // A request lost to a change of sequencer leader is asked for again.
-    if (halt_awaited_ && !halted) {
-        links_.request_halt();
-    }
+    // The WAL is never trimmed, so this means the sequencer has lost records of the day. Orders taken before the WAL's
+    // first record cannot be named, so this book is not the venue's, and the engine must not trade on it or lead with it.
+    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Critical,
+               "EngineCatchUp: the order book region could not be used, and the WAL the sequencer sent starts at seq_no={}, not at the first command of "
+               "the trading day. The WAL is never trimmed, so this should never happen: the sequencer has lost records of the day, and the orders "
+               "taken before seq_no={} cannot be named. Stopping, rather than hold a book of {} order(s) that is not the venue's (R-0123)",
+               ack.first_seq_no_held, ack.first_seq_no_held, book_size);
+    return RebuiltBook::start_of_the_day_missing;
 }
 
 } // namespaces

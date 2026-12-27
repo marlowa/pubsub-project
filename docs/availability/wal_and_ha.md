@@ -362,9 +362,9 @@ The promoted engine keeps them. It followed the log, so its book is the one the 
 and an order still on it is genuinely outstanding (R-0073). An engine that *starts* keeps the orders
 it recovered from its region in the same way (R-0018). Where the region is damaged or was written by
 a different build, the engine establishes the open orders from the sequencer's record, from its first
-record: where that reaches the first command of the trading day, the engine keeps the book it rebuilt
-and carries on, cancelling nothing; where it does not, trading halts, by a command in the WAL, and
-nothing is cancelled (R-0102, R-0123).
+record, which is the first command of the trading day because the WAL is never trimmed. The engine
+keeps the book it rebuilt and carries on, cancelling nothing (R-0102, R-0123). An engine sent a WAL
+that starts later says at Critical that the sequencer has lost records of the day, and stops.
 
 ### Orders sent while no matching engine is running
 

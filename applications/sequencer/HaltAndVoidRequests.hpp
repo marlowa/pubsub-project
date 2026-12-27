@@ -28,8 +28,6 @@ class HaltAndVoidRequestsLinksInterface {
 
     /// Whether this instance leads, and so writes commands.
     [[nodiscard]] virtual bool leading() const = 0;
-    /// Whether orders are routed to the matching engine on @p connection.
-    [[nodiscard]] virtual bool orders_routed_to(const pubsub_itc_fw::ConnectionID& connection) const = 0;
     /// Whether a matching engine takes orders now.
     [[nodiscard]] virtual bool an_engine_takes_orders() const = 0;
     /// Whether a matching engine other than instance @p instance_id has announced that it leads.
@@ -82,8 +80,7 @@ class HaltAndVoidRequestsLinksInterface {
  * |---------|------|
  * | an operator asks to halt | a TechnicalEvent that halts, reason DeclaredByOperator, cancelling nothing |
  * | an operator asks to lift the halt | a TechnicalEvent that does not halt, reason LiftedByOperator, only if an engine takes orders and the WAL holds a report
- * answering the last member's command before the halt; otherwise declined, saying why | | a matching engine that cannot account for the book asks to halt | a
- * TechnicalEvent that halts, with the reason the engine gave; only for the engine orders are routed to | | a matching engine that died applying a command asks
+ * answering the last member's command before the halt; otherwise declined, saying why | | | a matching engine that died applying a command asks
  * for it to be voided | if it is voided already, the voids are sent; otherwise VoidDeclined, saying why, if another engine has announced that it leads, if a
  * report in the WAL answers it or a later command, if the WAL does not hold it, or if it is not a member's new order or cancel; otherwise a VoidCommands naming
  * it | | no engine could be trading within the longest recovery the venue does by itself | a VoidCommands naming every new order held, a CancelBook, and a
@@ -101,10 +98,6 @@ class HaltAndVoidRequests {
 
     /// Operator @p operator_name, on @p connection, asks for trading to be halted if @p halt, or no longer halted.
     void operator_request(const pubsub_itc_fw::ConnectionID& connection, std::string_view operator_name, bool halt);
-
-    /// Matching engine instance @p instance_id, at @p epoch, on @p connection, cannot account for the orders the venue
-    /// holds, and asks for trading to be halted for @p reason. It asks again every second until it has applied a halt.
-    void engine_halt_request(const pubsub_itc_fw::ConnectionID& connection, int64_t instance_id, int32_t epoch, pubsub_itc_fw_app::TechnicalEventReason reason);
 
     /// Matching engine instance @p instance_id, on @p connection, died applying command @p seq_no and asks for it to be
     /// voided. It asks again every second until it is answered.

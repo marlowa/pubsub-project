@@ -49,7 +49,7 @@ class TechnicalEventsSubscriberTest {
         LeaderFollower.TechnicalEvent event = new LeaderFollower.TechnicalEvent();
         event.phase = phase;
         event.trading_day = tradingDay;
-        event.reason = LeaderFollower.TechnicalEventReason.CannotAccountForBook;
+        event.reason = LeaderFollower.TechnicalEventReason.Scheduled;
         ByteBuffer bytes = ByteBuffer.allocate(LeaderFollower.TechnicalEvent.encodedSize(event));
         LeaderFollower.TechnicalEvent.encode(event, bytes);
         Topics.TopicRecord record = new Topics.TopicRecord();

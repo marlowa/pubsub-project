@@ -368,8 +368,8 @@ Each entry is a decision. Where what it describes is not built, the entry says s
 
 - **A promoted matching engine keeps every open order.** The follower applies every command from the
   leading sequencer's log as it follows it, and on promotion catches up over the last few records, so
-  its book is the one the members were told of. An engine that cannot account for what it held halts
-  rather than resume.
+  its book is the one the members were told of. An engine whose open-order region cannot be used
+  rebuilds its book from the WAL, which reaches the first command of the day.
 
 - **Integer prices and quantities, once the venue matches.** Prices and quantities are to be held
   as integers scaled by a constant, so that replay and comparison between instances cannot be
@@ -377,9 +377,9 @@ Each entry is a decision. Where what it describes is not built, the entry says s
   holds each price and quantity as the decimal text the member sent.
 
 - **Halt rather than guess.** Where the venue cannot establish what it holds, it stops and says
-  so rather than carry on with a guess. A matching engine that cannot account for its open-order
-  region halts, no instance leads without a majority of voters, and a sequencer whose write-ahead
-  log is damaged in the middle stops rather than read past the damage ([BUG-0106](bug_list.md#bug_0106)).
+  so rather than carry on with a guess. A matching engine sent a WAL that does not reach the first
+  command of the day stops, no instance leads without a majority of voters, and a sequencer whose
+  write-ahead log is damaged in the middle stops rather than read past the damage ([BUG-0106](bug_list.md#bug_0106)).
 
 - **PTP (IEEE 1588), not NTP** for cross-machine clock synchronisation, provided by the site; see
   [time_synchronisation.md](operations/time_synchronisation.md).

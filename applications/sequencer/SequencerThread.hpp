@@ -640,10 +640,6 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // Enters the next phase of the trading day if the time the day's schedule gives it has come by this sequencer's clock and
     // its conditions hold (TradingPhaseRequests::scheduled_check). Called on engine_absence_timer_id_, and on taking the lead.
     void carry_out_due_phase_change();
-    // A matching engine about to lead that cannot account for the orders the venue holds, asking for trading to be halted:
-    // decoded, and handed to HaltAndVoidRequests.
-    void handle_halt_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
-
     // An operator asking, over the listener for operators, for trading to be halted or the halt lifted
     // (docs/availability/voided_commands.md, section 6.2): decoded, and handed to HaltAndVoidRequests.
     void handle_operator_halt_request(const pubsub_itc_fw::ConnectionID& connection_id, const uint8_t* payload, size_t size);
@@ -679,7 +675,6 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
       public:
         explicit HaltLinks(SequencerThread& owner) : owner_(owner) {}
         [[nodiscard]] bool leading() const override;
-        [[nodiscard]] bool orders_routed_to(const pubsub_itc_fw::ConnectionID& connection) const override;
         [[nodiscard]] bool an_engine_takes_orders() const override;
         [[nodiscard]] bool another_engine_leads(int64_t instance_id) const override;
         [[nodiscard]] bool command_record_nearly_full() const override;

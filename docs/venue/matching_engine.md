@@ -120,8 +120,8 @@ that was down while the other traded cancels nothing. See [Sequencer](sequencer.
 different build, is moved aside and kept, and a new one started (R-0102). The engine asks the leading
 sequencer for every record from the first, and where the WAL reaches the first command of the trading
 day, the book it rebuilds is exactly the venue's: it keeps it, cancels nothing, and says at Error that
-it rebuilt its record. Where the WAL does not reach that far, an engine about to lead asks the leading
-sequencer to halt trading, by a `TechnicalEvent` in the WAL, and cancels nothing (R-0123).
+it rebuilt its record (R-0123). The WAL is never trimmed, so it always reaches that far. An engine sent
+a WAL that starts later says at Critical that the sequencer has lost records of the day, and stops.
 
 **Whether trading is halted is kept in the file** with the orders, beside the recorded position, so
 an engine that restarts after a halt is still halted. It is set and cleared by commands: a `CancelBook`
@@ -187,11 +187,9 @@ With high availability on, two instances run: `matching_engine` (the primary, in
   promotion is still open after it and can be cancelled by its member (R-0073).
 - **When the book file could not be used**, the engine rebuilds its book from the sequencer's log,
   from the first command of the trading day. The engine is deterministic, so that book is exactly the
-  venue's: it keeps it, cancels nothing, and says at Error that it rebuilt its record (R-0123). If the
-  log no longer reaches back to the first command, the engine cannot account for its book. An engine
-  about to lead, or the only engine, then asks the leading sequencer for a halt, and the sequencer
-  writes a `TechnicalEvent` that halts trading; nothing is cancelled. An engine that follows asks for
-  no halt, because the engine that leads goes on trading.
+  venue's: it keeps it, cancels nothing, and says at Error that it rebuilt its record (R-0123). The
+  log is never trimmed, so it always reaches back to the first command; an engine sent one that does
+  not says so at Critical and stops, rather than trade on a book that is not the venue's.
 
 A halt stays until a person lifts it with `scripts/operator_halt.py`, and an operator may also declare
 one, which cancels nothing. While halted, the engine refuses new orders, with OrdRejReason exchange

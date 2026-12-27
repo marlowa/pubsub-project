@@ -193,7 +193,7 @@ An engine that finds it died applying command N:
    because the two engines are deterministic and the peer survived it: the engine asks for nothing, catches up as
    usual and applies N.
 2. **Otherwise asks the leading sequencer** to void N, with a new message, `VoidRequest`, sent to each sequencer it has
-   an order connection to, as `HaltRequest` is. It asks again every second until a `VoidedCommands` list naming N
+   an order connection to, as a catch-up request is. It asks again every second until a `VoidedCommands` list naming N
    arrives, or a sequencer declines.
 3. **Then asks to be caught up** as usual. Until then it asks for no catch-up, because the catch-up would apply N
    before the engine knows whether N is voided. The `VoidedCommands` list that starts the catch-up names N, so the engine
@@ -350,7 +350,7 @@ sequencer is decision 7.
   the engine leads with a sound book: the venue checks it, rather than leaving the operator to.
 
 The sequencer answers every request, saying what it wrote or why it wrote nothing, and logs it at Warning with the
-operator's name. A follower sequencer declines, as for `HaltRequest`.
+operator's name. A follower sequencer declines.
 
 ### 6.3 What is left of BUG-0065
 

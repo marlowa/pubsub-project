@@ -12510,8 +12510,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # The WAL reaches the first command of the day, so the engine rebuilt from it exactly the book the venue had,
             # and carries on with every order on it, cancelling nothing (R-0123). That the member's orders are all still
-            # there is checked below, by cancelling each. The other case of R-0123, a WAL that does not reach the first
-            # command, cannot arise while the WAL keeps every record of the day (BUG-0209).
+            # there is checked below, by cancelling each. The WAL is never trimmed, so it always reaches the first command.
             rebuilt = engine_event(me_log.stem, "RegionRebuilt", region_from, args.failover_timeout)
             if rebuilt is None:
                 die("damaged region: the engine did not say it rebuilt its book from the WAL. The WAL reaches the first "

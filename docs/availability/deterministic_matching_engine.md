@@ -189,9 +189,8 @@ Three kinds of command join the new order and the cancel as commands the engine 
 The halt and the resume are one message, the technical event of [trading_phases.md](../venue/trading_phases.md)
 (decision 6): `TechnicalEvent` in `leader_follower.dsl`, carrying the phase, whether trading is halted, the trading
 day and a reason. The engine applies it; one whose trading day is older than the trading date of the record carrying it
-is refused. The leading sequencer writes one that halts trading when an engine about to lead cannot account for the
-orders the venue holds (section 4.2), when no engine could be trading within the longest recovery the venue does by
-itself, and when an operator asks; it writes one that lifts the halt, with reason `LiftedByOperator`, when an operator
+is refused. The leading sequencer writes one that halts trading when no engine could be trading within the longest recovery the
+venue does by itself, when the record of command identifiers is nearly full, and when an operator asks; it writes one that lifts the halt, with reason `LiftedByOperator`, when an operator
 asks, a matching engine leads, and every order and cancel written before the halt has been answered
 ([voided_commands.md](voided_commands.md), section 6). The phase is always open.
 
@@ -243,15 +242,10 @@ cancels its book or halts on its own initiative any more. The decisions that are
   its book (`MatchingEngineThread::recover_open_orders`). When the catch-up finishes, `account_for_unusable_region`
   reads the earliest record the sequencer holds, which `WalFollowCaughtUp` carries. Where it is the first command of
   the trading day, the rebuilt book is exactly the venue's, and the engine keeps it and carries on, cancelling
-  nothing, and says so at Error (`RegionRebuilt` to a test). Where it is not, the orders taken before it cannot be
-  named. An engine about to lead, or the only engine, then sends each sequencer a `HaltRequest`, every second until
-  it has applied a halt, and the leading sequencer writes a `TechnicalEvent` that halts trading, with reason
-  `CannotAccountForBook` (`SequencerThread::handle_halt_request`). Nothing is cancelled. Orders that reach the
-  sequencer before the halt are before it in the WAL, and are applied, by this engine and by any that replays the WAL;
-  measured once on this machine, the engine applied the halt 4.8 milliseconds after it asked for it. An engine that follows asks
-  for no halt, because the engine that leads goes on trading; it asks when it is to lead, since it catches up again
-  then. While the sequencer keeps every record of the day, the second case cannot arise, and no scenario reaches it
-  ([BUG-0209](../bug_list.md#bug_0209)).
+  nothing, and says so at Error (`RegionRebuilt` to a test). The WAL is never trimmed, so that is always the case.
+  Where it is not, the sequencer has lost records of the day and the orders taken before its first record cannot be
+  named: the engine says so at Critical and stops with a failure status, rather than trade on, or lead with, a book
+  that is not the venue's.
 - **The halt that BUG-0197 needs.** [BUG-0197](../bug_list.md#bug_0197) is designed with [both_engines_apply_the_wal.md](both_engines_apply_the_wal.md), but the commands
   here are the ones it uses: after a normal failover's length with no engine leading, the leading sequencer writes a
   halt, and the gateways refuse orders as it says.
@@ -610,6 +604,11 @@ which is why it is a decision.
 
 **Decided 25 October 2026: A, rebuild without cancelling where the WAL reaches the first record, and otherwise ask the
 sequencer for a halt.** R-0123 is reworded to match; Andrew approved the new wording the same day.
+
+**Decided 25 December 2026: the halt is removed.** The WAL is never trimmed, so it always reaches the first record, and
+the halt could never be asked for. R-0123 keeps only the rebuild. An engine sent a WAL that does not reach the first
+record says at Critical that the sequencer has lost records of the day, and stops with a failure status
+([BUG-0209](../bug_list.md#bug_0209), dismissed).
 
 ### Decision 9. When the whole venue was down, from when is the absence measured? (Choose one.)
 

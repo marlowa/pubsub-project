@@ -483,15 +483,6 @@ TEST_F(TradingPhaseRequestsTest, TheVenueClosesWhileHaltedByAnOperator) {
     EXPECT_TRUE(links_.written.back().halted);
 }
 
-TEST_F(TradingPhaseRequestsTest, TheVenueDoesNotCloseWhileTheOrdersCannotBeAccountedFor) {
-    opened();
-    links_.halt.note_technical_event(links_.next++, true, EventReason::CannotAccountForBook);
-    const size_t written_before = links_.written.size();
-    ask(Phase::Closed);
-    EXPECT_EQ(links_.written.size(), written_before);
-    EXPECT_EQ(links_.answers.back(), Outcome::NotReady);
-}
-
 TEST_F(TradingPhaseRequestsTest, AHaltIsCarriedIntoTheNextPhase) {
     started_and_applied();
     links_.halt.note_technical_event(links_.next++, true, EventReason::DeclaredByOperator);
@@ -504,14 +495,6 @@ TEST_F(TradingPhaseRequestsTest, AHaltIsCarriedIntoTheNextPhase) {
         FAIL() << "the state holds no halt although trading is halted";
     }
     EXPECT_EQ(halt->reason, EventReason::DeclaredByOperator);
-}
-
-TEST_F(TradingPhaseRequestsTest, AHaltBecauseTheOrdersCannotBeAccountedForHoldsThePhase) {
-    started_and_applied();
-    links_.halt.note_technical_event(links_.next++, true, EventReason::CannotAccountForBook);
-    ask(Phase::PreOpen);
-    EXPECT_EQ(links_.written.size(), 1U);
-    EXPECT_EQ(links_.answers.back(), Outcome::NotReady);
 }
 
 TEST_F(TradingPhaseRequestsTest, WhatWasKnownOfTheEngineIsForgottenOnLosingTheLead) {
@@ -699,16 +682,6 @@ TEST_F(TradingPhaseRequestsTest, TheScheduleClosesTheVenueWhileHaltedByAnOperato
     requests_->scheduled_check(100);
     EXPECT_EQ(links_.written.back().phase, Phase::Closed);
     EXPECT_TRUE(links_.written.back().halted);
-}
-
-TEST_F(TradingPhaseRequestsTest, TheScheduleDoesNotCloseTheVenueWhileTheOrdersCannotBeAccountedFor) {
-    start_with({{Phase::PreOpen, 0}, {Phase::Open, 0}, {Phase::Closed, 100}});
-    engine_says(links_.next - 1);
-    requests_->scheduled_check(1);
-    requests_->scheduled_check(2);
-    links_.halt.note_technical_event(links_.next++, true, EventReason::CannotAccountForBook);
-    requests_->scheduled_check(100);
-    EXPECT_EQ(links_.written.back().phase, Phase::Open);
 }
 
 TEST_F(TradingPhaseRequestsTest, AReplacedScheduleTakesEffect) {

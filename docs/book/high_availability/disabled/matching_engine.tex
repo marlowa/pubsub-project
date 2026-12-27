@@ -47,10 +47,9 @@ full day's volume takes tens of seconds where reading the region takes
 milliseconds.
 
 The venue does replay the log in one case, which \reqref{R-0123} states: where
-the region cannot be used at all. It replays the log from the first record, and
-where the log reaches back to the first command of the trading day, the orders it
-rebuilds are exactly the ones the venue held, so it keeps them and carries on.
-Where the log does not reach back that far, it halts trading.
+the region cannot be used at all. It replays the log from the first record. The
+log reaches back to the first command of the trading day, so the orders it
+rebuilds are exactly the ones the venue held, and it keeps them and carries on.
 
 \begin{gap}{BUG-0048}
   Nothing bounds how far back the log is kept. The venue discards no records at
@@ -164,12 +163,9 @@ exercised continually rather than only when a test produces a failover.
 \begin{requirement}{R-0123}{A member keeps what it had, even when the venue's own record of it is unusable}
   Where the record a component keeps of the orders it held cannot be used ---
   absent, damaged, or written by a different build --- the venue shall establish
-  what was open from its record of what it took. Where that record reaches back to
-  the first command of the trading day, the component shall hold those orders as
-  they were and carry on, and shall report at Error that it rebuilt its record.
-  Where it does not reach back that far, the venue shall halt trading, through a
-  command in its record so that every component halts at the same point, and say
-  that it cannot account for what it was holding.
+  what was open from its record of what it took, from the first command of the
+  trading day. The component shall hold those orders as they were and carry on,
+  and shall report at Error that it rebuilt its record.
   \rationale{\reqref{R-0102} says such a record is not to be used. That leaves
   the component unable to name what it held --- so without a second route it
   would fall silent about every order, which is the outcome \reqref{R-0020}
@@ -184,12 +180,11 @@ exercised continually rather than only when a test produces a failover.
   it is reported at Error so that someone looks at the record that could not be
   used.
 
-  Where the record does not reach the first command, the orders taken before it
-  cannot be named, and cancelling the ones that can be named would leave the
-  others unmentioned. Halting and saying that the venue cannot account for what it
-  holds is the last resort, and it is still better than silence. The halt is a
-  command in the record, so that no component trades on after another has
-  stopped.}
+  The record of what the venue took is kept whole all day, so it always reaches
+  the first command. A component sent a record that starts later would be unable
+  to name the orders taken before it; that would mean the sequencer had lost
+  records of the day, so the component says so at Critical and stops, rather than
+  trade on a book that is not the venue's.}
   \covers{ha_test:52}
 \end{requirement}
 

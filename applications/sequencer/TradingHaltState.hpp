@@ -36,9 +36,9 @@ class TradingHaltState {
   public:
     /// One TechnicalEvent record in the WAL.
     struct TechnicalEventRecord {
-        int64_t seq_no{0};                                                                                             ///< its position
-        bool halted{false};                                                                                            ///< whether it halts trading
-        pubsub_itc_fw_app::TechnicalEventReason reason{pubsub_itc_fw_app::TechnicalEventReason::CannotAccountForBook}; ///< why it was written
+        int64_t seq_no{0};                                                                                  ///< its position
+        bool halted{false};                                                                                 ///< whether it halts trading
+        pubsub_itc_fw_app::TechnicalEventReason reason{pubsub_itc_fw_app::TechnicalEventReason::Scheduled}; ///< why it was written
         int64_t last_members_command_before{0}; ///< the last member's new order or cancel before it; zero when there is none
     };
 

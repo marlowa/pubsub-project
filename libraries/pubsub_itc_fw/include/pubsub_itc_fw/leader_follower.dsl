@@ -889,7 +889,6 @@ enum TradingPhase : i8 {
 
 # Why a technical event was written.
 enum TechnicalEventReason : i8 {
-    CannotAccountForBook = 1   # a matching engine could not say what orders the venue held, so trading halts without cancelling (R-0123)
     LiftedByOperator = 2       # a person lifted a halt (R-0023)
     RecoveryTooLong = 3        # no matching engine could be trading within the longest recovery the venue does by itself, so a person decides when trading resumes
     DeclaredByOperator = 4     # a person halted trading; nothing is cancelled, and a person lifts it
@@ -923,24 +922,6 @@ message TechnicalEvent (id=153, version=1)
     i32 trading_day                 # YYYYMMDD
     TechnicalEventReason reason
     i64 last_execution_report_seq_no # in the one entering EndOfDayBegin: the sequence number of the day's last execution report in the WAL, or 0 if the day had none; 0 in every other
-end
-
-# ------------------------------------------------------------
-#  154 -- HaltRequest
-#  Sent by a matching engine that is about to lead, and cannot
-#  account for the orders the venue holds, to each sequencer it has
-#  an order connection to. The leading sequencer writes a
-#  TechnicalEvent that halts trading, with the reason given; a
-#  follower ignores it. The engine sends it again every second
-#  until it has applied a halt, so a request lost to a change of
-#  leader is not lost for good, and a second event finds trading
-#  halted already. See R-0123 and
-#  docs/availability/deterministic_matching_engine.md, decision 8.
-# ------------------------------------------------------------
-message HaltRequest (id=154, version=1)
-    i64 instance_id                 # the engine asking, for the Quill log
-    i32 epoch                       # the epoch it leads in
-    TechnicalEventReason reason
 end
 
 # Why commands were voided.

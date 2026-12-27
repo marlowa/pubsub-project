@@ -251,7 +251,6 @@ void MatchingEngineThread::on_initial_event() {
 
     // Created now, while the thread initialises, and started and stopped as the engine needs them during the day.
     reconciliation_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
-    halt_request_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
     peer_answer_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
     void_request_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
     lose_and_regain_lease_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
@@ -1279,11 +1278,6 @@ void MatchingEngineThread::on_timer_event(pubsub_itc_fw::TimerID id) {
         return;
     }
 
-    if (id == halt_request_timer_id_) {
-        catch_up_.on_halt_tick(state_machine_.halted());
-        return;
-    }
-
     if (id == lease_tick_timer_id_) {
         act_on(pubsub_itc_fw::required_value(lease_agent_, "MatchingEngineThread: the lease agent").on_tick(std::chrono::steady_clock::now()));
         return;
@@ -1392,7 +1386,6 @@ void MatchingEngineThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) 
             static_cast<void>(epoch_recording_.stopped_leading(config_.lease.period));
             // Stops matching at once, whatever it was doing, and tells the sequencers so they stop
             // routing orders here.
-            catch_up_.stop_awaiting_halt();
             enter_follower_state();
             break;
         case pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads: {
@@ -2140,17 +2133,15 @@ void MatchingEngineThread::handle_caught_up(const pubsub_itc_fw::EventMessage& m
     // command the leader applied, so its book is the one the members were told of (R-0018, R-0073;
     // docs/availability/both_engines_apply_the_wal.md, section 5).
     //
-    // Where the region could not be used, R-0123 decides first: the book the catch-up rebuilt is kept if the WAL
-    // reached the first command of the day, and otherwise trading halts.
-    if (!book_can_be_vouched_for()) {
-        catch_up_.account_for_unusable_region(ack, !ha_enabled_ || role_.catching_up_to_lead(), order_book_.size());
+    // Where the region could not be used, R-0123 decides first: the book the catch-up rebuilt is kept, because the WAL
+    // reaches the first command of the day. A WAL that does not means the sequencer lost records of the day, and this
+    // instance stops with a failure status rather than trade on, or lead with, a book that is not the venue's.
+    if (!book_can_be_vouched_for() && catch_up_.account_for_unusable_region(ack, order_book_.size()) == EngineCatchUp::RebuiltBook::start_of_the_day_missing) {
+        get_reactor().shutdown_for_a_failure("the order book region could not be used, and the WAL does not reach the first command of the trading day");
+        return;
     }
-    if (!book_can_be_vouched_for()) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: holding {} order(s) it cannot vouch for", order_book_.size());
-    } else {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: caught up -- keeping the {} open order(s) on the book (R-0018)",
-                   order_book_.size());
-    }
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: caught up -- keeping the {} open order(s) on the book (R-0018)",
+               order_book_.size());
     // The end of the day was among the records caught up on: the book is accounted for, so the instance stops for the end
     // of day now, once caught up, and not part of the way through (docs/venue/start_and_end_of_day.md, section 4.2,
     // decision 8).
@@ -2214,35 +2205,10 @@ void MatchingEngineThread::CatchUpLinks::stop_retry_timer() {
     owner_.stop_timer(owner_.reconciliation_timer_id_);
 }
 
-void MatchingEngineThread::CatchUpLinks::request_halt() {
-    owner_.request_halt();
-}
-
-void MatchingEngineThread::CatchUpLinks::start_halt_timer() {
-    if (!owner_.timer_is_running(owner_.halt_request_timer_id_)) {
-        owner_.start_timer(owner_.halt_request_timer_id_, halt_request_interval);
-    }
-}
-
-void MatchingEngineThread::CatchUpLinks::stop_halt_timer() {
-    owner_.stop_timer(owner_.halt_request_timer_id_);
-}
-
 void MatchingEngineThread::CatchUpLinks::region_rebuilt(int64_t through) {
     if (owner_.test_events_.has_value()) {
         owner_.test_events_->send_event(pubsub_itc_fw_app::RegionRebuilt::message_pdu_id,
                                         pubsub_itc_fw_app::RegionRebuilt{through, static_cast<int64_t>(owner_.order_book_.size())});
-    }
-}
-
-void MatchingEngineThread::request_halt() {
-    pubsub_itc_fw_app::HaltRequest request{};
-    request.instance_id = static_cast<int64_t>(config_.instance_id);
-    request.epoch = epoch_;
-    request.reason = pubsub_itc_fw_app::TechnicalEventReason::CannotAccountForBook;
-    // To every sequencer order connection, as a catch-up request is: only the leading sequencer writes the event.
-    for (const auto& connection_id : sequencer_order_connection_ids_) {
-        send_pdu(connection_id, pubsub_itc_fw_app::HaltRequest::message_pdu_id, 0, request);
     }
 }
 
@@ -2307,12 +2273,8 @@ void MatchingEngineThread::apply_technical_event_command(const pubsub_itc_fw_app
         return;
     }
     if (event.halted) {
-        catch_up_.stop_awaiting_halt();
         std::optional<pubsub_itc_fw_app::HaltReason> reason;
         switch (event.reason) {
-            case pubsub_itc_fw_app::TechnicalEventReason::CannotAccountForBook:
-                reason = pubsub_itc_fw_app::HaltReason::CannotAccountForBook;
-                break;
             case pubsub_itc_fw_app::TechnicalEventReason::RecoveryTooLong:
                 reason = pubsub_itc_fw_app::HaltReason::RecoveryTooLong;
                 break;

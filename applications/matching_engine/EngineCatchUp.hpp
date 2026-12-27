@@ -31,14 +31,6 @@ class EngineCatchUpLinksInterface {
     /// Stops that timer.
     virtual void stop_retry_timer() = 0;
 
-    /// Asks every sequencer to halt trading, because this engine cannot account for the orders the venue holds.
-    virtual void request_halt() = 0;
-    /// Starts the timer that asks again, every second, while the halt is awaited; its ticks are given to
-    /// on_halt_tick().
-    virtual void start_halt_timer() = 0;
-    /// Stops that timer.
-    virtual void stop_halt_timer() = 0;
-
     /// The test event RegionRebuilt: the book rebuilt from the WAL, through @p through, is the venue's.
     virtual void region_rebuilt(int64_t through) = 0;
 };
@@ -65,10 +57,10 @@ class EngineCatchUpLinksInterface {
  * whole day.
  *
  * **An unusable region.** When the region the process found could not be read, the engine asks for every record from
- * the first. If the WAL reaches the first command of the trading day, the rebuilt book is the venue's, and the region
- * counts as usable from then on. Otherwise the engine cannot account for what the venue holds: if it is to lead, or high
- * availability is off, it asks the sequencers every second to halt trading, until trading is halted or it stops
- * leading (R-0123).
+ * the first. The WAL is never trimmed, so it reaches the first command of the trading day, and the rebuilt book is the
+ * venue's; the region counts as usable from then on (R-0123). A WAL that starts after the first command would mean the
+ * sequencer had lost records of the day, which it never does. The engine could not then name every order the venue
+ * holds, so it says so at Critical, and the thread stops the process rather than hold a book it cannot vouch for.
  *
  * Whether the engine is catching up, and for what purpose, is its role's to say, not this part's: the thread passes it
  * in where it matters.
@@ -88,6 +80,12 @@ class EngineCatchUp {
         bool to_lead{false};
         /// The last command the engine has applied, however it applied it.
         int64_t highest_applied{0};
+    };
+
+    /// What a catch-up from the first record, by an engine whose region could not be read, rebuilt.
+    enum class RebuiltBook : uint8_t {
+        whole_day,               ///< the WAL reaches the first command of the trading day, so the book is the venue's
+        start_of_the_day_missing ///< the WAL starts after the first command, so the orders taken before it cannot be named
     };
 
     /// What became of a WalFollowCaughtUp.
@@ -240,21 +238,17 @@ class EngineCatchUp {
     // ---- An unusable region ----------------------------------------------------------------------------------------
 
     /**
-     * @brief Decides, once a catch-up of an engine whose region could not be read has completed, what follows (R-0123).
-     * @param[in] ack                 The answer that completed it.
-     * @param[in] to_lead_or_alone    Whether the engine is catching up to lead, or high availability is off.
-     * @param[in] book_size           The number of orders on the book, for the Quill log.
+     * @brief Says, once a catch-up of an engine whose region could not be read has completed, whether the book it rebuilt
+     *        is the venue's (R-0123).
+     *
+     * Where it is, the region counts as usable from then on, and the test event RegionRebuilt is sent. Where it is not,
+     * the reason is logged at Critical, and the thread is to stop the process.
+     *
+     * @param[in] ack          The answer that completed it.
+     * @param[in] book_size    The number of orders on the book, for the Quill log.
+     * @return Whether the WAL reached the first command of the trading day.
      */
-    void account_for_unusable_region(const pubsub_itc_fw::WalFollowCaughtUpView& ack, bool to_lead_or_alone, size_t book_size);
-
-    /// Whether the engine waits for the halt it asked for.
-    [[nodiscard]] bool halt_awaited() const {
-        return halt_awaited_;
-    }
-    /// Trading is halted, or the engine has stopped leading: the halt is no longer asked for.
-    void stop_awaiting_halt();
-    /// A tick of the halt timer: asked again unless @p halted.
-    void on_halt_tick(bool halted);
+    [[nodiscard]] RebuiltBook account_for_unusable_region(const pubsub_itc_fw::WalFollowCaughtUpView& ack, size_t book_size);
 
     // ---- Counts, for the Quill log and the test --------------------------------------------------------------------
 
@@ -319,7 +313,6 @@ class EngineCatchUp {
     int64_t next_followed_seq_no_{0};
 
     bool region_was_unusable_{false};
-    bool halt_awaited_{false};
 };
 
 } // namespaces

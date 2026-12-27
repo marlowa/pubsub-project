@@ -19,9 +19,8 @@ and if not why, with `OrderAcceptance` (127), alongside how many orders are wait
 venue has been unable to pass them on, and the epoch of the sequencer that sent it.
 
 Halting is a `TechnicalEvent` command in the WAL, which every matching engine applies at its position.
-The leading sequencer writes one when a matching engine cannot account for what the venue holds, when
-no engine could be trading within the longest recovery the venue does by itself, and when an operator
-asks; and it writes one that lifts the halt when an operator asks and the venue is ready
+The leading sequencer writes one when no engine could be trading within the longest recovery the venue
+does by itself, when the record of command identifiers is nearly full, and when an operator asks; and it writes one that lifts the halt when an operator asks and the venue is ready
 ([voided_commands.md](../availability/voided_commands.md), section 6). The sequencer keeps whether
 trading is halted from those records, and while it is, it tells the gateways so with the reason
 `Halted`: they refuse new orders, saying the venue is halted, with OrdRejReason Exchange closed, and
@@ -210,13 +209,10 @@ What each component may do in each phase:
   ([trading_day_and_reference_data.md](trading_day_and_reference_data.md)).
 
 **What a halt does to the phase.** A halt keeps its meaning in every phase, and carries the phase the
-venue is in. The phase moves on while trading is halted, except while it is halted because a matching
-engine cannot account for the orders the venue holds (R-0123): the close cannot then cancel every open
-order, because nobody knows which orders are open.
+venue is in. The phase moves on while trading is halted (R-0169).
 
-**What a halt does to resting orders** is separate from the phase. The engine's halt after a long absence
-cancels everything first (R-0117), and its halt when it cannot account for what the venue holds
-deliberately does not, because cancelling what can be named would leave the rest unmentioned (R-0123).
+**What a halt does to resting orders** is separate from the phase. The halt after a long absence cancels
+everything first (R-0117); the other halts cancel nothing.
 
 **The phase belongs to the venue.** A phase or a halt for one instrument is a different message, as FIX
 separates `SecurityStatus` (35=f) from `TradingSessionStatus` (35=h), so a status for one instrument can be

@@ -143,15 +143,10 @@ refused.
   \covers{ha_test:111, ha_test:113}
 \end{requirement}
 
-\begin{requirement}{R-0169}{The phase moves on while halted, except when the orders cannot be accounted for}
-  The venue shall move from one phase to the next while trading is halted, except while it is
-  halted because a matching engine cannot account for the orders the venue holds
-  (\reqref{R-0123}). In that case the phase shall not move on until a person has resolved the
-  halt.
+\begin{requirement}{R-0169}{The phase moves on while halted}
+  The venue shall move from one phase to the next while trading is halted.
   \rationale{A halt at 16:20 must not stop the close at 16:30 from cancelling the open orders,
-  or the day from ending. When an engine cannot account for the orders, nobody knows which orders
-  are open, so the close cannot cancel every open order and tell each member, and a person has to
-  resolve what the venue holds first.}
+  or the day from ending.}
   \uncovered{only unit tests check it: no scenario halts trading and then moves the phase on}
 \end{requirement}
 

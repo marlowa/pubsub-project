@@ -434,7 +434,7 @@ TEST_F(MatchingEngineStateMachineTest, RefusesEveryNewOrderWhileHalted) {
     halt.phase = pubsub_itc_fw_app::TradingPhase::Open;
     halt.halted = true;
     halt.trading_day = trading_day;
-    halt.reason = pubsub_itc_fw_app::TechnicalEventReason::CannotAccountForBook;
+    halt.reason = pubsub_itc_fw_app::TechnicalEventReason::DeclaredByOperator;
     machine_.apply_technical_event(halt, 1, 0, trading_day, CommandSource::live);
     outputs_.reports.clear();
     machine_.apply_new_order(new_order("ORD-1"), 2, taken_at, trading_day, member, CommandSource::live);
@@ -819,7 +819,7 @@ pubsub_itc_fw_app::TechnicalEventView technical_event(bool halted, int32_t day) 
     view.phase = pubsub_itc_fw_app::TradingPhase::Open;
     view.halted = halted;
     view.trading_day = day;
-    view.reason = halted ? pubsub_itc_fw_app::TechnicalEventReason::CannotAccountForBook : pubsub_itc_fw_app::TechnicalEventReason::LiftedByOperator;
+    view.reason = halted ? pubsub_itc_fw_app::TechnicalEventReason::DeclaredByOperator : pubsub_itc_fw_app::TechnicalEventReason::LiftedByOperator;
     return view;
 }
 

@@ -103,8 +103,7 @@ class TradingPhaseRequestsLinksInterface {
  *   between the two, the schedule alone is written. On a WAL that holds records but no start of day: WrongTradingDay,
  *   because the WAL belongs to no trading day and must be archived.
  * - For any later phase that is not the one after the current phase: NotNext, and nothing is written.
- * - For the next phase, while trading is halted because a matching engine cannot account for the orders the venue holds:
- *   NotReady. A person resolves that halt before the venue moves on. Any other halt does not stop the phase moving on.
+ * - A halt does not stop the phase moving on.
  * - For the end-of-day end, which the venue is not in: WrittenByTheVenue, and nothing is written. Only the leading
  *   sequencer writes it, by itself (below).
  * - For pre-open, until the leading matching engine has said it has acted on the start of day; and for the end-of-day

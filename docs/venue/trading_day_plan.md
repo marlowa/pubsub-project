@@ -26,8 +26,7 @@ section, each with the reason for it.
   The leading sequencer writes a phase only from the phase before it: `pre_open` once the leading engine
   has acted on the start of day, `open` and `closed` at once, and `eod` once the leading engine has acted
   on the close. The sequencer keeps the phase from its WAL (`TradingPhaseState`); a halt carries the
-  current phase, and the phase moves on while trading is halted except while halted because an engine
-  cannot account for the orders the venue holds.
+  current phase, and the phase moves on while trading is halted.
 - **The schedule (step 9).** The start-of-day request carries the day's schedule, and the leading sequencer
   writes it as a `TradingSchedule` record (231) straight after the start of day: for each phase from `pre_open`
   on, the earliest moment in UTC at which to enter it. Once a second the leading sequencer enters the next phase
@@ -194,11 +193,8 @@ passed on, and a person lifts it. Two changes follow from the phases:
 
 - **A halt carries the phase the venue is in**, not always `Open` as it does now, because every
   `TechnicalEvent` states the whole of the venue's state.
-- **The phase can move on while trading is halted**, with one exception. A halt at 16:20 must not stop the
-  close at 16:30 from cancelling the open orders and the day from ending. The exception is a halt because a
-  matching engine cannot account for the orders the venue holds (R-0123): cancelling every open order is then
-  impossible, because nobody knows which orders are open, and a person must resolve the halt before the venue
-  is closed.
+- **The phase moves on while trading is halted.** A halt at 16:20 must not stop the close at 16:30 from
+  cancelling the open orders and the day from ending (R-0169).
 
 ## 3. How a phase change is caused: a schedule held in the sequencer
 
@@ -318,7 +314,7 @@ London is 07:50 UTC in winter and 06:50 UTC in summer.
   the check says why at Warning, and says it again only at Debug until the reason changes. If more exact timing is ever wanted, the leader creates a one-off timer
   while it initialises, starts it (`start_timer`) for the time remaining, and starts it again whenever the phase or
   the schedule changes and whenever it takes the lead; the check once a second stays as a backstop.
-- **A halt is obeyed.** The check moves the phase on while trading is halted only as section 2.6 allows: not while halted because a matching engine cannot account for the orders the venue holds.
+- **A halt does not hold the phase back.** The check moves the phase on while trading is halted, as section 2.6 says.
 - **A change is never written twice.** The check writes a phase change only while the venue is in that phase's
   predecessor, and writing it moves the venue on. A repeated check, an operator's request arriving in the same
   second, or a new leader therefore all leave exactly one record.
@@ -495,8 +491,7 @@ Steps 6 to 8 do not depend on one another and can be done in any order after ste
 4. **The end-of-day procedure does not wait for the recorder.** It goes from `eod` straight to stopping the
    components (section 2.5), and the recorder finishes the day by itself
    ([oar_external_stream.md](../pubsub/oar_external_stream.md), section 13.6).
-5. **The phase moves on while trading is halted, except while halted because a matching engine cannot account
-   for the orders the venue holds** (section 2.6).
+5. **The phase moves on while trading is halted** (section 2.6).
 6. **The schedule is held in the sequencer**: it is a record in the WAL, sent with the start-of-day request, and
    the leading sequencer writes each phase change when its time has come (section 3).
 7. **Members are told as section 4.2 sets out**: `TradingSessionStatus` (35=h) to every logged-on member on

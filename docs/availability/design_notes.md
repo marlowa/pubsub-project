@@ -786,7 +786,7 @@ Once no engine has led for five seconds, the gateways refuse new orders, and sto
 themselves when one leads ([order_acceptance.md](order_acceptance.md)). Trading halts, by a
 `TechnicalEvent` the leading sequencer writes into the WAL, when no engine could be trading within the
 ten seconds the venue recovers by itself (the held orders are then rejected and the book cancelled),
-when an engine cannot account for the orders the venue holds, or when an operator declares it; and
+when the record of command identifiers is nearly full, or when an operator declares it; and
 only a person lifts it, with `scripts/operator_halt.py`
 ([voided_commands.md](voided_commands.md), sections 5 and 6). Two parts are not built: refusing
 because the arbiter reports no engine registered ([matching_engine_presence.md](matching_engine_presence.md),
