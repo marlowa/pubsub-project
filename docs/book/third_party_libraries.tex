@@ -29,6 +29,14 @@ venue, while others are used only for tests or measurements.
     failures, so a report can show where the failure was raised.
   \item[\texttt{argparse}] parses command-line options for the
     \texttt{topic\_probe} application.
+  \item[librdkafka] is the Kafka client library. The order activity
+    recorder publishes its events to Kafka through it, by way of the
+    project's external messaging library. Built with the CMake option
+    \texttt{ENABLE\_KAFKA\_KERBEROS}, it can also log in to Kafka with
+    Kerberos, through Cyrus SASL.
+  \item[libcurl] makes the HTTPS requests with which the order activity
+    recorder checks, when it starts, that the schema registry holds the schema
+    of its events. It is also one of Prometheus C++'s dependencies, below.
 \end{description}
 
 \section{Libraries used for tests and measurements}
@@ -42,6 +50,11 @@ venue, while others are used only for tests or measurements.
     built when Google Benchmark is unavailable.
   \item[libnuma] is optional and is used by NUMA-specific framework tests
     when it is available. Those tests are skipped when the library is absent.
+  \item[Avro C++] is used only by tests. The venue writes Avro's binary
+    encoding with code of its own, generated from the definition of each
+    event; the tests read what that code writes back with Avro C++, to show
+    that it is the encoding Avro itself would write. The build leaves the tests
+    out when Avro C++ is absent.
 \end{description}
 
 \section{Dependencies brought in by these libraries}
@@ -54,5 +67,8 @@ dependencies. These support the libraries above and are not APIs that the
 venue calls directly.
 
 The versions selected for the C++ build are set in
-\texttt{scripts/devsetup.sh}. Each library remains subject to the open-source
+\texttt{scripts/devsetup.sh}; those of librdkafka and Avro C++ are named by
+\texttt{RDKAFKA\_VERSION} and \texttt{AVRO\_CPP\_VERSION}, and each is
+built by a script of its own, \texttt{scripts/build\_librdkafka.sh} and
+\texttt{scripts/build\_avro\_cpp.sh}. Each library remains subject to the open-source
 licence specified by its maintainers.
