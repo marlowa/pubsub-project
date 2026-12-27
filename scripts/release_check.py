@@ -568,11 +568,14 @@ STAGES = [
     ("git-clean", stage_git_clean, "working tree has no uncommitted tracked changes"),
     ("version", stage_version_consistency, "CMakeLists, README x2, CHANGELOG and project_status agree; the notes give the bug counts"),
     ("standards", stage_standards, "scripts/check_standards.py"),
+    # The Rocky stage comes before the other builds. It depends most on how this machine and the container are set up, so
+    # it is the stage most likely to fail for a reason that has nothing to do with the code, and it fails in its first
+    # minutes rather than after an hour of the stages that check the code.
+    ("rocky", stage_rocky, "build and test under RHEL8's gcc 8.5 in the Rocky container"),
     ("build-local", stage_build_local, "full clean build, nothing skipped"),
     ("tsan", stage_tsan, "the ThreadSanitizer build, every unit, application and integration test program run in it"),
     ("clang-tidy", stage_clang_tidy, "the full clang-tidy analysis; fails on any warning the committed baseline does not have"),
     ("coverage", stage_coverage, "coverage analysis; fails only if the baseline is stale"),
-    ("rocky", stage_rocky, "build and test under RHEL8's gcc 8.5 in the Rocky container"),
     ("deploy", stage_deploy, "deployment scripts present and runnable"),
     ("runnable", stage_runnable, "installed binaries resolve their shared libraries"),
     ("ha", stage_ha, "every ha_test scenario"),

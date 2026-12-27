@@ -1477,10 +1477,16 @@ TEST_F(TimerTest, ATimerCheckedBetweenMessagesDoesNotRunAgainForARingReachedJust
     t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
     t->post_message(ThreadID{1}, EventMessage::create_itc_message(t->get_thread_id(), nullptr, 0));
     ASSERT_TRUE(wait_for([&] { return t->messages_handled.load(std::memory_order_acquire) == 2; })) << "the thread never handled both messages";
-    std::this_thread::sleep_for(checked_and_queued_interval);
+    // The second message's check runs the timer, and its next run is at the next ring after the dropped one, which can
+    // be most of an interval later. The test waits for that run rather than for a fixed time, because on a busy machine
+    // the next ring can come after any fixed wait short enough to keep the test quick. If the dropped ring were run
+    // instead, the second run would come straight after the first, and the check of the gaps below would find it.
+    ASSERT_TRUE(wait_for([&] {
+        const std::lock_guard lock(t->runs_mutex);
+        return t->run_times_ns.size() >= 2U;
+    })) << "the timer did not run often enough for the test to mean anything";
 
     const std::lock_guard lock(t->runs_mutex);
-    ASSERT_GE(t->run_times_ns.size(), 2U) << "the timer did not run often enough for the test to mean anything";
     const int64_t half_interval_ns = std::chrono::nanoseconds(checked_and_queued_interval).count() / 2;
     for (size_t index = 1; index < t->run_times_ns.size(); ++index) {
         const int64_t gap_ns = t->run_times_ns[index] - t->run_times_ns[index - 1];
