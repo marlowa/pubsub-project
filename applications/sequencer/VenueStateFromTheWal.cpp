@@ -18,6 +18,7 @@
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 
 #include <fix_orders.hpp>
 #include <leader_follower.hpp>
@@ -228,7 +229,7 @@ void VenueStateFromTheWal::note_technical_event(int64_t seq_no, const Record& re
                "before it is seq={}",
                seq_no, pubsub_itc_fw_app::to_string(event.reason), event.trading_day, pubsub_itc_fw_app::to_string(event.phase),
                event.halted ? "halted" : "not halted", noted.halt_changed || noted.phase_changed ? "" : ", as it was already",
-               trading_halt_.latest()->last_members_command_before);
+               pubsub_itc_fw::required_value(trading_halt_.latest(), "VenueStateFromTheWal: the latest trading halt").last_members_command_before);
 }
 
 bool VenueStateFromTheWal::discard_after(int64_t seq_no) {

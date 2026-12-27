@@ -15,6 +15,7 @@
 #include <external_messaging/ProgramTopic.hpp>
 #include <external_messaging/RegisteredSchema.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 
 #ifdef EXTERNAL_MESSAGING_HAS_KAFKA
 #include <external_messaging/RegisteredSchemaCheck.hpp>
@@ -29,7 +30,7 @@ std::string check_registered_schemas([[maybe_unused]] pubsub_itc_fw::QuillLogger
         return "";
     }
 #ifdef EXTERNAL_MESSAGING_HAS_KAFKA
-    const KafkaConnectionConfiguration& kafka = configuration.kafka.value();
+    const KafkaConnectionConfiguration& kafka = pubsub_itc_fw::required_value(configuration.kafka, "SchemaRegistryStartupCheck: the Kafka settings");
     const SchemaRegistryClient client(kafka.registry);
     const RegisteredSchemaCheck schema_check(
         logger, [&client](int32_t registry_id, std::chrono::milliseconds time_limit) { return client.fetch_schema(registry_id, time_limit); },

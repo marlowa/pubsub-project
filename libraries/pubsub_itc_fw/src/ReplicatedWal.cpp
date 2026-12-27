@@ -30,6 +30,7 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/WalCursor.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
@@ -924,12 +925,13 @@ void ReplicatedWal::act_on(PairLeaseAgent::Change change, Clock::time_point now)
     // steady clock and added to @p now, which is the lease's clock, so that the lease left is right whichever clock the
     // caller keeps time by.
     const Clock::time_point recording_began = Clock::now();
-    set_epoch(lease_agent_->highest_epoch());
+    set_epoch(required_value(lease_agent_, "ReplicatedWal: the lease agent").highest_epoch());
     const Clock::duration spent_recording = Clock::now() - recording_began;
     switch (change) {
         case PairLeaseAgent::Change::BecameLeader:
             // How much of the lease is left now that the epoch is recorded, and how long recording it took since the grant.
-            epoch_recording_.acted_on_taking_the_lead(lease_agent_->lease_expires_at(), now + spent_recording, spent_recording);
+            epoch_recording_.acted_on_taking_the_lead(required_value(lease_agent_, "ReplicatedWal: the lease agent").lease_expires_at(), now + spent_recording,
+                                                      spent_recording);
             change_role(ReplicaRole::leader, now);
             break;
         case PairLeaseAgent::Change::StoppedLeading:
@@ -1131,7 +1133,7 @@ void ReplicatedWal::report_commands_full() {
         PUBSUB_LOG(logger_, FwLogLevel::Critical,
                    "{}: the record of command identifiers is full at {} -- a command it does not hold cannot be checked against the WAL, so the "
                    "leader refuses every such command for the rest of the trading day. Raise the number of identifiers reserved for it",
-                   configuration_.owner_name, commands_->capacity());
+                   configuration_.owner_name, required_value(commands_, "ReplicatedWal: the record of command identifiers").capacity());
     }
 }
 

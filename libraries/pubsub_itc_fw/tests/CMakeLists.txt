@@ -75,6 +75,7 @@ add_executable(pubsub_itc_fw_tests
     ReplicatedWalTest.cpp
     ReplicatedWalCommandTest.cpp
     RecentAnswersTest.cpp
+    RequiredValueTest.cpp
     LoggedCommandIdentifiersTest.cpp
     LoggedCommandIdentifiersBuilderTest.cpp
     WalCommandSearchTest.cpp

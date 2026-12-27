@@ -13,6 +13,7 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
 #include <pubsub_itc_fw/WalFollowerService.hpp>
 #include <pubsub_itc_fw/WalFollowing.hpp>
@@ -74,7 +75,7 @@ void ServingWalFollowers::publisher_connection_lost(const pubsub_itc_fw::Connect
     if (service_.has_value()) {
         service_->on_connection_lost(connection);
     }
-    handed_over_publishers_->remove(connection);
+    pubsub_itc_fw::required_value(handed_over_publishers_, "ServingWalFollowers: the publishers handed over").remove(connection);
 }
 
 void ServingWalFollowers::became_leader(int32_t epoch) {
@@ -106,10 +107,11 @@ void ServingWalFollowers::stopped_leading() {
 void ServingWalFollowers::publisher_asks(const pubsub_itc_fw::ConnectionID& connection, const pubsub_itc_fw::WalFollowRequestView& request,
                                          pubsub_itc_fw::Leading leading) {
     // Whatever this connection was sent before stops: the publisher has asked afresh, from the last record it holds.
-    handed_over_publishers_->remove(connection);
+    pubsub_itc_fw::required_value(handed_over_publishers_, "ServingWalFollowers: the publishers handed over").remove(connection);
     // The reading thread sends it every record after its position, up to the last committed, and the service hands it
     // over (follower_handed_over), after which it is sent each record from here, as it is committed.
-    service_->on_follow_request(connection, request, leading, pubsub_itc_fw::FollowerLimit::LastCommitted, converters_.publisher, 0);
+    pubsub_itc_fw::required_value(service_, "ServingWalFollowers: the service to the WAL's followers")
+        .on_follow_request(connection, request, leading, pubsub_itc_fw::FollowerLimit::LastCommitted, converters_.publisher, 0);
 }
 
 void ServingWalFollowers::engine_asks_afresh(const pubsub_itc_fw::ConnectionID& connection) {
@@ -119,7 +121,8 @@ void ServingWalFollowers::engine_asks_afresh(const pubsub_itc_fw::ConnectionID& 
 }
 
 void ServingWalFollowers::engine_asks_while_not_leading(const pubsub_itc_fw::ConnectionID& connection, const pubsub_itc_fw::WalFollowRequestView& request) {
-    service_->on_follow_request(connection, request, pubsub_itc_fw::Leading::DoesNotLead, pubsub_itc_fw::FollowerLimit::LastReleased, converters_.engine, 0);
+    pubsub_itc_fw::required_value(service_, "ServingWalFollowers: the service to the WAL's followers")
+        .on_follow_request(connection, request, pubsub_itc_fw::Leading::DoesNotLead, pubsub_itc_fw::FollowerLimit::LastReleased, converters_.engine, 0);
 }
 
 void ServingWalFollowers::serve_engine(const pubsub_itc_fw::ConnectionID& connection, int64_t after_seq_no, EngineServing serving) {
@@ -131,7 +134,8 @@ void ServingWalFollowers::serve_engine(const pubsub_itc_fw::ConnectionID& connec
     const int converter = serving.kind == EngineKind::caught_up_to_follow ? converters_.publisher : converters_.engine;
     const std::optional<pubsub_itc_fw::WalFollowStart> started = serving.started;
     engine_servings_[connection.get_value()] = serving;
-    service_->serve(connection, after_seq_no, pubsub_itc_fw::FollowerLimit::LastReleased, converter, pubsub_itc_fw::CaughtUpMessage::DoNotSend, started);
+    pubsub_itc_fw::required_value(service_, "ServingWalFollowers: the service to the WAL's followers")
+        .serve(connection, after_seq_no, pubsub_itc_fw::FollowerLimit::LastReleased, converter, pubsub_itc_fw::CaughtUpMessage::DoNotSend, started);
 }
 
 // ---- Sending to followers handed over ------------------------------------------------------------------------------
@@ -209,7 +213,7 @@ void ServingWalFollowers::follower_handed_over(const pubsub_itc_fw::ConnectionID
         // Told it has caught up already, by the service; from here it is sent each record as it is committed, read on from
         // where the reading thread stopped.
         handed_over_through(through);
-        handed_over_publishers_->add(follower, through, resume_at);
+        pubsub_itc_fw::required_value(handed_over_publishers_, "ServingWalFollowers: the publishers handed over").add(follower, through, resume_at);
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                    "ServingWalFollowers: the matching engine publisher on connection {} holds every record through {} ({} sent by the reading thread) -- "
                    "each record from here is sent as it is committed",
@@ -220,7 +224,7 @@ void ServingWalFollowers::follower_handed_over(const pubsub_itc_fw::ConnectionID
         peer_catch_up_connection_ = pubsub_itc_fw::ConnectionID{};
         // The replicated WAL sends the follower sequencer its records from here; the service forgets it, so that it is
         // never told of a change of leader meant for the followers that ask.
-        service_->on_connection_lost(follower);
+        pubsub_itc_fw::required_value(service_, "ServingWalFollowers: the service to the WAL's followers").on_connection_lost(follower);
         handed_over_through(through);
         links_.peer_caught_up(through);
         links_.end_pause_for_hand_over();

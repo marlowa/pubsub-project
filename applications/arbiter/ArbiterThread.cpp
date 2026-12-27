@@ -35,6 +35,7 @@
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -276,7 +277,7 @@ void ArbiterThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMes
 void ArbiterThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     if (id == lease_tick_timer_id_) {
         const auto now = std::chrono::steady_clock::now();
-        act_on(pool_lease_->on_tick(now));
+        act_on(pubsub_itc_fw::required_value(pool_lease_, "ArbiterThread: the lease of the arbiter pool").on_tick(now));
         send_heartbeats_to_peer(now);
         check_statement_writing();
         drop_statements_of_ended_leaderships();
@@ -391,12 +392,12 @@ void ArbiterThread::adopt_role(ArbiterRole new_role) {
 void ArbiterThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
     switch (change) {
         case pubsub_itc_fw::PairLeaseAgent::Change::BecameLeader:
-            epoch_ = pool_lease_->epoch();
+            epoch_ = pubsub_itc_fw::required_value(pool_lease_, "ArbiterThread: the lease of the arbiter pool").epoch();
             adopt_role(ArbiterRole::leader);
             break;
         case pubsub_itc_fw::PairLeaseAgent::Change::StoppedLeading:
         case pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads:
-            epoch_ = pool_lease_->highest_epoch();
+            epoch_ = pubsub_itc_fw::required_value(pool_lease_, "ArbiterThread: the lease of the arbiter pool").highest_epoch();
             adopt_role(ArbiterRole::follower);
             break;
         case pubsub_itc_fw::PairLeaseAgent::Change::Nothing:
@@ -444,10 +445,11 @@ void ArbiterThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "ArbiterThread: LeaseRequest for pair {} on the peer link -- dropping", request.pair_id);
         return;
     }
-    act_on(pool_lease_->on_request(
-        connection_id, request.candidate_instance_id, request.epoch, request.request_id,
-        pubsub_itc_fw::LeaderStatement{request.statement_leader_id, request.statement_epoch, request.statement_number, request.peer_may_lead},
-        std::chrono::steady_clock::now()));
+    act_on(
+        pubsub_itc_fw::required_value(pool_lease_, "ArbiterThread: the lease of the arbiter pool")
+            .on_request(connection_id, request.candidate_instance_id, request.epoch, request.request_id,
+                        pubsub_itc_fw::LeaderStatement{request.statement_leader_id, request.statement_epoch, request.statement_number, request.peer_may_lead},
+                        std::chrono::steady_clock::now()));
 }
 
 void ArbiterThread::handle_lease_grant(const pubsub_itc_fw::EventMessage& message) {
@@ -461,7 +463,8 @@ void ArbiterThread::handle_lease_grant(const pubsub_itc_fw::EventMessage& messag
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode LeaseGrant -- dropping");
         return;
     }
-    act_on(pool_lease_->on_grant(grant.voter_instance_id, grant.epoch, grant.request_id, grant.echoed_statement_number, std::chrono::steady_clock::now()));
+    act_on(pubsub_itc_fw::required_value(pool_lease_, "ArbiterThread: the lease of the arbiter pool")
+               .on_grant(grant.voter_instance_id, grant.epoch, grant.request_id, grant.echoed_statement_number, std::chrono::steady_clock::now()));
 }
 
 void ArbiterThread::handle_lease_refusal(const pubsub_itc_fw::EventMessage& message) {
@@ -475,7 +478,8 @@ void ArbiterThread::handle_lease_refusal(const pubsub_itc_fw::EventMessage& mess
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode LeaseRefusal -- dropping");
         return;
     }
-    act_on(pool_lease_->on_refusal(refusal.voter_instance_id, refusal.highest_epoch, refusal.request_id, refusal.reason, std::chrono::steady_clock::now()));
+    act_on(pubsub_itc_fw::required_value(pool_lease_, "ArbiterThread: the lease of the arbiter pool")
+               .on_refusal(refusal.voter_instance_id, refusal.highest_epoch, refusal.request_id, refusal.reason, std::chrono::steady_clock::now()));
 }
 
 void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
@@ -512,7 +516,7 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
     // An arbiter that became active while it may lack a statement the other confirmed alone answers nothing until a fresh echo
     // of its own heartbeat shows the other has since sent it its whole state.
     if (may_be_behind_) {
-        if (peer_contact_->may_be_behind(std::chrono::steady_clock::now())) {
+        if (pubsub_itc_fw::required_value(peer_contact_, "ArbiterThread: the contact with the peer arbiter").may_be_behind(std::chrono::steady_clock::now())) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
                        "ArbiterThread: may lack a statement the other arbiter confirmed alone -- not answering group={} instance {}'s LeaseRequest",
                        pair_name(request.pair_id), request.candidate_instance_id);
@@ -599,7 +603,9 @@ bool ArbiterThread::record_component_statement(const pubsub_itc_fw::ConnectionID
 void ArbiterThread::confirm_statement(const pubsub_itc_fw::ConnectionID& connection_id, int32_t pair_id, const pubsub_itc_fw::LeaderStatement& statement) {
     // The active arbiter confirms alone once it has heard nothing from the other arbiter for long enough that the other, if it
     // becomes active, knows it may lack this statement. It then owes the other its whole state before its next echo.
-    const bool alone = component_voters_.active() && peer_contact_->may_confirm_alone(std::chrono::steady_clock::now());
+    const bool alone =
+        component_voters_.active() &&
+        pubsub_itc_fw::required_value(peer_contact_, "ArbiterThread: the contact with the peer arbiter").may_confirm_alone(std::chrono::steady_clock::now());
     if (alone) {
         owe_whole_state_on_outbound_ = true;
         owe_whole_state_on_inbound_ = true;
@@ -691,7 +697,7 @@ void ArbiterThread::send_whole_state_to_peer(const pubsub_itc_fw::ConnectionID& 
 void ArbiterThread::send_heartbeats_to_peer(std::chrono::steady_clock::time_point now) {
     pubsub_itc_fw::ArbiterHeartbeat heartbeat{};
     heartbeat.sent_at_nanoseconds = pubsub_itc_fw::VoterPeerContact::sent_at(now);
-    heartbeat.echoed_nanoseconds = peer_contact_->echo();
+    heartbeat.echoed_nanoseconds = pubsub_itc_fw::required_value(peer_contact_, "ArbiterThread: the contact with the peer arbiter").echo();
     for (const pubsub_itc_fw::ConnectionID& connection_id : {peer_connection_id_, peer_inbound_connection_id_}) {
         if (!connection_id.is_valid()) {
             continue;
@@ -715,7 +721,8 @@ void ArbiterThread::handle_arbiter_heartbeat(const pubsub_itc_fw::EventMessage& 
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "ArbiterThread: failed to decode ArbiterHeartbeat -- dropping");
         return;
     }
-    peer_contact_->on_heartbeat(heartbeat.sent_at_nanoseconds, heartbeat.echoed_nanoseconds, std::chrono::steady_clock::now());
+    pubsub_itc_fw::required_value(peer_contact_, "ArbiterThread: the contact with the peer arbiter")
+        .on_heartbeat(heartbeat.sent_at_nanoseconds, heartbeat.echoed_nanoseconds, std::chrono::steady_clock::now());
 }
 
 void ArbiterThread::send_group_state_to_peer(const pubsub_itc_fw::ConnectionID& connection_id, int32_t pair_id) {
@@ -735,7 +742,7 @@ void ArbiterThread::send_group_state_to_peer(const pubsub_itc_fw::ConnectionID& 
 
 void ArbiterThread::handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
     const auto pdu_id = message.pdu_id();
-    peer_contact_->heard(std::chrono::steady_clock::now());
+    pubsub_itc_fw::required_value(peer_contact_, "ArbiterThread: the contact with the peer arbiter").heard(std::chrono::steady_clock::now());
     if (pdu_id == pubsub_itc_fw::ArbiterHeartbeat::message_pdu_id) {
         handle_arbiter_heartbeat(message);
     } else if (pdu_id == pubsub_itc_fw::LeaseRequest::message_pdu_id) {

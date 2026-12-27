@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/WalFollowing.hpp>
@@ -226,7 +227,7 @@ WalHandedOverFollowers::Outcome WalHandedOverFollowers::send_to(const Connection
 }
 
 void WalHandedOverFollowers::send_kept_record(int64_t seq_no) {
-    const KeptRecord& kept = kept_records_->front();
+    const KeptRecord& kept = required_value(kept_records_, "WalHandedOverFollowers: the records kept for the followers").front();
     for (const auto& [value, entry] : followers_) {
         if (entry->own_reading == nullptr && entry->last_sent_seq_no < seq_no) {
             links_.send_record(entry->connection, kept.pdu_id, seq_no, kept_bytes_.data() + kept.begin, kept.size);

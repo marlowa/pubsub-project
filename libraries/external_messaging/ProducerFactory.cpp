@@ -22,6 +22,7 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 
 #ifdef EXTERNAL_MESSAGING_HAS_KAFKA
@@ -50,7 +51,7 @@ std::string make_client_id(const std::string& producer_identity) {
 
 ProducerFactory::ProducerFactory(pubsub_itc_fw::QuillLogger& logger, [[maybe_unused]] pubsub_itc_fw::Reactor& reactor,
                                  const ExternalMessagingConfiguration& configuration, [[maybe_unused]] pubsub_itc_fw::ThreadID helper_thread) {
-    const std::string identity = configuration.producer.value().producer_identity;
+    const std::string identity = pubsub_itc_fw::required_value(configuration.producer, "ProducerFactory: the producer settings").producer_identity;
     switch (configuration.system) {
         case ExternalMessagingSystem::Test: {
             PUBSUB_LOG_STR(logger, pubsub_itc_fw::FwLogLevel::Warning,
@@ -61,7 +62,7 @@ ProducerFactory::ProducerFactory(pubsub_itc_fw::QuillLogger& logger, [[maybe_unu
         }
         case ExternalMessagingSystem::Kafka: {
 #ifdef EXTERNAL_MESSAGING_HAS_KAFKA
-            const KafkaConnectionConfiguration connection = configuration.kafka.value();
+            const KafkaConnectionConfiguration connection = pubsub_itc_fw::required_value(configuration.kafka, "ProducerFactory: the Kafka settings");
             const std::string client_id = make_client_id(identity);
             const KafkaProperties producer_properties = make_producer_properties(connection, client_id);
             const KafkaProperties watching_properties = make_watching_properties(connection, client_id);

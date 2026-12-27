@@ -36,6 +36,7 @@
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorControlCommand.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
@@ -281,7 +282,7 @@ int64_t MatchingEnginePublisherThread::open_the_day_to_replay() {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "MepThread: replaying trading day {} from the WAL in {}: {} records, of which {} are execution reports, the last at seq={}. This publisher "
                "follows no sequencer and leads at once; it stops once the order activity recorder has subscribed and then stopped",
-               config_.trading_day, config_.wal_directory, last_seq_no, execution_reports, recorder_backlog_->newest_written());
+               config_.trading_day, config_.wal_directory, last_seq_no, execution_reports, recorder_backlog().newest_written());
     return last_seq_no;
 }
 
@@ -331,15 +332,16 @@ void MatchingEnginePublisherThread::start_writing_the_replay() {
 
 void MatchingEnginePublisherThread::write_the_replay_at_its_rate() {
     const auto now = std::chrono::steady_clock::now();
-    const int64_t allowed = replay_pace_->allowed_by(now);
+    const int64_t allowed = pubsub_itc_fw::required_value(replay_pace_, "MatchingEnginePublisherThread: the pace of the replay").allowed_by(now);
     int64_t seq_no = 0;
     const uint8_t* entry = nullptr;
     size_t size = 0;
     while (replay_reports_written_ < allowed) {
         if (!replay_source_.read_next(seq_no, entry, size)) {
-            stop_timer(*replay_writing_timer_id_);
+            stop_timer(pubsub_itc_fw::required_value(replay_writing_timer_id_, "MatchingEnginePublisherThread: the timer that writes the replay"));
             replay_writing_finished_ = true;
-            const auto elapsed = std::chrono::duration<double>(now - replay_pace_->started());
+            const auto elapsed = std::chrono::duration<double>(
+                now - pubsub_itc_fw::required_value(replay_pace_, "MatchingEnginePublisherThread: the pace of the replay").started());
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                        "MepThread: every record of the replay is in the WAL: {} execution reports in {:.3f} s, {:.0f} a second", replay_reports_written_,
                        elapsed.count(), static_cast<double>(replay_reports_written_) / elapsed.count());
@@ -367,8 +369,8 @@ void MatchingEnginePublisherThread::publish_the_appended_record(int64_t seq_no, 
 }
 
 void MatchingEnginePublisherThread::stop_when_the_replay_is_done() {
-    const int64_t acknowledged_through = recorder_backlog_->acknowledged_through();
-    const int64_t last_report = recorder_backlog_->newest_written();
+    const int64_t acknowledged_through = recorder_backlog().acknowledged_through();
+    const int64_t last_report = recorder_backlog().newest_written();
     // The recorder always subscribes to the technical events, which tell it the day has ended, and to the execution reports only when
     // the day has any, so either subscription says it is running.
     const bool recorder_subscribed = execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id) ||
@@ -428,8 +430,8 @@ void MatchingEnginePublisherThread::on_connection_established(pubsub_itc_fw::Con
             sequencer_secondary_connection_id_ = id;
         }
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: {} connection {} established -- asking to be sent the records after {}", service,
-                   id.get_value(), follower_client_->last_seq_no());
-        follower_client_->on_connected(id);
+                   id.get_value(), follower_client().last_seq_no());
+        follower_client().on_connected(id);
     } else if (service == "arbiter_primary") {
         arbiter_primary_connection_id_ = id;
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: arbiter-primary connection {} established", id.get_value());
@@ -456,11 +458,11 @@ void MatchingEnginePublisherThread::on_connection_lost(const pubsub_itc_fw::Conn
     }
     if (id == sequencer_connection_id_) {
         sequencer_connection_id_ = pubsub_itc_fw::ConnectionID{};
-        follower_client_->on_disconnected(id);
+        follower_client().on_disconnected(id);
         PUBSUB_LOG(get_logger(), departure_level(), "MepThread: sequencer (primary) connection {} lost: {}", id.get_value(), reason);
     } else if (id == sequencer_secondary_connection_id_) {
         sequencer_secondary_connection_id_ = pubsub_itc_fw::ConnectionID{};
-        follower_client_->on_disconnected(id);
+        follower_client().on_disconnected(id);
         PUBSUB_LOG(get_logger(), departure_level(), "MepThread: sequencer (secondary) connection {} lost: {}", id.get_value(), reason);
     } else if (id == peer_connection_id_) {
         peer_connection_id_ = pubsub_itc_fw::ConnectionID{};
@@ -528,7 +530,7 @@ void MatchingEnginePublisherThread::on_framework_pdu_message(const pubsub_itc_fw
         } else if (message.pdu_id() == pubsub_itc_fw::WalFollowCaughtUp::message_pdu_id) {
             handle_follow_caught_up(connection_id, message);
         } else if (message.pdu_id() == pubsub_itc_fw::WalFollowDeclined::message_pdu_id) {
-            follower_client_->on_declined(connection_id);
+            follower_client().on_declined(connection_id);
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MepThread: the sequencer on connection {} does not lead, and declined",
                        connection_id.get_value());
         } else if (message.pdu_id() == pubsub_itc_fw::WalLeaderChanged::message_pdu_id) {
@@ -575,7 +577,7 @@ void MatchingEnginePublisherThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     }
 
     if (id == lease_tick_timer_id_) {
-        act_on(lease_agent_->on_tick(std::chrono::steady_clock::now()));
+        act_on(pubsub_itc_fw::required_value(lease_agent_, "MatchingEnginePublisherThread: the lease agent").on_tick(std::chrono::steady_clock::now()));
         return;
     }
 
@@ -640,7 +642,7 @@ void MatchingEnginePublisherThread::adopt_role(pubsub_itc_fw_app::Role new_role)
 }
 
 void MatchingEnginePublisherThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
-    epoch_ = lease_agent_->highest_epoch();
+    epoch_ = pubsub_itc_fw::required_value(lease_agent_, "MatchingEnginePublisherThread: the lease agent").highest_epoch();
     if (keeps_the_lead_until_it_stops_ &&
         (change == pubsub_itc_fw::PairLeaseAgent::Change::StoppedLeading || change == pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads)) {
         if (!said_the_lease_ran_out_after_the_end_) {
@@ -774,7 +776,7 @@ void MatchingEnginePublisherThread::handle_follow_started(const pubsub_itc_fw::C
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode WalFollowStarted -- dropping");
         return;
     }
-    follower_client_->on_started(connection_id, started);
+    follower_client().on_started(connection_id, started);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "MepThread: the sequencer on connection {} has started to answer request {}, with the records after {}", connection_id.get_value(),
                started.request_number, started.after_seq_no);
@@ -791,7 +793,7 @@ void MatchingEnginePublisherThread::handle_follow_caught_up(const pubsub_itc_fw:
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MepThread: failed to decode WalFollowCaughtUp -- dropping");
         return;
     }
-    const pubsub_itc_fw::WalFollowerClient::CaughtUpVerdict verdict = follower_client_->on_caught_up(connection_id, caught_up);
+    const pubsub_itc_fw::WalFollowerClient::CaughtUpVerdict verdict = follower_client().on_caught_up(connection_id, caught_up);
     if (verdict == pubsub_itc_fw::WalFollowerClient::CaughtUpVerdict::ForAnEarlierRequest) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "MepThread: the sequencer on connection {} says it has finished answering request {}, which is not the latest asked -- ignored",
@@ -822,8 +824,8 @@ void MatchingEnginePublisherThread::handle_leader_changed(const pubsub_itc_fw::C
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "MepThread: the sequencer on connection {} now leads (epoch={}) -- asking it for the records after {}", connection_id.get_value(), changed.epoch,
-               follower_client_->last_seq_no());
-    follower_client_->on_leader_changed(connection_id);
+               follower_client().last_seq_no());
+    follower_client().on_leader_changed(connection_id);
 }
 
 void MatchingEnginePublisherThread::handle_held_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
@@ -838,7 +840,7 @@ void MatchingEnginePublisherThread::handle_held_request(const pubsub_itc_fw::Con
         return;
     }
     // The client says -1 before it holds anything; the reply says zero, as the message defines.
-    const int64_t held_through = std::max<int64_t>(0, follower_client_->last_seq_no());
+    const int64_t held_through = std::max<int64_t>(0, follower_client().last_seq_no());
     // Asked once a second until the copy is complete; the sequencer logs each change in what the copies hold.
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
                "MepThread: the sequencer on connection {} asks how far this publisher's copy of the WAL goes, waiting for record {} -- it holds every "
@@ -864,7 +866,7 @@ void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsu
 
     // Only the record after the last one held is written. One already held arrives when a request is made
     // again; one further on means records were lost on the way, and the client has asked again.
-    switch (follower_client_->on_record(connection_id, view.seq_no)) {
+    switch (follower_client().on_record(connection_id, view.seq_no)) {
         case pubsub_itc_fw::WalFollowerClient::RecordVerdict::Accept:
             break;
         case pubsub_itc_fw::WalFollowerClient::RecordVerdict::AlreadyHeld:
@@ -879,7 +881,7 @@ void MatchingEnginePublisherThread::handle_wal_record_from_sequencer(const pubsu
         case pubsub_itc_fw::WalFollowerClient::RecordVerdict::Gap:
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                        "MepThread: record {} from connection {} does not follow the last held -- dropped, and asked again from record {}", view.seq_no,
-                       connection_id.get_value(), follower_client_->last_seq_no());
+                       connection_id.get_value(), follower_client().last_seq_no());
             return;
     }
 
@@ -1073,14 +1075,14 @@ void MatchingEnginePublisherThread::handle_topic_ack(const pubsub_itc_fw::Connec
 
 void MatchingEnginePublisherThread::check_recorder_backlog() {
     const auto now = std::chrono::steady_clock::now();
-    const RecorderBacklogAlarm::Change change = recorder_backlog_->check(now);
+    const RecorderBacklogAlarm::Change change = recorder_backlog().check(now);
     // Only the leading publisher is acknowledged, so a publisher that follows would show every record it has written as behind; it
     // shows none. The recorder may also acknowledge past the newest report written here, when it found later ones already stored.
-    recorder_records_behind_gauge_.set(recorder_backlog_->watching() ? static_cast<double>(std::max<int64_t>(0, recorder_backlog_->newest_written() -
-                                                                                                                    recorder_backlog_->acknowledged_through()))
+    recorder_records_behind_gauge_.set(recorder_backlog().watching() ? static_cast<double>(std::max<int64_t>(0, recorder_backlog().newest_written() -
+                                                                                                                    recorder_backlog().acknowledged_through()))
                                                                      : 0.0);
-    recorder_oldest_waiting_age_gauge_.set(std::chrono::duration<double>(recorder_backlog_->waiting_age(now)).count());
-    recorder_backlog_alarm_raised_gauge_.set(recorder_backlog_->raised() ? 1.0 : 0.0);
+    recorder_oldest_waiting_age_gauge_.set(std::chrono::duration<double>(recorder_backlog().waiting_age(now)).count());
+    recorder_backlog_alarm_raised_gauge_.set(recorder_backlog().raised() ? 1.0 : 0.0);
     if (change == RecorderBacklogAlarm::Change::None) {
         return;
     }
@@ -1130,11 +1132,11 @@ void MatchingEnginePublisherThread::report_recorder_backlog_to_test() {
         return;
     }
     pubsub_itc_fw_app::RecorderBacklogChanged event{};
-    event.behind = recorder_backlog_->raised();
+    event.behind = recorder_backlog().raised();
     event.leading = role_ == pubsub_itc_fw_app::Role::leader;
-    event.waited_milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(recorder_backlog_->waiting_age(std::chrono::steady_clock::now())).count();
-    event.acknowledged_through = recorder_backlog_->acknowledged_through();
-    event.newest_written = recorder_backlog_->newest_written();
+    event.waited_milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(recorder_backlog().waiting_age(std::chrono::steady_clock::now())).count();
+    event.acknowledged_through = recorder_backlog().acknowledged_through();
+    event.newest_written = recorder_backlog().newest_written();
     event.recorder_subscribed = execution_report_publisher_.has_subscriber(fix_common::is_recorder_subscriber_id);
     test_events_->send_event(pubsub_itc_fw_app::RecorderBacklogChanged::message_pdu_id, event);
 }

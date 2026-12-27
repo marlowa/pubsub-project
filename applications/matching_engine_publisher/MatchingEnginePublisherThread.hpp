@@ -15,6 +15,7 @@
 #include <pubsub_itc_fw/LastStateFile.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/TopicPublisher.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
@@ -128,6 +129,10 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // Holds the last record this publisher's WAL holds, asks the sequencers for the rest, and checks what
     // they send. Constructed at the initial event, once the WAL has been opened and its last record is known.
     std::optional<pubsub_itc_fw::WalFollowerClient> follower_client_;
+    /// The follower client, which exists from the initial event on.
+    [[nodiscard]] pubsub_itc_fw::WalFollowerClient& follower_client() {
+        return pubsub_itc_fw::required_value(follower_client_, "MatchingEnginePublisherThread: the follower client");
+    }
 
     // HA state machine (same structure as the sequencer).
     pubsub_itc_fw_app::Role role_{pubsub_itc_fw_app::Role::unknown};
@@ -248,6 +253,10 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // Info. Trading is not affected. Present only when [recorder_backlog] enabled is true, which it is in an environment that
     // runs the recorder.
     std::optional<RecorderBacklogAlarm> recorder_backlog_;
+    /// The recorder backlog alarm, which exists when [recorder_backlog] enabled is true.
+    [[nodiscard]] RecorderBacklogAlarm& recorder_backlog() {
+        return pubsub_itc_fw::required_value(recorder_backlog_, "MatchingEnginePublisherThread: the recorder backlog alarm");
+    }
     // The publisher's view of how far the order activity recorder is behind, set at each check of the backlog
     // (docs/pubsub/oar_external_stream.md, section 13.3). Each records nothing when metrics are off.
     pubsub_itc_fw::GaugeHandle recorder_records_behind_gauge_;

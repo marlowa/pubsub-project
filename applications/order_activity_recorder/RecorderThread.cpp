@@ -36,6 +36,7 @@
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -144,7 +145,7 @@ RecorderThread::RecorderThread(ConstructorToken token, pubsub_itc_fw::QuillLogge
     : TopicSubscriberThread(token, logger, reactor, thread_name, pubsub_itc_fw::ThreadID{1}, make_queue_config(), make_allocator_config(config, logger),
                             make_thread_config(), publisher_services(config), subscriber_id(config), "execution_reports", 0, acknowledge_interval,
                             pubsub_itc_fw::TopicAcknowledgeWhen::Finished)
-    , producer_config_(config.external_messaging.producer.value())
+    , producer_config_(pubsub_itc_fw::required_value(config.external_messaging.producer, "RecorderThread: the producer settings"))
     , end_of_day_wait_(config.end_of_day_wait)
     , ha_enabled_(config.ha_enabled)
     , replay_(config.replay)
@@ -226,7 +227,7 @@ void RecorderThread::on_initial_event() {
                              instance_id_, instance_id_ == 1 ? 2 : 1, arbiter_pool_voter_id, "the arbiter", lease_timing_, Clock::now(), 0,
                              pubsub_itc_fw::PeerStatementsFlag{pubsub_itc_fw::PeerStatementsFlag::PeerAlwaysMayLead});
         if (test_events_.has_value()) {
-            lease_agent_->report_test_events_to(*test_events_);
+            pubsub_itc_fw::required_value(lease_agent_, "RecorderThread: the lease agent").report_test_events_to(*test_events_);
         }
     }
 }
@@ -252,8 +253,8 @@ void RecorderThread::start_work() {
     for (const char* service : {peer_service, arbiter_primary_service, arbiter_secondary_service}) {
         connect_to_service(service);
     }
-    start_timer(*lease_tick_timer_, pubsub_itc_fw::LeaseTiming::tick_interval);
-    start_timer(*connection_report_timer_, connection_report_interval);
+    start_timer(pubsub_itc_fw::required_value(lease_tick_timer_, "RecorderThread: the lease timer"), pubsub_itc_fw::LeaseTiming::tick_interval);
+    start_timer(pubsub_itc_fw::required_value(connection_report_timer_, "RecorderThread: the timer for connection reports"), connection_report_interval);
 }
 
 void RecorderThread::on_termination_event([[maybe_unused]] const std::string& reason) {
@@ -352,21 +353,25 @@ void RecorderThread::on_message_from_voter(const pubsub_itc_fw::EventMessage& me
     if (message.pdu_id() == pubsub_itc_fw::LeaseRequest::message_pdu_id) {
         pubsub_itc_fw::LeaseRequestView request{};
         if (decode_lease_message(request, message)) {
-            act_on(lease_agent_->on_request(
-                message.connection_id(), request.candidate_instance_id, request.epoch, request.request_id,
-                pubsub_itc_fw::LeaderStatement{request.statement_leader_id, request.statement_epoch, request.statement_number, request.peer_may_lead}, now));
+            act_on(pubsub_itc_fw::required_value(lease_agent_, "RecorderThread: the lease agent")
+                       .on_request(message.connection_id(), request.candidate_instance_id, request.epoch, request.request_id,
+                                   pubsub_itc_fw::LeaderStatement{request.statement_leader_id, request.statement_epoch, request.statement_number,
+                                                                  request.peer_may_lead},
+                                   now));
             return;
         }
     } else if (message.pdu_id() == pubsub_itc_fw::LeaseGrant::message_pdu_id) {
         pubsub_itc_fw::LeaseGrantView grant{};
         if (decode_lease_message(grant, message)) {
-            act_on(lease_agent_->on_grant(grant.voter_instance_id, grant.epoch, grant.request_id, grant.echoed_statement_number, now));
+            act_on(pubsub_itc_fw::required_value(lease_agent_, "RecorderThread: the lease agent")
+                       .on_grant(grant.voter_instance_id, grant.epoch, grant.request_id, grant.echoed_statement_number, now));
             return;
         }
     } else if (message.pdu_id() == pubsub_itc_fw::LeaseRefusal::message_pdu_id) {
         pubsub_itc_fw::LeaseRefusalView refusal{};
         if (decode_lease_message(refusal, message)) {
-            act_on(lease_agent_->on_refusal(refusal.voter_instance_id, refusal.highest_epoch, refusal.request_id, refusal.reason, now));
+            act_on(pubsub_itc_fw::required_value(lease_agent_, "RecorderThread: the lease agent")
+                       .on_refusal(refusal.voter_instance_id, refusal.highest_epoch, refusal.request_id, refusal.reason, now));
             return;
         }
     }
@@ -636,7 +641,8 @@ void RecorderThread::start_publishing_after(int64_t seq_no) {
     // Everything up to the last event stored is in the external messaging system already.
     finished_through_ = std::max(finished_through_, seq_no);
     state_ = State::Publishing;
-    PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: publishing the events of trading day {} after {}", *trading_day_, seq_no);
+    PUBSUB_LOG(get_logger(), FwLogLevel::Info, "RecorderThread: publishing the events of trading day {} after {}",
+               pubsub_itc_fw::required_value(trading_day_, "RecorderThread: the trading day"), seq_no);
     ask_again_after(seq_no);
     resume_topic();
     if (!connecting_to_publishers_) {
@@ -650,7 +656,7 @@ void RecorderThread::on_topic_record(const pubsub_itc_fw::TopicRecordView& recor
         // Read before the producer failed. The publisher is asked for it again when publishing starts again.
         return;
     }
-    encoder_.encode(record, *trading_day_, encoded_);
+    encoder_.encode(record, pubsub_itc_fw::required_value(trading_day_, "RecorderThread: the trading day"), encoded_);
     if (!waiting_.empty()) {
         waiting_.push_back(encoded_);
         return;
@@ -977,7 +983,7 @@ void RecorderThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     if (id == check_timer_) {
         on_check_timer();
     } else if (id == lease_tick_timer_) {
-        act_on(lease_agent_->on_tick(Clock::now()));
+        act_on(pubsub_itc_fw::required_value(lease_agent_, "RecorderThread: the lease agent").on_tick(Clock::now()));
     } else if (id == connection_report_timer_) {
         send_connection_report_to_peer();
     } else if (id == retry_timer_) {

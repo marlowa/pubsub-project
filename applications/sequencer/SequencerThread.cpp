@@ -65,6 +65,7 @@
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/RecentAnswers.hpp>
 #include <pubsub_itc_fw/ReplicatedWal.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/SlabHandle.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -323,8 +324,8 @@ void SequencerThread::on_initial_event() {
     wal_configuration.hold_identifiers_in_memory = true;
     std::optional<pubsub_itc_fw::PromisesKeptElsewhere> promises_elsewhere;
     if (background_promise_recorder_.has_value()) {
-        promises_elsewhere.emplace(
-            pubsub_itc_fw::PromisesKeptElsewhere{&*background_promise_recorder_, lease_promise_store_->load(), lease_promise_store_->load_statement()});
+        const pubsub_itc_fw::LeasePromiseStore& promise_store = pubsub_itc_fw::required_value(lease_promise_store_, "SequencerThread: the lease promise store");
+        promises_elsewhere.emplace(pubsub_itc_fw::PromisesKeptElsewhere{&*background_promise_recorder_, promise_store.load(), promise_store.load_statement()});
     }
     replicated_wal_.emplace(std::move(wal_configuration), get_logger(), replication_links_, lease_links_, replicated_wal_events_, promises_elsewhere);
     // Only when a test started this instance (docs/availability/test_events.md).
@@ -509,7 +510,7 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: connection {} to the test's event listener established", id.get_value());
         // A change of role made before the connection was is reported now, so that the test learns the role whenever
         // it connects.
-        replicated_wal_->report_role_to_test_events();
+        replicated_wal().report_role_to_test_events();
         return;
     }
     const std::string_view service = id.service_name();
@@ -1181,7 +1182,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // missing from the new leader's WAL (an execution_reports-topic gap at the seam).
     // Full two-tier commit of ordinary ERs is still a follow-up; ERs with no
     // originating order sequence already gate on their own record, see below.
-    const int64_t execution_report_wal_seq = replicated_wal_->next_seq_no();
+    const int64_t execution_report_wal_seq = replicated_wal().next_seq_no();
     const int64_t execution_report_wall_time_ns = config_.wall_clock->now_ns();
 
     pubsub_itc_fw_app::WalRecord envelope{};
@@ -1308,10 +1309,10 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // docs/design_principles.md): whatever still waits from before goes first, in order, and this report at once after
     // it. Otherwise a report goes at once only when its record is committed and no earlier report still waits for its
     // own; else it waits behind them.
-    if (!replicated_wal_->waits_for_follower()) {
+    if (!replicated_wal().waits_for_follower()) {
         reports_.deliver_committed_through(std::numeric_limits<int64_t>::max());
         send_now();
-    } else if (gate_seq_no <= replicated_wal_->committed_through() && reports_.waiting() == 0) {
+    } else if (gate_seq_no <= replicated_wal().committed_through() && reports_.waiting() == 0) {
         send_now();
     } else {
         // WalAck not yet received; buffer the inner (unwrapped) ER until it arrives.
@@ -1410,7 +1411,7 @@ void SequencerThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     }
 
     if (id == lease_tick_timer_id_) {
-        replicated_wal_->on_lease_tick(std::chrono::steady_clock::now());
+        replicated_wal().on_lease_tick(std::chrono::steady_clock::now());
         return;
     }
 
@@ -1431,12 +1432,12 @@ void SequencerThread::on_timer_event(pubsub_itc_fw::TimerID id) {
 
     if (id == acknowledgement_watch_timer_id_) {
         const auto now = std::chrono::steady_clock::now();
-        replicated_wal_->on_acknowledgement_watch(now);
+        replicated_wal().on_acknowledgement_watch(now);
         orders_.tick(now);
         if (role_ != pubsub_itc_fw_app::Role::leader) {
             kept_reports_.tick(now);
         }
-        replicated_wal_->take_record_of_commands_if_built();
+        replicated_wal().take_record_of_commands_if_built();
         command_checks_.tick(now);
         return;
     }
@@ -1481,7 +1482,7 @@ bool SequencerThread::ServingLinks::is_publisher_connection(const pubsub_itc_fw:
 }
 
 int64_t SequencerThread::ServingLinks::first_seq_no_held() const {
-    return owner_.replicated_wal_->wal().first_seq_no();
+    return owner_.replicated_wal().wal().first_seq_no();
 }
 
 void SequencerThread::ServingLinks::publish_released_position() {
@@ -1932,7 +1933,7 @@ void SequencerThread::append_envelope_to_wal(const pubsub_itc_fw_app::WalRecord&
     }
     // The replicated WAL numbers the record itself, with the number the envelope was stamped with, writes
     // it, sends it to the follower, and commits it when it may.
-    const int64_t written_as = replicated_wal_->append(pubsub_itc_fw_app::WalRecord::message_pdu_id, wal_encode_buffer_.data(), bytes_written,
+    const int64_t written_as = replicated_wal().append(pubsub_itc_fw_app::WalRecord::message_pdu_id, wal_encode_buffer_.data(), bytes_written,
                                                        envelope.wall_time_ns, std::chrono::steady_clock::now());
     // A copy for the publishers and the engines that follow the WAL, so that they are sent it without its being read back
     // from the WAL. Each is sent a record's envelope byte for byte as it lies in the WAL (publisher_record_from_wal),
@@ -1953,7 +1954,7 @@ void SequencerThread::append_envelope_to_wal(const pubsub_itc_fw_app::WalRecord&
     if (noted.halt_changed || noted.phase_changed) {
         // Told only once the record is committed: acknowledged by the follower, or, while the leader runs without it,
         // once a voter has confirmed that the follower may not lead. Before then a change of leader could lose the record.
-        if (written_as <= replicated_wal_->committed_through()) {
+        if (written_as <= replicated_wal().committed_through()) {
             tell_gateways_the_venue_state();
         } else {
             tell_venue_state_once_committed_through_ = written_as;
@@ -1978,7 +1979,7 @@ bool SequencerThread::order_takes_another_cancel_after(const pubsub_itc_fw_app::
     // them. The order was freed, and the firm charged, by the first.
     std::array<char, pubsub_itc_fw::CommandIdentityInterface::max_identity_size> identity{};
     const size_t identity_size = write_command_identity(session.comp_id_view(), session.protocol, report.cl_ord_id, identity.data(), identity.size());
-    if (identity_size == 0 || replicated_wal_->refused_cancel_freed_its_order(std::string_view(identity.data(), identity_size))) {
+    if (identity_size == 0 || replicated_wal().refused_cancel_freed_its_order(std::string_view(identity.data(), identity_size))) {
         return false;
     }
     // The refused cancel keeps its entry in the record of command identifiers, and the next will have one too. The firm's
@@ -2039,7 +2040,7 @@ void SequencerThread::write_command_record_halt() {
     if (seq_no == 0) {
         return;
     }
-    const pubsub_itc_fw::LoggedCommandIdentifiers* record = replicated_wal_->record_of_commands();
+    const pubsub_itc_fw::LoggedCommandIdentifiers* record = replicated_wal().record_of_commands();
     report(pubsub_itc_fw_app::CommandRecordHaltWritten{seq_no, static_cast<int64_t>(record->size()), static_cast<int64_t>(record->capacity()),
                                                        config_.open_orders_capacity});
 }
@@ -2048,10 +2049,13 @@ SequencerThread::VenueStateTold SequencerThread::venue_state_in_the_wal() const 
     VenueStateTold state{};
     state.day_started = venue_state_.trading_day_started();
     state.trading_day = venue_state_.trading_day();
-    state.phase = venue_state_.trading_day_started() ? venue_state_.trading_phase().latest()->phase : pubsub_itc_fw_app::TradingPhase::StartOfDay;
+    state.phase = venue_state_.trading_day_started()
+                      ? pubsub_itc_fw::required_value(venue_state_.trading_phase().latest(), "SequencerThread: the latest trading phase").phase
+                      : pubsub_itc_fw_app::TradingPhase::StartOfDay;
     state.halted = venue_state_.trading_halt().halted();
     state.halted_for_a_recovery_too_long =
-        state.halted && venue_state_.trading_halt().latest()->reason == pubsub_itc_fw_app::TechnicalEventReason::RecoveryTooLong;
+        state.halted && pubsub_itc_fw::required_value(venue_state_.trading_halt().latest(), "SequencerThread: the latest trading halt").reason ==
+                            pubsub_itc_fw_app::TechnicalEventReason::RecoveryTooLong;
     return state;
 }
 
@@ -2171,7 +2175,7 @@ bool SequencerThread::PresenceLinks::an_engine_is_routed_to() const {
 }
 
 bool SequencerThread::PresenceLinks::wal_holds_records() const {
-    return owner_.replicated_wal_->wal().last_seq_no() > 0;
+    return owner_.replicated_wal().wal().last_seq_no() > 0;
 }
 
 // Whether orders are accepted is told only to the gateways, so it follows the halt as they are told it.
@@ -2196,7 +2200,7 @@ void SequencerThread::PresenceLinks::write_recovery_halt(int64_t /*now_ns*/) {
 }
 
 pubsub_itc_fw::CommandLookup SequencerThread::CommandLinks::look_up_command(std::string_view identity, int64_t first_sent_no_earlier_than) {
-    return owner_.replicated_wal_->look_up_command(identity, first_sent_no_earlier_than);
+    return owner_.replicated_wal().look_up_command(identity, first_sent_no_earlier_than);
 }
 
 bool SequencerThread::CommandLinks::answer_from_wal(const pubsub_itc_fw_app::WalRecordView& inbound, const pubsub_itc_fw::CommandInWal& command) {
@@ -2210,7 +2214,7 @@ void SequencerThread::CommandLinks::refuse(const pubsub_itc_fw::ConnectionID& ca
 }
 
 bool SequencerThread::CommandLinks::order_has_cancel(std::string_view order_identity) {
-    return owner_.replicated_wal_->order_has_cancel(order_identity);
+    return owner_.replicated_wal().order_has_cancel(order_identity);
 }
 
 void SequencerThread::CommandLinks::refuse_second_cancel(const pubsub_itc_fw::ConnectionID& came_by, const pubsub_itc_fw_app::WalRecordView& inbound) {
@@ -2225,8 +2229,11 @@ void SequencerThread::CommandLinks::refuse_record_full(const pubsub_itc_fw::Conn
 
 std::optional<pubsub_itc_fw_app::CommandRefusedReason> SequencerThread::refusal_by_phase() const {
     // The same rule both gateways refuse by (fix_common/TradingSession.hpp).
-    return fix_common::refusal_by_phase(venue_state_.trading_day_started(), venue_state_.trading_day_started() ? venue_state_.trading_phase().latest()->phase
-                                                                                                               : pubsub_itc_fw_app::TradingPhase::StartOfDay);
+    return fix_common::refusal_by_phase(
+        venue_state_.trading_day_started(),
+        venue_state_.trading_day_started()
+            ? pubsub_itc_fw::required_value(venue_state_.trading_phase().latest(), "SequencerThread: the latest trading phase").phase
+            : pubsub_itc_fw_app::TradingPhase::StartOfDay);
 }
 
 bool SequencerThread::the_venue_accepts_members_commands() const {
@@ -2238,7 +2245,9 @@ void SequencerThread::refuse_by_phase(const pubsub_itc_fw::ConnectionID& came_by
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "SequencerThread: comp_id='{}' ClOrdID={} refused -- {}, so the venue accepts no member's command", inbound.sender_comp_id, inbound.cl_ord_id,
                venue_state_.trading_day_started()
-                   ? fmt::format("the venue is in phase {}", pubsub_itc_fw_app::to_string(venue_state_.trading_phase().latest()->phase))
+                   ? fmt::format("the venue is in phase {}",
+                                 pubsub_itc_fw_app::to_string(
+                                     pubsub_itc_fw::required_value(venue_state_.trading_phase().latest(), "SequencerThread: the latest trading phase").phase))
                    : std::string("the WAL holds no start of day yet"));
     send_command_refused(came_by, inbound, reason, 0);
 }
@@ -2262,11 +2271,11 @@ void SequencerThread::send_command_refused(const pubsub_itc_fw::ConnectionID& ca
 }
 
 int64_t SequencerThread::CommandLinks::discard_command_search() {
-    return owner_.replicated_wal_->discard_command_search();
+    return owner_.replicated_wal().discard_command_search();
 }
 
 pubsub_itc_fw::ReplicatedWal::CommandCheckCounts SequencerThread::CommandLinks::command_check_counts() const {
-    return owner_.replicated_wal_->command_check_counts();
+    return owner_.replicated_wal().command_check_counts();
 }
 
 bool SequencerThread::HaltLinks::leading() const {
@@ -2302,11 +2311,11 @@ int64_t SequencerThread::HaltLinks::released_through() const {
 }
 
 int64_t SequencerThread::HaltLinks::last_seq_no() const {
-    return owner_.replicated_wal_->last_seq_no();
+    return owner_.replicated_wal().last_seq_no();
 }
 
 int64_t SequencerThread::HaltLinks::next_seq_no() const {
-    return owner_.replicated_wal_->next_seq_no();
+    return owner_.replicated_wal().next_seq_no();
 }
 
 const TradingPhaseState& SequencerThread::HaltLinks::trading_phase() const {
@@ -2337,7 +2346,8 @@ void SequencerThread::after_noting(const VenueStateFromTheWal::Noted& noted, Ven
     if (!noted.phase_changed || !venue_state_.trading_phase().started()) {
         return;
     }
-    const pubsub_itc_fw_app::TradingPhase phase = venue_state_.trading_phase().latest()->phase;
+    const pubsub_itc_fw_app::TradingPhase phase =
+        pubsub_itc_fw::required_value(venue_state_.trading_phase().latest(), "SequencerThread: the latest trading phase").phase;
     if (phase == pubsub_itc_fw_app::TradingPhase::EndOfDayEnd) {
         // From now on every other component stops, so their leaving is expected: no Warning, no halt for an absent engine,
         // and no Error for a follower gone (docs/venue/start_and_end_of_day.md, section 4.4, item 5). Noted before the
@@ -2380,7 +2390,7 @@ int64_t SequencerThread::PhaseLinks::last_seq_no() const {
 }
 
 int64_t SequencerThread::PhaseLinks::next_seq_no() const {
-    return owner_.replicated_wal_->next_seq_no();
+    return owner_.replicated_wal().next_seq_no();
 }
 
 std::optional<EngineReportPosition> SequencerThread::PhaseLinks::latest_engine_report_in_wal() const {
@@ -2436,7 +2446,7 @@ int64_t SequencerThread::PhaseLinks::write_firm_shares_for_the_day(int32_t tradi
     record.trading_day = trading_day;
     record.firms = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::FirmShareEntry>{firms.data(), firms.size()};
     record.comp_ids = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::CompIdFirmEntry>{comp_ids.data(), comp_ids.size()};
-    const int64_t seq_no = owner_.replicated_wal_->next_seq_no();
+    const int64_t seq_no = owner_.replicated_wal().next_seq_no();
     // A record, not a command: no engine applies it. Written once a day, so the copies of the lists cost nothing that matters.
     return owner_.write_own_encoded_record(record, "FirmSharesForTheDay") ? seq_no : 0;
 }
@@ -2515,7 +2525,7 @@ template <typename Record> bool SequencerThread::write_own_encoded_record(const 
                    "SequencerThread: a {} was not written -- the WAL holds no start of day yet, and the start of day is its first record", name);
         return false;
     }
-    const int64_t seq = replicated_wal_->next_seq_no();
+    const int64_t seq = replicated_wal().next_seq_no();
     const int64_t wall_time_ns = config_.wall_clock->now_ns();
     pubsub_itc_fw_app::WalRecord envelope{};
     envelope.seq_no = seq;
@@ -2882,12 +2892,12 @@ void SequencerThread::HaltLinks::decline_void(const pubsub_itc_fw::ConnectionID&
 
 CommandInRecord SequencerThread::command_in_wal_at(int64_t seq_no, bool& found) {
     found = false;
-    if (seq_no <= 0 || seq_no > replicated_wal_->last_seq_no()) {
+    if (seq_no <= 0 || seq_no > replicated_wal().last_seq_no()) {
         return CommandInRecord::OtherRecord;
     }
     try {
         pubsub_itc_fw::WalCursor cursor;
-        cursor.open(config_.wal_directory, replicated_wal_->wal().scan_start_for(seq_no));
+        cursor.open(config_.wal_directory, replicated_wal().wal().scan_start_for(seq_no));
         int64_t record_id = 0;
         const uint8_t* payload = nullptr;
         size_t size = 0;
@@ -2920,7 +2930,7 @@ bool SequencerThread::write_own_command(int16_t inner_pdu_id, const uint8_t* byt
                    inner_pdu_id);
         return false;
     }
-    const int64_t seq = replicated_wal_->next_seq_no();
+    const int64_t seq = replicated_wal().next_seq_no();
     const int64_t wall_time_ns = config_.wall_clock->now_ns();
     pubsub_itc_fw_app::WalRecord envelope{};
     envelope.seq_no = seq;
@@ -2938,10 +2948,10 @@ bool SequencerThread::write_own_command(int16_t inner_pdu_id, const uint8_t* byt
     // Sent to the engine as an order is, once committed and while an engine leads, and never ahead of an order already
     // waiting.
     if (orders_.held_orders_wait_on_the_follower()) {
-        replicated_wal_->follower_too_far_behind("its storage for orders waiting on the follower is full", std::chrono::steady_clock::now());
+        replicated_wal().follower_too_far_behind("its storage for orders waiting on the follower is full", std::chrono::steady_clock::now());
     }
     orders_.hold_own_command(envelope, bytes, size);
-    release_held_orders_through(replicated_wal_->committed_through());
+    release_held_orders_through(replicated_wal().committed_through());
     return true;
 }
 
@@ -2953,7 +2963,7 @@ std::optional<SequencerThread::ReportInWal> SequencerThread::first_report_answer
     const int64_t command_seq_no = command.record_id;
     // The WAL remembers where the first answer to each recent command is, and a command sent again is almost always
     // recent, so the WAL is searched only when it cannot say (docs/bug_list.md, BUG-0260).
-    const pubsub_itc_fw::RecentAnswers::Lookup known = replicated_wal_->first_answer_to(command_seq_no);
+    const pubsub_itc_fw::RecentAnswers::Lookup known = replicated_wal().first_answer_to(command_seq_no);
     if (known.kind == pubsub_itc_fw::RecentAnswers::Kind::none_yet) {
         return std::nullopt;
     }
@@ -3173,7 +3183,7 @@ void SequencerThread::handle_engine_position(const pubsub_itc_fw::ConnectionID& 
 void SequencerThread::release_orders_that_waited_for_the_engine() {
     // The orders that arrived meanwhile now go the way they would have gone: once their records are
     // committed, which may already be the case.
-    release_held_orders_through(replicated_wal_->committed_through());
+    release_held_orders_through(replicated_wal().committed_through());
 }
 
 void SequencerThread::publish_released_position() {
@@ -3558,7 +3568,7 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
         reports_.send_held_for_session(identity);
     }
     const std::optional<MemberSessions::Resume> resumed =
-        sessions_.resume(identity, view.reset_seq_nums, bound.previous_session_died, role_ == pubsub_itc_fw_app::Role::leader, replicated_wal_->last_seq_no());
+        sessions_.resume(identity, view.reset_seq_nums, bound.previous_session_died, role_ == pubsub_itc_fw_app::Role::leader, replicated_wal().last_seq_no());
     if (!resumed.has_value()) {
         return;
     }

@@ -19,6 +19,7 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 
 namespace sequencer {
 
@@ -30,7 +31,7 @@ pubsub_itc_fw_app::TechnicalEvent HaltAndVoidRequests::technical_event(Trading t
         throw pubsub_itc_fw::PreconditionAssertion("HaltAndVoidRequests::technical_event: the trading day has not started", __FILE__, __LINE__);
     }
     pubsub_itc_fw_app::TechnicalEvent event{};
-    event.phase = trading_phase.latest()->phase;
+    event.phase = pubsub_itc_fw::required_value(trading_phase.latest(), "HaltAndVoidRequests: the latest trading phase").phase;
     event.halted = trading == Trading::halts;
     event.trading_day = trading_phase.trading_day();
     event.reason = reason;
@@ -55,9 +56,11 @@ void HaltAndVoidRequests::operator_request(const pubsub_itc_fw::ConnectionID& co
     const TradingHaltState& trading_halt = links_.trading_halt();
     if (halt) {
         if (trading_halt.halted()) {
+            const TradingHaltState::TechnicalEventRecord halted_by =
+                pubsub_itc_fw::required_value(trading_halt.latest(), "HaltAndVoidRequests: the latest trading halt");
             answer(connection, operator_name, pubsub_itc_fw_app::OperatorHaltOutcome::AlreadyHalted, 0,
-                   fmt::format("trading is halted already, by the TechnicalEvent at seq={} ({}), so nothing was written", trading_halt.latest()->seq_no,
-                               pubsub_itc_fw_app::to_string(trading_halt.latest()->reason)));
+                   fmt::format("trading is halted already, by the TechnicalEvent at seq={} ({}), so nothing was written", halted_by.seq_no,
+                               pubsub_itc_fw_app::to_string(halted_by.reason)));
             return;
         }
         // Nothing is cancelled: an operator's halt keeps the book, and the operator's reasons are not the venue's to guess.
@@ -82,7 +85,7 @@ void HaltAndVoidRequests::operator_request(const pubsub_itc_fw::ConnectionID& co
         answer(connection, operator_name, pubsub_itc_fw_app::OperatorHaltOutcome::CommandRecordNearlyFull, 0,
                fmt::format("the record of command identifiers is nearly full, so the halt at seq={} cannot be lifted until the next trading day: lifted, "
                            "new orders would fill it. Cancels are still carried out",
-                           trading_halt.latest()->seq_no));
+                           pubsub_itc_fw::required_value(trading_halt.latest(), "HaltAndVoidRequests: the latest trading halt").seq_no));
         return;
     }
     switch (trading_halt.may_lift(links_.an_engine_takes_orders(), links_.highest_command_answered())) {
@@ -92,22 +95,26 @@ void HaltAndVoidRequests::operator_request(const pubsub_itc_fw::ConnectionID& co
         case TradingHaltState::Lift::NoEngineLeads:
             answer(connection, operator_name, pubsub_itc_fw_app::OperatorHaltOutcome::NoEngineLeads, 0,
                    fmt::format("no matching engine leads, so the halt at seq={} is not lifted: start a matching engine, wait for it to lead, and ask again",
-                               trading_halt.latest()->seq_no));
+                               pubsub_itc_fw::required_value(trading_halt.latest(), "HaltAndVoidRequests: the latest trading halt").seq_no));
             return;
-        case TradingHaltState::Lift::ReportsOutstanding:
+        case TradingHaltState::Lift::ReportsOutstanding: {
             // The leading engine has not yet answered every order and cancel written before the halt, so some member has not
             // yet been sent its rejections and its cancels: the engine sends every report of a command before it applies the
             // next.
+            const TradingHaltState::TechnicalEventRecord halted_by =
+                pubsub_itc_fw::required_value(trading_halt.latest(), "HaltAndVoidRequests: the latest trading halt");
             answer(connection, operator_name, pubsub_itc_fw_app::OperatorHaltOutcome::ReportsOutstanding, 0,
                    fmt::format("the WAL holds no report yet answering seq={}, the last order or cancel before the halt at seq={} (the latest command "
                                "answered is seq={}), so the halt is not lifted: the leading engine is still working through the orders the venue held. Ask "
                                "again shortly",
-                               trading_halt.latest()->last_members_command_before, trading_halt.latest()->seq_no, links_.highest_command_answered()));
+                               halted_by.last_members_command_before, halted_by.seq_no, links_.highest_command_answered()));
             return;
+        }
         case TradingHaltState::Lift::Allowed:
             break;
     }
-    const TradingHaltState::TechnicalEventRecord halted_by = *trading_halt.latest();
+    const TradingHaltState::TechnicalEventRecord halted_by =
+        pubsub_itc_fw::required_value(trading_halt.latest(), "HaltAndVoidRequests: the latest trading halt");
     const pubsub_itc_fw_app::TechnicalEvent event = technical_event(Trading::lifts, pubsub_itc_fw_app::TechnicalEventReason::LiftedByOperator);
     const int64_t seq_no = links_.next_seq_no();
     if (!links_.write_technical_event(event)) {
@@ -135,10 +142,12 @@ int64_t HaltAndVoidRequests::command_record_halt() {
     }
     const TradingHaltState& trading_halt = links_.trading_halt();
     if (trading_halt.halted()) {
+        const TradingHaltState::TechnicalEventRecord halted_by =
+            pubsub_itc_fw::required_value(trading_halt.latest(), "HaltAndVoidRequests: the latest trading halt");
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Critical,
                    "HaltAndVoidRequests: the record of command identifiers is nearly full, and trading is halted already, by the TechnicalEvent at seq={} "
                    "({}) -- that halt cannot now be lifted until the next trading day; cancels are still carried out",
-                   trading_halt.latest()->seq_no, pubsub_itc_fw_app::to_string(trading_halt.latest()->reason));
+                   halted_by.seq_no, pubsub_itc_fw_app::to_string(halted_by.reason));
         return 0;
     }
     const pubsub_itc_fw_app::TechnicalEvent event = technical_event(Trading::halts, pubsub_itc_fw_app::TechnicalEventReason::CommandRecordNearlyFull);

@@ -12,6 +12,7 @@
 #include <pubsub_itc_fw/ExpandableSlabAllocator.hpp>
 #include <pubsub_itc_fw/FixedCapacityRingBuffer.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/SlabHandle.hpp>
 
 namespace pubsub_itc_fw {
@@ -120,7 +121,7 @@ class WaitingSendQueue {
         if (empty()) {
             throw PreconditionAssertion("WaitingSendQueue::front: the queue is empty", __FILE__, __LINE__);
         }
-        return ring_->front();
+        return ring().front();
     }
 
     /// The send @p position places behind the oldest: at(0) is front(). @p position must be less than size().
@@ -128,7 +129,7 @@ class WaitingSendQueue {
         if (position >= size()) {
             throw PreconditionAssertion("WaitingSendQueue::at: no send at that position", __FILE__, __LINE__);
         }
-        return ring_->at(position);
+        return ring().at(position);
     }
 
     /**
@@ -140,9 +141,9 @@ class WaitingSendQueue {
         if (empty()) {
             throw PreconditionAssertion("WaitingSendQueue::pop_front: the queue is empty", __FILE__, __LINE__);
         }
-        bytes_ -= ring_->front().byte_count;
-        ring_->pop_front();
-        if (ring_->empty()) {
+        bytes_ -= ring().front().byte_count;
+        ring().pop_front();
+        if (ring().empty()) {
             ring_.reset();
         }
     }
@@ -150,7 +151,7 @@ class WaitingSendQueue {
     /// Returns the chunk of every send still waiting to its allocator, and empties the queue.
     void release_all() {
         while (!empty()) {
-            const WaitingSend send = ring_->front();
+            const WaitingSend send = ring().front();
             pop_front();
             send.allocator->deallocate(send.slab_id, send.chunk);
         }
@@ -178,12 +179,22 @@ class WaitingSendQueue {
   private:
     static constexpr size_t initial_capacity = 64;
 
+    /// The storage for the waiting sends, which exists while the queue is not empty.
+    [[nodiscard]] FixedCapacityRingBuffer<WaitingSend>& ring() {
+        return required_value(ring_, "WaitingSendQueue: the storage for waiting sends");
+    }
+
+    /// The same as the version above, for a queue that may not be changed.
+    [[nodiscard]] const FixedCapacityRingBuffer<WaitingSend>& ring() const {
+        return required_value(ring_, "WaitingSendQueue: the storage for waiting sends");
+    }
+
     /// Moves the sends, in order, into storage twice the size, or as large as the limit allows.
     void grow(size_t maximum_sends) {
-        FixedCapacityRingBuffer<WaitingSend> larger(std::min(ring_->capacity() * 2, std::max(maximum_sends, ring_->capacity())));
-        while (!ring_->empty()) {
-            static_cast<void>(larger.push_back(ring_->front()));
-            ring_->pop_front();
+        FixedCapacityRingBuffer<WaitingSend> larger(std::min(ring().capacity() * 2, std::max(maximum_sends, ring().capacity())));
+        while (!ring().empty()) {
+            static_cast<void>(larger.push_back(ring().front()));
+            ring().pop_front();
         }
         ring_.emplace(std::move(larger));
     }

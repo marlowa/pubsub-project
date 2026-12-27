@@ -72,6 +72,7 @@
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorControlCommand.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/StringUtils.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -2794,8 +2795,9 @@ void FixOrderGatewayThread::set_member_reading(MemberReading reading) {
             deliver_raw_bytes_again(connection);
         }
     }
-    report(pubsub_itc_fw::CommandReadingChanged{paused, static_cast<int64_t>(unanswered_commands_->unanswered()),
-                                                static_cast<int64_t>(unanswered_commands_->most_unanswered())});
+    const pubsub_itc_fw::UnansweredCommands& unanswered =
+        pubsub_itc_fw::required_value(unanswered_commands_, "FixOrderGatewayThread: the store of unanswered commands");
+    report(pubsub_itc_fw::CommandReadingChanged{paused, static_cast<int64_t>(unanswered.unanswered()), static_cast<int64_t>(unanswered.most_unanswered())});
 }
 
 void FixOrderGatewayThread::on_connection_writable(pubsub_itc_fw::ConnectionID id) {

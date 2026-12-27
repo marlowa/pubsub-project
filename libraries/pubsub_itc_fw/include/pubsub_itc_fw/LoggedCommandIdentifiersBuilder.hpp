@@ -21,6 +21,7 @@
 #include <pubsub_itc_fw/CpuPinning.hpp>
 #include <pubsub_itc_fw/LoggedCommandIdentifiers.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/ThreadWithJoinTimeout.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
@@ -111,7 +112,7 @@ class LoggedCommandIdentifiersBuilder {
      */
     [[nodiscard]] LoggedCommandIdentifiers take() {
         thread_.join();
-        LoggedCommandIdentifiers record = std::move(*built_);
+        LoggedCommandIdentifiers record = std::move(built());
         built_.reset();
         return record;
     }
@@ -214,26 +215,26 @@ class LoggedCommandIdentifiersBuilder {
         }
         const CommandIdentityInterface::RecordIdentity found = identity_->identity_of(*contents, scratch_.data(), identity_buffer_.data());
         if (found.refused_cancel_size > 0 && found.order_size > 0 && found.refused_cancel_size + found.order_size <= identity_buffer_.size()) {
-            static_cast<void>(built_->free_order(built_->number_of(std::string_view(identity_buffer_.data(), found.refused_cancel_size)),
-                                                 built_->number_of(std::string_view(identity_buffer_.data() + found.refused_cancel_size, found.order_size))));
+            static_cast<void>(built().free_order(built().number_of(std::string_view(identity_buffer_.data(), found.refused_cancel_size)),
+                                                 built().number_of(std::string_view(identity_buffer_.data() + found.refused_cancel_size, found.order_size))));
             return;
         }
         const size_t identity_size = found.size;
         if (identity_size == 0 || identity_size > identity_buffer_.size()) {
             return;
         }
-        const uint64_t number = built_->number_of(std::string_view(identity_buffer_.data(), identity_size));
+        const uint64_t number = built().number_of(std::string_view(identity_buffer_.data(), identity_size));
         // A cancel has an entry only if the order it names has one and no cancel yet, the rule the leader applied when it
         // wrote the cancel; records are read in the order they were written, so the two give the same entries
         // (docs/availability/the_record_of_commands_never_stops_trading.md, section 3.2).
         if (found.is_cancel) {
             if (found.order_size > 0 && identity_size + found.order_size <= identity_buffer_.size()) {
-                const uint64_t order = built_->number_of(std::string_view(identity_buffer_.data() + identity_size, found.order_size));
-                static_cast<void>(built_->add_cancel(number, order, position));
+                const uint64_t order = built().number_of(std::string_view(identity_buffer_.data() + identity_size, found.order_size));
+                static_cast<void>(built().add_cancel(number, order, position));
             }
             return;
         }
-        static_cast<void>(built_->add(number, position));
+        static_cast<void>(built().add(number, position));
     }
 
     size_t capacity_{0};
@@ -245,6 +246,12 @@ class LoggedCommandIdentifiersBuilder {
     // Before the record, which writes to it when it frees its table, so that it is destroyed after the record.
     MemoryLockRecord lock_record_;
     std::optional<LoggedCommandIdentifiers> built_;
+
+    /// The record being built, which exists from the start of the build until it is taken.
+    [[nodiscard]] LoggedCommandIdentifiers& built() {
+        return required_value(built_, "LoggedCommandIdentifiersBuilder: the record being built");
+    }
+
     AllocationGrowthReporter growth_reporter_;
     size_t table_bytes_{0};
     std::chrono::milliseconds reserve_time_{0};

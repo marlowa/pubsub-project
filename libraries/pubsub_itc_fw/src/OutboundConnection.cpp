@@ -20,6 +20,7 @@
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/ServiceEndpoints.hpp>
 #include <pubsub_itc_fw/SimpleSpan.hpp>
 #include <pubsub_itc_fw/SlabHandle.hpp>
@@ -69,7 +70,8 @@ void OutboundConnection::on_connected(std::unique_ptr<TcpSocket> socket) {
     connector_.reset();
 
     if (tls_context_) {
-        const int64_t buffer_capacity = endpoints_.tls->raw_buffer_capacity;
+        const int64_t buffer_capacity =
+            required_value(endpoints_.tls, "OutboundConnection: the TLS settings of a connection that uses TLS").raw_buffer_capacity;
         // The certificate must name the host of the endpoint this connection reached, primary or secondary (BUG-0342).
         const std::string& server_host = trying_secondary_ ? endpoints_.secondary.host : endpoints_.primary.host;
         protocol_handler_ = TlsRawBytesProtocolHandler::for_connection_to(server_host, id_, *socket_, target_thread_, buffer_capacity, *tls_context_, logger_);

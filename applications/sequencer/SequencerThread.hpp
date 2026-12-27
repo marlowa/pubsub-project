@@ -34,6 +34,7 @@
 #include <sequencer_test_events.hpp>
 
 #include <pubsub_itc_fw/ReplicatedWal.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
 #include <pubsub_itc_fw/WalFollowerService.hpp>
@@ -346,6 +347,14 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // instance leads: the library's replicated WAL (docs/availability/replicated_wal_in_the_library.md).
     // Constructed at the initial event.
     std::optional<pubsub_itc_fw::ReplicatedWal> replicated_wal_;
+    /// The replicated WAL, which exists from the initial event on.
+    [[nodiscard]] pubsub_itc_fw::ReplicatedWal& replicated_wal() {
+        return pubsub_itc_fw::required_value(replicated_wal_, "SequencerThread: the replicated WAL");
+    }
+    /// The same as the version above, for a thread that may not be changed.
+    [[nodiscard]] const pubsub_itc_fw::ReplicatedWal& replicated_wal() const {
+        return pubsub_itc_fw::required_value(replicated_wal_, "SequencerThread: the replicated WAL");
+    }
 
     // The component's background cores, from the CPU layout, for the helper threads this thread starts;
     // empty when no layout was read.

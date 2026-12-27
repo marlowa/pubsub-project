@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <optional>
 
+#include <pubsub_itc_fw/RequiredValue.hpp>
+
 namespace sequencer {
 
 /**
@@ -267,7 +269,8 @@ class StalledEngineRule {
 
     // Whether the last report sent, the pair of epoch and number, differs in this round's answer from @p previous.
     [[nodiscard]] bool reports_moved(const Position& previous) const {
-        return round_answer_->reports_sent_epoch != previous.reports_sent_epoch || round_answer_->reports_sent_through != previous.reports_sent_through;
+        const Position& this_round = pubsub_itc_fw::required_value(round_answer_, "StalledEngineRule: this round's answer");
+        return this_round.reports_sent_epoch != previous.reports_sent_epoch || this_round.reports_sent_through != previous.reports_sent_through;
     }
 
     void judge_sending(int64_t now_ns, const std::optional<Position>& previous) {

@@ -171,9 +171,10 @@ std::tuple<bool, std::string> apply_background_affinity(const std::string& layou
         return {false, "the Quill backend thread has not started, so it cannot be moved out of the hot-path cores"};
     }
 
-    if (layout.quill_backend_core().has_value()) {
-        if (!pin_tid_to_core(quill_thread_id, layout.quill_backend_core().value())) {
-            return {false, "failed to pin the Quill backend thread to background CPU " + std::to_string(layout.quill_backend_core().value().get_value())};
+    const std::optional<CpuId>& quill_backend_core = layout.quill_backend_core();
+    if (quill_backend_core.has_value()) {
+        if (!pin_tid_to_core(quill_thread_id, *quill_backend_core)) {
+            return {false, "failed to pin the Quill backend thread to background CPU " + std::to_string(quill_backend_core->get_value())};
         }
     } else if (!apply_thread_affinity_mask(quill_thread_id, layout.background_cores())) {
         return {false, "failed to mask the Quill backend thread to background cores " + format_cpu_list(layout.background_cores())};

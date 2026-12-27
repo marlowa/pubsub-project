@@ -23,6 +23,7 @@
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
@@ -133,7 +134,8 @@ void WitnessThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn
         return;
     }
 
-    const pubsub_itc_fw::LeaseVoter::Answer answer = voter_->consider(request.candidate_instance_id, request.epoch, std::chrono::steady_clock::now());
+    const pubsub_itc_fw::LeaseVoter::Answer answer = pubsub_itc_fw::required_value(voter_, "WitnessThread: the voter")
+                                                         .consider(request.candidate_instance_id, request.epoch, std::chrono::steady_clock::now());
 
     if (answer.verdict == pubsub_itc_fw::LeaseVoter::Verdict::Granted) {
         pubsub_itc_fw::LeaseGrant grant{};

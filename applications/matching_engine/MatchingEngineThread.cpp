@@ -50,6 +50,7 @@
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <pubsub_itc_fw/StoreCapacityDiffersException.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
@@ -327,8 +328,9 @@ void MatchingEngineThread::on_app_ready_event() {
         if (test_events_.has_value()) {
             lease_agent_->report_test_events_to(*test_events_);
         }
-        lease_agent_->keep_promises_in(*background_promise_recorder_, lease_promise_store_.load(), lease_promise_store_.load_statement(),
-                                       std::chrono::steady_clock::now());
+        pubsub_itc_fw::required_value(lease_agent_, "MatchingEngineThread: the lease agent")
+            .keep_promises_in(pubsub_itc_fw::required_value(background_promise_recorder_, "MatchingEngineThread: the background promise recorder"),
+                              lease_promise_store_.load(), lease_promise_store_.load_statement(), std::chrono::steady_clock::now());
         lease_tick_timer_id_ = create_recurring_timer_checked_between_messages();
         start_timer(lease_tick_timer_id_, pubsub_itc_fw::LeaseTiming::tick_interval);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
@@ -1283,7 +1285,7 @@ void MatchingEngineThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     }
 
     if (id == lease_tick_timer_id_) {
-        act_on(lease_agent_->on_tick(std::chrono::steady_clock::now()));
+        act_on(pubsub_itc_fw::required_value(lease_agent_, "MatchingEngineThread: the lease agent").on_tick(std::chrono::steady_clock::now()));
         return;
     }
 }
@@ -1371,12 +1373,13 @@ void MatchingEngineThread::adopt_leader_role() {
 void MatchingEngineThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
     // On taking the lead the epoch was written before the request was sent, so nothing is written here then.
     const auto recording_began = std::chrono::steady_clock::now();
-    set_epoch(lease_agent_->highest_epoch());
+    set_epoch(pubsub_itc_fw::required_value(lease_agent_, "MatchingEngineThread: the lease agent").highest_epoch());
     const auto spent_recording = std::chrono::steady_clock::now() - recording_began;
     switch (change) {
         case pubsub_itc_fw::PairLeaseAgent::Change::BecameLeader:
             // How much of the lease is left now that the epoch is recorded, and how long recording it took since the grant.
-            epoch_recording_.acted_on_taking_the_lead(lease_agent_->lease_expires_at(), std::chrono::steady_clock::now(), spent_recording);
+            epoch_recording_.acted_on_taking_the_lead(pubsub_itc_fw::required_value(lease_agent_, "MatchingEngineThread: the lease agent").lease_expires_at(),
+                                                      std::chrono::steady_clock::now(), spent_recording);
             // The lease settles the role. An instance that is not already leading catches up from
             // the WAL before it acts on it, whatever it has done so far.
             become_leader_when_current();
@@ -1392,14 +1395,16 @@ void MatchingEngineThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) 
             catch_up_.stop_awaiting_halt();
             enter_follower_state();
             break;
-        case pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads:
+        case pubsub_itc_fw::PairLeaseAgent::Change::AgreedPeerLeads: {
+            const int32_t peer_epoch = pubsub_itc_fw::required_value(lease_agent_, "MatchingEngineThread: the lease agent").highest_epoch();
             if (role_.catching_up() && !role_.catching_up_to_lead()) {
                 // Catching up at startup: follow once the catch-up ends.
-                role_.note_peer_leader(peer_instance_id(), lease_agent_->highest_epoch());
+                role_.note_peer_leader(peer_instance_id(), peer_epoch);
             } else if (role_.role() == MeRole::Unknown) {
-                static_cast<void>(follow_peer_claiming_leadership(peer_instance_id(), lease_agent_->highest_epoch()));
+                static_cast<void>(follow_peer_claiming_leadership(peer_instance_id(), peer_epoch));
             }
             break;
+        }
         case pubsub_itc_fw::PairLeaseAgent::Change::Nothing:
             break;
     }
@@ -1493,9 +1498,10 @@ void MatchingEngineThread::report_present_state() {
     if (peer_settings_check_.has_value()) {
         peer_settings_check_->report_present_state();
     }
-    if (died_applying_check_.outcome().has_value()) {
+    const std::optional<pubsub_itc_fw_app::DiedApplyingOutcome>& died_applying = died_applying_check_.outcome();
+    if (died_applying.has_value()) {
         test_events_->send_event(pubsub_itc_fw_app::DiedApplying::message_pdu_id,
-                                 pubsub_itc_fw_app::DiedApplying{died_applying_check_.command(), *died_applying_check_.outcome()});
+                                 pubsub_itc_fw_app::DiedApplying{died_applying_check_.command(), *died_applying});
     }
     if (role_.role() == MeRole::Reconciling) {
         report_catch_up(pubsub_itc_fw_app::CatchUpStage::Started, catch_up_.position(), 0);
@@ -2475,11 +2481,11 @@ bool MatchingEngineThread::SettingsLinks::says_peer_may_lead() const {
 }
 
 void MatchingEngineThread::SettingsLinks::say_peer_may_not_lead() {
-    owner_.lease_agent_->say_peer_may_not_lead(std::chrono::steady_clock::now());
+    pubsub_itc_fw::required_value(owner_.lease_agent_, "MatchingEngineThread: the lease agent").say_peer_may_not_lead(std::chrono::steady_clock::now());
 }
 
 void MatchingEngineThread::SettingsLinks::say_peer_may_lead() {
-    owner_.lease_agent_->say_peer_may_lead(std::chrono::steady_clock::now());
+    pubsub_itc_fw::required_value(owner_.lease_agent_, "MatchingEngineThread: the lease agent").say_peer_may_lead(std::chrono::steady_clock::now());
 }
 
 void MatchingEngineThread::SettingsLinks::settings_differ(int64_t own_capacity, int64_t peer_capacity, bool barred_peer, bool secrets_differ) {

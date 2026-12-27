@@ -27,6 +27,8 @@
 
 #include <fmt/format.h> // IWYU pragma: keep
 
+#include <pubsub_itc_fw/RequiredValue.hpp>
+
 #include "ReportIdentifiers.hpp"
 
 namespace {
@@ -85,11 +87,12 @@ int main(int argc, char** argv) {
         fmt::print(stderr, "identifier_to_position: {}\n", error.what());
         return 2;
     }
-    identifiers->use_trading_date(*trading_date);
+    matching_engine::ReportIdentifiers& known_identifiers = pubsub_itc_fw::required_value(identifiers, "identifier_to_position: the identifiers");
+    known_identifiers.use_trading_date(*trading_date);
 
     int exit_status = 0;
     for (const std::string& identifier : identifiers_given) {
-        const auto position = identifiers->position_of(identifier);
+        const auto position = known_identifiers.position_of(identifier);
         if (!position.has_value()) {
             fmt::print("{}: not an OrderID or an ExecID of the matching engine (a letter O or E and 16 hexadecimal digits)\n", identifier);
             exit_status = 1;

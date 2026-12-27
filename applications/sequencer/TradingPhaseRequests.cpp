@@ -20,6 +20,7 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 
 namespace sequencer {
 
@@ -127,20 +128,20 @@ void TradingPhaseRequests::state_query(const pubsub_itc_fw::ConnectionID& connec
         return;
     }
     const TradingPhaseState& state = links_.trading_phase();
-    answer(connection, operator_name,
-           Attempt{pubsub_itc_fw_app::TradingPhaseOutcome::StateOnly, 0, 0,
-                   state.started()
-                       ? fmt::format("the venue is in phase {} of trading day {}, entered at seq={}", pubsub_itc_fw_app::to_string(state.latest()->phase),
-                                     state.trading_day(), state.entered_at(state.latest()->phase).value_or(0))
-                       : std::string("the WAL holds no start of day")},
-           pubsub_itc_fw::FwLogLevel::Info);
+    std::string description("the WAL holds no start of day");
+    if (state.started()) {
+        const pubsub_itc_fw_app::TradingPhase phase = pubsub_itc_fw::required_value(state.latest(), "TradingPhaseRequests: the latest trading phase").phase;
+        description = fmt::format("the venue is in phase {} of trading day {}, entered at seq={}", pubsub_itc_fw_app::to_string(phase), state.trading_day(),
+                                  state.entered_at(phase).value_or(0));
+    }
+    answer(connection, operator_name, Attempt{pubsub_itc_fw_app::TradingPhaseOutcome::StateOnly, 0, 0, description}, pubsub_itc_fw::FwLogLevel::Info);
 }
 
 TradingPhaseRequests::Attempt TradingPhaseRequests::start_of_day(std::string_view operator_name, int32_t trading_day,
                                                                  const std::vector<ScheduledPhase>& schedule) {
     const TradingPhaseState& state = links_.trading_phase();
     if (state.started()) {
-        const pubsub_itc_fw_app::TradingPhase current = state.latest()->phase;
+        const pubsub_itc_fw_app::TradingPhase current = pubsub_itc_fw::required_value(state.latest(), "TradingPhaseRequests: the latest trading phase").phase;
         const int64_t entered = state.entered_at(pubsub_itc_fw_app::TradingPhase::StartOfDay).value_or(0);
         if (current != pubsub_itc_fw_app::TradingPhase::StartOfDay) {
             return Attempt{pubsub_itc_fw_app::TradingPhaseOutcome::AlreadyPast, 0, 0,
@@ -255,7 +256,7 @@ void TradingPhaseRequests::schedule_request(const pubsub_itc_fw::ConnectionID& c
                         fmt::format("the WAL holds trading day {}, not {}, so nothing was written", state.trading_day(), trading_day));
         return;
     }
-    const pubsub_itc_fw_app::TradingPhase current = state.latest()->phase;
+    const pubsub_itc_fw_app::TradingPhase current = pubsub_itc_fw::required_value(state.latest(), "TradingPhaseRequests: the latest trading phase").phase;
     const std::string problem = schedule_problem(current, schedule);
     if (!problem.empty()) {
         answer_schedule(
@@ -278,7 +279,7 @@ void TradingPhaseRequests::scheduled_check(int64_t now_utc_ns, int64_t check_int
     if (!links_.leading() || !state.started()) {
         return;
     }
-    const pubsub_itc_fw_app::TradingPhase current = state.latest()->phase;
+    const pubsub_itc_fw_app::TradingPhase current = pubsub_itc_fw::required_value(state.latest(), "TradingPhaseRequests: the latest trading phase").phase;
     if (current == pubsub_itc_fw_app::TradingPhase::EndOfDayEnd) {
         // Only for an end this instance wrote: one that started on a WAL already ending the day, as a check does on a copy
         // of a day's WAL, goes on serving it. A leader restarted after the end has already exited on its last-state file.
@@ -340,7 +341,7 @@ TradingPhaseRequests::Attempt TradingPhaseRequests::move_on(pubsub_itc_fw_app::T
             pubsub_itc_fw_app::TradingPhaseOutcome::NotNext, 0, 0,
             fmt::format("the WAL holds no start of day yet, and every other phase follows it; phase {} was not written", pubsub_itc_fw_app::to_string(phase))};
     }
-    const pubsub_itc_fw_app::TradingPhase current = state.latest()->phase;
+    const pubsub_itc_fw_app::TradingPhase current = pubsub_itc_fw::required_value(state.latest(), "TradingPhaseRequests: the latest trading phase").phase;
     if (phase_order(phase) != phase_order(current) + 1) {
         return Attempt{pubsub_itc_fw_app::TradingPhaseOutcome::NotNext, 0, 0,
                        fmt::format("the venue is in phase {}, and phase {} is not the one after it; phases are entered one at a time, in order, and "
@@ -351,11 +352,12 @@ TradingPhaseRequests::Attempt TradingPhaseRequests::move_on(pubsub_itc_fw_app::T
     // orders the venue holds: nobody then knows which orders are open, so none can be cancelled at the close, and a person
     // resolves the halt first (docs/venue/trading_day_plan.md, section 2.6).
     const TradingHaltState& halt = links_.trading_halt();
-    if (halt.halted() && halt.latest()->reason == pubsub_itc_fw_app::TechnicalEventReason::CannotAccountForBook) {
+    if (halt.halted() && pubsub_itc_fw::required_value(halt.latest(), "TradingPhaseRequests: the latest trading halt").reason ==
+                             pubsub_itc_fw_app::TechnicalEventReason::CannotAccountForBook) {
         return Attempt{pubsub_itc_fw_app::TradingPhaseOutcome::NotReady, 0, 0,
                        fmt::format("trading is halted by the TechnicalEvent at seq={} because a matching engine cannot account for the orders the venue "
                                    "holds; a person resolves that halt before the venue moves on, and nothing was written",
-                                   halt.latest()->seq_no)};
+                                   pubsub_itc_fw::required_value(halt.latest(), "TradingPhaseRequests: the latest trading halt").seq_no)};
     }
     // Pre-open waits until the leading engine has acted on the start of day: every record before pre-open is one this
     // sequencer wrote for the start of the day, and the start of day is the last of them that the engine is sent. The end
@@ -461,7 +463,8 @@ void TradingPhaseRequests::publisher_gone(const pubsub_itc_fw::ConnectionID& con
 
 void TradingPhaseRequests::end_of_day_end_check(int64_t now_utc_ns) {
     const TradingPhaseState& state = links_.trading_phase();
-    const int64_t begin_seq_no = state.entered_at(pubsub_itc_fw_app::TradingPhase::EndOfDayBegin).value_or(state.latest()->seq_no);
+    const int64_t begin_seq_no = state.entered_at(pubsub_itc_fw_app::TradingPhase::EndOfDayBegin)
+                                     .value_or(pubsub_itc_fw::required_value(state.latest(), "TradingPhaseRequests: the latest trading phase").seq_no);
     copies_.start(begin_seq_no, now_utc_ns);
     const EndOfDayCopies::Assessment assessment = copies_.assess(links_.follower_sequencer_holds_through(), now_utc_ns);
     if (assessment.verdict == EndOfDayCopies::Verdict::Waiting) {
@@ -502,7 +505,8 @@ void TradingPhaseRequests::stop_once_the_follower_holds_the_end(int64_t now_utc_
         return;
     }
     const TradingPhaseState& state = links_.trading_phase();
-    const int64_t end_seq_no = state.entered_at(pubsub_itc_fw_app::TradingPhase::EndOfDayEnd).value_or(state.latest()->seq_no);
+    const int64_t end_seq_no = state.entered_at(pubsub_itc_fw_app::TradingPhase::EndOfDayEnd)
+                                   .value_or(pubsub_itc_fw::required_value(state.latest(), "TradingPhaseRequests: the latest trading phase").seq_no);
     if (!end_seen_at_ns_.has_value()) {
         end_seen_at_ns_ = now_utc_ns;
     }
@@ -535,7 +539,8 @@ void TradingPhaseRequests::answer(const pubsub_itc_fw::ConnectionID& connection,
     reply.outcome = attempt.outcome;
     reply.day_started = state.started();
     reply.trading_day = state.trading_day();
-    reply.phase = state.started() ? state.latest()->phase : pubsub_itc_fw_app::TradingPhase::StartOfDay;
+    reply.phase = state.started() ? pubsub_itc_fw::required_value(state.latest(), "TradingPhaseRequests: the latest trading phase").phase
+                                  : pubsub_itc_fw_app::TradingPhase::StartOfDay;
     reply.halted = links_.trading_halt().halted();
     reply.technical_event_seq_no = attempt.technical_event_seq_no;
     reply.schedule_seq_no = attempt.schedule_seq_no;
@@ -552,7 +557,8 @@ void TradingPhaseRequests::answer_schedule(const pubsub_itc_fw::ConnectionID& co
     reply.outcome = outcome;
     reply.day_started = state.started();
     reply.trading_day = state.trading_day();
-    reply.phase = state.started() ? state.latest()->phase : pubsub_itc_fw_app::TradingPhase::StartOfDay;
+    reply.phase = state.started() ? pubsub_itc_fw::required_value(state.latest(), "TradingPhaseRequests: the latest trading phase").phase
+                                  : pubsub_itc_fw_app::TradingPhase::StartOfDay;
     reply.halted = links_.trading_halt().halted();
     reply.schedule_seq_no = schedule_seq_no;
     reply.explanation = explanation;

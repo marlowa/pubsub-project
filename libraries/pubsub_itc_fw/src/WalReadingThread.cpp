@@ -469,7 +469,8 @@ int64_t WalReadingThread::read_application_value() {
     for (int read = 0; read < application_value_segments; ++read) {
         WalCursor cursor;
         cursor.open(wal_directory_, WalPosition{segment, 0});
-        std::optional<int64_t> highest;
+        bool found = false;
+        int64_t highest = 0;
         while (is_before(cursor.position(), written)) {
             int64_t record_id = 0;
             const uint8_t* bytes = nullptr;
@@ -487,12 +488,13 @@ int64_t WalReadingThread::read_application_value() {
                 continue;
             }
             const std::optional<int64_t> value = application_value_reader_(record_id, *contents);
-            if (value.has_value() && (!highest.has_value() || *value > *highest)) {
-                highest = value;
+            if (value.has_value() && (!found || *value > highest)) {
+                highest = *value;
+                found = true;
             }
         }
-        if (highest.has_value()) {
-            return *highest;
+        if (found) {
+            return highest;
         }
         if (segment == 0) {
             break;

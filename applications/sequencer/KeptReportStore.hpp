@@ -118,7 +118,11 @@ class KeptReportStore {
      */
     size_t discard_through(const EngineReportPosition& forwarded_through) {
         size_t discarded = 0;
-        while (!entries_.empty() && entries_.front().position.has_value() && entries_.front().position->is_before_or_at(forwarded_through)) {
+        while (!entries_.empty()) {
+            const std::optional<EngineReportPosition>& oldest_position = entries_.front().position;
+            if (!oldest_position.has_value() || !oldest_position->is_before_or_at(forwarded_through)) {
+                break;
+            }
             discard_oldest();
             ++discarded;
         }
