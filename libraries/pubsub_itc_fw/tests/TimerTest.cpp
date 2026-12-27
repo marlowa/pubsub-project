@@ -925,8 +925,8 @@ class ThreeTimersFloodedThread : public ApplicationThread {
 
     void on_app_ready_event() override {
         for (size_t index = 0; index < ids_.size(); ++index) {
-            ids_[index] = create_timer(TimerType(TimerType::Recurring));
-            start_timer(ids_[index], three_timer_intervals[index]);
+            ids_.at(index) = create_timer(TimerType(TimerType::Recurring));
+            start_timer(ids_.at(index), three_timer_intervals.at(index));
         }
         timer_started.store(true, std::memory_order_release);
     }
@@ -939,8 +939,8 @@ class ThreeTimersFloodedThread : public ApplicationThread {
             return;
         }
         for (size_t index = 0; index < ids_.size(); ++index) {
-            if (ids_[index] == id) {
-                runs_soon_after_the_flood[index].fetch_add(1, std::memory_order_acq_rel);
+            if (ids_.at(index) == id) {
+                runs_soon_after_the_flood.at(index).fetch_add(1, std::memory_order_acq_rel);
             }
         }
     }
@@ -970,9 +970,9 @@ TEST_F(TimerTest, EachOfABusyThreadsTimersRunsOnceAfterAFloodWhateverItsInterval
     ASSERT_TRUE(wait_for([&] { return thread->messages_handled.load(std::memory_order_acquire) >= flood_messages; }, 10 * wait_milliseconds));
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     for (size_t index = 0; index < three_timer_intervals.size(); ++index) {
-        const int runs = thread->runs_soon_after_the_flood[index].load();
-        EXPECT_GE(runs, 1) << "the timer of " << three_timer_intervals[index].count() << " ms did not run after the flood";
-        EXPECT_LE(runs, 2) << "the timer of " << three_timer_intervals[index].count() << " ms ran " << runs << " times at once after the flood";
+        const int runs = thread->runs_soon_after_the_flood.at(index).load();
+        EXPECT_GE(runs, 1) << "the timer of " << three_timer_intervals.at(index).count() << " ms did not run after the flood";
+        EXPECT_LE(runs, 2) << "the timer of " << three_timer_intervals.at(index).count() << " ms ran " << runs << " times at once after the flood";
     }
 }
 

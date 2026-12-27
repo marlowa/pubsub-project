@@ -91,7 +91,7 @@ constexpr auto report_time_limit = std::chrono::seconds(20);
 const pubsub_itc_fw::ThreadID publishing_thread_id{1};
 const pubsub_itc_fw::ThreadID report_thread_id{2};
 
-enum class ExternalTopic : int32_t { order_events };
+enum class ExternalTopic : uint8_t { order_events };
 
 std::string_view to_string([[maybe_unused]] ExternalTopic topic) {
     return "order_events";
@@ -205,7 +205,8 @@ std::vector<StoredMessage> read_every_message(const std::string& bootstrap_serve
             StoredMessage stored;
             stored.key.assign(static_cast<const char*>(message->key), message->key_len);
             const auto* payload = static_cast<const uint8_t*>(message->payload);
-            stored.value.assign(payload, payload + message->len);
+            // librdkafka gives the payload as a pointer and a length.
+            stored.value.assign(payload, payload + message->len); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
             rd_kafka_headers_t* headers = nullptr;
             if (rd_kafka_message_headers(message, &headers) == RD_KAFKA_RESP_ERR_NO_ERROR) {
                 const char* name = nullptr;
@@ -238,19 +239,19 @@ void store_message_of_another_program(const std::string& bootstrap_servers, cons
     }
     const std::string payload = "not an event of this program's";
     // Given as an array, as KafkaProducer gives them. librdkafka's macros for rd_kafka_producev expand to GNU statement
-    // expressions, which the clang build refuses.
+    // expressions, which the clang build refuses. rd_kafka_vu_t is librdkafka's C union of the kinds of argument.
     std::array<rd_kafka_vu_t, 4> arguments{};
     arguments[0].vtype = RD_KAFKA_VTYPE_TOPIC;
-    arguments[0].u.cstr = full_topic_name;
+    arguments[0].u.cstr = full_topic_name; // NOLINT(cppcoreguidelines-pro-type-union-access)
     arguments[1].vtype = RD_KAFKA_VTYPE_MSGFLAGS;
-    arguments[1].u.i = RD_KAFKA_MSG_F_COPY;
+    arguments[1].u.i = RD_KAFKA_MSG_F_COPY; // NOLINT(cppcoreguidelines-pro-type-union-access)
     arguments[2].vtype = RD_KAFKA_VTYPE_VALUE;
     // librdkafka copies the payload and does not change it.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- the pointer librdkafka takes is not const
-    arguments[2].u.mem.ptr = const_cast<char*>(payload.data());
-    arguments[2].u.mem.size = payload.size();
+    arguments[2].u.mem.ptr = const_cast<char*>(payload.data()); // NOLINT(cppcoreguidelines-pro-type-union-access)
+    arguments[2].u.mem.size = payload.size();                   // NOLINT(cppcoreguidelines-pro-type-union-access)
     arguments[3].vtype = RD_KAFKA_VTYPE_HEADERS;
-    arguments[3].u.headers = kafka_headers;
+    arguments[3].u.headers = kafka_headers; // NOLINT(cppcoreguidelines-pro-type-union-access)
     rd_kafka_error_t* const error_result = rd_kafka_produceva(producer, arguments.data(), arguments.size());
     EXPECT_EQ(error_result, nullptr) << rd_kafka_error_string(error_result);
     if (error_result != nullptr) {
@@ -537,6 +538,8 @@ TEST_F(KafkaProducerTest, AMessageKafkaRefusesBreaksTheProducerUntilItIsStartedA
     ASSERT_EQ(start_producer(), 1);
     ASSERT_TRUE(wait_for_report(Kind::Connected));
     constexpr size_t one_refusal = 1;
+    // librdkafka's mock cluster takes the errors to give as further arguments, one_refusal of them.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
     rd_kafka_mock_push_request_errors(cluster_.get(), produce_request, one_refusal, RD_KAFKA_RESP_ERR_TOPIC_AUTHORIZATION_FAILED);
     ASSERT_EQ(publish(1, 1), 1);
     ASSERT_TRUE(wait_for_report(Kind::Failed));

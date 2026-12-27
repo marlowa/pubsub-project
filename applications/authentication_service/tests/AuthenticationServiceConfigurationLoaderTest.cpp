@@ -91,7 +91,7 @@ std::string credential(const std::string& comp_id, const std::string& extra_keys
     std::string keys = extra_keys;
     for (const auto& [name, value] : required_credential_settings) {
         if (extra_keys.find(name + " =") == std::string::npos) {
-            keys += name + " = " + value + "\n";
+            keys.append(name).append(" = ").append(value).append("\n");
         }
     }
     return scram_only_credential(comp_id, keys);
@@ -115,6 +115,7 @@ class AuthenticationServiceConfigurationLoaderTest : public ::testing::Test {
     }
 
     /// Writes credentials.toml beside the configuration, then loads a configuration made of the given parts.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- each is a different section of a file, named at every call
     AuthenticationServiceConfiguration load(const std::string& credentials_content, const std::string& network = network_section + inactivity_limit,
                                             const std::string& first_lines = "credentials_file = \"credentials.toml\"\n") {
         std::ofstream(directory_ + "/credentials.toml") << credentials_content;
@@ -224,7 +225,7 @@ TEST_F(AuthenticationServiceConfigurationLoaderTest, ACredentialThatLeavesOutARe
         std::string keys;
         for (const auto& [name, value] : required_credential_settings) {
             if (name != left_out) {
-                keys += name + " = " + value + "\n";
+                keys.append(name).append(" = ").append(value).append("\n");
             }
         }
         EXPECT_THROW(load(scram_only_credential("MEMBER1", keys)), pubsub_itc_fw::ConfigurationException) << "accepted without " << left_out;

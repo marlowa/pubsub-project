@@ -18,7 +18,7 @@
 #include <vector>
 
 #include <fcntl.h>
-#include <signal.h>
+#include <signal.h> // NOLINT(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's kill, which <csignal> does not declare
 #include <sys/epoll.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -1363,7 +1363,8 @@ TEST_F(ReactorTest, AnAbandonedThreadStillRunningAbortsTheProcess) {
     if (child == 0) {
         const rlimit no_core_files{0, 0};
         static_cast<void>(::setrlimit(RLIMIT_CORE, &no_core_files));
-        const int null_fd = ::open("/dev/null", O_WRONLY);
+        // open takes a mode as a further argument only when it creates a file, which this does not.
+        const int null_fd = ::open("/dev/null", O_WRONLY); // NOLINT(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
         if (null_fd != -1) {
             static_cast<void>(::dup2(null_fd, STDERR_FILENO));
         }
@@ -1372,7 +1373,7 @@ TEST_F(ReactorTest, AnAbandonedThreadStillRunningAbortsTheProcess) {
     }
     int status = 0;
     const auto deadline = MillisecondClock::now() + MillisecondClock::duration{5000};
-    auto waited = child;
+    int waited = 0;
     // glibc defines WNOHANG, WIFSIGNALED and WTERMSIG in its own internal headers, which are not to be included
     // directly; sys/wait.h, included above, is the header that provides them.
     // NOLINTNEXTLINE(misc-include-cleaner)

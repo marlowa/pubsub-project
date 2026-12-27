@@ -135,6 +135,9 @@ template <typename T> class LockFreeMessageQueue {
  *
  * @tparam T Must be move-constructible.
  */
+// The padding the analyser reports is deliberate: head_, which producers write, and tail_, which the consumer writes,
+// each start a cache line of their own, so that a producer and the consumer do not slow each other down.
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 template <typename T> class LockFreeMessageQueue {
     static_assert(std::is_move_constructible_v<T>, "LockFreeMessageQueue requires a move-constructible element type.");
 

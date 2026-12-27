@@ -73,7 +73,7 @@ void expect_accepted(const KafkaProperties& properties) {
 bool is_readable(const WakeUpDescriptor& descriptor) {
     pollfd watched{descriptor.get(), POLLIN, 0};
     constexpr int do_not_wait = 0;
-    return ::poll(&watched, 1, do_not_wait) == 1 && (watched.revents & POLLIN) != 0;
+    return ::poll(&watched, 1, do_not_wait) == 1 && (static_cast<unsigned int>(watched.revents) & static_cast<unsigned int>(POLLIN)) != 0;
 }
 
 cpu_set_t affinity_of(pthread_t thread) {
