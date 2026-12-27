@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <cstddef>
 #include <iterator>
 #include <stdexcept>
@@ -81,7 +82,21 @@ template <typename T> class SimpleSpan {
      * @brief Construct from C-style array
      */
     // implicit-ctor-ok -- converts from a C array, as std::span does; NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions)
-    template <size_type N> constexpr SimpleSpan(T (&array)[N]) : data_(array), size_(N) {}
+    template <size_type N> constexpr SimpleSpan(T (&array)[N]) : data_(&array[0]), size_(N) {}
+
+    /**
+     * @brief Construct from std::array
+     */
+    // implicit-ctor-ok -- converts from a std::array, as std::span does; NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions)
+    template <size_type N> constexpr SimpleSpan(std::array<value_type, N>& array) : data_(array.data()), size_(N) {}
+
+    /**
+     * @brief Construct from std::array (const) - only for const T
+     */
+    // implicit-ctor-ok -- converts from a const std::array, as std::span does; NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions)
+    template <size_type N> constexpr SimpleSpan(const std::array<value_type, N>& array) : data_(array.data()), size_(N) {
+        static_assert(std::is_const_v<T>, "Cannot create non-const span from const std::array");
+    }
 
     // Copy constructor and assignment (default is fine)
     SimpleSpan(const SimpleSpan&) = default;
@@ -221,6 +236,10 @@ template <typename T> class SimpleSpan {
 
 // --- Deduction guides (C++17) ---
 template <typename T, size_t N> SimpleSpan(T (&)[N]) -> SimpleSpan<T>;
+
+template <typename T, size_t N> SimpleSpan(std::array<T, N>&) -> SimpleSpan<T>;
+
+template <typename T, size_t N> SimpleSpan(const std::array<T, N>&) -> SimpleSpan<const T>;
 
 template <typename T, typename Allocator> SimpleSpan(std::vector<T, Allocator>&) -> SimpleSpan<T>;
 

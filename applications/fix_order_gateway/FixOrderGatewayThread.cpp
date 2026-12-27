@@ -2097,9 +2097,9 @@ void FixOrderGatewayThread::handle_new_order_single(FixSession& session, const P
     char reason_buffer[fix_common::field_over_limit_text_capacity];
     std::string_view reason;
     if (over_limit.exists()) {
-        reason = fix_common::describe_field_over_limit(over_limit, over_limit.fix_name, reason_buffer, sizeof(reason_buffer));
+        reason = fix_common::describe_field_over_limit(over_limit, over_limit.fix_name, reason_buffer);
     } else if (const fix_common::FieldNotUtf8 not_utf8 = fix_common::first_new_order_field_not_utf8(nos); not_utf8.exists()) {
-        reason = fix_common::describe_field_not_utf8(not_utf8.fix_name, reason_buffer, sizeof(reason_buffer));
+        reason = fix_common::describe_field_not_utf8(not_utf8.fix_name, reason_buffer);
     }
     if (!reason.empty()) {
         ++orders_refused_;
@@ -2231,8 +2231,8 @@ void FixOrderGatewayThread::handle_order_cancel_request(FixSession& session, con
             tag_at_fault = Tag::OrigClOrdID;
         }
         char reason_buffer[fix_common::field_over_limit_text_capacity];
-        refuse_cancel(session, message, fix_common::RefusalReason::ValueIncorrect,
-                      fix_common::describe_field_not_utf8(not_utf8.fix_name, reason_buffer, sizeof(reason_buffer)), tag_at_fault);
+        refuse_cancel(session, message, fix_common::RefusalReason::ValueIncorrect, fix_common::describe_field_not_utf8(not_utf8.fix_name, reason_buffer),
+                      tag_at_fault);
         return;
     }
 

@@ -83,7 +83,7 @@ struct OrderWithGroups {
 
 std::string describe(const FieldOverLimit& over) {
     char buffer[field_over_limit_text_capacity];
-    return std::string(describe_field_over_limit(over, over.fix_name, buffer, sizeof(buffer)));
+    return std::string(describe_field_over_limit(over, over.fix_name, buffer));
 }
 
 } // namespaces
@@ -164,7 +164,7 @@ TEST(OrderFieldChecksTest, ALengthOverItsLimitIsDescribedAsTheGatewaysDescribeAC
     const FieldOverLimit over = first_new_order_field_over_limit(with_groups.order, environment_limits());
     EXPECT_EQ(describe(over), "Text exceeds maximum length of 256");
     char buffer[field_over_limit_text_capacity];
-    EXPECT_EQ(describe_field_over_limit(over, over.binary_name, buffer, sizeof(buffer)), "text exceeds maximum length of 256");
+    EXPECT_EQ(describe_field_over_limit(over, over.binary_name, buffer), "text exceeds maximum length of 256");
 }
 
 TEST(OrderFieldChecksTest, TheBinaryGatewaysDecodedOrderIsCheckedByTheSameRules) {

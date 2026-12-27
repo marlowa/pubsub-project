@@ -1,6 +1,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -20,12 +21,18 @@
 namespace fix_session {
 namespace {
 
-constexpr size_t timestamp_length = 17; // YYYYMMDD-HH:MM:SS
+constexpr size_t timestamp_length = 17;                                     // YYYYMMDD-HH:MM:SS
+constexpr size_t timestamp_with_milliseconds_length = timestamp_length + 4; // YYYYMMDD-HH:MM:SS.sss
 
-// Formats one wall-clock instant. Split from fill_utc_timestamp so a *stored* time can be
-// rendered too: a resent report has to say when the event originally happened, which is not
-// the same as when this copy is going out, and only the caller knows which is which.
-void fill_utc_timestamp_from(char* out, int64_t wall_time_ns) {
+// A timestamp in each of the two forms FIX fields use here. The length is part of the type, so a buffer of the wrong size
+// cannot be passed or read, and nothing needs checking when a report is written. Neither holds a terminating NUL.
+using UtcTimestamp = std::array<char, timestamp_length>;
+using UtcTimestampWithMilliseconds = std::array<char, timestamp_with_milliseconds_length>;
+
+// Writes the date and time to the second at the start of @p out. A template, so that both forms share it; the
+// static_assert refuses an array too short to hold it.
+template <size_t length> void write_utc_seconds(std::array<char, length>& out, int64_t wall_time_ns) {
+    static_assert(length >= timestamp_length, "a timestamp needs at least timestamp_length characters");
     const auto t = static_cast<std::time_t>(wall_time_ns / 1'000'000'000LL);
     struct tm utc {};
     gmtime_r(&t, &utc);
@@ -56,19 +63,32 @@ void fill_utc_timestamp_from(char* out, int64_t wall_time_ns) {
     out[14] = ':';
     out[15] = static_cast<char>('0' + sec / 10);
     out[16] = static_cast<char>('0' + sec % 10);
-    // No NUL terminator -- callers use timestamp_length directly.
 }
 
-constexpr size_t timestamp_with_milliseconds_length = timestamp_length + 4; // YYYYMMDD-HH:MM:SS.sss
+// Formats one wall-clock instant. A stored time is formatted as well as the present one, because a resent report has to
+// say when the event originally happened, which is not when this copy is going out, and only the caller knows which is
+// which.
+[[nodiscard]] UtcTimestamp utc_timestamp_from(int64_t wall_time_ns) {
+    UtcTimestamp out{};
+    write_utc_seconds(out, wall_time_ns);
+    return out;
+}
 
-// As fill_utc_timestamp_from, with the milliseconds, the finest fraction FIX 5.0 SP2 allows.
-void fill_utc_timestamp_with_milliseconds_from(char* out, int64_t wall_time_ns) {
-    fill_utc_timestamp_from(out, wall_time_ns);
+// As utc_timestamp_from, with the milliseconds, the finest fraction FIX 5.0 SP2 allows.
+[[nodiscard]] UtcTimestampWithMilliseconds utc_timestamp_with_milliseconds_from(int64_t wall_time_ns) {
+    UtcTimestampWithMilliseconds out{};
+    write_utc_seconds(out, wall_time_ns);
     const auto milliseconds = static_cast<int>((wall_time_ns / 1'000'000LL) % 1000);
     out[timestamp_length] = '.';
     out[timestamp_length + 1] = static_cast<char>('0' + milliseconds / 100);
     out[timestamp_length + 2] = static_cast<char>('0' + (milliseconds / 10) % 10);
     out[timestamp_length + 3] = static_cast<char>('0' + milliseconds % 10);
+    return out;
+}
+
+// The text of a timestamp, as a field's value.
+template <size_t length> [[nodiscard]] std::string_view text_of(const std::array<char, length>& timestamp) {
+    return std::string_view{timestamp.data(), timestamp.size()};
 }
 
 // Writes a text field if the report has it. A field with nothing after the equals sign is not valid FIX, so one that is
@@ -79,16 +99,11 @@ void push_optional_text(fix_codec::FixMessageWriter& writer, int tag, bool prese
     }
 }
 
-void fill_utc_timestamp(char* out, const pubsub_itc_fw::WallClock& clock) {
-    fill_utc_timestamp_from(out, clock.now_ns());
-}
-
 // The fields of the standard header that both kinds of report carry.
 void push_header(fix_codec::FixMessageWriter& writer, std::string_view msg_type, std::string_view sender_comp_id, std::string_view target_comp_id, int seq_num,
                  const pubsub_itc_fw::WallClock& wall_clock, bool poss_dup, int64_t orig_sending_time_ns, bool poss_resend,
                  std::string_view on_behalf_of_comp_id) {
-    char timestamp_buffer[timestamp_length + 1];
-    fill_utc_timestamp(timestamp_buffer, wall_clock);
+    const UtcTimestamp sending_time = utc_timestamp_from(wall_clock.now_ns());
 
     writer.push_back_field(Tag::MsgType, msg_type);
     writer.push_back_field(Tag::SenderCompID, sender_comp_id);
@@ -98,15 +113,13 @@ void push_header(fix_codec::FixMessageWriter& writer, std::string_view msg_type,
         writer.push_back_field(Tag::OnBehalfOfCompID, on_behalf_of_comp_id);
     }
     writer.push_back_field(Tag::MsgSeqNum, seq_num);
-    writer.push_back_field(Tag::SendingTime, std::string_view{timestamp_buffer, timestamp_length});
+    writer.push_back_field(Tag::SendingTime, text_of(sending_time));
 
     // Resent, not new. PossDupFlag is what stops a member treating a replayed report as a fresh event, and
     // OrigSendingTime is what lets it tell when the event actually happened: SendingTime is only when this copy left.
     if (poss_dup) {
         writer.push_back_field(Tag::PossDupFlag, 'Y');
-        char orig_timestamp_buffer[timestamp_length + 1];
-        fill_utc_timestamp_from(orig_timestamp_buffer, orig_sending_time_ns);
-        writer.push_back_field(Tag::OrigSendingTime, std::string_view{orig_timestamp_buffer, timestamp_length});
+        writer.push_back_field(Tag::OrigSendingTime, text_of(utc_timestamp_from(orig_sending_time_ns)));
     }
     // A new message carrying an event the member may already have been told about, which is what a matching engine
     // catching up on the venue's record produces: it cannot tell a record some earlier engine reported from one no
@@ -178,9 +191,7 @@ std::string_view encode_execution_report(const pubsub_itc_fw_app::ExecutionRepor
         writer.push_back_field(Tag::TimeInForce, static_cast<char>(view.time_in_force));
     }
     if (view.has_expire_time) {
-        char expire_buffer[timestamp_length + 1];
-        fill_utc_timestamp_from(expire_buffer, view.expire_time);
-        writer.push_back_field(Tag::ExpireTime, std::string_view{expire_buffer, timestamp_length});
+        writer.push_back_field(Tag::ExpireTime, text_of(utc_timestamp_from(view.expire_time)));
     }
     writer.push_back_field(Tag::CumQty, view.cum_qty);
     writer.push_back_field(Tag::LeavesQty, view.leaves_qty);
@@ -189,9 +200,7 @@ std::string_view encode_execution_report(const pubsub_itc_fw_app::ExecutionRepor
     }
     // When the venue took the command the report answers. It is zero if the command reached the matching engine without a time.
     if (view.transact_time > 0) {
-        char transact_time_buffer[timestamp_with_milliseconds_length];
-        fill_utc_timestamp_with_milliseconds_from(transact_time_buffer, view.transact_time);
-        writer.push_back_field(Tag::TransactTime, std::string_view{transact_time_buffer, timestamp_with_milliseconds_length});
+        writer.push_back_field(Tag::TransactTime, text_of(utc_timestamp_with_milliseconds_from(view.transact_time)));
     }
     // On a rejection, why the order was refused: without it the member learns only the OrdRejReason code, which for a reason
     // of the venue's own is Other. On an accepted order, the text the member sent with the order.

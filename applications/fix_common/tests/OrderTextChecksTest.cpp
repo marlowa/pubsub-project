@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <fix_orders.hpp>
+#include <pubsub_itc_fw/SimpleSpan.hpp>
 
 #include "OrderTextChecks.hpp"
 
@@ -162,8 +163,8 @@ TEST(OrderTextChecksTest, EachTextFieldOfACancelIsChecked) {
 
 TEST(OrderTextChecksTest, TheReasonNamesTheField) {
     char buffer[64];
-    EXPECT_EQ(describe_field_not_utf8("Text", buffer, sizeof(buffer)), "Text is not valid UTF-8");
-    EXPECT_EQ(describe_field_not_utf8("Text", buffer, 4), "Text");
+    EXPECT_EQ(describe_field_not_utf8("Text", buffer), "Text is not valid UTF-8");
+    EXPECT_EQ(describe_field_not_utf8("Text", pubsub_itc_fw::SimpleSpan<char>(buffer).first(4)), "Text");
 }
 
 } // namespaces

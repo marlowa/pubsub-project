@@ -12,6 +12,7 @@
 
 #include <fix_codec/FixField.hpp>
 #include <fix_orders.hpp>
+#include <pubsub_itc_fw/SimpleSpan.hpp>
 
 #include "FixOrderLimits.hpp"
 #include "OrderFieldChecks.hpp"
@@ -70,23 +71,23 @@ namespace detail {
 
 /// Writes a reason into @p buffer and returns it, cut short rather than overrunning.
 template <typename... Arguments>
-[[nodiscard]] std::string_view write_reason(char* buffer, size_t capacity, fmt::format_string<Arguments...> format, Arguments&&... arguments) {
-    const auto written = fmt::format_to_n(buffer, capacity, format, std::forward<Arguments>(arguments)...);
-    return std::string_view(buffer, written.size < capacity ? written.size : capacity);
+[[nodiscard]] std::string_view write_reason(pubsub_itc_fw::SimpleSpan<char> buffer, fmt::format_string<Arguments...> format, Arguments&&... arguments) {
+    const auto written = fmt::format_to_n(buffer.data(), buffer.size(), format, std::forward<Arguments>(arguments)...);
+    return std::string_view(buffer.data(), written.size < buffer.size() ? written.size : buffer.size());
 }
 
-[[nodiscard]] inline std::string_view check_length(std::string_view name, std::string_view value, size_t limit, char* buffer, size_t capacity) {
+[[nodiscard]] inline std::string_view check_length(std::string_view name, std::string_view value, size_t limit, pubsub_itc_fw::SimpleSpan<char> buffer) {
     if (value.size() <= limit) {
         return {};
     }
-    return write_reason(buffer, capacity, "{} exceeds maximum length of {}", name, limit);
+    return write_reason(buffer, "{} exceeds maximum length of {}", name, limit);
 }
 
-[[nodiscard]] inline std::string_view check_decimal(std::string_view name, std::string_view value, char* buffer, size_t capacity) {
+[[nodiscard]] inline std::string_view check_decimal(std::string_view name, std::string_view value, pubsub_itc_fw::SimpleSpan<char> buffer) {
     if (is_decimal(value)) {
         return {};
     }
-    return write_reason(buffer, capacity, "{} is not a decimal number", name);
+    return write_reason(buffer, "{} is not a decimal number", name);
 }
 
 } // namespaces
@@ -98,56 +99,55 @@ inline constexpr size_t command_refusal_text_capacity = 128;
  * @brief Checks a member's new order.
  * @param[in]  order    The decoded order. Its ClOrdID is not empty.
  * @param[in]  limits   The configured field lengths.
- * @param[out] buffer   Where a reason is written.
- * @param[in]  capacity The size of @p buffer.
+ * @param[out] buffer   Where a reason is written, cut short if it does not fit in the buffer's size.
  * @return An empty view if the order passes, otherwise the reason it is refused.
  */
-[[nodiscard]] inline std::string_view check_new_order(const pubsub_itc_fw_app::NewOrderSingleView& order, const CommandFieldLimits& limits, char* buffer,
-                                                      size_t capacity) {
+[[nodiscard]] inline std::string_view check_new_order(const pubsub_itc_fw_app::NewOrderSingleView& order, const CommandFieldLimits& limits,
+                                                      pubsub_itc_fw::SimpleSpan<char> buffer) {
     const std::string_view invalid = pubsub_itc_fw_app::first_invalid_field(order);
     if (!invalid.empty()) {
-        return detail::write_reason(buffer, capacity, "{} is missing or holds a value the protocol does not define", invalid);
+        return detail::write_reason(buffer, "{} is missing or holds a value the protocol does not define", invalid);
     }
-    std::string_view reason = detail::check_length("cl_ord_id", order.cl_ord_id, fix_order_limits::max_cl_ord_id_length, buffer, capacity);
+    std::string_view reason = detail::check_length("cl_ord_id", order.cl_ord_id, fix_order_limits::max_cl_ord_id_length, buffer);
     if (reason.empty()) {
-        reason = detail::check_length("symbol", order.symbol, limits.max_symbol_length, buffer, capacity);
-    }
-    if (reason.empty()) {
-        reason = detail::check_length("order_qty", order.order_qty, limits.max_order_qty_length, buffer, capacity);
+        reason = detail::check_length("symbol", order.symbol, limits.max_symbol_length, buffer);
     }
     if (reason.empty()) {
-        reason = detail::check_decimal("order_qty", order.order_qty, buffer, capacity);
+        reason = detail::check_length("order_qty", order.order_qty, limits.max_order_qty_length, buffer);
+    }
+    if (reason.empty()) {
+        reason = detail::check_decimal("order_qty", order.order_qty, buffer);
     }
     if (reason.empty() && order.has_price) {
-        reason = detail::check_decimal("price", order.price, buffer, capacity);
+        reason = detail::check_decimal("price", order.price, buffer);
     }
     if (reason.empty() && order.has_stop_px) {
-        reason = detail::check_decimal("stop_px", order.stop_px, buffer, capacity);
+        reason = detail::check_decimal("stop_px", order.stop_px, buffer);
     }
     if (reason.empty() && order.has_min_qty) {
-        reason = detail::check_decimal("min_qty", order.min_qty, buffer, capacity);
+        reason = detail::check_decimal("min_qty", order.min_qty, buffer);
     }
     if (reason.empty() && order.has_max_floor) {
-        reason = detail::check_decimal("max_floor", order.max_floor, buffer, capacity);
+        reason = detail::check_decimal("max_floor", order.max_floor, buffer);
     }
     for (const auto& underlying : order.no_underlyings) {
         if (!reason.empty()) {
             break;
         }
         if (underlying.has_underlying_qty) {
-            reason = detail::check_decimal("underlying_qty", underlying.underlying_qty, buffer, capacity);
+            reason = detail::check_decimal("underlying_qty", underlying.underlying_qty, buffer);
         }
     }
     if (reason.empty()) {
         const fix_common::FieldOverLimit over_limit = fix_common::first_new_order_field_over_limit(order, limits.fields);
         if (over_limit.exists()) {
-            reason = fix_common::describe_field_over_limit(over_limit, over_limit.binary_name, buffer, capacity);
+            reason = fix_common::describe_field_over_limit(over_limit, over_limit.binary_name, buffer);
         }
     }
     if (reason.empty()) {
         const fix_common::FieldNotUtf8 not_utf8 = fix_common::first_new_order_field_not_utf8(order);
         if (not_utf8.exists()) {
-            reason = fix_common::describe_field_not_utf8(not_utf8.binary_name, buffer, capacity);
+            reason = fix_common::describe_field_not_utf8(not_utf8.binary_name, buffer);
         }
     }
     return reason;
@@ -174,19 +174,18 @@ struct CancelRefusal {
  * @brief Checks a member's request to cancel an order.
  * @param[in]  request  The decoded request. Its ClOrdID is not empty.
  * @param[in]  limits   The configured field lengths.
- * @param[out] buffer   Where a reason is written.
- * @param[in]  capacity The size of @p buffer.
+ * @param[out] buffer   Where a reason is written, cut short if it does not fit in the buffer's size.
  * @return Nothing if the request passes, otherwise the reason it is refused, the field at fault and the kind of refusal.
  */
-[[nodiscard]] inline CancelRefusal check_cancel(const pubsub_itc_fw_app::OrderCancelRequestView& request, const CommandFieldLimits& limits, char* buffer,
-                                                size_t capacity) {
+[[nodiscard]] inline CancelRefusal check_cancel(const pubsub_itc_fw_app::OrderCancelRequestView& request, const CommandFieldLimits& limits,
+                                                pubsub_itc_fw::SimpleSpan<char> buffer) {
     const std::string_view invalid = pubsub_itc_fw_app::first_invalid_field(request);
     if (!invalid.empty()) {
         // An empty string is a field the member left out; anything else the generated check refuses is an enumerated
         // field holding a value the protocol does not define.
         const bool absent = (invalid == "cl_ord_id" && request.cl_ord_id.empty()) || (invalid == "orig_cl_ord_id" && request.orig_cl_ord_id.empty()) ||
                             (invalid == "symbol" && request.symbol.empty());
-        return {detail::write_reason(buffer, capacity, "{} is missing or holds a value the protocol does not define", invalid), invalid,
+        return {detail::write_reason(buffer, "{} is missing or holds a value the protocol does not define", invalid), invalid,
                 absent ? fix_common::RefusalReason::RequiredFieldMissing : fix_common::RefusalReason::ValueIncorrect};
     }
     // Each check names its field, and the first to refuse decides the answer. A field too long, or a quantity that is
@@ -194,33 +193,31 @@ struct CancelRefusal {
     const auto checked = [](std::string_view reason, std::string_view field) {
         return CancelRefusal{reason, reason.empty() ? std::string_view() : field, fix_common::RefusalReason::ValueIncorrect};
     };
-    CancelRefusal refusal =
-        checked(detail::check_length("cl_ord_id", request.cl_ord_id, fix_order_limits::max_cl_ord_id_length, buffer, capacity), "cl_ord_id");
+    CancelRefusal refusal = checked(detail::check_length("cl_ord_id", request.cl_ord_id, fix_order_limits::max_cl_ord_id_length, buffer), "cl_ord_id");
     if (!refusal.refused()) {
-        refusal =
-            checked(detail::check_length("orig_cl_ord_id", request.orig_cl_ord_id, fix_order_limits::max_cl_ord_id_length, buffer, capacity), "orig_cl_ord_id");
+        refusal = checked(detail::check_length("orig_cl_ord_id", request.orig_cl_ord_id, fix_order_limits::max_cl_ord_id_length, buffer), "orig_cl_ord_id");
     }
     if (!refusal.refused()) {
-        refusal = checked(detail::check_length("symbol", request.symbol, limits.max_symbol_length, buffer, capacity), "symbol");
+        refusal = checked(detail::check_length("symbol", request.symbol, limits.max_symbol_length, buffer), "symbol");
     }
     // OrderQty is optional on a cancel (R-0142); when it is given, it is held to the same rules as
     // an order's.
     if (!refusal.refused() && request.has_order_qty) {
-        refusal = checked(detail::check_length("order_qty", request.order_qty, limits.max_order_qty_length, buffer, capacity), "order_qty");
+        refusal = checked(detail::check_length("order_qty", request.order_qty, limits.max_order_qty_length, buffer), "order_qty");
         if (!refusal.refused()) {
-            refusal = checked(detail::check_decimal("order_qty", request.order_qty, buffer, capacity), "order_qty");
+            refusal = checked(detail::check_decimal("order_qty", request.order_qty, buffer), "order_qty");
         }
     }
     if (!refusal.refused()) {
         const fix_common::FieldOverLimit over_limit = fix_common::first_cancel_field_over_limit(request, limits.fields);
         if (over_limit.exists()) {
-            refusal = checked(fix_common::describe_field_over_limit(over_limit, over_limit.binary_name, buffer, capacity), over_limit.binary_name);
+            refusal = checked(fix_common::describe_field_over_limit(over_limit, over_limit.binary_name, buffer), over_limit.binary_name);
         }
     }
     if (!refusal.refused()) {
         const fix_common::FieldNotUtf8 not_utf8 = fix_common::first_cancel_field_not_utf8(request);
         if (not_utf8.exists()) {
-            refusal = checked(fix_common::describe_field_not_utf8(not_utf8.binary_name, buffer, capacity), not_utf8.binary_name);
+            refusal = checked(fix_common::describe_field_not_utf8(not_utf8.binary_name, buffer), not_utf8.binary_name);
         }
     }
     return refusal;

@@ -874,7 +874,7 @@ void BinaryOrderGatewayThread::handle_new_order_single(BinarySession& session, c
     }
     const CommandFieldLimits limits{static_cast<size_t>(config_.max_symbol_length), static_cast<size_t>(config_.max_order_qty_length),
                                     config_.order_field_limits};
-    const std::string_view invalid = check_new_order(order, limits, command_refusal_text_, sizeof(command_refusal_text_));
+    const std::string_view invalid = check_new_order(order, limits, command_refusal_text_);
     if (!invalid.empty()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} NewOrderSingle ClOrdID={} refused: {}",
                    session.connection_id.get_value(), order.cl_ord_id, invalid);
@@ -957,7 +957,7 @@ void BinaryOrderGatewayThread::handle_order_cancel_request(BinarySession& sessio
     }
     const CommandFieldLimits limits{static_cast<size_t>(config_.max_symbol_length), static_cast<size_t>(config_.max_order_qty_length),
                                     config_.order_field_limits};
-    const CancelRefusal invalid = check_cancel(request, limits, command_refusal_text_, sizeof(command_refusal_text_));
+    const CancelRefusal invalid = check_cancel(request, limits, command_refusal_text_);
     if (invalid.refused()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "BinaryOrderGatewayThread: connection {} OrderCancelRequest ClOrdID={} OrigClOrdID={} refused: {}", session.connection_id.get_value(),
@@ -1016,8 +1016,7 @@ std::string_view BinaryOrderGatewayThread::message_too_large(const pubsub_itc_fw
     if (size <= fix_order_limits::max_order_message_bytes) {
         return {};
     }
-    return detail::write_reason(command_refusal_text_, sizeof(command_refusal_text_), "the message is {} bytes, more than the {} accepted", size,
-                                fix_order_limits::max_order_message_bytes);
+    return detail::write_reason(command_refusal_text_, "the message is {} bytes, more than the {} accepted", size, fix_order_limits::max_order_message_bytes);
 }
 
 template <typename ViewType> bool BinaryOrderGatewayThread::decode_command(ViewType& view, const pubsub_itc_fw::EventMessage& message) {

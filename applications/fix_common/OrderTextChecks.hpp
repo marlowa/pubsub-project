@@ -10,6 +10,8 @@
 
 #include <fmt/format.h>
 
+#include <pubsub_itc_fw/SimpleSpan.hpp>
+
 namespace fix_common {
 
 /**
@@ -184,13 +186,12 @@ template <typename Cancel> [[nodiscard]] FieldNotUtf8 first_cancel_field_not_utf
  * @brief Writes the reason a member is given for a field that is not valid UTF-8, such as "Text is not valid UTF-8".
  *
  * @param[in]  name     The field's name in the member's protocol.
- * @param[out] buffer   Where the reason is written, cut short if it does not fit.
- * @param[in]  capacity The size of @p buffer.
+ * @param[out] buffer   Where the reason is written, cut short if it does not fit in the buffer's size.
  * @return The reason, a view of @p buffer.
  */
-[[nodiscard]] inline std::string_view describe_field_not_utf8(std::string_view name, char* buffer, size_t capacity) {
-    const auto written = fmt::format_to_n(buffer, capacity, "{} is not valid UTF-8", name);
-    return std::string_view(buffer, written.size < capacity ? written.size : capacity);
+[[nodiscard]] inline std::string_view describe_field_not_utf8(std::string_view name, pubsub_itc_fw::SimpleSpan<char> buffer) {
+    const auto written = fmt::format_to_n(buffer.data(), buffer.size(), "{} is not valid UTF-8", name);
+    return std::string_view(buffer.data(), written.size < buffer.size() ? written.size : buffer.size());
 }
 
 } // namespaces

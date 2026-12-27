@@ -65,19 +65,19 @@ OrderCancelRequestView valid_cancel() {
 class BinaryCommandChecksTest : public ::testing::Test {
   protected:
     std::string_view check(const NewOrderSingleView& order) {
-        return check_new_order(order, limits, buffer_, sizeof(buffer_));
+        return check_new_order(order, limits, buffer_);
     }
 
     std::string_view check(const OrderCancelRequestView& request) {
-        return check_cancel(request, limits, buffer_, sizeof(buffer_)).reason;
+        return check_cancel(request, limits, buffer_).reason;
     }
 
     std::string_view field_at_fault(const OrderCancelRequestView& request) {
-        return check_cancel(request, limits, buffer_, sizeof(buffer_)).field;
+        return check_cancel(request, limits, buffer_).field;
     }
 
     fix_common::RefusalReason kind_of_refusal(const OrderCancelRequestView& request) {
-        return check_cancel(request, limits, buffer_, sizeof(buffer_)).kind;
+        return check_cancel(request, limits, buffer_).kind;
     }
 
     char buffer_[command_refusal_text_capacity]{};
@@ -240,7 +240,7 @@ TEST_F(BinaryCommandChecksTest, AReasonLongerThanTheBufferIsCutShortNotOverrun) 
     NewOrderSingleView order = valid_order();
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- a value the enum does not have, on purpose
     order.side = static_cast<pubsub_itc_fw_app::Side>('Z');
-    const std::string_view reason = check_new_order(order, limits, small_buffer, sizeof(small_buffer));
+    const std::string_view reason = check_new_order(order, limits, small_buffer);
     EXPECT_EQ(reason, "side is ");
     EXPECT_EQ(reason.data(), small_buffer);
 }
@@ -250,7 +250,7 @@ TEST_F(BinaryCommandChecksTest, AnOrderWithTooManyPartiesIsRefusedNamingTheGroup
     pubsub_itc_fw_app::PartyIDsView parties[17]{};
     order.no_party_i_ds = pubsub_itc_fw_app::ListView<pubsub_itc_fw_app::PartyIDsView>{parties, 17};
     char buffer[command_refusal_text_capacity];
-    EXPECT_EQ(check_new_order(order, limits, buffer, sizeof(buffer)), "no_party_i_ds has 17 entries, more than the 16 accepted");
+    EXPECT_EQ(check_new_order(order, limits, buffer), "no_party_i_ds has 17 entries, more than the 16 accepted");
 }
 
 TEST_F(BinaryCommandChecksTest, AnOrderWithTooLongATextIsRefused) {
@@ -259,7 +259,7 @@ TEST_F(BinaryCommandChecksTest, AnOrderWithTooLongATextIsRefused) {
     order.has_text = true;
     order.text = text;
     char buffer[command_refusal_text_capacity];
-    EXPECT_EQ(check_new_order(order, limits, buffer, sizeof(buffer)), "text exceeds maximum length of 256");
+    EXPECT_EQ(check_new_order(order, limits, buffer), "text exceeds maximum length of 256");
 }
 
 TEST_F(BinaryCommandChecksTest, ACancelWithTooLongAnAccountIsRefusedNamingTheField) {
@@ -268,7 +268,7 @@ TEST_F(BinaryCommandChecksTest, ACancelWithTooLongAnAccountIsRefusedNamingTheFie
     request.has_account = true;
     request.account = account;
     char buffer[command_refusal_text_capacity];
-    const CancelRefusal refusal = check_cancel(request, limits, buffer, sizeof(buffer));
+    const CancelRefusal refusal = check_cancel(request, limits, buffer);
     EXPECT_EQ(refusal.reason, "account exceeds maximum length of 32");
     EXPECT_EQ(refusal.field, "account");
     EXPECT_EQ(refusal.kind, fix_common::RefusalReason::ValueIncorrect);

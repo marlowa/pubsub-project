@@ -11,6 +11,7 @@
 #include <fmt/format.h>
 
 #include <fix_orders.hpp>
+#include <pubsub_itc_fw/SimpleSpan.hpp>
 
 #include "FixOrderLimits.hpp"
 #include "OrderFieldLimits.hpp"
@@ -132,14 +133,14 @@ inline constexpr size_t field_over_limit_text_capacity = 128;
  *
  * @param[in]  over     The field over its limit.
  * @param[in]  name     The field's name in the member's protocol: over.fix_name or over.binary_name.
- * @param[out] buffer   Where the reason is written, cut short if it does not fit.
- * @param[in]  capacity The size of @p buffer.
+ * @param[out] buffer   Where the reason is written, cut short if it does not fit in the buffer's size.
  * @return The reason, a view of @p buffer.
  */
-[[nodiscard]] inline std::string_view describe_field_over_limit(const FieldOverLimit& over, std::string_view name, char* buffer, size_t capacity) {
-    const auto written = over.is_group ? fmt::format_to_n(buffer, capacity, "{} has {} entries, more than the {} accepted", name, over.found, over.limit)
-                                       : fmt::format_to_n(buffer, capacity, "{} exceeds maximum length of {}", name, over.limit);
-    return std::string_view(buffer, written.size < capacity ? written.size : capacity);
+[[nodiscard]] inline std::string_view describe_field_over_limit(const FieldOverLimit& over, std::string_view name, pubsub_itc_fw::SimpleSpan<char> buffer) {
+    const auto written = over.is_group
+                             ? fmt::format_to_n(buffer.data(), buffer.size(), "{} has {} entries, more than the {} accepted", name, over.found, over.limit)
+                             : fmt::format_to_n(buffer.data(), buffer.size(), "{} exceeds maximum length of {}", name, over.limit);
+    return std::string_view(buffer.data(), written.size < buffer.size() ? written.size : buffer.size());
 }
 
 /**
