@@ -165,13 +165,18 @@ def stage_version_consistency(_args) -> tuple[bool, str]:
     return True, f"all agree on {version}, and its notes give the bug list's figures\n{listing}"
 
 
+# The sentence a release's notes and its CHANGELOG section give the open bugs in. Prose is wrapped to a line length, so
+# the sentence may be broken across lines anywhere, and any run of white space stands between its words.
+OPEN_BUGS_SENTENCE = re.compile(r'(\d+)\s+bugs\s+are\s+open,\s+(\d+)\s+of\s+them\s+high\s+severity')
+
+
 def release_bug_count_faults(version: str, changelog: str) -> list[str]:
     """The release's notes and its section of CHANGELOG.md each say how many bugs are open, and how many of them are of
     high severity, as 'N bugs are open, H of them high severity'. Both must give the bug list's figures on the day of
     the release. check_bug_list.py cannot check them later, because the bug list moves on and the notes do not."""
     entries = check_bug_list.read_entries()
     wanted = check_bug_list.open_counts(entries)
-    pattern = re.compile(r'(\d+) bugs are open, (\d+) of them high severity')
+    pattern = OPEN_BUGS_SENTENCE
     notes_path = PROJECT_ROOT / "docs" / "history" / "releases" / f"v{version}.md"
     if not notes_path.exists():
         return [f"{notes_path.relative_to(PROJECT_ROOT)} does not exist"]

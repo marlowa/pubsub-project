@@ -13,8 +13,8 @@ change in any release.
 
 This release adds two components: the drop copy gateway, which sends members' risk systems a copy of their execution
 reports, and the order activity recorder, which publishes what happens to every order to Kafka. Forty-five entries of the
-bug list were closed or dismissed in this release, and the list now holds 388 entries: 72 bugs are open, 4 of them high
-severity. `docs/history/releases/v0.8.0.md` gives the highlights and what to change when upgrading.
+bug list were closed or dismissed in this release, and the list now holds 388 entries.
+72 bugs are open, 4 of them high severity. `docs/history/releases/v0.8.0.md` gives the highlights and what to change when upgrading.
 
 ### Added
 

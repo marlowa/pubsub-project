@@ -98,3 +98,14 @@ def test_a_clang_tidy_warning_the_baseline_does_not_have_is_a_regression(tmp_pat
 def test_the_same_or_fewer_clang_tidy_warnings_are_no_regression(tmp_path, current):
     """The baseline or better passes."""
     assert not release_check.clang_tidy_regressions(sca_diff_report(tmp_path, BASELINE, current))
+
+
+@pytest.mark.parametrize("text", [
+    "the list holds 388 entries. 72 bugs are open, 4 of them high severity.",
+    "the list holds 388 entries, of which 72\nbugs are open, 4 of them high\nseverity.",
+], ids=["on one line", "broken across lines"])
+def test_the_open_bugs_sentence_is_found_wherever_its_lines_break(text):
+    """Prose is wrapped, so the sentence giving the open bugs is found and read however its lines are broken."""
+    match = release_check.OPEN_BUGS_SENTENCE.search(text)
+    assert match is not None
+    assert match.groups() == ("72", "4")
