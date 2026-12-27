@@ -9,6 +9,8 @@ change in any release.
 
 ## [Unreleased]
 
+Nothing yet.
+
 ## [0.8.0] - 2026-12-27
 
 This release adds two components: the drop copy gateway, which sends members' risk systems a copy of their execution
