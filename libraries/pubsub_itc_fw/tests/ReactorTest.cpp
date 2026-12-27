@@ -1372,7 +1372,11 @@ TEST_F(ReactorTest, AnAbandonedThreadStillRunningAbortsTheProcess) {
         ::_exit(0);
     }
     int status = 0;
-    const auto deadline = MillisecondClock::now() + MillisecondClock::duration{5000};
+    // The child is waited for until it has gone completely, which includes the kernel tearing down its memory. In the
+    // ThreadSanitizer build, late in a run of the whole test program, that memory is large and the child has been seen
+    // to take about 6 seconds, though it aborts as it should. The limit is there only to catch a child that never ends,
+    // so it is set far above that: a child that returns instead of aborting is caught by the check of how it ended.
+    const auto deadline = MillisecondClock::now() + MillisecondClock::duration{60'000};
     int waited = 0;
     // glibc defines WNOHANG, WIFSIGNALED and WTERMSIG in its own internal headers, which are not to be included
     // directly; sys/wait.h, included above, is the header that provides them.
@@ -1383,7 +1387,7 @@ TEST_F(ReactorTest, AnAbandonedThreadStillRunningAbortsTheProcess) {
     if (waited == 0) {
         ::kill(child, SIGKILL);
         static_cast<void>(::waitpid(child, &status, 0));
-        FAIL() << "the child process neither aborted nor returned within 5 seconds";
+        FAIL() << "the child process neither aborted nor returned within 60 seconds";
     }
     // NOLINTNEXTLINE(misc-include-cleaner)
     EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT) << "abort_if_thread_abandoned returned although the abandoned thread is still running";
