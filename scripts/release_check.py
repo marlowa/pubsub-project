@@ -75,6 +75,14 @@ CONTAINER_DEPS = "/opt/deps"
 # nothing in the repository, and no build's --clean removes it.
 RECORD_DIRECTORY = PROJECT_ROOT / "tmp" / "release_checks"
 
+# Where each stage's full output is kept, one file for each stage, written again by every run of that stage. A stage
+# reports only the last lines of what its commands print, and a failure that happens only some of the time cannot be
+# understood from those alone.
+OUTPUT_DIRECTORY = RECORD_DIRECTORY / "output"
+
+# The file the commands of the stage now running write their full output to, under "file"; None outside a stage.
+STAGE_OUTPUT: dict[str, Path | None] = {"file": None}
+
 
 def record_path(commit: str) -> Path:
     """The file that records a full, passed release check of the commit @p commit, given by its full hash."""
@@ -98,11 +106,21 @@ def run(command: list[str], cwd: Path | None = None, timeout: int = 3600) -> tup
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, timeout=timeout, check=False,
         )
+        keep_output(command, completed.stdout)
         return completed.returncode, completed.stdout
     except subprocess.TimeoutExpired:
         return 124, f"timed out after {timeout}s"
     except FileNotFoundError as exc:
         return 127, str(exc)
+
+
+def keep_output(command: list[str], output: str) -> None:
+    """Add a command's full output to the output file of the stage now running, if there is one."""
+    output_file = STAGE_OUTPUT["file"]
+    if output_file is None:
+        return
+    with output_file.open("a", encoding="utf-8") as kept:
+        kept.write(f"$ {' '.join(command)}\n{output}\n")
 
 
 def tail(text: str, lines: int = 25) -> str:
@@ -674,6 +692,10 @@ def build_parser() -> argparse.ArgumentParser:
 def run_stage(name: str, function, desc: str, args) -> StageResult:
     """Run one stage, printing its heading and outcome."""
     print(f"\n--- {name}: {desc}")
+    OUTPUT_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    kept_in = OUTPUT_DIRECTORY / f"{name}.log"
+    kept_in.write_text("", encoding="utf-8")
+    STAGE_OUTPUT["file"] = kept_in
     started = time.monotonic()
     try:
         ok, detail = function(args)
@@ -681,10 +703,13 @@ def run_stage(name: str, function, desc: str, args) -> StageResult:
         # What a stage's commands and files can fail with: the stage fails, and the others still run. Anything else is a
         # fault in this script, and stops it with its traceback.
         ok, detail = False, f"stage raised: {exc!r}"
+    finally:
+        STAGE_OUTPUT["file"] = None
     elapsed = time.monotonic() - started
     print(f"{'PASS' if ok else 'FAIL'}  ({elapsed:.1f}s)")
     for line in detail.splitlines():
         print(f"      {line}")
+    print(f"      the stage's full output is in {kept_in.relative_to(PROJECT_ROOT)}")
     return StageResult(name, ok, detail, elapsed)
 
 

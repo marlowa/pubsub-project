@@ -109,3 +109,21 @@ def test_the_open_bugs_sentence_is_found_wherever_its_lines_break(text):
     match = release_check.OPEN_BUGS_SENTENCE.search(text)
     assert match is not None
     assert match.groups() == ("72", "4")
+
+
+def test_a_stage_keeps_the_full_output_of_its_commands(tmp_path, monkeypatch):
+    """Each command a stage runs has all it printed kept in the stage's own file, not only the last lines reported."""
+    monkeypatch.setattr(release_check, "OUTPUT_DIRECTORY", tmp_path)
+    monkeypatch.setattr(release_check, "PROJECT_ROOT", tmp_path.parent)
+    many_lines = "\n".join(f"line {number}" for number in range(100))
+
+    def stage(_args):
+        code, out = release_check.run([sys.executable, "-c", f"print({many_lines!r})"])
+        return code == 0, release_check.tail(out, 3)
+
+    result = release_check.run_stage("example", stage, "prints a hundred lines", None)
+    assert result.ok
+    assert "line 0" not in result.detail
+    kept = (tmp_path / "example.log").read_text(encoding="utf-8")
+    assert "line 0\n" in kept and "line 99\n" in kept
+    assert release_check.STAGE_OUTPUT["file"] is None
