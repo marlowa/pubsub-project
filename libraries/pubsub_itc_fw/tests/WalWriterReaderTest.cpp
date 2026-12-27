@@ -152,7 +152,7 @@ TEST_F(WalTest, OversizedPayloadThrows) {
     WalWriter w;
     w.open(dir_, segment_size, {0, 0});
     std::vector<uint8_t> big(segment_size + 1, 0xFFU);
-    EXPECT_THROW(w.append(1, big.data(), big.size()), pubsub_itc_fw::PreconditionAssertion);
+    EXPECT_THROW(w.append(1, big.data(), big.size()), pubsub_itc_fw::PubSubItcException);
 }
 
 TEST_F(WalTest, AnOversizedRecordGivenInTwoPiecesThrows) {
@@ -160,7 +160,7 @@ TEST_F(WalTest, AnOversizedRecordGivenInTwoPiecesThrows) {
     w.open(dir_, segment_size, {0, 0});
     const std::vector<uint8_t> first(segment_size / 2, 0x11U);
     const std::vector<uint8_t> second(segment_size / 2 + 1, 0x22U);
-    EXPECT_THROW(w.append(1, first.data(), first.size(), second.data(), second.size()), pubsub_itc_fw::PreconditionAssertion);
+    EXPECT_THROW(w.append(1, first.data(), first.size(), second.data(), second.size()), pubsub_itc_fw::PubSubItcException);
 }
 
 // Wal::append gives the writer its own small header and the caller's bytes as two pieces. What reaches the disk must be

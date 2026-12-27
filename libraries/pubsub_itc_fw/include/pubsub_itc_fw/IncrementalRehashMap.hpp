@@ -20,7 +20,7 @@
 // the design already guarantees. PUBSUB_ITC_FW_THREAD_CHECKS is set by the top-level
 // CMakeLists for exactly those build types.
 #include <pubsub_itc_fw/AllocationGrowthReporter.hpp>
-#include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
 #include <pubsub_itc_fw/ThreadConfinementCheck.hpp>
 #endif
@@ -632,8 +632,7 @@ class IncrementalRehashMap {
         const size_t entry_bytes = table_capacity * sizeof(EntryStorage);
         const size_t hash_bytes = table_capacity * sizeof(uint32_t);
         if (table_capacity > (size_t{1} << 32)) {
-            throw PreconditionAssertion("IncrementalRehashMap: a table of more than 2^32 slots cannot keep its entries' home slots in 32 bits", __FILE__,
-                                        __LINE__);
+            throw PubSubItcException("IncrementalRehashMap: a table of more than 2^32 slots cannot keep its entries' home slots in 32 bits");
         }
 
         Table table;

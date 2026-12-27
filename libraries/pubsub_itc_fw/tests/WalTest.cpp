@@ -29,6 +29,7 @@
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/Wal.hpp>
 #include <pubsub_itc_fw/WalCursor.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
@@ -455,7 +456,7 @@ TEST_F(WalClassTest, OversizedPayloadThrows) {
     Wal wal;
     wal.open(dir_, segment_size);
     std::vector<uint8_t> big(segment_size + 1, 0xCC);
-    EXPECT_THROW(wal.append(1, 1000, big.data(), static_cast<int>(big.size()), 0, 0), pubsub_itc_fw::PreconditionAssertion);
+    EXPECT_THROW(wal.append(1, 1000, big.data(), static_cast<int>(big.size()), 0, 0), pubsub_itc_fw::PubSubItcException);
 }
 
 // Records of every size the venue writes, either side of 512 bytes, are read back exactly as they were given.

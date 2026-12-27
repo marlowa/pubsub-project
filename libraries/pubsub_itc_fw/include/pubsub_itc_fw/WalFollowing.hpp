@@ -13,7 +13,7 @@
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
-#include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
 
@@ -66,7 +66,7 @@ class WalFollowingPositions {
     /// Called by the owning thread after it has written record @p seq_no, ending at @p end.
     void publish_written(int64_t seq_no, WalPosition end) {
         if (end.segment > largest_segment || end.offset > largest_offset) {
-            throw PreconditionAssertion("WalFollowingPositions::publish_written: position does not fit in 64 bits", __FILE__, __LINE__);
+            throw PubSubItcException("WalFollowingPositions::publish_written: position does not fit in 64 bits");
         }
         write_position_.store((end.segment << offset_bits) | end.offset, std::memory_order_release);
         last_written_.store(seq_no, std::memory_order_release);

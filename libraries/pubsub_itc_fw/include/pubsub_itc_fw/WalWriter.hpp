@@ -110,7 +110,8 @@ class WalWriter {
      * @param[in] record_id  Application-supplied monotonic record identifier.
      * @param[in] payload    Pointer to the payload bytes.
      * @param[in] size       Number of payload bytes.
-     * @pre size must not exceed segment_size. Violating this throws PreconditionAssertion.
+     * An entry larger than segment_size is refused with PubSubItcException: the configured segment size is too small for the
+     * records written.
      */
     void append(int64_t record_id, const void* payload, size_t size);
 
@@ -130,7 +131,8 @@ class WalWriter {
      * @param[in] first_size   Number of bytes in the first piece.
      * @param[in] second_piece Pointer to the bytes that follow them. Not read when second_size is 0.
      * @param[in] second_size  Number of bytes in the second piece.
-     * @pre first_size + second_size must not exceed segment_size. Violating this throws PreconditionAssertion.
+     * An entry whose first_size + second_size is larger than segment_size is refused with PubSubItcException: the configured
+     * segment size is too small for the records written.
      */
     void append(int64_t record_id, const void* first_piece, size_t first_size, const void* second_piece, size_t second_size);
 

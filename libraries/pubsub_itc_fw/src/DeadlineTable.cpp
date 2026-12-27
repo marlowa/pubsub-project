@@ -17,6 +17,7 @@
 #include <pubsub_itc_fw/HighResolutionClock.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
 
@@ -92,7 +93,7 @@ void DeadlineTable::remove_at(size_t index) {
 
 void DeadlineTable::make_room_for(size_t room) {
     if (room > std::numeric_limits<uint32_t>::max()) {
-        throw PreconditionAssertion(fmt::format("DeadlineTable {}: cannot hold {} deadlines", name_, room), __FILE__, __LINE__);
+        throw PubSubItcException(fmt::format("DeadlineTable {}: cannot hold {} deadlines", name_, room));
     }
     const size_t first_new = slots_.size();
     slots_.resize(room);

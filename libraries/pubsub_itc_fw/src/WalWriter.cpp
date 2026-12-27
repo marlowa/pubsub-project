@@ -640,7 +640,9 @@ void WalWriter::close_segment() {
 
 void WalWriter::ensure_capacity(size_t bytes_needed) {
     if (bytes_needed > segment_size_) {
-        throw PreconditionAssertion("WalWriter: single entry exceeds segment_size", __FILE__, __LINE__);
+        throw PubSubItcException(fmt::format("WalWriter: an entry of {} bytes is larger than a WAL segment, {} bytes; the configured segment size is "
+                                             "too small for the records written",
+                                             bytes_needed, segment_size_));
     }
     if (write_offset_ + bytes_needed <= segment_size_) {
         return;

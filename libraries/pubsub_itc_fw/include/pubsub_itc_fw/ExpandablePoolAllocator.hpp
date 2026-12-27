@@ -23,6 +23,7 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PoolStatistics.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/UseHugePagesFlag.hpp>
 
 /*
@@ -546,7 +547,7 @@ template <typename T> T* ExpandablePoolAllocator<T>::allocate() {
             // At this point, the operating system has refused to provide memory for a new pool. On an overcommitting
             // system this is already a catastrophic condition.
             failed_allocations_.value.fetch_add(1, std::memory_order_relaxed);
-            throw PreconditionAssertion("ExpandablePoolAllocator::allocate: operating system refused memory for new pool", __FILE__, __LINE__);
+            throw PubSubItcException("ExpandablePoolAllocator::allocate: the operating system refused memory for a new pool");
         }
         link_at_end(traverse, new_pool);
         expansion_events_.value.fetch_add(1, std::memory_order_relaxed);

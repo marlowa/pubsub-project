@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 388 |
-| Open | 72 (36 defects, 36 tasks) |
+| Bugs recorded | 389 |
+| Open | 73 (37 defects, 36 tasks) |
 | Closed | 316 |
-| Next id | BUG-0389 |
+| Next id | BUG-0390 |
 
 ## Open bugs by severity
 
-4 high, 29 medium, 39 low.
+4 high, 29 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -85,6 +85,7 @@
 | [BUG-0386](#bug_0386) | low | defect | The switch that turns high availability on is called by three different names in the components' files |
 | [BUG-0387](#bug_0387) | low | defect | Four components read their metrics settings only when processor pinning is on, so with pinning off they serve no measurements and say nothing |
 | [BUG-0388](#bug_0388) | low | defect | The matching engine publisher requires subscriber_lag.default_max_lag_records and then never uses it |
+| [BUG-0389](#bug_0389) | low | defect | Nothing checks at start-up that a WAL segment can hold the largest record a component writes |
 
 ---
 
@@ -2848,6 +2849,21 @@ The fix is to move the one call out of the block in each of the four loaders, an
 | Description | `MatchingEnginePublisherConfigurationLoader.cpp` reads the setting, refuses a value that is not positive, and stores it in `max_lag_records`, which nothing reads. `MatchingEnginePublisherThread.cpp` builds each of its three topic publishers with 0 in that place, and `TopicPublisher` takes 0 to mean that it keeps serving a subscriber however far behind it falls |
 
 There are two ways to settle it, and the choice is Andrew's. One is to pass the setting to the three topic publishers, so that a subscriber more than that many records behind is dropped with a TopicLagged message. The other is to remove the setting, since the WAL is kept whole all day and a subscriber can always be served from it, so that the file no longer claims a limit that does not exist. Either way, the shipped files and the book's configuration chapter change with it.
+
+### BUG-0389: Nothing checks at start-up that a WAL segment can hold the largest record a component writes {#bug_0389}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-27 |
+| Recorded | 2026-12-27 |
+| How | Checking, for Andrew, each place that throws PreconditionAssertion for whether the fault is really a caller breaking a function's contract |
+| Impact | A component configured with a WAL segment smaller than its largest record starts normally, and fails only when such a record arrives, which may be in the middle of a trading day |
+| Description | `WalWriter` refuses an entry larger than its segment, with a `PubSubItcException` naming both sizes. No configuration loader compares the segment size with the largest message the component can write (`largest_message_bytes`), so the mismatch is found only when the first such record is written, not when the component starts |
+
+**What is wanted.** Each component that writes a WAL refuses at start-up, with a `ConfigurationException` naming both
+settings, a segment size that cannot hold its largest record and the WAL entry's own header. The shipped segments are
+far larger than the largest message, so no shipped file is affected.
 
 ## Closed
 

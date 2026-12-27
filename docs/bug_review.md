@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 72 open entries, and each is judged below. The figures:
+There are 73 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 72 open entries, and each is judged below. The figures:
 | New requirement | 9 |
 | Investigation | 18 |
 | Test or tool | 21 |
-| Defect that breaks no principle | 13: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388 |
+| Defect that breaks no principle | 14: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389 |
 
 **The decisions that would unblock the most.**
 
@@ -307,6 +307,7 @@ Twelve entries.
 | [BUG-0386](bug_list.md#bug_0386): the switch that turns high availability on has three names | **Defect that breaks no principle** | `ha.enabled` in five components, `ha.ha_enabled` in two, `sequencer.ha_enabled` in the two order gateways | One name for all |
 | [BUG-0387](bug_list.md#bug_0387): four components read their metrics settings only when processor pinning is on | **Defect that breaks no principle** | In the arbiter, the witness, the authentication service and the matching engine publisher, the call to `MetricsConfigurationLoader::load` is inside the block that runs only with pinning on | Move the call out in each, with a loader test for each |
 | [BUG-0388](bug_list.md#bug_0388): the matching engine publisher requires `subscriber_lag.default_max_lag_records` and never uses it | **Defect that breaks no principle** | Each topic publisher is built with 0, no limit, and the stored setting is read by nothing | Andrew to choose: pass it on, or remove it |
+| [BUG-0389](bug_list.md#bug_0389): nothing checks at start-up that a WAL segment can hold the largest record a component writes | **Defect that breaks no principle** | `WalWriter` refuses an entry larger than its segment only when one is written; no loader compares the two settings | Each component that writes a WAL refuses the mismatch at start-up, with a `ConfigurationException` naming both settings |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
 exists. BUG-0245 needs one run. BUG-0353 needs a machine like the production ones; BUG-0355 is small, and so is BUG-0384.

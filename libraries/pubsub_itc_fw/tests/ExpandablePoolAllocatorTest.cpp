@@ -34,6 +34,7 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/PoolStatistics.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/UseHugePagesFlag.hpp>
 #include <pubsub_itc_fw/tests_common/LatencyRecorder.hpp>
@@ -443,7 +444,7 @@ TEST_F(ExpandablePoolAllocatorTest, AnAllocationRefusedMemoryForANewPoolThrowsAn
             for (int i = 0; i < 1'000'000; ++i) {
                 static_cast<void>(allocator.allocate());
             }
-        } catch (const PreconditionAssertion&) {
+        } catch (const PubSubItcException&) {
             ::_exit(allocator.get_behaviour_statistics().failed_allocations == 1U ? exit_counted : exit_not_counted);
         }
         ::_exit(exit_never_refused);
