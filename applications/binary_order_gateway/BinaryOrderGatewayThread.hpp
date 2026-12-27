@@ -224,7 +224,7 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     /** @brief Returns the session for a client connection, or nullptr if there is none. */
     BinarySession* find_session(const pubsub_itc_fw::ConnectionID& id);
 
-    /** @brief True when a comp id is already in use by another logged-on session. */
+    /** @brief True when another session for @p comp_id is logged on, or is being authenticated. */
     [[nodiscard]] bool comp_id_in_use(std::string_view comp_id) const;
 
     /**

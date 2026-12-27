@@ -504,7 +504,7 @@ void BinaryOrderGatewayThread::act_on_logon(BinarySession& session, const pubsub
 
     if (comp_id_in_use(view.comp_id)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "BinaryOrderGatewayThread: Logon for comp id '{}' already logged on -- disconnecting connection {}", view.comp_id,
+                   "BinaryOrderGatewayThread: Logon for comp id '{}' already logged on, or logging on -- disconnecting connection {}", view.comp_id,
                    session.connection_id.get_value());
         refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::DuplicateCompId, "comp_id is already logged on");
         return;
@@ -1850,7 +1850,10 @@ BinarySession* BinaryOrderGatewayThread::find_session(const pubsub_itc_fw::Conne
 }
 
 bool BinaryOrderGatewayThread::comp_id_in_use(std::string_view comp_id) const {
-    return std::any_of(sessions_.begin(), sessions_.end(), [&](const auto& entry) { return entry.second.logged_on && entry.second.comp_id == comp_id; });
+    // A session still being authenticated counts too, so that of two logons of one comp id arriving together only the
+    // first goes on.
+    return std::any_of(sessions_.begin(), sessions_.end(),
+                       [&](const auto& entry) { return (entry.second.logged_on || entry.second.auth_pending) && entry.second.comp_id == comp_id; });
 }
 
 void BinaryOrderGatewayThread::GatewayTestEventLinks::send_test_event(const pubsub_itc_fw::ConnectionID& connection, int16_t pdu_id, const uint8_t* bytes,

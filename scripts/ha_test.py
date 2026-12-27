@@ -1886,6 +1886,11 @@ class Scenario(NamedTuple):
     # gateway, whose refusal is LogonOutcome NoRoomForMoreMembers (docs/bug_list.md, BUG-0279;
     # docs/availability/bounding_what_a_gateway_has_read.md). Decided from what each member is sent.
     assert_members_beyond_limit_refused: bool = False
+    # When True, a member logs on to the FIX gateway, and a second logon of the same comp id on another connection must be
+    # refused with a Logout saying the comp id is already logged on, while the first session goes on being answered; once
+    # the first has closed, the comp id is let in again. The same is then done on the binary gateway, whose refusal is
+    # LogonOutcome DuplicateCompId (docs/bug_list.md, BUG-0365). Decided from what each member is sent.
+    assert_second_logon_of_a_comp_id_refused: bool = False
     # When True, the leading sequencer is frozen with SIGSTOP while orders go on arriving, so that they wait for it; once
     # its peer leads, the last record in its WAL is read from the files, and it is let run again. Its lease has run out
     # by its own clock, so it must act on none of the orders waiting: nothing it discards on rejoining may lie beyond
@@ -6638,6 +6643,29 @@ _SCENARIOS: list[Scenario] = [
         ),
         binary_gateway=True,
         assert_simultaneous_logons_admitted=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 165 -- a comp id already logged on to a gateway cannot log on to it again on another connection (docs/bug_list.md,
+    # BUG-0365). With two sessions for one comp id, a gateway would send what the venue says for that comp id to whichever
+    # it found first. A member logs on to FIX gateway a; a second logon of the same comp id must be refused with a Logout
+    # saying why, while the first session's orders go on being answered; once the first has left, the comp id is let in.
+    # The same is then done on the binary gateway, whose refusal is the LogonOutcome DuplicateCompId.
+    Scenario(
+        number=165,
+        short_name="second_logon_of_a_comp_id_refused",
+        description="A comp id logged on to a gateway is refused a second session on another connection, and let in once the first has left",
+        expected_outcome=(
+            "on the FIX gateway and then the binary gateway, a second logon of a comp id already logged on is refused, saying the "
+            "comp id is already logged on; the first FIX session's order is answered; once the first session has left, the comp id "
+            "logs on again"
+        ),
+        binary_gateway=True,
+        # No baseline orders: their client would be logged on to the FIX gateway as the member this scenario logs on.
+        skip_baseline_orders=True,
+        assert_second_logon_of_a_comp_id_refused=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -16628,6 +16656,83 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if not let_in:
                 die(f"members beyond the limit: once the members had left the binary gateway, {comp_ids[limit]} was still refused")
             log("  once members have left, the binary gateway lets the third in -- OK")
+
+        # ── A comp id already logged on is refused a second session ───────────
+        if scenario.assert_second_logon_of_a_comp_id_refused:
+            log("=== A comp id already logged on to a gateway is refused a second session ===")
+            fix_port = gateway_listen_port(prefix, "a")
+
+            def fix_logon_as_member():
+                client = FixRawClient("127.0.0.1", fix_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+                client.connect()
+                client.logon(reset_seq_num=True)
+                return client
+
+            first = fix_logon_as_member()
+            try:
+                if first.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
+                    die(f"second logon: {MEMBER_COMP_ID} could not log on to the FIX gateway")
+                second = fix_logon_as_member()
+                logout = second.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
+                second.close()
+                if logout is None or logout.get(35) != "5" or "already logged on" not in (logout.get(58) or ""):
+                    die(f"second logon: a second logon of {MEMBER_COMP_ID} to the FIX gateway, while its first session was open, was to be "
+                        f"refused with a Logout saying it is already logged on; it was sent {logout}")
+                log(f"  the FIX gateway refuses a second session for {MEMBER_COMP_ID}, saying it is already logged on -- OK")
+                answers = place_new_orders(first, ["second-logon-1"], _RAW_REPLY_TIMEOUT, "second logon")
+                if "second-logon-1" not in answers:
+                    die("second logon: the first FIX session's order was not answered after the second logon was refused")
+                log("  the first FIX session's order is still answered -- OK")
+            finally:
+                first.close()
+            let_in = False
+            deadline = time.monotonic() + _RAW_LOGON_TIMEOUT
+            while not let_in and time.monotonic() < deadline:
+                client = fix_logon_as_member()
+                if client.receive_until("A", timeout=2.0) is not None:
+                    let_in = True
+                client.close()
+                if not let_in:
+                    time.sleep(0.5)
+            if not let_in:
+                die(f"second logon: once its first session had left the FIX gateway, {MEMBER_COMP_ID} was still refused")
+            log(f"  once the first session has left, the FIX gateway lets {MEMBER_COMP_ID} in again -- OK")
+
+            binary_port = binary_gateway_listen_port(prefix)
+            # Not in a with block: it outlives this point. The member holding its session, which the scenario kills once it has made its point.
+            holder = subprocess.Popen([str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id", MEMBER_COMP_ID,
+                                       "--password", MEMBER_PASSWORD, "--stay-seconds", "30"],
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            try:
+                # It prints that it connected, then that it logged on or was refused; it ends early only if refused.
+                said_lines: list[str] = []
+                while holder.stdout is not None:
+                    line = holder.stdout.readline()
+                    if not line:
+                        break
+                    said_lines.append(line)
+                    if "logged on as" in line or "logon refused" in line:
+                        break
+                if not said_lines or "logged on as" not in said_lines[-1]:
+                    die(f"second logon: {MEMBER_COMP_ID} could not log on to the binary gateway: {''.join(said_lines)!r}")
+                _, _, said = run_binary_client(bin_dir, binary_port, "--stay-seconds", "1", comp_id=MEMBER_COMP_ID)
+                if "logon refused: DuplicateCompId" not in said:
+                    die(f"second logon: a second logon of {MEMBER_COMP_ID} to the binary gateway was to be refused with DuplicateCompId; "
+                        f"the client said {said.strip()!r}")
+                log(f"  the binary gateway refuses a second session for {MEMBER_COMP_ID}, with DuplicateCompId -- OK")
+            finally:
+                holder.kill()
+                holder.wait()
+            let_in = False
+            deadline = time.monotonic() + _RAW_LOGON_TIMEOUT
+            while not let_in and time.monotonic() < deadline:
+                status, _, said = run_binary_client(bin_dir, binary_port, "--stay-seconds", "1", comp_id=MEMBER_COMP_ID)
+                let_in = status == 0 and "logged on as" in said
+                if not let_in:
+                    time.sleep(0.5)
+            if not let_in:
+                die(f"second logon: once its first session had left the binary gateway, {MEMBER_COMP_ID} was still refused")
+            log(f"  once the first session has left, the binary gateway lets {MEMBER_COMP_ID} in again -- OK")
 
         # ── A leader whose lease ran out acts on nothing waiting for it ───────
         if scenario.assert_leader_acts_on_nothing_after_its_lease:

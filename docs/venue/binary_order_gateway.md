@@ -52,7 +52,8 @@ A session is: connect, `Logon`, SCRAM exchange with the authentication service, 
 then orders. Any other PDU before the session is authenticated is refused and the connection
 closed, so nothing reaches the book from a session that has not proved who it is. The connection is
 also closed for a Logon that cannot be decoded, a second Logon on the same connection, a Logon with
-an empty comp id, and a Logon for a comp id already logged on through this gateway.
+an empty comp id, and a Logon for a comp id already logged on, or being authenticated, through this
+gateway.
 
 ### Authentication
 

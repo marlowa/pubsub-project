@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 72 open entries, and each is judged below. The figures:
+There are 71 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 72 open entries, and each is judged below. The figures:
 | New requirement | 9 |
 | Investigation | 18 |
 | Test or tool | 20 |
-| Defect that breaks no principle | 14: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0365, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389 |
+| Defect that breaks no principle | 13: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389 |
 
 **The decisions that would unblock the most.**
 
@@ -94,7 +94,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0361](bug_list.md#bug_0361) | It is a review of the tests; any defect it finds is recorded and judged on its own |
 | [BUG-0363](bug_list.md#bug_0363) | About four small heap calls a second on each reactor thread, from housekeeping; the order round trip does not show them |
 | [BUG-0364](bug_list.md#bug_0364) | It is a message at the wrong level; nothing is lost or wrong |
-| [BUG-0365](bug_list.md#bug_0365) | Only a member that logs on twice at once is affected, and the second session still opens, five seconds late |
 | [BUG-0119](bug_list.md#bug_0119) | It can crash a component only while the component is shutting down |
 | [BUG-0332](bug_list.md#bug_0332) | A few hundred orders at most in a run take over 10 ms, and none is lost |
 | [BUG-0331](bug_list.md#bug_0331) | It is an experiment towards a more thorough design, not a fault in what runs |
@@ -213,11 +212,10 @@ Four entries.
 
 ## 5. The gateways and what a member sees
 
-Ten entries.
+Nine entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0365](bug_list.md#bug_0365): the FIX gateway lets a comp id log on again while its earlier session is open, and gives the venue's answers for it to the earlier session | **Defect that breaks no principle** | The soak of 23 December 2026: connection 560 waited 5 s for its numbering, which went to connection 558, left logged on as the same comp id | Refuse the second logon as the binary gateway does, with a test in each gateway |
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
 | [BUG-0046](bug_list.md#bug_0046): the binary gateway has no recovery of reports in flight | **New requirement** | The binary protocol has no resend | A recovery for the binary protocol, designed with the recovery service of BUG-0113 |

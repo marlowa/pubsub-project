@@ -148,6 +148,10 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     /// The members whose logon is being authenticated, whose numbering is being settled, or whose session is established,
     /// which count against members_most_connected.
     [[nodiscard]] size_t members_admitted() const;
+    /// Whether a session other than @p asking, for comp id @p comp_id, is being authenticated, is having its numbering
+    /// settled, or is established. A comp id has one session at a time on a gateway, so that what the venue sends for
+    /// it can only go to that session.
+    [[nodiscard]] bool comp_id_in_use(const FixSession& asking, std::string_view comp_id) const;
     /// The session layer asks for the reports to resend in answer to a member's ResendRequest: asks the sequencer for them.
     void start_resend(FixSession& session, int32_t begin_seq_no, int32_t end_seq_no);
     void handle_new_order_single(FixSession& session, const ParsedFixMessage& message, const fix_codec::FixMessageReader& reader);

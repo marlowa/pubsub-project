@@ -322,6 +322,18 @@ member.
   \covers{ha_test:127}
 \end{requirement}
 
+\begin{requirement}{R-0249}{A comp id has one session at a time on a gateway}
+  A gateway instance shall refuse the logon of a comp id that already has a session on it,
+  whether that session is established or still logging on, and shall say in its answer that
+  the comp id is already logged on. It shall admit the comp id again once that session has
+  ended.
+  \rationale{Everything the venue sends a member is addressed to its comp id. With two
+  sessions for one comp id, the gateway could not tell which of them a message was for, and
+  would send it to whichever it found first: a new session could wait for an answer the
+  gateway had given to the old one.}
+  \covers{ha_test:165}
+\end{requirement}
+
 \subsection{The FIX session}
 \label{subsec:fix_session}
 

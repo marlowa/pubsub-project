@@ -18,6 +18,14 @@ change in any release.
   sent a WAL that starts after the first command of the day says at Critical that the sequencer has lost records of the
   day, and stops with a failure status (R-0123; BUG-0209, dismissed).
 
+### Fixed
+
+- **A comp id has one session at a time on a gateway.** The FIX gateway let a comp id log on again on another connection
+  while its earlier session was open, and then sent what the venue said for that comp id to whichever session it found
+  first: a new session could wait five seconds for numbering the gateway had given to the old one. It now refuses such a
+  Logon with a Logout saying the comp id is already logged on, as the binary gateway does; the binary gateway now also
+  refuses a second logon while the first is still being authenticated. Scenario 165 checks both (R-0249; BUG-0365).
+
 ## [0.8.0] - 2026-12-27
 
 This release adds two components: the drop copy gateway, which sends members' risk systems a copy of their execution

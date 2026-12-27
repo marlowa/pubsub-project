@@ -3,20 +3,19 @@
 | | |
 |---|---|
 | Bugs recorded | 389 |
-| Open | 72 (37 defects, 35 tasks) |
-| Closed | 317 |
+| Open | 71 (36 defects, 35 tasks) |
+| Closed | 318 |
 | Next id | BUG-0390 |
 
 ## Open bugs by severity
 
-4 high, 28 medium, 40 low.
+3 high, 28 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0046](#bug_0046) | high | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
-| [BUG-0365](#bug_0365) | high | defect | The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0048](#bug_0048) | medium | defect | Nothing checks at start-up that the disk can hold a day's WAL, and nothing shows that a full disk stops the sequencer cleanly |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
@@ -2416,33 +2415,6 @@ once a tick, so that a Warning still means something to act on.
 
 **Principle.** None is broken; a Warning should mean that someone needs to look.
 
-### BUG-0365: The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session {#bug_0365}
-
-| | |
-|---|---|
-| Severity | high |
-| Found | 2026-12-23 |
-| Recorded | 2026-12-23 |
-| How | Reading why one logon of the four-hour soak of BUG-0128's change waited five seconds for its numbering: the soak's "abandon" session had left the comp id `CLIENT` logged on, unread, on another connection |
-| Impact | While a comp id has two sessions open on one FIX gateway, what the venue sends for that comp id goes to whichever of the two the gateway finds first. In the soak the sequencer's answer giving the new session its numbering went to the old session, so the new session waited the full five seconds and then opened at sequence number 1, which a member expecting a higher number sees as a gap. Execution reports for the comp id are found the same way, by comp id |
-| Description | The binary gateway refuses a logon for a comp id that is already logged on through it. The FIX gateway has no such check, so the same member can have two sessions at once, and the gateway then cannot tell which of them a message from the venue is for |
-
-**What happens now.** `FixOrderGatewayThread` accepts a Logon for a comp id that already has an established session on
-the gateway. The sequencer sees the same comp id bound again ("re-bound from ... connection=558 to ... connection=560"
-in its log) and sends its `SessionBoundAck`, but the gateway finds the session it is for with
-`find_session_by_comp_id`, which returns the first session with that comp id in `sessions_`. In the soak of 23 December
-2026, at 16:39:24, connection 558 had been left logged on as `CLIENT` since 16:39:14, connection 560 logged on as
-`CLIENT`, the answer was applied to 558, and 560 logged "the sequencer did not report this session's numbering within
-5s -- opening the session at 1 anyway" at 16:39:29. The binary gateway refuses such a logon with
-`LogonOutcome::DuplicateCompId` (`BinaryOrderGatewayThread.cpp`), as `docs/venue/binary_order_gateway.md` states.
-
-**What is wanted.** The FIX gateway refuses a Logon for a comp id that already has a session on it, as the binary
-gateway does, with a Logout giving the reason; and a test, in each gateway, that a second logon of one comp id is
-refused while the first session is open and accepted once it has closed. Whether a comp id may hold a session on two
-gateways at once is a separate question: the sequencer notes the case and does not refuse it.
-
-**Principle.** None by name; a member's session must receive what the venue sends it.
-
 ### BUG-0366: Three texts justify the size of a store with a rate of 34,000 orders a second, a third of what is now measured, and with reasoning that no longer matches how the stores are emptied {#bug_0366}
 
 | | |
@@ -2831,6 +2803,45 @@ settings, a segment size that cannot hold its largest record and the WAL entry's
 far larger than the largest message, so no shipped file is affected.
 
 ## Closed
+
+### BUG-0365: The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session {#bug_0365}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| Fixed | 2026-12-27 -- the FIX gateway refuses a Logon for a comp id that already has a session on it, being authenticated, having its numbering settled or established, with a Logout saying it is already logged on (`FixOrderGatewayThread::comp_id_in_use`); the binary gateway's check now counts a session still being authenticated too. Scenario 165 checks both gateways; R-0249 in the book states it |
+| How | Reading why one logon of the four-hour soak of BUG-0128's change waited five seconds for its numbering: the soak's "abandon" session had left the comp id `CLIENT` logged on, unread, on another connection |
+| Impact | While a comp id has two sessions open on one FIX gateway, what the venue sends for that comp id goes to whichever of the two the gateway finds first. In the soak the sequencer's answer giving the new session its numbering went to the old session, so the new session waited the full five seconds and then opened at sequence number 1, which a member expecting a higher number sees as a gap. Execution reports for the comp id are found the same way, by comp id |
+| Description | The binary gateway refuses a logon for a comp id that is already logged on through it. The FIX gateway has no such check, so the same member can have two sessions at once, and the gateway then cannot tell which of them a message from the venue is for |
+
+**What happens now.** `FixOrderGatewayThread` accepts a Logon for a comp id that already has an established session on
+the gateway. The sequencer sees the same comp id bound again ("re-bound from ... connection=558 to ... connection=560"
+in its log) and sends its `SessionBoundAck`, but the gateway finds the session it is for with
+`find_session_by_comp_id`, which returns the first session with that comp id in `sessions_`. In the soak of 23 December
+2026, at 16:39:24, connection 558 had been left logged on as `CLIENT` since 16:39:14, connection 560 logged on as
+`CLIENT`, the answer was applied to 558, and 560 logged "the sequencer did not report this session's numbering within
+5s -- opening the session at 1 anyway" at 16:39:29. The binary gateway refuses such a logon with
+`LogonOutcome::DuplicateCompId` (`BinaryOrderGatewayThread.cpp`), as `docs/venue/binary_order_gateway.md` states.
+
+**What is wanted.** The FIX gateway refuses a Logon for a comp id that already has a session on it, as the binary
+gateway does, with a Logout giving the reason; and a test, in each gateway, that a second logon of one comp id is
+refused while the first session is open and accepted once it has closed. Whether a comp id may hold a session on two
+gateways at once is a separate question: the sequencer notes the case and does not refuse it.
+
+**Principle.** None by name; a member's session must receive what the venue sends it.
+
+**Fixed.** The FIX gateway checks, before it starts authenticating a Logon, whether another session for the same comp id
+is being authenticated, is having its numbering settled or is established, and if so refuses the Logon with a Logout
+whose text is "This comp id is already logged on to this gateway". It does so before authentication starts, and the
+gateway handles every logon on one thread, so of two logons of one comp id arriving together the first is being
+authenticated by the time the second is looked at, and the second is refused. The binary gateway refused a second logon
+only once the first had finished logging on, so two logons of one comp id authenticating together could both succeed; it
+now counts a session still being authenticated too. Scenario 165 logs a comp id on to each gateway, has a second logon of
+it refused while the first session is open, checks on the FIX gateway that the first session's order is still answered,
+and logs the comp id on again once the first session has left. The case of two logons authenticating together is not
+made to happen by any test.
 
 ### BUG-0209: No scenario reaches the halt when a matching engine cannot account for the orders the venue holds {#bug_0209}
 

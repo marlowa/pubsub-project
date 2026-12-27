@@ -250,7 +250,11 @@ TLS. The gateway then runs the SCRAM-SHA-256 exchange with the authentication se
 member's behalf, so the password goes no further than the gateway and the authentication service
 never holds it:
 
-1. The gateway receives the Logon and takes its `SenderCompID` and password.
+1. The gateway receives the Logon and takes its `SenderCompID` and password. A Logon for a comp id
+   that already has a session on this gateway, being authenticated, having its numbering settled or
+   established, is refused with a Logout saying the comp id is already logged on, as the binary
+   gateway refuses it. A comp id has one session at a time on a gateway, so that what the venue
+   sends for it can only go to that session.
 2. It sends `AuthenticationRequest` (PDU 500), with a client nonce, to the authentication service,
    instance `a` on port 11070 or, failing that, instance `b` on 11071.
 3. It receives `AuthenticationChallenge` (PDU 501): the server nonce, the salt and the iteration

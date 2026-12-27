@@ -1250,6 +1250,13 @@ size_t FixOrderGatewayThread::members_admitted() const {
     return admitted;
 }
 
+bool FixOrderGatewayThread::comp_id_in_use(const FixSession& asking, std::string_view comp_id) const {
+    return std::any_of(sessions_.begin(), sessions_.end(), [&](const auto& entry) {
+        const FixSession& other = entry.second;
+        return &other != &asking && other.layer.comp_id() == comp_id && (other.auth_pending || other.awaiting_sequence_state || other.layer.is_open());
+    });
+}
+
 void FixOrderGatewayThread::handle_logon(FixSession& session, const ParsedFixMessage& message) {
     // Copy tag 554 (Password) while the string_view into the MirroredBuffer is valid.
     // Never logged: the field is intentionally absent from all log messages.
@@ -1259,6 +1266,18 @@ void FixOrderGatewayThread::handle_logon(FixSession& session, const ParsedFixMes
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: connection {} Logon from SenderCompID='{}' -- initiating SCRAM authentication", session.connection_id.get_value(),
                session.layer.comp_id());
+
+    // One session at a time for a comp id. With two, what the venue sends for the comp id -- the sequencer's answer giving
+    // a new session its numbering, an execution report -- would go to whichever the gateway found first.
+    if (comp_id_in_use(session, session.layer.comp_id())) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "FixOrderGatewayThread: connection {} Logon from SenderCompID='{}' refused -- that comp id is already logged on, or logging on, on "
+                   "another connection to this gateway",
+                   session.connection_id.get_value(), session.layer.comp_id());
+        session.layer.refuse_logon("This comp id is already logged on to this gateway",
+                                   "the comp id is already logged on, or logging on, on another connection");
+        return;
+    }
 
     // At most members_most_connected members, so that what the members can have waiting in this gateway stays within what
     // its queues are sized for (docs/availability/bounding_what_a_gateway_has_read.md).
