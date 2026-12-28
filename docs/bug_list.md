@@ -9,13 +9,14 @@
 
 ## Open bugs by severity
 
-3 high, 27 medium, 41 low.
+4 high, 26 medium, 41 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0046](#bug_0046) | high | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
+| [BUG-0378](#bug_0378) | high | defect | A matching engine killed after putting an order on its book, before the order's report reached the WAL, never reports that order once restarted |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -40,8 +41,7 @@
 | [BUG-0374](#bug_0374) | medium | task | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium | task | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0376](#bug_0376) | medium | task | No scenario withholds a record from a component catching up, to check that it refuses to act |
-| [BUG-0378](#bug_0378) | medium | defect | In one run of scenario 10, replaying the WAL produced an execution report the WAL does not hold, for an order in flight when the matching engine was killed |
-| [BUG-0379](#bug_0379) | medium | defect | In one run of scenario 132, a returning member was sent only 30,028 of the 100,000 reports owed to it |
+| [BUG-0379](#bug_0379) | medium | defect | In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent |
 | [BUG-0381](#bug_0381) | medium | defect | Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second |
 | [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
@@ -2422,68 +2422,76 @@ The scenario must assert what the requirement states, not merely name it: a scen
 the cancel it expects. Then either correct its description and what it asserts, or record why a cancel is right in its
 case.
 
-### BUG-0378: In one run of scenario 10, replaying the WAL produced an execution report the WAL does not hold, for an order in flight when the matching engine was killed {#bug_0378}
+### BUG-0378: A matching engine killed after putting an order on its book, before the order's report reached the WAL, never reports that order once restarted {#bug_0378}
 
 | | |
 |---|---|
-| Severity | medium |
+| Severity | high |
 | Found | 2026-12-25 |
 | Recorded | 2026-12-26 |
-| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360 |
-| Impact | If the matching engine's handling of a command can differ between the run that wrote the WAL and a replay of it, a matching engine that rebuilds its book from the WAL could hold a different book from the one members were told about. It is not known whether this is what happened |
-| Description | Scenario 10 kills the matching engine while orders are in flight and restarts it, then replays the WAL to check that the engine is deterministic. In one run the replay produced one execution report more than the WAL holds. It has not happened again in five runs of the scenario on its own |
+| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360: scenario 10's check that replaying the WAL produces the reports the WAL holds failed once. The cause was found on 28 December 2026 in the logs the suite kept of that run |
+| Impact | A member is never told that an order it sent is on the book. The order can trade, and the member is then sent a fill for an order it was never told was accepted |
+| Description | When a matching engine is killed after it has put an order on its book in its open-order region but before that order's report has reached the WAL, the engine started again takes its book from the region, asks to be caught up only from the commands after the region's, and so never sends the missing report. Nothing else sends it either |
 
-**What was seen, 25 December 2026, at 21:36.** The WAL replay check applied 12,132 commands; the replay produced 12,128
-execution reports, and the WAL holds 12,127. The check named the extra one: "command 2009: the replay produced report
-ExecID=EEBB87B2226F2770C (OEADE7FB274DA5A66 for ClOrdID=ord1004) and the WAL holds no report with that ExecID".
-`ord1004` was one of the 20,000 orders in flight when the engine was killed with SIGKILL.
+**What was seen, 25 December 2026, at 21:36.** Scenario 10 kills the matching engine with SIGKILL while orders are in
+flight and starts it again. The engine started again said "recovered 1004 open order(s) from the region at
+seq_no=2009", and, when its catch-up began, "the WAL holds every report up to command 2007". It asked for the commands
+after 2009. Command 2009 was the new order `ord1004`. The member `CLIENT` was sent acknowledgements of `ord1001`,
+`ord1002` and `ord1003` as its messages 1003, 1004 and 1005, the rejection of `ord1005` (command 2010, which the engine
+had died applying, voided) as message 1006, and nothing at any time for `ord1004`. The scenario's last check replays
+the WAL through a matching engine; the replay produced the acknowledgement of `ord1004`, as it should, and the WAL holds
+no such report, which is how the failure showed. The logs are kept in
+`tmp/ha_test_failures/20261225-213657-scenario-10-me_death_restart`.
 
 **What is known.**
 
-- Scenario 10 passed in the full suites of 22 and 23 December 2026, and five times on its own on 26 December, between
-  00:53 and 01:21, with the change of BUG-0360 built in.
-- The check applies void commands before it replays, so a report that a void command cancelled would not appear in the
-  replay either; that is not the explanation.
-- The venue's logs of the failing run are lost: each scenario writes its logs to the same place, and later scenarios
-  ran before the failure was looked at.
-- BUG-0360 changed how often a timer's handler runs. Nothing in the matching engine's handling of a command depends on
-  how many times a timer has run, and the engine's retry timers in `DiedApplyingCheck` and `EngineCatchUp` do not count
-  their runs, so no way has been found for that change to cause this.
+- The window is the time between the engine writing an order into its region and the order's report being written to
+  the WAL by the leading sequencer. A kill inside it is rare, which is why five runs of the scenario on its own passed.
+- `EngineCatchUp::started` records the last command the WAL holds every report of (`reports_in_wal_through_`, 2007
+  here) and sends no report again for a command at or before it. The commands after it and up to the region's last
+  (2008 and 2009 here) are neither sent again nor asked for, because the catch-up starts after the region's last.
+  `ord1003`, command 2008, was reported before the kill; `ord1004`, command 2009, was not.
+- The scenario's own checks of what the member was sent did not catch it; only the replay check did.
 
-**What is wanted.** The failure caught with its logs. The suite could keep each scenario's logs when it fails, which
-would also serve [BUG-0379](#bug_0379). Then the command and the report compared, in the WAL and in the replay.
+**What is wanted.** A matching engine started again sends the report of every command after the last whose report the
+WAL holds, up to the last its region holds, unless the WAL holds that report by then. That needs a decision on how: the
+region could hold each command's report until the WAL does, the engine could be caught up from the last command whose
+report the WAL holds and rebuild those reports, or the region could be written only after the report is in the WAL. A
+test kills the engine inside that window, which a test event can make certain, and shows the member is sent the report.
 
-### BUG-0379: In one run of scenario 132, a returning member was sent only 30,028 of the 100,000 reports owed to it {#bug_0379}
+**Principle.** V6 and V8 of the [design principles](design_principles.md): a command the gateway accepted is not
+answered, and a report the engine produced never reaches the member.
+
+### BUG-0379: In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent {#bug_0379}
 
 | | |
 |---|---|
 | Severity | medium |
 | Found | 2026-12-26 |
 | Recorded | 2026-12-26 |
-| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360 |
-| Impact | A member returning after a time away may not be sent every report produced while it was away. If the venue stopped sending, the member is not told what happened to the orders those reports were about. It is not known whether the venue or the test's own client was at fault |
-| Description | Scenario 132 has a member owed 100,000 cancel reports log on again while another member trades. In one run the returning member had received 30,028 of them when the test stopped waiting, two minutes later. It has not happened again in five runs of the scenario on its own |
+| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360. The cause was found on 28 December 2026 in the logs the suite kept of that run |
+| Impact | A member owed more reports than the FIX gateway lets wait for one connection, 65,536, is disconnected part way through them unless it reads them about as fast as the venue sends them. It can log on again and be sent the rest, but a slow member may never get through them all |
+| Description | Scenario 132 has a member owed 100,000 cancel reports log on again while another member trades. The sequencer sends the reports to the FIX gateway as fast as that connection takes them, and the gateway queues them for the member. In one run the member read too slowly, the queue reached its limit, and the gateway closed the member's connection |
 
 **What was seen, 26 December 2026, at 00:00.** The leading sequencer said it had read and sent the undelivered reports
 in about 724 milliseconds, and the trading member's orders were not held up. The returning member, which is the test
 harness itself reading as a FIX client, had received 30,028 of the 100,000 cancel reports when the test's limit of two
-minutes ran out.
+minutes ran out. The FIX gateway's log of the run says, at 23:58:02: "connection from '127.0.0.1:47574' closed: it is not
+reading what is sent to it -- 65536 sends of 15728640 bytes in all are waiting to be written, the most allowed". The
+limit is `connection_waiting_sends_maximum = 65536` in both FIX gateways' configurations. The logs are kept in
+`tmp/ha_test_failures/20261226-000002-scenario-132-long_read_holds_up_no_orders`.
 
 **What is known.**
 
 - Scenario 132 passed in the full suites of 21 December 2026 (twice) and 22 December 2026, and five times on its own on
-  26 December, between 00:57 and 01:24, with the change of BUG-0360 built in.
-- The venue's logs of the failing run are lost, as for [BUG-0378](#bug_0378), so neither how many reports the sequencer
-  sent nor whether the FIX gateway closed the member's connection is known.
-- The sequencer's reading thread sends an answer as fast as the connection takes it, not on a timer, so the change of
-  BUG-0360, to how often a timer's handler runs, is not on that path.
-- One explanation that fits: the returning member reads too slowly, the FIX gateway's queue of messages waiting for that
-  connection reaches its limit, and the gateway closes the connection, so the reports stop part way. That has not been
-  shown.
+  26 December. In those runs the harness read fast enough; in the full suite the machine was busier.
+- Closing a connection whose peer is not reading is what the gateway is designed to do, so that one slow member cannot
+  make it hold memory without limit. Nothing paces the reports sent to a returning member by how fast it reads them.
 
-**What is wanted.** The failure caught with its logs, then the sequencer's count of reports sent and the FIX gateway's
-log for the member's connection compared. If the gateway closed the connection, whether that is right for a member
-reading too slowly, and whether the scenario's client should read faster.
+**What is wanted.** A decision between two things. If a member owed more reports than the gateway's limit must read them
+as fast as they are sent, the scenario's client reads faster, or the scenario configures a larger limit, and the
+behaviour is documented for members. If not, the reports sent to a returning member are paced by how many wait for its
+connection, which is a change to how the sequencer's reading thread and the gateway work together.
 
 ### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
 

@@ -12,12 +12,12 @@ There are 71 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 2: BUG-0119, BUG-0363; and 1 more if its cause proves to be in the venue: BUG-0184 |
+| Breach of a named principle | 3: BUG-0119, BUG-0363, BUG-0378; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
-| Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
+| Decision needed from Andrew | 4: BUG-0229, BUG-0322, BUG-0329, BUG-0379 |
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 9 |
-| Investigation | 18 |
+| Investigation | 16 |
 | Test or tool | 20 |
 | Defect that breaks no principle | 14: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389, BUG-0390 |
 
@@ -191,7 +191,7 @@ Three entries.
 |---|---|---|---|
 | [BUG-0216](bug_list.md#bug_0216): sending every record to the follower engine adds about 2 microseconds at the median | **Investigation** | One run of each build was compared; the spread between runs of one build is not measured | Measure that spread first; only then decide whether to reduce it |
 | [BUG-0352](bug_list.md#bug_0352): a standby engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second | **Investigation** | One run, on 21 Dec 2026; the Quill log was written over, so only the progress figures remain. The slow part follows the cancels of four sessions' orders, which is what BUG-0287, closed, produced | Make the run again, now with BUG-0287's change, and find what the catch-up waits on in any slow part left |
-| [BUG-0378](bug_list.md#bug_0378): in one run of scenario 10, replaying the WAL produced an execution report the WAL does not hold | **Investigation** | Once in the full suite of 25 December 2026; five runs on its own passed; the logs are lost | Catch it with its logs |
+| [BUG-0378](bug_list.md#bug_0378): a matching engine killed after putting an order on its book, before the order's report reached the WAL, never reports that order once restarted | **Breach of a named principle** | Scenario 10, 25 December 2026, in the logs the suite kept: the engine recovered its book to command 2009, the WAL held reports to 2007, the catch-up started after 2009, and `ord1004`, command 2009, was never reported | Decide how a restarted engine sends those reports, then a test that kills it inside the window |
 
 **Recommended order in this area.** BUG-0352 first: the run made again shows whether BUG-0287's change was the whole
 of it. BUG-0216 is a measurement.
@@ -205,7 +205,7 @@ Four entries.
 | [BUG-0291](bug_list.md#bug_0291): while the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
 | [BUG-0354](bug_list.md#bug_0354): looking in the WAL for the report answering a command sent again can read past the last committed record, on the sequencer's thread | **Defect that breaks no principle** | Found by reading the code; the case is a command sent again soon after a restart or a change of leader, with no report yet | Stop the loop at the last record it may read, with a test that counts the reads |
 | [BUG-0366](bug_list.md#bug_0366): three texts justify a store's size with 34,000 orders a second and with reasoning that no longer matches how the stores are emptied | **Investigation** | The venue now reaches about 115,000 orders a second; since BUG-0256 a full store of kept reports discards forwarded ones first, and since BUG-0251 a gateway stops reading at 16,384 unanswered commands | Work each size out again from what now bounds the store, and correct the texts |
-| [BUG-0379](bug_list.md#bug_0379): in one run of scenario 132, a returning member was sent only 30,028 of the 100,000 reports owed to it | **Investigation** | Once in the full suite of 25 December 2026; five runs on its own passed; the logs are lost | Catch it with its logs |
+| [BUG-0379](bug_list.md#bug_0379): the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent | **Decision needed from Andrew** | Scenario 132, 26 December 2026, in the logs the suite kept: the gateway's limit of 65,536 messages waiting for one connection was reached | Whether a member owed that many must read as fast as they are sent, or the reports are paced |
 
 
 ## 5. The gateways and what a member sees
