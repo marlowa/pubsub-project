@@ -2488,10 +2488,24 @@ limit is `connection_waiting_sends_maximum = 65536` in both FIX gateways' config
 - Closing a connection whose peer is not reading is what the gateway is designed to do, so that one slow member cannot
   make it hold memory without limit. Nothing paces the reports sent to a returning member by how fast it reads them.
 
-**What is wanted.** A decision between two things. If a member owed more reports than the gateway's limit must read them
-as fast as they are sent, the scenario's client reads faster, or the scenario configures a larger limit, and the
-behaviour is documented for members. If not, the reports sent to a returning member are paced by how many wait for its
-connection, which is a change to how the sequencer's reading thread and the gateway work together.
+**What is wanted, decided by Andrew on 28 December 2026.** The reports a member missed while disconnected, and the
+messages it asks to be sent again, are sent to it only as fast as it reads them. Trading itself is not slowed by this:
+the sequencer's thread that sequences orders never reads the WAL, and the WAL reading thread does that work. Three
+things change.
+
+1. **Each member is paced on its own.** The WAL reading thread sends the next batch for a member only when that
+   member's queue in its gateway has room. It works on the requests of several members at once, so that one slow member
+   never delays another member's missed reports or resends. It still never mixes two answers for the same member,
+   because the gateway numbers a member's messages in the order they arrive.
+2. **A member that stops reading is disconnected.** The gateway's present test, 65,536 messages waiting for one
+   connection, is replaced by a test that the member's connection has taken nothing for a set number of seconds, which
+   is a required setting of the gateway. The member can log on again and is sent the rest.
+3. **A member that is slow but still reading carries on**, however long it takes. It costs the venue one connection and
+   a place in the WAL.
+
+The design is to be written and agreed before it is built. A test has a member read slowly while another member logs on
+again, and shows that the second is sent its missed reports without waiting for the first, and that the first is sent
+every one of its own.
 
 ### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
 
